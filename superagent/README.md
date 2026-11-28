@@ -390,3 +390,6 @@ for prerequisite setup.
 
 For real external interfaces and release candidates, follow the
 [system integration and acceptance guide](docs/acceptance.md).
+
+Use the [Trigger dispatch performance guide](docs/performance.md) to measure
+an offline Core candidate under steady load, pressure, and recovery.

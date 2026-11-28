@@ -46,6 +46,7 @@ type routeDriver struct {
 	inputs        map[string][]runtime.Input
 	injects       map[string]int
 	sources       map[string]events.Source
+	rejectPrompt  func(string) error
 	injectErr     error
 	injectReceipt runtime.InjectReceipt
 	answer        func(string, any) (runtime.Acceptance, error)
@@ -91,6 +92,11 @@ func (*routeDriver) CancelHistoryLoad(context.Context, string, string) error {
 func (d *routeDriver) SendPrompt(_ context.Context, id string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.rejectPrompt != nil {
+		if err := d.rejectPrompt(id); err != nil {
+			return runtime.InputReceipt{Result: "not_applied", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
+		}
+	}
 	d.inputs[id] = append(d.inputs[id], input)
 	return runtime.InputReceipt{Submission: "start", Result: "applied_new_work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
