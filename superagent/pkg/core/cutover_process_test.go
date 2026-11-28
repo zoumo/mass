@@ -373,8 +373,7 @@ func TestCutoverTriggerIssueAcrossRestart(t *testing.T) {
 	next.answer <- nativeSubmitAnswer{workID: "cutover-continue"}
 	waitWorkEvent(t, p, continued.NotificationEventID, "sent")
 	require.Equal(t, x.ID, continued.Issue.CurrentSessionBindingID)
-	require.Equal(t, answer.ID, continued.Issue.ResolvedBlockers[0].Resolution.MessageID)
-	require.Empty(t, continued.Issue.Blockers)
+	assertResolvedQuote(t, continued.Issue, *ref, answer.ID)
 	ready := report("cutover-ready", "ready", "East region checked.", nil)
 	next.end("cutover-continue")
 	next.idle()
