@@ -1,0 +1,21 @@
+superagent/README.md
+  s_a66db6143360b3::t_305bb916cb4e8c 390-392
+superagent/docs/acceptance.md
+  s_a66db6143360b3::t_67beddb3f95431 1-173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42d5081c7359c84c3de86c96be61fd59ef3e7a10",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
