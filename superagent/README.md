@@ -385,3 +385,6 @@ against Core processes that embed the Web. Use `mise run superagent:web:check` t
 run the browser tests alone. Use `mise run superagent:openapi` to export the API
 contract as JSON on stdout. See the [development guide](../docs/development.md)
 for prerequisite setup.
+
+For real external interfaces and release candidates, follow the
+[system integration and acceptance guide](docs/acceptance.md).
