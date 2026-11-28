@@ -1,0 +1,26 @@
+superagent/pkg/core/config.go
+  h_23989114018fcb 28
+superagent/pkg/core/cua_http.go
+  h_23989114018fcb 14,27,46,49,128,181
+superagent/pkg/core/cua_http_desktop_test.go
+  h_23989114018fcb 33,50,71,124-125,229-230
+superagent/pkg/core/cua_http_test.go
+  h_23989114018fcb 64-76,96,101,114,118-122,132,139
+superagent/pkg/core/cua_process_test.go
+  h_23989114018fcb 26,97,140,145-146,153,165,191-192,286,291
+superagent/pkg/core/remote_computer.go
+  h_23989114018fcb 112-113
+superagent/pkg/core/server.go
+  h_23989114018fcb 118,131,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df757c49cce545ebb5b2b0bf016931e4c0e60d49",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
