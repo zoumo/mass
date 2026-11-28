@@ -68,7 +68,7 @@ Each authenticated `tools/call` attempt contributes one observation, including
 business errors and retries. Initialization and tool discovery contribute to
 the HTTP request metrics.
 
-Filter `POST /apis/core/v1/mcp` spans by `superagent.caller.id` and `superagent.role`.
+Filter `POST /apis/mcp/core_tools` spans by `superagent.caller.id` and `superagent.role`.
 For an Issue, use its Topic and SessionBinding IDs to follow role calls.
 Tool attempt metrics are independent of trace sampling.
 

@@ -25,7 +25,7 @@ type Source struct {
 type Config struct {
 	Massd            *MassdConfig          `mapstructure:"massd"`
 	Sessions         SessionsConfig        `mapstructure:"sessions"`
-	RemoteComputer   *RemoteComputerConfig `mapstructure:"remoteComputer"`
+	RemoteComputer   *RemoteComputerConfig `mapstructure:"-"`
 	DataDir          string                `mapstructure:"dataDir"`
 	Listen           string                `mapstructure:"listen"`
 	ExternalURL      string                `mapstructure:"externalURL"`
