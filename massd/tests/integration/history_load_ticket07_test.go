@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -35,12 +34,6 @@ import (
 
 const claudeLoadID = "11111111-1111-4111-8111-111111111111"
 
-var (
-	ticket07Build    sync.Once
-	ticket07Binary   string
-	ticket07BuildErr error
-)
-
 type ticket07Setup struct {
 	path, config       string
 	env                map[string]string
@@ -52,15 +45,7 @@ type ticket07Setup struct {
 
 func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...func(*ticket07Setup)) (*service.Service, string, string, string) {
 	t.Helper()
-	ticket07Build.Do(func() {
-		ticket07Binary = filepath.Join(filepath.Dir(claudeMock), "claude-load-peer")
-		out, err := exec.CommandContext(ctx(t), "go", "build", "-o", ticket07Binary, "./testdata/claude-load-peer").CombinedOutput()
-		if err != nil {
-			ticket07BuildErr = fmt.Errorf("build peer: %w: %s", err, out)
-		}
-	})
-	require.NoError(t, ticket07BuildErr)
-	bin := ticket07Binary
+	bin := fixtureBinary(t, "claude-load-peer")
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	config := t.TempDir()

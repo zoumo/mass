@@ -29,8 +29,7 @@ import (
 
 func TestTicket18StructuredApproval(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "ticket18-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/ticket18-approval-peer").CombinedOutput()
-	require.NoError(t, err, string(out))
+	linkFixture(t, bin, "ticket18-approval-peer")
 	binary, err := os.ReadFile(bin)
 	require.NoError(t, err)
 	t.Logf("owned peer artifact sha256=%x", sha256.Sum256(binary))

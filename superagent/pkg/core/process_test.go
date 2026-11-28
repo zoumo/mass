@@ -60,6 +60,17 @@ func build(t *testing.T) string {
 	return binary
 }
 
+// Keep race instrumentation on while letting Core test processes exit promptly.
+func coreRaceEnv() string {
+	return "GORACE=" + strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")
+}
+
+func coreTestCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Env = append(cmd.Environ(), coreRaceEnv())
+	return cmd
+}
+
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "superagent-build-")
 	if err != nil {
@@ -83,7 +94,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 	run := func(args ...string) []byte {
 		t.Helper()
 		args = append([]string{"observe", "--endpoint", p.endpoint}, args...)
-		out, err := exec.CommandContext(t.Context(), build(t), args...).CombinedOutput()
+		out, err := coreTestCommand(t.Context(), build(t), args...).CombinedOutput()
 		require.NoError(t, err, "%s", out)
 		return out
 	}
@@ -189,6 +200,7 @@ func (f *fixture) startCommand(command, config string, env ...string) *process {
 		f.t.Fatal(err)
 	}
 	p.cmd.Env = append([]string{"HOME=" + home, "PATH=" + home}, env...)
+	p.cmd.Env = append(p.cmd.Env, coreRaceEnv())
 	p.cmd.Stderr = &p.stderr
 	stdout, err := p.cmd.StdoutPipe()
 	if err != nil {
@@ -382,7 +394,7 @@ func errorCode(t *testing.T, status int, b []byte, wantStatus int, code string) 
 func (f *fixture) fails(code string) {
 	f.t.Helper()
 	cmd := exec.CommandContext(context.Background(), build(f.t), "serve", "--config", f.config)
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil || !bytes.Contains(out, []byte(code)) {
 		f.t.Fatalf("expected startup %s: %v %s", code, err, out)
@@ -448,7 +460,7 @@ func TestPublicIngressDurability(t *testing.T) {
 	require.Equal(t, r.Message.ThreadID, accepted.ThreadID)
 	// Queries through the shipped CLI require no source credential.
 	cmd := exec.CommandContext(context.Background(), build(t), "observe", "trigger-messages", accepted.MessageID, "--endpoint", p.endpoint)
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !bytes.Contains(out, []byte(accepted.MessageID)) {
 		t.Fatalf("CLI: %v %s", err, out)
@@ -907,7 +919,7 @@ func TestPublicSpecialDataPathAndCLIError(t *testing.T) {
 	p := f.start()
 	submit(t, p, f, input("special-path"))
 	cmd := exec.CommandContext(context.Background(), build(t), "observe", "trigger-messages", "--endpoint", p.endpoint, "--limit", "201")
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatal("invalid read CLI succeeded")

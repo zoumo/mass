@@ -26,8 +26,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			bin := filepath.Join(t.TempDir(), "continuity-peer")
-			out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/ticket08-continuity-peer").CombinedOutput()
-			require.NoError(t, err, string(out))
+			linkFixture(t, bin, "ticket08-continuity-peer")
 			binary, err := os.ReadFile(bin)
 			require.NoError(t, err)
 			t.Logf("owned authored peer sha256=%x", sha256.Sum256(binary))
@@ -62,7 +61,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 			for n := 1; n <= 3; n++ {
 				cmd := exec.CommandContext(ctx(t), ctl, "--url", rpcEndpoint(server.URL), "-o", "json", "session", "prompt", ref.SessionID, "--text", fmt.Sprintf("input-%d", n))
 				cmd.Env = []string{"MASS_TOKEN=synthetic"}
-				out, err = cmd.Output()
+				out, err := cmd.Output()
 				require.NoError(t, err)
 				var receipt runtime.InputReceipt
 				require.NoError(t, json.Unmarshal(out, &receipt))
@@ -120,7 +119,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 				}
 				require.Equal(t, pid, entry.PID, "all three inputs use one owned native process")
 			}
-			out, err = exec.CommandContext(ctx(t), "ps", "-p", strconv.Itoa(pid), "-o", "pid=").Output()
+			out, err := exec.CommandContext(ctx(t), "ps", "-p", strconv.Itoa(pid), "-o", "pid=").Output()
 			require.Error(t, err)
 			require.Empty(t, out, "owned native process has been reaped")
 		})

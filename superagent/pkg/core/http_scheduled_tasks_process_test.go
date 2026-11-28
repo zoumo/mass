@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -88,7 +87,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	invokeCLI := func(args ...string) []byte {
 		t.Helper()
 		args = append([]string{"scheduled-tasks", "--endpoint", p.endpoint, "--config", f.config}, args...)
-		output, err := exec.CommandContext(t.Context(), build(t), args...).CombinedOutput()
+		output, err := coreTestCommand(t.Context(), build(t), args...).CombinedOutput()
 		require.NoError(t, err, string(output))
 		return output
 	}

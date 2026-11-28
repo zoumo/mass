@@ -345,8 +345,7 @@ func (s *entrypointSuite) basic(kind string) {
 		// Preserve executable identity across recovery; this synthetic peer
 		// echoes the resumed caller UUID through the retained baseline frames.
 		bin = filepath.Join(s.T().TempDir(), "claude-linked-replay")
-		out, err := exec.CommandContext(ctx(s.T()), "go", "build", "-o", bin, "./testdata/claude-linked-replay").CombinedOutput()
-		s.Require().NoError(err, string(out))
+		linkFixture(s.T(), bin, "claude-linked-replay")
 	}
 	ref, original, work := s.openWithExecutable(kind, "basic", bin)
 	// Closing a registered observer does not close or cancel the native session.

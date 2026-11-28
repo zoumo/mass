@@ -25,6 +25,23 @@ func Build(ctx context.Context, dir, provider string) (string, error) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build MASS protocol peer: %w\n%s", err, out)
 	}
+	return writeLauncher(dir, provider, tool)
+}
+
+// Link binds a provider to an existing protocol peer binary. The caller owns
+// both directories. The linked executable keeps each suite's process path local.
+func Link(dir, provider, executable string) (string, error) {
+	if provider != "codex" && provider != "claude" {
+		return "", fmt.Errorf("unsupported test provider %q", provider)
+	}
+	tool := filepath.Join(dir, "mass-testpeer-"+provider)
+	if err := os.Link(executable, tool); err != nil {
+		return "", fmt.Errorf("link MASS protocol peer: %w", err)
+	}
+	return writeLauncher(dir, provider, tool)
+}
+
+func writeLauncher(dir, provider, tool string) (string, error) {
 	quote := "'" + strings.ReplaceAll(tool, "'", "'\"'\"'") + "'"
 	path := filepath.Join(dir, "mock-"+provider)
 	script := "#!/bin/sh\nexec " + quote + " --provider " + provider + " --scenario \"${" + strings.ToUpper(provider) + "_MOCK_SCENARIO:?explicit synthetic scenario required}\" -- \"$@\"\n"

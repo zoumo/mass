@@ -34,12 +34,6 @@ import (
 	"github.com/zoumo/mass/massd/tests/integration/testdata/clipeer"
 )
 
-var (
-	liveConfigBuild    sync.Once
-	liveConfigBinary   string
-	liveConfigBuildErr error
-)
-
 type configNativeCall struct {
 	method     string
 	params     map[string]any
@@ -65,6 +59,7 @@ func (f configNativeFactory) New(name string, config runtime.Config) (runtime.Dr
 type configNativePeer struct {
 	driver        runtime.Driver
 	kind, cwd, id string
+	executable    string
 	version       string
 	listener      net.Listener
 	calls         chan configNativeCall
@@ -77,12 +72,15 @@ type configNativePeer struct {
 	trace         []string
 }
 
-func newConfigNativePeer(t *testing.T, kind, cwd string, version ...string) *configNativePeer {
+func newBuiltConfigNativePeer(t *testing.T, kind string, version ...string) *configNativePeer {
 	t.Helper()
+	bin := fixtureBinary(t, "live-config-peer")
+	cwd, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &configNativePeer{kind: kind, cwd: cwd, id: "native-thread", listener: listener, calls: make(chan configNativeCall, 64), opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}}
+	p := &configNativePeer{kind: kind, cwd: cwd, id: "native-thread", executable: bin, listener: listener, calls: make(chan configNativeCall, 64), opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}}
 	p.version = nativeclaude.MinimumCLIVersion
 	if len(version) > 0 {
 		p.version = version[0]
@@ -261,21 +259,6 @@ func (p *configNativePeer) next(t *testing.T) configNativeCall {
 	}
 }
 
-func newBuiltConfigNativePeer(t *testing.T, kind string, version ...string) *configNativePeer {
-	t.Helper()
-	liveConfigBuild.Do(func() {
-		liveConfigBinary = filepath.Join(root, "live-config-peer")
-		out, err := exec.CommandContext(ctx(t), "go", "build", "-o", liveConfigBinary, "./testdata/live-config-peer").CombinedOutput()
-		if err != nil {
-			liveConfigBuildErr = fmt.Errorf("build peer: %w: %s", err, out)
-		}
-	})
-	require.NoError(t, liveConfigBuildErr)
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	return newConfigNativePeer(t, kind, cwd, version...)
-}
-
 func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *configNativePeer, resource.Session) {
 	t.Helper()
 	peer := newBuiltConfigNativePeer(t, kind)
@@ -300,7 +283,7 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 			require.NoError(t, err)
 		}
 	})
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": liveConfigBinary, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": configDir})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": peer.executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": configDir})}}})
 	require.NoError(t, err)
 	h, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
 	require.NoError(t, err)

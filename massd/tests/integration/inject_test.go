@@ -42,7 +42,7 @@ func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version
 
 func openConfigDaemonSession(t *testing.T, c *client.Client, peer *configNativePeer) resource.SessionRef {
 	t.Helper()
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.kind, Config: runtime.Config{"executable": liveConfigBinary, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.kind, Config: runtime.Config{"executable": peer.executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
 	require.NoError(t, c.CreateRuntime(ctx(t), r, nil))
 	var created resource.Session
 	require.NoError(t, c.CreateSession(ctx(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: peer.cwd}}}, &created))

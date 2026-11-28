@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -67,8 +66,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 	answerGate := ""
 	if kind == "claude" {
 		bin := filepath.Join(s.T().TempDir(), "claude-linked-replay")
-		out, err := exec.CommandContext(ctx(s.T()), "go", "build", "-o", bin, "./testdata/claude-linked-replay").CombinedOutput()
-		s.Require().NoError(err, string(out))
+		linkFixture(s.T(), bin, "claude-linked-replay")
 		path, work := nativeScenario(s.T(), kind, "ticket02-question")
 		path = replaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
 		data, err := os.ReadFile(path)

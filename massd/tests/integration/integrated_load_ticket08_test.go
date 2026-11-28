@@ -89,9 +89,7 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	t.Helper()
 	s := ticket08Daemon(t)
 	// TestMain scans this owned binary root on failures as well as success.
-	bin := filepath.Join(filepath.Dir(claudeMock), "ticket08-load-peer")
-	out, err := exec.CommandContext(ctx(s.T()), "go", "build", "-o", bin, "./testdata/ticket08-load-peer").CombinedOutput()
-	s.Require().NoError(err, string(out))
+	bin := fixtureBinary(s.T(), "ticket08-load-peer")
 	for _, binary := range []string{app, ctl, bin} {
 		data, err := os.ReadFile(binary)
 		s.Require().NoError(err)
@@ -122,7 +120,7 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	cmd := exec.CommandContext(ctx(s.T()), ctl, "--url", s.url, "-o", "json", "session", "load", "imported", "-n", "demo", "--runtime", "agent", "--cwd", cwd, "--session-id", id)
-	out, err = cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
 	s.Require().NoError(err, string(out))
 	var accepted resource.SessionLoadAccepted
 	s.Require().NoError(json.Unmarshal(out, &accepted))

@@ -33,8 +33,8 @@ import (
 func TestEmbeddedMASSMount(t *testing.T) {
 	// Go's default TLS roots can only be set once per process.
 	if os.Getenv("MASS_TEST_ISOLATED_TLS_ROOTS") != "1" {
-		command := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestEmbeddedMASSMount$")
-		command.Env = append(os.Environ(), "MASS_TEST_ISOLATED_TLS_ROOTS=1", "GODEBUG="+os.Getenv("GODEBUG")+",x509usefallbackroots=1")
+		command := coreTestCommand(t.Context(), os.Args[0], "-test.run=^TestEmbeddedMASSMount$")
+		command.Env = append(command.Env, "MASS_TEST_ISOLATED_TLS_ROOTS=1", "GODEBUG="+os.Getenv("GODEBUG")+",x509usefallbackroots=1")
 		output, err := command.CombinedOutput()
 		require.NoError(t, err, "%s", output)
 		return
@@ -213,7 +213,7 @@ func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
 		require.NoError(t, res.Body.Close())
 		require.Equal(t, tc.status, res.StatusCode)
 	}
-	command := exec.CommandContext(t.Context(), build(t), "scheduled-tasks", "--endpoint", p.endpoint, "--operator-token-file", operatorFile, "list")
+	command := coreTestCommand(t.Context(), build(t), "scheduled-tasks", "--endpoint", p.endpoint, "--operator-token-file", operatorFile, "list")
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.JSONEq(t, `{"items":[]}`, string(output))

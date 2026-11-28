@@ -40,7 +40,7 @@ func startRequest(op string, issue core.Issue) core.StartIssueRequest {
 
 func inspectRoleBinding(t *testing.T, p *process, operatorFile, id string) core.SessionBindingInspection {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), build(t), "inspect-session-binding", id, "--endpoint", p.endpoint, "--operator-token-file", operatorFile)
+	cmd := coreTestCommand(t.Context(), build(t), "inspect-session-binding", id, "--endpoint", p.endpoint, "--operator-token-file", operatorFile)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	var inspection core.SessionBindingInspection
@@ -57,7 +57,7 @@ func recoverRoleBinding(t *testing.T, p *process, operatorFile string, req core.
 	if req.StopRuntime {
 		args = append(args, "--stop-runtime")
 	}
-	out, err := exec.CommandContext(t.Context(), build(t), args...).CombinedOutput()
+	out, err := coreTestCommand(t.Context(), build(t), args...).CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	var recovery core.Recovery
 	require.NoError(t, json.Unmarshal(out, &recovery))

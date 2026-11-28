@@ -24,8 +24,7 @@ import (
 func lifecycleDriver(t *testing.T, kind, control string) (runtime.Driver, events.Stream, string) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "lifecycle-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/lifecycle-peer").CombinedOutput()
-	require.NoError(t, err, string(out))
+	linkFixture(t, bin, "lifecycle-peer")
 	pidFile := filepath.Join(t.TempDir(), "peer.pid")
 	var factory runtime.Factory = codex.Factory{RecoveryDir: t.TempDir()}
 	if kind == "claude" {

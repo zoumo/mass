@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -17,8 +16,7 @@ import (
 
 func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 	bin := filepath.Join(s.T().TempDir(), "claude-continuity-peer")
-	out, err := exec.CommandContext(ctx(s.T()), "go", "build", "-o", bin, "./testdata/claude-continuity").CombinedOutput()
-	s.Require().NoError(err, string(out))
+	linkFixture(s.T(), bin, "claude-continuity")
 	evidence := filepath.Join(s.T().TempDir(), "inputs.jsonl")
 	config := s.T().TempDir()
 	r := resource.Runtime{Metadata: resource.Metadata{Name: "continuous"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}
