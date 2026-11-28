@@ -1,0 +1,21 @@
+massd/docs/acceptance.md
+  s_fa54ec6a465003::t_d59548c827edb1 3,9-11,13-15
+mise.toml
+  s_fa54ec6a465003::t_bc2a9a60c7b3c4 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e0b1e7a4c7ee5fc48c662150409b6433d3f52e68",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
