@@ -1,0 +1,92 @@
+massd/tests/integration/claude_message_linkage_ticket17_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 32
+massd/tests/integration/lifecycle_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 344
+  s_a66db6143360b3::t_5d9e05b2f02698 346
+massd/tests/integration/explicit_resume_ticket20_test.go
+  s_a66db6143360b3::t_e6b8cd54255edc 91,298
+massd/tests/integration/sdk_latest_prompt_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 25
+massd/tests/integration/native_lifecycle_ticket04_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 27
+superagent/pkg/core/credentials_process_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 35
+massd/tests/integration/claude_continuity_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 19
+superagent/pkg/core/process_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 63-73,97,397,463,922
+  s_a66db6143360b3::t_787a219200b4c7 203
+massd/tests/integration/integrated_continuity_ticket08_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 29
+  s_a66db6143360b3::t_1bcb38b8ddd88c 64,122
+massd/tests/integration/entrypoints_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 348
+massd/tests/integration/history_load_ticket06_test.go
+  s_a66db6143360b3::t_fa8bc532997706 26
+internal/testpeer/build.go
+  s_a66db6143360b3::t_91777ab8efd6b3 28-44
+massd/tests/integration/integration_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 110-118,123,128-136
+massd/tests/integration/explicit_create_ticket14_test.go
+  s_a66db6143360b3::t_fa8bc532997706 527
+  s_a66db6143360b3::t_21d6e07a94a8fb 267,370
+massd/tests/integration/overload_ticket05_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 59
+  s_a66db6143360b3::t_e6b8cd54255edc 181-182,190
+massd/tests/integration/history_load_ticket07_test.go
+  s_a66db6143360b3::t_e6b8cd54255edc 48
+massd/tests/integration/integrated_lifecycle_ticket08_test.go
+  s_a66db6143360b3::t_fa8bc532997706 127-128,172
+massd/tests/integration/default_runtimes_test.go
+  s_a66db6143360b3::t_06107363a62a59 55,127
+superagent/pkg/core/work_lifecycle_process_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 43,60
+massd/tests/integration/failure_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 544
+  s_a66db6143360b3::t_8b1ca4788ea821 549
+massd/tests/integration/native_interactions_ticket02_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 69
+superagent/pkg/core/http_scheduled_tasks_process_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 90
+superagent/pkg/core/massd_mount_process_test.go
+  s_a66db6143360b3::t_fa8bc532997706 36-37
+  s_a66db6143360b3::t_91777ab8efd6b3 216
+superagent/pkg/core/observer_topic_activity_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 157
+massd/tests/integration/claude_provider_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 25
+massd/tests/integration/history_load_ticket16_test.go
+  s_a66db6143360b3::t_fa8bc532997706 63
+massd/tests/integration/fixture_binaries_test.go
+  s_a66db6143360b3::t_91777ab8efd6b3 1-16,18-38,43-50,62
+  s_a66db6143360b3::t_1ee6d06aab577b 17,51-61
+  s_a66db6143360b3::t_e6b8cd54255edc 39-42
+massd/tests/integration/explicit_create_recovery_ticket14_test.go
+  s_a66db6143360b3::t_21d6e07a94a8fb 35
+massd/tests/integration/codex_structured_approval_ticket18_test.go
+  s_a66db6143360b3::t_fa8bc532997706 32
+massd/tests/integration/inject_test.go
+  s_a66db6143360b3::t_5209c0ea014df8 45
+massd/tests/integration/integrated_load_ticket08_test.go
+  s_a66db6143360b3::t_7ceb4d44cc56ba 92,123
+massd/tests/integration/live_config_test.go
+  s_a66db6143360b3::t_480a427634de4b 62,75,77-79,83,286
+superagent/pkg/core/cutover_process_test.go
+  s_a66db6143360b3::t_046211e69fad16 409,448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "350f98c9abfed3ce577c618401bdb65e42d8e678",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
