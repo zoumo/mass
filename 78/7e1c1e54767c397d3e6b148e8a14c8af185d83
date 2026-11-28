@@ -1,0 +1,37 @@
+internal/testpeer/cmd/massd-smoke/smoke.go
+  s_fa54ec6a465003::t_d021d8308e2168 1-6,8-313,315-319,321-338,341-348,353-355
+  s_fa54ec6a465003::t_960ee42b72e1de 7,339-340,349-352
+  s_fa54ec6a465003::t_324d15a4837834 314,320
+internal/testpeer/cmd/massd-smoke/native.go
+  s_fa54ec6a465003::t_56129f49892258 1-174
+massd/docs/candidate-smoke.md
+  s_fa54ec6a465003::t_86d0d6cafa0a68 1-29
+.mise/tasks/massd/test/smoke
+  s_fa54ec6a465003::t_d021d8308e2168 1-6
+internal/testpeer/cmd/massd-smoke/smoke_test.go
+  s_fa54ec6a465003::t_45573b40d98bb3 114,146,158-161,173-175,212
+  s_fa54ec6a465003::t_960ee42b72e1de 33-34,48-49,130-132,134
+  s_fa54ec6a465003::t_f6a2b2191951b2 133,150
+  s_fa54ec6a465003::t_86d0d6cafa0a68 154
+  s_fa54ec6a465003::t_324d15a4837834 1-32,35-47,50-113,115-129,135-145,147-149,151-153,155-157,162-172,176-211,213-217
+internal/testpeer/cmd/massd-smoke/main.go
+  s_fa54ec6a465003::t_d021d8308e2168 1-57
+internal/testpeer/daemon/daemon.go
+  s_fa54ec6a465003::t_324d15a4837834 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "787e1c1e54767c397d3e6b148e8a14c8af185d83",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
