@@ -163,5 +163,6 @@ func (r *StaticRelay) RegisterTools(server *mcp.Server) func() error {
 		directory, err := r.listComputers(ctx)
 		return nil, directory, err
 	})
-	return nil
+	r.registerShortCommand(server)
+	return registerPTY(server, newPTYSession(nil, r))
 }

@@ -24,13 +24,13 @@ var errPTYLost = errors.New("PTY process has been lost or its retained output ha
 
 type ptySession struct {
 	config   *config
+	relay    *StaticRelay
 	lifetime context.Context
 	cancel   context.CancelFunc
 
 	mu         sync.Mutex
 	closed     bool
 	httpClient *http.Client
-	clients    map[string]*processClient
 	starts     map[ptyStartKey]*ptyProcess
 	handles    map[string]*ptyProcess
 }
@@ -56,10 +56,11 @@ type ptyProcess struct {
 	input   ptyInputState
 }
 
-func newPTYSession(cfg *config) *ptySession {
+func newPTYSession(cfg *config, relay *StaticRelay) *ptySession {
 	lifetime, cancel := context.WithCancel(context.Background())
 	return &ptySession{
 		config:   cfg,
+		relay:    relay,
 		lifetime: lifetime,
 		cancel:   cancel,
 		starts:   make(map[ptyStartKey]*ptyProcess),
@@ -67,49 +68,70 @@ func newPTYSession(cfg *config) *ptySession {
 	}
 }
 
-// Open the relay client on the first PTY call. Other capabilities manage their
-// own transport configuration.
-func (s *ptySession) openClient() error {
-	if s.httpClient != nil {
-		return nil
+func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*ptyProcess, error) {
+	key := ptyStartKey{operationID: args.OperationID}
+	var target *computer
+	var err error
+	if s.relay != nil {
+		// A retry must keep the original target even if the directory changed.
+		s.mu.Lock()
+		process := s.starts[key]
+		s.mu.Unlock()
+		if process != nil {
+			return process, nil
+		}
+		target, err = s.relay.resolveComputer(ctx, args.ComputerID)
+	} else {
+		target, err = s.config.resolveComputer(args.ComputerID)
+		if err == nil {
+			key.computerID = target.id
+		}
 	}
-	client, err := newProcessHTTPClient(s.config.caFile)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.httpClient = client
-	s.clients = make(map[string]*processClient, len(s.config.computers))
-	for id, target := range s.config.computers {
-		s.clients[id] = newProcessClient(client, target)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, errors.New("PTY session is closing")
 	}
-	return nil
+	if process := s.starts[key]; process != nil {
+		return process, nil
+	}
+	var client *http.Client
+	if s.relay != nil {
+		client = s.relay.client
+	} else {
+		if s.httpClient == nil {
+			s.httpClient, err = newProcessHTTPClient(s.config.caFile)
+			if err != nil {
+				return nil, err
+			}
+		}
+		client = s.httpClient
+	}
+
+	handle := uuid.NewString()
+	process := &ptyProcess{
+		client: newProcessClient(client, target),
+		handle: handle,
+		tag:    "mass-pty-" + handle,
+		argv:   args.Argv,
+		cwd:    args.CWD,
+	}
+	s.starts[key] = process
+	return process, nil
 }
 
-func (s *ptySession) start(ctx context.Context, target *computer, args ptyStartInput) (ptyStartResult, error) {
-	key := ptyStartKey{target.id, args.OperationID}
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return ptyStartResult{}, errors.New("PTY session is closing")
-	}
-	if err := s.openClient(); err != nil {
-		s.mu.Unlock()
+func (s *ptySession) start(ctx context.Context, args ptyStartInput) (ptyStartResult, error) {
+	process, err := s.prepareStart(ctx, args)
+	if err != nil {
 		return ptyStartResult{}, err
 	}
-	process := s.starts[key]
-	if process == nil {
-		handle := uuid.NewString()
-		process = &ptyProcess{
-			client: s.clients[target.id],
-			handle: handle,
-			tag:    "mass-pty-" + handle,
-			argv:   args.Argv,
-			cwd:    args.CWD,
-		}
-		s.starts[key] = process
+	if args.ComputerID != nil && *args.ComputerID != process.client.id {
+		return ptyStartResult{}, errors.New("operation_id already identifies a start on a different computer")
 	}
-	s.mu.Unlock()
-
 	if !slices.Equal(process.argv, args.Argv) || process.cwd != args.CWD {
 		return ptyStartResult{}, errors.New("operation_id already identifies a start with different argv or cwd")
 	}
@@ -282,9 +304,10 @@ func (s *ptySession) close() error {
 	s.closed = true
 	s.cancel()
 	processes := s.starts
+	client := s.httpClient
 	s.mu.Unlock()
-	if s.httpClient != nil {
-		defer s.httpClient.CloseIdleConnections()
+	if client != nil {
+		defer client.CloseIdleConnections()
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), ptyCleanupTimeout)

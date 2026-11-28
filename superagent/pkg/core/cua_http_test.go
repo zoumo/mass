@@ -22,14 +22,7 @@ func startCUATestHTTP(t *testing.T, idle time.Duration, register func(*mcp.Serve
 	store, err := OpenStore(Config{DataDir: t.TempDir()}, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	for _, role := range []string{"router", "topic", "issue"} {
-		binding := SessionBinding{ID: role, Role: role, State: "ready"}
-		body, err := json.Marshal(binding)
-		require.NoError(t, err)
-		require.NoError(t, store.entities.SessionBinding.Create().SetBusinessID(role).
-			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(now()).
-			SetToken(role+"-fixture-token").SetBody(body).SetSpec([]byte("{}")).Exec(t.Context()))
-	}
+	seedCUABindings(t, store)
 	cua := newCUAHTTP(store, idle, register)
 	s := &Server{store: store, cua: cua}
 	s.admitting.Store(true)
@@ -41,6 +34,18 @@ func startCUATestHTTP(t *testing.T, idle time.Duration, register func(*mcp.Serve
 		require.NoError(t, cua.shutdown(ctx))
 	})
 	return server.URL, cua, store
+}
+
+func seedCUABindings(t *testing.T, store *Store) {
+	t.Helper()
+	for _, role := range []string{"router", "topic", "issue"} {
+		binding := SessionBinding{ID: role, Role: role, State: "ready"}
+		body, err := json.Marshal(binding)
+		require.NoError(t, err)
+		require.NoError(t, store.entities.SessionBinding.Create().SetBusinessID(role).
+			SetRole(role).SetOwnerID(role).SetState(binding.State).SetGeneration(1).SetCreatedAt(now()).
+			SetToken(role+"-fixture-token").SetBody(body).SetSpec([]byte("{}")).Exec(t.Context()))
+	}
 }
 
 func sendCUA(t *testing.T, endpoint, method, role, session, payload string) (int, string, []byte) {

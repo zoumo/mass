@@ -11,8 +11,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const spaceBashTool = "space_bash"
-
 func registerShortCommand(server *mcp.Server, cfg *config) func() error {
 	sessions := make(map[string]*officialMCPSession, len(cfg.computers))
 	for id := range cfg.computers {
@@ -53,36 +51,17 @@ func registerShortCommand(server *mcp.Server, cfg *config) func() error {
 }
 
 func shortCommandArguments(cfg *config, raw json.RawMessage) (*computer, map[string]any, error) {
-	var fields map[string]json.RawMessage
-	if len(raw) > 0 && json.Unmarshal(raw, &fields) != nil {
-		return nil, nil, errors.New("space_bash arguments must be an object")
-	}
-	for key := range fields {
-		switch key {
-		case "computer_id", "command", "timeout":
-		default:
-			return nil, nil, errors.New("space_bash only accepts computer_id, command and timeout")
-		}
-	}
-	var id *string
-	if value, exists := fields["computer_id"]; exists && (json.Unmarshal(value, &id) != nil || id == nil) {
-		return nil, nil, errors.New("computer_id must be a string")
-	}
-	var command *string
-	if json.Unmarshal(fields["command"], &command) != nil || command == nil {
-		return nil, nil, errors.New("command must be a string")
-	}
-	var timeout *uint64
-	if value, exists := fields["timeout"]; exists && (json.Unmarshal(value, &timeout) != nil || timeout == nil) {
-		return nil, nil, errors.New("timeout must be an unsigned integer")
-	}
-	target, err := cfg.resolveComputer(id)
+	input, err := decodeShortCommandArguments(raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	args := map[string]any{"space": target.id, "command": *command}
-	if timeout != nil {
-		args["timeout"] = *timeout
+	target, err := cfg.resolveComputer(input.ComputerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	args := map[string]any{"space": target.id, "command": input.Command}
+	if input.Timeout != nil {
+		args["timeout"] = *input.Timeout
 	}
 	return target, args, nil
 }

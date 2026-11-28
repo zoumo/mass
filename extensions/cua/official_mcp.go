@@ -146,9 +146,3 @@ func safeResponse(response any, token string) bool {
 	quoted, err := json.Marshal(token)
 	return err == nil && !bytes.Contains(encoded, quoted[1:len(quoted)-1])
 }
-
-func toolError(err error) *mcp.CallToolResult {
-	var result mcp.CallToolResult
-	result.SetError(err)
-	return &result
-}
