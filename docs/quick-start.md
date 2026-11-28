@@ -1,13 +1,11 @@
 # MASS quick start
 
-Run the commands from the repository root with Go 1.26.9 or later.
+Run the commands from the repository root. Prepare the pinned tools and Go cache using the [development guide](development.md).
 
 ## Run the offline demonstration
 
-The demonstration requires the Go dependencies in your local cache.
-
 ```sh
-make prototype-go
+mise run massd:test:entrypoints
 ```
 
 The demo starts temporary `massd` and `massctl` processes with synthetic Codex
@@ -20,7 +18,7 @@ requires neither an agent account nor a model call.
 1. Build the daemon and CLI.
 
    ```sh
-   make build-go
+   mise run massd:build
    ```
 
 2. Start `massd` with a fresh data directory and a free loopback port. Pass an

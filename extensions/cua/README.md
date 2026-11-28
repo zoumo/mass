@@ -2,7 +2,7 @@
 
 ## Configure the relay and computers
 
-Run `make build-cua-mcp` from the MASS repository root. Install `bin/cua-mcp` and Cua CLI 0.31.0 on the massd host. Connect each target computer to the Cua relay with `cua-spacesd` 0.18.0. Confirm the registered ID in the relay's machine list. [Official Cua CLI release](https://github.com/trycua/cua/releases/tag/cua-sdk-v0.31.0) · [Official spacesd release](https://github.com/trycua/cua/releases/tag/cua-spacesd-v0.18.0)
+Run `mise run massd:build:cua-mcp` from the MASS repository root. Install `bin/cua-mcp` and Cua CLI 0.31.0 on the massd host. Connect each target computer to the Cua relay with `cua-spacesd` 0.18.0. Confirm the registered ID in the relay's machine list. [Official Cua CLI release](https://github.com/trycua/cua/releases/tag/cua-sdk-v0.31.0) · [Official spacesd release](https://github.com/trycua/cua/releases/tag/cua-spacesd-v0.18.0)
 
 Save the following configuration as `/etc/mass/cua-mcp.yaml` and replace the example paths, relay hostname, and computer ID.
 

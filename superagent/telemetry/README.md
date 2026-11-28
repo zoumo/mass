@@ -104,7 +104,7 @@ and Agent subprocess measurements.
 
 ## Enable Superagent Web telemetry
 
-Build the binary with `VITE_SUPERAGENT_WEB_TELEMETRY=on make build-superagent`.
+Build the binary with `VITE_SUPERAGENT_WEB_TELEMETRY=on mise run superagent:build`.
 Set `SUPERAGENT_WEB_OTLP_ENDPOINT=http://127.0.0.1:14320` when starting Core.
 Set the endpoint to the receiver's HTTP or HTTPS base URL. Include the path
 prefix if a proxy uses one. The browser sends telemetry to Core at the same

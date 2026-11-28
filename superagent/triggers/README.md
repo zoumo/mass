@@ -2,7 +2,7 @@
 
 DWS collects DingTalk Messages and sends replies through the Core Outbox.
 GitHub collects Issue and PR changes from GitHub.com notifications. Build both
-with `make build-superagent` from the repository root. Use
+with `mise run superagent:build` from the repository root. Use
 [`superagent compose`](../README.md#run-the-stack-with-compose) to manage Core
 and the Triggers together.
 
@@ -157,5 +157,5 @@ recover queued Messages, GitHub checkpoints, and DWS send evidence. Check
 the Trigger's local status for readiness and backlog. Read a delivered
 Message's receipt from Core by its original `sourceMessageId`.
 
-Run `make test-superagent` to exercise Core and the Triggers with local channel
+Run `mise run superagent:test` to exercise Core and the Triggers with local channel
 fixtures. Use `bin/superagent triggers --help` to discover the command groups.

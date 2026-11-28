@@ -18,6 +18,8 @@ Read the [simulation registry](../../internal/recordingtest/registry.go) for the
 
 ## Verify a real deployment
 
+Run the [candidate smoke check](candidate-smoke.md) to verify a release binary with one real Codex or Claude turn. Use the steps below for deployment-specific scenarios.
+
 Use an authenticated native executable, an explicit model, and fresh test-owned data and working directories. Start the daemon with a dedicated loopback listener and read back its reported URL. Identify the commit, binaries, native CLI versions, model, and scenarios you run. Keep secrets out of evidence.
 
 Subscribe before sending work. Observe native identity and completion separately from the input receipt. For a permission or question scenario, answer a live interaction with an option the Agent actually offers. Confirm that close and resume use the same native identity. For a load scenario, use only the native history created for the check. Verify durable delivery through `session get` and `session history` before continuing on the restored connection.
