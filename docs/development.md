@@ -78,6 +78,21 @@ configuration, missing required cases, and unexpected skips.
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
 ```
 
+Use `timings.json` to compare elapsed times across runs with the same execution
+configuration and test identity. `summary.md` lists the slowest packages and
+cases. The same `test:report` command regenerates both files from saved logs.
+
+- `recordedStageWallSeconds` sums wall times for the available outer stages.
+  It covers the logged task stages. Setup or checks outside those stages are
+  outside the measurement. Nested timers show where time went within a stage.
+- `levels[].caseSeconds` sums elapsed times for top-level Go tests and actual
+  Playwright cases. Parallel tests can overlap. Go subtests are timed in the
+  case list. Their parent already accounts for the time at the layer level.
+- `fixtures` lists each Playwright fixture's time to readiness and lifetime when
+  the log has them. The fixture lifetimes overlap Playwright and each other.
+  Missing measurements are omitted from the JSON and displayed as a dash
+  where a summary row exists.
+
 ## Run the scheduled performance suite locally
 
 After preparing the Go and npm caches, run `mise run test:performance`.
