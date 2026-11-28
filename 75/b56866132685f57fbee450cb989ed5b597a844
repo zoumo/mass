@@ -1,0 +1,87 @@
+cmd/superagent/subcommand/compose_process_test.go
+  s_dd1dffe07ef82c::t_6d17d156755e2d 417,467,488-489,545,554
+superagent/API.md
+  s_dd1dffe07ef82c::t_25f24134453737 343-351,355-356,369-370,373,532-544
+superagent/README.md
+  s_dd1dffe07ef82c::t_4f23e02cefff0c 33-38,49,203-204
+superagent/compose.example.yaml
+  s_dd1dffe07ef82c::t_2d85dcc709657b 19-22,36-37
+superagent/config.example.yaml
+  s_dd1dffe07ef82c::t_36fc5f3905e45f 42-45,59-60,64-65
+superagent/openapi.json
+  s_dd1dffe07ef82c::t_6781d3f5edb05b 1250-1252,1279,5955-5957,5983
+superagent/pkg/core/config.go
+  s_dd1dffe07ef82c::t_25f9ac10fca320 27,142-148,164-168,173,177-182,187-188,190,192,196,200-202,209,213,215,219-221
+superagent/pkg/core/credentials_process_test.go
+  s_dd1dffe07ef82c::t_b1e73d2b56dfbf 78
+superagent/pkg/core/event_dispatch_process_test.go
+  s_dd1dffe07ef82c::t_7e9b452bf1e03e 45
+superagent/pkg/core/execution.go
+  s_dd1dffe07ef82c::t_812278fb6b39b8 55-69,86,95-101,104,107,124,130-131,133-134,136,177,229,345-346
+superagent/pkg/core/execution_templates_process_test.go
+  s_dd1dffe07ef82c::t_e1f1a5b519c2ae 30-31,60,63-64,66-70,145,147,150-181,183,185,187-194,196-201,203-204,228-240,262-274,276,282-284,286-295,305,312,319-324,326,347,366,368,370,383-384,387,395,400,412-431
+superagent/pkg/core/execution_test.go
+  s_dd1dffe07ef82c::t_eb849783e7a4fe 5,18-24,27,30-32,56-57,84,93-94,97,100,144-146,225-226,290
+superagent/pkg/core/http_status_process_test.go
+  s_dd1dffe07ef82c::t_22341d4beb2905 42
+superagent/pkg/core/massd_process_test.go
+  s_dd1dffe07ef82c::t_8f41b36d040b03 399-401
+superagent/pkg/core/mcp_query.go
+  s_dd1dffe07ef82c::t_437acba247a9c6 84
+superagent/pkg/core/mcp_tools.go
+  s_dd1dffe07ef82c::t_b0de71f4cff18d 85,88
+superagent/pkg/core/observer_performance_test.go
+  s_dd1dffe07ef82c::t_5c60146d697727 65,98
+superagent/pkg/core/observer_session.go
+  s_dd1dffe07ef82c::t_41f291ad4658d6 49
+superagent/pkg/core/observer_telemetry_test.go
+  s_dd1dffe07ef82c::t_7500118320c1c0 23,139-141
+superagent/pkg/core/process_test.go
+  s_dd1dffe07ef82c::t_9a3d88b470ada6 131-132,135,172-176,179
+superagent/pkg/core/remote_computer_process_test.go
+  s_dd1dffe07ef82c::t_c0aedbc5bc0910 184-186
+superagent/pkg/core/routing_process_test.go
+  s_dd1dffe07ef82c::t_e830ea1c9a2dce 30,121,123-131,137,147,149-151,154-157,159,162-165,169,278-279,283-284,298-313,592-597,1090-1092,1094-1098,1100-1102,1104-1106,1110-1112,1118,1121,1123-1126
+superagent/pkg/core/server.go
+  s_dd1dffe07ef82c::t_bb9fdcc671c31d 125-126,134
+superagent/pkg/core/sessions_defaults_process_test.go
+  s_dd1dffe07ef82c::t_a53a86ff10ba7b 1-171
+superagent/pkg/core/store.go
+  s_dd1dffe07ef82c::t_34fdc40ca9b5a3 48,65-69,71-76,83,192-194,233-258
+superagent/pkg/core/telemetry_test.go
+  s_dd1dffe07ef82c::t_944e48397623cb 34,74-83,97,99,134-137
+superagent/pkg/core/trace_associations_process_test.go
+  s_dd1dffe07ef82c::t_e6becb62f2f353 111,138
+superagent/pkg/core/trigger_message_process_test.go
+  s_dd1dffe07ef82c::t_746c30ecd43eb2 103,167-168,171
+superagent/pkg/core/work.go
+  s_dd1dffe07ef82c::t_afb05d3db84edf 40,82,92,100,105-108,347,357,408-409,413
+superagent/pkg/core/work_lifecycle_process_test.go
+  s_dd1dffe07ef82c::t_4256c9b1dcf9df 729
+superagent/pkg/core/work_process_test.go
+  s_dd1dffe07ef82c::t_7ad86120d05bcb 105,188
+superagent/pkg/watchdog/compose_process_test.go
+  s_dd1dffe07ef82c::t_a71c0db09974b6 145-148,162
+superagent/pkg/watchdog/watchdog_process_test.go
+  s_dd1dffe07ef82c::t_39a4040993b3a8 296-299,329
+superagent/triggers/dws/process_test.go
+  s_dd1dffe07ef82c::t_b2b4ccba53de59 45
+superagent/triggers/internal/triggertest/core.go
+  s_dd1dffe07ef82c::t_10ff8a4826a79d 66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75b56866132685f57fbee450cb989ed5b597a844",
+  "prompts": {},
+  "sessions": {
+    "s_dd1dffe07ef82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22235-f8d3-75d2-9e8c-5faaf803d8b2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
