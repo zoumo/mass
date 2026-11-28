@@ -1,0 +1,35 @@
+massd/tests/integration/inject_test.go
+  s_fa54ec6a465003::t_5533290159b60e 30
+  s_fa54ec6a465003::t_31031b835a47e5 39-45,48,55
+massd/tests/integration/live_config_test.go
+  s_fa54ec6a465003::t_31031b835a47e5 119-122,178,190,241
+  s_fa54ec6a465003::t_5533290159b60e 169-173,264,276-282
+  s_fa54ec6a465003::t_84c11098458ef0 115-116,118
+massd/tests/integration/store_broadcast_test.go
+  s_fa54ec6a465003::t_c71c9a28f5a15d 129-130
+  s_fa54ec6a465003::t_bf3a99a08adfdc 5,9,131-154,157-180
+  s_fa54ec6a465003::t_c7bd502e09086e 155-156,181-182
+massd/tests/integration/prompt_disconnect_test.go
+  s_fa54ec6a465003::t_c87feb9d3334b3 54
+  s_fa54ec6a465003::t_bf3a99a08adfdc 63
+  s_fa54ec6a465003::t_31031b835a47e5 1-23,25-27,30-31,33-46,48-49,51-53,56-58,61,64-72,74-76,78-130,132-151,153-154,158-161,163-167,170,177-199,201-206
+  s_fa54ec6a465003::t_5533290159b60e 131
+  s_fa54ec6a465003::t_3ef67912549de5 24,28-29,32,50,55,59-60,62,77,155-157,162,168-169,171-176,200
+  s_fa54ec6a465003::t_fec5fabbb0a506 47,73,152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2dc901b9d7e710d5e01dd81f6ea1c16e6a78bad",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
