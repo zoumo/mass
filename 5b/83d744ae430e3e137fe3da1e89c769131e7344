@@ -1,0 +1,40 @@
+extensions/cua/internal/processpb/system.pb.go
+  h_23989114018fcb 1-280
+extensions/cua/internal/processpb/system.proto
+  h_23989114018fcb 1-32
+extensions/cua/process_client.go
+  h_23989114018fcb 11-12,23,63-64,73-100,108-111,117,119
+extensions/cua/process_relay_test.go
+  h_23989114018fcb 1-421
+extensions/cua/pty.go
+  h_23989114018fcb 27,59,63,71-88,91,95,97,99-100,102-110,112,115-134,307,309-310
+extensions/cua/pty_test.go
+  h_23989114018fcb 29,228,246
+extensions/cua/pty_tools.go
+  h_23989114018fcb 19,81,84,92
+extensions/cua/server.go
+  h_23989114018fcb 22
+extensions/cua/short_command.go
+  h_23989114018fcb 54-56,58,62-64
+extensions/cua/static_process_test.go
+  h_23989114018fcb 1-179
+extensions/cua/static_relay.go
+  h_23989114018fcb 166-167
+extensions/cua/static_short_command.go
+  h_23989114018fcb 1-270
+superagent/pkg/core/cua_http_test.go
+  h_23989114018fcb 25,39-50
+superagent/pkg/core/cua_process_test.go
+  h_23989114018fcb 1-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5b83d744ae430e3e137fe3da1e89c769131e7344",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
