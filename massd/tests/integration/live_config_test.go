@@ -112,9 +112,14 @@ func newConfigNativePeer(t *testing.T, kind, cwd string, version ...string) *con
 		}
 		p.mu.Unlock()
 		p.wg.Wait()
+		readback, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
 		var dialer net.Dialer
-		_, err := dialer.DialContext(t.Context(), "tcp", listener.Addr().String())
-		require.Error(t, err)
+		conn, err := dialer.DialContext(readback, "tcp", listener.Addr().String())
+		if conn != nil {
+			_ = conn.Close()
+		}
+		require.Error(t, err, "owned peer listener must be released")
 	})
 	return p
 }
@@ -161,11 +166,16 @@ func (p *configNativePeer) serve(conn net.Conn) {
 					}
 				}
 			}
-			p.opened <- args
+			select {
+			case p.opened <- args:
+			case <-p.done:
+				return
+			}
 			continue
 		}
 		method, _ := v["method"].(string)
 		params, _ := v["params"].(map[string]any)
+		disconnect := func() { _ = conn.Close() }
 		respond := func(result any) { send(map[string]any{"id": v["id"], "result": result}) }
 		reject := func() {
 			send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32602, "message": "SECRET native rejection"}})
@@ -177,7 +187,7 @@ func (p *configNativePeer) serve(conn net.Conn) {
 			}
 			if v["type"] == "user" {
 				select {
-				case p.calls <- configNativeCall{method: "user", params: v}:
+				case p.calls <- configNativeCall{method: "user", params: v, disconnect: disconnect}:
 				case <-p.done:
 					return
 				}
@@ -228,7 +238,7 @@ func (p *configNativePeer) serve(conn net.Conn) {
 			select {
 			case p.calls <- configNativeCall{method: method, params: params, respond: respond, reject: reject, rejectCode: func(code int) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
-			}, disconnect: func() { _ = conn.Close() }}:
+			}, disconnect: disconnect}:
 			case <-p.done:
 				return
 			}
@@ -251,7 +261,7 @@ func (p *configNativePeer) next(t *testing.T) configNativeCall {
 	}
 }
 
-func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *configNativePeer, resource.Session) {
+func newBuiltConfigNativePeer(t *testing.T, kind string, version ...string) *configNativePeer {
 	t.Helper()
 	liveConfigBuild.Do(func() {
 		liveConfigBinary = filepath.Join(root, "live-config-peer")
@@ -263,7 +273,13 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 	require.NoError(t, liveConfigBuildErr)
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	peer := newConfigNativePeer(t, kind, cwd)
+	return newConfigNativePeer(t, kind, cwd, version...)
+}
+
+func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *configNativePeer, resource.Session) {
+	t.Helper()
+	peer := newBuiltConfigNativePeer(t, kind)
+	cwd := peer.cwd
 	configDir := t.TempDir()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
