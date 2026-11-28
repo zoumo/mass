@@ -190,13 +190,18 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 		s.executionCancel()
 	}
 	s.observerCancel()
-	var cuaErr error
+	var cuaDone chan error
 	if s.cua != nil {
 		defer s.cuaRelay.CloseIdleConnections()
-		// Close the MCP streams before waiting for HTTP to drain.
-		cuaErr = s.cua.shutdown(ctx)
+		cuaDone = make(chan error, 1)
+		// Drain MCP streams and stop accepting HTTP connections concurrently.
+		go func() { cuaDone <- s.cua.shutdown(ctx) }()
 	}
 	err := s.http.Shutdown(ctx)
+	var cuaErr error
+	if cuaDone != nil {
+		cuaErr = <-cuaDone
+	}
 	if err != nil {
 		_ = s.http.Close()
 		return errors.Join(cuaErr, err)

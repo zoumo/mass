@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"context"
 	"crypto/x509"
 	"database/sql"
 	"encoding/json"
@@ -473,5 +474,18 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	}
 	_, rejected := requestCUA(http.MethodPost, session, strings.Replace(toolCall, `"arguments":{}`, `"arguments":{"relayURL":"https://ignored.test"}`, 1))
 	require.Contains(t, string(rejected), "unexpected additional properties")
-	requestCUA(http.MethodDelete, session, "")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.endpoint+"/apis/mcp/cua", http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+cuaToken)
+	req.Header.Set("Mcp-Session-Id", session)
+	stream, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer stream.Body.Close()
+	require.Equal(t, http.StatusOK, stream.StatusCode)
+	p.stop(t, false)
+	_, err = io.Copy(io.Discard, stream.Body)
+	require.NoError(t, err)
 }
