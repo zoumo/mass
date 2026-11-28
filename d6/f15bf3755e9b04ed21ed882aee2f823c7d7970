@@ -1,0 +1,40 @@
+Makefile
+  h_23989114018fcb 9,53
+extensions/cua/README.md
+  h_23989114018fcb 1,3-5,7,9-11,15-17,21-23,25-27,31,36-39
+extensions/cua/config.go
+  h_23989114018fcb 14-16
+extensions/cua/config_test.go
+  h_23989114018fcb 17
+extensions/cua/process_relay_test.go
+  h_23989114018fcb 76,84-94,138,254,365,413
+extensions/cua/pty.go
+  h_23989114018fcb 29-32,51,57,63-68,70,80,85,91
+extensions/cua/pty_test.go
+  h_23989114018fcb 15,17-21,52-54,201,212-213,217-220,225,237-240,245-247
+extensions/cua/pty_tools.go
+  h_23989114018fcb 22
+extensions/cua/static_process_test.go
+  h_23989114018fcb 6,8-9,24,42-45,47-60,64-65,135-136
+extensions/cua/static_relay.go
+  h_23989114018fcb 168
+superagent/README.md
+  h_23989114018fcb 89-189,192-216
+superagent/compose.example.yaml
+  h_23989114018fcb 39
+superagent/config.example.yaml
+  h_23989114018fcb 35
+superagent/docs/migrate-single-service.md
+  h_23989114018fcb 34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d6f15bf3755e9b04ed21ed882aee2f823c7d7970",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
