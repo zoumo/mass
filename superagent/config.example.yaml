@@ -32,7 +32,7 @@ storageMaxPages: 0
 # Optional static CUA Relay for Topic and Issue Sessions.
 # remoteComputer:
 #   cua:
-#     relayURL: https://relay.example.com/cua
+#     relayURL: https://relay.example.com
 #     # Add caFile for a Relay certificate signed by a private CA.
 #     # caFile: ./secrets/relay-ca.pem
 #     auth:

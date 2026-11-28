@@ -73,7 +73,7 @@ func (f *processRelayFixture) writeRequests() []*pb.SendInputRequest {
 	return slices.Clone(f.writes)
 }
 
-func newProcessRelay(t *testing.T, static bool) *processRelayFixture {
+func newProcessRelay(t *testing.T) *processRelayFixture {
 	f := &processRelayFixture{
 		processes:   make(map[string]*relayProcess),
 		ledger:      make(map[string]*pb.ExecRecord),
@@ -81,19 +81,17 @@ func newProcessRelay(t *testing.T, static bool) *processRelayFixture {
 		detached:    make(chan struct{}, 32),
 	}
 	root := http.NewServeMux()
-	if static {
-		root.HandleFunc("/relay/v1/machines", func(w http.ResponseWriter, r *http.Request) {
-			assert.Equal(t, http.MethodGet, r.Method)
-			assert.Equal(t, "Bearer "+relayAdmin, r.Header.Get("Authorization"))
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			machines := make([]map[string]string, 0, len(f.online))
-			for _, id := range f.online {
-				machines = append(machines, map[string]string{"id": id})
-			}
-			assert.NoError(t, json.NewEncoder(w).Encode(machines))
-		})
-	}
+	root.HandleFunc("/relay/v1/machines", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, []string{"Bearer " + relayAdmin}, r.Header.Values("Authorization"))
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		machines := make([]map[string]string, 0, len(f.online))
+		for _, id := range f.online {
+			machines = append(machines, map[string]string{"id": id})
+		}
+		assert.NoError(t, json.NewEncoder(w).Encode(machines))
+	})
 	for _, id := range []string{"first-mac", "second-mac"} {
 		prefix := "/m/" + id
 		mux := http.NewServeMux()
@@ -137,11 +135,7 @@ func newProcessRelay(t *testing.T, static bool) *processRelayFixture {
 		root.Handle(prefix+"/", http.StripPrefix(prefix, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Equal(t, http.MethodPost, r.Method)
 			assert.Equal(t, "application/grpc-web+proto", r.Header.Get("Content-Type"))
-			token := fixtureTokenPrefix + id
-			if static {
-				token = relayAccess
-			}
-			assert.Equal(t, "Bearer "+token, r.Header.Get("Authorization"))
+			assert.Equal(t, []string{"Bearer " + relayAccess}, r.Header.Values("Authorization"))
 			if f.redirect.Load() {
 				http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
 				return
@@ -257,7 +251,7 @@ func (f *processRelayFixture) start(t *testing.T, id string, req *pb.StartProces
 		f.processes[tag] = process
 	}
 	if f.failStart.Swap(false) {
-		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("relay dropped start reply containing %s%s", fixtureTokenPrefix, id))
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("relay dropped start reply containing %s", relayAccess))
 	}
 	event := process.startEvent()
 	start := event.GetStart()
@@ -368,7 +362,7 @@ func (f *processRelayFixture) write(id string, req *pb.SendInputRequest) (*conne
 		}
 	}
 	if f.failWrite.Swap(false) {
-		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("relay dropped write reply containing %s%s", fixtureTokenPrefix, id))
+		return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("relay dropped write reply containing %s", relayAccess))
 	}
 	return connect.NewResponse(reply), nil
 }
@@ -416,6 +410,6 @@ func ptyCallError(t *testing.T, ctx context.Context, session *mcp.ClientSession,
 	require.True(t, reply.IsError, "%s: %v", tool, reply)
 	content := reply.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, content, want)
-	assert.NotContains(t, content, fixtureTokenPrefix)
+	assert.NotContains(t, content, relayAdmin)
 	assert.NotContains(t, content, relayAccess)
 }
