@@ -59,7 +59,9 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		require.NotNil(t, call.disconnect)
 		defer call.disconnect()
 		require.Equal(t, "user", call.method)
-		require.Equal(t, "", call.params["session_id"], "the native process already owns the Session")
+		sessionID, ok := call.params["session_id"].(string)
+		require.True(t, ok, "the user frame must include a string session_id")
+		require.Empty(t, sessionID, "the native process already owns the Session")
 		require.Equal(t, map[string]any{"role": "user", "content": "write-only input"}, call.params["message"])
 
 		// Claude reports a successful write without a request-specific native
