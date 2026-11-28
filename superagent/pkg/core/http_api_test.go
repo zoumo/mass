@@ -21,4 +21,10 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 	api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, mcpPath, http.NoBody))
 	require.Equal(t, http.StatusMethodNotAllowed, response.Code)
 	require.Equal(t, http.MethodPost, response.Header().Get("Allow"))
+
+	cua := api.huma.OpenAPI().Paths[cuaMCPPath]
+	for method, op := range map[string]bool{http.MethodPost: cua.Post != nil, http.MethodGet: cua.Get != nil, http.MethodDelete: cua.Delete != nil} {
+		require.True(t, op)
+		require.True(t, api.router.Match(chi.NewRouteContext(), method, cuaMCPPath))
+	}
 }
