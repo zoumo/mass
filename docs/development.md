@@ -19,12 +19,76 @@ mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
 
 Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/superagent`,
 and `superagent/web/dist`. The Superagent binary includes the Web assets and
-the CUA MCP. Run `mise run check` to lint, run the offline Go and browser tests,
-build the binaries, and check formatting and OpenAPI. Within this check, the
-Web build finishes before the embedded build and browser tests start.
+the CUA MCP.
 
-Run `mise tasks` to list available tasks. See the [massd acceptance
-guide](../massd/docs/acceptance.md) for the scope of each test layer.
+## Run the offline pull request gate
+
+Run `mise run test` for the offline Go race and Playwright suites.
+`mise run check` uses the same `test:offline` task and adds lint, vet, release
+builds, formatting, and an OpenAPI check. GitHub Actions runs `check` for
+pull request creation, updates, and reopening.
+Use one of these commands per run. The separate package and diagnostic
+tasks remain available for focused reruns. The gate builds the Web assets
+once and reuses the release-built massd for the controlled smoke harness.
+
+For the same browser revision as GitHub Actions, install Chromium from the
+locked Playwright version. Local runs default to installed Google Chrome.
+GitHub Actions uses Ubuntu 24.04 and adds `--with-deps` to install Chromium's
+system dependencies during preparation.
+
+```sh
+mise exec -- npm exec --prefix superagent/web -- playwright install --no-shell chromium
+CI=true MISE_OFFLINE=true GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
+    NPM_CONFIG_OFFLINE=true MASS_PLAYWRIGHT_CHROMIUM=1 mise run check
+```
+
+The Go scan records each case once in the race configuration. Local Core,
+massd, and Trigger fixtures use temporary state and test credentials.
+The DWS cutover starts the local Trigger with the repository's `testdws`
+fixture. The controlled smoke harness uses a test peer with the release-built
+massd. Strict replay uses the checked-in recording material. Playwright runs
+its two Web-enabled Go fixtures once and runs the full browser suite.
+
+| ISTQB level | Examples in the offline gate |
+| --- | --- |
+| Component Testing | Unit and module contracts, including EventStore, MetaStore, and recording material audits. |
+| Component Integration Testing | Core and MASS delivery and recovery, Trigger integration including DWS cutover, bounded pressure, and massd's controlled smoke harness. |
+| System Testing | massd public entrypoints and strict protocol playback, Superagent Issue continuation by an Agent fixture, and the browser suite. |
+
+System Integration Testing with real Agents, models, Triggers, or channels,
+and Acceptance Testing with real smoke tests or final end-to-end tests run
+on demand. Real recording also requires an explicit invocation. See the
+[massd acceptance guide](../massd/docs/acceptance.md) and
+[Superagent release validation](../superagent/docs/acceptance.md).
+
+## Read the case reports
+
+Each gate run prints its directory under `.cache/ci/offline.*`. Use
+`mise run test:report -- REPORT_DIR` to rebuild the ISTQB summary from that
+run. `cases.json` records the level, execution configuration, package or spec,
+case and subcase name, status, and elapsed time. Playwright also records the
+project. Use those fields to compare identities across runs. Inspect the
+`go.jsonl` and `playwright.json` logs for assertions, and `go-setup.log`,
+`packages.json`, `web-build.log`, and `playwright.log` for build, startup,
+cleanup, and timing evidence. GitHub Actions uploads the reports and
+available failure traces. The report fails for duplicate identities in a
+configuration, missing required cases, and unexpected skips.
+
+```sh
+jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
+```
+
+## Run the scheduled performance suite locally
+
+After preparing the Go and npm caches, run `mise run test:performance`.
+GitHub Actions runs it every Monday at 01:23 UTC on the default branch.
+It runs the five EventStore sizes, massd steady and stress modes, and
+Superagent's controlled Trigger workload. It writes workload reports,
+candidate digests, and logs under `.cache/ci/performance.*`. Use
+`mise run test:report -- REPORT_DIR performance` to check the saved results.
+See the [massd performance guide](../massd/docs/performance.md) and the
+[Superagent performance guide](../superagent/docs/performance.md) for
+workload settings and evidence.
 
 ## Migrate Make commands
 

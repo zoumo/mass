@@ -784,6 +784,10 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	if os.Getenv("SUPERAGENT_ROUTING_BROWSER_TEST") != "1" {
 		t.Skip("explicit routing browser fixture only")
 	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(signals)
+	started := time.Now()
 	boundary := newRouteBoundary(t)
 	audit := &observerBrowserAudit{methods: make(map[string]int)}
 	boundary.url = proxyRPC(t, boundary.url, audit.recordRPC, func() {})
@@ -918,10 +922,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	t.Cleanup(channel.Close)
 	seedObserverOutbox(t, p, f, token, channel.URL)
 	serveObserverBrowserAudit(t, audit, boundary, f, p, topic, topicToken)
-	t.Logf("routing browser fixture ready endpoint=%s topic=%s", p.endpoint, topic.OwnerID)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(signals)
+	t.Logf("routing browser fixture ready endpoint=%s topic=%s elapsed=%s", p.endpoint, topic.OwnerID, time.Since(started))
 	<-signals
 	p.stop(t, false)
 	for _, credential := range []string{f.token, token, topicToken} {
