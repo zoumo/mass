@@ -19,7 +19,7 @@ func Run(ctx context.Context, configPath string) error {
 	if err != nil {
 		return err
 	}
-	closePTY := registerPTY(server, cfg)
+	closePTY := registerPTY(server, newPTYSession(cfg, nil))
 	closeShell := registerShortCommand(server, cfg)
 	err = server.Run(ctx, &mcp.StdioTransport{})
 	switch {
