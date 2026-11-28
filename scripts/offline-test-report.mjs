@@ -47,9 +47,7 @@ function hasSeconds(seconds) {
 
 function goDurationSeconds(duration) {
   if (!duration || !/^(?:[\d.]+(?:ns|[uµμ]s|ms|s|m|h))+$/.test(duration)) return undefined
-  const [directory, mode = 'offline'] = process.argv.slice(2)
-const job = Object.hasOwn(testJobs, mode) ? mode : undefined
-const scale = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
+  const scale = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
   return [...duration.matchAll(/([\d.]+)(ns|[uµμ]s|ms|s|m|h)/g)]
     .reduce((total, [, value, unit]) => total + Number(value) * scale[unit], 0)
 }
@@ -228,6 +226,11 @@ function stageTimings() {
     shellTime('massd-steady', 'massd-steady.log')
     shellTime('massd-stress', 'massd-stress.log')
     shellTime('superagent-load', 'superagent.log')
+  } else if (mode === 'build') {
+    shellTime('massd-build', 'massd-build.log')
+    shellTime('web-build', 'web-build.log')
+    shellTime('static-checks-and-release-builds', 'static-checks.log')
+    shellTime('shared-go-fixture-build', 'go-fixture-build.log')
   } else {
     shellTime('massd-build', 'massd-build.log')
     shellTime('go-race', 'go-setup.log', { id: 'go-fixture-build', marker: 'Preparing Go race fixtures' })
@@ -282,14 +285,16 @@ function appendTimingSummary(summary, timings) {
   const wall = hasSeconds(timings.recordedStageWallSeconds)
     ? `Recorded stage wall time: **${seconds(timings.recordedStageWallSeconds)} s**. The total sums only measured outer stages.`
     : 'Recorded stage wall time is unavailable.'
-  summary.push('', '### Timing', '',
-    wall,
-    'Case time sums top-level Go tests and browser cases with elapsed times. Parallel cases can overlap.',
-    'Go subtests appear in the ranking. Fixture lifetimes overlap the Playwright run.',
-    '', '| Stage | Wall seconds | Parent stage |', '| --- | ---: | --- |')
+  summary.push('', '### Timing', '', wall)
+  if (mode !== 'build') {
+    summary.push('Case time sums top-level Go tests and browser cases with elapsed times. Parallel cases can overlap.',
+      'Go subtests appear in the ranking. Fixture lifetimes overlap the Playwright run.')
+  }
+  summary.push('', '| Stage | Wall seconds | Parent stage |', '| --- | ---: | --- |')
   for (const stage of timings.stages) {
     summary.push(`| ${stage.id} | ${seconds(stage.seconds)} | ${stage.parent ?? ''} |`)
   }
+  if (mode === 'build') return
   summary.push('', '| ISTQB level | Timed cases | Case seconds |', '| --- | ---: | ---: |')
   for (const row of timings.levels) {
     summary.push(`| ${row.level} | ${row.timedCases} | ${seconds(row.caseSeconds)} |`)
@@ -334,6 +339,8 @@ if (mode === 'performance') {
   })
   readLoad('superagent-load', integration, superagentTest, passed,
     { package: core, seconds: terminal ? Number(terminal[2]) : undefined })
+} else if (mode === 'build') {
+  // The build job reports elapsed build stages and runs no tests.
 } else if (job) {
   check('Go race suite', () => {
     const selection = json('selection.json')
@@ -354,30 +361,29 @@ writeJSON('packages.json', packages)
 const timings = timingReport(sourceSha)
 writeJSON('timings.json', timings)
 
-const summary = [
-  `## ${mode === 'performance' ? 'Offline performance' : job ? testJobs[job] : 'Offline tests'}`,
-  '',
-  `Commit \`${sourceSha}\`. Counts include test and subtest identities.`,
-  '',
-  '| ISTQB level | Passed | Failed | Skipped | Incomplete |',
-  '| --- | ---: | ---: | ---: | ---: |',
-]
-for (const level of levels) {
-  const counts = ['pass', 'fail', 'skip', 'incomplete'].map(status =>
-    rows.filter(row => row.level === level && row.status === status).length)
-  summary.push(`| ${level} | ${counts.join(' | ')} |`)
+const title = mode === 'build' ? 'Build and static checks' :
+  mode === 'performance' ? 'Offline performance' : job ? testJobs[job] : 'Offline tests'
+const summary = [`## ${title}`, '', `Commit \`${sourceSha}\`.`]
+if (mode !== 'build') {
+  summary.push('Counts include test and subtest identities.', '',
+    '| ISTQB level | Passed | Failed | Skipped | Incomplete |', '| --- | ---: | ---: | ---: | ---: |')
+  for (const level of levels) {
+    const counts = ['pass', 'fail', 'skip', 'incomplete'].map(status =>
+      rows.filter(row => row.level === level && row.status === status).length)
+    summary.push(`| ${level} | ${counts.join(' | ')} |`)
+  }
+  summary.push('', '### Selected cases', '', '| Configuration | Case | Result | Seconds |',
+    '| --- | --- | --- | ---: |')
+  for (const row of rows.filter(row => row.configuration === 'playwright-fixture' ||
+      mode === 'performance' || requiredGo[row.package]?.includes(row.test) ||
+      row.status === 'skip' || row.status === 'incomplete' ||
+      (row.status === 'fail' && !row.test.includes('/')))) {
+    const note = row.status === 'skip' && expectedSkips.has(row.test) ? ` (${expectedSkips.get(row.test)})` : ''
+    summary.push(`| ${row.configuration} | ${row.test.replaceAll('|', '\\|')} | ${row.status}${note} | ${row.seconds ?? ''} |`)
+  }
+  summary.push('', 'Real Agents, models, external Triggers and channels, recording generation, and release acceptance are on demand.')
+  summary.push('', 'See the job artifacts or local report directory for full identities, suite times, and logs.')
 }
-summary.push('', '### Selected cases', '', '| Configuration | Case | Result | Seconds |',
-  '| --- | --- | --- | ---: |')
-for (const row of rows.filter(row => row.configuration === 'playwright-fixture' ||
-    mode === 'performance' || requiredGo[row.package]?.includes(row.test) ||
-    row.status === 'skip' || row.status === 'incomplete' ||
-    (row.status === 'fail' && !row.test.includes('/')))) {
-  const note = row.status === 'skip' && expectedSkips.has(row.test) ? ` (${expectedSkips.get(row.test)})` : ''
-  summary.push(`| ${row.configuration} | ${row.test.replaceAll('|', '\\|')} | ${row.status}${note} | ${row.seconds ?? ''} |`)
-}
-summary.push('', 'Real Agents, models, external Triggers and channels, recording generation, and release acceptance are on demand.')
-summary.push('', 'See the job artifacts or local report directory for full identities, suite times, and logs.')
 appendTimingSummary(summary, timings)
 if (problems.length) summary.push('', '### Report errors', '', ...problems.map(problem => `- ${problem}`))
 const markdown = summary.join('\n') + '\n'

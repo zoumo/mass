@@ -30,29 +30,48 @@ jobs:
           mise exec -- go mod download
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
       - name: Build, lint, vet, and check format and OpenAPI
+        shell: bash
         env:
           MISE_OFFLINE: "true"
           GOPROXY: "off"
           GOSUMDB: "off"
           NPM_CONFIG_OFFLINE: "true"
         run: |
-          mise run massd:build:massd
-          mise run superagent:web:build
-          mise run check:static
+          report="$RUNNER_TEMP/mass-offline-build"
+          mkdir -p "$report"
+          git rev-parse HEAD > "$report/source-sha"
+          { time mise run massd:build:massd; } 2>&1 | tee "$report/massd-build.log"
+          { time mise run superagent:web:build; } 2>&1 | tee "$report/web-build.log"
+          { time mise run check:static; } 2>&1 | tee "$report/static-checks.log"
       - name: Build shared test binaries and plan the three test jobs
         shell: bash
         env:
           MISE_OFFLINE: "true"
         run: |
           bundle="$RUNNER_TEMP/mass-offline"
-          mise exec -- bash scripts/build-offline-ci.sh "$bundle" | tee "$bundle-build.log"
+          { time mise exec -- bash scripts/build-offline-ci.sh "$bundle"; } 2>&1 | tee "$RUNNER_TEMP/mass-offline-build/go-fixture-build.log"
           tar -C "$bundle" -czf "$RUNNER_TEMP/mass-offline.tar.gz" .
+      - name: Report build timings
+        if: ${{ always() }}
+        env:
+          MISE_OFFLINE: "true"
+        run: |
+          report="$RUNNER_TEMP/mass-offline-build"
+          if [ -d "$report" ]; then
+            mise exec -- node scripts/offline-test-report.mjs "$report" build
+            cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload build reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-reports-build
+          path: ${{ runner.temp }}/mass-offline-build/
+          overwrite: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: shared-offline-fixtures
-          path: |
-            ${{ runner.temp }}/mass-offline.tar.gz
-            ${{ runner.temp }}/mass-offline-build.log
+          path: ${{ runner.temp }}/mass-offline.tar.gz
           compression-level: 0
           if-no-files-found: error
           overwrite: true

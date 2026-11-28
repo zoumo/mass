@@ -137,9 +137,9 @@ func newHarness(t *testing.T) *harness {
 	dir := t.TempDir()
 	h := &harness{t: t, ctx: ctx, root: root, tool: filepath.Join(dir, "agent-replay"), daemon: filepath.Join(dir, "massd")}
 	t.Cleanup(cancel)
-	h.command("go", "build", "-mod=readonly", "-o", h.tool, replayCommandPackage)
+	h.buildFixture(h.tool, "agent-replay", replayCommandPackage)
 	requirePinnedSDK(t, h.tool)
-	h.command("go", "build", "-mod=readonly", "-o", h.daemon, "../cmd/massd")
+	h.buildFixture(h.daemon, "mass-integration/massd", "../cmd/massd")
 	requirePinnedSDK(t, h.daemon)
 	return h
 }
@@ -163,6 +163,15 @@ func requirePinnedSDK(t *testing.T, executable string) {
 	require.Equal(t, sdkModule, module.Path, "%s build info must include the Agent SDK", filepath.Base(executable))
 	require.Nil(t, module.Replace, "%s requires an unreplaced SDK module", filepath.Base(executable))
 	require.Equal(t, RuntimeSDKVersion, module.Version, "%s SDK version", filepath.Base(executable))
+}
+
+func (h *harness) buildFixture(path, fixture, pkg string) {
+	h.t.Helper()
+	if shared := testpeer.SharedBinary(fixture); shared != "" {
+		require.NoError(h.t, testpeer.InstallBinary(shared, path))
+		return
+	}
+	h.command("go", "build", "-mod=readonly", "-o", path, pkg)
 }
 
 func (h *harness) command(name string, args ...string) string {
@@ -805,7 +814,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		c.project, err = filepath.EvalSymlinks(prepared.Workspace)
 		require.NoError(h.t, err)
 		adapter := filepath.Join(session, "claude-replay")
-		h.command("go", "-C", h.root, "build", "-o", adapter, "../internal/recordingtest/cmd/claudereplay")
+		h.buildFixture(adapter, "claude-replay", "../internal/recordingtest/cmd/claudereplay")
 		launcher := quote(adapter)
 		if c.legacyPermissions {
 			launcher += " --legacy-permissions"
@@ -819,7 +828,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	} else if c.legacyPermissions {
 		executable = filepath.Join(session, "codex-mock-launcher")
 		adapter := filepath.Join(session, "codex-replay")
-		h.command("go", "build", "-o", adapter, "../internal/recordingtest/cmd/codexreplay")
+		h.buildFixture(adapter, "codex-replay", "../internal/recordingtest/cmd/codexreplay")
 		launcher := quote(adapter) + " " + quote(filepath.Join(session, codexReplayReceipt)) + " " + quote(prepared.Connections[0].Launcher)
 		require.NoError(h.t, os.WriteFile(executable, []byte("#!/bin/sh\nexec "+launcher+" \"$@\"\n"), 0o700))
 	}

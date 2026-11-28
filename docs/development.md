@@ -70,7 +70,7 @@ on demand. Real recording also requires an explicit invocation. See the
 Each local gate run prints its directory under `.cache/ci/offline.*`. Use
 `mise run test:report -- REPORT_DIR` to rebuild its ISTQB summary. For a
 GitHub job artifact, append the job's layer key (`component`,
-`component-integration`, or `system`) to the same command. `cases.json` records the level, execution configuration, package or spec,
+`component-integration`, `system`, or `build`) to the same command. `cases.json` records the level, execution configuration, package or spec,
 case and subcase name, status, and elapsed time. Playwright also records the
 project. Use those fields to compare identities across runs. Inspect the
 `go.jsonl` and `playwright.json` logs for assertions, and `go-setup.log`,

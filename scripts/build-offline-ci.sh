@@ -20,6 +20,9 @@ build testdws -race ./superagent/triggers/internal/testdws
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/integration/testdata/live-config-peer
 build claude-mcp-peer ./superagent/pkg/core/testdata/claude-mcp-peer
+build agent-replay github.com/zoumo/agent-sdk-go/cmd/agent-replay
+build claude-replay ./internal/recordingtest/cmd/claudereplay
+build codex-replay ./internal/recordingtest/cmd/codexreplay
 build mass-integration/massd ./cmd/massd
 build mass-integration/massctl ./cmd/massctl
 build mass-integration/mass-testpeer-codex ./internal/testpeer/cmd/testpeer

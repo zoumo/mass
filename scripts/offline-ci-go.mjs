@@ -11,7 +11,10 @@ const packages = [
   './massd/examples/sdkprobe', './internal/...', './cmd/massd/...', './cmd/massctl/...',
   './cmd/mass-record-diagnose/...', './extensions/cua/...', './superagent/...', './cmd/superagent/...',
 ]
-const flags = ['-race', '-count=1', '-p', '2', '-parallel', '4', '-timeout=900s']
+const packageConcurrency = 2
+const testConcurrency = 4
+const timeout = '900s'
+const flags = ['-p', String(packageConcurrency), '-parallel', String(testConcurrency), '-timeout=' + timeout]
 
 function command(program, args, options) {
   const result = spawnSync(program, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'inherit'], ...options })
@@ -78,16 +81,16 @@ async function runLayer() {
   if (ordinary.length) {
     const file = join(report, 'go-packages.jsonl')
     logs.push(file)
-    passed = await runToLog(['test', '-json', ...flags, ...ordinary.map(entry => './' + entry.package)], process.cwd(), file)
+    passed = await runToLog(['test', '-json', '-race', '-count=1', ...flags, ...ordinary.map(entry => './' + entry.package)], process.cwd(), file)
   }
   // Match the existing package concurrency while reusing one test executable per shared package.
-  for (let start = 0; start < shared.length; start += 2) {
-    const outcomes = await Promise.all(shared.slice(start, start + 2).map(entry => {
+  for (let start = 0; start < shared.length; start += packageConcurrency) {
+    const outcomes = await Promise.all(shared.slice(start, start + packageConcurrency).map(entry => {
       const file = join(report, entry.package.replaceAll('/', '-') + '.jsonl')
       logs.push(file)
       const pattern = `^(${entry.tests.join('|')})$`
       const args = ['tool', 'test2json', '-t', '-p', root + entry.package, join(fixtures, entry.binary),
-        '-test.v=test2json', '-test.count=1', '-test.parallel=4', '-test.timeout=900s', '-test.paniconexit0', '-test.run', pattern]
+        '-test.v=test2json', '-test.count=1', '-test.parallel=' + testConcurrency, '-test.timeout=' + timeout, '-test.paniconexit0', '-test.run', pattern]
       return runToLog(args, resolve(entry.package), file)
     }))
     passed = passed && outcomes.every(Boolean)
@@ -96,6 +99,8 @@ async function runLayer() {
   if (!passed) process.exitCode = 1
 }
 
-if (operation === 'prepare') buildPlan()
+if (operation === 'local') {
+  command('bash', ['scripts/test-superagent-go.sh', fixtureDirectory, '-json', ...flags, ...packages], { stdio: 'inherit' })
+} else if (operation === 'prepare') buildPlan()
 else if (operation === 'run') await runLayer()
 else throw new Error(`Unknown operation ${operation}`)

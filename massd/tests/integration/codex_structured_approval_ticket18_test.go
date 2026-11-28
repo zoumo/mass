@@ -149,6 +149,11 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 			t.Logf("owned peer pid=%s reaped=%t", pid, reaped)
 		}
 	})
+	t.Cleanup(func() {
+		for _, receipt := range []string{"child-receipt", "root-receipt"} {
+			assert.NoError(t, os.WriteFile(filepath.Join(dir, receipt), nil, 0o600))
+		}
+	})
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir, "CHOICES": choices})}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx(t), "agent")
@@ -262,6 +267,7 @@ approvalLoop:
 				childAnswer := map[string]any{"outcome": "selected", "optionId": p.Request.Options[0].OptionID}
 				require.NoError(t, client.Answer(ctx(t), ref, string(p.Interaction), childAnswer, &receipt))
 				require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "child-receipt"), nil, 0o600))
 				childAnswered = true
 				continue
 			}
@@ -302,6 +308,7 @@ approvalLoop:
 			require.NoError(t, client.Answer(ctx(t), ref, string(p.Interaction), valid, &receipt))
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
 			require.Nil(t, receipt.Evidence.NativeAccepted)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "root-receipt"), nil, 0o600))
 			require.Error(t, client.Answer(ctx(t), ref, string(p.Interaction), valid, nil), "consumed authority cannot answer twice")
 			answered = true
 		}
