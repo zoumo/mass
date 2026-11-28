@@ -21,6 +21,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -231,11 +232,15 @@ func TestOperatorAndEmbeddedMASSViaDeploymentAddress(t *testing.T) {
 func checkMassctlMountedSession(t *testing.T, mount, token string, binding core.SessionBinding) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "massctl")
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "./cmd/massctl")
-	build.Dir = "../../.."
-	build.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
-	log, err := build.CombinedOutput()
-	require.NoError(t, err, "%s", log)
+	if shared := testpeer.SharedBinary("mass-integration/massctl"); shared != "" {
+		require.NoError(t, testpeer.InstallBinary(shared, bin))
+	} else {
+		build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "./cmd/massctl")
+		build.Dir = "../../.."
+		build.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
+		log, err := build.CombinedOutput()
+		require.NoError(t, err, "%s", log)
+	}
 	for _, base := range []string{mount, mount + "/"} {
 		command := exec.CommandContext(t.Context(), bin, "--timeout", "5s", "--url", base, "-o", "json", "session", "get", binding.SessionID)
 		command.Env = []string{"MASS_TOKEN=" + token}

@@ -104,6 +104,12 @@ env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", GOTOOLCHAIN = "local" 
 run = [
   { task = "massd:build:massd" },
   "mise run test:offline -- \"$PWD/bin/massd\"",
+  { task = "check:static" },
+]
+
+[tasks."check:static"]
+description = "Check lint, vet, formatting, and release builds with the prepared Web assets"
+run = [
   { task = "lint" },
   { task = "superagent:vet" },
   { task = "build:checked" },

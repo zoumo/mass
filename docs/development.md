@@ -25,8 +25,12 @@ the CUA MCP.
 
 Run `mise run test` for the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
-builds, formatting, and an OpenAPI check. GitHub Actions runs `check` for
-pull request creation, updates, and reopening.
+builds, formatting, and an OpenAPI check. GitHub Actions runs four checks for
+pull request creation, updates, and reopening. Build and static checks build
+the release binaries, Go fixtures and shared race test binaries, and Web
+assets. The Component Testing, Component Integration Testing, and System
+Testing jobs use disjoint test selections from one source inventory. They
+reuse the prepared artifacts for packages and fixtures shared by layers.
 Use one of these commands per run. The separate package and diagnostic
 tasks remain available for focused reruns. The gate builds the Web assets
 once and reuses the release-built massd for the controlled smoke harness.
@@ -63,16 +67,18 @@ on demand. Real recording also requires an explicit invocation. See the
 
 ## Read the case reports
 
-Each gate run prints its directory under `.cache/ci/offline.*`. Use
-`mise run test:report -- REPORT_DIR` to rebuild the ISTQB summary from that
-run. `cases.json` records the level, execution configuration, package or spec,
+Each local gate run prints its directory under `.cache/ci/offline.*`. Use
+`mise run test:report -- REPORT_DIR` to rebuild its ISTQB summary. For a
+GitHub job artifact, append the job's layer key (`component`,
+`component-integration`, or `system`) to the same command. `cases.json` records the level, execution configuration, package or spec,
 case and subcase name, status, and elapsed time. Playwright also records the
 project. Use those fields to compare identities across runs. Inspect the
 `go.jsonl` and `playwright.json` logs for assertions, and `go-setup.log`,
 `packages.json`, `web-build.log`, and `playwright.log` for build, startup,
 cleanup, and timing evidence. GitHub Actions uploads the reports and
 available failure traces. The report fails for duplicate identities in a
-configuration, missing required cases, and unexpected skips.
+configuration, missing required cases, and unexpected skips. Each Go job also
+checks its observed test starts and package results against its selection.
 
 ```sh
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json

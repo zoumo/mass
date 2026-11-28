@@ -483,13 +483,17 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	require.NoError(t, os.Mkdir(native, 0o700))
 	require.NoError(t, os.Mkdir(config, 0o700))
 	peer := filepath.Join(temp, "claude-wire-peer")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", peer, "./tests/integration/testdata/ticket14-recovery-peer")
-	cmd.Dir = "../../../massd"
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	if shared := testpeer.SharedBinary("mass-integration/fixtures/ticket14-recovery-peer"); shared != "" {
+		require.NoError(t, testpeer.InstallBinary(shared, peer))
+	} else {
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", peer, "./tests/integration/testdata/ticket14-recovery-peer")
+		cmd.Dir = "../../../massd"
+		cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+	}
 	launcher := buildClaudeMCPPeer(t, temp)
-	workspace, err = filepath.EvalSymlinks(temp)
+	workspace, err := filepath.EvalSymlinks(temp)
 	require.NoError(t, err)
 	project = filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(workspace, "-"))
 	endpoint, c, _ = startNativeMassd(t, massd, resource.RuntimeSpec{
@@ -506,6 +510,10 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 func buildClaudeMCPPeer(t *testing.T, dir string) string {
 	t.Helper()
 	launcher := filepath.Join(dir, "claude-with-mcp")
+	if shared := testpeer.SharedBinary("claude-mcp-peer"); shared != "" {
+		require.NoError(t, testpeer.InstallBinary(shared, launcher))
+		return launcher
+	}
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", launcher, "./pkg/core/testdata/claude-mcp-peer")
 	cmd.Dir = "../.."
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")

@@ -13,10 +13,10 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  offline:
-    name: Component, Component Integration, and System Testing
+  build:
+    name: Build and static checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -25,26 +25,86 @@ jobs:
         with:
           version: "2026.5.3"
           cache: false
-      - name: Prepare Go modules, Web dependencies, and the locked browser
+      - name: Prepare Go and Web dependencies
         run: |
           mise exec -- go mod download
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
-          mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
-      - name: Run the offline gate
+      - name: Build, lint, vet, and check format and OpenAPI
         env:
           MISE_OFFLINE: "true"
           GOPROXY: "off"
           GOSUMDB: "off"
           NPM_CONFIG_OFFLINE: "true"
-          MASS_PLAYWRIGHT_CHROMIUM: "1"
-        run: mise run check
+        run: |
+          mise run massd:build:massd
+          mise run superagent:web:build
+          mise run check:static
+      - name: Build shared test binaries and plan the three test jobs
+        shell: bash
+        env:
+          MISE_OFFLINE: "true"
+        run: |
+          bundle="$RUNNER_TEMP/mass-offline"
+          mise exec -- bash scripts/build-offline-ci.sh "$bundle" | tee "$bundle-build.log"
+          tar -C "$bundle" -czf "$RUNNER_TEMP/mass-offline.tar.gz" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shared-offline-fixtures
+          path: |
+            ${{ runner.temp }}/mass-offline.tar.gz
+            ${{ runner.temp }}/mass-offline-build.log
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  tests:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {layer: component, name: Component Testing}
+          - {layer: component-integration, name: Component Integration Testing}
+          - {layer: system, name: System Testing}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: "2026.5.3"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shared-offline-fixtures
+          path: ${{ runner.temp }}/mass-offline-download
+      - name: Restore fixtures and prepare Go modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/mass-offline"
+          tar -C "$RUNNER_TEMP/mass-offline" -xzf "$RUNNER_TEMP/mass-offline-download/mass-offline.tar.gz"
+          mise exec -- go mod download
+      - name: Prepare Web dependencies and the locked Chromium
+        if: matrix.layer == 'system'
+        run: |
+          mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
+          mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
+      - name: Run selected offline tests and verify the execution inventory
+        env:
+          LAYER: ${{ matrix.layer }}
+          MISE_OFFLINE: "true"
+          NPM_CONFIG_OFFLINE: "true"
+        run: mise exec -- bash scripts/run-offline-ci.sh "$LAYER" "$RUNNER_TEMP/mass-offline" "$PWD/.cache/ci/$LAYER"
       - name: Upload logs and case reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: offline-reports
+          name: offline-reports-${{ matrix.layer }}
+          overwrite: true
           include-hidden-files: true
           path: |
-            .cache/ci/offline.*
+            .cache/ci/${{ matrix.layer }}
             superagent/web/test-results/
             superagent/web/playwright-report/

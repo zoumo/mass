@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 const parentFixtureDirEnv = "MASS_INTEGRATION_PARENT_FIXTURES"
@@ -19,9 +21,13 @@ var fixtureBuilds sync.Map // target -> func() (string, error)
 
 func integrationBinary(ctx context.Context, name, target string) (string, error) {
 	path := filepath.Join(root, name)
-	if parent := os.Getenv(parentFixtureDirEnv); parent != "" {
-		if err := os.Link(filepath.Join(parent, name), path); err != nil {
-			return "", fmt.Errorf("link %s into child suite: %w", name, err)
+	parent := os.Getenv(parentFixtureDirEnv)
+	if parent == "" {
+		parent = testpeer.SharedBinary("mass-integration")
+	}
+	if parent != "" {
+		if err := testpeer.InstallBinary(filepath.Join(parent, name), path); err != nil {
+			return "", fmt.Errorf("install %s into suite: %w", name, err)
 		}
 		return path, nil
 	}

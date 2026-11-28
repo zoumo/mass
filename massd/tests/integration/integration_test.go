@@ -112,7 +112,7 @@ func TestMain(m *testing.M) {
 			mock, err = testpeer.Link(root, "codex", filepath.Join(parent, "mass-testpeer-codex"))
 		} else {
 			mock, err = testpeer.Build(setupCtx, root, "codex")
-			if err == nil {
+			if err == nil && testpeer.SharedBinary("mass-integration") == "" {
 				fmt.Println("built integration binary github.com/zoumo/mass/internal/testpeer/cmd/testpeer")
 			}
 		}

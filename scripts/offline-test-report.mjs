@@ -1,23 +1,13 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import {
+  levels, root, core, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, integration, system, testJobs,
+} from './offline-test-levels.mjs'
+
 const [directory, mode = 'offline'] = process.argv.slice(2)
-const component = 'Component Testing'
-const integration = 'Component Integration Testing'
-const system = 'System Testing'
-const external = 'System Integration Testing'
-const acceptance = 'Acceptance Testing'
-const levels = [component, integration, system, external, acceptance]
-const root = 'github.com/zoumo/mass/'
-const core = 'superagent/pkg/core'
-const replay = 'massd/tests/simulation'
-const massIntegration = 'massd/tests/integration'
+const job = Object.hasOwn(testJobs, mode) ? mode : undefined
 const scale = 'massd/pkg/eventstore/file'
-const smoke = 'internal/testpeer/cmd/massd-smoke'
-const browserFixtures = {
-  TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
-  TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
-}
 const requiredGo = {
   [core]: ['TestSystemIssueQuotedReply', 'TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
   [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite', 'TestTicket08ContinuousInputWithApproval'],
@@ -34,28 +24,6 @@ const expectedSkips = new Map([
   ['TestTriggerDispatchPerformance', 'scheduled performance suite'],
   ...Object.keys(browserFixtures).map(name => [name, 'Playwright fixture configuration']),
 ])
-
-function goLevel(pkg, test) {
-  const top = test.split('/')[0]
-  if (top === 'TestWatchdogRealCodex' || top === 'TestRecordingDiagnosticCodexMassSmoke') return external
-  if (pkg === smoke && top !== 'TestSmokeRejectsInvalidCandidate') return integration
-  if (pkg === replay) {
-    return /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system
-  }
-  if (pkg === massIntegration) {
-    return /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
-      ? system : integration
-  }
-  if (pkg === core) {
-    if (top === 'TestSystemIssueQuotedReply' || Object.hasOwn(browserFixtures, top)) return system
-    return /^Test(PermanentHandshakeRejection|CoreProbesWithoutAdmission|IssueSubmissionReceipt|IssueDeliveredWithoutLiveObservation|ScheduledTaskRules?|ScheduledTaskNewYorkLeapYearEnd|EventCandidates|SessionReuseRequiresMatchingProfileAndLocation|RoleMCPEndpointDefaultsToLoopback|StartupQueryIndexNamesMatchSchema|ReadAllowedHostsConfig|MCPHTTPRouteContract)/.test(top)
-      ? component : integration
-  }
-  if (pkg === 'massd' || pkg === 'massd/pkg/service' || pkg === 'massd/examples/sdkprobe' ||
-      /^superagent\/(pkg\/watchdog|triggers\/(dws|github))(\/|$)/.test(pkg) ||
-      pkg === 'cmd/superagent/subcommand') return integration
-  return component
-}
 
 const rows = []
 const problems = []
@@ -79,7 +47,9 @@ function hasSeconds(seconds) {
 
 function goDurationSeconds(duration) {
   if (!duration || !/^(?:[\d.]+(?:ns|[uµμ]s|ms|s|m|h))+$/.test(duration)) return undefined
-  const scale = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
+  const [directory, mode = 'offline'] = process.argv.slice(2)
+const job = Object.hasOwn(testJobs, mode) ? mode : undefined
+const scale = { ns: 1e-9, us: 1e-6, 'µs': 1e-6, 'μs': 1e-6, ms: 1e-3, s: 1, m: 60, h: 3600 }
   return [...duration.matchAll(/([\d.]+)(ns|[uµμ]s|ms|s|m|h)/g)]
     .reduce((total, [, value, unit]) => total + Number(value) * scale[unit], 0)
 }
@@ -88,9 +58,10 @@ function goTerminal(log, test) {
   return log.match(new RegExp('--- (PASS|FAIL): ' + test + ' \\(([\\d.]+)s\\)'))
 }
 
-function readGo(file, configuration, required) {
+function readGo(file, configuration, required, selection) {
   const cases = new Map()
   const packageStarts = new Map()
+  const completedPackages = new Set()
   const firstTests = new Map()
   for (const line of read(file).trim().split('\n').filter(Boolean)) {
     const { Package, Test, Action, Elapsed, Time } = JSON.parse(line)
@@ -99,6 +70,8 @@ function readGo(file, configuration, required) {
     if (!Test) {
       if (Action === 'start' && Number.isFinite(Date.parse(Time))) packageStarts.set(pkg, Date.parse(Time))
       if (['pass', 'fail', 'skip'].includes(Action)) {
+        if (completedPackages.has(pkg)) problems.push(`${pkg}: duplicate package completion`)
+        completedPackages.add(pkg)
         packages.push({ package: pkg, configuration, status: Action, seconds: Elapsed,
           secondsBeforeFirstTest: firstTests.get(pkg) })
       }
@@ -124,6 +97,24 @@ function readGo(file, configuration, required) {
       }
       row.status = Action
       row.seconds = Elapsed
+    }
+  }
+
+  if (selection) {
+    const expectedPackages = new Set(selection.map(({ package: pkg }) => pkg))
+    const expectedCases = new Set(selection.flatMap(({ package: pkg, tests }) => tests.map(test => `${pkg} ${test}`)))
+    for (const pkg of expectedPackages) {
+      if (!completedPackages.has(pkg)) problems.push(`${pkg}: missing package completion`)
+    }
+    for (const pkg of completedPackages) {
+      if (!expectedPackages.has(pkg)) problems.push(`${pkg}: unexpected package completion`)
+    }
+    for (const identity of expectedCases) {
+      if (!cases.has(identity)) problems.push(`${identity}: missing planned test`)
+    }
+    for (const identity of cases.keys()) {
+      const [pkg, test] = identity.split(' ')
+      if (!expectedCases.has(`${pkg} ${test.split('/')[0]}`)) problems.push(`${identity}: ran outside its test job`)
     }
   }
 
@@ -343,6 +334,14 @@ if (mode === 'performance') {
   })
   readLoad('superagent-load', integration, superagentTest, passed,
     { package: core, seconds: terminal ? Number(terminal[2]) : undefined })
+} else if (job) {
+  check('Go race suite', () => {
+    const selection = json('selection.json')
+    const required = Object.fromEntries(Object.entries(requiredGo).map(([pkg, tests]) =>
+      [pkg, tests.filter(test => goJob(pkg, test) === job)]))
+    readGo('go.jsonl', 'go-race', required, selection)
+  })
+  if (job === 'system') check('Playwright', readPlaywright)
 } else {
   check('Go race suite', () => readGo('go.jsonl', 'go-race', requiredGo))
   check('Playwright', readPlaywright)
@@ -356,7 +355,7 @@ const timings = timingReport(sourceSha)
 writeJSON('timings.json', timings)
 
 const summary = [
-  `## ${mode === 'performance' ? 'Offline performance' : 'Offline tests'}`,
+  `## ${mode === 'performance' ? 'Offline performance' : job ? testJobs[job] : 'Offline tests'}`,
   '',
   `Commit \`${sourceSha}\`. Counts include test and subtest identities.`,
   '',
