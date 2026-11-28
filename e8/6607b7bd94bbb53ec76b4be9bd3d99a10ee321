@@ -1,0 +1,25 @@
+massd/tests/integration/inject_test.go
+  s_fa54ec6a465003::t_b4d44c4d1e70be 30,39-45,48,55
+massd/tests/integration/live_config_test.go
+  s_fa54ec6a465003::t_e6018a15144774 115-116,118-122,169-173,178,190,241,264,276-282
+massd/tests/integration/prompt_disconnect_test.go
+  s_fa54ec6a465003::t_9eca22c21f94a7 1-208
+massd/tests/integration/store_broadcast_test.go
+  s_fa54ec6a465003::t_b3d79e50c1c770 5,9,129-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e86607b7bd94bbb53ec76b4be9bd3d99a10ee321",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
