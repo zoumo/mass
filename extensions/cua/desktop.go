@@ -8,27 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	_ "embed"
-
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-// The macOS input schemas come from cua-driver 0.63.1's describe command.
-// Keep discovery independent of whether the configured computers are online.
-//
-//go:embed desktop_tools.json
-var desktopToolsJSON []byte
-
-type desktopTool struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	InputSchema struct {
-		Type                 string         `json:"type"`
-		AdditionalProperties bool           `json:"additionalProperties"`
-		Properties           map[string]any `json:"properties"`
-		Required             []string       `json:"required,omitempty"`
-	} `json:"inputSchema"`
-}
 
 func registerDesktopTools(server *mcp.Server, cfg *config) (func() error, error) {
 	sessions := make(map[string]*officialMCPSession)
@@ -76,18 +57,9 @@ func registerDesktopTools(server *mcp.Server, cfg *config) (func() error, error)
 }
 
 func desktopArguments(cfg *config, raw json.RawMessage, properties map[string]any) (*computer, map[string]json.RawMessage, error) {
-	args := make(map[string]json.RawMessage)
-	if len(raw) > 0 && (json.Unmarshal(raw, &args) != nil || args == nil) {
-		return nil, nil, errors.New("arguments to Cua Driver must be an object")
-	}
-	for key := range args {
-		if _, known := properties[key]; !known {
-			return nil, nil, errors.New("unknown argument for Cua Driver tool")
-		}
-	}
-	var id *string
-	if value, exists := args["computer_id"]; exists && (json.Unmarshal(value, &id) != nil || id == nil) {
-		return nil, nil, errors.New("computer_id must be a string")
+	id, args, err := parseDesktopArguments(raw, properties)
+	if err != nil {
+		return nil, nil, err
 	}
 	target, err := cfg.resolveComputer(id)
 	if err != nil {
@@ -97,9 +69,6 @@ func desktopArguments(cfg *config, raw json.RawMessage, properties map[string]an
 		return nil, nil, errors.New("no Cua Driver is configured for this computer")
 	}
 
-	// Only computer_id belongs to the bridge. Keep Driver arguments in their
-	// original JSON form so IDs and nested selectors reach it unchanged.
-	delete(args, "computer_id")
 	return target, args, nil
 }
 
