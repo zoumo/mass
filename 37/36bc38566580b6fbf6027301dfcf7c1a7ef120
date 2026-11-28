@@ -1,0 +1,51 @@
+extensions/cua/config.go
+  s_baf26e9b635f09::t_65f456dd48e9d2 14-16
+superagent/compose.example.yaml
+  s_baf26e9b635f09::t_0fc9ed46fe6aca 39
+extensions/cua/static_process_test.go
+  s_baf26e9b635f09::t_65f456dd48e9d2 6,8-9,24,42-45,47-60,64-65,135-136
+extensions/cua/pty_tools.go
+  s_baf26e9b635f09::t_5043960381688f 22
+superagent/docs/migrate-single-service.md
+  s_baf26e9b635f09::t_2da132aac34125 34
+extensions/cua/config_test.go
+  s_baf26e9b635f09::t_5043960381688f 17
+superagent/config.example.yaml
+  s_baf26e9b635f09::t_0fc9ed46fe6aca 35
+extensions/cua/pty_test.go
+  s_baf26e9b635f09::t_65f456dd48e9d2 15,17-21,52-54,201,212-213,217-220,225,237-240,245-247
+extensions/cua/process_relay_test.go
+  s_baf26e9b635f09::t_65f456dd48e9d2 76,84-94,138,254,365,413
+Makefile
+  s_baf26e9b635f09::t_5043960381688f 9,53
+extensions/cua/static_relay.go
+  s_baf26e9b635f09::t_5043960381688f 168
+superagent/README.md
+  s_baf26e9b635f09::t_2da132aac34125 194,196-198
+  s_baf26e9b635f09::t_f806668af9318e 121-123
+  s_baf26e9b635f09::t_0fc9ed46fe6aca 89-108,110-120,124-189,192-193,195,199-209,216
+  s_baf26e9b635f09::t_88464c24dfae1a 109
+  s_baf26e9b635f09::t_7c3a3afe652cef 210-215
+extensions/cua/pty.go
+  s_baf26e9b635f09::t_5043960381688f 51,57,63-64,66,70,80,85,91
+  s_baf26e9b635f09::t_65f456dd48e9d2 29-32
+  s_baf26e9b635f09::t_88464c24dfae1a 65,67-68
+extensions/cua/README.md
+  s_baf26e9b635f09::t_0fc9ed46fe6aca 1,3-5,7,9-11,15-17,21-23,25-27,31,36-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3736bc38566580b6fbf6027301dfcf7c1a7ef120",
+  "prompts": {},
+  "sessions": {
+    "s_baf26e9b635f09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a221ca-ad5a-7603-9b7a-5372a7bc6f12",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
