@@ -3,6 +3,7 @@ min_version = "2026.5.3"
 [tools]
 go = "1.26.10"
 golangci-lint = "2.12.2"
+node = "24.21.0"
 
 [env]
 GOFLAGS = "{{ env.GOFLAGS | default(value=\"\") | trim }} -mod=readonly"
@@ -78,4 +79,113 @@ run = [
   { task = "massd:test" },
   { task = "massd:build" },
   "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./cmd/cua-mcp/... ./extensions/cua/...",
+]
+
+[tasks.fmt]
+description = "Format massd and Superagent Go code"
+run = [{ task = "massd:fmt" }, { task = "superagent:fmt" }]
+
+[tasks.lint]
+description = "Lint massd and Superagent Go code"
+run = [{ task = "massd:lint" }, { task = "superagent:lint" }]
+
+[tasks.test]
+description = "Run offline Go race tests and the Superagent browser suite"
+run = [{ task = "massd:test" }, { task = "superagent:test" }, { task = "superagent:web:check" }]
+
+[tasks.build]
+description = "Build massd, massctl, CUA MCP, and Superagent with Web assets"
+run = [{ task = "massd:build" }, { task = "superagent:build" }]
+
+[tasks.check]
+description = "Run all offline checks for massd and Superagent"
+run = [{ task = "massd:check" }, { task = "superagent:check" }]
+
+[tasks."superagent:fmt"]
+description = "Format Superagent Go code"
+run = "golangci-lint fmt ./superagent/... ./cmd/superagent/..."
+
+[tasks."superagent:lint"]
+description = "Lint regular and coretest Superagent packages"
+run = [
+  "golangci-lint run ./superagent/... ./cmd/superagent/...",
+  "golangci-lint run --build-tags coretest ./superagent/... ./cmd/superagent/...",
+]
+
+[tasks."superagent:test"]
+description = "Run offline Superagent race tests with isolated Core binaries"
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = """
+set -eu
+test_bin=$(mktemp -d "${TMPDIR:-/tmp}/superagent-test.XXXXXX")
+trap 'rm -rf "$test_bin"' EXIT
+trap 'exit 1' HUP INT TERM
+go build -race -trimpath -o "$test_bin/superagent" ./cmd/superagent
+go build -race -trimpath -tags coretest -o "$test_bin/superagent-coretest" ./cmd/superagent
+SUPERAGENT_CORE="$test_bin/superagent" SUPERAGENT_CORE_CLOCK="$test_bin/superagent-coretest" \\
+    SUPERAGENT_TRIGGER_BINARY= TRIGGER_TEST_RACE=1 go test -race -count=1 -v -timeout=600s ./superagent/... ./cmd/superagent/...
+"""
+
+[tasks."superagent:vet"]
+description = "Vet regular and coretest Superagent packages offline"
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = [
+  "go vet ./superagent/... ./cmd/superagent/...",
+  "go vet -tags coretest ./superagent/... ./cmd/superagent/...",
+]
+
+[tasks."superagent:web:build"]
+description = "Install locked Web dependencies from cache and build Web assets"
+dir = "superagent/web"
+run = ["npm ci --offline --no-audit --no-fund", "npm run build"]
+
+[tasks."superagent:build:embedded"]
+description = "Compile Superagent with the already built Web assets"
+hide = true
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = ["mkdir -p bin", "go build -trimpath -tags superagentweb -o bin/superagent ./cmd/superagent"]
+
+[tasks."superagent:build"]
+description = "Build bin/superagent with its embedded Web assets"
+run = [{ task = "superagent:web:build" }, { task = "superagent:build:embedded" }]
+
+[tasks."superagent:web:test"]
+description = "Test the already built Web assets with Playwright and Chrome"
+hide = true
+dir = "superagent/web"
+run = "npm exec -- playwright test"
+
+[tasks."superagent:web:check"]
+description = "Build Web assets and run the Playwright browser suite"
+run = [{ task = "superagent:web:build" }, { task = "superagent:web:test" }]
+
+[tasks."superagent:openapi"]
+description = "Write the Superagent OpenAPI specification to stdout"
+quiet = true
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = "go run ./cmd/superagent openapi"
+
+[tasks."superagent:openapi:check"]
+description = "Compare generated OpenAPI with the checked-in specification"
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = """
+set -eu
+spec=$(mktemp)
+trap 'rm -f "$spec"' EXIT
+trap 'exit 1' HUP INT TERM
+go run ./cmd/superagent openapi > "$spec"
+diff -u superagent/openapi.json "$spec"
+"""
+
+[tasks."superagent:check"]
+description = "Check Superagent Go, OpenAPI, and Web"
+run = [
+  { task = "superagent:lint" },
+  { task = "superagent:test" },
+  { task = "superagent:vet" },
+  { task = "superagent:web:build" },
+  { task = "superagent:build:embedded" },
+  { task = "superagent:web:test" },
+  { task = "superagent:openapi:check" },
+  "golangci-lint fmt --diff ./superagent/... ./cmd/superagent/...",
 ]
