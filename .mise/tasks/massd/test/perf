@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+#MISE description="Measure a release-built massd with a controlled offline Agent"
+
+set -euo pipefail
+export GOWORK=off GOPROXY=off GOSUMDB=off
+exec go run ./massd/tests/performance "$@"
