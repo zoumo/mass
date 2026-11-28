@@ -146,14 +146,15 @@ func startCUACoreWithRelay(t *testing.T, relayURL string, idle time.Duration) (*
 	require.NoError(t, os.WriteFile(access, []byte(cuaTestAccessToken), 0o600))
 	token := filepath.Join(dir, "massd.token")
 	require.NoError(t, os.WriteFile(token, []byte("unused-massd-token"), 0o600))
-	server, err := StartWithContext(t.Context(), Config{
-		DataDir: filepath.Join(dir, "core"), Listen: "127.0.0.1:0",
-		Massd: &MassdConfig{Endpoint: "ws://127.0.0.1:1/apis/massd/jsonrpc", TokenFile: token},
-		RemoteComputer: &RemoteComputerConfig{CUA: CUAConfig{
-			RelayURL: relayURL,
-			Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},
-		}},
-	}, TelemetryOptions{})
+	config := testStoreConfig(t)
+	config.Listen = "127.0.0.1:0"
+	config.ExternalURL = "http://127.0.0.1:24370"
+	config.Massd = &MassdConfig{Endpoint: "ws://127.0.0.1:1/apis/massd/jsonrpc", TokenFile: token}
+	config.RemoteComputer = &RemoteComputerConfig{CUA: CUAConfig{
+		RelayURL: relayURL,
+		Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},
+	}}
+	server, err := StartWithContext(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	if idle > 0 {
 		// Use the production registration with a test-length idle timeout.

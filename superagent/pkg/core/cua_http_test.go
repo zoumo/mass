@@ -17,7 +17,13 @@ const cuaInitializeRequest = `{"jsonrpc":"2.0","id":1,"method":"initialize","par
 
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
-	for _, role := range []string{"router", "topic", "issue"} {
+	result, err := store.db.ExecContext(t.Context(), "UPDATE session_bindings SET token=? WHERE role=?",
+		"router-fixture-token", "router")
+	require.NoError(t, err)
+	count, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+	for _, role := range []string{"topic", "issue"} {
 		binding := SessionBinding{ID: role, Role: role, State: "ready"}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
