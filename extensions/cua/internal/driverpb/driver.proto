@@ -1,0 +1,42 @@
+// Copyright (c) 2025 Cua AI, Inc.
+// SPDX-License-Identifier: MIT
+//
+// CallTool protocol declarations from trycua/cua at cua-spacesd-v0.18.0.
+// https://github.com/trycua/cua/blob/cua-spacesd-v0.18.0/libs/cua/proto/cua/env/v1/driver.proto
+
+syntax = "proto3";
+
+package cua.env.v1;
+
+option go_package = "github.com/zoumo/mass/extensions/cua/internal/driverpb";
+
+import "google/protobuf/duration.proto";
+
+service DriverService {
+  rpc CallTool(CallToolRequest) returns (CallToolResponse);
+}
+
+message CallToolRequest {
+  string name = 1;
+  string arguments_json = 2;
+  google.protobuf.Duration timeout = 3;
+}
+
+message ToolImage {
+  bytes data = 1;
+  string mime_type = 2;
+}
+
+message ToolContent {
+  oneof content {
+    string text = 1;
+    ToolImage image = 2;
+    string json = 3;
+  }
+}
+
+message CallToolResponse {
+  repeated ToolContent content = 1;
+  string structured_json = 2;
+  bool is_error = 3;
+}

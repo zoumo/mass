@@ -1,7 +1,6 @@
 package cua
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -136,19 +135,4 @@ func safeWireError(err *jsonrpc.Error, token string) bool {
 		return false
 	}
 	return safeResponse([]any{err.Message, data}, token)
-}
-
-func safeResponse(response any, token string) bool {
-	encoded, err := json.Marshal(response)
-	if err != nil {
-		return false
-	}
-	quoted, err := json.Marshal(token)
-	return err == nil && !bytes.Contains(encoded, quoted[1:len(quoted)-1])
-}
-
-func toolError(err error) *mcp.CallToolResult {
-	var result mcp.CallToolResult
-	result.SetError(err)
-	return &result
 }

@@ -155,6 +155,7 @@ func (r *StaticRelay) resolveComputer(ctx context.Context, id *string) (*compute
 // RegisterTools installs the Relay tools on a fresh MCP server for one session.
 // A non-nil cleanup runs after that session's tool calls have drained.
 func (r *StaticRelay) RegisterTools(server *mcp.Server) func() error {
+	r.registerDesktopTools(server)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_computers",
 		Description: "List the computers currently connected to the Relay.",
