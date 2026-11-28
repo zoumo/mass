@@ -128,20 +128,26 @@ func Wait(t *testing.T, why string, fn func() bool) {
 
 func (p *Process) Endpoint(t *testing.T, key string) string {
 	t.Helper()
-	value := ""
-	Wait(t, "endpoint "+key+" "+p.Text(), func() bool {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
 		for line := range strings.SplitSeq(p.Text(), "\n") {
 			var v map[string]any
 			if json.Unmarshal([]byte(line), &v) == nil {
-				if s, ok := v[key].(string); ok {
-					value = s
-					return true
+				if endpoint, ok := v[key].(string); ok && endpoint != "" {
+					return endpoint
 				}
 			}
 		}
-		return false
-	})
-	return value
+		select {
+		case err := <-p.Done:
+			p.Done <- err
+			t.Fatalf("fixture exited before reporting %s: %v\n%s", key, err, p.Text())
+		default:
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("fixture startup timed out waiting for %s\n%s", key, p.Text())
+	return ""
 }
 
 func CorePath(t *testing.T) string {

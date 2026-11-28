@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
@@ -1020,10 +1021,14 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	require.Eventually(t, func() bool { return clock.Active() == 1 }, time.Second, time.Millisecond)
 
 	clock.Advance(time.Second)
-	require.Eventually(t, func() bool { return driver.closes.Load() == 1 }, time.Second, time.Millisecond)
-	current, err := svc.GetSession(resource.SessionRef{SessionID: loaded.Session.Status.SessionID})
-	require.NoError(t, err)
-	require.Equal(t, events.SessionState("offline"), current.Status.State)
+	ref := resource.SessionRef{SessionID: loaded.Session.Status.SessionID}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Equal(c, int32(1), driver.closes.Load())
+		current, err := svc.GetSession(ref)
+		if assert.NoError(c, err) {
+			assert.Equal(c, events.SessionState("offline"), current.Status.State)
+		}
+	}, time.Second, time.Millisecond)
 }
 
 func TestZeroIdleTimeoutDisablesAutomaticClose(t *testing.T) {

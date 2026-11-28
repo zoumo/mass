@@ -4,9 +4,11 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 func main() {
@@ -114,6 +116,7 @@ func main() {
 					panic("child approval was not answered exactly once")
 				}
 				childAnswered = true
+				waitForReceipt(dir, "child-receipt")
 				notify("serverRequest/resolved", map[string]any{"threadId": "approval-child", "requestId": "child-request"})
 				continue
 			}
@@ -126,6 +129,7 @@ func main() {
 			if err := os.WriteFile(filepath.Join(dir, "answer.json"), v.Result, 0o600); err != nil {
 				panic(err)
 			}
+			waitForReceipt(dir, "root-receipt")
 			notify("turn/completed", map[string]any{"threadId": "approval-session", "turn": map[string]any{"id": "approval-turn", "status": "completed", "items": []any{}}})
 			request("retired-request", "approval-session", "approval-turn")
 		default:
@@ -135,4 +139,21 @@ func main() {
 	if err := scan.Err(); err != nil {
 		panic(err)
 	}
+}
+
+// Keep native resolution after the public Answer acknowledgment for this successful scenario.
+func waitForReceipt(dir, name string) {
+	path := filepath.Join(dir, name)
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err := os.Stat(path)
+		if err == nil {
+			return
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			panic(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	panic("waiting for public approval receipt: " + name)
 }

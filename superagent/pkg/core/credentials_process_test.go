@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +32,7 @@ func TestCoreInstanceCredentialsProcess(t *testing.T) {
 	admin := instanceToken(t, adminPath)
 	trigger := instanceToken(t, triggerPath)
 	require.NotEqual(t, admin, trigger)
-	command := exec.CommandContext(t.Context(), build(t), "scheduled-tasks", "--config", f.config, "list")
+	command := coreTestCommand(t.Context(), build(t), "scheduled-tasks", "--config", f.config, "list")
 	output, err := command.CombinedOutput()
 	require.NoError(t, err, "%s", output)
 	require.JSONEq(t, `{"items":[]}`, string(output))

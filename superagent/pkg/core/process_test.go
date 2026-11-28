@@ -40,6 +40,9 @@ var (
 
 func build(t *testing.T) string {
 	t.Helper()
+	if path := os.Getenv("SUPERAGENT_CORE_CLOCK"); path != "" {
+		return path
+	}
 	buildOnce.Do(func() {
 		tags := "coretest"
 		if web.Assets() != nil {
@@ -55,6 +58,17 @@ func build(t *testing.T) string {
 		t.Fatal(buildErr)
 	}
 	return binary
+}
+
+// Keep race instrumentation on while letting Core test processes exit promptly.
+func coreRaceEnv() string {
+	return "GORACE=" + strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0")
+}
+
+func coreTestCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Env = append(cmd.Environ(), coreRaceEnv())
+	return cmd
 }
 
 func TestMain(m *testing.M) {
@@ -80,7 +94,7 @@ func TestObserveCoreResourceCLI(t *testing.T) {
 	run := func(args ...string) []byte {
 		t.Helper()
 		args = append([]string{"observe", "--endpoint", p.endpoint}, args...)
-		out, err := exec.CommandContext(t.Context(), build(t), args...).CombinedOutput()
+		out, err := coreTestCommand(t.Context(), build(t), args...).CombinedOutput()
 		require.NoError(t, err, "%s", out)
 		return out
 	}
@@ -177,11 +191,16 @@ func (f *fixture) startCommand(command, config string, env ...string) *process {
 	f.t.Helper()
 	p := &process{done: make(chan error, 1)}
 	p.cmd = exec.CommandContext(context.Background(), f.coreExecutable(), command, "--config", config)
+	if os.Getenv("SUPERAGENT_BROWSER_FIXTURE") != "" {
+		// Playwright signals the fixture's group. The Go fixture stops its own Core.
+		p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	home := filepath.Join(f.dir, "empty-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		f.t.Fatal(err)
 	}
 	p.cmd.Env = append([]string{"HOME=" + home, "PATH=" + home}, env...)
+	p.cmd.Env = append(p.cmd.Env, coreRaceEnv())
 	p.cmd.Stderr = &p.stderr
 	stdout, err := p.cmd.StdoutPipe()
 	if err != nil {
@@ -375,7 +394,7 @@ func errorCode(t *testing.T, status int, b []byte, wantStatus int, code string) 
 func (f *fixture) fails(code string) {
 	f.t.Helper()
 	cmd := exec.CommandContext(context.Background(), build(f.t), "serve", "--config", f.config)
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil || !bytes.Contains(out, []byte(code)) {
 		f.t.Fatalf("expected startup %s: %v %s", code, err, out)
@@ -441,7 +460,7 @@ func TestPublicIngressDurability(t *testing.T) {
 	require.Equal(t, r.Message.ThreadID, accepted.ThreadID)
 	// Queries through the shipped CLI require no source credential.
 	cmd := exec.CommandContext(context.Background(), build(t), "observe", "trigger-messages", accepted.MessageID, "--endpoint", p.endpoint)
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err != nil || !bytes.Contains(out, []byte(accepted.MessageID)) {
 		t.Fatalf("CLI: %v %s", err, out)
@@ -776,6 +795,10 @@ func TestObserverBrowserFixture(t *testing.T) {
 	if os.Getenv("SUPERAGENT_BROWSER_TEST") != "1" {
 		t.Skip("explicit browser fixture only")
 	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(signals)
+	started := time.Now()
 	f := fixtureAt(t)
 	// Keep a fixed explicit local port only for the browser runner's isolated fixture.
 	b, err := os.ReadFile(f.config)
@@ -798,10 +821,7 @@ func TestObserverBrowserFixture(t *testing.T) {
 		submit(t, p, f, r)
 	}
 	tieBrowserRouterRegistrations(t, f)
-	t.Logf("observer browser fixture ready at %s message=%s platform=%s/%s", p.endpoint, receipt.MessageID, runtime.GOOS, runtime.GOARCH)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(signals)
+	t.Logf("observer browser fixture ready at %s message=%s platform=%s/%s elapsed=%s", p.endpoint, receipt.MessageID, runtime.GOOS, runtime.GOARCH, time.Since(started))
 	<-signals
 }
 
@@ -899,7 +919,7 @@ func TestPublicSpecialDataPathAndCLIError(t *testing.T) {
 	p := f.start()
 	submit(t, p, f, input("special-path"))
 	cmd := exec.CommandContext(context.Background(), build(t), "observe", "trigger-messages", "--endpoint", p.endpoint, "--limit", "201")
-	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir}
+	cmd.Env = []string{"HOME=" + f.dir, "PATH=" + f.dir, coreRaceEnv()}
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatal("invalid read CLI succeeded")

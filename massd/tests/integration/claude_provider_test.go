@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -23,8 +22,7 @@ import (
 // Synthetic process evidence verifies the SDK bridge, not real Claude/model behavior.
 func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude-provider-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/claude-load-peer").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	linkFixture(t, bin, "claude-load-peer")
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	config, evidence := t.TempDir(), filepath.Join(t.TempDir(), "peer.jsonl")

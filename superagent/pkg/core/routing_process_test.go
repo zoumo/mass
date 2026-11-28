@@ -46,6 +46,7 @@ type routeDriver struct {
 	inputs        map[string][]runtime.Input
 	injects       map[string]int
 	sources       map[string]events.Source
+	rejectPrompt  func(string) error
 	injectErr     error
 	injectReceipt runtime.InjectReceipt
 	answer        func(string, any) (runtime.Acceptance, error)
@@ -91,6 +92,11 @@ func (*routeDriver) CancelHistoryLoad(context.Context, string, string) error {
 func (d *routeDriver) SendPrompt(_ context.Context, id string, input runtime.Input) (runtime.InputReceipt, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.rejectPrompt != nil {
+		if err := d.rejectPrompt(id); err != nil {
+			return runtime.InputReceipt{Result: "not_applied", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
+		}
+	}
 	d.inputs[id] = append(d.inputs[id], input)
 	return runtime.InputReceipt{Submission: "start", Result: "applied_new_work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
 }
@@ -778,6 +784,10 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	if os.Getenv("SUPERAGENT_ROUTING_BROWSER_TEST") != "1" {
 		t.Skip("explicit routing browser fixture only")
 	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(signals)
+	started := time.Now()
 	boundary := newRouteBoundary(t)
 	audit := &observerBrowserAudit{methods: make(map[string]int)}
 	boundary.url = proxyRPC(t, boundary.url, audit.recordRPC, func() {})
@@ -912,10 +922,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	t.Cleanup(channel.Close)
 	seedObserverOutbox(t, p, f, token, channel.URL)
 	serveObserverBrowserAudit(t, audit, boundary, f, p, topic, topicToken)
-	t.Logf("routing browser fixture ready endpoint=%s topic=%s", p.endpoint, topic.OwnerID)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(signals)
+	t.Logf("routing browser fixture ready endpoint=%s topic=%s elapsed=%s", p.endpoint, topic.OwnerID, time.Since(started))
 	<-signals
 	p.stop(t, false)
 	for _, credential := range []string{f.token, token, topicToken} {

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -155,7 +154,7 @@ func TestObserverTopicActivitySavedActions(t *testing.T) {
 		require.Empty(t, event.MessageID)
 	}
 	require.Equal(t, []string{"reopening", "cancellation", "blocker_resolved", "issue_created"}, kinds)
-	cli := exec.CommandContext(t.Context(), build(t), "observe", "topic-activity", topic.OwnerID, "--filter", "issue", "--endpoint", p.endpoint)
+	cli := coreTestCommand(t.Context(), build(t), "observe", "topic-activity", topic.OwnerID, "--filter", "issue", "--endpoint", p.endpoint)
 	body, err := cli.Output()
 	require.NoError(t, err)
 	var actual struct{ Items []topicEvent }

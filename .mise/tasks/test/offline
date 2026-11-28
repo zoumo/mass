@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+#MISE description="Run offline Component, Component Integration, and System Testing once"
+
+set -euo pipefail
+source scripts/offline-test-env.sh
+
+mkdir -p .cache/ci
+report=$(mktemp -d "$PWD/.cache/ci/offline.XXXXXX")
+echo "Offline test reports: $report"
+git rev-parse HEAD > "$report/source-sha"
+go env GOVERSION GOOS GOARCH > "$report/go-env"
+node --version > "$report/node-version"
+if [ "${MASS_PLAYWRIGHT_CHROMIUM:-}" = 1 ]; then
+  echo chromium > "$report/browser"
+else
+  echo chrome > "$report/browser"
+fi
+
+candidate=${1:-}
+if [ -z "$candidate" ]; then
+  test_bin=$(mktemp -d "${TMPDIR:-/tmp}/mass-release.XXXXXX")
+  trap 'rm -rf "$test_bin"' EXIT
+  trap 'exit 1' HUP INT TERM
+  candidate="$test_bin/massd"
+  echo 'Preparing release-built massd for the controlled smoke harness'
+  { time go build -trimpath -o "$candidate" ./cmd/massd; } 2>&1 | tee "$report/massd-build.log"
+fi
+
+status=0
+if {
+  time node scripts/offline-ci-go.mjs local "$candidate" > "$report/go.jsonl"
+} 2> >(tee "$report/go-setup.log" >&2); then
+  :
+else
+  status=1
+fi
+
+if ! { time mise run superagent:web:build; } 2>&1 | tee "$report/web-build.log"; then
+  status=1
+elif ! { time PLAYWRIGHT_JSON_OUTPUT_FILE="$report/playwright.json" \
+    mise run superagent:web:test; } 2>&1 | tee "$report/playwright.log"; then
+  status=1
+fi
+
+node scripts/offline-test-report.mjs "$report" || status=1
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$report/summary.md" ]; then
+  cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"

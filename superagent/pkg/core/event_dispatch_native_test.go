@@ -34,6 +34,9 @@ var dispatchBuild struct {
 
 func dispatchBinaries(t *testing.T) (string, string) {
 	t.Helper()
+	if massd := testpeer.SharedBinary("massd-race"); massd != "" {
+		return massd, testpeer.SharedBinary("live-config-peer-race")
+	}
 	dispatchBuild.Do(func() {
 		dir := filepath.Dir(binary)
 		dispatchBuild.massd = filepath.Join(dir, "massd")

@@ -21,6 +21,7 @@ import (
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
@@ -100,9 +101,10 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 	boundary := newRouteBoundary(t)
 	var drop atomic.Bool
 	drop.Store(true)
+	var dropped atomic.Int32
 	retryBoundary := &routeBoundary{url: dropRPCResponse(t, boundary.url, func(method string) bool {
 		return method == "session.prompt" && drop.Swap(false)
-	}, func() {})}
+	}, func() { dropped.Add(1) })}
 
 	receiver, spans := coreOTLPReceiver(t, os.Getenv("SUPERAGENT_ACCEPTANCE_OTLP_ENDPOINT"))
 	env := append(traceTestEnv(receiver.URL), "OTEL_METRICS_EXPORTER=otlp", "OTEL_METRIC_EXPORT_INTERVAL=150")
@@ -116,8 +118,8 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 		receipts = append(receipts, submit(t, p, f, record))
 	}
 	first, second := receipts[0], receipts[1]
-	waitInternalEvent(t, f, first.EventID, "pending")
-	waitInternalEvent(t, f, second.EventID, "pending")
+	require.Empty(t, waitWorkEvent(t, p, first.EventID, "pending").SentAt)
+	require.Empty(t, waitWorkEvent(t, p, second.EventID, "pending").SentAt)
 
 	links := make(map[string]string)
 	for _, receipt := range receipts {
@@ -137,10 +139,22 @@ func TestTraceAssociationsRestartEvent(t *testing.T) {
 
 	f.switchMassd(config, retryBoundary.url)
 	p = f.start(env...)
+	router := waitBinding(t, p, "router", "", "ready")
 	for _, receipt := range receipts {
-		waitInternalEvent(t, f, receipt.EventID, "sent")
+		require.NotEmpty(t, waitWorkEvent(t, p, receipt.EventID, "sent").SentAt)
 	}
 	p.stop(t, false)
+	require.EqualValues(t, 1, dropped.Load(), "successful MASS Prompt responses dropped")
+	boundary.driver.mu.Lock()
+	targetCount := len(boundary.driver.inputs)
+	attempted := append([]runtime.Input(nil), boundary.driver.inputs[router.SessionID]...)
+	boundary.driver.mu.Unlock()
+	require.Equal(t, 1, targetCount, "MASS Prompt targets")
+	require.Len(t, attempted, 2, "initial Prompt and one retry on the original Session")
+	require.Equal(t, attempted[0], attempted[1])
+	require.NotEmpty(t, attempted[0].Content)
+	require.NotNil(t, attempted[0].Content[0].Text)
+	decodeInternalBatch(t, nativeSubmitCall{text: attempted[0].Content[0].Text.Text}, first.EventID, second.EventID)
 	admissions := make(map[string]string)
 	for _, span := range spans() {
 		traceID, spanID := hex.EncodeToString(span.GetTraceId()), hex.EncodeToString(span.GetSpanId())

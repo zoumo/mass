@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -30,8 +29,7 @@ import (
 
 func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 	bin := filepath.Join(root, "ticket17-continuity-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/claude-continuity").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	linkFixture(t, bin, "claude-continuity")
 	for _, mode := range []string{"proof", "different", "no-start", "conflict", "prior-work", "retired", "unproven", "child-first", "child", "unlinked-start", "child-start", "foreign-start", "stopped-preview", "repeated-start", "saturation"} {
 		t.Run(mode, func(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)

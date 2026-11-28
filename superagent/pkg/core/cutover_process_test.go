@@ -373,8 +373,7 @@ func TestCutoverTriggerIssueAcrossRestart(t *testing.T) {
 	next.answer <- nativeSubmitAnswer{workID: "cutover-continue"}
 	waitWorkEvent(t, p, continued.NotificationEventID, "sent")
 	require.Equal(t, x.ID, continued.Issue.CurrentSessionBindingID)
-	require.Equal(t, answer.ID, continued.Issue.ResolvedBlockers[0].Resolution.MessageID)
-	require.Empty(t, continued.Issue.Blockers)
+	assertResolvedQuote(t, continued.Issue, *ref, answer.ID)
 	ready := report("cutover-ready", "ready", "East region checked.", nil)
 	next.end("cutover-continue")
 	next.idle()
@@ -407,7 +406,7 @@ func TestCutoverTriggerIssueAcrossRestart(t *testing.T) {
 	}
 	require.Equal(t, 1, sends)
 	require.Positive(t, queries)
-	status, err := exec.CommandContext(t.Context(), coreExe, "triggers", "dws", "status", "--endpoint", triggerStatus).Output()
+	status, err := coreTestCommand(t.Context(), coreExe, "triggers", "dws", "status", "--endpoint", triggerStatus).Output()
 	require.NoError(t, err)
 	require.Contains(t, string(status), `"accepted":2`)
 	require.Contains(t, string(status), `"backlog":0`)
@@ -446,7 +445,7 @@ func startCutoverTrigger(t *testing.T, f *fixture, coreEndpoint, superagent, dws
 	require.NoError(t, err)
 	cmd := exec.CommandContext(context.Background(), superagent, "triggers", "dws", "serve", "--config", config)
 	cmd.Env = []string{
-		"HOME=" + f.dir, "PATH=" + f.dir, "CUTOVER_TEST_TOKEN=" + f.token,
+		"HOME=" + f.dir, "PATH=" + f.dir, "CUTOVER_TEST_TOKEN=" + f.token, coreRaceEnv(),
 		"DWS_FIXTURE_MODE=feed", "DWS_FIXTURE_INPUT=" + f.dir, "DWS_FIXTURE_EGRESS=" + f.dir,
 		"DWS_FIXTURE_PID=" + filepath.Join(f.dir, "dws.pid"),
 	}

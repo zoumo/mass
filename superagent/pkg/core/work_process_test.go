@@ -145,7 +145,8 @@ func nativeWorkTopic(t *testing.T, f *fixture, p *process, peer *nativeSubmitPee
 	source := submit(t, p, f, msg)
 	start := peer.next(t, "turn/start")
 	decodeInternalBatch(t, start, source.EventID)
-	start.accept()
+	// The Router only prepares the Topic. Finish its turn while the fixture owns it.
+	start.answer <- nativeSubmitAnswer{complete: true}
 	waitRouteStatus(t, p, source.EventID, "sent")
 	route := newRoute(name, []string{source.MessageID}, f.dir)
 	route.Targets[0].Create.Goal = "Complete " + name

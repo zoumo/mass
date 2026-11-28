@@ -52,7 +52,7 @@ func defaultRuntimeDaemon(t *testing.T, backend, data string, env []string) (*cl
 }
 
 func TestDefaultRuntimeRegistration(t *testing.T) {
-	peer := ticket20Peer(t)
+	peer := fixtureBinary(t, "ticket14-recovery-peer")
 	for _, backend := range []string{"sqlite", "file"} {
 		t.Run(backend, func(t *testing.T) {
 			data := t.TempDir()
@@ -124,7 +124,7 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 }
 
 func TestDefaultRuntimeSessionPermissions(t *testing.T) {
-	peer := ticket20Peer(t)
+	peer := fixtureBinary(t, "ticket14-recovery-peer")
 	for _, backend := range []string{"sqlite", "file"} {
 		for _, scenario := range []struct {
 			kind       string

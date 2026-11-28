@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+#MISE description="Measure Trigger admission and dispatch with a release-built Core and a controlled offline MASS peer"
+
+set -euo pipefail
+export GOWORK=off GOPROXY=off GOSUMDB=off
+exec go test -count=1 -v -timeout=10m ./superagent/pkg/core \
+  -run '^TestTriggerDispatchPerformance$' -args -perf-run "$@"

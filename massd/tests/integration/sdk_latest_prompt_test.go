@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,8 +22,7 @@ import (
 func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	const preflightID = "11111111-1111-4111-8111-111111111111"
 	bin := filepath.Join(t.TempDir(), "claude-prompt-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/claude-load-peer").CombinedOutput()
-	require.NoError(t, err, string(out))
+	linkFixture(t, bin, "claude-load-peer")
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	config := t.TempDir()

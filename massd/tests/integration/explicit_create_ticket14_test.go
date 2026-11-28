@@ -264,8 +264,7 @@ func TestTicket14ClaimedSessionExposesPreInitPermission(t *testing.T) {
 
 func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	bin := filepath.Join(root, "ticket14-claude-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/claude-continuity").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	linkFixture(t, bin, "claude-continuity")
 	evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
 	svc, _ := setup(t, nil)
 	work, err := filepath.EvalSymlinks(t.TempDir())
@@ -368,8 +367,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 
 func TestTicket14UnrelatedResultsKeepCurrentWorkOpen(t *testing.T) {
 	bin := filepath.Join(root, "ticket14-claude-bounds-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/claude-continuity").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	linkFixture(t, bin, "claude-continuity")
 	for _, mode := range []string{"initial-foreign", "initial-child"} {
 		t.Run(mode, func(t *testing.T) {
 			svc, _ := setup(t, nil)
@@ -526,9 +524,7 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 }
 
 func TestTicket14CodexLateInitialReceiptKeepsOwner(t *testing.T) {
-	bin := filepath.Join(root, "ticket14-codex-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/ticket14-codex-peer").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	bin := fixtureBinary(t, "ticket14-codex-peer")
 	for _, stop := range []bool{false, true} {
 		t.Run(strconv.FormatBool(stop), func(t *testing.T) {
 			dir := t.TempDir()

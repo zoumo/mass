@@ -56,8 +56,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 				assert.True(t, os.IsNotExist(err))
 			})
 			bin := filepath.Join(peerDir, "peer")
-			out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/lifecycle-peer").CombinedOutput()
-			require.NoError(t, err, string(out))
+			linkFixture(t, bin, "lifecycle-peer")
 			st, err := massdtest.OpenFileStores(filepath.Join(ownedRoot, "data"), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
@@ -179,6 +178,8 @@ func requireOverloadOrResumeRequired(t *testing.T, err error) {
 // A subprocess makes a fatal assertion observable without failing this parent.
 // The child uses the actual native adapters and fails while storage is gated.
 func TestOverloadFailureCleanupReadback(t *testing.T) {
+	// Subprocesses link these builds into their own process ownership roots.
+	fixtureBinary(t, "lifecycle-peer")
 	executable, err := os.Executable()
 	require.NoError(t, err)
 	for _, kind := range []string{"codex", "claude"} {
@@ -186,7 +187,7 @@ func TestOverloadFailureCleanupReadback(t *testing.T) {
 			bounded, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(bounded, executable, "-test.v", "-test.run=^TestTicket05NativeProvidersIsolateSaturatedSession$/"+kind+"$")
-			cmd.Env = append(os.Environ(), "MASS_REVIEW_OVERLOAD_FAIL="+kind)
+			cmd.Env = append(os.Environ(), "MASS_REVIEW_OVERLOAD_FAIL="+kind, parentFixtureDirEnv+"="+root)
 			output, runErr := cmd.CombinedOutput()
 			t.Log(string(output))
 			require.Error(t, runErr, "child must retain the deliberately injected assertion failure")
