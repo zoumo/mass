@@ -1,0 +1,57 @@
+docs/development.md
+  s_a66db6143360b3::t_90434d69c82a51 28-33,70-73,80-81
+scripts/run-offline-ci.sh
+  s_a66db6143360b3::t_50730675fd0e08 10,28-29
+  s_a66db6143360b3::t_4d404296a1e0d7 1-9,11-27,30-41
+massd/tests/integration/fixture_binaries_test.go
+  s_a66db6143360b3::t_e9c21557e3b817 13-14,24-30
+massd/tests/integration/integration_test.go
+  s_a66db6143360b3::t_e9c21557e3b817 115
+superagent/pkg/core/event_dispatch_native_test.go
+  s_a66db6143360b3::t_e9c21557e3b817 37-39
+scripts/offline-test-env.sh
+  s_a66db6143360b3::t_4d404296a1e0d7 5
+internal/testpeer/build.go
+  s_a66db6143360b3::t_e9c21557e3b817 6,8,13,23-25,44,50-78
+  s_a66db6143360b3::t_18281390c5d155 79
+.github/workflows/offline.yml
+  s_a66db6143360b3::t_50730675fd0e08 16-17,19,28,32,38-42,44-57,59-99,104,108
+  s_a66db6143360b3::t_90434d69c82a51 43,58,105
+scripts/offline-test-report.mjs
+  s_a66db6143360b3::t_90434d69c82a51 5,341
+  s_a66db6143360b3::t_70341e1cad8b63 4,6-7,9,50-52,61,64,73-74,103-120,337-340,342-344,358
+scripts/offline-ci-go.mjs
+  s_a66db6143360b3::t_e9c21557e3b817 28,56,73
+  s_a66db6143360b3::t_6e1725870edd3a 1-27,29-55,57-72,74-101
+superagent/pkg/core/work_lifecycle_process_test.go
+  s_a66db6143360b3::t_e9c21557e3b817 486-494,513-516
+  s_a66db6143360b3::t_4d404296a1e0d7 496
+mise.toml
+  s_a66db6143360b3::t_4d404296a1e0d7 107-112
+scripts/offline-test-levels.mjs
+  s_a66db6143360b3::t_70341e1cad8b63 1-47,49-53
+  s_a66db6143360b3::t_b1a7cb77caef33 48
+scripts/test-inventory.go
+  s_a66db6143360b3::t_6e1725870edd3a 1-89
+scripts/build-offline-ci.sh
+  s_a66db6143360b3::t_4d404296a1e0d7 1-7,9-34
+  s_a66db6143360b3::t_50730675fd0e08 8
+superagent/pkg/core/massd_mount_process_test.go
+  s_a66db6143360b3::t_e9c21557e3b817 24,235-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de54c1b7074590a92ad63cba0b70477bd6f0c960",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
