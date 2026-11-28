@@ -156,6 +156,7 @@ func (d *Daemon) stop() {
 		d.stopErr = errors.Join(d.stopErr, fmt.Errorf("wait for candidate: %w", d.waitErr))
 	}
 	if !processGone(-pid) {
+		d.stopErr = errors.Join(d.stopErr, errors.New("candidate process group required forced cleanup"))
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 	}
 	d.cleanup.ProcessGone = processGone(pid)
