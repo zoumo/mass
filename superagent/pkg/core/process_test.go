@@ -40,6 +40,9 @@ var (
 
 func build(t *testing.T) string {
 	t.Helper()
+	if path := os.Getenv("SUPERAGENT_CORE_CLOCK"); path != "" {
+		return path
+	}
 	buildOnce.Do(func() {
 		tags := "coretest"
 		if web.Assets() != nil {
@@ -177,6 +180,10 @@ func (f *fixture) startCommand(command, config string, env ...string) *process {
 	f.t.Helper()
 	p := &process{done: make(chan error, 1)}
 	p.cmd = exec.CommandContext(context.Background(), f.coreExecutable(), command, "--config", config)
+	if os.Getenv("SUPERAGENT_BROWSER_FIXTURE") != "" {
+		// Playwright signals the fixture's group. The Go fixture stops its own Core.
+		p.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	home := filepath.Join(f.dir, "empty-home")
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		f.t.Fatal(err)
@@ -776,6 +783,10 @@ func TestObserverBrowserFixture(t *testing.T) {
 	if os.Getenv("SUPERAGENT_BROWSER_TEST") != "1" {
 		t.Skip("explicit browser fixture only")
 	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(signals)
+	started := time.Now()
 	f := fixtureAt(t)
 	// Keep a fixed explicit local port only for the browser runner's isolated fixture.
 	b, err := os.ReadFile(f.config)
@@ -798,10 +809,7 @@ func TestObserverBrowserFixture(t *testing.T) {
 		submit(t, p, f, r)
 	}
 	tieBrowserRouterRegistrations(t, f)
-	t.Logf("observer browser fixture ready at %s message=%s platform=%s/%s", p.endpoint, receipt.MessageID, runtime.GOOS, runtime.GOARCH)
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
-	defer signal.Stop(signals)
+	t.Logf("observer browser fixture ready at %s message=%s platform=%s/%s elapsed=%s", p.endpoint, receipt.MessageID, runtime.GOOS, runtime.GOARCH, time.Since(started))
 	<-signals
 }
 

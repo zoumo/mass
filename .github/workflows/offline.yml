@@ -1,0 +1,50 @@
+name: Offline checks
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: "off"
+  GOTOOLCHAIN: local
+
+jobs:
+  offline:
+    name: Component, Component Integration, and System Testing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4.3.0
+        with:
+          version: "2026.5.3"
+          cache: false
+      - name: Prepare Go modules, Web dependencies, and the locked browser
+        run: |
+          mise exec -- go mod download
+          mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
+          mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
+      - name: Run the offline gate
+        env:
+          MISE_OFFLINE: "true"
+          GOPROXY: "off"
+          GOSUMDB: "off"
+          NPM_CONFIG_OFFLINE: "true"
+          MASS_PLAYWRIGHT_CHROMIUM: "1"
+        run: mise run check
+      - name: Upload logs and case reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-reports
+          include-hidden-files: true
+          path: |
+            .cache/ci/offline.*
+            superagent/web/test-results/
+            superagent/web/playwright-report/

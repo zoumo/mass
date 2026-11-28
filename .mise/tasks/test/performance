@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+#MISE description="Run offline EventStore scale, massd load, and Superagent load"
+
+set -euo pipefail
+source scripts/offline-test-env.sh
+
+mkdir -p .cache/ci
+report=$(mktemp -d "$PWD/.cache/ci/performance.XXXXXX")
+echo "Performance reports: $report"
+git rev-parse HEAD > "$report/source-sha"
+go env GOVERSION GOOS GOARCH > "$report/go-env"
+
+test_bin=$(mktemp -d "${TMPDIR:-/tmp}/mass-performance.XXXXXX")
+trap 'rm -rf "$test_bin"' EXIT
+trap 'exit 1' HUP INT TERM
+
+echo 'Preparing release builds for the offline workloads'
+{
+  time {
+    go build -trimpath -o "$test_bin/massd" ./cmd/massd
+    mise run superagent:build
+  }
+} 2>&1 | tee "$report/build.log"
+go version -m "$test_bin/massd" bin/superagent > "$report/build-info.txt"
+node -e '
+  const { createHash } = require("node:crypto")
+  const { readFileSync } = require("node:fs")
+  for (const path of process.argv.slice(1)) {
+    console.log(createHash("sha256").update(readFileSync(path)).digest("hex"), path)
+  }
+' "$test_bin/massd" bin/superagent > "$report/binary-sha256"
+
+status=0
+echo 'Component Testing | EventStore scale'
+if ! { time MASS_TEST_EVENTSTORE_SCALE=1 go test -count=1 -json -timeout=10m \
+    -run '^TestEventStoreScaleAcceptance$' ./massd/pkg/eventstore/file > "$report/eventstore.jsonl"; } \
+    2>&1 | tee "$report/eventstore.log"; then
+  status=1
+fi
+
+echo 'System Testing | massd steady load'
+if ! { time mise run massd:test:perf -- --massd "$test_bin/massd" --mode steady \
+    --sessions 3 --rate 10 --event-bytes 8192 --warmup 2s --duration 6s \
+    --repeat 2 --sample-interval 1s > "$report/massd-steady.json"; } \
+    2>&1 | tee "$report/massd-steady.log"; then
+  status=1
+fi
+
+echo 'System Testing | massd pressure and recovery'
+if ! { time mise run massd:test:perf -- --massd "$test_bin/massd" --mode stress \
+    --sessions 3 --rate 10 --step-rates 16,22 --event-bytes 16384 --warmup 1s \
+    --duration 3s --repeat 1 --sample-interval 500ms > "$report/massd-stress.json"; } \
+    2>&1 | tee "$report/massd-stress.log"; then
+  status=1
+fi
+
+echo 'Component Integration Testing | Superagent pressure and recovery'
+if ! { time mise run superagent:test:perf -- -core "$PWD/bin/superagent" \
+    -warmup 1s -duration 5s -interval 100ms -concurrency 1 -event-bytes 4096 \
+    -report "$report/superagent.json"; } 2>&1 | tee "$report/superagent.log"; then
+  status=1
+fi
+
+node scripts/offline-test-report.mjs "$report" performance || status=1
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$report/summary.md" ]; then
+  cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
+fi
+exit "$status"
