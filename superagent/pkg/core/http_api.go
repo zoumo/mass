@@ -54,6 +54,7 @@ func (s *Server) newHTTPAPI() *httpAPI {
 	}
 	api := &httpAPI{router: router, huma: humachi.New(router.With(s.observeResourceHTTP), config)}
 	s.registerMCP(api)
+	s.registerCUA(api)
 	s.registerMessageResources(api)
 	s.registerScheduledTaskResources(api)
 	s.registerCoreReadResources(api)
@@ -116,4 +117,48 @@ func (s *Server) registerMCP(api *httpAPI) {
 			"503": api.coreError("Core unavailable"),
 		},
 	}, s.serveMCP)
+}
+
+func (s *Server) registerCUA(api *httpAPI) {
+	for _, route := range []struct {
+		method, id, summary, status string
+	}{
+		{http.MethodPost, "callCuaMcp", "Initialize or call the CUA MCP session", "200"},
+		{http.MethodGet, "streamCuaMcp", "Open the CUA MCP event stream", "200"},
+		{http.MethodDelete, "closeCuaMcp", "Close the CUA MCP session", "204"},
+	} {
+		operation := huma.Operation{
+			Method: route.method, Path: cuaMCPPath, OperationID: route.id,
+			Summary: route.summary, Tags: []string{"MCP"}, Security: bearerSecurity(roleBearer),
+			Parameters: []*huma.Param{
+				{Name: "MCP-Protocol-Version", In: "header", Schema: &huma.Schema{Type: huma.TypeString}},
+				{Name: cuaSessionHeader, In: "header", Required: route.method != http.MethodPost, Schema: &huma.Schema{Type: huma.TypeString}},
+			},
+			Responses: map[string]*huma.Response{
+				route.status: {Description: route.summary},
+				"400":        {Description: "Invalid request or protocol version"},
+				"401":        api.coreError("Role credential required"),
+				"403":        {Description: "CUA role or session ownership required"},
+				"404":        {Description: "CUA disabled or session missing"},
+				"409":        api.coreError("Role binding is revoked"),
+				"503":        api.coreError("Core unavailable"),
+			},
+		}
+		switch route.method {
+		case http.MethodGet:
+			operation.Responses["200"].Content = map[string]*huma.MediaType{
+				"text/event-stream": {Schema: &huma.Schema{Type: huma.TypeString}},
+			}
+		case http.MethodPost:
+			operation.RequestBody = &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcpHTTPRequest]()))}
+			operation.Responses["200"] = jsonResponse(route.summary, api.schema(reflect.TypeFor[mcpHTTPResponse]()))
+			operation.Responses["200"].Headers = map[string]*huma.Param{cuaSessionHeader: {
+				Description: "Session identifier returned at initialization", Schema: &huma.Schema{Type: huma.TypeString},
+			}}
+			operation.Responses["202"] = &huma.Response{Description: "Notification accepted"}
+			operation.Responses["413"] = &huma.Response{Description: "Request too large"}
+			operation.Responses["415"] = &huma.Response{Description: "Content-Type must be application/json"}
+		}
+		api.registerRaw(operation, s.serveCUA)
+	}
 }

@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/zoumo/agent-sdk-go/agent"
-	"github.com/zoumo/agent-sdk-go/mcp"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/internal/httpaddress"
@@ -232,6 +231,11 @@ func initializeRouter(ctx context.Context, tx *sql.Tx, c Config) error {
 		}
 		// Existing Sessions keep their persisted instructions, permissions, and features.
 		expected.SystemPrompt = spec.SystemPrompt
+		// Check all other persisted fields at startup. The Session preparation
+		// path reconciles managed MCP changes against the original MASS spec.
+		if err := c.applySessionTools(b, &spec); err != nil {
+			return err
+		}
 		expected.Features = spec.Features
 		if spec.Config != nil {
 			expected.Config.PermissionPreset = spec.Config.PermissionPreset
@@ -285,7 +289,7 @@ func createIssueBinding(ctx context.Context, tx *sql.Tx, c Config, issue Issue, 
 	return insertBinding(ctx, tx, c, b, previous)
 }
 
-func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, remoteComputer *RemoteComputerConfig) (*resource.SessionSpec, error) {
+func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
 	next.PreviousSessionBindingID = previous.ID
 	if previous.Close != nil && previous.Close.Reusable && next.Workspace == previous.Workspace &&
 		next.ExecutionProfile.sameModel(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
@@ -293,7 +297,7 @@ func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, p
 		if err != nil {
 			return nil, err
 		}
-		if spec.SystemPrompt != expectedPrompt || !remoteComputer.matchesSessionTools(next.Role, spec) {
+		if spec.SystemPrompt != expectedPrompt || !c.matchesSessionTools(previous, spec) {
 			return nil, nil
 		}
 		next.SessionID, next.SessionUID, next.Name = previous.SessionID, previous.SessionUID, previous.Name
@@ -317,7 +321,7 @@ func insertBinding(ctx context.Context, tx *sql.Tx, c Config, b, previous Sessio
 	if err != nil {
 		return SessionBinding{}, err
 	}
-	request, err := usePreviousSession(ctx, tx, &b, previous, fresh.SystemPrompt, c.RemoteComputer)
+	request, err := usePreviousSession(ctx, tx, &b, previous, fresh.SystemPrompt, c)
 	if err != nil {
 		return SessionBinding{}, err
 	}
@@ -353,16 +357,6 @@ func bindingSystemPrompt(b SessionBinding) string {
 }
 
 func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
-	endpoint, err := c.roleMCPEndpoint()
-	if err != nil {
-		return resource.SessionSpec{}, err
-	}
-	servers := []runtime.MCPServer{{
-		Name: "superagent", Type: runtime.MCPTransportHTTP, URL: endpoint,
-		Headers: []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
-			FileKeyRef: &mcp.FileKeyRef{Path: filepath.Join(c.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env"), Key: "AUTHORIZATION"},
-		}}},
-	}}
 	prompt := bindingSystemPrompt(b)
 	if b.Role == "topic" && len(c.Sessions.Issue.Templates) != 0 {
 		templates := make([]map[string]string, 0, len(c.Sessions.Issue.Templates))
@@ -376,10 +370,12 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 		prompt += "\nConfigured Issue Agent templates\n" + string(raw)
 	}
 	spec := resource.SessionSpec{RuntimeRef: b.RuntimeRef, SessionSpec: runtime.SessionSpec{
-		Config: b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt, MCPServers: &servers,
+		Config: b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
 		Features: &runtime.SessionFeatures{AgentQuestions: new(false)},
 	}}
-	c.RemoteComputer.applySessionTools(b.Role, &spec)
+	if err := c.applySessionTools(b, &spec); err != nil {
+		return resource.SessionSpec{}, err
+	}
 	return spec, nil
 }
 
@@ -575,12 +571,14 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	ref := bindingSessionRef(b)
 	var found resource.Session
 	err = c.GetSession(call, ref, &found)
-	if !s.config.RemoteComputer.matchesSessionTools(b.Role, spec) {
+	if !s.config.matchesSessionTools(b, spec) {
 		switch {
 		case errorCode(err) == "not_found" && firstPreparation && b.SessionID == "" && b.SessionUID == "":
 			// A create has never been attempted for this binding. Fix the
 			// saved request before publishing capability or creating a Session.
-			s.config.RemoteComputer.applySessionTools(b.Role, &spec)
+			if err := s.config.applySessionTools(b, &spec); err != nil {
+				return
+			}
 			b.NextAttemptAt = ""
 			if err := s.store.savePendingBindingSpec(ctx, b, spec); err != nil {
 				return
@@ -921,7 +919,7 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 			s.prepare(ctx, call, b, token, spec)
 		}
 	case "ready":
-		if !s.config.RemoteComputer.matchesSessionTools(b.Role, spec) {
+		if !s.config.matchesSessionTools(b, spec) {
 			b.State, b.LastError, b.NextAttemptAt = "blocked", remoteComputerConfigurationChanged, ""
 			_ = s.store.updateBinding(ctx, b)
 			return

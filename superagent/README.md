@@ -86,25 +86,39 @@ binding IDs, and Session specs with their values before the restart.
 
 ### Enable a remote computer
 
-Build `cua-mcp` with `make build-cua-mcp` and set `remoteComputer.cua.command`
-to the executable and `remoteComputer.cua.configFile` to its YAML file.
-Put `remoteComputer` at the root for `superagent serve` or under `core`
-for `superagent compose`. Relative paths start at the configuration file's
-directory. Core and MASS must have the same access to those paths.
-Configure the relay, computers and credential files in the
-[CUA MCP configuration](../extensions/cua/README.md).
+Run Cua Relay in static mode with a Relay administrator token. Keep Relay
+path routing enabled for `/m/<machine-id>`. Configure each target's `cua-spacesd` to register with the Relay and accept the
+same machine access token. Core uses the administrator token to read the live
+directory and the access token to reach a target. The registration credential
+stays on the target and Relay. [Cua Relay configuration](https://github.com/trycua/cua/blob/cua-spacesd-v0.18.0/libs/cua-spacesd/crates/cua-relay/README.md#configuration)
 
-Core adds `cua-mcp` to Topic and Issue Sessions and requests local tool
-restrictions for Router, Topic and Issue. All three retain the `superagent`
-business MCP. Codex keeps the `apply_patch` exception when the native model
-exposes the tool.
+Copy the `remoteComputer.cua` section from [the Core example](config.example.yaml)
+or [the Compose example](compose.example.yaml). Put it at the root for
+`superagent serve` and under `core` for `superagent compose`.
 
-Restart Core after changing `remoteComputer`. The MCP subprocess reads its
-own YAML file at startup. If a binding already has a Session with different
-remote computer options, Core blocks new input with
-`remote_computer_configuration_changed`. Use
-[operator reconciliation in replace mode](API.md#operator-reconciliation)
-to release its current Session and prepare a new one with the updated options.
+- Set `relayURL` to the Relay base URL, including any reverse proxy path
+  prefix. Use HTTPS across hosts. Loopback can use HTTP.
+- Set `auth.mode` to `static`. Put the distinct Relay administrator and machine
+  access tokens in `adminTokenFile` and `accessTokenFile` respectively. Give
+  the Core account exclusive access to the files, for example mode `0600`.
+- If the Relay uses a private CA, set `caFile` to a PEM certificate file.
+  Relative file paths start at the Core or Compose YAML directory.
+
+Core injects the `superagent` HTTP MCP for Router, Topic, and Issue Sessions.
+With CUA enabled, Topic and Issue also receive the `cua-mcp` HTTP MCP. Call
+`list_computers` to read the current directory. Router, Topic, and Issue
+request local tool restrictions while CUA is enabled. Codex keeps the
+`apply_patch` exception when the native model exposes the tool.
+
+For an existing deployment, replace `command` and `configFile` with the static
+Relay configuration. Update proxy rules to forward `/apis/mcp/core_tools`
+and `/apis/mcp/cua` before you restart Core. Keep the data directories and
+Session namespace. Core updates the saved MCP configuration in place before
+a binding's first Session create. For an existing Session with an outdated MCP
+URL, transport, or local tool policy, Core blocks further input with
+`remote_computer_configuration_changed`. Inspect each affected Router, Topic,
+and Issue binding before requesting `replace`. Follow the release and input
+reconciliation steps in the [operator API](API.md#operator-reconciliation).
 
 ## Scheduled tasks
 

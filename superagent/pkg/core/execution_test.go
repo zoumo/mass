@@ -141,14 +141,14 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	t.Cleanup(func() { _ = tx.Rollback() })
 	_, err = insertBinding(t.Context(), tx, config, previous, SessionBinding{})
 	require.NoError(t, err)
-	remote := &RemoteComputerConfig{CUA: CUAConfig{Command: "/cua-mcp", ConfigFile: "/cua.yaml"}}
-	changedRemote := &RemoteComputerConfig{CUA: CUAConfig{Command: "/cua-mcp", ConfigFile: "/another.yaml"}}
+	remote := &RemoteComputerConfig{}
 	for _, tc := range []struct {
 		name                      string
 		saved                     agent.PermissionPreset
 		features                  *runtime.SessionFeatures
 		savedRemote, wantedRemote *RemoteComputerConfig
 		modify                    func(*SessionBinding)
+		legacy                    func(*resource.SessionSpec)
 		reuse                     bool
 	}{
 		{name: "matching location and model", reuse: true},
@@ -159,20 +159,36 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 		{name: "workspace", modify: func(b *SessionBinding) { b.Workspace = "/other" }},
 		{name: "namespace", modify: func(b *SessionBinding) { b.Namespace = "other" }},
 		{name: "matching remote computer", savedRemote: remote, wantedRemote: remote, reuse: true},
-		{name: "changed remote computer", savedRemote: remote, wantedRemote: changedRemote},
+		{name: "disables remote computer", savedRemote: remote},
+		{name: "old business URL", legacy: func(spec *resource.SessionSpec) {
+			(*spec.MCPServers)[0].URL = "http://127.0.0.1:24370/apis/core/v1/mcp"
+		}},
+		{name: "old CUA transport", savedRemote: remote, wantedRemote: remote, legacy: func(spec *resource.SessionSpec) {
+			(*spec.MCPServers)[1] = runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportStdio, Command: "/cua-mcp"}
+		}},
+		{name: "old local tool policy", savedRemote: remote, wantedRemote: remote, legacy: func(spec *resource.SessionSpec) {
+			spec.Features.RestrictLocalTools = nil
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec, err := makeSpec(config, previous)
 			require.NoError(t, err)
 			spec.Config.PermissionPreset = tc.saved
 			spec.Features = tc.features
-			tc.savedRemote.applySessionTools(previous.Role, &spec)
+			savedConfig := config
+			savedConfig.RemoteComputer = tc.savedRemote
+			require.NoError(t, savedConfig.applySessionTools(previous, &spec))
+			if tc.legacy != nil {
+				tc.legacy(&spec)
+			}
 			require.NoError(t, putJSON(t.Context(), tx, "UPDATE session_bindings SET spec=?2 WHERE id=?1", spec, previous.ID))
 			next := SessionBinding{Role: previous.Role, ExecutionProfile: previous.ExecutionProfile, Workspace: previous.Workspace, Namespace: previous.Namespace, Name: "new"}
 			if tc.modify != nil {
 				tc.modify(&next)
 			}
-			saved, err := usePreviousSession(t.Context(), tx, &next, previous, spec.SystemPrompt, tc.wantedRemote)
+			wantedConfig := config
+			wantedConfig.RemoteComputer = tc.wantedRemote
+			saved, err := usePreviousSession(t.Context(), tx, &next, previous, spec.SystemPrompt, wantedConfig)
 			require.NoError(t, err)
 			require.Equal(t, previous.ID, next.PreviousSessionBindingID)
 			if tc.reuse {
@@ -196,7 +212,7 @@ func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
 	config := Config{Listen: "0.0.0.0:24370"}
 	endpoint, err := config.roleMCPEndpoint()
 	require.NoError(t, err)
-	require.Equal(t, "http://127.0.0.1:24370/apis/core/v1/mcp", endpoint)
+	require.Equal(t, "http://127.0.0.1:24370/apis/mcp/core_tools", endpoint)
 }
 
 func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
@@ -214,7 +230,7 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.NoError(t, readJSON(t.Context(), tx, "SELECT spec FROM session_bindings WHERE id=?", &spec, binding.ID))
 	require.Len(t, *spec.MCPServers, 1)
 	require.Equal(t, runtime.MCPTransportHTTP, (*spec.MCPServers)[0].Type)
-	require.Equal(t, "https://core.example.com/apis/core/v1/mcp", (*spec.MCPServers)[0].URL)
+	require.Equal(t, "https://core.example.com/apis/mcp/core_tools", (*spec.MCPServers)[0].URL)
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
 	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false)}, spec.Features)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")

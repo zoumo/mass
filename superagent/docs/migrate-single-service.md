@@ -25,12 +25,14 @@ MASS Session history available for rollback.
 | `/superagent/` and `/superagent/<page>` | `/console/` and `/console/<page>` |
 | `/superagent/assets/*` | `/console/assets/*` |
 | `/v1/core/*` | `/apis/core/v1/*` |
-| `/v1/mcp` | `/apis/core/v1/mcp` |
+| `/v1/mcp` and `/apis/core/v1/mcp` | `/apis/mcp/core_tools` |
+| CUA stdio server | `/apis/mcp/cua`, when enabled |
 | `/v1/telemetry/{traces,metrics,performance}` | `/apis/core/v1/telemetry/{traces,metrics,performance}` |
 | Embedded `/massd/{jsonrpc,livez,readyz}` | `/apis/massd/{jsonrpc,livez,readyz}` |
 | `/livez`, `/readyz`, and `/status` | `/livez`, `/readyz`, and `/status` |
 
-5. Set each standalone Trigger's `coreEndpoint` to the new Core origin and
+5. For an existing Core with role Sessions, follow the [MCP migration steps](../README.md#enable-a-remote-computer).
+6. Set each standalone Trigger's `coreEndpoint` to the new Core origin and
    supply `credentials/triggers.token` through its `coreTokenEnv`. Start the
    matching Trigger version and check its status. Read back a Trigger
    receipt before reopening intake.
