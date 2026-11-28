@@ -1,0 +1,19 @@
+internal/testpeer/daemon/daemon.go
+  s_fa54ec6a465003::t_5d948206f53eec 1-218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96ee4bb04d06abe5a1824e4c05ef6ee59cbeb808",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
