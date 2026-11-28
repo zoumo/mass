@@ -109,12 +109,8 @@ func (c *RemoteComputerConfig) resolvePaths(resolve func(string) string) error {
 	c.CUA.CAFile = resolve(c.CUA.CAFile)
 	c.CUA.Auth.AdminTokenFile = resolve(c.CUA.Auth.AdminTokenFile)
 	c.CUA.Auth.AccessTokenFile = resolve(c.CUA.Auth.AccessTokenFile)
-	relay, err := c.openRelay()
-	if err != nil {
-		return err
-	}
-	relay.CloseIdleConnections()
-	return nil
+	_, err := c.openRelay()
+	return err
 }
 
 func (c *RemoteComputerConfig) openRelay() (*cua.StaticRelay, error) {

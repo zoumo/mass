@@ -7,29 +7,20 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
-
-	"github.com/zoumo/mass/extensions/cua"
 )
 
 func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	const (
-		admin  = "desktop-admin-fixture"
-		access = "desktop-access-fixture"
-	)
 	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 	require.NoError(t, err)
 	var twoOnline atomic.Bool
@@ -39,7 +30,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		if req.URL.Path == "/prefix/relay/v1/machines" {
 			directoryCalls.Add(1)
 			assert.Equal(t, http.MethodGet, req.Method)
-			assert.Equal(t, []string{"Bearer " + admin}, req.Header.Values("Authorization"))
+			assert.Equal(t, []string{"Bearer " + cuaTestAdminToken}, req.Header.Values("Authorization"))
 			if twoOnline.Load() {
 				_, _ = io.WriteString(w, `[{"id":"mac-node-a"},{"id":"mac-node-b"}]`)
 			} else {
@@ -56,7 +47,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		driverCalls.Add(1)
 		assert.Equal(t, http.MethodPost, req.Method)
 		assert.Equal(t, "application/grpc-web+proto", req.Header.Get("Content-Type"))
-		assert.Equal(t, []string{"Bearer " + access}, req.Header.Values("Authorization"))
+		assert.Equal(t, []string{"Bearer " + cuaTestAccessToken}, req.Header.Values("Authorization"))
 		name, args := readDriverTestCall(t, req)
 		assert.NotContains(t, args, "computer_id")
 		if raw, ok := args["app"]; ok {
@@ -77,7 +68,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 				http.Redirect(w, req, "/unexpected-redirect", http.StatusTemporaryRedirect)
 				return
 			case `"unsafe-result"`:
-				writeDriverTestReply(w, 0, driverTestString(nil, 2, `{"secret":"desktop-access\u002dfixture"}`))
+				writeDriverTestReply(w, 0, driverTestString(nil, 2, `{"secret":"`+cuaTestAccessToken+`"}`))
 				return
 			case `"mixed-content"`:
 				message := driverTestText(nil, "auxiliary Driver output")
@@ -130,16 +121,8 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	dir := t.TempDir()
-	adminFile, accessFile := filepath.Join(dir, "admin"), filepath.Join(dir, "access")
-	require.NoError(t, os.WriteFile(adminFile, []byte(admin), 0o600))
-	require.NoError(t, os.WriteFile(accessFile, []byte(access), 0o600))
-	relay, err := cua.NewStaticRelay(cua.StaticRelayOptions{
-		RelayURL: upstream.URL + "/prefix", AdminTokenFile: adminFile, AccessTokenFile: accessFile,
-	})
-	require.NoError(t, err)
-	t.Cleanup(relay.CloseIdleConnections)
-	endpoint, _, _ := startCUATestHTTP(t, time.Minute, relay.RegisterTools)
+	server, _ := startCUACoreWithRelay(t, upstream.URL+"/prefix", 0)
+	endpoint := server.Endpoint()
 	topic := initializeCUA(t, endpoint, "topic")
 	issue := initializeCUA(t, endpoint, "issue")
 
@@ -243,8 +226,8 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		result, raw := call("issue", issue, "list_windows", `{"computer_id":"mac-node-b","app":"`+failure.app+`"}`)
 		require.True(t, result.IsError)
 		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, failure.want)
-		assert.NotContains(t, string(raw), access)
-		assert.NotContains(t, string(raw), admin)
+		assert.NotContains(t, string(raw), cuaTestAccessToken)
+		assert.NotContains(t, string(raw), cuaTestAdminToken)
 	}
 	mixed, raw := call("issue", issue, "list_windows", `{"computer_id":"mac-node-b","app":"mixed-content"}`)
 	require.False(t, mixed.IsError, "%s", raw)
