@@ -1,0 +1,21 @@
+scripts/offline-test-report.mjs
+  s_a66db6143360b3::t_fa88539aaa6d5b 18-19,63-64,68-90,100,112-113,147,151-152,154-160,164,166,179-182,193,195,216-324,332-345,351-356,361,382
+docs/development.md
+  s_a66db6143360b3::t_fa88539aaa6d5b 81-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b85c51380bc268ac60e4f1259994bc1aa71cd99",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
