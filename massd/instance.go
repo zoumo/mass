@@ -15,7 +15,6 @@ import (
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -77,7 +76,7 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	}
 	var policy service.InteractionPolicy
 	if opts.PrototypeAutoApprovePermissions {
-		policy = prototype.AutoApprovePermissions
+		policy = autoApprovePrototypePermissions
 	}
 	traces, metrics := opts.Transport.TracerProvider, opts.Transport.MeterProvider
 	recoveryDir := filepath.Join(dataDir, "private")

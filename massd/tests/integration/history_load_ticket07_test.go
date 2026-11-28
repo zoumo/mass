@@ -24,7 +24,6 @@ import (
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -390,7 +389,7 @@ func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
 }
 
 func TestClaudeHistoryMatchesLiveNativeBlockItemIdentity(t *testing.T) {
-	liveService, _ := setup(t, prototype.AutoApprovePermissions)
+	liveService, _ := setup(t, approveFixtureToolCall)
 	live := openNative(t, liveService, "claude", "basic", "live")
 	liveRef := resource.SessionRef{SessionID: live.Status.SessionID}
 	subscription, err := liveService.SubscribeEvents(liveRef)

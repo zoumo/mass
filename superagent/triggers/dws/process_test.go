@@ -24,7 +24,7 @@ var triggerBinary, fixtureBinary string
 func TestMain(m *testing.M) {
 	triggerBinary = triggertest.TriggerBinary()
 	os.Exit(triggertest.Run(m,
-		triggertest.Binary{Path: &fixtureBinary, Name: "dws-fixture", Package: "../internal/testdws"},
+		triggertest.Binary{Path: &fixtureBinary, Name: "dws-fixture", Package: "./testdata/dws-fixture"},
 		triggertest.Binary{Path: &triggerBinary, Name: "superagent", Package: "../../../cmd/superagent"},
 	))
 }

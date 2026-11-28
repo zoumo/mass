@@ -24,7 +24,6 @@ import (
 	"github.com/zoumo/mass/internal/testpeer/replay"
 	"github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -63,7 +62,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 				observation = newCodexTurnObservation()
 				defer observation.releaseFacts()
 			}
-			svc, _ := setupWithCodexObservation(t, prototype.AutoApprovePermissions, observation)
+			svc, _ := setupWithCodexObservation(t, approveFixtureToolCall, observation)
 			// The executable is still strictly synthetic. Only launch configuration
 			// uses the real-runtime shape: scenario is not a required config field.
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
@@ -618,6 +617,19 @@ func frameWireMethodAt(frames []any, index int) (string, bool) {
 	return method, ok
 }
 
+// approveFixtureToolCall answers the synthetic peers' known option.
+func approveFixtureToolCall(p events.InteractionRequested) (map[string]any, bool) {
+	if p.Request.Kind != events.InteractionPermission || p.Request.ToolCallID == "" {
+		return nil, false
+	}
+	for _, option := range p.Request.Options {
+		if option.OptionID == "allow-once" {
+			return map[string]any{"outcome": "selected", "optionId": option.OptionID}, true
+		}
+	}
+	return nil, false
+}
+
 func setup(t *testing.T, policy service.InteractionPolicy) (*service.Service, string) {
 	t.Helper()
 	return setupWithCodexObservation(t, policy, nil)
@@ -665,7 +677,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 		for _, mode := range []string{"basic", "question", "manual"} {
 			claudeSuite.Run(kind+"/"+mode, func() {
 				t := claudeSuite.T()
-				policy := service.InteractionPolicy(prototype.AutoApprovePermissions)
+				policy := approveFixtureToolCall
 				scenarioMode := mode
 				if mode == "manual" {
 					policy = nil
@@ -706,8 +718,6 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 						require.False(t, e.Persistent())
 						if mode == "question" {
 							require.Equal(t, events.InteractionForm, p.Request.Kind)
-							_, handled := prototype.AutoApprovePermissions(p)
-							require.False(t, handled, "question must not be auto-approved")
 							var content map[string]any
 							if kind == "claude" {
 								content = map[string]any{"answers": map[string]any{"Which format?": "json"}}
@@ -835,7 +845,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 
 func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation() {
 	t := claudeSuite.T()
-	svc, _ := setup(t, prototype.AutoApprovePermissions)
+	svc, _ := setup(t, approveFixtureToolCall)
 	healthy := openNative(t, svc, "claude", "question", "healthy")
 	second, err := svc.CreateSession(ctx(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "second"}, Spec: resource.SessionSpec{RuntimeRef: "healthy", SessionSpec: runtime.SessionSpec{Cwd: healthy.Spec.Cwd}}})
 	require.NoError(t, err)
@@ -854,7 +864,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 		missingStore.Meta, missingStore.Events, missingReg,
 		service.Options{
 			SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-			InteractionPolicy:  prototype.AutoApprovePermissions,
+			InteractionPolicy:  approveFixtureToolCall,
 		},
 	)
 	t.Cleanup(func() {
@@ -901,7 +911,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 
 func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 	t := claudeSuite.T()
-	svc, _ := setup(t, prototype.AutoApprovePermissions)
+	svc, _ := setup(t, approveFixtureToolCall)
 	r := openNative(t, svc, "claude", "block-item-identity", "blocks")
 	ref := resource.SessionRef{SessionID: r.Status.SessionID}
 	sub, err := svc.SubscribeEvents(ref)

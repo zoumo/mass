@@ -24,7 +24,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -75,7 +74,7 @@ func (s *failureSuite) start(kind, name string, history eventstore.EventStore) {
 		s.meta, history, s.reg,
 		service.Options{
 			SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-			InteractionPolicy:  prototype.AutoApprovePermissions,
+			InteractionPolicy:  approveFixtureToolCall,
 		},
 	)
 	bin := mock
