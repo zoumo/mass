@@ -1,0 +1,27 @@
+docs/development.md
+  s_69336f80e5d46d::t_2ae012fabfca3c 29
+.mise/tasks/test/offline
+  s_69336f80e5d46d::t_2ae012fabfca3c 31
+superagent/pkg/core/work_process_test.go
+  s_69336f80e5d46d::t_2ae012fabfca3c 148-149
+.github/workflows/offline.yml
+  s_69336f80e5d46d::t_2ae012fabfca3c 5
+superagent/triggers/internal/triggertest/process.go
+  s_69336f80e5d46d::t_2ae012fabfca3c 131-132,136-137,141-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3115b342b03dabd8ada76258cab0dec648ed5dbd",
+  "prompts": {},
+  "sessions": {
+    "s_69336f80e5d46d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a222a9-6887-7f81-9df1-91b542a31deb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
