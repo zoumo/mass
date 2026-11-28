@@ -65,7 +65,8 @@ func Start(ctx context.Context, executable, dir string, environment []string, co
 	}
 
 	args := append(slices.Clone(extraArgs), "--config", configPath, "--data", filepath.Join(dir, "data"), "--listen", "127.0.0.1:0")
-	command := exec.Command(executable, args...)
+	// The readiness context can expire before the caller performs graceful Stop.
+	command := exec.CommandContext(context.WithoutCancel(ctx), executable, args...)
 	command.Dir, command.Env = dir, append([]string{}, environment...)
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
@@ -167,7 +168,8 @@ func (d *Daemon) stop() {
 	}
 	if d.URL != "" {
 		endpoint, _ := url.Parse(d.URL)
-		conn, err := net.DialTimeout("tcp4", endpoint.Host, time.Second)
+		dialer := net.Dialer{Timeout: time.Second}
+		conn, err := dialer.DialContext(context.Background(), "tcp4", endpoint.Host)
 		if conn != nil {
 			_ = conn.Close()
 		}

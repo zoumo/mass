@@ -64,12 +64,12 @@ func TestControlledCandidateSmoke(t *testing.T) {
 				require.Equal(t, passed, result.Stages["history"].Status)
 				require.NotEmpty(t, result.AssistantEventID)
 				require.True(t, result.RuntimeStopped)
-				require.Greater(t, result.NativeProcesses, 0)
+				require.Positive(t, result.NativeProcesses)
 			case "disconnected":
 				require.Equal(t, failed, result.Status)
 				require.Equal(t, failed, result.Stages["admission"].Status)
 				require.Equal(t, notExecuted, result.Stages["completion"].Status)
-				require.Greater(t, result.NativeProcesses, 0)
+				require.Positive(t, result.NativeProcesses)
 			case "daemon_exited":
 				require.Equal(t, failed, result.Status)
 				require.Equal(t, failed, result.Stages["daemon"].Status)
@@ -170,9 +170,12 @@ func serveSmokePeer(args []string) int {
 				return 3
 			}
 		case "thread/unsubscribe":
-			if reply(map[string]string{"status": "unsubscribed"}) != nil || enc.Encode(map[string]any{
+			if reply(map[string]string{"status": "unsubscribed"}) != nil {
+				return 3
+			}
+			if err := enc.Encode(map[string]any{
 				"method": "thread/closed", "params": map[string]string{"threadId": "smoke-session"},
-			}) != nil {
+			}); err != nil {
 				return 3
 			}
 		default:

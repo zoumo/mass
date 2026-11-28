@@ -112,8 +112,8 @@ func (a authentication) configure(ctx context.Context, opts options, layout *wor
 }
 
 var versions = map[string]*regexp.Regexp{
-	"codex":  regexp.MustCompile(`^codex-cli [0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.+-]*$`),
-	"claude": regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.+-]* \(Claude Code\)$`),
+	"codex":  regexp.MustCompile(`^codex-cli \d+\.\d+\.\d+[A-Za-z0-9.+-]*$`),
+	"claude": regexp.MustCompile(`^\d+\.\d+\.\d+[A-Za-z0-9.+-]* \(Claude Code\)$`),
 }
 
 func readVersion(ctx context.Context, opts options, layout workspace) (string, error) {

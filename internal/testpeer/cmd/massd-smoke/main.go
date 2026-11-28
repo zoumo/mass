@@ -23,7 +23,6 @@ type options struct {
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	var opts options
 	command := &cobra.Command{
 		Use:           "massd-smoke",
@@ -50,7 +49,9 @@ func main() {
 	flags.StringVar(&opts.cli, "cli", "", "Absolute path to the native CLI")
 	flags.StringVar(&opts.model, "model", "", "Explicit model to request")
 	flags.DurationVar(&opts.timeout, "timeout", 90*time.Second, "Deadline for startup and the turn")
-	if err := command.ExecuteContext(ctx); err != nil {
+	err := command.ExecuteContext(ctx)
+	cancel()
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
