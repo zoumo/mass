@@ -204,19 +204,26 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	endpoint, _ := startEventTestMassd(t, peer)
 	var drop atomic.Bool
 	drop.Store(true)
+	var injects atomic.Int32
 	dropped := make(chan struct{}, 1)
 	proxy := dropRPCResponse(t, endpoint, func(method string) bool {
-		return method == "session.inject" && drop.Swap(false)
+		if method != "session.inject" {
+			return false
+		}
+		injects.Add(1)
+		return drop.Swap(false)
 	}, func() { dropped <- struct{}{} })
 	f, _ := eventFixture(t, proxy)
 	gate := t.TempDir()
 	p := f.start("SUPERAGENT_TEST_EVENTS="+testProducerToken, "SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
+	t.Cleanup(func() { write(t, filepath.Join(gate, "release"), "released") })
 	router := waitBinding(t, p, "router", "", "ready")
 	recipient := eventParty{Kind: "router"}
 	first := newInternalEvent("lost-first", "context_supplement", recipient)
 	second := newInternalEvent("lost-second", "context_supplement", recipient)
 	queueInternal(t, p, first, second)
 	call := peer.next(t, "thread/inject_items")
+	require.Equal(t, router.SessionID, call.session)
 	decodeInternalBatch(t, call, first.ID, second.ID)
 	call.accept()
 	select {
@@ -226,28 +233,45 @@ func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	}
 	waitWorkGate(t, gate, "internal_event_before_settlement")
 	for _, id := range []string{first.ID, second.ID} {
-		require.Empty(t, waitInternalEvent(t, f, id, "dispatching").SentAt)
+		require.Empty(t, waitWorkEvent(t, p, id, "dispatching").SentAt)
 	}
+	require.EqualValues(t, 1, injects.Load(), "MASS Inject calls before Core exits")
 	pending := newInternalEvent("waiting", "context_supplement", recipient)
 	queueInternal(t, p, pending)
-	waitInternalEvent(t, f, pending.ID, "pending")
+	require.Empty(t, waitWorkEvent(t, p, pending.ID, "pending").SentAt)
 	p.stop(t, true)
 
 	p = f.start()
+	rebound := waitBinding(t, p, "router", "", "ready")
+	require.Equal(t, router.ID, rebound.ID)
+	require.Equal(t, router.SessionID, rebound.SessionID)
+	require.Equal(t, router.SessionUID, rebound.SessionUID)
 	recovered := peer.next(t, "thread/inject_items")
 	require.Equal(t, router.SessionID, recovered.session)
 	require.Equal(t, call.text, recovered.text)
+	for _, id := range []string{first.ID, second.ID} {
+		require.Empty(t, waitWorkEvent(t, p, id, "dispatching").SentAt)
+	}
+	require.EqualValues(t, 2, injects.Load(), "MASS Inject calls through the replay")
 	recovered.accept()
 	next := peer.next(t, "thread/inject_items")
+	require.Equal(t, router.SessionID, next.session)
 	decodeInternalBatch(t, next, pending.ID)
 	next.accept()
-	for _, id := range []string{first.ID, second.ID, pending.ID} {
-		waitInternalEvent(t, f, id, "sent")
+	ids := []string{first.ID, second.ID, pending.ID}
+	sentAt := make(map[string]string, len(ids))
+	for _, id := range ids {
+		sentAt[id] = waitWorkEvent(t, p, id, "sent").SentAt
+		require.NotEmpty(t, sentAt[id])
 	}
 	p.stop(t, false)
 	p = f.start()
 	waitBinding(t, p, "router", "", "ready")
+	for _, id := range ids {
+		require.Equal(t, sentAt[id], waitWorkEvent(t, p, id, "sent").SentAt)
+	}
 	peer.quiet(t, 400*time.Millisecond)
+	require.EqualValues(t, 3, injects.Load(), "MASS Inject calls after restarting with settled events")
 	t.Log("Dropped massd acceptance after the native reply, killed Core before settlement, and recovered dispatching and pending IDs. A second restart skipped sent items.")
 }
 
