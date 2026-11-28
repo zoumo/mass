@@ -1,0 +1,21 @@
+docs/development.md
+  s_fa54ec6a465003::t_46240c37f3979e 1-67
+mise.toml
+  s_fa54ec6a465003::t_5a750a411056cf 6,83-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3889754292fd8223bee4e484d582f98db4611446",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
