@@ -2,6 +2,8 @@
 
 ## 2026-11-28
 
+- 起草 [ADR-0005](adr/0005-superagent-test-layers.md)，为 Superagent 采用 ISTQB 五层，记录离线门禁、真实接点联调和候选产物验收的边界。
+
 - 起草 [ADR-0004](adr/0004-massd-test-layers.md)，记录 massd 的功能测试分层、组件闭环和负载验收边界。
 
 - **v0.3.7** 增加 Session 功能 [`restrictLocalTools`](modules/runtime/session-defaults.md#restrictlocaltools) 和对应的生效值。Codex 保留 `apply_patch` 例外。同步历史恢复事件示例。
