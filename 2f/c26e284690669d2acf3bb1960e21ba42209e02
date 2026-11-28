@@ -1,0 +1,53 @@
+massd/pkg/runtime/codex/driver.go
+  s_51925d87812609::t_957059fd1e6324 25
+massd/tests/integration/claude_forwarding_coverage_test.go
+  s_51925d87812609::t_957059fd1e6324 77
+superagent/triggers/dws/testdata/dws-fixture/main.go
+  s_51925d87812609::t_957059fd1e6324 1-242
+superagent/triggers/github/state.go
+  s_51925d87812609::t_3cc4b6df0c5816 13
+  s_51925d87812609::t_957059fd1e6324 76,80,83
+superagent/triggers/internal/trigger/content.go
+  s_51925d87812609::t_957059fd1e6324 1-23
+massd/tests/integration/claude_test.go
+  s_51925d87812609::t_957059fd1e6324 65,620-632,680,848,867,914
+superagent/triggers/dws/process_test.go
+  s_51925d87812609::t_957059fd1e6324 27
+massd/instance.go
+  s_51925d87812609::t_957059fd1e6324 79
+superagent/triggers/dws/message.go
+  s_51925d87812609::t_3cc4b6df0c5816 12
+  s_51925d87812609::t_957059fd1e6324 152
+massd/prototype_permissions_test.go
+  s_51925d87812609::t_957059fd1e6324 1-30,36
+  s_51925d87812609::t_41b727e2b9257f 31-35
+massd/pkg/runtime/codex/lifecycle_test.go
+  s_51925d87812609::t_957059fd1e6324 16
+massd/prototype_permissions.go
+  s_51925d87812609::t_957059fd1e6324 1-2,4-18
+  s_51925d87812609::t_41b727e2b9257f 3
+massd/tests/integration/failure_test.go
+  s_51925d87812609::t_957059fd1e6324 77
+massd/tests/integration/lifecycle_test.go
+  s_51925d87812609::t_957059fd1e6324 106
+massd/pkg/runtime/claude/driver.go
+  s_51925d87812609::t_957059fd1e6324 26
+massd/tests/integration/history_load_ticket07_test.go
+  s_51925d87812609::t_957059fd1e6324 392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fc26e284690669d2acf3bb1960e21ba42209e02",
+  "prompts": {},
+  "sessions": {
+    "s_51925d87812609": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22312-7539-7a41-95d3-63c44919d5b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
