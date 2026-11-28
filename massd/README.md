@@ -4,7 +4,7 @@
 
 ## Configure a standalone instance
 
-Run `make build-go` from the repository root. Run `bin/massd --help` for flags and defaults.
+Run `mise run massd:build` from the repository root. Run `bin/massd --help` for flags and defaults.
 
 `massd` reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
 

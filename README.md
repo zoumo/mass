@@ -98,35 +98,32 @@ to inspect message routing and Issue progress.
 Most of Superagent's design and core concepts were inspired by the
 [DeepSeek Harness `dsh-superagent` prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
 
-Run `make build-superagent` to build Core with its embedded Web assets.
+Run `mise run superagent:build` to build Core with its embedded Web assets.
 For startup and data-directory instructions, see the [Superagent guide](superagent/README.md).
 
 ## Build
 
-Run build commands from the repository root with **Go 1.26.9 or later**.
-`make build-go` builds `massd` and `massctl` as separate executables. The full
-build also produces `bin/superagent` with its Web assets embedded.
-The Web build requires Node.js 20.19 or later in the 20.x series, or 22.12 or
-later, and a populated npm cache.
+Prepare the pinned tools and dependency caches from the repository root.
+[Build and check MASS](docs/development.md)
 
 ```sh
-make build
-# Produces bin/massctl, bin/massd, and bin/superagent
+mise run build
 ```
 
 | Build output | Role |
 |---|---|
-| `bin/massd` | 🛠️ Daemon for the WebSocket JSON-RPC API and health probes. |
-| `bin/massctl` | ⌨️ CLI for managing Runtimes and Sessions. |
-| `bin/superagent` | Message routing and work coordination service with embedded Superagent Web. |
+| `bin/massd` | Daemon for the WebSocket JSON-RPC API and health probes. |
+| `bin/massctl` | CLI for managing Runtimes and Sessions. |
+| `bin/cua-mcp` | MCP server for remote computer tools. |
+| `bin/superagent` | Message routing and work coordination with embedded Superagent Web. |
+| `superagent/web/dist` | Built Superagent Web assets. |
 
-To build a single executable, select its package in `cmd/`.
+Run `mise run massd:build` to build the daemon, CLI, and CUA MCP server. To
+compile one command from source, run `mise exec -- go build` with its package
+under `cmd/`. For example, compile the recording diagnostic CLI as follows.
 
 ```sh
-mkdir -p bin
-go build -mod=readonly -o bin/massd ./cmd/massd
-go build -mod=readonly -o bin/massctl ./cmd/massctl
-go build -mod=readonly -o bin/mass-record-diagnose ./cmd/mass-record-diagnose
+mise exec -- go build -o bin/mass-record-diagnose ./cmd/mass-record-diagnose
 ```
 
 The repository uses one Go module, [`github.com/zoumo/mass`](go.mod). Command
@@ -137,7 +134,7 @@ the session service, public Go client, and in-process assembly. Core, the
 
 ## Quick start
 
-Run `make prototype-go` for an offline demonstration, or follow the [Quick start guide](docs/quick-start.md) to run MASS locally.
+Run `mise run massd:test:entrypoints` for an offline demonstration, or follow the [Quick start guide](docs/quick-start.md) to run MASS locally.
 
 ## Current status
 
@@ -156,21 +153,22 @@ Superagent is experimental.
 
 | Command | Purpose |
 |---|---|
-| `make fmt` | Format Go code |
-| `make lint` | Run Go lint |
-| `make test` | Run offline Go tests with the race detector and run Superagent Web browser tests |
-| `make test-unit-go` | Run package-local tests only |
-| `make test-integration-go` | Run constructed multi-module scenarios and SDK probes |
-| `make test-simulation-go` | Replay recorded Agent material through `agent-replay` |
-| `make test-e2e-go` | Run the separate end-to-end suite with real Codex and Claude CLIs |
-| `make build` | Build the daemon, CLI, and Superagent Core and Superagent Web |
-| `make check` | Check the Go module and Superagent Web with lint, tests, builds, and formatting checks |
-| `make prototype-go` | Run the isolated synthetic end-to-end demonstration |
+| `mise run fmt` | Format Go code |
+| `mise run lint` | Run Go lint |
+| `mise run test` | Run offline Go tests with the race detector and run Superagent Web browser tests |
+| `mise run massd:test:package` | Run package-local tests only |
+| `mise run massd:test:integration` | Run constructed multi-module scenarios and SDK probes |
+| `mise run massd:test:replay` | Replay recorded Agent material through `agent-replay` |
+| `mise run massd:record` | Capture selected native recordings with real Codex or Claude |
+| `mise run build` | Build the daemon, CLI, and Superagent Core and Superagent Web |
+| `mise run check` | Check the Go module and Superagent Web with lint, tests, builds, and formatting checks |
+| `mise run massd:test:entrypoints` | Run the isolated synthetic end-to-end demonstration |
 
 ## Documentation
 
 | Guide | Read it for |
 |---|---|
+| [Build and check MASS](docs/development.md) | Tool setup, task reference, and migration commands |
 | 📘 [Go implementation](massd/README.md) | Configuration, commands, and implementation limits |
 | 🧭 [Project harness](harness/index.md) | Authoritative design, principles, and API contracts |
 | 🌐 [API contract](harness/bindings/jsonrpc.md) | JSON-RPC 2.0 methods, subscription events, and transport rules |
