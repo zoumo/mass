@@ -1,0 +1,45 @@
+extensions/cua/internal/processpb/system.pb.go
+  s_c41bf26d087805::t_55e6146e177f30 1-280
+extensions/cua/internal/processpb/system.proto
+  s_c41bf26d087805::t_dcfdb90210d1ec 1-32
+extensions/cua/process_client.go
+  s_c41bf26d087805::t_a2e5b172bf2be1 11-12,23,63-64,73-100,108-111,117,119
+extensions/cua/process_relay_test.go
+  s_c41bf26d087805::t_a7331b0feb5a6c 1-421
+extensions/cua/pty.go
+  s_c41bf26d087805::t_d125bfedd3d7ba 27,59,63,71-88,91,95,97,99-100,102-110,112,115-134,307,309-310
+extensions/cua/pty_test.go
+  s_c41bf26d087805::t_b7d81533f6589f 29,228,246
+extensions/cua/pty_tools.go
+  s_c41bf26d087805::t_fd9618d54f1296 19,81,84,92
+extensions/cua/server.go
+  s_c41bf26d087805::t_f1eabd9466acaf 22
+extensions/cua/short_command.go
+  s_c41bf26d087805::t_946045c4584871 54-56,58,62-64
+extensions/cua/static_process_test.go
+  s_c41bf26d087805::t_86326830263c69 1-179
+extensions/cua/static_relay.go
+  s_c41bf26d087805::t_247dbfd3970721 167-168
+extensions/cua/static_short_command.go
+  s_c41bf26d087805::t_95c2ceda37ad9a 1-264
+superagent/pkg/core/cua_http_test.go
+  s_c41bf26d087805::t_d53ee1a8eb2d9a 25,39-50
+superagent/pkg/core/cua_process_test.go
+  s_c41bf26d087805::t_0ebc853a840899 1-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56ed60b966634c2d853b9ebb5d98e11ca9a75641",
+  "prompts": {},
+  "sessions": {
+    "s_c41bf26d087805": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a221c7-98c8-7d10-94db-5f492405a7af",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
