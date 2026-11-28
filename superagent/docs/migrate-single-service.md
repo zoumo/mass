@@ -31,7 +31,7 @@ MASS Session history available for rollback.
 | Embedded `/massd/{jsonrpc,livez,readyz}` | `/apis/massd/{jsonrpc,livez,readyz}` |
 | `/livez`, `/readyz`, and `/status` | `/livez`, `/readyz`, and `/status` |
 
-5. For an existing Core with role Sessions, follow the [MCP migration steps](../README.md#enable-a-remote-computer).
+5. For an existing Core with role Sessions, follow the [MCP migration steps](../README.md#migrate-existing-sessionbindings).
 6. Set each standalone Trigger's `coreEndpoint` to the new Core origin and
    supply `credentials/triggers.token` through its `coreTokenEnv`. Start the
    matching Trigger version and check its status. Read back a Trigger

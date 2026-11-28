@@ -1,14 +1,7 @@
 package cua_test
 
 import (
-	"bytes"
 	"context"
-	"encoding/pem"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,15 +12,13 @@ import (
 	pb "github.com/zoumo/mass/extensions/cua/internal/processpb"
 )
 
-func TestPTYStdio(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "cua-mcp")
-	build := exec.CommandContext(t.Context(), "go", "build", "-mod=readonly", "-o", bin, "../../cmd/cua-mcp")
-	output, err := build.CombinedOutput()
-	require.NoError(t, err, "%s", output)
-
+func TestStaticRelayPTYLifecycle(t *testing.T) {
 	t.Run("resume reads and writes on the same detached process", func(t *testing.T) {
-		relay := newProcessRelay(t, false)
-		ctx, session, _ := startPTYBridge(t, bin, relay, "first-mac", "second-mac")
+		relay := newProcessRelay(t)
+		relay.setOnline("first-mac", "second-mac")
+		ctx, cancelTest := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancelTest()
+		session, closeSession := connectNativeProcessTools(t, relay)
 
 		tools, err := session.ListTools(ctx, nil)
 		require.NoError(t, err)
@@ -58,9 +49,9 @@ func TestPTYStdio(t *testing.T) {
 		assert.Equal(t, "/the/guest", starts[1].GetConfig().GetCwd())
 		firstTag := starts[0].GetTag()
 
-		args["computer_id"] = "second-mac"
-		args["argv"] = []string{"/bin/echo", "READY second"}
-		second := ptyCall(t, ctx, session, "pty_start", args)
+		second := ptyCall(t, ctx, session, "pty_start", map[string]any{
+			"computer_id": "second-mac", "operation_id": "second-op", "argv": []string{"/bin/echo", "READY second"},
+		})
 		starts = relay.startRequests()
 		secondTag := starts[2].GetTag()
 		cleanup := ptyCall(t, ctx, session, "pty_start", map[string]any{
@@ -204,12 +195,10 @@ func TestPTYStdio(t *testing.T) {
 		delete(relay.processes, firstTag)
 		relay.mu.Unlock()
 		ptyCallError(t, ctx, session, "pty_read", map[string]any{"handle": first["handle"], "cursor": 13}, "process has been lost")
-		args["computer_id"] = "first-mac"
-		args["argv"] = []string{"/usr/bin/printf", "READY first"}
 		ptyCallError(t, ctx, session, "pty_start", args, "process has been lost")
 		require.Len(t, relay.startRequests(), 4)
 
-		require.NoError(t, session.Close())
+		require.NoError(t, closeSession())
 		relay.mu.Lock()
 		require.Len(t, relay.signals, 2)
 		assert.Equal(t, secondTag, relay.signals[0].GetProcess().GetTag())
@@ -220,18 +209,20 @@ func TestPTYStdio(t *testing.T) {
 		assert.Positive(t, relay.processes[cleanupTag].exitReadbacks)
 		relay.mu.Unlock()
 
-		freshCtx, fresh, _ := startPTYBridge(t, bin, relay, "first-mac", "second-mac")
-		ptyCallError(t, freshCtx, fresh, "pty_stop", map[string]any{"handle": cleanup["handle"]}, "unknown PTY handle")
+		fresh, _ := connectNativeProcessTools(t, relay)
+		ptyCallError(t, ctx, fresh, "pty_stop", map[string]any{"handle": cleanup["handle"]}, "unknown PTY handle")
 	})
 
 	t.Run("shutdown reconciles an unacknowledged start", func(t *testing.T) {
-		relay := newProcessRelay(t, false)
-		ctx, session, _ := startPTYBridge(t, bin, relay, "first-mac")
+		relay := newProcessRelay(t)
+		relay.setOnline("first-mac")
+		ctx := t.Context()
+		session, closeSession := connectNativeProcessTools(t, relay)
 		relay.failStart.Store(true)
 		ptyCallError(t, ctx, session, "pty_start", map[string]any{
 			"operation_id": "uncertain", "argv": []string{"cat", "WAIT"},
 		}, "start outcome unknown")
-		require.NoError(t, session.Close())
+		require.NoError(t, closeSession())
 		relay.mu.Lock()
 		defer relay.mu.Unlock()
 		require.Len(t, relay.starts, 1)
@@ -243,41 +234,16 @@ func TestPTYStdio(t *testing.T) {
 	})
 
 	t.Run("shutdown reports unreachable cleanup", func(t *testing.T) {
-		relay := newProcessRelay(t, false)
-		ctx, session, stderr := startPTYBridge(t, bin, relay, "first-mac")
+		relay := newProcessRelay(t)
+		relay.setOnline("first-mac")
+		ctx := t.Context()
+		session, closeSession := connectNativeProcessTools(t, relay)
 		ptyCall(t, ctx, session, "pty_start", map[string]any{
 			"operation_id": "offline", "argv": []string{"cat", "WAIT"},
 		})
 		relay.offline.Store(true)
-		_ = session.Close()
-		assert.Contains(t, stderr.String(), "PTY cleanup on first-mac")
-		assert.NotContains(t, stderr.String(), fixtureTokenPrefix)
+		err := closeSession()
+		require.ErrorContains(t, err, "PTY cleanup on first-mac")
+		assert.NotContains(t, err.Error(), relayAccess)
 	})
-}
-
-func startPTYBridge(t *testing.T, bin string, relay *processRelayFixture, ids ...string) (context.Context, *mcp.ClientSession, *bytes.Buffer) {
-	t.Helper()
-	dir := t.TempDir()
-	caFile := filepath.Join(dir, "ca.pem")
-	der := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: relay.server.Certificate().Raw})
-	require.NoError(t, os.WriteFile(caFile, der, 0o600))
-	var cfg strings.Builder
-	fmt.Fprintf(&cfg, "cuaCLI: /unused-in-pty-test\nrelayURL: %q\ncaFile: ca.pem\ncomputers:\n", relay.server.URL+"/cua-relay")
-	for _, id := range ids {
-		tokenFile := id + ".token"
-		require.NoError(t, os.WriteFile(filepath.Join(dir, tokenFile), []byte(fixtureTokenPrefix+id), 0o600))
-		fmt.Fprintf(&cfg, "  - id: %q\n    tokenFile: %q\n", id, tokenFile)
-	}
-	path := filepath.Join(dir, "config.yaml")
-	require.NoError(t, os.WriteFile(path, []byte(cfg.String()), 0o600))
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	t.Cleanup(cancel)
-	stderr := new(bytes.Buffer)
-	cmd := exec.CommandContext(ctx, bin, "--config", path)
-	cmd.Stderr = stderr
-	client := mcp.NewClient(&mcp.Implementation{Name: "pty-test"}, nil)
-	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
-	require.NoError(t, err, "%s", stderr)
-	t.Cleanup(func() { _ = session.Close() })
-	return ctx, session, stderr
 }

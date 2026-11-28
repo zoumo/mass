@@ -19,7 +19,7 @@ type ptyStartInput struct {
 	ComputerID  *string  `json:"computer_id,omitempty" jsonschema:"Target computer ID. May be omitted when only one computer is available."`
 	OperationID string   `json:"operation_id" jsonschema:"Caller-chosen start ID. Reuse this ID, argv and cwd after an uncertain start."`
 	Argv        []string `json:"argv" jsonschema:"Command and arguments. Use a shell explicitly to interpret shell syntax."`
-	CWD         string   `json:"cwd,omitempty" jsonschema:"Working directory on the configured computer."`
+	CWD         string   `json:"cwd,omitempty" jsonschema:"Working directory on the target computer."`
 }
 
 type ptyHandleInput struct {

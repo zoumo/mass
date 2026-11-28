@@ -3,7 +3,10 @@ package cua_test
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +21,7 @@ import (
 	"github.com/zoumo/mass/extensions/cua"
 )
 
-func connectNativeProcessTools(t *testing.T, fixture *processRelayFixture) *mcp.ClientSession {
+func connectNativeProcessTools(t *testing.T, fixture *processRelayFixture) (*mcp.ClientSession, func() error) {
 	t.Helper()
 	dir := t.TempDir()
 	adminFile := filepath.Join(dir, "admin.token")
@@ -36,21 +39,30 @@ func connectNativeProcessTools(t *testing.T, fixture *processRelayFixture) *mcp.
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "static-cua"}, nil)
 	cleanup := relay.RegisterTools(server)
-	t.Cleanup(func() { require.NoError(t, cleanup()) })
-	serverTransport, clientTransport := mcp.NewInMemoryTransports()
-	serverSession, err := server.Connect(t.Context(), serverTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, serverSession.Close()) })
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
+		&mcp.StreamableHTTPOptions{JSONResponse: true})
+	endpoint := httptest.NewServer(handler)
+	t.Cleanup(endpoint.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil)
-	session, err := client.Connect(t.Context(), clientTransport, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, session.Close()) })
-	return session
+	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: endpoint.URL}, nil)
+	if err != nil {
+		require.NoError(t, errors.Join(err, cleanup()))
+	}
+	closed := false
+	closeSession := func() error {
+		if closed {
+			return nil
+		}
+		closed = true
+		return errors.Join(session.Close(), cleanup())
+	}
+	t.Cleanup(func() { require.NoError(t, closeSession()) })
+	return session, closeSession
 }
 
 func TestStaticRelayShortCommand(t *testing.T) {
-	relay := newProcessRelay(t, true)
-	session := connectNativeProcessTools(t, relay)
+	relay := newProcessRelay(t)
+	session, _ := connectNativeProcessTools(t, relay)
 	ctx := t.Context()
 
 	bash := func(args map[string]any) (map[string]any, string) {
@@ -120,8 +132,8 @@ func TestStaticRelayShortCommand(t *testing.T) {
 }
 
 func TestStaticRelayPTYPinsTargetAndResumes(t *testing.T) {
-	relay := newProcessRelay(t, true)
-	session := connectNativeProcessTools(t, relay)
+	relay := newProcessRelay(t)
+	session, _ := connectNativeProcessTools(t, relay)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	relay.setOnline("first-mac", "second-mac")

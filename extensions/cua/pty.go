@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -23,21 +22,14 @@ const (
 var errPTYLost = errors.New("PTY process has been lost or its retained output has expired")
 
 type ptySession struct {
-	config   *config
 	relay    *StaticRelay
 	lifetime context.Context
 	cancel   context.CancelFunc
 
-	mu         sync.Mutex
-	closed     bool
-	httpClient *http.Client
-	starts     map[ptyStartKey]*ptyProcess
-	handles    map[string]*ptyProcess
-}
-
-type ptyStartKey struct {
-	computerID  string
-	operationID string
+	mu      sync.Mutex
+	closed  bool
+	starts  map[string]*ptyProcess
+	handles map[string]*ptyProcess
 }
 
 type ptyProcess struct {
@@ -56,37 +48,26 @@ type ptyProcess struct {
 	input   ptyInputState
 }
 
-func newPTYSession(cfg *config, relay *StaticRelay) *ptySession {
+func newPTYSession(relay *StaticRelay) *ptySession {
 	lifetime, cancel := context.WithCancel(context.Background())
 	return &ptySession{
-		config:   cfg,
 		relay:    relay,
 		lifetime: lifetime,
 		cancel:   cancel,
-		starts:   make(map[ptyStartKey]*ptyProcess),
+		starts:   make(map[string]*ptyProcess),
 		handles:  make(map[string]*ptyProcess),
 	}
 }
 
 func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*ptyProcess, error) {
-	key := ptyStartKey{operationID: args.OperationID}
-	var target *computer
-	var err error
-	if s.relay != nil {
-		// A retry must keep the original target even if the directory changed.
-		s.mu.Lock()
-		process := s.starts[key]
-		s.mu.Unlock()
-		if process != nil {
-			return process, nil
-		}
-		target, err = s.relay.resolveComputer(ctx, args.ComputerID)
-	} else {
-		target, err = s.config.resolveComputer(args.ComputerID)
-		if err == nil {
-			key.computerID = target.id
-		}
+	// A retry must keep the original target even if the directory changed.
+	s.mu.Lock()
+	existing := s.starts[args.OperationID]
+	s.mu.Unlock()
+	if existing != nil {
+		return existing, nil
 	}
+	target, err := s.relay.resolveComputer(ctx, args.ComputerID)
 	if err != nil {
 		return nil, err
 	}
@@ -96,31 +77,18 @@ func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*pty
 	if s.closed {
 		return nil, errors.New("PTY session is closing")
 	}
-	if process := s.starts[key]; process != nil {
+	if process := s.starts[args.OperationID]; process != nil {
 		return process, nil
 	}
-	var client *http.Client
-	if s.relay != nil {
-		client = s.relay.client
-	} else {
-		if s.httpClient == nil {
-			s.httpClient, err = newProcessHTTPClient(s.config.caFile)
-			if err != nil {
-				return nil, err
-			}
-		}
-		client = s.httpClient
-	}
-
 	handle := uuid.NewString()
 	process := &ptyProcess{
-		client: newProcessClient(client, target),
+		client: newProcessClient(s.relay.client, target),
 		handle: handle,
 		tag:    "mass-pty-" + handle,
 		argv:   args.Argv,
 		cwd:    args.CWD,
 	}
-	s.starts[key] = process
+	s.starts[args.OperationID] = process
 	return process, nil
 }
 
@@ -304,11 +272,7 @@ func (s *ptySession) close() error {
 	s.closed = true
 	s.cancel()
 	processes := s.starts
-	client := s.httpClient
 	s.mu.Unlock()
-	if client != nil {
-		defer client.CloseIdleConnections()
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), ptyCleanupTimeout)
 	defer cancel()
