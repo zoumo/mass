@@ -1,0 +1,27 @@
+harness/adr/0004-massd-test-layers.md
+  s_a66db6143360b3::t_28f5fa871587ea 4,6-9,14,16-22,24,26,28-30
+AGENTS.md
+  s_a66db6143360b3::t_28f5fa871587ea 24-28,32
+harness/index.md
+  s_a66db6143360b3::t_28f5fa871587ea 48
+harness/log.md
+  s_a66db6143360b3::t_28f5fa871587ea 11-12
+massd/docs/acceptance.md
+  s_a66db6143360b3::t_28f5fa871587ea 3,5,7,9,11,13-16,18,20,22,24,26,28-32,34-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e644c967a402b32ad4e2b7733065065876d5197",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
