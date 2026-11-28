@@ -1,0 +1,28 @@
+extensions/cua/desktop.go
+  h_23989114018fcb 60-62
+extensions/cua/desktop_relay.go
+  h_23989114018fcb 1-180
+extensions/cua/internal/driverpb/LICENSE
+  h_23989114018fcb 1-21
+extensions/cua/internal/driverpb/driver.pb.go
+  h_23989114018fcb 1-386
+extensions/cua/internal/driverpb/driver.proto
+  h_23989114018fcb 1-42
+extensions/cua/static_relay.go
+  h_23989114018fcb 158
+extensions/cua/tool_result.go
+  h_23989114018fcb 1-28
+superagent/pkg/core/cua_http_desktop_test.go
+  h_23989114018fcb 1-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d91e2bfb0ceffd5ebd986e462ad1923d12def133",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
