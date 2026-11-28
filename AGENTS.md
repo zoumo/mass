@@ -21,15 +21,15 @@ agent 只有在当前人类请求明确要求修改 harness 中的相关内容�
 | mise run fmt / mise run massd:fmt | 格式化 Go 代码 |
 | mise run lint / mise run massd:lint | Go lint |
 | mise run test | MASS 与 Superagent 的离线 race 测试，以及 Superagent Web 浏览器测试 |
-| mise run massd:test | MASS 单元、集成、仿真三层离线 race 测试 |
-| mise run massd:test:package | 包级单元测试与模块合同测试 |
-| mise run massd:test:integration | 构造数据多模块集成测试与 SDK 协议探针 |
-| mise run massd:test:replay | 录制数据经 agent-replay 回放 |
-| mise run massd:record | 显式启动真实 Agent 的 E2E，不包含在 test/check 中 |
+| mise run massd:test | 依次执行包级、集成和严格回放的离线 race 测试 |
+| mise run massd:test:package | 包级单元测试、模块合同测试及包内组件集成用例 |
+| mise run massd:test:integration | 受控组件集成与系统测试、SDK 协议探针 |
+| mise run massd:test:replay | 通过 agent-replay 严格回放固定录制 |
+| mise run massd:record | 显式启动真实 Agent 生成录制 |
 | mise run build | 构建 `bin/massctl`、`bin/massd`、`bin/superagent` 与 `superagent/web/dist` |
 | mise run massd:build | 构建 `bin/massctl` 与 `bin/massd` |
 | mise run check | 验证 MASS、Superagent 和 Superagent Web |
-| mise run massd:check | MASS lint、三层离线测试、构建和格式检查 |
+| mise run massd:check | MASS lint、离线测试、构建和格式检查 |
 | mise run massd:test:entrypoints | 隔离的合成产品入口端到端验收 |
 
 默认 `mise run test` 执行离线验证。真实 Agent 验收由操作者显式启动。源码位置变化不隐式移动现有运行数据，现有安装须显式配置原来的绝对数据目录。

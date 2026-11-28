@@ -8,6 +8,8 @@
 
 - **v0.3.7** 增加 Session 功能 [`restrictLocalTools`](modules/runtime/session-defaults.md#restrictlocaltools) 和对应的生效值。Codex 保留 `apply_patch` 例外。同步历史恢复事件示例。
 
+- 更新 [ADR-0004](adr/0004-massd-test-layers.md)，按 ISTQB 层级定义 massd 用例主归属。固定录制的严格回放进入 PR 离线门禁，高成本的离线规模和负载验证由独立 CI 运行，真实接点和发布场景按需验证。
+
 ## 2026-11-26
 
 - [Session 配置合同](modules/runtime/session-config.md#初始配置与恢复)采用 SDK 默认权限 `fullAccess`。创建时 Session 和 Runtime 都省略预设，恢复时已保存的预设为空，或历史加载未指定预设，均由 SDK 应用该默认值。
