@@ -1,0 +1,6 @@
+#!/bin/sh
+#MISE description="Smoke a supplied massd binary with an explicitly selected real Agent"
+#MISE quiet=true
+set -eu
+export GOWORK=off GOPROXY=off GOSUMDB=off
+exec go run ./internal/testpeer/cmd/massd-smoke "$@"

@@ -10,10 +10,11 @@ MASS. The DWS and GitHub Triggers collect Messages. Superagent Web reads Core st
    `<dataDir>/credentials/admin.token` for Operators and embedded MASS, and
    `<dataDir>/credentials/triggers.token` for Triggers. Core reuses these files
    on restart.
-2. Build and start Core from the repository root.
+2. Prepare the pinned tools and Web dependency cache. Then build and start Core
+   from the repository root. [Development guide](../docs/development.md)
 
    ```sh
-   make build-superagent
+   mise run superagent:build
    bin/superagent serve --config /absolute/run/core.yaml
    ```
 
@@ -311,7 +312,7 @@ exits unexpectedly, Compose stops the Triggers and returns an error.
 
 ## Start Superagent Web
 
-Run `make build-superagent` and start `bin/superagent serve` or
+Run `mise run superagent:build` and start `bin/superagent serve` or
 `bin/superagent compose`. Open `/console/` on the printed Core endpoint, for
 example `http://127.0.0.1:24370/console/`. Core redirects `/` to `/console/`.
 The same listener serves the Core API, probes, and embedded MASS. To deploy
@@ -377,9 +378,10 @@ See [the Core API](API.md) for the resource contract.
 
 ## Checks
 
-Run `make test-superagent` for the offline Core and Trigger process tests. They
+Run `mise run superagent:test` for the offline Core and Trigger process tests. They
 use synthetic peers and do not call live models or channel accounts.
-Run `make check-superagent` for the full checks, including Playwright in Chrome
-against Core processes that embed the Web. Use `make check-superagent-web` to
-run the browser tests alone. Use `make openapi-superagent` to export the API
-contract with Go tooling. See the [Makefile](../Makefile).
+Run `mise run superagent:check` for the full checks, including Playwright in Chrome
+against Core processes that embed the Web. Use `mise run superagent:web:check` to
+run the browser tests alone. Use `mise run superagent:openapi` to export the API
+contract as JSON on stdout. See the [development guide](../docs/development.md)
+for prerequisite setup.

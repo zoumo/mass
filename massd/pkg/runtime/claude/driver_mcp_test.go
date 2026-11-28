@@ -10,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
@@ -107,18 +109,37 @@ func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
 		}),
 	})
 	require.NoError(t, err)
-	_, err = driver.Start(t.Context())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = driver.Stop(context.Background()) })
 	stream, err := driver.Events()
 	require.NoError(t, err)
+	_, err = driver.Start(t.Context())
+	require.NoError(t, err)
+	// CloseSession flushes the event pipe during cleanup, after the test
+	// context has been canceled. Keep its consumer alive through Driver.Stop.
+	readCtx, stopRead := context.WithCancel(context.Background())
+	readDone := make(chan struct{})
 	go func() {
+		defer close(readDone)
 		for {
-			if _, err := stream.Next(t.Context()); err != nil {
+			if _, err := stream.Next(readCtx); err != nil {
 				return
 			}
 		}
 	}()
+	var sessionID string
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if sessionID != "" {
+			assert.NoError(t, driver.CloseSession(cleanup, sessionID), "close owned Claude Session")
+		}
+		assert.NoError(t, driver.Stop(cleanup), "stop owned Claude Runtime")
+		stopRead()
+		select {
+		case <-readDone:
+		case <-time.After(time.Second):
+			t.Error("owned Claude event consumer did not stop")
+		}
+	})
 
 	servers := []runtime.MCPServer{
 		{
@@ -146,10 +167,10 @@ func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
 		MCPServers: &servers,
 	}
 	session, err := driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "demo"}, spec)
+	sessionID = session.SessionID
 	require.NoError(t, err)
-	require.NotEmpty(t, session.SessionID)
+	require.NotEmpty(t, sessionID)
 	require.True(t, session.EffectiveFeatures.RestrictLocalToolsEnabled())
-	t.Cleanup(func() { _ = driver.CloseSession(context.Background(), session.SessionID) })
 
 	data, err := os.ReadFile(capture)
 	require.NoError(t, err)

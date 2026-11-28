@@ -2,9 +2,11 @@ package integration_test
 
 import (
 	"encoding/json"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -122,6 +124,60 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 		}
 	}
 	s.T().Log("PASS no-subscriber persistence, restart then SQL rebuild, exact history/cursors/metadata, ID/name offline subscriptions without replay or Agent activation")
+}
+
+// Verify the observable post-crash contract for an answer the public API
+// returned before the crash.
+func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
+	t := s.T()
+	ref, original, _ := s.open("codex", "close-resume")
+	s.ticket05Input(ref, "hello")
+	before := s.history(ref)
+	var answers int
+	for _, event := range before.Events {
+		if answer, ok := event.Payload().(events.AgentMessage); ok {
+			answers++
+			s.Require().Equal([]events.ContentBlock{events.Text("complete answer")}, answer.Content)
+		}
+	}
+	s.Require().Equal(1, answers, "observe the committed answer before stopping the process")
+	var running resource.Runtime
+	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef}, &running)
+	s.Require().Equal("running", running.Status.State)
+
+	// Use a process kill so neither session close nor orderly daemon shutdown
+	// can reconcile the live state or create the historical observation.
+	s.Require().NoError(s.daemon.Process.Kill())
+	var exit *exec.ExitError
+	s.Require().ErrorAs(s.daemon.Wait(), &exit)
+	s.Require().Equal(syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
+	address := strings.TrimPrefix(strings.TrimSuffix(s.url, "/jsonrpc"), "ws://")
+	dialer := net.Dialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(ctx(t), "tcp", address)
+	if conn != nil {
+		_ = conn.Close()
+	}
+	s.Require().Error(err, "the killed daemon released the old listener")
+	s.startForHistory()
+
+	var restored resource.Session
+	s.call("session.get", workflowParams{Session: ref}, &restored)
+	s.Require().Equal(original.Metadata.UID, restored.Metadata.UID)
+	s.Require().Equal(ref.SessionID, restored.Status.SessionID)
+	s.Require().Equal(events.Unknown, restored.Status.State)
+	s.Require().Equal(before, s.history(ref), "preserve committed facts and cursor without duplicates")
+	var dormant resource.Runtime
+	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef}, &dormant)
+	s.Require().Equal("unknown", dormant.Status.State)
+
+	c := newHTTPClient(t, s.url, "")
+	err = c.SendPrompt(ctx(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
+	var problem *runtime.OperationError
+	s.Require().ErrorAs(err, &problem)
+	s.Require().Equal("conflict", problem.Code)
+	s.Require().Equal("session_resume_required", problem.Reason)
+	s.Require().Equal(before, s.history(ref))
+	t.Log("PASS committed public history and Session identity survived SIGKILL, with unknown state and explicit resume required")
 }
 
 func (s *entrypointSuite) stopForHistory() {

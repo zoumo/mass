@@ -3,9 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -29,17 +27,7 @@ func injectDaemon(t *testing.T, kind string, version ...string) (*client.Client,
 
 func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version ...string) (*client.Client, string, *configNativePeer, resource.SessionRef) {
 	t.Helper()
-	liveConfigBuild.Do(func() {
-		liveConfigBinary = filepath.Join(root, "live-config-peer")
-		out, err := exec.CommandContext(ctx(t), "go", "build", "-o", liveConfigBinary, "./testdata/live-config-peer").CombinedOutput()
-		if err != nil {
-			liveConfigBuildErr = fmt.Errorf("build peer: %w: %s", err, out)
-		}
-	})
-	require.NoError(t, liveConfigBuildErr)
-	cwd, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	peer := newConfigNativePeer(t, kind, cwd, version...)
+	peer := newBuiltConfigNativePeer(t, kind, version...)
 	var daemon *entrypointSuite
 	if shutdownReason == "" {
 		daemon = ticket08Daemon(t)
@@ -48,17 +36,23 @@ func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version
 	}
 	c := newHTTPClient(t, daemon.url, "")
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": liveConfigBinary, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
+	ref := openConfigDaemonSession(t, c, peer)
+	return c, daemon.url, peer, ref
+}
+
+func openConfigDaemonSession(t *testing.T, c *client.Client, peer *configNativePeer) resource.SessionRef {
+	t.Helper()
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.kind, Config: runtime.Config{"executable": liveConfigBinary, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
 	require.NoError(t, c.CreateRuntime(ctx(t), r, nil))
 	var created resource.Session
-	require.NoError(t, c.CreateSession(ctx(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}}}, &created))
+	require.NoError(t, c.CreateSession(ctx(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: peer.cwd}}}, &created))
 	ref := resource.SessionRef{SessionID: created.Status.SessionID}
 	require.Eventually(t, func() bool {
 		var v resource.Session
 		err := c.GetSession(ctx(t), ref, &v)
 		return err == nil && v.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
-	return c, daemon.url, peer, ref
+	return ref
 }
 
 type injectResult struct {
