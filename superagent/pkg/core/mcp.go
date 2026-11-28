@@ -5,8 +5,6 @@ import (
 	"errors"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
-
-	"github.com/zoumo/mass/internal/superagentapi"
 )
 
 type mcpTool struct {
@@ -24,7 +22,8 @@ func objectSchema(props map[string]any, required ...string) map[string]any {
 func stringSchema() map[string]any { return map[string]any{"type": "string", "minLength": 1} }
 
 const (
-	mcpPath            = superagentapi.Prefix + "/mcp"
+	mcpPath            = "/apis/mcp/core_tools"
+	cuaMCPPath         = "/apis/mcp/cua"
 	mcpProtocolVersion = "2025-11-25"
 	mcpBindingMeta     = "mass.dev/session-binding"
 )

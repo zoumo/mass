@@ -96,7 +96,7 @@ func TestReadAllowedHostsHTTP(t *testing.T) {
 		{name: "numeric GET", method: http.MethodGet, path: readPath, want: http.StatusOK},
 		{name: "numeric POST", method: http.MethodPost, path: readPath, want: http.StatusMethodNotAllowed},
 		{name: "allowed host POST", method: http.MethodPost, path: readPath, host: allowed, want: http.StatusForbidden},
-		{name: "allowed host MCP", method: http.MethodPost, path: "/apis/core/v1/mcp", host: allowed, want: http.StatusForbidden},
+		{name: "allowed host MCP", method: http.MethodPost, path: "/apis/mcp/core_tools", host: allowed, want: http.StatusForbidden},
 		{name: "allowed host channel", method: http.MethodPost, path: "/apis/core/v1/trigger-messages", host: allowed, want: http.StatusForbidden},
 		{name: "allowed host telemetry", method: http.MethodPost, path: "/apis/core/v1/telemetry/traces", host: allowed, want: http.StatusForbidden},
 		{name: "allowed host unrelated GET", method: http.MethodGet, path: "/", host: allowed, want: http.StatusForbidden},

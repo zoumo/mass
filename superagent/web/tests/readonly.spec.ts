@@ -111,7 +111,7 @@ test('Session reconnect rereads durable history while browsing produces no depen
   const allowed = result.headers()['allow'].split(',').map(method => method.trim())
   expect(allowed.sort()).toEqual(path === sentPath ? ['GET', 'HEAD', 'PATCH'] : ['GET', 'HEAD'])
  }
- const toolCall = await request.post('/apis/core/v1/mcp', {
+ const toolCall = await request.post('/apis/mcp/core_tools', {
   headers: { Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
   data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'report_submit', arguments: {} } },
  })

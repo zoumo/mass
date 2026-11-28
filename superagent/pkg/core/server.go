@@ -15,12 +15,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 type Server struct {
 	admitting                    atomic.Bool
+	cua                          *cuaHTTP
+	cuaRelay                     *cua.StaticRelay
 	bindingOperations            sync.Map
 	sessionInputs                sync.Map
 	internalEventDispatchRetries sync.Map
@@ -57,6 +60,19 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			return nil, err
 		}
 		c.Massd = &external
+	}
+	var relay *cua.StaticRelay
+	if c.RemoteComputer != nil {
+		var err error
+		relay, err = c.RemoteComputer.openRelay()
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if result != nil {
+				relay.CloseIdleConnections()
+			}
+		}()
 	}
 	gateway, err := newObserverTelemetryGateway(c.WebOTLPEndpoint)
 	if err != nil {
@@ -105,7 +121,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}()
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
-	s := &Server{store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials, observerTelemetry: gateway, observerTraces: traces}
+	s := &Server{store: store, config: c, cuaRelay: relay, listener: l, embeddedMassd: instance, credentials: credentials, observerTelemetry: gateway, observerTraces: traces}
 	if host != "" && net.ParseIP(host) == nil {
 		s.listenAuthority = net.JoinHostPort(host, port)
 	}
@@ -116,6 +132,9 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		if err := store.resetReadyBindings(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if relay != nil {
+		s.cua = newCUAHTTP(store, cuaSessionTimeout, relay.RegisterTools)
 	}
 	life, cancel := context.WithCancel(context.Background())
 	s.executionCancel = cancel
@@ -171,22 +190,28 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 		s.executionCancel()
 	}
 	s.observerCancel()
+	var cuaErr error
+	if s.cua != nil {
+		defer s.cuaRelay.CloseIdleConnections()
+		// Close the MCP streams before waiting for HTTP to drain.
+		cuaErr = s.cua.shutdown(ctx)
+	}
 	err := s.http.Shutdown(ctx)
 	if err != nil {
 		_ = s.http.Close()
-		return err
+		return errors.Join(cuaErr, err)
 	}
 	if s.executionDone != nil {
 		select {
 		case <-s.executionDone:
 		case <-ctx.Done():
-			return errors.Join(err, ctx.Err())
+			return errors.Join(cuaErr, ctx.Err())
 		}
 	}
 	if s.embeddedMassd == nil {
-		return s.store.Close()
+		return errors.Join(cuaErr, s.store.Close())
 	}
-	return errors.Join(s.embeddedMassd.Shutdown(ctx), s.store.Close())
+	return errors.Join(cuaErr, s.embeddedMassd.Shutdown(ctx), s.store.Close())
 }
 
 func (s *Server) guardHTTP(next http.Handler) http.Handler {

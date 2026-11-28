@@ -29,11 +29,16 @@ storageMaxPages: 0
 # massd:
 #   endpoint: wss://massd.example.com/jsonrpc
 #   tokenFile: ./secrets/external-massd.token
-# Optional remote computer for Topic and Issue Sessions.
+# Optional static CUA Relay for Topic and Issue Sessions.
 # remoteComputer:
 #   cua:
-#     command: /opt/mass/bin/cua-mcp
-#     configFile: ./cua-mcp.yaml
+#     relayURL: https://relay.example.com/cua
+#     # Add caFile for a Relay certificate signed by a private CA.
+#     # caFile: ./secrets/relay-ca.pem
+#     auth:
+#       mode: static
+#       adminTokenFile: ./secrets/relay-admin.token
+#       accessTokenFile: ./secrets/cua-access.token
 # Add sessions to enable Agent execution. New Sessions use fullAccess.
 # sessions:
 #   namespace: superagent  # shared namespace prefix

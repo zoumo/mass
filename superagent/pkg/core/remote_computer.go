@@ -1,148 +1,200 @@
 package core
 
 import (
-	"os"
-	"os/exec"
+	"fmt"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"syscall"
 
+	"github.com/zoumo/agent-sdk-go/mcp"
+
+	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type RemoteComputerConfig struct {
-	CUA CUAConfig `mapstructure:"cua"`
+	CUA CUAConfig
 }
 
 type CUAConfig struct {
-	Command    string `mapstructure:"command"`
-	ConfigFile string `mapstructure:"configFile"`
+	RelayURL string
+	CAFile   string
+	Auth     CUAAuthConfig
+}
+
+type CUAAuthConfig struct {
+	Mode            string
+	AdminTokenFile  string
+	AccessTokenFile string
 }
 
 func decodeRemoteComputer(fields map[string]any) (*RemoteComputerConfig, error) {
-	var section map[string]any
-	for name, value := range fields {
+	var result *RemoteComputerConfig
+	for name, input := range fields {
 		if !strings.EqualFold(name, "remoteComputer") {
 			continue
 		}
-		if section != nil {
+		if result != nil {
 			return nil, problem("invalid_argument", "configuration contains duplicate remoteComputer fields")
 		}
-		var ok bool
-		section, ok = value.(map[string]any)
-		if !ok || len(section) != 1 {
-			return nil, problem("invalid_argument", "remoteComputer requires a cua mapping")
+		delete(fields, name)
+		computer, err := cuaConfigFields(input, "remoteComputer", "cua")
+		if err != nil {
+			return nil, err
+		}
+		config, err := cuaConfigFields(computer["cua"], "remoteComputer.cua", "relayurl", "cafile", "auth")
+		if err != nil {
+			return nil, err
+		}
+		auth, err := cuaConfigFields(config["auth"], "remoteComputer.cua.auth", "mode", "admintokenfile", "accesstokenfile")
+		if err != nil {
+			return nil, err
+		}
+		result = new(RemoteComputerConfig)
+		for _, field := range []struct {
+			fields   map[string]any
+			prefix   string
+			name     string
+			target   *string
+			optional bool
+		}{
+			{config, "remoteComputer.cua.", "relayURL", &result.CUA.RelayURL, false},
+			{config, "remoteComputer.cua.", "caFile", &result.CUA.CAFile, true},
+			{auth, "remoteComputer.cua.auth.", "mode", &result.CUA.Auth.Mode, false},
+			{auth, "remoteComputer.cua.auth.", "adminTokenFile", &result.CUA.Auth.AdminTokenFile, false},
+			{auth, "remoteComputer.cua.auth.", "accessTokenFile", &result.CUA.Auth.AccessTokenFile, false},
+		} {
+			raw, exists := field.fields[strings.ToLower(field.name)]
+			if !exists && field.optional {
+				continue
+			}
+			value, ok := raw.(string)
+			if !ok || strings.TrimSpace(value) == "" || strings.ContainsRune(value, 0) {
+				return nil, problem("invalid_argument", field.prefix+field.name+" must be a nonempty string")
+			}
+			if field.name == "mode" && value != "static" {
+				return nil, problem("invalid_argument", field.prefix+field.name+" must be static")
+			}
+			*field.target = value
 		}
 	}
-	if section == nil {
-		return nil, nil
-	}
+	return result, nil
+}
 
-	var cua map[string]any
-	for provider, value := range section {
-		if strings.EqualFold(provider, "cua") {
-			cua, _ = value.(map[string]any)
+func cuaConfigFields(input any, path string, allowed ...string) (map[string]any, error) {
+	fields, ok := input.(map[string]any)
+	if !ok {
+		return nil, problem("invalid_argument", path+" must be a mapping")
+	}
+	result := make(map[string]any, len(fields))
+	for name, value := range fields {
+		key := strings.ToLower(name)
+		if _, exists := result[key]; exists {
+			return nil, problem("invalid_argument", path+" contains a duplicate field")
 		}
-	}
-	if len(cua) != 2 {
-		return nil, problem("invalid_argument", "remoteComputer.cua requires command and configFile")
-	}
-	var result RemoteComputerConfig
-	for field, value := range cua {
-		path, ok := value.(string)
-		if !ok || strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
-			return nil, problem("invalid_argument", "remoteComputer.cua paths must be nonempty strings")
+		if !slices.Contains(allowed, key) {
+			if path == "remoteComputer.cua" && (key == "command" || key == "configfile") {
+				return nil, problem("invalid_argument", path+" requires relayURL and static auth in place of command and configFile")
+			}
+			return nil, problem("invalid_argument", path+" contains an unknown field")
 		}
-		switch strings.ToLower(field) {
-		case "command":
-			result.CUA.Command = path
-		case "configfile":
-			result.CUA.ConfigFile = path
-		default:
-			return nil, problem("invalid_argument", "remoteComputer.cua requires command and configFile")
-		}
+		result[key] = value
 	}
-	if result.CUA.Command == "" || result.CUA.ConfigFile == "" {
-		return nil, problem("invalid_argument", "remoteComputer.cua requires command and configFile")
-	}
-	return &result, nil
+	return result, nil
 }
 
 func (c *RemoteComputerConfig) resolvePaths(resolve func(string) string) error {
-	c.CUA.Command = resolve(c.CUA.Command)
-	c.CUA.ConfigFile = resolve(c.CUA.ConfigFile)
-	if _, err := exec.LookPath(c.CUA.Command); err != nil {
-		return problem("invalid_argument", "remoteComputer.cua.command must be executable")
-	}
-	file, err := os.OpenFile(c.CUA.ConfigFile, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	c.CUA.CAFile = resolve(c.CUA.CAFile)
+	c.CUA.Auth.AdminTokenFile = resolve(c.CUA.Auth.AdminTokenFile)
+	c.CUA.Auth.AccessTokenFile = resolve(c.CUA.Auth.AccessTokenFile)
+	relay, err := c.openRelay()
 	if err != nil {
-		return problem("invalid_argument", "remoteComputer.cua.configFile must be a readable regular file")
+		return err
 	}
-	defer file.Close()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return problem("invalid_argument", "remoteComputer.cua.configFile must be a readable regular file")
-	}
+	relay.CloseIdleConnections()
 	return nil
 }
 
-const cuaMCPName = "cua-mcp"
-
-func (c *RemoteComputerConfig) cuaMCP(role string) *runtime.MCPServer {
-	if c == nil || role != "topic" && role != "issue" {
-		return nil
+func (c *RemoteComputerConfig) openRelay() (*cua.StaticRelay, error) {
+	if c.CUA.Auth.Mode != "static" {
+		return nil, problem("invalid_argument", "remoteComputer.cua.auth.mode must be static")
 	}
-	return &runtime.MCPServer{
-		Name: cuaMCPName, Type: runtime.MCPTransportStdio, Command: c.CUA.Command,
-		Args: []string{"--config", c.CUA.ConfigFile},
+	relay, err := cua.NewStaticRelay(cua.StaticRelayOptions{
+		RelayURL: c.CUA.RelayURL, CAFile: c.CUA.CAFile,
+		AdminTokenFile: c.CUA.Auth.AdminTokenFile, AccessTokenFile: c.CUA.Auth.AccessTokenFile,
+	})
+	if err != nil {
+		return nil, problem("invalid_argument", fmt.Sprintf("remoteComputer.cua.%s", err))
 	}
+	return relay, nil
 }
 
-func (c *RemoteComputerConfig) applySessionTools(role string, spec *resource.SessionSpec) {
-	if spec.Features != nil || c != nil {
+const (
+	coreMCPName = "superagent"
+	cuaMCPName  = "cua-mcp"
+
+	remoteComputerConfigurationChanged = "remote_computer_configuration_changed"
+)
+
+func cuaRole(role string) bool { return role == "topic" || role == "issue" }
+
+func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error) {
+	endpoint, err := c.roleMCPEndpoint()
+	if err != nil {
+		return nil, err
+	}
+	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
+		FileKeyRef: &mcp.FileKeyRef{Path: filepath.Join(c.DataDir, mcpCredentialsDir, b.capabilityFileID()+".env"), Key: "AUTHORIZATION"},
+	}}}
+	servers := []runtime.MCPServer{{Name: coreMCPName, Type: runtime.MCPTransportHTTP, URL: endpoint, Headers: headers}}
+	if c.RemoteComputer != nil && cuaRole(b.Role) {
+		cuaEndpoint := strings.TrimSuffix(endpoint, mcpPath) + cuaMCPPath
+		servers = append(servers, runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportHTTP, URL: cuaEndpoint, Headers: headers})
+	}
+	return servers, nil
+}
+
+func isManagedMCPServer(server runtime.MCPServer) bool {
+	return server.Name == coreMCPName || server.Name == cuaMCPName
+}
+
+func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) error {
+	managed, err := c.managedMCPServers(b)
+	if err != nil {
+		return err
+	}
+	if spec.MCPServers != nil {
+		managed = append(slices.DeleteFunc(slices.Clone(*spec.MCPServers), isManagedMCPServer), managed...)
+	}
+	spec.MCPServers = &managed
+	if spec.Features != nil || c.RemoteComputer != nil {
 		features := runtime.CloneSessionFeatures(spec.Features)
 		if features == nil {
-			features = &runtime.SessionFeatures{}
+			features = new(runtime.SessionFeatures)
 		}
 		features.RestrictLocalTools = nil
-		if c != nil {
+		if c.RemoteComputer != nil {
 			features.RestrictLocalTools = new(true)
 		}
 		spec.Features = features
 	}
-	cua := c.cuaMCP(role)
-	if spec.MCPServers != nil || cua != nil {
-		var servers []runtime.MCPServer
-		if spec.MCPServers != nil {
-			servers = slices.DeleteFunc(slices.Clone(*spec.MCPServers), func(server runtime.MCPServer) bool {
-				return server.Name == cuaMCPName
-			})
-		}
-		if cua != nil {
-			servers = append(servers, *cua)
-		}
-		spec.MCPServers = &servers
-	}
+	return nil
 }
 
-func (c *RemoteComputerConfig) matchesSessionTools(role string, spec resource.SessionSpec) bool {
-	restricted := spec.Features != nil && spec.Features.RestrictLocalToolsEnabled()
-	if restricted != (c != nil) {
+func (c Config) matchesSessionTools(b SessionBinding, spec resource.SessionSpec) bool {
+	if (spec.Features != nil && spec.Features.RestrictLocalToolsEnabled()) != (c.RemoteComputer != nil) || spec.MCPServers == nil {
 		return false
 	}
-	var actual *runtime.MCPServer
-	if spec.MCPServers != nil {
-		for _, server := range *spec.MCPServers {
-			if server.Name == cuaMCPName {
-				if actual != nil {
-					return false
-				}
-				actual = &server
-			}
-		}
+	expected, err := c.managedMCPServers(b)
+	if err != nil {
+		return false
 	}
-	return reflect.DeepEqual(actual, c.cuaMCP(role))
+	actual := slices.DeleteFunc(slices.Clone(*spec.MCPServers), func(server runtime.MCPServer) bool {
+		return !isManagedMCPServer(server)
+	})
+	return slices.EqualFunc(actual, expected, func(a, b runtime.MCPServer) bool {
+		return reflect.DeepEqual(a, b)
+	})
 }
-
-const remoteComputerConfigurationChanged = "remote_computer_configuration_changed"
