@@ -45,6 +45,7 @@ Service 的详细职责：[Session](modules/service/session.md)、[历史](modul
 ## 原则与验收
 
 - [测试与验收原则](principles/testing.md)：公开接口验证、真实 Agent 验收、测试隔离与结果声明。
+- [massd 验收指南](../massd/docs/acceptance.md)按 ISTQB 层级列出用例、执行入口和通过依据。
 - [语言无关编码原则](principles/code-principles.md)：清晰、简单、简洁、可维护、一致与避免重复。
 - Go 实现规则：[目录结构](principles/golang/application-directory-structure.md)、[技术选型](principles/golang/technology-stack.md)。
 
