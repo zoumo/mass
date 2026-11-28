@@ -1,0 +1,40 @@
+superagent/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 13-14,17,71,206,272,274-276
+  s_fa54ec6a465003::t_37936176edb0c7 277-278
+massd/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 7
+docs/quick-start.md
+  s_fa54ec6a465003::t_de2652d42f62f5 3,8,21
+massd/examples/sdkprobe/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 9
+README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 101,106-107,110,115-119,121-123,126,137,156-165,171
+massd/docs/recording.md
+  s_fa54ec6a465003::t_de2652d42f62f5 3,5,12,26,28,31
+massd/docs/acceptance.md
+  s_fa54ec6a465003::t_de2652d42f62f5 21-22
+extensions/cua/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 5
+superagent/telemetry/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 107
+AGENTS.md
+  s_fa54ec6a465003::t_de2652d42f62f5 17,21-35
+superagent/triggers/README.md
+  s_fa54ec6a465003::t_de2652d42f62f5 5,160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa99295559a89150f2ac5de8e170787e3e307048",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
