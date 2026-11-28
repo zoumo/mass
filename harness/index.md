@@ -56,6 +56,7 @@ Service 的详细职责：[Session](modules/service/session.md)、[历史](modul
 - [ADR-0002：允许 MCP HTTP 请求头使用字面值](adr/0002-mcp-http-header-values.md)。
 - [ADR-0003：启动时登记默认 Claude 和 Codex Runtime](adr/0003-register-default-runtimes.md)。
 - [ADR-0004：massd 的测试分层与验收边界](adr/0004-massd-test-layers.md)。
+- [ADR-0005：Superagent 的测试分层与验收边界](adr/0005-superagent-test-layers.md)。
 
 ## 更新记录
 
