@@ -1,0 +1,49 @@
+.mise/tasks/massd/test/perf
+  s_dd1dffe07ef82c::t_f8d2932bc0bd76 1-6
+.mise/tasks/massd/test/smoke
+  s_dd1dffe07ef82c::t_b3586f52138980 1-6
+internal/testpeer/cmd/massd-smoke/main.go
+  s_dd1dffe07ef82c::t_6807df79d3da5d 1-58
+internal/testpeer/cmd/massd-smoke/native.go
+  s_dd1dffe07ef82c::t_65e5a94b13458c 1-174
+internal/testpeer/cmd/massd-smoke/smoke.go
+  s_dd1dffe07ef82c::t_ab5581c4eba6d4 1-355
+internal/testpeer/cmd/massd-smoke/smoke_test.go
+  s_dd1dffe07ef82c::t_83d1987a89a2d5 1-220
+internal/testpeer/daemon/daemon.go
+  s_dd1dffe07ef82c::t_db37c873571f3f 1-221
+massd/docs/acceptance.md
+  s_dd1dffe07ef82c::t_f53e7b73873e91 26-29
+massd/docs/candidate-smoke.md
+  s_dd1dffe07ef82c::t_7880fc93b39e2d 1-29
+massd/docs/performance.md
+  s_dd1dffe07ef82c::t_eb7eb1fe25ad68 1-67
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_dd1dffe07ef82c::t_9592e87514ee37 13,16,114-119,121,123,128-142,170,172
+massd/tests/performance/main.go
+  s_dd1dffe07ef82c::t_c6474484ef134a 1-186
+massd/tests/performance/measure.go
+  s_dd1dffe07ef82c::t_990974c0678fce 1-205
+massd/tests/performance/peer.go
+  s_dd1dffe07ef82c::t_1b8374793fe212 1-245
+massd/tests/performance/run.go
+  s_dd1dffe07ef82c::t_6393cd8860317b 1-568
+massd/tests/performance/slow.go
+  s_dd1dffe07ef82c::t_a9f577bcfe43ac 1-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cfb51b028e79a0edb50421d98e2be48cb15077ba",
+  "prompts": {},
+  "sessions": {
+    "s_dd1dffe07ef82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22235-f8d3-75d2-9e8c-5faaf803d8b2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
