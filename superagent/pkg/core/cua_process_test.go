@@ -23,7 +23,7 @@ import (
 
 func TestCUAHTTPNativeProcesses(t *testing.T) {
 	fixture := startCUAProcessRelay(t)
-	server, closeCore := startCUACoreWithRelay(t, fixture, 0)
+	server, closeCore := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", 0)
 	endpoint := server.Endpoint()
 	topic := initializeCUA(t, endpoint, "topic")
 	topic2 := initializeCUA(t, endpoint, "topic")
@@ -94,7 +94,7 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 
 func TestCUAHTTPNativePTYIdleCleanup(t *testing.T) {
 	fixture := startCUAProcessRelay(t)
-	server, _ := startCUACoreWithRelay(t, fixture, time.Second)
+	server, _ := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", time.Second)
 	endpoint := server.Endpoint()
 	session := initializeCUA(t, endpoint, "topic")
 	startCUATestPTY(t, endpoint, "topic", session)
@@ -137,20 +137,20 @@ func callCUAProcess(t *testing.T, endpoint, role, session, name string, argument
 	return reply.Result
 }
 
-func startCUACoreWithRelay(t *testing.T, fixture *cuaProcessRelay, idle time.Duration) (*Server, func() error) {
+func startCUACoreWithRelay(t *testing.T, relayURL string, idle time.Duration) (*Server, func() error) {
 	t.Helper()
 	dir := t.TempDir()
 	admin := filepath.Join(dir, "admin.token")
 	access := filepath.Join(dir, "access.token")
-	require.NoError(t, os.WriteFile(admin, []byte(processRelayAdmin), 0o600))
-	require.NoError(t, os.WriteFile(access, []byte(processRelayAccess), 0o600))
+	require.NoError(t, os.WriteFile(admin, []byte(cuaTestAdminToken), 0o600))
+	require.NoError(t, os.WriteFile(access, []byte(cuaTestAccessToken), 0o600))
 	token := filepath.Join(dir, "massd.token")
 	require.NoError(t, os.WriteFile(token, []byte("unused-massd-token"), 0o600))
 	server, err := StartWithContext(t.Context(), Config{
 		DataDir: filepath.Join(dir, "core"), Listen: "127.0.0.1:0",
 		Massd: &MassdConfig{Endpoint: "ws://127.0.0.1:1/apis/massd/jsonrpc", TokenFile: token},
 		RemoteComputer: &RemoteComputerConfig{CUA: CUAConfig{
-			RelayURL: fixture.server.URL + "/relay-prefix",
+			RelayURL: relayURL,
 			Auth:     CUAAuthConfig{Mode: "static", AdminTokenFile: admin, AccessTokenFile: access},
 		}},
 	}, TelemetryOptions{})
@@ -162,7 +162,7 @@ func startCUACoreWithRelay(t *testing.T, fixture *cuaProcessRelay, idle time.Dur
 			_ = server.Shutdown(context.Background())
 			t.Fatal(err)
 		}
-		server.cua = newCUAHTTP(server.store, idle, server.cuaRelay.RegisterTools)
+		server.cua = newCUAHTTP(server.store, idle, server.cua.relay)
 	}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- server.Serve() }()
@@ -188,8 +188,8 @@ func waitForRelayProcess(t *testing.T, tags <-chan string) string {
 }
 
 const (
-	processRelayAdmin  = "native-process-admin-fixture"
-	processRelayAccess = "native-process-access-fixture"
+	cuaTestAdminToken  = "native-process-admin-fixture"
+	cuaTestAccessToken = "native-process-access-fixture"
 )
 
 type cuaProcessRelay struct {
@@ -283,12 +283,12 @@ func startCUAProcessRelay(t *testing.T) *cuaProcessRelay {
 		}))
 	root := http.NewServeMux()
 	root.HandleFunc("GET /relay-prefix/relay/v1/machines", func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, []string{"Bearer " + processRelayAdmin}, r.Header.Values("Authorization"))
+		assert.Equal(t, []string{"Bearer " + cuaTestAdminToken}, r.Header.Values("Authorization"))
 		_, _ = w.Write([]byte(`[{"id":"machine-01"}]`))
 	})
 	const target = "/relay-prefix/m/machine-01"
 	root.Handle(target+"/", http.StripPrefix(target, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, []string{"Bearer " + processRelayAccess}, r.Header.Values("Authorization"))
+		assert.Equal(t, []string{"Bearer " + cuaTestAccessToken}, r.Header.Values("Authorization"))
 		assert.Equal(t, "application/grpc-web+proto", r.Header.Get("Content-Type"))
 		rpc.ServeHTTP(w, r)
 	})))

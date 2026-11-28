@@ -23,7 +23,6 @@ import (
 type Server struct {
 	admitting                    atomic.Bool
 	cua                          *cuaHTTP
-	cuaRelay                     *cua.StaticRelay
 	bindingOperations            sync.Map
 	sessionInputs                sync.Map
 	internalEventDispatchRetries sync.Map
@@ -68,11 +67,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		if err != nil {
 			return nil, err
 		}
-		defer func() {
-			if result != nil {
-				relay.CloseIdleConnections()
-			}
-		}()
 	}
 	gateway, err := newObserverTelemetryGateway(c.WebOTLPEndpoint)
 	if err != nil {
@@ -121,7 +115,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}()
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
-	s := &Server{store: store, config: c, cuaRelay: relay, listener: l, embeddedMassd: instance, credentials: credentials, observerTelemetry: gateway, observerTraces: traces}
+	s := &Server{store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials, observerTelemetry: gateway, observerTraces: traces}
 	if host != "" && net.ParseIP(host) == nil {
 		s.listenAuthority = net.JoinHostPort(host, port)
 	}
@@ -134,7 +128,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		}
 	}
 	if relay != nil {
-		s.cua = newCUAHTTP(store, cuaSessionTimeout, relay.RegisterTools)
+		s.cua = newCUAHTTP(store, cuaSessionTimeout, relay)
 	}
 	life, cancel := context.WithCancel(context.Background())
 	s.executionCancel = cancel
@@ -192,7 +186,7 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	s.observerCancel()
 	var cuaDone chan error
 	if s.cua != nil {
-		defer s.cuaRelay.CloseIdleConnections()
+		defer s.cua.relay.CloseIdleConnections()
 		cuaDone = make(chan error, 1)
 		// Drain MCP streams and stop accepting HTTP connections concurrently.
 		go func() { cuaDone <- s.cua.shutdown(ctx) }()

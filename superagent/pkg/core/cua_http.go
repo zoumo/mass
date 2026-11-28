@@ -11,6 +11,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 )
 
@@ -23,7 +24,7 @@ var cuaMCPLogger = slog.New(slog.DiscardHandler)
 
 type cuaHTTP struct {
 	handler   *mcp.StreamableHTTPHandler
-	register  func(*mcp.Server) func() error
+	relay     *cua.StaticRelay
 	stopWatch context.CancelFunc
 	watchDone chan struct{}
 
@@ -42,10 +43,10 @@ type cuaSession struct {
 
 type cuaServerKey struct{}
 
-func newCUAHTTP(store *Store, idle time.Duration, register func(*mcp.Server) func() error) *cuaHTTP {
+func newCUAHTTP(store *Store, idle time.Duration, relay *cua.StaticRelay) *cuaHTTP {
 	ctx, cancel := context.WithCancel(context.Background())
 	c := &cuaHTTP{
-		register: register, sessions: make(map[string]*cuaSession),
+		relay: relay, sessions: make(map[string]*cuaSession),
 		stopWatch: cancel, watchDone: make(chan struct{}),
 	}
 	c.handler = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -124,7 +125,7 @@ func (c *cuaHTTP) serve(w http.ResponseWriter, r *http.Request, bindingID string
 	server := mcp.NewServer(&mcp.Implementation{Name: cuaMCPName, Version: "v1"}, &mcp.ServerOptions{
 		Logger: cuaMCPLogger, SupportedProtocolVersions: versions,
 	})
-	cleanup := c.register(server)
+	cleanup := c.relay.RegisterTools(server)
 	defer func() {
 		c.mu.Lock()
 		tracked := scope.session != nil
@@ -177,7 +178,7 @@ func (c *cuaHTTP) track(scope *cuaSession, session *mcp.ServerSession, cleanup f
 }
 
 func cleanupCUASession(cleanup func() error) {
-	if cleanup != nil && cleanup() != nil {
+	if cleanup() != nil {
 		slog.Warn("CUA MCP session resource cleanup failed")
 	}
 }
