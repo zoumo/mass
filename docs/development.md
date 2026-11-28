@@ -26,7 +26,7 @@ the CUA MCP.
 Run `mise run test` for the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
 builds, formatting, and an OpenAPI check. GitHub Actions runs `check` for
-pull request creation, updates, reopening, and ready-for-review events.
+pull request creation, updates, and reopening.
 Use one of these commands per run. The separate package and diagnostic
 tasks remain available for focused reruns. The gate builds the Web assets
 once and reuses the release-built massd for the controlled smoke harness.

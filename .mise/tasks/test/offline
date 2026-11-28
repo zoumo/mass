@@ -28,7 +28,7 @@ fi
 
 status=0
 if {
-  time bash scripts/test-superagent-go.sh "$candidate" -json -p 2 -timeout=900s \
+  time bash scripts/test-superagent-go.sh "$candidate" -json -p 2 -parallel 4 -timeout=900s \
     ./massd ./massd/pkg/... ./massd/tests/integration ./massd/tests/simulation \
     ./massd/examples/sdkprobe ./internal/... ./cmd/massd/... ./cmd/massctl/... \
     ./cmd/mass-record-diagnose/... ./extensions/cua/... \
