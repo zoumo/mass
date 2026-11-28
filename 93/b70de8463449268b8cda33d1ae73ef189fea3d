@@ -1,0 +1,19 @@
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_fa54ec6a465003::t_2d605635b869ff 13,16,114-119,121,123,128-142,170,172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "93b70de8463449268b8cda33d1ae73ef189fea3d",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
