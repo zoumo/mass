@@ -1,0 +1,31 @@
+harness/adr/0004-massd-test-layers.md
+  s_c8a5ba435031c8::t_613e0c10a1202c 4,6-9,14,16-20,26,29-30
+  s_c8a5ba435031c8::t_20d571681edcd7 21-22,24,28
+harness/index.md
+  s_c8a5ba435031c8::t_20d571681edcd7 48
+AGENTS.md
+  s_c8a5ba435031c8::t_01521cdf5e3dcd 24-28,32
+harness/log.md
+  s_c8a5ba435031c8::t_613e0c10a1202c 9-10
+massd/docs/acceptance.md
+  s_c8a5ba435031c8::t_20d571681edcd7 5,22,42,44,49-50
+  s_c8a5ba435031c8::t_fed5693265e142 9,11,13-16,34,48
+  s_c8a5ba435031c8::t_613e0c10a1202c 3,7,18,20,24,26,28-32,36-41,43,45-47,51-55
+  s_c8a5ba435031c8::t_b412d96bef819d 35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8d895cb2cc81cad897904d56ecdd465650610f4",
+  "prompts": {},
+  "sessions": {
+    "s_c8a5ba435031c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22296-0f31-78c1-a61f-f05644f1759c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
