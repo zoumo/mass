@@ -1,0 +1,39 @@
+superagent/pkg/core/massd_process_test.go
+  s_a66db6143360b3::t_60b529df21bc59 45,78-80
+massd/tests/integration/codex_structured_approval_ticket18_test.go
+  s_a66db6143360b3::t_60b529df21bc59 152-156,270,311
+.mise/tasks/test/offline
+  s_a66db6143360b3::t_6074ef4fd6d722 31
+.github/workflows/offline.yml
+  s_a66db6143360b3::t_da3dda6d7372f7 33,40-45,52,54-70,74
+internal/recordingtest/codex.go
+  s_a66db6143360b3::t_c97ae8aba82875 140,142,168-176,817,831
+docs/development.md
+  s_a66db6143360b3::t_da3dda6d7372f7 73
+scripts/build-offline-ci.sh
+  s_a66db6143360b3::t_c97ae8aba82875 23-25
+scripts/offline-ci-go.mjs
+  s_a66db6143360b3::t_6074ef4fd6d722 14-17,84,87-88,93,102-104
+scripts/offline-test-report.mjs
+  s_a66db6143360b3::t_da3dda6d7372f7 288-293,297,364-366,368-369
+  s_a66db6143360b3::t_6074ef4fd6d722 50,229-233,342-343,367,370-385
+massd/tests/integration/testdata/ticket18-approval-peer/main.go
+  s_a66db6143360b3::t_60b529df21bc59 7,11,119,132,143-158
+  s_a66db6143360b3::t_7de34d70548688 159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b941883fa13c5a816608cca0a4884060523b8997",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
