@@ -1,0 +1,31 @@
+.mise/tasks/massd/test/smoke
+  s_fa54ec6a465003::t_aefa6c8d3cb48d 1-6
+internal/testpeer/cmd/massd-smoke/main.go
+  s_fa54ec6a465003::t_d061b02a8e9d2e 1-58
+internal/testpeer/cmd/massd-smoke/native.go
+  s_fa54ec6a465003::t_7e08bf314db7a4 1-174
+internal/testpeer/cmd/massd-smoke/smoke.go
+  s_fa54ec6a465003::t_f3a227893cf6ea 1-355
+internal/testpeer/cmd/massd-smoke/smoke_test.go
+  s_fa54ec6a465003::t_3acd97bee3e96f 1-220
+internal/testpeer/daemon/daemon.go
+  s_fa54ec6a465003::t_3c3dbdee67da34 1-221
+massd/docs/candidate-smoke.md
+  s_fa54ec6a465003::t_12c22346c971ff 1-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e671dc8d76be66ce7cc56ca23163602215b6ad5",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
