@@ -1,16 +1,18 @@
 # Verify massd behavior
 
-Use the test that matches the claim you need to verify. Run commands from the repository root with the Go dependencies cached. The [Makefile](../../Makefile) owns package selection and timeouts.
+Use the test that matches the claim you need to verify. Run commands from the repository root. Install mise 2026.5.3 or newer and run `mise trust` after reviewing the repository configuration. Run `mise install` to install the pinned tools, then `mise exec -- go mod download` to prepare the Go module cache. The [mise configuration](../../mise.toml) defines package selection and timeouts.
 
 ## Run offline checks
 
 | Claim | Command | Evidence |
 | --- | --- | --- |
-| Package behavior | `make test-unit-go` | Package-local assertions with the race detector. |
-| Product behavior with controlled inputs | `make test-integration-go` | Constructed scenarios through the daemon, client, and CLI, plus direct [SDK protocol probes](../examples/sdkprobe/README.md). |
-| Compatibility with captured native traffic | `make test-simulation-go` | MASS replays preserved consumer material. The gate checks the original hashes and requires `nativeLaunched=false` in the replay receipt. |
+| Package behavior | `mise run massd:test:package` | Package-local assertions with the race detector. |
+| Product behavior with controlled inputs | `mise run massd:test:integration` | Constructed scenarios through the daemon, client, and CLI, plus direct [SDK protocol probes](../examples/sdkprobe/README.md). |
+| Compatibility with captured native traffic | `mise run massd:test:replay` | MASS replays preserved consumer material. The gate checks the original hashes and requires `nativeLaunched=false` in the replay receipt. |
 
-Run `make test-go` for all three layers or `make check-go` to add lint, builds, and format checks. Run `make prototype-go` for the isolated product demonstration. Its authored protocol peers exercise both drivers without native credentials or model calls.
+Run `mise run massd:test` for all three layers or `mise run massd:check` to add lint, builds, and format checks. Run `mise run massd:test:entrypoints` for the isolated product demonstration. Its authored protocol peers exercise both drivers without native credentials or model calls. Run `mise run massd:test:sdk` for the constructed cross-capability SDK scenarios. The offline test tasks turn off inherited real-recording and Codex diagnostic switches.
+
+`mise run massd:build` produces `bin/massctl`, `bin/cua-mcp`, and `bin/massd`. Run `mise run massd:build:massctl` or `mise run massd:build:cua-mcp` to build a single command. `mise run massd:record` explicitly enables real recording with the inputs described in the [recording guide](recording.md). `mise run massd:diagnose:codex` runs the opt-in Codex diagnostic with its test-built daemon.
 
 Read the [simulation registry](../../internal/recordingtest/registry.go) for the selected cases and their matching material. The [recording indexes](../tests/testdata/simulation/) give the original capture provenance. Replay results establish behavior against those inputs. Native CLI behavior, current credentials, model behavior, and a deployed proxy need separate evidence.
 
