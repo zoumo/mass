@@ -1,0 +1,23 @@
+harness/adr/0004-massd-test-layers.md
+  s_fa54ec6a465003::t_75cab3552c4cd2 1-24
+harness/index.md
+  s_fa54ec6a465003::t_0f21c329dc02b0 58
+harness/log.md
+  s_fa54ec6a465003::t_afff6ed962c26b 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "98c75d82eba0ff6f5101cb3124163a43d5778b7a",
+  "prompts": {},
+  "sessions": {
+    "s_fa54ec6a465003": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22213-e376-7322-a265-6f70a126da25",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
