@@ -1,0 +1,49 @@
+.github/workflows/offline.yml
+  s_a66db6143360b3::t_0ae324dfc82471 1-50
+.github/workflows/performance.yml
+  s_a66db6143360b3::t_8a367ccfe41a45 1-45
+.mise/tasks/test/offline
+  s_a66db6143360b3::t_20dda867dd19fd 1-53
+.mise/tasks/test/performance
+  s_a66db6143360b3::t_f3401df5369afd 1-68
+docs/development.md
+  s_a66db6143360b3::t_abb57494279663 22,24-91
+mise.toml
+  s_a66db6143360b3::t_47d0673bd20aba 36,63-67,70,91-95,103-120,135,161,163
+scripts/offline-test-env.sh
+  s_a66db6143360b3::t_64cfdee1356537 1-11
+scripts/offline-test-report.mjs
+  s_a66db6143360b3::t_2b73119e48d036 1-228
+scripts/test-superagent-go.sh
+  s_a66db6143360b3::t_6394471963b5cd 1-21
+scripts/test-superagent-web.sh
+  s_a66db6143360b3::t_57913df5747285 1-18
+superagent/pkg/core/process_test.go
+  s_a66db6143360b3::t_21a72e42b42dc0 43-45,183-186,786-789,812
+superagent/pkg/core/routing_process_test.go
+  s_a66db6143360b3::t_c0791251104338 787-790,925
+superagent/pkg/core/work_process_test.go
+  s_a66db6143360b3::t_972755c2f5b55b 148-149
+superagent/triggers/dws/process_test.go
+  s_a66db6143360b3::t_47d0d9a642359e 26
+superagent/triggers/internal/triggertest/process.go
+  s_a66db6143360b3::t_36f7192eff521e 131-132,136-137,141-150
+superagent/web/playwright.config.ts
+  s_a66db6143360b3::t_5618818cbd5458 5-7,12,17-18,23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7c0318a3e7ccd71647d7ee01446439b353ea508c",
+  "prompts": {},
+  "sessions": {
+    "s_a66db6143360b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22250-8bd6-7060-9b54-ea41f01f510e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
