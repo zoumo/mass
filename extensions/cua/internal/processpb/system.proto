@@ -1,0 +1,32 @@
+// Copyright (c) 2025 Cua AI, Inc.
+// SPDX-License-Identifier: MIT
+//
+// Subset of trycua/cua at cua-spacesd-v0.18.0 used to select the guest shell.
+// https://github.com/trycua/cua/blob/cua-spacesd-v0.18.0/libs/cua/proto/cua/env/v1/system.proto
+
+syntax = "proto3";
+
+package cua.env.v1;
+
+option go_package = "github.com/zoumo/mass/extensions/cua/internal/processpb";
+
+service SystemService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  OperatingSystem os = 4;
+}
+
+message OperatingSystem {
+  OsFamily family = 1;
+}
+
+enum OsFamily {
+  OS_FAMILY_UNSPECIFIED = 0;
+  OS_FAMILY_LINUX = 1;
+  OS_FAMILY_MACOS = 2;
+  OS_FAMILY_WINDOWS = 3;
+}

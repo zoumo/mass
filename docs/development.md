@@ -17,9 +17,9 @@ mise exec -- go mod download
 mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
 ```
 
-Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/cua-mcp`,
-`bin/superagent`, and `superagent/web/dist`. The Superagent binary includes the
-Web assets. Run `mise run check` to lint, run the offline Go and browser tests,
+Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/superagent`,
+and `superagent/web/dist`. The Superagent binary includes the Web assets and
+the CUA MCP. Run `mise run check` to lint, run the offline Go and browser tests,
 build the binaries, and check formatting and OpenAPI. Within this check, the
 Web build finishes before the embedded build and browser tests start.
 
@@ -45,7 +45,7 @@ Use the corresponding mise task when updating a script or a local command.
 | `make test-e2e-go` | `mise run massd:record` |
 | `make test-go` | `mise run massd:test` |
 | `make build-massctl` | `mise run massd:build:massctl` |
-| `make build-cua-mcp` | `mise run massd:build:cua-mcp` |
+| `make build-cua-mcp` | Retired. `mise run superagent:build` builds Core with its embedded CUA MCP. |
 | `make build-go` | `mise run massd:build` |
 | `make check-go` | `mise run massd:check` |
 | `make recording-gate-go` | `mise run massd:test:replay` |

@@ -37,11 +37,16 @@ core:
   #         runtimeRef: codex
   #         model: gpt-6.2-sol
   #         description: Implement and verify code changes.
-  # Optional remote computer for Topic and Issue Sessions.
+  # Optional static CUA Relay for Topic and Issue Sessions.
   # remoteComputer:
   #   cua:
-  #     command: /opt/mass/bin/cua-mcp
-  #     configFile: ./cua-mcp.yaml
+  #     relayURL: https://relay.example.com
+  #     # Add caFile for a Relay certificate signed by a private CA.
+  #     # caFile: ./secrets/relay-ca.pem
+  #     auth:
+  #       mode: static
+  #       adminTokenFile: ./secrets/relay-admin.token
+  #       accessTokenFile: ./secrets/cua-access.token
 
 # Optional business checks alongside Core.
 # watchdog:

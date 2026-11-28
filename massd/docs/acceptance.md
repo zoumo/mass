@@ -12,7 +12,7 @@ Use the test that matches the claim you need to verify. Run commands from the re
 
 Run `mise run massd:test` for all three layers or `mise run massd:check` to add lint, builds, and format checks. Run `mise run massd:test:entrypoints` for the isolated product demonstration. Its authored protocol peers exercise both drivers without native credentials or model calls. Run `mise run massd:test:sdk` for the constructed cross-capability SDK scenarios. The offline test tasks turn off inherited real-recording and Codex diagnostic switches.
 
-`mise run massd:build` produces `bin/massctl`, `bin/cua-mcp`, and `bin/massd`. Run `mise run massd:build:massctl` or `mise run massd:build:cua-mcp` to build a single command. `mise run massd:record` explicitly enables real recording with the inputs described in the [recording guide](recording.md). `mise run massd:diagnose:codex` runs the opt-in Codex diagnostic with its test-built daemon.
+`mise run massd:build` produces `bin/massctl` and `bin/massd`. Run `mise run massd:build:massctl` to build only the CLI. `mise run massd:record` explicitly enables real recording with the inputs described in the [recording guide](recording.md). `mise run massd:diagnose:codex` runs the opt-in Codex diagnostic with its test-built daemon.
 
 Read the [simulation registry](../../internal/recordingtest/registry.go) for the selected cases and their matching material. The [recording indexes](../tests/testdata/simulation/) give the original capture provenance. Replay results establish behavior against those inputs. Native CLI behavior, current credentials, model behavior, and a deployed proxy need separate evidence.
 

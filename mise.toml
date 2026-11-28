@@ -11,16 +11,16 @@ GOLANGCI_LINT_CACHE = "{{ env.GOLANGCI_LINT_CACHE | default(value=config_root ~ 
 
 [tasks."massd:fmt"]
 description = "Format massd, its commands, and CUA Go packages"
-run = "golangci-lint fmt ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./cmd/cua-mcp/... ./extensions/cua/..."
+run = "golangci-lint fmt ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
 
 [tasks."massd:lint"]
 description = "Lint massd, its commands, and CUA Go packages"
-run = "golangci-lint run ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./cmd/cua-mcp/... ./extensions/cua/..."
+run = "golangci-lint run ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
 
 [tasks."massd:test:package"]
 description = "Run package-level race tests offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./cmd/cua-mcp/... ./extensions/cua/..."
+run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
 
 [tasks."massd:test:integration"]
 description = "Run massd integration and SDK probe race tests offline"
@@ -60,15 +60,10 @@ run = "go test -count=1 -v -timeout=600s ./internal/recordingtest -run \"^TestRe
 description = "Build bin/massctl"
 run = "go build -trimpath -o bin/massctl ./cmd/massctl"
 
-[tasks."massd:build:cua-mcp"]
-description = "Build bin/cua-mcp"
-run = "go build -trimpath -o bin/cua-mcp ./cmd/cua-mcp"
-
 [tasks."massd:build"]
-description = "Build bin/massctl, bin/cua-mcp, and bin/massd"
+description = "Build bin/massctl and bin/massd"
 run = [
   { task = "massd:build:massctl" },
-  { task = "massd:build:cua-mcp" },
   "go build -trimpath -o bin/massd ./cmd/massd",
 ]
 
@@ -78,7 +73,7 @@ run = [
   { task = "massd:lint" },
   { task = "massd:test" },
   { task = "massd:build" },
-  "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./cmd/cua-mcp/... ./extensions/cua/...",
+  "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/...",
 ]
 
 [tasks.fmt]
@@ -94,7 +89,7 @@ description = "Run offline Go race tests and the Superagent browser suite"
 run = [{ task = "massd:test" }, { task = "superagent:test" }, { task = "superagent:web:check" }]
 
 [tasks.build]
-description = "Build massd, massctl, CUA MCP, and Superagent with Web assets"
+description = "Build massd, massctl, and Superagent with Web assets and the embedded CUA MCP"
 run = [{ task = "massd:build" }, { task = "superagent:build" }]
 
 [tasks.check]

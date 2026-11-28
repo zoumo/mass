@@ -540,10 +540,12 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 	})
 	t.Run("sessions and authenticated RPC", func(t *testing.T) {
 		dir := t.TempDir()
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "cua-mcp"), []byte("#!/bin/sh\nexit 1\n"), 0o700))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "cua.yaml"), []byte("{}\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "relay-admin.token"), []byte("fixture-relay-admin\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "relay-access.token"), []byte("fixture-relay-access\n"), 0o600))
 		config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + `  remoteComputer:
-    cua: {command: ./cua-mcp, configFile: ./cua.yaml}
+    cua:
+      relayURL: http://127.0.0.1:1/proxy/cua
+      auth: {mode: static, adminTokenFile: ./relay-admin.token, accessTokenFile: ./relay-access.token}
   sessions:
     router: {workspace: ., runtimeRef: codex, model: fixture-router, effort: low}
     topic: {runtimeRef: codex, model: fixture-topic}
@@ -559,6 +561,12 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		require.DirExists(t, filepath.Join(dir, "core-state", "mcp-files"))
 		require.Equal(t, "ws"+strings.TrimPrefix(startup.Endpoint, "http")+"/apis/massd/jsonrpc", startup.MassdEndpoint)
 		require.JSONEq(t, `{"status":"ready"}`, composeHTTPBody(t, startup.Endpoint+"/apis/massd/readyz"))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, startup.Endpoint+"/apis/mcp/cua", http.NoBody)
+		require.NoError(t, err)
+		response, err := (&http.Client{Timeout: time.Second}).Do(req)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusUnauthorized, response.StatusCode)
 		dial := &websocket.Dialer{HandshakeTimeout: time.Second}
 		for _, credential := range []string{"", trigger} {
 			header := make(http.Header)

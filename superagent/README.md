@@ -68,25 +68,134 @@ other filesystem overhead. When the budget runs out, ingestion returns
 
 ### Enable a remote computer
 
-Build `cua-mcp` with `mise run massd:build:cua-mcp` and set `remoteComputer.cua.command`
-to the executable and `remoteComputer.cua.configFile` to its YAML file.
-Put `remoteComputer` at the root for `superagent serve` or under `core`
-for `superagent compose`. Relative paths start at the configuration file's
-directory. Core and MASS must have the same access to those paths.
-Configure the relay, computers and credential files in the
-[CUA MCP configuration](../extensions/cua/README.md).
+Superagent provides Core and its embedded CUA MCP in `bin/superagent`.
+Install the official `cua-relay` on a separate Relay host and the official
+`cua-spacesd` on each target computer. Use version 0.18.0 of the Cua components
+for the configuration below.
+[Cua Spaces release](https://github.com/trycua/cua/releases/tag/cua-spacesd-v0.18.0)
 
-Core adds `cua-mcp` to Topic and Issue Sessions and requests local tool
-restrictions for Router, Topic and Issue. All three retain the `superagent`
-business MCP. Codex keeps the `apply_patch` exception when the native model
-exposes the tool.
+```mermaid
+flowchart LR
+    session["Topic or Issue Session"]
+    subgraph coreHost["Core host · Superagent"]
+        core["Core · embedded CUA MCP"]
+    end
+    subgraph relayHost["Relay host · Cua"]
+        relay["cua-relay · online directory and tunnel routing"]
+    end
+    subgraph targetHost["Target computer · Cua, one per target"]
+        target["cua-spacesd · ProcessService and DriverService"]
+    end
+    session -->|"HTTP MCP · SessionBinding token"| core
+    core -->|"GET /relay/v1/machines · Relay administrator token"| relay
+    core -->|"/m/{machine-id}/… · shared access token"| relay
+    relay -->|"Tool calls over the established tunnel"| target
+    target -.->|"Outbound WSS registration · target registration token"| relay
+```
 
-Restart Core after changing `remoteComputer`. The MCP subprocess reads its
-own YAML file at startup. If a binding already has a Session with different
-remote computer options, Core blocks new input with
-`remote_computer_configuration_changed`. Use
-[operator reconciliation in replace mode](API.md#operator-reconciliation)
-to release its current Session and prepare a new one with the updated options.
+| Credential | Where to configure it | What it authorizes |
+| --- | --- | --- |
+| SessionBinding token | Core creates it and injects a file reference into the Session spec | Session requests to Core's HTTP MCP |
+| Relay administrator token | Relay `CUA_RELAY_ADMIN_TOKEN` and Core `auth.adminTokenFile` | Core reads the online directory |
+| Shared access token | Core `auth.accessTokenFile` and every target's `--token-file` | Core calls a target through Relay. The target validates the token |
+| Target registration token | Relay `CUA_RELAY_TOKEN_FILE` and the target's `--relay-token-file` | The target establishes its outbound Relay connection |
+
+Use separate values for the Relay administrator token, the shared access
+token, and the target registration credentials.
+
+#### Configure the Relay host
+
+Put the registration tokens in `/etc/cua-relay/registration.tokens`, one per
+line. Put the Relay administrator token in `/etc/cua-relay/admin.token`.
+Run the following on the Relay host.
+
+```sh
+CUA_RELAY_LISTEN=127.0.0.1:8080 \
+  CUA_RELAY_ADMIN_TOKEN="$(cat /etc/cua-relay/admin.token)" \
+  CUA_RELAY_TOKEN_FILE=/etc/cua-relay/registration.tokens \
+  cua-relay
+```
+
+Expose the listener over HTTPS at `https://relay.example.com`. Forward
+`/relay/v1/machines`, WebSocket upgrades on `/relay/v1/connect`, and tool
+requests under `/m/<machine-id>/`. Keep Relay path routing enabled by leaving
+`CUA_RELAY_HOST_DOMAIN` unset.
+[Cua Relay configuration](https://github.com/trycua/cua/blob/cua-spacesd-v0.18.0/libs/cua-spacesd/crates/cua-relay/README.md#configuration)
+
+#### Register each target computer
+
+Give each target a unique machine ID. Put a registration token from the Relay
+list in `/etc/cua-spacesd/registration.token`. Put the shared access token in
+`/etc/cua-spacesd/access.token`. Run the following on the target as the account
+that will run tools.
+
+```sh
+cua-spacesd join --relay wss://relay.example.com \
+  --machine-id studio-mac --listen 127.0.0.1:3211 \
+  --relay-token-file /etc/cua-spacesd/registration.token \
+  --token-file /etc/cua-spacesd/access.token
+```
+
+For desktop tools on macOS, run `cua-spacesd` in the logged-in user's GUI
+session and grant its signed app Accessibility and Screen Recording access.
+Core calls the target's native DriverService. The Core host needs only the
+`superagent` binary for CUA.
+[Cua Spaces daemon and platform setup](https://github.com/trycua/cua/blob/cua-spacesd-v0.18.0/libs/cua-spacesd/README.md#platforms)
+
+#### Configure Core
+
+Add the following at the root of the YAML for `superagent serve`. For
+`superagent compose`, add it under `core`. See the
+[Core example](config.example.yaml) or [Compose example](compose.example.yaml).
+
+```yaml
+remoteComputer:
+  cua:
+    relayURL: https://relay.example.com
+    auth:
+      mode: static
+      adminTokenFile: ./secrets/relay-admin.token
+      accessTokenFile: ./secrets/cua-access.token
+```
+
+Give the Core account exclusive access to both token files, for example mode
+`0600`. If a reverse proxy mounts Relay under a prefix, include it in
+`relayURL` and use the same prefix in the target's `--relay` URL. Use HTTPS
+and WSS across hosts. Loopback can use HTTP and WS. For a private Relay CA,
+set `caFile` to the PEM certificate and configure the target to trust the CA.
+Relative file paths start at the Core or Compose YAML directory.
+
+Core injects the `superagent` HTTP MCP at `/apis/mcp/core_tools` for Router,
+Topic, and Issue Sessions. With CUA enabled, Core injects the `cua-mcp` HTTP
+MCP at `/apis/mcp/cua` for Topic and Issue. Call `list_computers` in a Topic or
+Issue Session and confirm the target ID appears. Router, Topic, and Issue
+request local tool restrictions while CUA is enabled. Codex keeps the
+`apply_patch` exception when the native model exposes the tool.
+See the [CUA tool reference](../extensions/cua/README.md).
+
+#### Migrate existing SessionBindings
+
+1. Forward the Core MCP paths through the Core proxy. If the existing Core
+   uses CUA, replace `remoteComputer.cua.command` and
+   `remoteComputer.cua.configFile` with the static configuration above.
+2. Restart Core with the same data directories and Session namespace. Core
+   updates a saved binding's MCP spec before it creates the first Session.
+3. If a binding already has a Session and the MCP URL, CUA transport, or local
+   tool restriction differs, Core blocks further input with
+   `remote_computer_configuration_changed`. Inspect each affected Router,
+   Topic, and Issue binding. Reconcile uncertain input and verify release of
+   the prior Session through the `replace` workflow.
+   [Operator reconciliation](API.md#operator-reconciliation)
+
+The executable `bin/cua-mcp` and the `make build-cua-mcp` target are retired.
+`cua-mcp` remains the name of the HTTP MCP in Core-managed Topic and Issue
+Sessions. If you upgrade standalone MASS, remove obsolete `cua-mcp` entries
+from Runtime defaults and from the configuration you use to create or load
+Sessions. A saved Session with an explicit stdio entry still uses that entry
+on resume. Move CUA work to a Core-managed Topic or Issue Session to get the
+required SessionBinding. If you need standalone stdio CUA, keep using the
+earlier release's artifacts.
+[MASS Runtime and Session MCP configuration](../harness/modules/runtime/session-defaults.md#mcpservers)
 
 ## Scheduled tasks
 

@@ -16,10 +16,10 @@ const (
 )
 
 type ptyStartInput struct {
-	ComputerID  *string  `json:"computer_id,omitempty" jsonschema:"Configured computer ID. May be omitted when only one computer is configured."`
+	ComputerID  *string  `json:"computer_id,omitempty" jsonschema:"Target computer ID. May be omitted when only one computer is available."`
 	OperationID string   `json:"operation_id" jsonschema:"Caller-chosen start ID. Reuse this ID, argv and cwd after an uncertain start."`
 	Argv        []string `json:"argv" jsonschema:"Command and arguments. Use a shell explicitly to interpret shell syntax."`
-	CWD         string   `json:"cwd,omitempty" jsonschema:"Working directory on the configured computer."`
+	CWD         string   `json:"cwd,omitempty" jsonschema:"Working directory on the target computer."`
 }
 
 type ptyHandleInput struct {
@@ -78,24 +78,18 @@ type ptyStopResult struct {
 	ptyStatus
 }
 
-func registerPTY(server *mcp.Server, cfg *config) func() error {
-	session := newPTYSession(cfg)
-
+func registerPTY(server *mcp.Server, session *ptySession) func() error {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_start",
-		Description: "Start a detached PTY with stdin on a configured computer. Retry an uncertain start with the same operation_id, argv and cwd.",
+		Description: "Start a detached PTY with stdin. Retry an uncertain start on the same computer with the same operation_id, argv and cwd.",
 	}, ptyTool(session, func(ctx context.Context, args ptyStartInput) (ptyStartResult, error) {
-		target, err := cfg.resolveComputer(args.ComputerID)
-		if err != nil {
-			return ptyStartResult{}, err
-		}
 		if strings.TrimSpace(args.OperationID) == "" || len(args.OperationID) > 256 {
 			return ptyStartResult{}, errors.New("operation_id must be non-blank and at most 256 bytes")
 		}
 		if len(args.Argv) == 0 || args.Argv[0] == "" {
 			return ptyStartResult{}, errors.New("argv must begin with a command")
 		}
-		return session.start(ctx, target, args)
+		return session.start(ctx, args)
 	}))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_read",

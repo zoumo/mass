@@ -115,7 +115,7 @@ func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 					} `json:"_meta"`
 				}
 			}
-			status := Request(f.t, http.MethodPost, f.Endpoint, "/apis/core/v1/mcp", candidate, request, &response)
+			status := Request(f.t, http.MethodPost, f.Endpoint, "/apis/mcp/core_tools", candidate, request, &response)
 			binding := response.Result.Meta.Binding
 			if status == http.StatusOK && binding.Role == role && binding.OwnerID == ownerID {
 				token = candidate
@@ -220,7 +220,7 @@ func CallRoleTool[T any](t *testing.T, endpoint, token, name string, arguments a
 		"method":  "tools/call",
 		"params":  map[string]any{"name": name, "arguments": arguments},
 	}
-	status := Request(t, http.MethodPost, endpoint, "/apis/core/v1/mcp", token, request, &reply)
+	status := Request(t, http.MethodPost, endpoint, "/apis/mcp/core_tools", token, request, &reply)
 	if status != http.StatusOK || reply.JSONRPC != "2.0" || reply.ID != 1 || len(reply.Error) != 0 || reply.Result.IsError {
 		t.Fatalf("Role MCP %s failed: HTTP %d, RPC error %s, tool result %s", name, status, reply.Error, reply.Result.StructuredContent)
 	}

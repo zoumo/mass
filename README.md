@@ -114,11 +114,10 @@ mise run build
 |---|---|
 | `bin/massd` | Daemon for the WebSocket JSON-RPC API and health probes. |
 | `bin/massctl` | CLI for managing Runtimes and Sessions. |
-| `bin/cua-mcp` | MCP server for remote computer tools. |
-| `bin/superagent` | Message routing and work coordination with embedded Superagent Web. |
+| `bin/superagent` | Message routing and work coordination with embedded Superagent Web and CUA MCP. |
 | `superagent/web/dist` | Built Superagent Web assets. |
 
-Run `mise run massd:build` to build the daemon, CLI, and CUA MCP server. To
+Run `mise run massd:build` to build the daemon and CLI. To
 compile one command from source, run `mise exec -- go build` with its package
 under `cmd/`. For example, compile the recording diagnostic CLI as follows.
 

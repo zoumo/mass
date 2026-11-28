@@ -382,8 +382,9 @@ resuming dispatch.
 
 ## Role MCP and source scope
 
-Core exposes one Streamable HTTP endpoint at `/apis/core/v1/mcp`. Router, Topic and Issue bindings
-send JSON-RPC 2.0 messages via `POST /apis/core/v1/mcp` with `Authorization: Bearer TOKEN`.
+The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
+Topic, and Issue bindings send JSON-RPC 2.0 messages via POST with
+`Authorization: Bearer TOKEN`.
 Core authenticates each request against its binding. `tools/list` advertises
 that binding's tools and `tools/call` enforces its permissions. A revoked
 Issue SessionBinding can discover and call `submit_report` for historical work.
@@ -398,7 +399,7 @@ Send the negotiated version in `MCP-Protocol-Version` after initialization.
 Core recognizes protocol versions 2024-11-05, 2025-03-26, 2025-06-18 and
 2025-11-25. An unknown initialization version negotiates 2025-11-25. Core
 returns one JSON response per request and an empty HTTP 202 for accepted
-notifications. `GET /apis/core/v1/mcp` returns HTTP 405. Core issues no MCP session ID.
+notifications. `GET /apis/mcp/core_tools` returns HTTP 405. The business MCP is stateless.
 
 Successful tool results contain `structuredContent` and a text block with the
 same JSON. Tool validation and business failures set `result.isError` to true
@@ -412,22 +413,42 @@ Topic and Issue Agents use `get_topic` and `get_issue` for scoped business state
 External Message text, metadata, tool arguments and native-subagent suggestions
 cannot select permissions.
 
-MASS-managed role Sessions connect directly to Core `/apis/core/v1/mcp` over HTTP.
-`externalURL` optionally sets the base URL for native Session clients. Core
-appends `/apis/core/v1/mcp`. MASS requires HTTPS for a role MCP endpoint on another host.
-If a reverse proxy terminates TLS, forward `/apis/core/v1/mcp` to Core and set the
-upstream `Host` to the local address that receives the request.
-Core writes a private file containing the scoped bearer under `dataDir/mcp-files`
-and passes its absolute path in `headers[].valueFrom.fileKeyRef`. Run Core and
-massd on the same host under the same operating-system account. For separate
-processes, set `massd.endpoint` to the RPC address reachable from Core. Without
-an explicit `externalURL`, use a fixed Core listen port. A wildcard Core listener
-maps to `127.0.0.1` or `::1` for native Session MCP connections. Core persists the
-MCP URL and credential path in the Session spec. Keep both stable across restarts.
+MASS-managed role Sessions connect to both MCP endpoints as applicable.
+`externalURL` optionally sets the Core origin for native Session clients.
+MASS requires HTTPS for endpoints on another host. If a reverse proxy
+terminates TLS, forward both MCP paths to Core and set the upstream `Host`
+to the local address that receives the request.
+
+Core writes a private file containing the scoped bearer under
+`dataDir/mcp-files` and passes its absolute path in
+`headers[].valueFrom.fileKeyRef` for each MCP. Run Core and massd on the same
+host under the same operating-system account. For separate processes, set
+`massd.endpoint` to the RPC address reachable from Core. Without an explicit
+`externalURL`, use a fixed Core listen port. A wildcard Core listener maps to
+`127.0.0.1` or `::1` for native Session MCP connections. Core persists the MCP
+URLs and credential path in the Session spec. Keep them stable across restarts.
 
 Call `tools/list` with the same bearer used to call tools. The server advertises
 role-specific input schemas from [`roleTools`](pkg/core/mcp_tools.go). Core
 assembles the role instructions from [`bindingSystemPrompt`](pkg/core/execution.go).
+
+### CUA MCP
+
+When CUA is enabled, Topic and Issue bindings use the stateful
+`/apis/mcp/cua` endpoint. POST `initialize` to obtain a `Mcp-Session-Id`.
+Include it and the same binding Authorization on subsequent POST, GET, and
+DELETE requests. GET opens the MCP event stream. DELETE closes the session.
+Core also closes sessions after 30 minutes without MCP POST traffic, when the
+binding is revoked, and at orderly Core shutdown. Initialize a new MCP session
+when the previous session ID has expired.
+
+`list_computers` takes an empty object and returns `structuredContent.computers`.
+Each row has `computer_id`, `online: true`, and `name` when supplied by the
+Relay. Each call reads the Relay's current connected-machine directory. An
+empty directory returns `computers: []`. Relay failure or rejected
+administrator authentication returns a tool error. Router, revoked bindings,
+and credentials for a different binding cannot use the session.
+
 
 Router can read source Messages and routing rounds. Topic reads follow its
 routing associations even when several Topics subscribe to the Thread. Issue
@@ -767,6 +788,19 @@ close stays blocked. The same settled stop can account for additional retired
 bindings whose saved Runtime instance and offline Session readback match. Each
 verified binding gets its own release evidence. Session status alone cannot determine a particular turn's
 outcome or account for tools outside the locally owned Runtime.
+
+When a saved role MCP URL, CUA transport, or local tool restriction differs
+from the current policy, a binding with an existing Session blocks with
+`remote_computer_configuration_changed`. Inspect the affected binding and
+use `replace` after settling any uncertain input. Core uses the original spec
+to verify the old Session before releasing it.
+
+```sh
+superagent recover-input SESSION_BINDING_ID --config /absolute/run/core.yaml \
+  --operation-id migrate-role-mcp \
+  --mode replace --reconciliation 'Checked original Session ownership and affected input' \
+  --accept-possible-duplicate
+```
 
 Core records the operation before issuing lifecycle calls. A pending recovery
 holds the current binding in `recovering`. Inspect the binding for its latest recovery or retry with the same

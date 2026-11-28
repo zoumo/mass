@@ -26,8 +26,8 @@ agent 只有在当前人类请求明确要求修改 harness 中的相关内容�
 | mise run massd:test:integration | 构造数据多模块集成测试与 SDK 协议探针 |
 | mise run massd:test:replay | 录制数据经 agent-replay 回放 |
 | mise run massd:record | 显式启动真实 Agent 的 E2E，不包含在 test/check 中 |
-| mise run build | 构建 `bin/massctl`、`bin/massd`、`bin/cua-mcp`、`bin/superagent` 与 `superagent/web/dist` |
-| mise run massd:build | 构建 `bin/massctl`、`bin/massd` 与 `bin/cua-mcp` |
+| mise run build | 构建 `bin/massctl`、`bin/massd`、`bin/superagent` 与 `superagent/web/dist` |
+| mise run massd:build | 构建 `bin/massctl` 与 `bin/massd` |
 | mise run check | 验证 MASS、Superagent 和 Superagent Web |
 | mise run massd:check | MASS lint、三层离线测试、构建和格式检查 |
 | mise run massd:test:entrypoints | 隔离的合成产品入口端到端验收 |

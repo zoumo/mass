@@ -15,12 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 type Server struct {
 	admitting                    atomic.Bool
+	cua                          *cuaHTTP
 	bindingOperations            sync.Map
 	sessionInputs                sync.Map
 	internalEventDispatchRetries sync.Map
@@ -57,6 +59,14 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			return nil, err
 		}
 		c.Massd = &external
+	}
+	var relay *cua.StaticRelay
+	if c.RemoteComputer != nil {
+		var err error
+		relay, err = c.RemoteComputer.openRelay()
+		if err != nil {
+			return nil, err
+		}
 	}
 	gateway, err := newObserverTelemetryGateway(c.WebOTLPEndpoint)
 	if err != nil {
@@ -115,6 +125,9 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	if err := store.resetReadyBindings(ctx); err != nil {
 		return nil, err
 	}
+	if relay != nil {
+		s.cua = newCUAHTTP(store, cuaSessionTimeout, relay)
+	}
 	life, cancel := context.WithCancel(context.Background())
 	s.executionCancel = cancel
 	s.executionDone = make(chan struct{})
@@ -162,22 +175,33 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 		s.executionCancel()
 	}
 	s.observerCancel()
+	var cuaDone chan error
+	if s.cua != nil {
+		defer s.cua.relay.CloseIdleConnections()
+		cuaDone = make(chan error, 1)
+		// Drain MCP streams and stop accepting HTTP connections concurrently.
+		go func() { cuaDone <- s.cua.shutdown(ctx) }()
+	}
 	err := s.http.Shutdown(ctx)
+	var cuaErr error
+	if cuaDone != nil {
+		cuaErr = <-cuaDone
+	}
 	if err != nil {
 		_ = s.http.Close()
-		return err
+		return errors.Join(cuaErr, err)
 	}
 	if s.executionDone != nil {
 		select {
 		case <-s.executionDone:
 		case <-ctx.Done():
-			return errors.Join(err, ctx.Err())
+			return errors.Join(cuaErr, ctx.Err())
 		}
 	}
 	if s.embeddedMassd == nil {
-		return s.store.Close()
+		return errors.Join(cuaErr, s.store.Close())
 	}
-	return errors.Join(s.embeddedMassd.Shutdown(ctx), s.store.Close())
+	return errors.Join(cuaErr, s.embeddedMassd.Shutdown(ctx), s.store.Close())
 }
 
 func (s *Server) guardHTTP(next http.Handler) http.Handler {

@@ -640,7 +640,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 					Binding struct{ ID string }
 				}
 				if json.Unmarshal([]byte(line), &row) == nil && row.Binding.ID == want.id && row.Tool == want.tool {
-					require.Equal(t, "/apis/core/v1/mcp", row.MCPPath)
+					require.Equal(t, "/apis/mcp/core_tools", row.MCPPath)
 					return true
 				}
 			}
