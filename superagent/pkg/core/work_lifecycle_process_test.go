@@ -488,12 +488,7 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
-	launcher := filepath.Join(temp, "claude-with-mcp")
-	cmd = exec.CommandContext(t.Context(), "go", "build", "-o", launcher, "./pkg/core/testdata/claude-mcp-peer")
-	cmd.Dir = "../.."
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
-	out, err = cmd.CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	launcher := buildClaudeMCPPeer(t, temp)
 	workspace, err = filepath.EvalSymlinks(temp)
 	require.NoError(t, err)
 	project = filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(workspace, "-"))
@@ -506,6 +501,17 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 		})},
 	})
 	return endpoint, c, native, config, workspace, project
+}
+
+func buildClaudeMCPPeer(t *testing.T, dir string) string {
+	t.Helper()
+	launcher := filepath.Join(dir, "claude-with-mcp")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", launcher, "./pkg/core/testdata/claude-mcp-peer")
+	cmd.Dir = "../.."
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	return launcher
 }
 
 func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
