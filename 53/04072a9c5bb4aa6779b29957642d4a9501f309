@@ -1,0 +1,59 @@
+cmd/superagent/subcommand/compose_test.go
+  s_e5ae56b88aff3a::t_0bb95480e2de43 110-114
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_889903cb565d3a 49,56
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_e5ae56b88aff3a::t_3bbb739db698d3 1,25,44,86,105,134,286-293,471
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_e5ae56b88aff3a::t_9b2f3e57791484 1
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_e5ae56b88aff3a::t_0b1397d7939bc9 286,309
+superagent/triggers/dws/config_test.go
+  s_e5ae56b88aff3a::t_f1944eb293bbbc 1-133
+superagent/triggers/dws/dws_queue_test.go
+  s_e5ae56b88aff3a::t_8092e86bd2879c 1-68
+superagent/triggers/dws/message_test.go
+  s_e5ae56b88aff3a::t_5c8e6d63380163 13
+superagent/triggers/dws/outbox_test.go
+  s_e5ae56b88aff3a::t_12af6e1fac2084 1-21
+superagent/triggers/github/config_test.go
+  s_e5ae56b88aff3a::t_385e2def36bbad 4,53-55
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_e5ae56b88aff3a::t_8bcd33d7f1787d 1,99-109,114,130-135,142,144,148-150,233,237-256,279-282,324-338,340-343,369-371
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_e5ae56b88aff3a::t_654e85af6c7758 1,21-22,28-34,106,120,122,183-188,201,203,208,222,345,422,475,587,592,647,677-685
+superagent/triggers/tests/componentintegration/dws/feedback_process_test.go
+  s_e5ae56b88aff3a::t_76b60b0ecda217 1,22-28,31,34-38
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_e5ae56b88aff3a::t_e54fd81f9e4c7d 1,28-29,66-69,138,238,242,251
+superagent/triggers/tests/componentintegration/dws/wire_test.go
+  s_e5ae56b88aff3a::t_1956aca706c862 1-88
+superagent/triggers/tests/componentintegration/github/ci_process_test.go
+  s_e5ae56b88aff3a::t_a88889030d2025 1,49-50,52,60,62,64
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_e5ae56b88aff3a::t_8cb7d26606f879 1,122-124,127-133,136-140,143-148,152-155
+superagent/triggers/tests/componentintegration/github/main_test.go
+  s_e5ae56b88aff3a::t_9b165071497433 1,15
+superagent/triggers/tests/componentintegration/github/process_test.go
+  s_e5ae56b88aff3a::t_123b373f1771ab 1,145
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_e5ae56b88aff3a::t_08e63e4d039d6b 1-113
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_e5ae56b88aff3a::t_0dbf81bc061761 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5304072a9c5bb4aa6779b29957642d4a9501f309",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
