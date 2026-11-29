@@ -11,6 +11,29 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
+func TestSaveKeepsExistingRecoveryMaterial(t *testing.T) {
+	v := Vault{Dir: t.TempDir(), Kind: "codex", Owner: "agent", Executable: "/agent"}
+	address := runtime.Address{Namespace: "one", SessionName: "demo"}
+	spec := runtime.SessionSpec{Cwd: "/work"}
+	native := map[string]string{"id": "native"}
+	require.NoError(t, v.Save("native", address, spec, native))
+	path, err := v.path("native")
+	require.NoError(t, err)
+	first, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), first.Mode().Perm())
+
+	require.NoError(t, v.Save("native", address, spec, native))
+	repeated, err := os.Stat(path)
+	require.NoError(t, err)
+	require.True(t, os.SameFile(first, repeated))
+
+	require.ErrorContains(t, v.Save("native", address, spec, map[string]string{"id": "other"}), "existing recovery material conflicts")
+	saved, err := v.Load("native", address, spec)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"id":"native"}`, string(saved.Context))
+}
+
 func TestSessionOnlyOptionsDoNotPinRecoveryTargeting(t *testing.T) {
 	v := Vault{Dir: t.TempDir(), Kind: "codex", Owner: "agent", Executable: "/agent"}
 	address := runtime.Address{Namespace: "one", SessionName: "demo"}
