@@ -1,0 +1,38 @@
+internal/otlpexport/config.go
+  s_08d2613b53359d::t_8598b99bf951c2 20-21
+  s_08d2613b53359d::t_27b17a9c7657b5 1-19,22-198,200-241
+  s_08d2613b53359d::t_1e19dd65158f5f 199
+massd/tests/system/entrypoints/telemetry_test.go
+  s_08d2613b53359d::t_b02fa517748339 5-6,8,10,15,25-27,60-64,76,83-84,91,99-144,155-159,161,163-167,170-183,188,194,199,202-212
+go.mod
+  s_08d2613b53359d::t_b02fa517748339 27,29,37,40
+internal/otlpexport/providers.go
+  s_08d2613b53359d::t_27b17a9c7657b5 1-122
+cmd/massd/telemetry.go
+  s_08d2613b53359d::t_27b17a9c7657b5 14,20,24,28-35,39-41,43-44,50,52-53
+internal/otlpexport/providers_test.go
+  s_08d2613b53359d::t_8598b99bf951c2 30-33,35,38-48
+  s_08d2613b53359d::t_b02fa517748339 1-29,34,36-37,49
+massd/README.md
+  s_08d2613b53359d::t_b02fa517748339 89-104
+cmd/massd/telemetry_test.go
+  s_08d2613b53359d::t_8598b99bf951c2 102-115
+go.sum
+  s_08d2613b53359d::t_6c852f5ce8b3a8 164-165,170-171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3b03e514ad33896c52153325e9991dcea2efda1",
+  "prompts": {},
+  "sessions": {
+    "s_08d2613b53359d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227ae-952d-7b81-b13e-98f2a2b4ed24",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
