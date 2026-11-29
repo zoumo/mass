@@ -1,0 +1,65 @@
+massd/tests/system/entrypoints/lifecycle_ticket04_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-72
+massd/tests/system/entrypoints/workflow_client_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-67
+massd/tests/system/entrypoints/data_directory_owner_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-158
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-300
+massd/docs/acceptance.md
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 22,26,30
+massd/tests/system/entrypoints/close_ticket02_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-67
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-658
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-209
+massd/tests/system/entrypoints/metadata_config_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-46
+massd/tests/system/entrypoints/native_interactions_ticket02_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-126
+massd/tests/system/entrypoints/inject_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-344
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-247
+massd/tests/system/entrypoints/fixtures_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-37
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-152
+massd/tests/system/entrypoints/http_auth_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-135
+mise.toml
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 28,48,53
+massd/tests/system/entrypoints/store_broadcast_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-186
+massd/tests/system/entrypoints/ticket05_close_resume_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-88
+massd/tests/system/entrypoints/daemon_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-147
+massd/tests/system/entrypoints/default_runtimes_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-238
+massd/tests/system/entrypoints/telemetry_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-217
+scripts/offline-test-report.mjs
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 5,17
+massd/tests/system/entrypoints/codex_native_content_test.go
+  s_e5ae56b88aff3a::t_1fcf336ce897c8 1-58
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_8fccd3a3f397e6 99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "993cf66e4e3163d1c97cbce71ad96e5f3d18b5de",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
