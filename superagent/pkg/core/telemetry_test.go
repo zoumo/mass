@@ -255,6 +255,13 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			names = append(names, tool.Name)
 			require.NotEmpty(t, tool.Description, tool.Name)
 			require.Contains(t, string(tool.InputSchema), `"type":"object"`, tool.Name)
+			if tool.Name == "route_messages" {
+				var schema struct {
+					Properties map[string]map[string]json.RawMessage `json:"properties"`
+				}
+				require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
+				require.JSONEq(t, "1", string(schema.Properties["targets"]["minItems"]))
+			}
 		}
 		require.Equal(t, check.tools, names)
 		require.JSONEq(t, `{"type":"object","properties":{"event_id":{"type":"string","minLength":1}},"required":["event_id"],"additionalProperties":false}`, string(listed.Tools[0].InputSchema))

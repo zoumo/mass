@@ -72,9 +72,16 @@ func roleTools(role string) []mcp.Tool {
 			Name:        "route_messages",
 			Description: "Route or ignore an explicit set of Messages. Map each Message ID to its current routing round. To route, select targets and supply explicit messageIds for each target.",
 		}
-		routeSchema := toolSchema(route.Name,
-			map[string]any{"operationId": text, "messageIds": ids, "rounds": map[string]any{"type": "object", "additionalProperties": revision}, "kind": enum("route", "ignore"), "reason": text, "targets": map[string]any{"type": "array", "items": target}},
-			"operationId", "messageIds", "rounds", "kind", "reason")
+		targets := array(target)
+		targets["minItems"] = 1
+		routeSchema := toolSchema(route.Name, map[string]any{
+			"operationId": text,
+			"messageIds":  ids,
+			"rounds":      map[string]any{"type": "object", "additionalProperties": revision},
+			"kind":        enum("route", "ignore"),
+			"reason":      text,
+			"targets":     targets,
+		}, "operationId", "messageIds", "rounds", "kind", "reason")
 		routeSchema["if"] = map[string]any{"properties": map[string]any{"kind": enum("route")}}
 		routeSchema["then"] = map[string]any{"required": []string{"targets"}}
 		routeSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
