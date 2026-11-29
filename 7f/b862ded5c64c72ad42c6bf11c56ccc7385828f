@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_2d973d78059022::t_c37a402e69278d 388-398,400-413,531-532
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7fb862ded5c64c72ad42c6bf11c56ccc7385828f",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
