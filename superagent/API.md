@@ -150,7 +150,13 @@ Session Binding ID. It exposes blockers and completion as `blocked` and
 `completed`. The title and goal are limited to 1,500 characters each.
 
 The Watchdog snapshot includes `enabled`, `running`, and the latest completed
-check when available. Compose retains that check after Watchdog exits.
+scheduled check. Core keeps the snapshot in memory.
+
+`POST /apis/core/v1/watchdog/check` runs one check through Core's embedded
+MASS service. It requires the Core operator credential. The optional
+`timeout` query parameter accepts a positive Go duration and defaults to
+`2m`. A completed request returns the check result, including
+`status: incomplete` if the check could not finish.
 
 Core redirects `/` to `/console/` and serves Web assets under
 `/console/assets/`. The browser reads Core resources at the same origin.

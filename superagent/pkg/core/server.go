@@ -37,6 +37,9 @@ type Server struct {
 	observerTraces               *observerTraceReader
 	embeddedMassd                *massd.Instance
 	massdHTTP                    http.Handler
+	watchdogMu                   sync.RWMutex
+	watchdogStatus               WatchdogSnapshot
+	watchdogDone                 chan struct{}
 	credentials                  instanceCredentials
 	store                        *Store
 	config                       Config
@@ -51,6 +54,9 @@ const MassdMountPath = "/apis/massd"
 // StartWithContext starts Core and uses ctx for startup operations.
 func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (_ *Server, result error) {
 	if c.Massd != nil {
+		if c.WatchdogInterval > 0 {
+			return nil, problem("invalid_argument", "Watchdog requires Core embedded MASS")
+		}
 		external := *c.Massd
 		if err := external.validateEndpoint(); err != nil {
 			return nil, err
@@ -141,6 +147,11 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	routes := s.newHTTPAPI()
 	s.http = &http.Server{Handler: s.guardHTTP(routes.router), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
+	if c.WatchdogInterval > 0 {
+		s.watchdogStatus = WatchdogSnapshot{Enabled: true, Running: true}
+		s.watchdogDone = make(chan struct{})
+		go s.watchdogLoop(life)
+	}
 	return s, nil
 }
 
@@ -197,6 +208,13 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	if s.executionDone != nil {
 		select {
 		case <-s.executionDone:
+		case <-ctx.Done():
+			return errors.Join(cuaErr, ctx.Err())
+		}
+	}
+	if s.watchdogDone != nil {
+		select {
+		case <-s.watchdogDone:
 		case <-ctx.Done():
 			return errors.Join(cuaErr, ctx.Err())
 		}

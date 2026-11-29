@@ -18,7 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/pkg/core"
-	"github.com/zoumo/mass/superagent/pkg/watchdog"
 )
 
 func BuildSuperagent(t *testing.T) string {
@@ -37,11 +36,14 @@ func BuildSuperagent(t *testing.T) string {
 	return binary
 }
 
-func StartCore(t *testing.T) (string, *sql.DB) {
+func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	t.Helper()
 	dir := t.TempDir()
-	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(
-		"dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\nmassd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"))
+	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
+	if external {
+		yaml += "massd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"
+	}
+	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
 	require.NoError(t, err)
 	server, err := core.StartWithContext(t.Context(), config, core.TelemetryOptions{})
 	require.NoError(t, err)
@@ -56,7 +58,7 @@ func StartCore(t *testing.T) (string, *sql.DB) {
 	db, err := sql.Open("sqlite", filepath.Join(dir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return server.Endpoint(), db
+	return server.Endpoint(), config.AdminTokenPath(), db
 }
 
 func SeedReports(t *testing.T, db *sql.DB) {
@@ -126,17 +128,17 @@ func SeedReports(t *testing.T, db *sql.DB) {
 	require.NoError(t, tx.Commit())
 }
 
-func Command(t *testing.T, binary, endpoint, codex string, extra ...string) *exec.Cmd {
+func Command(t *testing.T, binary, endpoint, tokenFile string, extra ...string) *exec.Cmd {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 150*time.Second)
 	t.Cleanup(cancel)
-	args := append([]string{"watchdog", "--endpoint", endpoint, "--codex-bin", codex}, extra...)
+	args := append([]string{"watchdog", "--endpoint", endpoint, "--operator-token-file", tokenFile}, extra...)
 	return exec.CommandContext(ctx, binary, args...)
 }
 
-func RunCLI(t *testing.T, binary, endpoint, codex string, extra ...string) watchdog.Result {
+func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) core.WatchdogResult {
 	t.Helper()
-	cmd := Command(t, binary, endpoint, codex, extra...)
+	cmd := Command(t, binary, endpoint, tokenFile, extra...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	var stdout bytes.Buffer
@@ -147,10 +149,10 @@ func RunCLI(t *testing.T, binary, endpoint, codex string, extra ...string) watch
 	return DecodeResult(t, stdout.Bytes())
 }
 
-func DecodeResult(t *testing.T, output []byte) watchdog.Result {
+func DecodeResult(t *testing.T, output []byte) core.WatchdogResult {
 	t.Helper()
 	require.Equal(t, 1, bytes.Count(output, []byte{'\n'}), "%s", output)
-	var result watchdog.Result
+	var result core.WatchdogResult
 	require.NoError(t, json.Unmarshal(output, &result), "%s", output)
 	return result
 }

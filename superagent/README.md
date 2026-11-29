@@ -243,44 +243,43 @@ In embedded mode, both `superagent serve` and `superagent compose` print
 
 ## Run one Watchdog check
 
+Run the command with the Core or Compose configuration file.
+
 ```sh
-bin/superagent watchdog --endpoint http://127.0.0.1:24370
+bin/superagent watchdog --config path/to/stack.yaml
 ```
 
-The Watchdog checks for an unaccepted, current `ready` Report whose notification
-reached MASS at least 30 minutes ago. It prints one JSON result with a `finding`,
-`no_finding`, or `incomplete` status. Use `reason` to distinguish outcomes such
-as no eligible Report, insufficient evidence, or a timeout. The result includes
-`releaseUnconfirmed` if Watchdog cannot confirm that the Codex process group
-has exited.
+For a remote Core, pass `--endpoint` and `--operator-token-file`. Use
+`--timeout` to set the time limit. The default is two minutes.
 
-When a Report needs review, the Watchdog starts `codex app-server` in a temporary
-directory. Use `--codex-bin` to select a different executable. It uses
-`OPENAI_API_KEY`, `CODEX_API_KEY`, or file-based Codex login. For file-based
-login, it copies `auth.json` from `CODEX_HOME` or `~/.codex` into the temporary
-Codex home for the round. User Codex configuration stays in the source home.
-Each round discards any refreshed login state. Supply an API key for unattended
-periodic checks.
+Core checks for an unaccepted, current `ready` Report whose notification
+reached MASS at least 30 minutes ago. When a Report qualifies, Core creates a
+Session through its embedded MASS service. The Session uses the `claude`
+Runtime and its default model and permissions. Configure Claude authentication
+on the Core host. The prompt asks for JSON, and Watchdog validates the final
+reply.
 
-To enable periodic checks, add a top-level `watchdog` section to the Compose
-file and put `codex` on Compose's `PATH`.
+The command prints one JSON result with a `finding`, `no_finding`, or
+`incomplete` status. Use `reason` to distinguish outcomes such as no eligible
+Report, invalid output, or a timeout. Core closes the Session after the check.
+MASS keeps its history under the `superagent-watchdog` namespace. The result
+includes `releaseUnconfirmed` when Core cannot confirm Session release.
+
+To run periodic checks, add a top-level `watchdog` section to the Compose file.
 
 ```yaml
 watchdog:
   interval: 10m
 ```
 
-Compose starts Watchdog after Core is ready. Watchdog checks current state
-immediately and waits `interval` after each round, including failed rounds.
-Use a positive Go duration string, such as `10m` or `1h`. Under
-`component: watchdog`, the Compose logs record the outcome and resource IDs.
-On shutdown, Compose cancels the active check and waits for Watchdog and the
-Codex process group to exit.
+Use a positive Go duration such as `10m` or `1h`. Core starts the first check
+on startup and waits for the configured interval after each round. On
+shutdown, Core cancels the active check and closes its Session before
+stopping embedded MASS.
 
-Open **Watchdog** at `/console/watchdog` to see whether Watchdog is running
-and read the latest completed check. Use the Topic and Issue links to review
-its judgment and recommendation in context. Compose keeps the latest result
-after Watchdog exits and starts with an empty snapshot after restart.
+Open **Watchdog** at `/console/watchdog` to see the latest scheduled check.
+Use the Topic and Issue links to review the result in context. Core starts
+with an empty snapshot after a restart.
 
 ## Run the stack with Compose
 

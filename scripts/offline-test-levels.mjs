@@ -12,7 +12,7 @@ const replay = 'massd/tests/system/replay'
 const smoke = 'massd/tests/componentintegration/smoke'
 const corePerformance = 'superagent/tests/componentintegration/performance'
 const codexDiagnosis = 'massd/tests/systemintegration/codex'
-const watchdogCodex = 'superagent/tests/systemintegration/watchdog'
+const watchdogClaude = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
   TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
@@ -38,10 +38,10 @@ const guardedOfflineTests = {
     TestObserverBrowserFixture: { reason: 'explicit browser fixture only' },
     TestRoutingObserverBrowserFixture: { reason: 'explicit routing browser fixture only' },
   },
-  [watchdogCodex]: {
-    TestWatchdogRealCodex: {
+  [watchdogClaude]: {
+    TestWatchdogRealClaude: {
       job: 'component-integration',
-      reason: 'set SUPERAGENT_WATCHDOG_REAL_CODEX to the real Codex executable',
+      reason: 'set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the real Claude Code executable',
     },
   },
   'superagent/tests/componentintegration/core': {

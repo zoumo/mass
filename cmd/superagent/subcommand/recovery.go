@@ -75,6 +75,10 @@ func (target *operatorTarget) addFlags(flags *pflag.FlagSet) {
 }
 
 func (target *operatorTarget) request(cmd *cobra.Command, method, path string, input any) error {
+	return target.requestWithTimeout(cmd, method, path, input, 12*time.Second)
+}
+
+func (target *operatorTarget) requestWithTimeout(cmd *cobra.Command, method, path string, input any, timeout time.Duration) error {
 	t := *target
 	if t.config != "" {
 		config, err := loadOperatorCoreConfig(t.config)
@@ -100,7 +104,7 @@ func (target *operatorTarget) request(cmd *cobra.Command, method, path string, i
 	if t.tokenFile == "" {
 		return &core.Error{Code: "invalid_argument", Message: "set --config or --operator-token-file"}
 	}
-	return operatorRequest(cmd.Context(), cmd.OutOrStdout(), t.endpoint, t.tokenFile, method, path, input)
+	return operatorRequest(cmd.Context(), cmd.OutOrStdout(), t.endpoint, t.tokenFile, method, path, input, timeout)
 }
 
 func loadOperatorCoreConfig(path string) (core.Config, error) {
@@ -122,7 +126,7 @@ func loadOperatorCoreConfig(path string) (core.Config, error) {
 	return core.LoadConfig(path)
 }
 
-func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, method, path string, input any) error {
+func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, method, path string, input any, timeout time.Duration) error {
 	u, err := httpaddress.ParseOrigin(endpoint)
 	if err != nil {
 		return &core.Error{Code: "invalid_argument", Message: "operator endpoint " + err.Error()}
@@ -145,7 +149,7 @@ func operatorRequest(ctx context.Context, out io.Writer, endpoint, tokenFile, me
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
-	c := &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := &http.Client{Timeout: timeout, Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := c.Do(request)
 	if err != nil {
 		return &core.Error{Code: "unavailable", Message: "operator response unavailable", Retryable: true}

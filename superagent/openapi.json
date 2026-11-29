@@ -5330,6 +5330,67 @@
         ],
         "type": "object"
       },
+      "WatchdogResult": {
+        "additionalProperties": false,
+        "properties": {
+          "eventId": {
+            "type": "string"
+          },
+          "goalRevision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "issueId": {
+            "type": "string"
+          },
+          "judgment": {
+            "type": "string"
+          },
+          "observedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recommendation": {
+            "type": "string"
+          },
+          "releaseUnconfirmed": {
+            "type": "boolean"
+          },
+          "reportId": {
+            "type": "string"
+          },
+          "sentAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "finding",
+              "no_finding",
+              "incomplete"
+            ],
+            "type": "string"
+          },
+          "topicId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "observedAt",
+          "status",
+          "reason",
+          "issueId",
+          "topicId",
+          "goalRevision",
+          "reportId",
+          "eventId",
+          "sentAt"
+        ],
+        "type": "object"
+      },
       "WatchdogSnapshot": {
         "additionalProperties": false,
         "properties": {
@@ -11400,7 +11461,7 @@
             "description": "Resource query unavailable"
           }
         },
-        "summary": "Read the latest Compose Watchdog check",
+        "summary": "Read the latest scheduled Watchdog check",
         "tags": [
           "Core"
         ]
@@ -11421,9 +11482,85 @@
             "description": "Resource query unavailable"
           }
         },
-        "summary": "Read the latest Compose Watchdog check",
+        "summary": "Read the latest scheduled Watchdog check",
         "tags": [
           "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/watchdog/check": {
+      "post": {
+        "operationId": "runWatchdogCheck",
+        "parameters": [
+          {
+            "description": "Positive Go duration for the check. Defaults to 2m.",
+            "in": "query",
+            "name": "timeout",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchdogResult"
+                }
+              }
+            },
+            "description": "Completed check, including incomplete results"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid timeout"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator credential required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator request forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Core is configured for external MASS"
+          }
+        },
+        "security": [
+          {
+            "operatorBearer": []
+          }
+        ],
+        "summary": "Run a Watchdog check through Core embedded MASS",
+        "tags": [
+          "Operator"
         ]
       }
     },
