@@ -1,5 +1,5 @@
 // claudereplay binds Claude's live workspace and user UUID to the corresponding
-// values expected by a strict Testify replay of a consumer recording.
+// values expected by strict replay of a consumer recording.
 package main
 
 import (
@@ -39,7 +39,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		args = args[5:]
 	}
 	if len(args) < 3 {
-		return errors.New("expected captured UUID, receipt path and Testify launcher")
+		return errors.New("expected captured UUID, receipt path and Replay peer launcher")
 	}
 	binding.captured = args[0]
 	if binding.captured != "" && !replay.ValidClaudeUserUUID(binding.captured) {

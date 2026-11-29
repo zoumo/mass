@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
+	"github.com/zoumo/agent-sdk-go/replay"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -85,28 +86,20 @@ func (h *harness) recordClaude(c flowCase, scratchPrefix, outputEnvironment stri
 	}
 	planValue["model"] = identity.model
 	writeJSON(t, plan, planValue)
-	h.phase = "testify-prepare"
-	route := h.prepare(session, "--plan", plan, "record", "")
+	route := h.prepare(replay.PrepareOptions{FixtureDir: session, Plan: plan}, "record", "")
 	cli := filepath.Join(scratch, "claude")
 	require.NoError(t, os.Symlink(identity.path, cli))
 	native := filepath.Join(scratch, "native-claude")
 	command := "exec " + quote(cli) + " \"$@\"\n"
 	require.NoError(t, os.WriteFile(native, []byte("#!/bin/sh\ncd "+quote(c.project)+" || exit 1\n"+command), 0o700))
-	wrapper := filepath.Join(scratch, "record-claude")
-	require.NoError(t, os.WriteFile(wrapper, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exec \"$MASS_RECORD_NATIVE\" \"$@\"; fi\nexec \"$MASS_RECORD_TOOL\" agent record --fixture-dir \"$MASS_RECORD_SESSION\" --cmd \"$MASS_RECORD_NATIVE\" -- \"$@\"\n"), 0o700))
+	wrapper := h.recordLauncher(filepath.Join(scratch, "record-claude"), session, native)
 	c.provider = "claude"
-	c.runtimeEnvironment = map[string]string{
-		"MASS_RECORD_TOOL":    h.tool,
-		"MASS_RECORD_SESSION": session,
-		"MASS_RECORD_NATIVE":  native,
-	}
 	c.sessionConfig = &runtime.InitialSessionConfig{Model: identity.model}
 	if c.expectPermission {
 		c.sessionConfig.PermissionPreset = agent.PermissionPresetManualReview
 	}
 	h.phase = "mass-record-real-session"
 	observed := h.flow(route, wrapper, c)
-	h.phase = "testify-export"
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["mass_relay_sse"] = "completed"
 		h.diagnostic.report.Boundaries["history_commit"] = "completed"
@@ -122,12 +115,10 @@ func (h *harness) publishClaudeRecording(scratch, session, export string, c flow
 	stage := filepath.Join(scratch, "export")
 	material := filepath.Join(stage, "material")
 	require.NoError(t, os.MkdirAll(stage, 0o700))
-	h.command(h.tool, "export", "--fixture-dir", session, "--output", material)
+	h.export(session, material)
 	requireNoPersonalPaths(t, material)
 	require.NoError(t, auditClaudeCapture(material, identity.model, observed.SessionID, c.project))
-	h.phase = "testify-strict-replay"
 	replayCase := c
-	replayCase.runtimeEnvironment = nil
 	replayCase.initialInput = true
 	replayCase.ignoreStreamKinds = true
 	h.replay(material, observed, replayCase)
@@ -144,7 +135,7 @@ func (h *harness) publishClaudeRecording(scratch, session, export string, c flow
 		ExportPath:        filepath.ToSlash(filepath.Join("tests", "testdata", "simulation", "recordings", "claude", c.name, "material")),
 		Hashes:            map[string]string{},
 		Versions:          map[string]string{"sdk": RuntimeSDKVersion, "testify": ReplayVersion, "claude": identity.version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")},
-		ToolHashes:        map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.tool), "claude": hashFile(t, identity.path)},
+		ToolHashes:        map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "claude": hashFile(t, identity.path)},
 		ClaudePath:        filepath.Base(identity.path),
 		Prompt:            c.prompt,
 		Project:           c.project,

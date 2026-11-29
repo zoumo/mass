@@ -1,5 +1,5 @@
 // codexreplay adapts the permission exchange for a legacy Codex recording
-// while replaying the rest of the exchange through strict Testify.
+// while replaying the rest of the exchange through the Replay library.
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 
 func main() {
 	if len(os.Args) < 3 {
-		fmt.Fprintln(os.Stderr, "expected receipt path and Testify launcher")
+		fmt.Fprintln(os.Stderr, "expected receipt path and Replay peer launcher")
 		os.Exit(1)
 	}
 	var startup permissionExchange

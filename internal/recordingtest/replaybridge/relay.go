@@ -1,4 +1,4 @@
-// Package replaybridge runs test-only protocol adapters in front of strict Testify launchers.
+// Package replaybridge runs test-only protocol adapters in front of the Replay peer.
 package replaybridge
 
 import (
