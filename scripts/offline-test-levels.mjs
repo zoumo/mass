@@ -8,6 +8,8 @@ const acceptance = 'Acceptance Testing'
 const levels = [component, integration, system, external, acceptance]
 const root = 'github.com/zoumo/mass/'
 const core = 'superagent/pkg/core'
+const superagentSystem = 'superagent/tests/system'
+const browserFixturePackage = superagentSystem + '/browserfixture'
 const replay = 'massd/tests/simulation'
 const massIntegration = 'massd/tests/integration'
 const smoke = 'internal/testpeer/cmd/massd-smoke'
@@ -18,11 +20,7 @@ const browserFixtures = {
 // Keep these selectors until their migration tickets move the tests or register
 // the remaining private cases. Each selector applies only to its old packages.
 const legacyLevels = {
-  [core]: top => {
-    if (top === 'TestSystemIssueQuotedReply' || Object.hasOwn(browserFixtures, top)) return system
-    if (top === 'TestTriggerDispatchPerformance') return integration
-    return component
-  },
+  [core]: top => top === 'TestTriggerDispatchPerformance' ? integration : component,
   [massIntegration]: top =>
     /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
       ? system : integration,
@@ -44,6 +42,8 @@ const guardedOfflineTests = {
   },
   [core]: {
     TestTriggerDispatchPerformance: 'scheduled performance suite',
+  },
+  [browserFixturePackage]: {
     ...Object.fromEntries(Object.keys(browserFixtures).map(test => [test, 'Playwright fixture configuration'])),
   },
   'superagent/tests/componentintegration/watchdog': {
@@ -61,7 +61,7 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
-  'superagent/tests/system': system,
+  [superagentSystem]: system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,
   'massd/tests/acceptance': acceptance,
@@ -102,6 +102,6 @@ function goJob(pkg, test) {
 }
 
 export {
-  levels, root, core, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, packageLevel,
+  levels, root, core, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
   testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
 }

@@ -52,8 +52,9 @@ printf 'web-dist/index.html\tnpm run build (prepared Web assets)\n' >> "$manifes
 
 build superagent-web -race -tags coretest,superagentweb ./cmd/superagent
 echo 'Building offline fixture core-browser.test'
-go test -c -tags superagentweb -o "$fixtures/core-browser.test" ./superagent/pkg/core
-printf 'fixtures/core-browser.test\tgo test -c -tags superagentweb ./superagent/pkg/core\n' >> "$manifest"
+browser_fixture_package=./superagent/tests/system/browserfixture
+go test -c -tags superagentweb -o "$fixtures/core-browser.test" "$browser_fixture_package"
+printf 'fixtures/core-browser.test\tgo test -c -tags superagentweb %s\n' "$browser_fixture_package" >> "$manifest"
 
 node scripts/offline-ci-go.mjs prepare "$bundle"
 while IFS=$'\t' read -r path _; do

@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  levels, root, core, replay, massIntegration, smoke, browserFixtures, guardedOfflineTests, goLevel, goJob, integration, system, testJobs,
+  levels, root, core, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures,
+  guardedOfflineTests, goLevel, goJob, integration, system, testJobs,
 } from './offline-test-levels.mjs'
 
 const [directory, mode = 'offline'] = process.argv.slice(2)
@@ -11,7 +12,7 @@ const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.js
 const scale = 'massd/pkg/eventstore/file'
 const coreIntegration = 'superagent/tests/componentintegration/core'
 const requiredGo = {
-  [core]: ['TestSystemIssueQuotedReply'],
+  [superagentSystem]: ['TestSystemIssueQuotedReply'],
   [coreIntegration]: ['TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
   [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite', 'TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
@@ -153,10 +154,10 @@ function readPlaywright() {
     const terminal = goTerminal(log, test)
     const seconds = terminal ? Number(terminal[2]) : undefined
     const readySeconds = goDurationSeconds(readiness[0]?.[0].match(/\belapsed=(\S+)/)?.[1])
-    fixtures.push({ configuration: 'playwright-fixture', package: core, test, status,
+    fixtures.push({ configuration: 'playwright-fixture', package: browserFixturePackage, test, status,
       readySeconds: hasSeconds(readySeconds) ? readySeconds : undefined,
       lifetimeSeconds: hasSeconds(seconds) ? seconds : undefined })
-    rows.push({ configuration: 'playwright-fixture', level: system, package: core, test, status, seconds })
+    rows.push({ configuration: 'playwright-fixture', level: system, package: browserFixturePackage, test, status, seconds })
     if (status === 'fail') problems.push(`${test}: expected one fixture start, readiness, and clean exit, got ${starts} starts, ${ready} ready, and ${passes.length} passes`)
   }
 

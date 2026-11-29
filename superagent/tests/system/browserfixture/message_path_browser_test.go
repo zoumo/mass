@@ -1,4 +1,4 @@
-package core_test
+package browserfixture
 
 import (
 	"database/sql"

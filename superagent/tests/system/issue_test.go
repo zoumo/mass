@@ -1,4 +1,4 @@
-package core_test
+package system
 
 import (
 	"encoding/json"
