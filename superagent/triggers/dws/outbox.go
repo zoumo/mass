@@ -165,7 +165,7 @@ func (e egress) handle(admit, drain context.Context, item outboxItem) {
 	if err := e.feedback.trackReply(channel, item.ID); err != nil {
 		e.log("feedback_state_failed", "track_reply")
 	}
-	key := sendEvidence{OutboxID: item.ID, RetryAt: retryAt, ConversationID: channel.ConversationID}
+	key := sendEvidence{OutboxID: item.ID, RetryAt: retryAt, ConversationID: channel.ConversationID, OriginMessageID: channel.MessageID}
 	attempt, found := e.evidence.get(key)
 	if taskID != "" && (!found || attempt.Result.TaskID != taskID) {
 		// A retry's Core deadline is cleared once the native task is recorded.

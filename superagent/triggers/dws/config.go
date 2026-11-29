@@ -119,6 +119,22 @@ type dwsConfig struct {
 	RequestMillis int    `yaml:"-"`
 }
 
+// conversationRules selects the rule scope for a queued reply after its quote is resolved.
+func (c *dwsConfig) conversationRules(conversationID string) []matchRule {
+	for _, group := range c.Groups {
+		if group.ConversationID == conversationID {
+			return group.Match
+		}
+	}
+	if c.SelfChat != nil && c.SelfChat.ConversationID == conversationID {
+		return c.SelfChat.Match
+	}
+	if c.Direct != nil {
+		return c.Direct.Match
+	}
+	return nil
+}
+
 func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConfig, error) {
 	var c dwsConfig
 	if err := trigger.DecodeYAML(path, section, &c); err != nil {

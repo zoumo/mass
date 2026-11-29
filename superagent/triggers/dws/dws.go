@@ -136,10 +136,12 @@ type dwsResult struct {
 		Code   string `json:"code"`
 		Reason string `json:"reason"`
 	} `json:"error"`
-	Result      json.RawMessage `json:"result"`
-	Data        json.RawMessage `json:"data"`
-	SendReceipt *dwsResult      `json:"sendReceipt"`
-	MessageRef  *dwsResult      `json:"messageRef"`
+	Result      json.RawMessage     `json:"result"`
+	Data        json.RawMessage     `json:"data"`
+	SendReceipt *dwsResult          `json:"sendReceipt"`
+	MessageRef  *dwsResult          `json:"messageRef"`
+	Complete    *bool               `json:"complete"`
+	Messages    []dwsHistoryMessage `json:"messages"`
 }
 
 // Atomic sends wrap the downstream payload in data. Its result can be an

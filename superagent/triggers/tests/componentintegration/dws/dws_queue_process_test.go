@@ -126,7 +126,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	c := dwsConfig{
 		DatabasePath: dwsStatePath(t.TempDir()),
 	}
-	// Have the Trigger initialize the database before inserting the old row.
+	// Have the Trigger initialize the database before inserting a prepared row.
 	bootstrap, _ := triggerStart(t, "http://"+addr, t.TempDir(), "feed", func(config *dwsConfig) {
 		config.DatabasePath = c.DatabasePath
 	})
@@ -135,11 +135,11 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// This is the persisted v3 row shape, including the adapter-only conversationId.
-	const message = `{"operationId":"dws-message:pre-upgrade","message":{"sourceMessageId":"pre-upgrade","threadId":"dws:old","content":[{"type":"text","text":"Queued before upgrade"}]}}`
-	payload := []byte(strings.TrimSuffix(message, "}") + `,"conversationId":"old"}`)
+	// A prepared queue row includes adapter-only state outside the submission.
+	const message = `{"operationId":"dws-message:prepared-local","message":{"sourceMessageId":"prepared-local","threadId":"dws:account:prepared:prepared-local","content":[{"type":"text","text":"Prepared before restart"}]}}`
+	payload := []byte(strings.TrimSuffix(message, "}") + `,"conversationId":"prepared","rootMessageId":"prepared-local","prepared":true}`)
 	_, err = db.ExecContext(t.Context(), `INSERT INTO dws_submissions (account_id,native_message_id,observed_at,payload) VALUES (?,?,?,?)`,
-		"account", "pre-upgrade", time.Now().UTC().Format(time.RFC3339Nano), payload)
+		"account", "prepared-local", time.Now().UTC().Format(time.RFC3339Nano), payload)
 	closeErr := db.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	})
 	rows := triggertest.ReadMessages(t, "http://"+addr)
 	if len(rows) != 1 || rows[0]["source"] != "dws" || rows[0]["accountId"] != "account" ||
-		rows[0]["sourceMessageId"] != "pre-upgrade" || messageText(rows[0]) != "Queued before upgrade" {
+		rows[0]["sourceMessageId"] != "prepared-local" || messageText(rows[0]) != "Prepared before restart" {
 		t.Fatalf("existing queued message was not admitted: %v", rows)
 	}
 	triggertest.Terminate(t, adapter)

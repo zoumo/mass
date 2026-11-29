@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ type dwsEvent struct {
 	EventID        string            `json:"event_id"`
 	MessageID      string            `json:"message_id"`
 	ConversationID string            `json:"conversation_id"`
+	Sender         string            `json:"sender"`
 	SenderID       string            `json:"sender_open_dingtalk_id"`
 	Content        string            `json:"content"`
 	EventTime      int64             `json:"event_time"`
@@ -50,15 +52,18 @@ type nativeMessageRef struct {
 type queuedSubmission struct {
 	coreclient.TriggerSubmission
 	ConversationID string            `json:"conversationId"`
+	RootMessageID  string            `json:"rootMessageId"`
+	MatchText      string            `json:"matchText,omitempty"`
 	SelfSent       bool              `json:"selfSent,omitempty"`
 	Quote          *nativeMessageRef `json:"quote,omitempty"`
 	Prepared       bool              `json:"prepared,omitempty"`
+	QuoteVerified  bool              `json:"quoteVerified,omitempty"`
 	ReleaseReason  string            `json:"releaseReason,omitempty"`
 }
 
-func dwsThreadID(source, conversationID string) string {
+func dwsThreadID(source, accountID, conversationID, rootMessageID string) string {
 	escape := func(value string) string { return strings.ReplaceAll(url.PathEscape(value), ":", "%3A") }
-	return escape(source) + ":" + escape(conversationID)
+	return escape(source) + ":" + escape(accountID) + ":" + escape(conversationID) + ":" + escape(rootMessageID)
 }
 
 func quoteRef(raw json.RawMessage, conversationID string) *nativeMessageRef {
@@ -111,16 +116,20 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 	if strings.TrimSpace(e.Content) == "" {
 		return queuedSubmission{}, errors.New("unsupported_or_empty_content")
 	}
-	if !matchesText(rules, e.Content) {
+	quote := quoteRef(e.Quoted, e.ConversationID)
+	if quote != nil && quote.MessageID == e.MessageID {
+		quote = nil
+	}
+	if quote == nil && !matchesText(rules, e.Content) {
 		return queuedSubmission{}, errUnmatched
 	}
 	text := e.Content
-	var reply *nativeReplyTarget
+	var reply nativeReplyTarget
 	chatType := "direct"
 	if target.group != nil {
 		chatType = "group"
 		selfSent = e.SenderID == c.SelfID
-		reply = &nativeReplyTarget{
+		reply = nativeReplyTarget{
 			Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
 			ActorID: e.SenderID, Address: map[string]string{"groupOpenConversationId": e.ConversationID, "senderOpenDingtalkId": e.SenderID},
 		}
@@ -129,7 +138,7 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 				"群聊配置补充上下文\n" + dwsTextEscaper.Replace(target.group.Prompt) + "\n</group-context>"
 		}
 	} else {
-		reply = &nativeReplyTarget{
+		reply = nativeReplyTarget{
 			Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
 			ActorID: e.SenderID, Address: map[string]string{"peerOpenDingtalkId": e.SenderID, "senderOpenDingtalkId": e.SenderID},
 		}
@@ -145,24 +154,32 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 	if len(e.Quoted) > 0 {
 		meta["quotedMessage"] = e.Quoted
 	}
-	return newQueuedSubmission(coreclient.TriggerMessage{
-		SourceMessageID: e.MessageID, ThreadID: dwsThreadID(c.Source, e.ConversationID),
-		Content: []massevents.ContentBlock{trigger.SourceText(text, e.SenderID, at)},
-	}, reply, meta, "dws-message:"+e.MessageID, e.ConversationID, selfSent, e.Quoted)
-}
-
-func newQueuedSubmission(message coreclient.TriggerMessage, reply *nativeReplyTarget, meta map[string]any, operationID, conversationID string, selfSent bool, quoted json.RawMessage) (queuedSubmission, error) {
+	author := e.SenderID
+	if displayName := strings.Join(strings.Fields(e.Sender), " "); displayName != "" && displayName != e.SenderID && displayName != "null" {
+		author = displayName + " (" + e.SenderID + ")"
+	}
 	ret := queuedSubmission{
-		TriggerSubmission: coreclient.TriggerSubmission{OperationID: operationID, Message: message},
-		ConversationID:    conversationID, SelfSent: selfSent, Quote: quoteRef(quoted, conversationID),
+		TriggerSubmission: coreclient.TriggerSubmission{
+			OperationID: "dws-message:" + e.MessageID,
+			Message: coreclient.TriggerMessage{
+				SourceMessageID: e.MessageID,
+				ThreadID:        dwsThreadID(c.Source, c.AccountID, e.ConversationID, e.MessageID),
+				Content:         []massevents.ContentBlock{trigger.SourceText(text, author, at)},
+			},
+		},
+		ConversationID: e.ConversationID,
+		RootMessageID:  e.MessageID,
+		SelfSent:       selfSent,
+		Quote:          quote,
 	}
-	if reply != nil {
-		raw, err := json.Marshal(reply)
-		if err != nil {
-			return queuedSubmission{}, err
-		}
-		ret.ReplyTarget = raw
+	if quote != nil {
+		ret.MatchText = e.Content
 	}
+	raw, err := json.Marshal(reply)
+	if err != nil {
+		return queuedSubmission{}, err
+	}
+	ret.ReplyTarget = raw
 	if len(meta) != 0 {
 		raw, err := json.Marshal(meta)
 		if err != nil {
@@ -179,7 +196,8 @@ func decodeQueuedSubmission(raw []byte) (queuedSubmission, error) {
 		return submission, err
 	}
 	if submission.OperationID == "" || submission.Message.ThreadID == "" || len(submission.Message.Content) == 0 ||
-		!validNativeID(submission.Message.SourceMessageID) || !validNativeID(submission.ConversationID) {
+		!validNativeID(submission.Message.SourceMessageID) || !validNativeID(submission.ConversationID) || !validNativeID(submission.RootMessageID) ||
+		(submission.Quote != nil && strings.TrimSpace(submission.MatchText) == "") {
 		return queuedSubmission{}, errors.New("invalid DWS queue record")
 	}
 	return submission, nil
@@ -191,4 +209,12 @@ func (s queuedSubmission) nativeReply() *nativeReplyTarget {
 		return nil
 	}
 	return &target
+}
+
+func (s queuedSubmission) wirePayload() ([]byte, error) {
+	wire := s.TriggerSubmission
+	if s.QuoteVerified && s.Quote != nil {
+		wire.Message.Content = append(slices.Clone(wire.Message.Content), massevents.Text("Quoted message: "+s.Quote.MessageID))
+	}
+	return json.Marshal(wire)
 }

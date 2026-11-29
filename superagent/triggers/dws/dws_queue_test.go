@@ -21,7 +21,7 @@ func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 	}
 	for name, want := range map[string]int{
 		"application_id": 0x44575354,
-		"user_version":   4,
+		"user_version":   5,
 		"synchronous":    2,
 		"foreign_keys":   1,
 		"busy_timeout":   2000,
