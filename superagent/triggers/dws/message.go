@@ -94,7 +94,7 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 			return queuedSubmission{}, errors.New("conversation_not_allowed")
 		}
 		rules = target.group.Match
-	case c.SelfChat.Enabled && e.ConversationID == c.SelfChat.ConversationID:
+	case c.SelfChat != nil && e.ConversationID == c.SelfChat.ConversationID:
 		if e.SenderID != c.SelfID {
 			return queuedSubmission{}, errors.New("unexpected_self_chat_sender")
 		}

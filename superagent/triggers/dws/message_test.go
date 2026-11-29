@@ -10,7 +10,7 @@ import (
 func TestNormalizeNativeIdentity(t *testing.T) {
 	c := dwsConfig{
 		Source: "dws", AccountID: "account", SelfID: "self",
-		SelfChat: selfChatConfig{Enabled: true, ConversationID: "CID:a/b%", Match: allTextRules()},
+		SelfChat: &selfChatConfig{ConversationID: "CID:a/b%", Match: allTextRules()},
 	}
 	if err := validateRules("selfChat", c.SelfChat.Match, true); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestNormalizeNativeIdentity(t *testing.T) {
 }
 
 func TestNormalizeRejects(t *testing.T) {
-	c := dwsConfig{Source: "dws", SelfID: "self", SelfChat: selfChatConfig{Enabled: true, ConversationID: "allowed"}}
+	c := dwsConfig{Source: "dws", SelfID: "self", SelfChat: &selfChatConfig{ConversationID: "allowed"}}
 	target := c.subscriptions()[0]
 	base := map[string]any{"type": "user_im_message_receive_o2o", "message_id": "m", "conversation_id": "allowed", "sender_open_dingtalk_id": "self", "content": "text"}
 	cases := []struct {

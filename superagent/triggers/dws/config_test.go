@@ -2,7 +2,6 @@ package dws
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,16 +47,15 @@ func configFile(t *testing.T, config dwsConfig) string {
 }
 
 func TestConfigCheckAndServeValidateYAML(t *testing.T) {
-	base := fmt.Sprintf(`dwsExecutable: %q
-profile: corp:account
-source: dws
-accountId: account
-selfOpenDingtalkId: self
-coreEndpoint: http://127.0.0.1:1
-coreTokenEnv: TEST_CORE_TOKEN
-databasePath: %q
-`, fixtureBinary, filepath.Join(t.TempDir(), "dws.sqlite"))
-	validDirect := "direct:\n  enabled: true\n  match:\n    - prefix: 'please '\n"
+	dwsPath := t.TempDir()
+	if err := os.Symlink(fixtureBinary, filepath.Join(dwsPath, "dws")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dwsPath)
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
+	t.Setenv(coreEndpointEnv, "http://127.0.0.1:1")
+	t.Setenv("SUPERAGENT_GITHUB_TOKEN", "secret-value")
+	validDirect := "direct:\n  match:\n    - prefix: 'please '\n"
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	write := func(config string) {
 		t.Helper()
@@ -65,15 +63,15 @@ databasePath: %q
 			t.Fatal(err)
 		}
 	}
-	write(base + validDirect)
-	t.Setenv("TEST_CORE_TOKEN", "")
+	write(validDirect)
+	t.Setenv(coreTokenEnv, "")
 	for _, command := range []string{"check", "serve"} {
 		if output, err := dwsCommand(t, command, "--config", path).CombinedOutput(); err == nil ||
 			!bytes.Contains(output, []byte("Core credential reference")) {
 			t.Fatalf("%s accepted a missing Core token: %v %s", command, err, output)
 		}
 	}
-	t.Setenv("TEST_CORE_TOKEN", triggertest.Token)
+	t.Setenv(coreTokenEnv, triggertest.Token)
 	if output, err := dwsCommand(t, "check", "--config", path).CombinedOutput(); err != nil ||
 		!bytes.Contains(output, []byte(`"liveSubscriptionStarted":false`)) {
 		t.Fatalf("valid direct configuration failed check: %v %s", err, output)
@@ -83,19 +81,21 @@ databasePath: %q
 		{"legacy allowlist", validDirect + "allowedChats: []\n", "invalid configuration YAML on line"},
 		{"duplicate YAML key", validDirect + "direct: {}\n", "invalid configuration YAML on line"},
 		{"multiple documents", validDirect + "---\n{}\n", "single YAML document"},
-		{"no scope", "", "at least one DWS subscription"},
-		{"missing match", "direct: {enabled: true}\n", "direct.match requires at least one rule"},
-		{"missing self ID", "selfChat: {enabled: true, match: [{prefix: hello}]}\n", "selfChat.conversationId"},
-		{"empty matcher", "direct: {enabled: true, match: [{prefix: ''}]}\n", "invalid configuration YAML on line"},
-		{"null matcher in rule", "direct: {enabled: true, match: [{prefix: null, contains: a}]}\n", "invalid configuration YAML on line"},
-		{"non-string matcher", "direct: {enabled: true, match: [{contains: true}]}\n", "invalid configuration YAML on line"},
-		{"two matchers", "direct: {enabled: true, match: [{prefix: a, contains: b}]}\n", "invalid configuration YAML on line"},
-		{"invalid regex", "direct: {enabled: true, match: [{regex: 'secret-value['}]}\n", "invalid regex"},
+		{"no scope", "{}\n", "at least one DWS subscription"},
+		{"missing match", "direct: {}\n", "direct.match requires at least one rule"},
+		{"legacy direct enable", "direct: {enabled: true, match: [{prefix: hello}]}\n", "invalid configuration YAML on line"},
+		{"legacy self ID", "selfChat: {conversationId: old, match: [{prefix: hello}]}\n", "invalid configuration YAML on line"},
+		{"profile without account", "profile: corp\n" + validDirect, "DWS profile must be corpId:userId"},
+		{"empty matcher", "direct: {match: [{prefix: ''}]}\n", "invalid configuration YAML on line"},
+		{"null matcher in rule", "direct: {match: [{prefix: null, contains: a}]}\n", "invalid configuration YAML on line"},
+		{"non-string matcher", "direct: {match: [{contains: true}]}\n", "invalid configuration YAML on line"},
+		{"two matchers", "direct: {match: [{prefix: a, contains: b}]}\n", "invalid configuration YAML on line"},
+		{"invalid regex", "direct: {match: [{regex: 'secret-value['}]}\n", "invalid regex"},
 		{"missing group rule", "groups: [{conversationId: group}]\n", "groups[1].match requires at least one rule"},
 		{"prompt byte limit", "groups:\n  - conversationId: group\n    match: [{prefix: a}]\n    prompt: '" + strings.Repeat("界", 1366) + "'\n", "exceeds 4096 UTF-8 bytes"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			write(base + tc.config)
+			write(tc.config)
 			for _, command := range []string{"check", "serve"} {
 				out, err := dwsCommand(t, command, "--config", path).CombinedOutput()
 				if err == nil || !bytes.Contains(out, []byte(tc.reason)) || bytes.Contains(out, []byte("secret-value")) {
@@ -106,27 +106,59 @@ databasePath: %q
 	}
 }
 
-func TestConfigDeploymentAddresses(t *testing.T) {
-	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", CoreEndpoint: "http://127.0.0.1:9999", TokenEnv: "TOKEN", DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Direct: directConfig{Enabled: true, Match: allTextRules()}}
-	for _, addresses := range []struct{ listen, endpoint string }{
-		{"0.0.0.0:0", "http://core.example.com:24370"},
-		{"localhost:0", "https://core.example.com"},
-		{"[::]:0", "http://[2001:db8::10]:24370"},
-	} {
-		v := c
-		v.Listen, v.CoreEndpoint = addresses.listen, addresses.endpoint
-		cfg, err := loadDWSConfig(configFile(t, v), nil, "")
-		if err != nil || cfg.Listen != v.Listen || cfg.CoreEndpoint != v.CoreEndpoint {
-			t.Fatalf("deployment addresses %v: listen %q, endpoint %q, error %v", addresses, cfg.Listen, cfg.CoreEndpoint, err)
-		}
+func TestConfigDefaultsAndIdentity(t *testing.T) {
+	dwsPath := t.TempDir()
+	if err := os.Symlink(fixtureBinary, filepath.Join(dwsPath, "dws")); err != nil {
+		t.Fatal(err)
 	}
-	for _, mutate := range []func(*dwsConfig){func(v *dwsConfig) { v.Profile = "corp:wrong" }, func(v *dwsConfig) { v.Listen = "[localhost]:1" }, func(v *dwsConfig) { v.DatabasePath = "relative.sqlite" }, func(v *dwsConfig) {
-		v.Groups = []groupConfig{{ConversationID: "group", Match: allTextRules()}, {ConversationID: "group", Match: allTextRules()}}
-	}, func(v *dwsConfig) { v.CoreEndpoint = "http://example.com:65536" }} {
-		v := c
-		mutate(&v)
-		if _, err := loadDWSConfig(configFile(t, v), nil, ""); err == nil {
-			t.Fatal("invalid config accepted")
-		}
+	t.Setenv("PATH", dwsPath)
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
+	t.Setenv(coreEndpointEnv, "https://core.example.test")
+	t.Setenv(coreTokenEnv, triggertest.Token)
+	t.Setenv("SUPERAGENT_GITHUB_TOKEN", "secret-value")
+	path := configFile(t, dwsConfig{SelfChat: &selfChatConfig{Match: allTextRules()}})
+	c, err := loadDWSConfig(path, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.CoreEndpoint != "https://core.example.test" || c.Listen != "127.0.0.1:0" ||
+		c.DatabasePath != filepath.Join(filepath.Dir(path), "trigger-state", "dws.sqlite") {
+		t.Fatal("unexpected deployment defaults")
+	}
+	checkIdentity(t, path, false)
+	if err := c.resolveIdentity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if c.Profile != "corp:account" || c.AccountID != "account" || c.SelfID != "self" || c.SelfChat.ConversationID != "CID:a/b%" {
+		t.Fatal("active profile identity was not resolved")
+	}
+
+	t.Setenv("DWS_FIXTURE_IDENTITY", "missing_profile")
+	explicit := configFile(t, dwsConfig{Profile: "other:chosen", Direct: &directConfig{Match: allTextRules()}})
+	checkIdentity(t, explicit, true)
+	for _, tc := range []struct{ mode, reason string }{
+		{"missing_profile", "cannot resolve DWS currentProfile"},
+		{"mismatch", "does not match the selected profile"},
+		{"missing_self", "identity is missing"},
+		{"missing_conversation", "cannot resolve the DWS selfChat conversation ID"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("DWS_FIXTURE_IDENTITY", tc.mode)
+			output, err := dwsCommand(t, "check", "--config", path).CombinedOutput()
+			if err == nil || !strings.Contains(string(output), tc.reason) || strings.Contains(string(output), "secret-value") {
+				t.Fatalf("expected sanitized error %q: %v %s", tc.reason, err, output)
+			}
+		})
+	}
+}
+
+func checkIdentity(t *testing.T, path string, explicit bool) {
+	t.Helper()
+	want := "\"profileExplicit\":false"
+	if explicit {
+		want = "\"profileExplicit\":true"
+	}
+	if output, err := dwsCommand(t, "check", "--config", path).CombinedOutput(); err != nil || !strings.Contains(string(output), want) {
+		t.Fatalf("DWS identity check failed: %v %s", err, output)
 	}
 }

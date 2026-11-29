@@ -72,16 +72,16 @@ func event(id, text string) map[string]any {
 	return map[string]any{"type": selfEvent, "message_id": id, "conversation_id": fixtureSelfConversation, "sender_open_dingtalk_id": "self", "content": text, "event_time": 1794761143211}
 }
 
-func triggerStart(t *testing.T, endpoint, input, mode string, capacity int, options ...func(*dwsConfig)) (*triggertest.Process, string) {
+func triggerStart(t *testing.T, endpoint, input, mode string, options ...func(*dwsConfig)) (*triggertest.Process, string) {
 	t.Helper()
-	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0", SelfChat: selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()}, DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Capacity: capacity, RetryMillis: 20, RequestMillis: 100}
+	c := dwsConfig{SelfChat: &selfChatConfig{Match: allTextRules()}, DatabasePath: dwsStatePath(t.TempDir())}
 	for _, option := range options {
 		option(&c)
 	}
 	path := configFile(t, c)
 	pid := filepath.Join(t.TempDir(), "consumer.pid")
 	p := triggertest.Start(t, triggerBinary, []string{"triggers", "dws", "serve", "--config", path}, []string{
-		"TEST_CORE_TOKEN=" + triggertest.Token, "DWS_FIXTURE_INPUT=" + input, "DWS_FIXTURE_MODE=" + mode, "DWS_FIXTURE_PID=" + pid,
+		dwsFixturePath(t), "SUPERAGENT_CORE_ENDPOINT=" + endpoint, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token, "DWS_FIXTURE_INPUT=" + input, "DWS_FIXTURE_MODE=" + mode, "DWS_FIXTURE_PID=" + pid,
 		// The four sequential CLI preflight probes need no race-runtime exit delay.
 		"GORACE=" + os.Getenv("GORACE") + " atexit_sleep_ms=0",
 	})
@@ -125,7 +125,7 @@ func TestProcessAcceptanceReplayFilteringRestart(t *testing.T) {
 	missing := event("", "bad")
 	foreign := event("foreign", "bad")
 	foreign["conversation_id"] = "not-allowed"
-	p, statusURL := triggerStart(t, endpoint, events(t, good, good, group, missing, foreign), "", 100)
+	p, statusURL := triggerStart(t, endpoint, events(t, good, good, group, missing, foreign), "")
 	triggertest.Wait(t, "one unique admission, one duplicate and three rejected", func() bool {
 		s := snapshot(t, statusURL)
 		return s.Accepted >= 1 && s.Duplicates == 1 && s.Rejected == 3
@@ -163,7 +163,7 @@ func TestProcessAcceptanceReplayFilteringRestart(t *testing.T) {
 	triggertest.Terminate(t, p)
 	triggertest.Terminate(t, core)
 	coreStart(t, dir, addr)
-	p2, url2 := triggerStart(t, endpoint, events(t, good), "", 100)
+	p2, url2 := triggerStart(t, endpoint, events(t, good), "")
 	triggertest.Wait(t, "replay accepted", func() bool { return snapshot(t, url2).Accepted == 1 })
 	rows = triggertest.ReadMessages(t, endpoint)
 	if len(rows) != 1 || rows[0]["id"] != id || !reflect.DeepEqual(rows[0], original) {
@@ -212,8 +212,8 @@ func TestProcessDWSDirectAndGroupScopes(t *testing.T) {
 
 	prefix, selfPrefix, ticket := "please ", "note ", "^Ticket [A-Z]+-[0-9]+$"
 	contains, incident := "flag", "incident "
-	p, statusURL := triggerStart(t, endpoint, dir, "multi", 100, func(c *dwsConfig) {
-		c.Direct = directConfig{Enabled: true, Match: []matchRule{{Prefix: &prefix}, {Regex: &ticket}}}
+	p, statusURL := triggerStart(t, endpoint, dir, "multi", func(c *dwsConfig) {
+		c.Direct = &directConfig{Match: []matchRule{{Prefix: &prefix}, {Regex: &ticket}}}
 		c.SelfChat.Match = []matchRule{{Prefix: &selfPrefix}}
 		c.Groups = []groupConfig{
 			{ConversationID: groupOne, Match: []matchRule{{Contains: &contains}}, Prompt: promptOne},
@@ -266,12 +266,12 @@ func TestProcessConflictAndDisconnect(t *testing.T) {
 	addr := triggertest.FreeAddress(t)
 	coreStart(t, t.TempDir(), addr)
 	endpoint := "http://" + addr
-	p, _ := triggerStart(t, endpoint, events(t, event("same", "first"), event("same", "changed")), "", 100)
+	p, _ := triggerStart(t, endpoint, events(t, event("same", "first"), event("same", "changed")), "")
 	expectProcessFailure(t, p, "conflict")
 	if rows := triggertest.ReadMessages(t, endpoint); len(rows) != 1 || !strings.HasPrefix(messageText(rows[0]), "first\n\nAuthor: self") {
 		t.Fatal("conflict changed original")
 	}
-	p2, _ := triggerStart(t, endpoint, "", "disconnect", 100)
+	p2, _ := triggerStart(t, endpoint, "", "disconnect")
 	triggertest.Wait(t, "disconnect observable", func() bool {
 		return strings.Contains(p2.Text(), "dws_connection_error") || strings.Contains(p2.Text(), "consumer_exited")
 	})
@@ -302,18 +302,23 @@ func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 	dir := t.TempDir()
 	core := coreStart(t, dir, addr)
 	gate := filepath.Join(t.TempDir(), "deliver.ndjson")
-	p, url := triggerStart(t, endpoint, gate, "await-file", 2, func(c *dwsConfig) { c.RetryMillis = 3500 })
+	p, url := triggerStart(t, endpoint, gate, "await-file")
 	triggertest.Wait(t, "local consumer ready before interruption", func() bool {
 		return snapshot(t, url).ConsumerReady
 	})
 	triggertest.Terminate(t, core)
-	input := events(t, event("one", "first"), event("two", "second"), event("three", "third"))
+	const capacity = 100
+	records := make([]map[string]any, 0, capacity+1)
+	for i := 1; i <= capacity+1; i++ {
+		records = append(records, event(fmt.Sprint(i), "queued"))
+	}
+	input := events(t, records...)
 	if err := os.Rename(input, gate); err != nil {
 		t.Fatal(err)
 	}
 	triggertest.Wait(t, "full buffer", func() bool {
 		s := snapshot(t, url)
-		return s.Backlog == 2 && s.StopReason == "buffer_full" && s.Admission == "failed" &&
+		return s.Backlog == capacity && s.StopReason == "buffer_full" && s.Admission == "failed" &&
 			s.LastError == "core_unreachable_or_outcome_unknown"
 	})
 	s := snapshot(t, url)
@@ -321,13 +326,13 @@ func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 		t.Fatalf("unaccepted/ready misreported %+v", s)
 	}
 	coreStart(t, dir, addr)
-	triggertest.Wait(t, "buffer drained and failed consumer exit", func() bool { return strings.Count(p.Text(), `"event":"core_accepted"`) == 2 })
+	triggertest.Wait(t, "buffer drained and failed consumer exit", func() bool { return strings.Count(p.Text(), `"event":"core_accepted"`) == capacity })
 	rows := triggertest.ReadMessages(t, endpoint)
-	if len(rows) != 2 {
+	if len(rows) != capacity {
 		t.Fatalf("rows %d", len(rows))
 	}
 	for _, r := range rows {
-		if r["sourceMessageId"] == "three" {
+		if r["sourceMessageId"] == fmt.Sprint(capacity+1) {
 			t.Fatal("overran buffer")
 		}
 	}
@@ -343,14 +348,14 @@ func TestProcessNotReadyMalformedAndOwnedShutdown(t *testing.T) {
 	addr := triggertest.FreeAddress(t)
 	coreStart(t, t.TempDir(), addr)
 	endpoint := "http://" + addr
-	p, url := triggerStart(t, endpoint, "", "not-ready", 100)
+	p, url := triggerStart(t, endpoint, "", "not-ready")
 	if s := snapshot(t, url); s.ConsumerReady || s.Connection != "connecting" {
 		t.Fatalf("process existence treated as ready: %+v", s)
 	}
 	triggertest.Terminate(t, p)
 	malformed := filepath.Join(t.TempDir(), "malformed.ndjson")
 	_ = os.WriteFile(malformed, []byte("{not-json}\n"), 0o600)
-	p2, url2 := triggerStart(t, endpoint, malformed, "", 100)
+	p2, url2 := triggerStart(t, endpoint, malformed, "")
 	triggertest.Wait(t, "malformed rejection projected without payload", func() bool {
 		local := snapshot(t, url2)
 		return local.Rejected == 1 && local.LastError == "malformed_ndjson"
@@ -359,7 +364,7 @@ func TestProcessNotReadyMalformedAndOwnedShutdown(t *testing.T) {
 	// Independent fixture represents another consumer/bus owner; it must survive.
 	unrelated := triggertest.Start(t, fixtureBinary, []string{"event", "consume", "user_im_message_receive_o2o", "--open-dingtalk-id", "other", "--profile", "corp:account", "--flatten", "--format", "ndjson"}, []string{"DWS_FIXTURE_MODE=shared"})
 	time.Sleep(50 * time.Millisecond)
-	p3, url3 := triggerStart(t, endpoint, "", "", 100)
+	p3, url3 := triggerStart(t, endpoint, "", "")
 	triggertest.Wait(t, "Trigger sees ready", func() bool {
 		local := snapshot(t, url3)
 		return local.Connection == "ready" && local.ConsumerReady && local.ReadyConsumers == 1
@@ -386,9 +391,22 @@ func configFile(t *testing.T, config dwsConfig) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "config.yaml")
+	path := filepath.Join(filepath.Dir(filepath.Dir(config.DatabasePath)), "config.yaml")
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path
+}
+
+func dwsFixturePath(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Symlink(fixtureBinary, filepath.Join(dir, "dws")); err != nil {
+		t.Fatal(err)
+	}
+	return "PATH=" + dir
+}
+
+func dwsStatePath(dir string) string {
+	return filepath.Join(dir, "trigger-state", "dws.sqlite")
 }

@@ -339,7 +339,7 @@ func TestCutoverTriggerIssueAcrossRestart(t *testing.T) {
 	require.Eventually(t, func() bool { return corefixture.ReadOutbox(t, p, reply.ID).Status == "sent" }, 8*time.Second, 50*time.Millisecond)
 	sent := corefixture.ReadOutbox(t, p, reply.ID)
 	require.Equal(t, task, sent.Receipt.TaskID)
-	evidence, err := filepath.Glob(filepath.Join(f.Dir, "dws.sqlite.dws-sends", "*.json"))
+	evidence, err := filepath.Glob(filepath.Join(f.Dir, "trigger-state", "dws.sqlite.dws-sends", "*.json"))
 	require.NoError(t, err)
 	require.Len(t, evidence, 1)
 	rawEvidence, err := os.ReadFile(evidence[0])
@@ -429,15 +429,9 @@ func writeCutoverFile(t *testing.T, path string, content []byte) {
 func startCutoverTrigger(t *testing.T, f *corefixture.Fixture, coreEndpoint, superagent, dws string) string {
 	t.Helper()
 	config := filepath.Join(f.Dir, "trigger.yaml")
+	require.NoError(t, os.Symlink(dws, filepath.Join(f.Dir, "dws")))
 	body, err := json.Marshal(map[string]any{
-		"dwsExecutable": dws, "profile": "corp:account", "source": "dws", "accountId": "account",
-		"selfOpenDingtalkId": "self",
-		"coreEndpoint":       coreEndpoint, "coreTokenEnv": "CUTOVER_TEST_TOKEN", "retryMillis": 25,
-		"databasePath": filepath.Join(f.Dir, "dws.sqlite"),
-		"direct": map[string]any{
-			"enabled": true,
-			"match":   []map[string]string{{"regex": ".+"}},
-		},
+		"direct": map[string]any{"match": []map[string]string{{"regex": ".+"}}},
 	})
 	require.NoError(t, err)
 	writeCutoverFile(t, config, body)
@@ -446,7 +440,7 @@ func startCutoverTrigger(t *testing.T, f *corefixture.Fixture, coreEndpoint, sup
 	require.NoError(t, err)
 	cmd := exec.CommandContext(context.Background(), superagent, "triggers", "dws", "serve", "--config", config)
 	cmd.Env = []string{
-		"HOME=" + f.Dir, "PATH=" + f.Dir, "CUTOVER_TEST_TOKEN=" + f.Token, corefixture.RaceEnv(),
+		"HOME=" + f.Dir, "PATH=" + f.Dir, "SUPERAGENT_CORE_ENDPOINT=" + coreEndpoint, "SUPERAGENT_TRIGGER_TOKEN=" + f.Token, corefixture.RaceEnv(),
 		"DWS_FIXTURE_MODE=feed", "DWS_FIXTURE_INPUT=" + f.Dir, "DWS_FIXTURE_EGRESS=" + f.Dir,
 		"DWS_FIXTURE_PID=" + filepath.Join(f.Dir, "dws.pid"),
 	}
