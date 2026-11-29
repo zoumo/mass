@@ -18,7 +18,6 @@ type Identity struct {
 	Version       int
 	Source        string
 	AccountID     string
-	InstanceID    string
 }
 
 // Lock the configured destination before opening it.
@@ -137,7 +136,7 @@ func checkTriggerDatabase(path string, identity Identity) (fresh bool, err error
 		// Older databases could first write their identity to WAL. The
 		// immutable probe cannot treat that database as an empty file.
 		if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
-			return false, errors.New("cannot identify Trigger database with an uncheckpointed schema. Configure a new databasePath")
+			return false, errors.New("cannot identify Trigger database with an uncheckpointed schema. Use a run directory with fresh Trigger state")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return false, errors.New("cannot inspect Trigger database WAL")
 		}
@@ -151,15 +150,15 @@ func checkTriggerDatabase(path string, identity Identity) (fresh bool, err error
 		return false, errors.New("invalid Trigger database type")
 	}
 	if version != identity.Version {
-		return false, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Configure a new databasePath", version, identity.Version)
+		return false, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Use a run directory with fresh Trigger state", version, identity.Version)
 	}
-	var source, accountID, instanceID string
-	if db.QueryRowContext(ctx, "SELECT source, account_id, instance_id FROM trigger_identity WHERE id = 1").
-		Scan(&source, &accountID, &instanceID) != nil {
+	var source, accountID string
+	if db.QueryRowContext(ctx, "SELECT source, account_id FROM trigger_identity WHERE id = 1").
+		Scan(&source, &accountID) != nil {
 		return false, errors.New("invalid Trigger database identity")
 	}
-	if source != identity.Source || accountID != identity.AccountID || instanceID != identity.InstanceID {
-		return false, errors.New("the Trigger database belongs to a different source, account or instance")
+	if source != identity.Source || accountID != identity.AccountID {
+		return false, errors.New("the Trigger database belongs to a different source or account")
 	}
 	return false, nil
 }
@@ -184,13 +183,12 @@ func createTriggerSchema(db *sql.DB, identity Identity, schema string) error {
 		if _, err := tx.ExecContext(context.Background(), `CREATE TABLE trigger_identity (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			source TEXT NOT NULL,
-			account_id TEXT NOT NULL,
-			instance_id TEXT NOT NULL
+			account_id TEXT NOT NULL
 		)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(context.Background(), `INSERT INTO trigger_identity VALUES (1, ?, ?, ?)`,
-			identity.Source, identity.AccountID, identity.InstanceID); err != nil {
+		if _, err := tx.ExecContext(context.Background(), `INSERT INTO trigger_identity VALUES (1, ?, ?)`,
+			identity.Source, identity.AccountID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(context.Background(), schema); err != nil {

@@ -100,7 +100,7 @@ func (r OutboxCommand) validate() error {
 			return problem("invalid_argument", "sent omits errorCode")
 		}
 	case "retryable_failure", "permanent_failure", "unknown":
-		if !triggeridentity.ValidInstance(r.ErrorCode) {
+		if !triggeridentity.ValidIdentifier(r.ErrorCode) {
 			return problem("invalid_argument", "unsuccessful outcomes require a safe errorCode")
 		}
 	default:

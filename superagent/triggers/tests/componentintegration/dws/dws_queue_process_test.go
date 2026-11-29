@@ -24,13 +24,13 @@ func TestDWSQueueRestartsAfterOutageInOrder(t *testing.T) {
 	triggertest.CorePath(t)
 	addr := triggertest.FreeAddress(t)
 	coreDir := t.TempDir()
-	database := filepath.Join(t.TempDir(), "dws.sqlite")
+	database := dwsStatePath(t.TempDir())
 	configure := func(c *dwsConfig) { c.DatabasePath = database }
 	first := event("one", "first")
 	first["event_id"] = "original-envelope"
 	duplicate := event("one", "first")
 	duplicate["event_id"] = "new-envelope"
-	trigger, status := triggerStart(t, "http://"+addr, events(t, first, duplicate, event("two", "second")), "", 100, configure)
+	trigger, status := triggerStart(t, "http://"+addr, events(t, first, duplicate, event("two", "second")), "", configure)
 	triggertest.Wait(t, "durable offline queue", func() bool {
 		s := snapshot(t, status)
 		return s.Backlog == 2 && s.Duplicates == 1 && s.LastError == "core_unreachable_or_outcome_unknown"
@@ -67,7 +67,7 @@ func TestDWSQueueRestartsAfterOutageInOrder(t *testing.T) {
 		forwardDWSRequest(t, w, r, "http://"+addr, false)
 	}))
 	defer proxy.Close()
-	restarted, recovered := triggerStart(t, proxy.URL, events(t, event("three", "third")), "", 100, configure)
+	restarted, recovered := triggerStart(t, proxy.URL, events(t, event("three", "third")), "", configure)
 	triggertest.Wait(t, "recovered queue then new input", func() bool {
 		s := snapshot(t, recovered)
 		return s.ConsumerReady && s.Accepted == 3 && s.Backlog == 0
@@ -124,11 +124,10 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	addr := triggertest.FreeAddress(t)
 	core := coreStart(t, t.TempDir(), addr)
 	c := dwsConfig{
-		Source: "dws", AccountID: "account", InstanceID: "fixture-instance",
-		DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"),
+		DatabasePath: dwsStatePath(t.TempDir()),
 	}
 	// Have the Trigger initialize the database before inserting the old row.
-	bootstrap, _ := triggerStart(t, "http://"+addr, t.TempDir(), "feed", 100, func(config *dwsConfig) {
+	bootstrap, _ := triggerStart(t, "http://"+addr, t.TempDir(), "feed", func(config *dwsConfig) {
 		config.DatabasePath = c.DatabasePath
 	})
 	triggertest.Terminate(t, bootstrap)
@@ -140,7 +139,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	const message = `{"operationId":"dws-message:pre-upgrade","message":{"sourceMessageId":"pre-upgrade","threadId":"dws:old","content":[{"type":"text","text":"Queued before upgrade"}]}}`
 	payload := []byte(strings.TrimSuffix(message, "}") + `,"conversationId":"old"}`)
 	_, err = db.ExecContext(t.Context(), `INSERT INTO dws_submissions (account_id,native_message_id,observed_at,payload) VALUES (?,?,?,?)`,
-		c.AccountID, "pre-upgrade", time.Now().UTC().Format(time.RFC3339Nano), payload)
+		"account", "pre-upgrade", time.Now().UTC().Format(time.RFC3339Nano), payload)
 	closeErr := db.Close()
 	if err != nil {
 		t.Fatal(err)
@@ -153,8 +152,8 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 		if r.Method == http.MethodPost && r.URL.Path == coreclient.TriggerMessagesPath {
 			body, err := io.ReadAll(r.Body)
 			if err != nil || string(body) != message ||
-				r.Header.Get("X-Superagent-Source") != c.Source ||
-				r.Header.Get("X-Superagent-Account-Id") != c.AccountID {
+				r.Header.Get("X-Superagent-Source") != "dws" ||
+				r.Header.Get("X-Superagent-Account-Id") != "account" {
 				t.Error("queued request body or declared Trigger identity changed")
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -164,7 +163,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 		forwardDWSRequest(t, w, r, "http://"+addr, false)
 	}))
 	defer proxy.Close()
-	adapter, status := triggerStart(t, proxy.URL, events(t), "", 100, func(config *dwsConfig) {
+	adapter, status := triggerStart(t, proxy.URL, events(t), "", func(config *dwsConfig) {
 		config.DatabasePath = c.DatabasePath
 	})
 	triggertest.Wait(t, "existing queue submitted", func() bool {
@@ -172,7 +171,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 		return s.Accepted == 1 && s.Backlog == 0
 	})
 	rows := triggertest.ReadMessages(t, "http://"+addr)
-	if len(rows) != 1 || rows[0]["source"] != c.Source || rows[0]["accountId"] != c.AccountID ||
+	if len(rows) != 1 || rows[0]["source"] != "dws" || rows[0]["accountId"] != "account" ||
 		rows[0]["sourceMessageId"] != "pre-upgrade" || messageText(rows[0]) != "Queued before upgrade" {
 		t.Fatalf("existing queued message was not admitted: %v", rows)
 	}
@@ -206,13 +205,13 @@ func forwardDWSRequest(t *testing.T, w http.ResponseWriter, r *http.Request, tar
 
 func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	f := newEgressFixture(t, false)
-	database := filepath.Join(f.Dir, "dws.sqlite")
-	configure := func(c *dwsConfig) { c.DatabasePath = database; c.RetryMillis = 1000 }
+	database := dwsStatePath(f.Dir)
+	configure := func(c *dwsConfig) { c.DatabasePath = database }
 	offline := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer offline.Close()
-	first := f.trigger(offline.URL, f.feedbackConfig, configure)
+	first := f.trigger(offline.URL, configure)
 	firstStatus := first.Endpoint(t, "statusEndpoint")
 	f.feed(1, "long-wait", "peer", "first queued")
 	f.feed(2, "awaiting", "peer", "second queued")
@@ -225,7 +224,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	killAdapter(t, first)
 
 	// Simulate a process stop between committing SQLite and saving feedback.
-	feedbackPath := filepath.Join(f.Dir, "feedback.json")
+	feedbackPath := database + ".feedback.json"
 	raw, err := os.ReadFile(feedbackPath)
 	if err != nil {
 		t.Fatal(err)
@@ -264,7 +263,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	}))
 	defer lost.Close()
 	emptyFeed := t.TempDir()
-	interrupted := f.triggerFeed(lost.URL, emptyFeed, f.feedbackConfig, configure)
+	interrupted := f.triggerFeed(lost.URL, emptyFeed, configure)
 	interruptedStatus := interrupted.Endpoint(t, "statusEndpoint")
 	original := f.message("long-wait")
 	f.feedbackPhase(egressConversation, "long-wait", feedbackThinking)
@@ -282,7 +281,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	if err := json.Unmarshal(feedback["records"], &records); err != nil || !observation(records[key]).Equal(observed) {
 		t.Fatalf("recovered feedback observation time changed: %v", err)
 	}
-	restarted := f.triggerFeed(f.Endpoint, emptyFeed, f.feedbackConfig, configure)
+	restarted := f.triggerFeed(f.Endpoint, emptyFeed, configure)
 	recoveredStatus := restarted.Endpoint(t, "statusEndpoint")
 	triggertest.Wait(t, "lost receipt replayed once with original IDs", func() bool {
 		s := snapshot(t, recoveredStatus)
@@ -293,15 +292,15 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	}
 	f.AssertRouted(original, 1)
 	f.feedbackPhase(egressConversation, "awaiting", feedbackThinking)
-	f.requireEmotion("long-wait", "thinking-id")
-	f.requireEmotion("awaiting", "thinking-id")
+	f.requireEmotion("long-wait", "思考")
+	f.requireEmotion("awaiting", "思考")
 }
 
 func TestDWSQueueWriteFailurePreservesCommittedRow(t *testing.T) {
 	addr := triggertest.FreeAddress(t)
-	database := filepath.Join(t.TempDir(), "dws.sqlite")
+	database := dwsStatePath(t.TempDir())
 	delivery := filepath.Join(t.TempDir(), "deliver.ndjson")
-	trigger, status := triggerStart(t, "http://"+addr, delivery, "await-file", 100, func(c *dwsConfig) { c.DatabasePath = database })
+	trigger, status := triggerStart(t, "http://"+addr, delivery, "await-file", func(c *dwsConfig) { c.DatabasePath = database })
 	triggertest.Wait(t, "ready before storage fault", func() bool { return snapshot(t, status).ConsumerReady })
 	db, err := sql.Open("sqlite", database)
 	if err != nil {
@@ -354,9 +353,9 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer rejecting.Close()
-	database := filepath.Join(t.TempDir(), "dws.sqlite")
+	database := dwsStatePath(t.TempDir())
 	configure := func(c *dwsConfig) { c.DatabasePath = database }
-	trigger, _ := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", 100, configure)
+	trigger, _ := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", configure)
 	expectProcessFailure(t, trigger, "core_rejected_forbidden")
 	if !strings.Contains(trigger.Text(), `"permanentFailures":1`) {
 		t.Fatalf("permanent failures absent from status: %s", trigger.Text())
@@ -376,7 +375,7 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 		failure != "forbidden" || !bytes.Contains(payload, []byte("retain this")) {
 		t.Fatalf("permanent queue record: %q, %s, %v", failure, payload, err)
 	}
-	restarted, status := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", 100, configure)
+	restarted, status := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", configure)
 	triggertest.Wait(t, "redelivered permanently rejected input uses existing row", func() bool {
 		s := snapshot(t, status)
 		return s.ConsumerReady && s.Backlog == 0 && s.PermanentFailures == 1 && s.Duplicates == 1

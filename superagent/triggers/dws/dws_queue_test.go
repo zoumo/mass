@@ -10,7 +10,7 @@ import (
 )
 
 func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
-	c := dwsConfig{Source: "dws", AccountID: "account", InstanceID: "fixture-instance", DatabasePath: filepath.Join(t.TempDir(), "private", "dws?#.sqlite")}
+	c := dwsConfig{Source: "dws", AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "private", "dws?#.sqlite")}
 	queue, closeQueue, err := openDWSQueue(c)
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 	}
 	for name, want := range map[string]int{
 		"application_id": 0x44575354,
-		"user_version":   3,
+		"user_version":   4,
 		"synchronous":    2,
 		"foreign_keys":   1,
 		"busy_timeout":   2000,
@@ -48,12 +48,12 @@ func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 	}
 	closeQueue()
 	other := c
-	other.InstanceID = "other"
-	if _, _, err := openDWSQueue(other); err == nil || !strings.Contains(err.Error(), "different source, account or instance") {
-		t.Fatalf("cross-instance database access: %v", err)
+	other.AccountID = "other"
+	if _, _, err := openDWSQueue(other); err == nil || !strings.Contains(err.Error(), "different source or account") {
+		t.Fatalf("cross-account database access: %v", err)
 	}
 	if _, _, err := triggerdb.Open(c.DatabasePath, triggerdb.Identity{
-		ApplicationID: 0x47485452, Version: 1, Source: "github", AccountID: c.AccountID, InstanceID: c.InstanceID,
+		ApplicationID: 0x47485452, Version: 1, Source: "github", AccountID: c.AccountID,
 	}, ""); err == nil || !strings.Contains(err.Error(), "type") {
 		t.Fatalf("cross-trigger database access: %v", err)
 	}

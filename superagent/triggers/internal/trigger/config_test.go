@@ -35,12 +35,4 @@ func TestStatusAddress(t *testing.T) {
 	require.NoError(t, ValidateStatusEndpoint("http://192.0.2.10:24371"))
 	require.NoError(t, ValidateStatusEndpoint("https://trigger.example.com"))
 	require.Error(t, ValidateStatusEndpoint("https://trigger.example.com/status"))
-	require.NoError(t, ValidateStatusListen("localhost:0"))
-	require.NoError(t, ValidateStatusListen("trigger_status:0"))
-	require.NoError(t, ValidateStatusListen("0.0.0.0:24371"))
-	require.NoError(t, ValidateStatusListen(":24371"))
-	require.Error(t, ValidateStatusListen("localhost"))
-	require.Error(t, ValidateStatusListen("localhost:65536"))
-	require.Error(t, ValidateStatusListen("[localhost]:24371"))
-	require.Error(t, ValidateStatusListen("bad/name:24371"))
 }

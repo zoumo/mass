@@ -83,7 +83,7 @@ func TestPublicIngressDurability(t *testing.T) {
 		t.Fatalf("operation replay changed receipt: %+v %+v", accepted, same)
 	}
 	r.OperationID = "replayed-by-other-instance"
-	r.Message.Meta = json.RawMessage(`{"collectorInstance":"another-process"}`)
+	r.Message.Meta = json.RawMessage(`{"collectorDiagnostic":"another-process"}`)
 	duplicate := corefixture.SubmitTriggerInput(t, p, f, r)
 	if !duplicate.Duplicate || duplicate.MessageID != accepted.MessageID || duplicate.AcceptedAt != accepted.AcceptedAt || duplicate.EventID != accepted.EventID {
 		t.Fatalf("bad dedup %+v", duplicate)

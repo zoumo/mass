@@ -49,20 +49,18 @@ func (f *egressFixture) trigger(endpoint string, options ...func(*dwsConfig)) *t
 func (f *egressFixture) triggerFeed(endpoint, feed string, options ...func(*dwsConfig)) *triggertest.Process {
 	f.t.Helper()
 	c := dwsConfig{
-		DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self",
-		InstanceID: "fixture-instance", CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
-		Direct:       directConfig{Enabled: true, Match: allTextRules()},
-		SelfChat:     selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()},
-		DatabasePath: filepath.Join(f.Dir, "dws.sqlite"),
-		Capacity:     100, RetryMillis: 20, RequestMillis: 1000,
+		Direct:       &directConfig{Match: allTextRules()},
+		SelfChat:     &selfChatConfig{Match: allTextRules()},
+		DatabasePath: dwsStatePath(f.Dir),
 	}
 	for _, configure := range options {
 		configure(&c)
 	}
 	path := configFile(f.t, c)
 	return triggertest.Start(f.t, triggerBinary, []string{"triggers", "dws", "serve", "--config", path}, []string{
-		"TEST_CORE_TOKEN=" + triggertest.Token, "DWS_FIXTURE_INPUT=" + feed,
-		"DWS_FIXTURE_MODE=feed", "DWS_FIXTURE_EGRESS=" + f.Dir,
+		dwsFixturePath(f.t), "SUPERAGENT_CORE_ENDPOINT=" + endpoint, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token, "DWS_FIXTURE_INPUT=" + feed,
+		"DWS_FIXTURE_MODE=feed", "DWS_FIXTURE_EGRESS=" + f.Dir, "DWS_FIXTURE_IDENTITY=" + c.FixtureIdentity,
+		"GORACE=" + os.Getenv("GORACE") + " atexit_sleep_ms=0",
 	})
 }
 
@@ -160,7 +158,7 @@ func (f *egressFixture) assertContentSentOnce(want string) {
 
 func (f *egressFixture) assertLocalEcho(id, want string) {
 	f.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(f.Dir, "dws.sqlite"))
+	db, err := sql.Open("sqlite", dwsStatePath(f.Dir))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -177,7 +175,7 @@ func (f *egressFixture) assertLocalEcho(id, want string) {
 }
 
 func (f *egressFixture) nativeResult(id, messageID string) bool {
-	files, _ := filepath.Glob(filepath.Join(f.Dir, "dws.sqlite.dws-sends", "*.json"))
+	files, _ := filepath.Glob(filepath.Join(dwsStatePath(f.Dir)+".dws-sends", "*.json"))
 	for _, file := range files {
 		raw, err := os.ReadFile(file)
 		var attempt struct {
@@ -441,10 +439,9 @@ func TestEgressCrashBeforeTaskCommitAndEchoRelease(t *testing.T) {
 	triggertest.Terminate(t, f.Core)
 	f.StartCore(true)
 	c := dwsConfig{
-		DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self",
-		InstanceID: "fixture-instance", CoreEndpoint: f.Endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
-		SelfChat:     selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()},
-		DatabasePath: filepath.Join(f.Dir, "dws.sqlite"),
+		Profile:      "corp:account",
+		SelfChat:     &selfChatConfig{Match: allTextRules()},
+		DatabasePath: dwsStatePath(f.Dir),
 	}
 	config := configFile(t, c)
 	inspect, err := dwsCommand(t, "inspect-evidence", "--config", config).CombinedOutput()
@@ -513,7 +510,7 @@ func TestEgressDefiniteRejectionStopsAutomaticSend(t *testing.T) {
 	f := newEgressFixture(t, true)
 	triggertest.Write(t, filepath.Join(f.Dir, "send-result.json"), []byte(`{"success":false,"error":{"reason":"permission_denied"}}`))
 	f.feed(1, "request", "new-peer", "original")
-	_ = f.trigger(f.Endpoint, func(c *dwsConfig) { c.SelfChat = selfChatConfig{} })
+	_ = f.trigger(f.Endpoint, func(c *dwsConfig) { c.SelfChat = nil })
 	id := f.reply("request", "reply")
 	triggertest.Wait(t, "known error recorded", func() bool {
 		d := f.outbox(id)
@@ -540,11 +537,11 @@ func TestEgressRequiresSelfIdentityForEveryListener(t *testing.T) {
 	overlappingFeed := t.TempDir()
 	f.feedIn(overlappingFeed, 1, "early-echo", "self", "answer")
 	{
-		p := f.triggerFeed(f.Endpoint, overlappingFeed, func(c *dwsConfig) { c.SelfID = "" })
+		p := f.triggerFeed(f.Endpoint, overlappingFeed, func(c *dwsConfig) { c.FixtureIdentity = "missing_self" })
 		select {
 		case err := <-p.Done:
 			p.Done <- err
-			if err == nil || !strings.Contains(p.Text(), "selfOpenDingtalkId is required") {
+			if err == nil || !strings.Contains(p.Text(), "identity is missing") {
 				t.Fatalf("expected a configuration error: %v, %s", err, p.Text())
 			}
 		case <-time.After(4 * time.Second):
@@ -560,7 +557,7 @@ func TestEgressRequiresSelfIdentityForEveryListener(t *testing.T) {
 	f.assertLocalEcho("early-echo", "held")
 	f.settle(task, fixtureSelfConversation, "early-echo")
 	f.assertLocalEcho("early-echo", "outbound_echo")
-	t.Log("configuration without selfOpenDingtalkId failed before overlapping intake; the configured Trigger routed genuine self input and suppressed its early outbound echo")
+	t.Log("missing DWS self identity failed before overlapping intake; the original Trigger routed genuine self input and suppressed its early outbound echo")
 }
 
 func killAdapter(t *testing.T, p *triggertest.Process) {
@@ -632,10 +629,9 @@ func TestDWSStateOwnerRejectsDifferentDatabase(t *testing.T) {
 	f := newEgressFixture(t, false)
 	first := f.trigger(f.Endpoint)
 	first.Endpoint(t, "statusEndpoint")
-	second := f.trigger(f.Endpoint, func(c *dwsConfig) {
+	second := f.trigger(f.Endpoint+"/", func(c *dwsConfig) {
 		c.Profile = "different-corp:account"
-		c.DatabasePath = filepath.Join(t.TempDir(), "another.sqlite")
-		c.CoreEndpoint += "/"
+		c.DatabasePath = dwsStatePath(t.TempDir())
 	})
 	expectProcessFailure(t, second, "another DWS process owns this account and Core endpoint")
 }

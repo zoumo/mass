@@ -18,7 +18,7 @@ import (
 
 func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	c := githubConfig{
-		AccountID: "account", InstanceID: "github",
+		AccountID:    "account",
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 		Repositories: []githubRepository{{Repository: "demo/project"}},
 	}
@@ -48,12 +48,12 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	opened = false
 
 	another := c
-	another.InstanceID = "different"
+	another.AccountID = "different"
 	reject(another, "belongs to a different")
 
 	dwsPath := filepath.Join(t.TempDir(), "dws.sqlite")
 	_, closeDWS, err := triggerdb.Open(dwsPath, triggerdb.Identity{
-		ApplicationID: 0x44575354, Version: 1, Source: "dws", AccountID: c.AccountID, InstanceID: c.InstanceID,
+		ApplicationID: 0x44575354, Version: 1, Source: "dws", AccountID: c.AccountID,
 	}, `CREATE TABLE dws_fixture (id INTEGER PRIMARY KEY)`)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	repo := githubRepository{Repository: "demo/project", Prompt: "Original prompt"}
 	c := githubConfig{
-		AccountID: "account", InstanceID: "github",
+		AccountID:    "account",
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{repo},
 	}
 	store, closeDB, err := openGitHubStore(c)
@@ -90,13 +90,13 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 		{Key: "2", Kind: "edited", Data: json.RawMessage(`{"number":2,"state":"open"}`), UpdatedAt: now, Title: "Analyzed first"},
 		{Key: "1", Kind: "opened", Data: json.RawMessage(`{"number":1,"state":"open"}`), UpdatedAt: now, Title: "Analyzed second"},
 	}
-	if queued, err := store.commitReadback(c, repo, scope, stream, observations, time.Time{}, nil); err != nil || queued != 2 {
+	if queued, err := store.commitReadback(repo, scope, stream, observations, time.Time{}, nil); err != nil || queued != 2 {
 		t.Fatalf("scan queued %d items: %v", queued, err)
 	}
 	// Replaying stale progress must fail on the pending message identity.
 	// It must also roll back a snapshot written earlier in the retry.
 	retry := []githubObservation{{Key: "silent", Data: json.RawMessage(`{}`), UpdatedAt: now}, observations[0]}
-	_, err = store.commitReadback(c, repo, scope, stream, retry, time.Time{}, nil)
+	_, err = store.commitReadback(repo, scope, stream, retry, time.Time{}, nil)
 	require.ErrorContains(t, err, "UNIQUE constraint failed: github_pending.repository, github_pending.message_id")
 	items, err := store.scopeItems(repo.Repository, scope)
 	require.NoError(t, err)
@@ -145,7 +145,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 
 func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	repo := githubRepository{Repository: "demo/project"}
-	c := githubConfig{AccountID: "account", InstanceID: "github", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	store, closeDB, err := openGitHubStore(c)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	stream := githubStreamState{EnabledAt: now, LastSuccessAt: now}
 	pull := githubPullRecord{githubObjectRecord: githubObjectRecord{ID: 34, State: "open"}, Number: 42, UpdatedAt: now}
 	observations := []githubObservation{{Key: "object", Kind: "opened", Data: json.RawMessage(`{}`), UpdatedAt: now, At: now}}
-	if _, err := store.commitReadback(c, repo, scope, stream, observations, time.Time{}, &pull); err == nil {
+	if _, err := store.commitReadback(repo, scope, stream, observations, time.Time{}, &pull); err == nil {
 		t.Fatal("readback committed despite an interrupted transaction")
 	}
 	saved, err := store.stream(repo.Repository, scope)
@@ -181,7 +181,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	if _, err := store.db.ExecContext(t.Context(), "DROP TRIGGER fail_github_readback"); err != nil {
 		t.Fatal(err)
 	}
-	if queued, err := store.commitReadback(c, repo, scope, stream, observations, time.Time{}, &pull); err != nil || queued != 1 {
+	if queued, err := store.commitReadback(repo, scope, stream, observations, time.Time{}, &pull); err != nil || queued != 1 {
 		t.Fatalf("readback did not recover: queued %d, %v", queued, err)
 	}
 	saved, err = store.stream(repo.Repository, scope)
@@ -191,7 +191,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 }
 
 func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
-	c := githubConfig{AccountID: "account", InstanceID: "github", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	store, closeDB, err := openGitHubStore(c)
 	require.NoError(t, err)
 	defer closeDB()
@@ -213,7 +213,7 @@ func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
 		repo := githubRepository{Repository: item.repository}
 		baseline := []githubObservation{{Key: "object", Data: json.RawMessage(`{}`), UpdatedAt: now}}
 		for range 2 {
-			queued, err := store.commitReadback(c, repo, scope, state, baseline, time.Time{}, nil)
+			queued, err := store.commitReadback(repo, scope, state, baseline, time.Time{}, nil)
 			require.NoError(t, err)
 			require.Zero(t, queued)
 		}

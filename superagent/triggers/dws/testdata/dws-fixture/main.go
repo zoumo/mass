@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -22,6 +23,9 @@ func main() {
 	}
 	if args == "event consume --help" {
 		fmt.Println("--flatten --profile --open-dingtalk-id --group --format")
+		return
+	}
+	if identity(os.Args[1:]) {
 		return
 	}
 	if len(os.Args) > 2 && os.Args[1] == "chat" {
@@ -114,6 +118,53 @@ func main() {
 	}
 }
 
+func identity(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	mode := os.Getenv("DWS_FIXTURE_IDENTITY")
+	switch {
+	case args[0] == "profile" && args[1] == "list":
+		current := "corp:account"
+		if mode == "missing_profile" {
+			current = ""
+		}
+		writeResult(map[string]any{"currentProfile": current})
+	case args[0] == "contact" && args[1] == "user" && len(args) > 2 && args[2] == "get-self":
+		corp, account, ok := strings.Cut(flag(args, "--profile"), ":")
+		if !ok || os.Getenv("SUPERAGENT_TRIGGER_TOKEN") != "" || os.Getenv("SUPERAGENT_GITHUB_TOKEN") != "" {
+			os.Exit(2)
+		}
+		if mode == "mismatch" {
+			account = "another"
+		}
+		openID := "self"
+		if mode == "missing_self" {
+			openID = ""
+		}
+		writeResult(map[string]any{"result": []map[string]any{{"orgEmployeeModel": map[string]string{
+			"corpId": corp, "userId": account, "openDingTalkId": openID,
+		}}}})
+	case args[0] == "chat" && args[1] == "+conversation-info":
+		conv := os.Getenv("DWS_FIXTURE_SELF_CONVERSATION")
+		if conv == "" {
+			conv = "CID:a/b%"
+		}
+		if mode == "missing_conversation" {
+			conv = ""
+		}
+		if flag(args, "--open-dingtalk-id") != "self" || flag(args, "--profile") == "" {
+			os.Exit(2)
+		}
+		writeResult(map[string]any{"result": map[string]any{
+			"conversationInfo": map[string]string{"openConversationId": conv},
+		}})
+	default:
+		return false
+	}
+	return true
+}
+
 func feed(dir string, stop <-chan os.Signal, eof <-chan struct{}) {
 	for next := 1; ; {
 		body, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("event-%03d.json", next)))
@@ -142,14 +193,14 @@ func flag(args []string, name string) string {
 
 func egress(args []string) {
 	if args[len(args)-1] == "--help" {
-		fmt.Println("--open-dingtalk-id --content --idempotency-key --profile --format --open-task-id --message-id --ref-sender --group --yes --conversation-id --msg-id --msg-ids --emotion-id --old-emotion-id --emotion-name --text --background-id")
+		fmt.Println("--open-dingtalk-id --content --idempotency-key --profile --format --open-task-id --message-id --ref-sender --group --yes --conversation-id --msg-id --msg-ids --emoji")
 		return
 	}
 	dir := os.Getenv("DWS_FIXTURE_EGRESS")
 	if dir == "" || flag(args, "--profile") != "corp:account" || flag(args, "--format") != "json" {
 		os.Exit(2)
 	}
-	if args[0] == "+messages-add-text-emotion" || args[0] == "message" && (args[1] == "update-text-emotion" || args[1] == "list-emotion-replies") {
+	if args[0] == "+messages-add-emoji" || args[0] == "+messages-remove-emoji" || args[0] == "message" && args[1] == "list-emotion-replies" {
 		reaction(dir, args)
 		return
 	}
@@ -192,38 +243,57 @@ func egress(args []string) {
 	}
 }
 
+type emojiReaction struct {
+	Emoji string   `json:"emoji"`
+	Users []string `json:"replyUsers"`
+}
+
 func reaction(dir string, args []string) {
 	read := flag(args, "--msg-ids")
 	message := read
 	if message == "" {
 		message = flag(args, "--msg-id")
 	}
-	if message == "" {
-		message = flag(args, "--message-id")
-	}
 	if message == "" || filepath.Base(message) != message {
 		os.Exit(2)
 	}
 	path := filepath.Join(dir, "reaction-"+message+".json")
-	if read != "" {
-		emotions := []map[string]any{}
-		if raw, err := os.ReadFile(path); err == nil {
-			if json.Unmarshal(raw, &emotions) != nil {
-				os.Exit(2)
-			}
+	emotions := []emojiReaction{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if json.Unmarshal(raw, &emotions) != nil {
+			os.Exit(2)
 		}
+	}
+	if read != "" {
 		writeResult(map[string]any{"success": true, "result": map[string]any{
 			"messages": []map[string]any{{"openMessageId": message, "emotionReplyList": emotions}},
 		}})
 		return
 	}
-	if args[0] == "message" && flag(args, "--old-emotion-id") != "thinking-id" {
+	emoji, remove := flag(args, "--emoji"), args[0] == "+messages-remove-emoji"
+	if (emoji != "思考" && emoji != "OK") || flag(args, "--conversation-id") == "" || !slices.Contains(args, "--yes") {
 		os.Exit(2)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "block-reaction-"+message)); err == nil {
 		os.Exit(1)
 	}
-	emotions := []map[string]any{{"emotionId": flag(args, "--emotion-id"), "backgroundId": flag(args, "--background-id")}}
+	if remove {
+		if _, err := os.Stat(filepath.Join(dir, "block-reaction-remove-"+message)); err == nil {
+			os.Exit(1)
+		}
+	}
+	i := slices.IndexFunc(emotions, func(r emojiReaction) bool { return r.Emoji == emoji })
+	switch {
+	case remove && i >= 0:
+		emotions[i].Users = slices.DeleteFunc(emotions[i].Users, func(user string) bool { return user == "self" })
+		if len(emotions[i].Users) == 0 {
+			emotions = slices.Delete(emotions, i, i+1)
+		}
+	case !remove && i < 0:
+		emotions = append(emotions, emojiReaction{Emoji: emoji, Users: []string{"self"}})
+	case !remove && !slices.Contains(emotions[i].Users, "self"):
+		emotions[i].Users = append(emotions[i].Users, "self")
+	}
 	payload, err := json.Marshal(emotions)
 	if err != nil || os.WriteFile(path+".next", payload, 0o600) != nil {
 		os.Exit(2)

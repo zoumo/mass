@@ -9,26 +9,20 @@ import (
 // These types describe the configuration we send and the public status fields
 // that the Trigger CLI tests observe.
 type githubConfig struct {
-	GitHubTokenEnv string             `yaml:"githubTokenEnv"`
-	AccountID      string             `yaml:"accountId"`
-	InstanceID     string             `yaml:"instanceId"`
-	CoreEndpoint   string             `yaml:"coreEndpoint"`
-	TokenEnv       string             `yaml:"coreTokenEnv"`
-	Listen         string             `yaml:"statusListen"`
-	DatabasePath   string             `yaml:"databasePath"`
-	PollSeconds    int                `yaml:"pollIntervalSeconds"`
-	RequestMillis  int                `yaml:"requestTimeoutMillis"`
-	Repositories   []githubRepository `yaml:"repositories"`
+	Dir          string             `yaml:"-"`
+	CoreEndpoint string             `yaml:"-"`
+	PollSeconds  int                `yaml:"pollIntervalSeconds,omitempty"`
+	Repositories []githubRepository `yaml:"repos,omitempty"`
 }
 
 type githubRepository struct {
-	Repository string `yaml:"repository"`
+	Repository string `yaml:"repo"`
 	Prompt     string `yaml:"prompt,omitempty"`
 }
 
 type githubStatus struct {
 	Source           string                            `json:"source"`
-	InstanceID       string                            `json:"instanceId"`
+	AccountID        string                            `json:"accountId"`
 	RateLimitedUntil time.Time                         `json:"rateLimitedUntil,omitzero"`
 	Notifications    githubStreamStatus                `json:"notifications"`
 	Repositories     map[string]githubRepositoryStatus `json:"repositories"`

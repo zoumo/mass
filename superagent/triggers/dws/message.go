@@ -94,7 +94,7 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 			return queuedSubmission{}, errors.New("conversation_not_allowed")
 		}
 		rules = target.group.Match
-	case c.SelfChat.Enabled && e.ConversationID == c.SelfChat.ConversationID:
+	case c.SelfChat != nil && e.ConversationID == c.SelfChat.ConversationID:
 		if e.SenderID != c.SelfID {
 			return queuedSubmission{}, errors.New("unexpected_self_chat_sender")
 		}
@@ -119,12 +119,10 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 	chatType := "direct"
 	if target.group != nil {
 		chatType = "group"
-		if target.group.ReplyEnabled {
-			selfSent = e.SenderID == c.SelfID
-			reply = &nativeReplyTarget{
-				Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
-				ActorID: e.SenderID, Address: map[string]string{"groupOpenConversationId": e.ConversationID, "senderOpenDingtalkId": e.SenderID},
-			}
+		selfSent = e.SenderID == c.SelfID
+		reply = &nativeReplyTarget{
+			Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
+			ActorID: e.SenderID, Address: map[string]string{"groupOpenConversationId": e.ConversationID, "senderOpenDingtalkId": e.SenderID},
 		}
 		if strings.TrimSpace(target.group.Prompt) != "" {
 			text = "<dws-source>\n" + dwsTextEscaper.Replace(e.Content) + "\n</dws-source>\n\n<group-context>\n" +

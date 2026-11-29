@@ -25,7 +25,7 @@ const (
 	githubRateLimitID           = 1
 )
 
-//go:embed migrations/0003_bootstrap.sql
+//go:embed migrations/0004_bootstrap.sql
 var githubDatabaseSchema string
 
 // Streams and snapshots use composite primary keys. Keep their point queries,
@@ -49,8 +49,8 @@ type githubPendingItem struct {
 
 func githubDatabaseIdentity(c githubConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: githubDatabaseApplicationID, Version: 3,
-		Source: githubSource, AccountID: c.AccountID, InstanceID: c.InstanceID,
+		ApplicationID: githubDatabaseApplicationID, Version: 4,
+		Source: githubSource, AccountID: c.AccountID,
 	}
 }
 
@@ -281,14 +281,14 @@ func (s githubStore) savePoll(repository, scope string, stream githubStreamState
 }
 
 // commitReadback advances the scope and queues its Messages in the same transaction.
-func (s githubStore) commitReadback(c githubConfig, repo githubRepository, scope string, stream githubStreamState,
+func (s githubStore) commitReadback(repo githubRepository, scope string, stream githubStreamState,
 	observations []githubObservation, pause time.Time, pull *githubPullRecord,
 ) (int, error) {
 	queued := 0
 	err := triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
 		entities := githubTransactionEntities(tx)
 		var err error
-		queued, err = applyGitHubObservations(tx, entities, c, repo, scope, stream, observations)
+		queued, err = applyGitHubObservations(tx, entities, repo, scope, stream, observations)
 		if err != nil {
 			return err
 		}
@@ -305,7 +305,7 @@ func (s githubStore) commitReadback(c githubConfig, repo githubRepository, scope
 	return queued, err
 }
 
-func applyGitHubObservations(tx *sql.Tx, entities *githubent.Client, c githubConfig, repo githubRepository, scope string,
+func applyGitHubObservations(tx *sql.Tx, entities *githubent.Client, repo githubRepository, scope string,
 	stream githubStreamState, observations []githubObservation,
 ) (int, error) {
 	if len(observations) == 0 {
@@ -321,7 +321,7 @@ func applyGitHubObservations(tx *sql.Tx, entities *githubent.Client, c githubCon
 		version := stream.Items[item.Key].Version
 		if item.Kind != "" {
 			version++
-			submission, err := item.submission(c, repo, scope, version)
+			submission, err := item.submission(repo, scope, version)
 			if err != nil {
 				return 0, err
 			}
@@ -480,7 +480,7 @@ func (s githubStore) readStatus(ctx context.Context, c githubConfig) (githubStat
 		return githubStatus{}, err
 	}
 	status := githubStatus{
-		Source: githubSource, AccountID: c.AccountID, InstanceID: c.InstanceID, RateLimitedUntil: pause,
+		Source: githubSource, AccountID: c.AccountID, RateLimitedUntil: pause,
 		Notifications: githubStreamStatusFor(stream), Repositories: make(map[string]githubRepositoryStatus),
 	}
 	names, err := githubRepositoryNames(ctx, entities, false)

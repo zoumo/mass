@@ -290,17 +290,17 @@ func replyTarget(c dwsConfig, channel nativeReplyTarget) (peer string, allowed b
 	}
 	for _, group := range c.Groups {
 		if channel.ConversationID == group.ConversationID {
-			return "", group.ReplyEnabled && channel.Address["groupOpenConversationId"] == group.ConversationID
+			return "", channel.Address["groupOpenConversationId"] == group.ConversationID
 		}
 	}
 	peer = channel.Address["peerOpenDingtalkId"]
 	if peer != channel.ActorID {
 		return "", false
 	}
-	if c.SelfChat.Enabled && channel.ConversationID == c.SelfChat.ConversationID {
+	if c.SelfChat != nil && channel.ConversationID == c.SelfChat.ConversationID {
 		return peer, peer == c.SelfID
 	}
-	return peer, c.Direct.Enabled && peer != c.SelfID
+	return peer, c.Direct != nil && peer != c.SelfID
 }
 
 func (e egress) update(ctx context.Context, item outboxItem, result channelOutcome) bool {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,13 +16,11 @@ import (
 )
 
 type directConfig struct {
-	Enabled bool        `yaml:"enabled"`
-	Match   []matchRule `yaml:"match,omitempty"`
+	Match []matchRule `yaml:"match,omitempty"`
 }
 
 type selfChatConfig struct {
-	Enabled        bool        `yaml:"enabled"`
-	ConversationID string      `yaml:"conversationId,omitempty"`
+	ConversationID string      `yaml:"-"`
 	Match          []matchRule `yaml:"match,omitempty"`
 }
 
@@ -29,7 +28,6 @@ type groupConfig struct {
 	ConversationID string      `yaml:"conversationId"`
 	Match          []matchRule `yaml:"match"`
 	Prompt         string      `yaml:"prompt,omitempty"`
-	ReplyEnabled   bool        `yaml:"replyEnabled,omitempty"`
 }
 
 type matchRule struct {
@@ -66,8 +64,8 @@ func (rule *matchRule) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func validateRules(scope string, rules []matchRule, required bool) error {
-	if required && len(rules) == 0 {
+func validateRules(scope string, rules []matchRule) error {
+	if len(rules) == 0 {
 		return fmt.Errorf("%s.match requires at least one rule", scope)
 	}
 	for i := range rules {
@@ -97,24 +95,28 @@ func matchesText(rules []matchRule, text string) bool {
 	return false
 }
 
+const (
+	dwsSource       = "dws"
+	coreTokenEnv    = "SUPERAGENT_TRIGGER_TOKEN"
+	coreEndpointEnv = "SUPERAGENT_CORE_ENDPOINT"
+)
+
 type dwsConfig struct {
-	DWS           string          `yaml:"dwsExecutable"`
-	Profile       string          `yaml:"profile"`
-	Source        string          `yaml:"source"`
-	AccountID     string          `yaml:"accountId"`
-	SelfID        string          `yaml:"selfOpenDingtalkId"`
-	InstanceID    string          `yaml:"instanceId"`
-	CoreEndpoint  string          `yaml:"coreEndpoint"`
-	TokenEnv      string          `yaml:"coreTokenEnv"`
-	Listen        string          `yaml:"statusListen"`
-	Direct        directConfig    `yaml:"direct,omitempty"`
-	SelfChat      selfChatConfig  `yaml:"selfChat,omitempty"`
-	Groups        []groupConfig   `yaml:"groups,omitempty"`
-	Feedback      *feedbackConfig `yaml:"feedback,omitempty"`
-	DatabasePath  string          `yaml:"databasePath"`
-	Capacity      int             `yaml:"bufferCapacity"`
-	RetryMillis   int             `yaml:"retryMillis"`
-	RequestMillis int             `yaml:"requestTimeoutMillis"`
+	Profile  string          `yaml:"profile,omitempty"`
+	Direct   *directConfig   `yaml:"direct,omitempty"`
+	SelfChat *selfChatConfig `yaml:"selfChat,omitempty"`
+	Groups   []groupConfig   `yaml:"groups,omitempty"`
+
+	DWS           string `yaml:"-"`
+	Source        string `yaml:"-"`
+	AccountID     string `yaml:"-"`
+	SelfID        string `yaml:"-"`
+	CoreEndpoint  string `yaml:"-"`
+	Listen        string `yaml:"-"`
+	DatabasePath  string `yaml:"-"`
+	Capacity      int    `yaml:"-"`
+	RetryMillis   int    `yaml:"-"`
+	RequestMillis int    `yaml:"-"`
 }
 
 func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConfig, error) {
@@ -122,109 +124,63 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 	if err := trigger.DecodeYAML(path, section, &c); err != nil {
 		return c, err
 	}
-	if section != nil {
-		c.CoreEndpoint = coreEndpoint
-		c.DWS = trigger.ResolveSectionPath(path, c.DWS)
-		c.DatabasePath = trigger.ResolveSectionPath(path, c.DatabasePath)
-		if c.Feedback != nil {
-			c.Feedback.StatePath = trigger.ResolveSectionPath(path, c.Feedback.StatePath)
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return c, errors.New("cannot resolve DWS configuration path")
+	}
+	if section == nil {
+		coreEndpoint = os.Getenv(coreEndpointEnv)
+	}
+	c.CoreEndpoint = coreEndpoint
+	c.Source = dwsSource
+	c.DatabasePath = filepath.Join(filepath.Dir(absolute), "trigger-state", "dws.sqlite")
+	c.Listen = "127.0.0.1:0"
+	c.Capacity, c.RetryMillis, c.RequestMillis = 100, 1000, 5000
+	if c.Profile != "" {
+		if _, err := profileAccount(c.Profile); err != nil {
+			return c, err
 		}
 	}
-	c.TokenEnv = trigger.CoreTokenEnv(c.TokenEnv, section != nil)
-	if c.Capacity == 0 {
-		c.Capacity = 100
-	}
-	if c.RetryMillis == 0 {
-		c.RetryMillis = 1000
-	}
-	if c.RequestMillis == 0 {
-		c.RequestMillis = 5000
-	}
-	if c.Listen == "" {
-		c.Listen = "127.0.0.1:0"
-	}
-	parts := strings.Split(c.Profile, ":")
-	if len(parts) != 2 || parts[0] == "" || parts[1] != c.AccountID || strings.Contains(c.Profile, ",") {
-		return c, errors.New("profile must be explicit corpId:accountId matching accountId")
-	}
-	if !triggeridentity.ValidSource(c.Source) || !trigger.ValidEnvVariable(c.TokenEnv) || c.DWS == "" {
-		return c, errors.New("valid source, coreTokenEnv and dwsExecutable are required")
-	}
-	if !triggeridentity.ValidAccount(c.AccountID) || !triggeridentity.ValidInstance(c.InstanceID) {
-		return c, errors.New("accountId is required and instanceId must use the Core identifier format")
-	}
-	if c.SelfID == "" || strings.TrimSpace(c.SelfID) != c.SelfID {
-		return c, errors.New("selfOpenDingtalkId is required and must be the profile's exact native openDingTalk ID")
-	}
-	if !filepath.IsAbs(c.DWS) {
-		return c, errors.New("dwsExecutable must be an absolute path")
-	}
-	if !filepath.IsAbs(c.DatabasePath) {
-		return c, errors.New("databasePath must be an absolute path")
-	}
-	if c.Capacity < 1 || c.Capacity > 10000 || c.RetryMillis < 10 || c.RetryMillis > 60000 || c.RequestMillis < 10 || c.RequestMillis > 60000 {
-		return c, errors.New("invalid buffer or timing limits")
-	}
-	if err := trigger.ValidateCoreEndpoint(c.CoreEndpoint); err != nil {
-		return c, err
-	}
-	if err := trigger.ValidateStatusListen(c.Listen); err != nil {
-		return c, err
-	}
-	if !c.Direct.Enabled && !c.SelfChat.Enabled && len(c.Groups) == 0 {
+	if c.Direct == nil && c.SelfChat == nil && len(c.Groups) == 0 {
 		return c, errors.New("at least one DWS subscription must be enabled")
 	}
-	if err := validateRules("direct", c.Direct.Match, c.Direct.Enabled); err != nil {
-		return c, err
+	if c.Direct != nil {
+		if err := validateRules("direct", c.Direct.Match); err != nil {
+			return c, err
+		}
 	}
-	if c.SelfChat.Enabled && !validNativeID(c.SelfChat.ConversationID) {
-		return c, errors.New("selfChat.conversationId must be the exact native self-chat conversation ID")
-	}
-	if err := validateRules("selfChat", c.SelfChat.Match, c.SelfChat.Enabled); err != nil {
-		return c, err
+	if c.SelfChat != nil {
+		if err := validateRules("selfChat", c.SelfChat.Match); err != nil {
+			return c, err
+		}
 	}
 	seenGroups := map[string]bool{}
 	for i, group := range c.Groups {
 		scope := fmt.Sprintf("groups[%d]", i+1)
-		if !validNativeID(group.ConversationID) || seenGroups[group.ConversationID] ||
-			(c.SelfChat.Enabled && group.ConversationID == c.SelfChat.ConversationID) {
+		if !validNativeID(group.ConversationID) || seenGroups[group.ConversationID] {
 			return c, fmt.Errorf("%s.conversationId must be a unique native group conversation ID", scope)
 		}
 		seenGroups[group.ConversationID] = true
-		if err := validateRules(scope, group.Match, true); err != nil {
+		if err := validateRules(scope, group.Match); err != nil {
 			return c, err
 		}
 		if len(group.Prompt) > 4096 {
 			return c, fmt.Errorf("%s.prompt exceeds 4096 UTF-8 bytes", scope)
 		}
 	}
-	if c.Feedback != nil {
-		if !c.repliesEnabled() {
-			return c, errors.New("feedback requires a reply-enabled conversation scope")
-		}
-		if err := c.Feedback.validate(); err != nil {
-			return c, err
-		}
-		database := filepath.Clean(c.DatabasePath)
-		feedbackPath := filepath.Clean(c.Feedback.StatePath)
-		evidence := database + ".dws-sends"
-		if database == feedbackPath || feedbackPath == evidence || strings.HasPrefix(feedbackPath, evidence+string(filepath.Separator)) {
-			return c, errors.New("feedback.statePath must be separate from the queue and send evidence")
-		}
-	}
 	return c, nil
 }
 
-func (c dwsConfig) repliesEnabled() bool {
-	if c.Direct.Enabled || c.SelfChat.Enabled {
-		return true
+func (c *dwsConfig) feedbackPath() string {
+	return c.DatabasePath + ".feedback.json"
+}
+
+func profileAccount(profile string) (string, error) {
+	corp, account, split := strings.Cut(profile, ":")
+	if !split || strings.Contains(account, ":") || !triggeridentity.ValidAccount(corp) || !triggeridentity.ValidAccount(account) {
+		return "", errors.New("DWS profile must be corpId:userId")
 	}
-	for _, group := range c.Groups {
-		if group.ReplyEnabled {
-			return true
-		}
-	}
-	return false
+	return account, nil
 }
 
 func validNativeID(value string) bool {

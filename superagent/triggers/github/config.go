@@ -3,6 +3,7 @@ package github
 import (
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -10,60 +11,47 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
-const githubSource = "github"
+const (
+	githubSource       = "github"
+	githubTokenEnv     = "SUPERAGENT_GITHUB_TOKEN"
+	coreTokenEnv       = "SUPERAGENT_TRIGGER_TOKEN"
+	coreEndpointEnv    = "SUPERAGENT_CORE_ENDPOINT"
+	githubStatusListen = "127.0.0.1:0"
+)
 
 type githubConfig struct {
-	GitHubTokenEnv string             `yaml:"githubTokenEnv"`
-	AccountID      string             `yaml:"accountId"`
-	InstanceID     string             `yaml:"instanceId"`
-	CoreEndpoint   string             `yaml:"coreEndpoint"`
-	TokenEnv       string             `yaml:"coreTokenEnv"`
-	Listen         string             `yaml:"statusListen"`
-	DatabasePath   string             `yaml:"databasePath"`
-	PollSeconds    int                `yaml:"pollIntervalSeconds"`
-	RequestMillis  int                `yaml:"requestTimeoutMillis"`
-	Repositories   []githubRepository `yaml:"repositories"`
+	AccountID    string             `yaml:"-"`
+	CoreEndpoint string             `yaml:"-"`
+	DatabasePath string             `yaml:"-"`
+	PollSeconds  int                `yaml:"pollIntervalSeconds"`
+	Repositories []githubRepository `yaml:"repos"`
 }
 
 type githubRepository struct {
-	Repository string `yaml:"repository"`
+	Repository string `yaml:"repo"`
 	Prompt     string `yaml:"prompt,omitempty"`
 }
 
 var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
 
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
-	var c githubConfig
+	c := githubConfig{PollSeconds: 60}
 	if err := trigger.DecodeYAML(path, section, &c); err != nil {
 		return c, err
 	}
-	if section != nil {
-		c.CoreEndpoint = coreEndpoint
-		c.DatabasePath = trigger.ResolveSectionPath(path, c.DatabasePath)
+	absolutePath, err := filepath.Abs(path)
+	if err != nil {
+		return c, errors.New("cannot resolve GitHub Trigger configuration path")
 	}
-	c.TokenEnv = trigger.CoreTokenEnv(c.TokenEnv, section != nil)
-	if c.PollSeconds == 0 {
-		c.PollSeconds = 60
+	c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
+	if section == nil {
+		coreEndpoint = os.Getenv(coreEndpointEnv)
 	}
-	if c.RequestMillis == 0 {
-		c.RequestMillis = 5000
-	}
-	if c.Listen == "" {
-		c.Listen = "127.0.0.1:0"
-	}
-	if !filepath.IsAbs(c.DatabasePath) || !trigger.ValidIdentifier(c.AccountID) || !trigger.ValidIdentifier(c.InstanceID) || !trigger.ValidEnvVariable(c.TokenEnv) || !trigger.ValidEnvVariable(c.GitHubTokenEnv) {
-		return c, errors.New("GitHub Trigger requires an absolute databasePath, stable accountId and instanceId, coreTokenEnv and githubTokenEnv")
-	}
-	if c.TokenEnv == c.GitHubTokenEnv {
-		return c, errors.New("the Core and GitHub tokens require separate environment variables")
-	}
-	if c.PollSeconds < 1 || c.PollSeconds > 86400 || c.RequestMillis < 10 || c.RequestMillis > 60000 {
-		return c, errors.New("invalid GitHub timing limits")
+	c.CoreEndpoint = coreEndpoint
+	if c.PollSeconds < 1 || c.PollSeconds > 86400 {
+		return c, errors.New("pollIntervalSeconds must be between 1 and 86400")
 	}
 	if err := trigger.ValidateCoreEndpoint(c.CoreEndpoint); err != nil {
-		return c, err
-	}
-	if err := trigger.ValidateStatusListen(c.Listen); err != nil {
 		return c, err
 	}
 	seen := make(map[string]bool)
@@ -71,10 +59,10 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 		repo := &c.Repositories[i]
 		repo.Repository = strings.ToLower(repo.Repository)
 		if !validGitHubRepository(repo.Repository) || seen[repo.Repository] {
-			return c, errors.New("repositories must contain unique GitHub.com owner/repo names")
+			return c, errors.New("repos must contain unique GitHub.com owner/repo names")
 		}
 		if len(repo.Prompt) > 4096 {
-			return c, errors.New("repository prompt exceeds 4096 UTF-8 bytes")
+			return c, errors.New("repo prompt exceeds 4096 UTF-8 bytes")
 		}
 		seen[repo.Repository] = true
 	}

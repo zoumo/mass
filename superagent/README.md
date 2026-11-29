@@ -285,9 +285,11 @@ after Watchdog exits and starts with an empty snapshot after restart.
 ## Run the stack with Compose
 
 1. Copy [the Compose example](compose.example.yaml) to a private run directory.
-   Keep `core` and the Trigger sections you want to run. Keep Trigger files
-   outside `core.dataDir`.
-2. Supply native GitHub and DWS credentials. Compose waits for Core readiness,
+   Keep `core` and the Trigger sections you want to run. An empty `github: {}`
+   enables GitHub with its defaults. Each DWS subscription needs a match rule.
+   Keep `core.dataDir` separate from the adjacent `trigger-state/` directory.
+2. Set `SUPERAGENT_GITHUB_TOKEN` for GitHub. For DWS, put `dws` on `PATH` and log in.
+   Compose waits for Core readiness,
    reads `<core.dataDir>/credentials/triggers.token`, and injects the token into
    each Trigger subprocess. See the [Trigger guide](triggers/README.md).
 3. Start Compose from the repository root.
