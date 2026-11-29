@@ -1,0 +1,45 @@
+.github/workflows/offline.yml
+  s_e5ae56b88aff3a::t_7b17f62b1b0df2 53,119
+.mise/tasks/test/offline
+  s_e5ae56b88aff3a::t_a78ed9ef21fdd0 9-11,14-19,22-26,28-30
+docs/development.md
+  s_e5ae56b88aff3a::t_557eb9c3d9662d 49-68
+mise.toml
+  s_e5ae56b88aff3a::t_311f8c732baa13 93-108
+scripts/build-offline-ci.sh
+  s_e5ae56b88aff3a::t_a66c722dd2460d 6-12,15-20,27,48-49,51-57,59-66
+scripts/offline-ci-go.mjs
+  s_e5ae56b88aff3a::t_fe10e4ea09017a 2,4,22,24-25,27-39,46,49-51,53-56,60-68,72,74,127
+scripts/offline-ci-source.mjs
+  s_e5ae56b88aff3a::t_96498536ea5eea 1-20
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_ac5a88aee0b65f 1-2,18-21,25-81,86-97,106,110-113
+scripts/offline-test-private.mjs
+  s_e5ae56b88aff3a::t_97f07fd930f73b 1-42
+scripts/offline-test-report.mjs
+  s_e5ae56b88aff3a::t_c6a1047ece8c58 1,5,10,20-21,26,55,69,82-84,100-110,133,135,139,187-190,246-250,252,339-345,370,372-383,413-414
+scripts/prepare-offline-ci.sh
+  s_e5ae56b88aff3a::t_2f0c439cf012cb 1-21
+scripts/run-offline-ci.sh
+  s_e5ae56b88aff3a::t_837158cdff1ff0 6-8,10-19,21-32,43,48-56
+scripts/test-offline-layer.sh
+  s_e5ae56b88aff3a::t_3f9bcebd3add30 1-25
+scripts/test-superagent-web.sh
+  s_e5ae56b88aff3a::t_1c0653a165cc7c 3,6-14,16-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1023da8b0fe5f21eb8ea03fc87043f02cc10f101",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
