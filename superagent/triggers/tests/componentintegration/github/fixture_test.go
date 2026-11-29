@@ -18,7 +18,10 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
-const githubFixtureToken = "fixture-token-github"
+const (
+	githubFixtureToken   = "fixture-token-github"
+	githubFixtureAccount = "9007199254740993"
+)
 
 type githubFixtureQuery struct {
 	Query     string `json:"query"`
@@ -52,6 +55,8 @@ func githubFixtureHandler(t *testing.T, notifications http.HandlerFunc, graph fu
 			return
 		}
 		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/user":
+			githubFixtureJSON(w, map[string]any{"id": json.Number(githubFixtureAccount)})
 		case r.Method == http.MethodGet && r.URL.Path == "/notifications" && r.URL.Query().Get("all") == "true":
 			notifications(w, r)
 		case r.Method == http.MethodPost && r.URL.Path == "/graphql" && graph != nil:
@@ -168,15 +173,13 @@ func githubFixtureComment(id int, url, body, actor string, at time.Time) map[str
 
 func githubTestConfig(f *triggertest.CoreFixture) githubConfig {
 	return githubConfig{
-		AccountID: "account", CoreEndpoint: f.Endpoint,
-		DatabasePath: filepath.Join(f.Dir, "github.sqlite"), TokenEnv: "TEST_CORE_TOKEN",
-		GitHubTokenEnv: "TEST_GITHUB_TOKEN", PollSeconds: 1, RequestMillis: 2500,
+		CoreEndpoint: f.Endpoint, Dir: f.Dir, PollSeconds: 1,
 	}
 }
 
 func githubTestConfigFile(t *testing.T, c githubConfig) string {
 	t.Helper()
-	path := filepath.Join(filepath.Dir(c.DatabasePath), "github.yaml")
+	path := filepath.Join(c.Dir, "github.yaml")
 	cfg, err := yaml.Marshal(c)
 	require.NoError(t, err)
 	triggertest.Write(t, path, cfg)
@@ -190,9 +193,10 @@ func githubTestBinary(t *testing.T) string {
 	return bin
 }
 
-func githubFixtureEnv(endpoint string) []string {
+func githubFixtureEnv(endpoint, core string) []string {
 	return []string{
-		"TEST_CORE_TOKEN=" + triggertest.Token, "TEST_GITHUB_TOKEN=" + githubFixtureToken,
+		"SUPERAGENT_CORE_ENDPOINT=" + core, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token,
+		"SUPERAGENT_GITHUB_TOKEN=" + githubFixtureToken,
 		"TEST_GITHUB_ENDPOINT=" + endpoint, "GORACE=atexit_sleep_ms=0",
 	}
 }
@@ -200,7 +204,7 @@ func githubFixtureEnv(endpoint string) []string {
 func startGitHubFixture(t *testing.T, upstream string, c githubConfig) (*triggertest.Process, string) {
 	t.Helper()
 	path := githubTestConfigFile(t, c)
-	p := triggertest.Start(t, githubTestBinary(t), []string{"triggers", "github", "serve", "--config", path}, githubFixtureEnv(upstream))
+	p := triggertest.Start(t, githubTestBinary(t), []string{"triggers", "github", "serve", "--config", path}, githubFixtureEnv(upstream, c.CoreEndpoint))
 	endpoint := p.Endpoint(t, "statusEndpoint")
 	return p, endpoint
 }

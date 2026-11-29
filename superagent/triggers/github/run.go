@@ -36,7 +36,7 @@ func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *corecl
 		return errors.New("cannot read GitHub rate limit state")
 	}
 	t := &githubTrigger{config: c, api: api, core: core, store: store, interval: time.Duration(c.PollSeconds) * time.Second, log: json.NewEncoder(output)}
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", c.Listen)
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", githubStatusListen)
 	if err != nil {
 		return errors.New("cannot bind GitHub status listener")
 	}
