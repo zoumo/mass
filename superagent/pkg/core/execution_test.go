@@ -264,6 +264,18 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.JSONEq(t, wire, batch.input.Content[0].Text.Text)
 }
 
+func TestInternalBatchRejectsMissingBinding(t *testing.T) {
+	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	batch, err := store.selectInternalBatch(t.Context(), SessionBinding{ID: "missing", Role: "router"})
+	var rejection *Error
+	require.ErrorAs(t, err, &rejection)
+	require.Equal(t, "stale_binding", rejection.Code)
+	require.Empty(t, batch)
+}
+
 func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name, pendingState, wantError string

@@ -154,12 +154,25 @@ func TestCoreStartupFailures(t *testing.T) {
 		deadline              time.Duration
 		exitCode              int
 	}{
-		{name: "early exit", script: "exit 42", failure: "core", deadline: 5 * time.Second, exitCode: 42},
+		{name: "early exit", script: "exit 42", failure: "core exited unexpectedly: exit status 42", deadline: 5 * time.Second, exitCode: 42},
 		{name: "invalid startup output", script: "printf 'invalid\\n'; exec /bin/sleep 10", failure: "invalid core startup record", deadline: 5 * time.Second},
 		{name: "startup timeout", script: "exec /bin/sleep 10", failure: "waiting for core startup: context deadline exceeded", deadline: 500 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			child := startStubCore(t, tc.script)
+			if tc.exitCode != 0 {
+				// Hold the startup pipe open so waitReady observes the exit before EOF.
+				require.NoError(t, child.stdout.Close())
+				reader, writer, err := os.Pipe()
+				require.NoError(t, err)
+				child.stdout = reader
+				t.Cleanup(func() {
+					require.NoError(t, writer.Close())
+					if child.readDone != nil {
+						<-child.readDone
+					}
+				})
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), tc.deadline)
 			defer cancel()
 			_, err := child.waitReady(ctx, parseFixtureCoreStartup, "/readyz")
