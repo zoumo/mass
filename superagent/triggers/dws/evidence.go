@@ -17,6 +17,7 @@ type sendEvidence struct {
 	OutboxID        string         `json:"outboxId"`
 	RetryAt         string         `json:"retryAt,omitempty"`
 	ConversationID  string         `json:"conversationId"`
+	OriginMessageID string         `json:"originMessageId,omitempty"`
 	StartedAt       time.Time      `json:"startedAt"`
 	Result          channelOutcome `json:"result"`
 	Settled         bool           `json:"settled,omitempty"`

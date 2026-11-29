@@ -191,13 +191,49 @@ func flag(args []string, name string) string {
 	return ""
 }
 
+func messageHistory(args []string) {
+	id := flag(args, "--msg-ids")
+	if id == "" || !slices.Contains(args, "--no-reactions") || !slices.Contains(args, "--no-threads") {
+		os.Exit(2)
+	}
+	dir := os.Getenv("DWS_FIXTURE_EGRESS")
+	var messages []json.RawMessage
+	if dir != "" {
+		calls, err := os.OpenFile(filepath.Join(dir, "history-calls.ndjson"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+		if err != nil {
+			os.Exit(2)
+		}
+		err = json.NewEncoder(calls).Encode(id)
+		_ = calls.Close()
+		if err != nil {
+			os.Exit(2)
+		}
+		if filepath.Base(id) == id {
+			if data, err := os.ReadFile(filepath.Join(dir, "history-"+id+".json")); err == nil {
+				if !json.Valid(data) {
+					os.Exit(2)
+				}
+				messages = append(messages, json.RawMessage(data))
+			}
+		}
+	}
+	writeResult(map[string]any{"complete": true, "foundCount": len(messages), "messages": messages})
+}
+
 func egress(args []string) {
 	if args[len(args)-1] == "--help" {
 		fmt.Println("--open-dingtalk-id --content --idempotency-key --profile --format --open-task-id --message-id --ref-sender --group --yes --conversation-id --msg-id --msg-ids --emoji")
 		return
 	}
+	if flag(args, "--profile") != "corp:account" || flag(args, "--format") != "json" {
+		os.Exit(2)
+	}
+	if args[0] == "+messages-mget" {
+		messageHistory(args)
+		return
+	}
 	dir := os.Getenv("DWS_FIXTURE_EGRESS")
-	if dir == "" || flag(args, "--profile") != "corp:account" || flag(args, "--format") != "json" {
+	if dir == "" {
 		os.Exit(2)
 	}
 	if args[0] == "+messages-add-emoji" || args[0] == "+messages-remove-emoji" || args[0] == "message" && args[1] == "list-emotion-replies" {

@@ -175,9 +175,12 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		}
 	}
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
-	defer cancelRequests()
-	results := make(chan coreclient.SubmitResult, 1)
-	var head dwsQueueItem
+	var requests sync.WaitGroup
+	defer func() {
+		cancelRequests()
+		requests.Wait()
+	}()
+	results := make(chan dwsForwardResult, 1)
 	active := false
 	ready := make(map[int]bool)
 	stopping := false
@@ -256,20 +259,20 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						emit("outbound_echo", "confirmed_native_identity")
 						continue
 					}
-					item.submission, err = queue.prepare(item, outboxID)
-					if err != nil {
-						return queueFailed("database_write_failed")
+					if !item.submission.Prepared && item.submission.Quote != nil {
+						waiting, err := queue.pendingParent(*item.submission.Quote, item.sequence)
+						if err != nil {
+							return queueFailed("database_read_failed")
+						}
+						if waiting {
+							held++
+							continue
+						}
 					}
-					payload, err := json.Marshal(item.submission.TriggerSubmission)
-					if err != nil {
-						return queueFailed("database_read_failed")
-					}
-					if err := trackFeedback(item.submission, item.observedAt); err != nil {
-						return err
-					}
-					head = item
 					active = true
-					go func(payload []byte) { results <- core.SubmitPayload(requestCtx, payload) }(payload)
+					requests.Go(func() {
+						results <- forwardDWS(requestCtx, c, core, queue, evidence, feedback, item, outboxID)
+					})
 					break
 				}
 				if len(items) < dwsQueueReadLimit {
@@ -368,7 +371,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 				backlog++
 				st.update(func(s *statusSnapshot) { s.Backlog = backlog; s.Admission = "pending" })
 				decision, _ := (dwsQueueItem{observedAt: observedAt, submission: item}).classify(evidence)
-				if decision != "outbound_echo" && decision != "held" {
+				if item.Quote == nil && decision != "outbound_echo" && decision != "held" {
 					if err := trackFeedback(item, observedAt); err != nil {
 						return err
 					}
@@ -379,17 +382,48 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			}
 		case result := <-results:
 			active = false
+			head := result.item
+			if result.quoteReason != "" {
+				emit("quote_resolution", result.quoteReason)
+			}
+			if result.localError == "feedback_state_failed" {
+				emit("feedback_state_failed", "track_admission")
+				stop("feedback_state_failed")
+				return errors.New("cannot track DWS feedback before admission")
+			}
+			if result.localError != "" {
+				return queueFailed(result.localError)
+			}
+			if result.filtered != "" {
+				if err := queue.finish(head.sequence, ""); err != nil {
+					return queueFailed("database_write_failed")
+				}
+				backlog--
+				st.update(func(s *statusSnapshot) {
+					s.Backlog = backlog
+					if backlog == 0 {
+						s.Held = 0
+						s.Admission = "waiting"
+						if s.Accepted > 0 {
+							s.Admission = "accepted"
+						}
+					}
+					if result.filtered == errUnmatched.Error() {
+						s.Unmatched++
+					} else {
+						s.Rejected++
+					}
+				})
+				emit("input_filtered", result.filtered)
+				continue
+			}
 			if result.Code == "" {
 				if err := feedback.recordAdmission(head.submission.nativeReply(), result.Receipt); err != nil {
 					emit("feedback_state_failed", "record_admission")
 					stop("feedback_state_failed")
 					return errors.New("cannot record DWS feedback admission")
 				}
-				var disposition string
-				if head.submission.ReleaseReason != "" {
-					disposition = "released"
-				}
-				if err := queue.finish(head.sequence, disposition); err != nil {
+				if err := queue.confirmForwarded(head, time.Now()); err != nil {
 					return queueFailed("database_write_failed")
 				}
 				backlog--
@@ -446,4 +480,79 @@ func Status(ctx context.Context, endpoint string, output io.Writer) error {
 		return errors.New("invalid status response")
 	}
 	return json.NewEncoder(output).Encode(s)
+}
+
+type dwsForwardResult struct {
+	coreclient.SubmitResult
+	item        dwsQueueItem
+	filtered    string
+	localError  string
+	quoteReason string
+}
+
+func forwardDWS(ctx context.Context, c dwsConfig, core *coreclient.Client, queue dwsQueue,
+	evidence *sendEvidenceStore, feedback *feedbackWorker, item dwsQueueItem, outboxID string,
+) dwsForwardResult {
+	result := dwsForwardResult{item: item}
+	s := item.submission
+	if !s.Prepared {
+		thread := discussionThread{id: s.Message.ThreadID, rootID: s.RootMessageID}
+		if s.Quote != nil {
+			var related discussionThread
+			var forwarded bool
+			var err error
+			if outboxID != "" {
+				attempt, _ := evidence.match(*s.Quote, item.observedAt)
+				origin := nativeMessageRef{ConversationID: s.ConversationID, MessageID: attempt.OriginMessageID}
+				related, err = queue.forwarded(ctx, origin, false)
+				if related.id != "" {
+					related.quoteVerified = true
+					forwarded = true
+					result.quoteReason = "forwarded_outbox_origin"
+				} else {
+					outboxID = ""
+				}
+			}
+			if err == nil && related.id == "" {
+				related, forwarded, result.quoteReason, err = queue.resolveDiscussion(ctx, c, s)
+			}
+			if ctx.Err() != nil {
+				result.SubmitResult = coreclient.SubmitResult{Code: "dws_quote_lookup_interrupted", Retry: true}
+				return result
+			}
+			if err != nil {
+				result.localError = "database_read_failed"
+				return result
+			}
+			if related.id != "" {
+				thread = related
+			}
+			if !forwarded && !matchesText(c.conversationRules(s.ConversationID), s.MatchText) {
+				result.filtered = errUnmatched.Error()
+				return result
+			}
+		}
+		if len(thread.id) > 2048 {
+			result.filtered = "thread_id_too_long"
+			return result
+		}
+		var err error
+		s, err = queue.prepare(item, thread, outboxID)
+		if err != nil {
+			result.localError = "database_write_failed"
+			return result
+		}
+		result.item.submission = s
+	}
+	payload, err := s.wirePayload()
+	if err != nil {
+		result.localError = "database_read_failed"
+		return result
+	}
+	if err := feedback.remember(s.nativeReply(), item.observedAt); err != nil {
+		result.localError = "feedback_state_failed"
+		return result
+	}
+	result.SubmitResult = core.SubmitPayload(ctx, payload)
+	return result
 }

@@ -3,6 +3,7 @@ package dws
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,7 +21,7 @@ import (
 
 const dwsDatabaseApplicationID = 0x44575354 // DWST
 
-//go:embed schema/v4.sql
+//go:embed schema/v5.sql
 var dwsQueueSchema string
 
 var errDWSQueueConflict = errors.New("pending_message_conflict")
@@ -39,7 +40,7 @@ type dwsQueue struct {
 
 func dwsDatabaseIdentity(c dwsConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: dwsDatabaseApplicationID, Version: 4,
+		ApplicationID: dwsDatabaseApplicationID, Version: 5,
 		Source: c.Source, AccountID: c.AccountID,
 	}
 }
@@ -80,57 +81,120 @@ func (q dwsQueue) transaction(ctx context.Context, apply func(*queueent.Submissi
 	return tx.Commit()
 }
 
-func (q dwsQueue) enqueue(s queuedSubmission, observedAt time.Time) (inserted bool, err error) {
+func (q dwsQueue) enqueue(s queuedSubmission, observedAt time.Time) (bool, error) {
 	payload, err := json.Marshal(s)
 	if err != nil {
 		return false, err
 	}
+	digest, err := dwsInputDigest(s)
+	if err != nil {
+		return false, err
+	}
 	ctx := context.Background()
-	err = q.transaction(ctx, func(client *queueent.SubmissionClient) error {
-		stored, err := client.Query().
-			Where(submission.AccountIDEQ(q.accountID), submission.NativeMessageIDEQ(s.Message.SourceMessageID)).
-			Select(submission.FieldPayload).
-			Only(ctx)
-		switch {
-		case err == nil:
-			original, err := dwsBusinessPayload(stored.Payload)
-			if err != nil {
-				return err
-			}
-			replay, err := dwsBusinessPayload(payload)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(original, replay) {
-				return errDWSQueueConflict
-			}
-			return nil
-		case !queueent.IsNotFound(err):
-			return err
+	tx, err := q.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var storedDigest []byte
+	err = tx.QueryRowContext(ctx, `SELECT input_digest FROM dws_forwarded_messages
+		WHERE native_message_id=?`, s.Message.SourceMessageID).Scan(&storedDigest)
+	if err == nil {
+		if !bytes.Equal(storedDigest, digest) {
+			return false, errDWSQueueConflict
 		}
-		err = client.Create().
-			SetAccountID(q.accountID).
-			SetNativeMessageID(s.Message.SourceMessageID).
-			SetObservedAt(observedAt.UTC().Format(time.RFC3339Nano)).
-			SetPayload(payload).
-			Exec(ctx)
-		inserted = err == nil
-		return err
-	})
-	return inserted, err
+		return false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+
+	var storedPayload []byte
+	err = tx.QueryRowContext(ctx, `SELECT payload FROM dws_submissions
+		WHERE account_id=? AND native_message_id=?`, q.accountID, s.Message.SourceMessageID).Scan(&storedPayload)
+	if err == nil {
+		stored, err := decodeQueuedSubmission(storedPayload)
+		if err != nil {
+			return false, err
+		}
+		original, err := dwsInputDigest(stored)
+		if err != nil {
+			return false, err
+		}
+		if !bytes.Equal(original, digest) {
+			return false, errDWSQueueConflict
+		}
+		return false, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO dws_submissions
+		(account_id, native_message_id, observed_at, payload) VALUES (?,?,?,?)`,
+		q.accountID, s.Message.SourceMessageID, observedAt.UTC().Format(time.RFC3339Nano), payload)
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-func dwsBusinessPayload(raw []byte) ([]byte, error) {
-	input, err := decodeQueuedSubmission(raw)
+func dwsInputDigest(input queuedSubmission) ([]byte, error) {
+	// The original input defines a replay. Matching and delivery decisions can change while it is queued.
+	input.Message.Meta = nil
+	input.Message.ThreadID = ""
+	input.RootMessageID = ""
+	input.ReleaseReason = ""
+	input.Prepared = false
+	input.QuoteVerified = false
+	input.InReplyToOutboxID = ""
+	data, err := json.Marshal(input)
 	if err != nil {
 		return nil, err
 	}
-	// Delivery diagnostics and operator dispositions do not redefine an input.
-	input.Message.Meta = nil
-	input.ReleaseReason = ""
-	input.Prepared = false
-	input.InReplyToOutboxID = ""
-	return json.Marshal(input)
+	digest := sha256.Sum256(data)
+	return digest[:], nil
+}
+
+func (q dwsQueue) forwarded(ctx context.Context, ref nativeMessageRef, includeRoot bool) (discussionThread, error) {
+	var thread discussionThread
+	err := q.db.QueryRowContext(ctx, `SELECT root_message_id, thread_id FROM dws_forwarded_messages
+		WHERE conversation_id=? AND native_message_id=?`, ref.ConversationID, ref.MessageID).Scan(&thread.rootID, &thread.id)
+	if errors.Is(err, sql.ErrNoRows) && includeRoot {
+		err = q.db.QueryRowContext(ctx, `SELECT root_message_id, thread_id FROM dws_forwarded_messages
+			WHERE conversation_id=? AND root_message_id=? LIMIT 1`, ref.ConversationID, ref.MessageID).Scan(&thread.rootID, &thread.id)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return discussionThread{}, nil
+	}
+	return thread, err
+}
+
+func (q dwsQueue) pendingParent(ref nativeMessageRef, sequence int64) (bool, error) {
+	var payload []byte
+	var parentSequence int64
+	err := q.db.QueryRowContext(context.Background(), `SELECT sequence, payload FROM dws_submissions
+		WHERE account_id=? AND native_message_id=? AND failure IS NULL AND NOT EXISTS (
+			SELECT 1 FROM dws_forwarded_messages WHERE conversation_id=? AND
+				(native_message_id=? OR root_message_id=?)
+		)`, q.accountID, ref.MessageID, ref.ConversationID, ref.MessageID, ref.MessageID).Scan(&parentSequence, &payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	parent, err := decodeQueuedSubmission(payload)
+	if err != nil || parent.ConversationID != ref.ConversationID {
+		return false, err
+	}
+	// An earlier parent may itself be waiting. A later parent is safe to wait
+	// for only when its admission decision does not depend on another quote.
+	return parentSequence < sequence || (parentSequence > sequence && (parent.Quote == nil || parent.Prepared)), nil
 }
 
 const dwsQueueReadLimit = 16
@@ -165,12 +229,15 @@ func decodeDWSQueueItem(sequence int64, observedAt string, payload []byte) (dwsQ
 	return dwsQueueItem{sequence: sequence, observedAt: at, submission: s}, err
 }
 
-func (q dwsQueue) prepare(item dwsQueueItem, outboxID string) (queuedSubmission, error) {
+func (q dwsQueue) prepare(item dwsQueueItem, thread discussionThread, outboxID string) (queuedSubmission, error) {
 	s := item.submission
 	if s.Prepared {
 		return s, nil
 	}
 	s.Prepared = true
+	s.Message.ThreadID = thread.id
+	s.RootMessageID = thread.rootID
+	s.QuoteVerified = thread.quoteVerified
 	s.InReplyToOutboxID = outboxID
 	payload, err := json.Marshal(s)
 	if err != nil {
@@ -232,4 +299,42 @@ func (q dwsQueue) finish(sequence int64, failure string) error {
 		return errors.New("DWS queue head changed")
 	}
 	return nil
+}
+
+// confirmForwarded commits the success index and the queue disposition together.
+func (q dwsQueue) confirmForwarded(item dwsQueueItem, confirmedAt time.Time) error {
+	s := item.submission
+	digest, err := dwsInputDigest(s)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	tx, err := q.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `INSERT INTO dws_forwarded_messages
+		(conversation_id, native_message_id, root_message_id, thread_id, confirmed_at, input_digest)
+		VALUES (?,?,?,?,?,?)`, s.ConversationID, s.Message.SourceMessageID, s.RootMessageID,
+		s.Message.ThreadID, confirmedAt.UTC().Format(time.RFC3339Nano), digest)
+	if err != nil {
+		return err
+	}
+	query := `DELETE FROM dws_submissions WHERE sequence=? AND failure IS NULL`
+	if s.ReleaseReason != "" {
+		query = `UPDATE dws_submissions SET failure='released' WHERE sequence=? AND failure IS NULL`
+	}
+	result, err := tx.ExecContext(ctx, query, item.sequence)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return errors.New("DWS queue head changed")
+	}
+	return tx.Commit()
 }

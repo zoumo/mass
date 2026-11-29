@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,7 +67,7 @@ func events(t *testing.T, lines ...map[string]any) string {
 
 const (
 	fixtureSelfConversation = "CID:a/b%"
-	fixtureSelfThread       = "dws:CID%3Aa%2Fb%25"
+	fixtureSelfThreadPrefix = "dws:account:CID%3Aa%2Fb%25:"
 )
 
 func event(id, text string) map[string]any {
@@ -136,7 +137,7 @@ func TestProcessAcceptanceReplayFilteringRestart(t *testing.T) {
 		t.Fatalf("state %+v", s)
 	}
 	rows := triggertest.ReadMessages(t, endpoint)
-	if len(rows) != 1 || rows[0]["threadId"] != fixtureSelfThread {
+	if len(rows) != 1 || rows[0]["threadId"] != fixtureSelfThreadPrefix+neturl.PathEscape(good["message_id"].(string)) {
 		t.Fatalf("rows %+v", rows)
 	}
 	original := rows[0]
@@ -236,11 +237,11 @@ func TestProcessDWSDirectAndGroupScopes(t *testing.T) {
 		id, _ := row["sourceMessageId"].(string)
 		switch id {
 		case "self-chat":
-			if row["threadId"] != fixtureSelfThread || !strings.Contains(messageText(row), "Author: self") {
+			if row["threadId"] != fixtureSelfThreadPrefix+id || !strings.Contains(messageText(row), "Author: self") {
 				t.Fatalf("wrong self-chat Message: %+v", row)
 			}
 		case "new-dm", "regex-dm":
-			if strings.Contains(messageText(row), "Author: self") || row["threadId"] == fixtureSelfThread {
+			if strings.Contains(messageText(row), "Author: self") || row["threadId"] != "dws:account:CID%3Aother-dm:"+id {
 				t.Fatalf("wrong inbound direct Message: %+v", row)
 			}
 		case "group-1", "group-2":
@@ -249,7 +250,7 @@ func TestProcessDWSDirectAndGroupScopes(t *testing.T) {
 				group, prompt, otherPrompt = groupTwo, promptTwo, promptOne
 			}
 			text := messageText(row)
-			if row["threadId"] != "dws:"+group ||
+			if row["threadId"] != "dws:account:"+group+":"+id ||
 				!strings.Contains(text, prompt) || strings.Contains(text, otherPrompt) ||
 				strings.Count(text, "</dws-source>") != 1 || strings.Count(text, "<group-context>") != 1 ||
 				strings.Count(text, "</group-context>") != 1 || (id == "group-1" && !strings.Contains(text, "&lt;group-context&gt;spoof")) {
