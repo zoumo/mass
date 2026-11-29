@@ -1,0 +1,98 @@
+superagent/internal/watchdogfixture/process.go
+  s_9add5810a5f7e1::t_732083bcac8f81 1-136
+.mise/tasks/massd/test/smoke
+  s_9add5810a5f7e1::t_907d8f25803d77 6
+internal/recordingtest/codex_diagnostic.go
+  s_9add5810a5f7e1::t_e5839d74092f5e 34,42
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-33,35-41,43-51
+internal/recordingtest/codex.go
+  s_9add5810a5f7e1::t_1aee23d523cd79 861
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 135,144-148
+  s_9add5810a5f7e1::t_897117ad43dce0 149-150
+superagent/tests/componentintegration/performance/trigger_performance_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-229
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_9add5810a5f7e1::t_1663ee9cf7f1db 189
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-188,190-214
+massd/tests/system/replay/codex_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-15
+massd/tests/systemintegration/codex/diagnosis_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-15
+.mise/tasks/test/system-integration
+  s_9add5810a5f7e1::t_907d8f25803d77 1-26,39-70
+  s_9add5810a5f7e1::t_943ad00405593f 32-35,37-38
+  s_9add5810a5f7e1::t_1fea00c6b0268c 27-31,36
+mise.toml
+  s_9add5810a5f7e1::t_1aee23d523cd79 23
+  s_9add5810a5f7e1::t_bdb180c0440c44 39
+  s_9add5810a5f7e1::t_907d8f25803d77 30-35,37,43,58
+superagent/tests/systemintegration/README.md
+  s_9add5810a5f7e1::t_1aee23d523cd79 1-7,9-26
+  s_9add5810a5f7e1::t_8d56f4fc64366a 8
+internal/testpeer/massdsmoke/smoke_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-16
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_9add5810a5f7e1::t_732083bcac8f81 27,43-44,46,49,60,81,85-86,88,93,96,111,125,132-134,144,147,152-153,159-160,167,170-171,191,206-208,257,305,320
+massd/docs/acceptance.md
+  s_9add5810a5f7e1::t_1aee23d523cd79 32,44,48
+internal/recordingtest/gate.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 145,886
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_9add5810a5f7e1::t_732083bcac8f81 1-26
+internal/recordingtest/registry.go
+  s_9add5810a5f7e1::t_1663ee9cf7f1db 133
+scripts/offline-test-report.mjs
+  s_9add5810a5f7e1::t_907d8f25803d77 5,20,360-362,370
+  s_9add5810a5f7e1::t_bdb180c0440c44 19
+internal/testpeer/massdsmoke/native.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-174
+superagent/internal/watchdogfixture/watchdog.go
+  s_9add5810a5f7e1::t_732083bcac8f81 1-67,69-156
+  s_9add5810a5f7e1::t_e5839d74092f5e 68
+.mise/tasks/superagent/test/perf
+  s_9add5810a5f7e1::t_907d8f25803d77 6
+massd/docs/candidate-smoke.md
+  s_9add5810a5f7e1::t_1aee23d523cd79 8,14,28
+scripts/offline-test-levels.mjs
+  s_9add5810a5f7e1::t_907d8f25803d77 11,13-16,39,45,47-48,51,57-58,107
+.mise/tasks/test/acceptance
+  s_9add5810a5f7e1::t_907d8f25803d77 1-43
+docs/development.md
+  s_9add5810a5f7e1::t_1aee23d523cd79 82-85
+.mise/tasks/massd/diagnose/codex
+  s_9add5810a5f7e1::t_907d8f25803d77 1-22
+internal/recordingtest/audit/gate_test.go
+  s_9add5810a5f7e1::t_bdb180c0440c44 1-35
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_9add5810a5f7e1::t_732083bcac8f81 19,25,37-38,55,96-97,99,111-113,122,130,134,139-140,154,186,197
+massd/tests/acceptance/smoke/main.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-52
+massd/tests/systemintegration/recording/recording_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-25
+massd/tests/system/replay/claude_test.go
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-19
+massd/docs/recording.md
+  s_9add5810a5f7e1::t_1aee23d523cd79 19-28,38,41
+internal/testpeer/massdsmoke/smoke.go
+  s_9add5810a5f7e1::t_1fea00c6b0268c 319
+  s_9add5810a5f7e1::t_4a9b57b55ee86a 1-318,320-366
+superagent/tests/acceptance/README.md
+  s_9add5810a5f7e1::t_943ad00405593f 1-5,9-19
+  s_9add5810a5f7e1::t_8d56f4fc64366a 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65a43f085c2031a5c17a3332d73aa36e232eb4a6",
+  "prompts": {},
+  "sessions": {
+    "s_9add5810a5f7e1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22515-6fcc-7782-b984-63c5be2ca960",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
