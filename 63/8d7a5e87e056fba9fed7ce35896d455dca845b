@@ -1,0 +1,51 @@
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_2d973d78059022::t_3c9596a81296b1 342,432,434,443
+superagent/triggers/config.example.yaml
+  s_2d973d78059022::t_9fa2d158921812 1-3
+superagent/triggers/dws/component.go
+  s_2d973d78059022::t_375cddf7a76e9e 12,29,38-41,43,56,61,65,68,70-75,79-81,83-87
+superagent/triggers/dws/config.go
+  s_2d973d78059022::t_f103af1aad19c4 7,19,23,99-104,106-121,129-131,133-134,136-144,146,149-152,154-157,162,174,192,203-210
+superagent/triggers/dws/config_test.go
+  s_2d973d78059022::t_e063fee19111a9 50-58,66-67,74,84-93,98,109-143,145-151,153-162
+superagent/triggers/dws/dws.go
+  s_2d973d78059022::t_a55feac2277623 30,32,52,68,241,330,415,418-420,422
+superagent/triggers/dws/identity.go
+  s_2d973d78059022::t_e6e9dcaece7301 1-106
+superagent/triggers/dws/inspect.go
+  s_2d973d78059022::t_8a257720399076 17-21,26,83-87,92,136-140,145
+superagent/triggers/dws/message.go
+  s_2d973d78059022::t_64cd2d4a0af315 97
+superagent/triggers/dws/message_test.go
+  s_2d973d78059022::t_ef682565d8bcd0 13,36
+superagent/triggers/dws/outbox.go
+  s_2d973d78059022::t_3e126c38fb6bdc 300,303
+superagent/triggers/dws/testdata/dws-fixture/main.go
+  s_2d973d78059022::t_3dd7d793bf71fa 27-29,120-166
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_2d973d78059022::t_16a2a29d7e929a 27,33,70,127,130,142,155-156,166,174,208-209,301,303,356,358,378
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_2d973d78059022::t_9b4a714bdfa725 52-54,61-63,161,178,442-444,513,540,544,560,632,634
+superagent/triggers/tests/componentintegration/dws/feedback_process_test.go
+  s_2d973d78059022::t_2766cd8855d5c7 125
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_2d973d78059022::t_ed8f9bc74419fc 75,77,84,128,166,215-216,269,274,305,310-315,321,329,331,335,351,358,367,394,400-412
+superagent/triggers/tests/componentintegration/dws/wire_test.go
+  s_2d973d78059022::t_2621d62e039b56 6-13,17,21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "638d7a5e87e056fba9fed7ce35896d455dca845b",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
