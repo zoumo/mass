@@ -1,0 +1,64 @@
+superagent/triggers/dws/message.go
+  s_0fbe60593edee0::t_5a610b23ab840e 166-167,171-173
+  s_0fbe60593edee0::t_a2aaf45b54ce6c 7,60,174,177,181,213-219
+  s_0fbe60593edee0::t_901657b6d35103 21,55,64,66,119-122,157-159,161-165,168-170
+  s_0fbe60593edee0::t_7172d27e9bc094 56,123,127,132,141,175-176,178-180,182,199-200,220
+superagent/triggers/dws/dws_queue.go
+  s_0fbe60593edee0::t_5a610b23ab840e 180,190
+  s_0fbe60593edee0::t_6a1fe8c92e4a08 163,167
+  s_0fbe60593edee0::t_a2aaf45b54ce6c 6,24,43,84,89-92,94-101,103-105,107-111,113-136,138-141,143-147,149-150,153,155-162,164-166,168-176,178,185-189,191,232,238-240,303-340
+  s_0fbe60593edee0::t_bc84cb8c7e4b38 102,177,179,181-184,192-197
+superagent/triggers/dws/run.go
+  s_0fbe60593edee0::t_5a610b23ab840e 263,404-410,488-489,520
+  s_0fbe60593edee0::t_406017f5b365fc 178-183,262,264-270,273-275,374,385-403,411-419,426,484-487,490-519,521-529,531-558
+  s_0fbe60593edee0::t_b428f13b04c5cf 530
+superagent/triggers/dws/discussion.go
+  s_0fbe60593edee0::t_6a1fe8c92e4a08 1-11,14-51,54-88,90-97,99-108
+  s_0fbe60593edee0::t_5a610b23ab840e 12-13,89
+  s_0fbe60593edee0::t_4f6e276e58fcaf 52-53,98
+superagent/triggers/dws/README.md
+  s_0fbe60593edee0::t_1f52d6ce91e6d6 1-13
+superagent/triggers/tests/componentintegration/dws/discussion_process_test.go
+  s_0fbe60593edee0::t_dcc451d30a5631 1-64,66,72-128,131-158
+  s_0fbe60593edee0::t_a826104226ea81 165-168,173,178,180-181
+  s_0fbe60593edee0::t_1f52d6ce91e6d6 159-164,169-172,174-177,179,182-186
+  s_0fbe60593edee0::t_3fbe2dc1e1fb40 65,67-71,129-130
+superagent/triggers/dws/outbox.go
+  s_0fbe60593edee0::t_901657b6d35103 168
+superagent/triggers/dws/dws.go
+  s_0fbe60593edee0::t_901657b6d35103 144
+  s_0fbe60593edee0::t_5a610b23ab840e 139-143
+superagent/triggers/dws/evidence.go
+  s_0fbe60593edee0::t_901657b6d35103 20
+superagent/triggers/dws/schema/v5.sql
+  s_0fbe60593edee0::t_901657b6d35103 1-18,20-21
+  s_0fbe60593edee0::t_aa30a3bf0752a8 19
+superagent/triggers/dws/testdata/dws-fixture/main.go
+  s_0fbe60593edee0::t_5a610b23ab840e 194-222,228-234,236
+superagent/triggers/dws/config.go
+  s_0fbe60593edee0::t_102fa8e79f6eb8 122-137
+superagent/triggers/dws/dws_queue_test.go
+  s_0fbe60593edee0::t_976d370b9e28db 24
+superagent/triggers/dws/message_test.go
+  s_0fbe60593edee0::t_2c224fde139a91 25-26
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_0fbe60593edee0::t_f3e577843435ec 129,138-140,142,175
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_0fbe60593edee0::t_5bce5fa79b5737 8,70,140,240,244,253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "992dadefc0769533a5c37981049643bbae5cf041",
+  "prompts": {},
+  "sessions": {
+    "s_0fbe60593edee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226ef-3341-7d30-8a23-949f19edc538",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
