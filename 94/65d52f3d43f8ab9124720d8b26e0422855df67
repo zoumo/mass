@@ -1,0 +1,71 @@
+superagent/triggers/tests/componentintegration/github/ci_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-48,51,53-59,61,63,65-235
+  s_31d6a8f1caa1c4::t_9f56e1c1d0defc 49-50,52,60,62,64
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-98,110-113,115-129,136-141,143,145-232,234-281,283-335,339,344-368,372-385
+  s_31d6a8f1caa1c4::t_a4d92a65ce34f1 99-109,114,130-135,142,144,233,282,336-338,340-343,369-371
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-105,107-119,121,123-182,188-200,202,204-207,209-221,223-344,346-421,423-474,476-586,588-591,593-646,648-685
+  s_31d6a8f1caa1c4::t_87052079d3e485 106,120,122,183-187,201,203,208,222,345,422,475,587,592,647
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-126,133-135,140-142,149-304
+  s_31d6a8f1caa1c4::t_8bb72c8cf43cd1 127-132,136-139,143-148
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-909
+superagent/triggers/github/config_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 4,53-55
+superagent/triggers/dws/dws_queue_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-68
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-253
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-620
+superagent/triggers/tests/componentintegration/github/main_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-17
+superagent/triggers/dws/config_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-133
+superagent/tests/componentintegration/watchdog/fixture_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-136
+superagent/triggers/tests/componentintegration/dws/feedback_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-30,32-33,38-148
+  s_31d6a8f1caa1c4::t_8db0f9d5da45d6 31,34-37
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-108,110-113
+  s_31d6a8f1caa1c4::t_f4854bd4ba1c22 109
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-84
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-65,67-137,139-237,239-241,243-250,252-394
+  s_31d6a8f1caa1c4::t_31abea36e8a6d0 66,138,238,242,251
+superagent/triggers/dws/outbox_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-21
+scripts/offline-test-levels.mjs
+  s_31d6a8f1caa1c4::t_20d28b61c43109 49,56
+superagent/triggers/tests/componentintegration/github/process_test.go
+  s_31d6a8f1caa1c4::t_20d28b61c43109 1-144,146-302
+  s_31d6a8f1caa1c4::t_e2d884ce899844 145
+cmd/superagent/subcommand/compose_test.go
+  s_31d6a8f1caa1c4::t_48f6f46723317d 110-114
+superagent/triggers/dws/message_test.go
+  s_31d6a8f1caa1c4::t_7614e4a0e8bca8 13
+superagent/triggers/tests/componentintegration/dws/wire_test.go
+  s_31d6a8f1caa1c4::t_98a8a34de08325 1-88
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_31d6a8f1caa1c4::t_e7bd7341972632 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9465d52f3d43f8ab9124720d8b26e0422855df67",
+  "prompts": {},
+  "sessions": {
+    "s_31d6a8f1caa1c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224fc-76dd-73c3-99a8-a935cc168ec2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
