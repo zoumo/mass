@@ -1,0 +1,21 @@
+superagent/pkg/core/observer_telemetry.go
+  s_08d2613b53359d::t_6e0ef7c916bf7d 82
+superagent/tests/componentintegration/core/observer_telemetry_test.go
+  s_08d2613b53359d::t_8e708a8a346f37 109-112,115,118,125,145-146,148,177-179,214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aaaa928096b44b24f103aea6f6e58641b4326e97",
+  "prompts": {},
+  "sessions": {
+    "s_08d2613b53359d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227ae-952d-7b81-b13e-98f2a2b4ed24",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
