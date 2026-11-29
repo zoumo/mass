@@ -380,8 +380,16 @@ See [the Core API](API.md) for the resource contract.
 
 Run `mise run superagent:test` for the offline Core and Trigger process tests. They
 use synthetic peers and do not call live models or channel accounts.
+See the [Core component integration inventory](docs/core-component-integration.md)
+for dispatch, recovery, and Outbox fault cases.
 Run `mise run superagent:check` for the full checks, including Playwright in Chrome
 against Core processes that embed the Web. Use `mise run superagent:web:check` to
 run the browser tests alone. Use `mise run superagent:openapi` to export the API
 contract as JSON on stdout. See the [development guide](../docs/development.md)
 for prerequisite setup.
+
+For real external interfaces and release candidates, follow the
+[system integration and acceptance guide](docs/acceptance.md).
+
+Use the [Trigger dispatch performance guide](docs/performance.md) to measure
+an offline Core candidate under steady load, pressure, and recovery.

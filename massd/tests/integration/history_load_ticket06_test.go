@@ -2,11 +2,8 @@ package integration_test
 
 import (
 	"context"
-	"fmt"
 	"maps"
-	"os/exec"
 	"path/filepath"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,29 +21,9 @@ import (
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-var (
-	ticket06Build    sync.Once
-	ticket06Binary   string
-	ticket06BuildErr error
-)
-
-func ticket06Peer(t *testing.T) string {
-	t.Helper()
-	ticket06Build.Do(func() {
-		// Only the executable is shared; TestMain owns its lifetime across cases.
-		ticket06Binary = filepath.Join(root, "history-peer")
-		out, err := exec.CommandContext(ctx(t), "go", "build", "-o", ticket06Binary, "./testdata/history-load-peer").CombinedOutput()
-		if err != nil {
-			ticket06BuildErr = fmt.Errorf("build peer: %w: %s", err, out)
-		}
-	})
-	require.NoError(t, ticket06BuildErr)
-	return ticket06Binary
-}
-
 func ticket06Service(t *testing.T, mode string, extraEnv ...map[string]string) (*service.Service, string) {
 	t.Helper()
-	return ticket06ServiceWithPeer(t, ticket06Peer(t), mode, extraEnv...)
+	return ticket06ServiceWithPeer(t, fixtureBinary(t, "history-load-peer"), mode, extraEnv...)
 }
 
 func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[string]string) (*service.Service, string) {

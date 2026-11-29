@@ -42,6 +42,7 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 
 	gate := t.TempDir()
 	p := f.start("SUPERAGENT_TEST_GATE_STAGE=internal_event_before_settlement", "SUPERAGENT_TEST_GATE_DIR="+gate)
+	t.Cleanup(func() { write(t, filepath.Join(gate, "release"), "released") })
 	router := waitBinding(t, p, "router", "", "ready")
 	liveCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -74,7 +75,9 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	require.NoError(t, json.Unmarshal(frames.Bytes(), &frame))
 	require.Contains(t, []string{"preview", "history_changed"}, frame.Kind)
 	cancel()
-	require.False(t, frames.Scan())
+	// Scanner can still deliver frames it buffered before cancellation.
+	for frames.Scan() {
+	}
 	require.ErrorIs(t, frames.Err(), context.Canceled)
 	require.Eventually(t, func() bool {
 		status, history := request(t, http.MethodGet, p.endpoint, preview+"/history", "", nil)

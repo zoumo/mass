@@ -31,12 +31,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/transport"
 )
 
-var (
-	ticket08Build    sync.Once
-	ticket08Binary   string
-	ticket08BuildErr error
-)
-
 type ticket08Gate struct {
 	eventstore.EventStore
 	item             string
@@ -130,15 +124,8 @@ func (s ticket08Stream) Next(c context.Context) (events.SessionEvent, error) {
 
 func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...func(*ticket08Driver)) (*client.Client, chan events.InteractionRequested, string) {
 	t.Helper()
-	ticket08Build.Do(func() {
-		ticket08Binary = filepath.Join(root, "ticket08-lifecycle-peer")
-		out, err := exec.CommandContext(ctx(t), "go", "build", "-o", ticket08Binary, "./testdata/ticket08-lifecycle-peer").CombinedOutput()
-		if err != nil {
-			ticket08BuildErr = fmt.Errorf("build: %w: %s", err, out)
-		}
-	})
-	require.NoError(t, ticket08BuildErr)
-	binary, err := os.ReadFile(ticket08Binary)
+	bin := fixtureBinary(t, "ticket08-lifecycle-peer")
+	binary, err := os.ReadFile(bin)
 	require.NoError(t, err)
 	t.Logf("owned authored peer sha256=%x", sha256.Sum256(binary))
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
@@ -182,7 +169,7 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 		require.NoError(t, json.NewEncoder(f).Encode(map[string]any{"type": "assistant", "uuid": id, "parentUuid": parent, "sessionId": "11111111-1111-4111-8111-111111111111", "cwd": project, "message": map[string]any{"id": id, "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "retained " + id}}}}))
 	}
 	require.NoError(t, f.Close())
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": ticket08Binary, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"KIND": kind, "PROJECT": project, "EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"KIND": kind, "PROJECT": project, "EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx(t), "agent")
 	require.NoError(t, err)

@@ -60,7 +60,7 @@ func TestTicket16CodexDirectInputMetadataBoundaries(t *testing.T) {
 	} {
 		cases = append(cases, "cold-materialized-direct:resume:"+field)
 	}
-	bin := ticket06Peer(t)
+	bin := fixtureBinary(t, "history-load-peer")
 	for _, mode := range cases {
 		t.Run(mode, func(t *testing.T) {
 			evidence := filepath.Join(t.TempDir(), "peer.jsonl")

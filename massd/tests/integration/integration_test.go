@@ -107,33 +107,33 @@ func TestMain(m *testing.M) {
 				code = 1
 			}
 		}()
-		mock, err = testpeer.Build(setupCtx, root, "codex")
+		codexPeer := filepath.Join(root, "mass-testpeer-codex")
+		if parent := os.Getenv(parentFixtureDirEnv); parent != "" {
+			mock, err = testpeer.Link(root, "codex", filepath.Join(parent, "mass-testpeer-codex"))
+		} else {
+			mock, err = testpeer.Build(setupCtx, root, "codex")
+			if err == nil && testpeer.SharedBinary("mass-integration") == "" {
+				fmt.Println("built integration binary github.com/zoumo/mass/internal/testpeer/cmd/testpeer")
+			}
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return
 		}
-		claudeMock, err = testpeer.Build(setupCtx, root, "claude")
+		claudeMock, err = testpeer.Link(root, "claude", codexPeer)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return
 		}
-		for name, target := range map[string]string{"massd": "../../../cmd/massd", "massctl": "../../../cmd/massctl"} {
-			bin := filepath.Join(root, name)
-			cmd := exec.CommandContext(setupCtx, "go", "build", "-o", bin, target)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				fmt.Fprintf(os.Stderr, "build %s: %v\n%s", name, err, out)
-				return
-			}
-			switch name {
-			case "claude-mock":
-				claudeMock = bin
-			case "mock":
-				mock = bin
-			case "massd":
-				app = bin
-			case "massctl":
-				ctl = bin
-			}
+		app, err = integrationBinary(setupCtx, "massd", "../../../cmd/massd")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return
+		}
+		ctl, err = integrationBinary(setupCtx, "massctl", "../../../cmd/massctl")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return
 		}
 		for _, name := range []string{"mass-testpeer-codex", "mass-testpeer-claude", "massd", "massctl"} {
 			binary, readErr := os.ReadFile(filepath.Join(root, name))

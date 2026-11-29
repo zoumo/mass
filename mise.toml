@@ -33,7 +33,7 @@ env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MAS
 run = "go test -race -count=1 -v -timeout=600s ./massd/tests/simulation"
 
 [tasks."massd:test"]
-description = "Run the three offline massd test layers in order"
+description = "Run the offline massd package, integration, and strict replay suites"
 run = [{ task = "massd:test:package" }, { task = "massd:test:integration" }, { task = "massd:test:replay" }]
 
 [tasks."massd:test:entrypoints"]
@@ -60,12 +60,14 @@ run = "go test -count=1 -v -timeout=600s ./internal/recordingtest -run \"^TestRe
 description = "Build bin/massctl"
 run = "go build -trimpath -o bin/massctl ./cmd/massctl"
 
+[tasks."massd:build:massd"]
+description = "Build bin/massd"
+hide = true
+run = "go build -trimpath -o bin/massd ./cmd/massd"
+
 [tasks."massd:build"]
 description = "Build bin/massctl and bin/massd"
-run = [
-  { task = "massd:build:massctl" },
-  "go build -trimpath -o bin/massd ./cmd/massd",
-]
+run = [{ task = "massd:build:massctl" }, { task = "massd:build:massd" }]
 
 [tasks."massd:check"]
 description = "Lint, test, build, and check formatting for massd"
@@ -86,7 +88,11 @@ run = [{ task = "massd:lint" }, { task = "superagent:lint" }]
 
 [tasks.test]
 description = "Run offline Go race tests and the Superagent browser suite"
-run = [{ task = "massd:test" }, { task = "superagent:test" }, { task = "superagent:web:check" }]
+run = { task = "test:offline" }
+
+[tasks."test:report"]
+description = "Read the ISTQB layer reports from an existing offline or performance run"
+run = "node scripts/offline-test-report.mjs"
 
 [tasks.build]
 description = "Build massd, massctl, and Superagent with Web assets and the embedded CUA MCP"
@@ -94,7 +100,30 @@ run = [{ task = "massd:build" }, { task = "superagent:build" }]
 
 [tasks.check]
 description = "Run all offline checks for massd and Superagent"
-run = [{ task = "massd:check" }, { task = "superagent:check" }]
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", GOTOOLCHAIN = "local" }
+run = [
+  { task = "massd:build:massd" },
+  "mise run test:offline -- \"$PWD/bin/massd\"",
+  { task = "check:static" },
+]
+
+[tasks."check:static"]
+description = "Check lint, vet, formatting, and release builds with the prepared Web assets"
+run = [
+  { task = "lint" },
+  { task = "superagent:vet" },
+  { task = "build:checked" },
+  "golangci-lint fmt --diff ./massd/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/... ./superagent/... ./cmd/superagent/...",
+]
+
+[tasks."build:checked"]
+description = "Build release binaries after the offline check has built the Web assets"
+hide = true
+run = [
+  { task = "massd:build:massctl" },
+  { task = "superagent:build:embedded" },
+  "bash -o pipefail -c 'bin/superagent openapi | diff -u superagent/openapi.json -'",
+]
 
 [tasks."superagent:fmt"]
 description = "Format Superagent Go code"
@@ -109,17 +138,7 @@ run = [
 
 [tasks."superagent:test"]
 description = "Run offline Superagent race tests with isolated Core binaries"
-env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
-run = """
-set -eu
-test_bin=$(mktemp -d "${TMPDIR:-/tmp}/superagent-test.XXXXXX")
-trap 'rm -rf "$test_bin"' EXIT
-trap 'exit 1' HUP INT TERM
-go build -race -trimpath -o "$test_bin/superagent" ./cmd/superagent
-go build -race -trimpath -tags coretest -o "$test_bin/superagent-coretest" ./cmd/superagent
-SUPERAGENT_CORE="$test_bin/superagent" SUPERAGENT_CORE_CLOCK="$test_bin/superagent-coretest" \\
-    SUPERAGENT_TRIGGER_BINARY= TRIGGER_TEST_RACE=1 go test -race -count=1 -v -timeout=600s ./superagent/... ./cmd/superagent/...
-"""
+run = "bash scripts/test-superagent-go.sh \"\" -v -timeout=600s ./superagent/... ./cmd/superagent/..."
 
 [tasks."superagent:vet"]
 description = "Vet regular and coretest Superagent packages offline"
@@ -145,10 +164,9 @@ description = "Build bin/superagent with its embedded Web assets"
 run = [{ task = "superagent:web:build" }, { task = "superagent:build:embedded" }]
 
 [tasks."superagent:web:test"]
-description = "Test the already built Web assets with Playwright and Chrome"
+description = "Test the already built Web assets with Playwright"
 hide = true
-dir = "superagent/web"
-run = "npm exec -- playwright test"
+run = "bash scripts/test-superagent-web.sh"
 
 [tasks."superagent:web:check"]
 description = "Build Web assets and run the Playwright browser suite"

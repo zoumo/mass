@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -33,8 +32,7 @@ import (
 
 func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T) {
 	bin := filepath.Join(root, "ticket14-recovery-peer")
-	out, err := exec.CommandContext(ctx(t), "go", "build", "-o", bin, "./testdata/ticket14-recovery-peer").CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	linkFixture(t, bin, "ticket14-recovery-peer")
 	binary, err := os.ReadFile(bin)
 	require.NoError(t, err)
 	t.Logf("owned recovery peer sha256=%x", sha256.Sum256(binary))
