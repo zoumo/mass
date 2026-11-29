@@ -35,7 +35,7 @@ func (c *dwsConfig) resolveProfile(ctx context.Context) error {
 		}
 		c.Profile = profiles.Current
 	}
-	_, account, err := profileIDs(c.Profile)
+	account, err := profileAccount(c.Profile)
 	if err != nil {
 		return err
 	}
@@ -102,5 +102,5 @@ func dwsIdentityJSON(ctx context.Context, executable string, response any, args 
 	cmd.Env = dwsEnvironment()
 	var output limitedOutput
 	cmd.Stdout = &output
-	return cmd.Run() == nil && !output.truncated && json.Unmarshal([]byte(output.String()), response) == nil
+	return cmd.Run() == nil && !output.truncated && json.Unmarshal(output.Bytes(), response) == nil
 }

@@ -64,8 +64,8 @@ func (rule *matchRule) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-func validateRules(scope string, rules []matchRule, required bool) error {
-	if required && len(rules) == 0 {
+func validateRules(scope string, rules []matchRule) error {
+	if len(rules) == 0 {
 		return fmt.Errorf("%s.match requires at least one rule", scope)
 	}
 	for i := range rules {
@@ -137,7 +137,7 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 	c.Listen = "127.0.0.1:0"
 	c.Capacity, c.RetryMillis, c.RequestMillis = 100, 1000, 5000
 	if c.Profile != "" {
-		if _, _, err := profileIDs(c.Profile); err != nil {
+		if _, err := profileAccount(c.Profile); err != nil {
 			return c, err
 		}
 	}
@@ -145,12 +145,12 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 		return c, errors.New("at least one DWS subscription must be enabled")
 	}
 	if c.Direct != nil {
-		if err := validateRules("direct", c.Direct.Match, true); err != nil {
+		if err := validateRules("direct", c.Direct.Match); err != nil {
 			return c, err
 		}
 	}
 	if c.SelfChat != nil {
-		if err := validateRules("selfChat", c.SelfChat.Match, true); err != nil {
+		if err := validateRules("selfChat", c.SelfChat.Match); err != nil {
 			return c, err
 		}
 	}
@@ -161,7 +161,7 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 			return c, fmt.Errorf("%s.conversationId must be a unique native group conversation ID", scope)
 		}
 		seenGroups[group.ConversationID] = true
-		if err := validateRules(scope, group.Match, true); err != nil {
+		if err := validateRules(scope, group.Match); err != nil {
 			return c, err
 		}
 		if len(group.Prompt) > 4096 {
@@ -171,16 +171,16 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 	return c, nil
 }
 
-func (c dwsConfig) feedbackPath() string {
+func (c *dwsConfig) feedbackPath() string {
 	return c.DatabasePath + ".feedback.json"
 }
 
-func profileIDs(profile string) (corp, account string, err error) {
+func profileAccount(profile string) (string, error) {
 	corp, account, split := strings.Cut(profile, ":")
 	if !split || strings.Contains(account, ":") || !triggeridentity.ValidAccount(corp) || !triggeridentity.ValidAccount(account) {
-		return "", "", errors.New("DWS profile must be corpId:userId")
+		return "", errors.New("DWS profile must be corpId:userId")
 	}
-	return corp, account, nil
+	return account, nil
 }
 
 func validNativeID(value string) bool {

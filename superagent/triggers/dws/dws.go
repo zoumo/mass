@@ -25,7 +25,7 @@ type subscription struct {
 	group    *groupConfig
 }
 
-func (c dwsConfig) subscriptions() []subscription {
+func (c *dwsConfig) subscriptions() []subscription {
 	var targets []subscription
 	if c.Direct != nil {
 		targets = append(targets, subscription{eventKey: directEvent})

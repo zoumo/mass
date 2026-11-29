@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -310,7 +311,7 @@ func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 	const capacity = 100
 	records := make([]map[string]any, 0, capacity+1)
 	for i := 1; i <= capacity+1; i++ {
-		records = append(records, event(fmt.Sprint(i), "queued"))
+		records = append(records, event(strconv.Itoa(i), "queued"))
 	}
 	input := events(t, records...)
 	if err := os.Rename(input, gate); err != nil {
@@ -332,7 +333,7 @@ func TestProcessFullBufferThenRealCoreRecovery(t *testing.T) {
 		t.Fatalf("rows %d", len(rows))
 	}
 	for _, r := range rows {
-		if r["sourceMessageId"] == fmt.Sprint(capacity+1) {
+		if r["sourceMessageId"] == strconv.Itoa(capacity+1) {
 			t.Fatal("overran buffer")
 		}
 	}
