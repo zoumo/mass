@@ -1,0 +1,50 @@
+scripts/offline-test-levels.mjs
+  s_4a80ea0eace9a5::t_abd18bce49774f 86
+  s_4a80ea0eace9a5::t_5cec82bed14c42 1-2,18-21,25-78,83-85,87-94,103,107-110
+scripts/offline-test-report.mjs
+  s_4a80ea0eace9a5::t_81eba7c8ce5d42 1,5,10,20-21,26,55,69,82-84,100-110,133,135,139,187-190,246-250,252,339-345,370,372-383,413-414
+scripts/prepare-offline-ci.sh
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 1-17
+scripts/offline-test-private.mjs
+  s_4a80ea0eace9a5::t_5cec82bed14c42 2,12,41-42
+  s_4a80ea0eace9a5::t_abd18bce49774f 1,3-11,13-40
+scripts/build-offline-ci.sh
+  s_4a80ea0eace9a5::t_cd86c350ddc6a0 6-12,15-20,27,48-49,51-57,59-66
+scripts/test-offline-layer.sh
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 1-25
+scripts/test-superagent-web.sh
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 3,6-14,16-23
+scripts/run-offline-ci.sh
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 6-8,10-19,21-32,48-56
+  s_4a80ea0eace9a5::t_abd18bce49774f 43
+.mise/tasks/test/offline
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 9-11,14-19,22,24-26,28-30
+  s_4a80ea0eace9a5::t_abd18bce49774f 23
+.github/workflows/offline.yml
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 53,119
+scripts/offline-ci-go.mjs
+  s_4a80ea0eace9a5::t_cd86c350ddc6a0 2,4,22,24-25,27-28,35,37-39,46,49-51,53-56,60-61,63-68,72,74,127
+  s_4a80ea0eace9a5::t_abd18bce49774f 29-34,36,62
+mise.toml
+  s_4a80ea0eace9a5::t_3c8bdbd751d6f0 93-108
+scripts/offline-ci-source.mjs
+  s_4a80ea0eace9a5::t_5cec82bed14c42 1-20
+docs/development.md
+  s_4a80ea0eace9a5::t_7c40b883d3b128 49-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2223fc6358049afabba558466ccf4f87e691cec",
+  "prompts": {},
+  "sessions": {
+    "s_4a80ea0eace9a5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224d0-0da7-7493-8ebc-ad150ee7a912",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
