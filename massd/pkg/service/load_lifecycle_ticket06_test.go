@@ -13,7 +13,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -201,7 +200,7 @@ func ticket06FaultContext(t *testing.T) context.Context {
 	return ctx
 }
 
-func ticket06FaultService(t *testing.T, meta metastore.MetaStore, history eventstore.EventStore, configure ...func(*service.Options)) (*service.Service, *ticket06FaultDriver) {
+func ticket06FaultService(t *testing.T, meta metastore.MetaStore, history service.EventStore, configure ...func(*service.Options)) (*service.Service, *ticket06FaultDriver) {
 	t.Helper()
 	svc, d := ticket06FaultOwner(t, meta, history, configure...)
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fault-peer", Config: runtime.Config{}}})
@@ -211,7 +210,7 @@ func ticket06FaultService(t *testing.T, meta metastore.MetaStore, history events
 	return svc, d
 }
 
-func ticket06FaultOwner(t *testing.T, meta metastore.MetaStore, history eventstore.EventStore, configure ...func(*service.Options)) (*service.Service, *ticket06FaultDriver) {
+func ticket06FaultOwner(t *testing.T, meta metastore.MetaStore, history service.EventStore, configure ...func(*service.Options)) (*service.Service, *ticket06FaultDriver) {
 	t.Helper()
 	d := &ticket06FaultDriver{pipe: events.NewEventPipe(16), bindings: map[string]*ticket06FaultBinding{}, loading: make(chan *ticket06FaultBinding, 1)}
 	options := service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout}
@@ -453,7 +452,7 @@ func (g *ticket06DrainGate) wait() {
 }
 
 type ticket06GatedHistory struct {
-	eventstore.EventStore
+	service.EventStore
 	gate *ticket06DrainGate
 }
 
@@ -483,7 +482,7 @@ func TestTicket06CancelDuringLocalDrainPreservesAdmittedHistory(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
 			gate := &ticket06DrainGate{entered: make(chan struct{}), release: make(chan struct{})}
-			var history eventstore.EventStore = st.Events
+			var history service.EventStore = st.Events
 			if boundary == "append" {
 				history = &ticket06GatedHistory{EventStore: st.Events, gate: gate}
 			}

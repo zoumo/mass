@@ -12,7 +12,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -91,7 +90,7 @@ func (f recoveryFactory) Validate(runtime.Config) error                      { r
 func (f recoveryFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
 
 type recoveryHistory struct {
-	eventstore.EventStore
+	service.EventStore
 	blocked atomic.Bool
 	entered chan struct{}
 	release chan struct{}

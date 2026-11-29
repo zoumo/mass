@@ -17,7 +17,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -186,7 +185,7 @@ func (f overloadFactory) Validate(runtime.Config) error                      { r
 func (f overloadFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
 
 type overloadStore struct {
-	eventstore.EventStore
+	service.EventStore
 	gate        chan struct{}
 	once        sync.Once
 	unavailable atomic.Bool
@@ -218,7 +217,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				defer release.Do(func() { close(gate) })
 				d := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 160}
 				d.unknown.Store(unknown)
-				var history eventstore.EventStore = st.Events
+				var history service.EventStore = st.Events
 				faultStore := &overloadStore{EventStore: st.Events, gate: gate, failed: make(chan struct{})}
 				faultStore.unavailable.Store(mode == "unavailable")
 				if !required {

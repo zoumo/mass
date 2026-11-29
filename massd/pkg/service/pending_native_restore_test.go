@@ -26,7 +26,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -131,7 +130,7 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 			r := v["request"].(map[string]any)
 			switch r["subtype"] {
 			case "initialize":
-				reply(v["request_id"], map[string]any{"current_permission_mode": startup.ClaudeFullAccessMode})
+				reply(v["request_id"], map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode})
 				mark("ack", "initialize acknowledged")
 				if resumed {
 					go func() {
@@ -155,7 +154,7 @@ func TestPendingNativeRestorePeer(t *testing.T) {
 				}
 				continue
 			case "get_settings":
-				reply(v["request_id"], startup.ClaudeSettings(startup.ClaudeFullAccessSandbox))
+				reply(v["request_id"], testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))
 				continue
 			case "get_status":
 				identityMu.Lock()

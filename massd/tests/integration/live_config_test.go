@@ -22,7 +22,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -209,7 +208,7 @@ func (p *configNativePeer) serve(conn net.Conn) {
 			if p.kind == "codex" {
 				respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 			} else {
-				respond(map[string]any{"current_permission_mode": startup.ClaudeFullAccessMode})
+				respond(map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode})
 				send(map[string]any{"type": "system", "subtype": "init", "session_id": p.id, "cwd": p.cwd, "claude_code_version": p.version})
 				send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": p.id, "state": "idle"})
 			}
@@ -229,7 +228,7 @@ func (p *configNativePeer) serve(conn net.Conn) {
 			respond(map[string]any{"status": "unsubscribed"})
 		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "set_model", "get_settings", "apply_flag_settings":
 			if method == "get_settings" && startupSettings {
-				respond(startup.ClaudeSettings(startup.ClaudeFullAccessSandbox))
+				respond(testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))
 				startupSettings = false
 				continue
 			}

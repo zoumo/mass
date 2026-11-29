@@ -8,13 +8,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/zoumo/mass/internal/superagentapi"
 	"github.com/zoumo/mass/superagent/internal/triggeridentity"
 )
 
 const (
-	triggerMessagesPath = superagentapi.Prefix + "/trigger-messages"
-	outboxMessagesPath  = superagentapi.Prefix + "/outbox-messages"
+	triggerMessagesPath = APIPrefix + "/trigger-messages"
+	outboxMessagesPath  = APIPrefix + "/outbox-messages"
 )
 
 func (s *Server) observeMessageHTTP(next http.HandlerFunc) http.HandlerFunc {
