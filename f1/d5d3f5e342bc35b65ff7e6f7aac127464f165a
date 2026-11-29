@@ -1,0 +1,52 @@
+superagent/tests/system/browserfixture/fixture_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-11
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-139,141-244,246-325
+  s_8386e1314aeae7::t_2260aadfe1134d 140,245
+superagent/internal/corefixture/process.go
+  s_8386e1314aeae7::t_2260aadfe1134d 111
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_8386e1314aeae7::t_2260aadfe1134d 164-166
+  s_8386e1314aeae7::t_dfd62f6620009f 1-163,167-175
+scripts/test-superagent-web.sh
+  s_8386e1314aeae7::t_68e3c9b766c905 3-17,20-23,35
+  s_8386e1314aeae7::t_550b2df95f2b8d 18-19
+  s_8386e1314aeae7::t_2260aadfe1134d 39
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-107
+scripts/offline-test-report.mjs
+  s_8386e1314aeae7::t_2260aadfe1134d 5-6,15,157,160
+superagent/tests/system/browserfixture/process_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-45,48-49
+  s_8386e1314aeae7::t_2260aadfe1134d 46-47
+scripts/build-offline-ci.sh
+  s_8386e1314aeae7::t_2260aadfe1134d 55-57
+superagent/web/playwright.config.ts
+  s_8386e1314aeae7::t_68e3c9b766c905 7,14,20
+scripts/offline-test-levels.mjs
+  s_8386e1314aeae7::t_2260aadfe1134d 11-12,23,45-46,64,105
+superagent/tests/system/issue_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-267
+superagent/tests/system/browserfixture/observer_router_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-28
+superagent/tests/system/fixture_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-11
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_8386e1314aeae7::t_dfd62f6620009f 1-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1d5d3f5e342bc35b65ff7e6f7aac127464f165a",
+  "prompts": {},
+  "sessions": {
+    "s_8386e1314aeae7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22515-6a07-7092-8175-549391949059",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
