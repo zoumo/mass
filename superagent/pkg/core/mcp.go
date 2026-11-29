@@ -7,12 +7,6 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 )
 
-type mcpTool struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
-}
-
 func objectSchema(props map[string]any, required ...string) map[string]any {
 	if props == nil {
 		props = map[string]any{}

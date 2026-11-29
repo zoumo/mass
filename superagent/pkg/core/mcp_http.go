@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -190,7 +191,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 			if b.Role != "issue" {
 				return nil, problem("stale_binding", "binding was revoked")
 			}
-			tools = slices.DeleteFunc(slices.Clone(tools), func(tool mcpTool) bool {
+			tools = slices.DeleteFunc(slices.Clone(tools), func(tool mcp.Tool) bool {
 				return tool.Name != "submit_report"
 			})
 		}
@@ -200,7 +201,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 	}
 }
 
-var mcpToolsByRole = map[string][]mcpTool{
+var mcpToolsByRole = map[string][]mcp.Tool{
 	"router": roleTools("router"),
 	"topic":  roleTools("topic"),
 	"issue":  roleTools("issue"),
@@ -236,7 +237,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	if knownMCPTools[p.Name] {
 		call.metricName = p.Name
 	}
-	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcpTool) bool { return tool.Name == p.Name }) {
+	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
 	if b.State == "revoked" && (b.Role != "issue" || p.Name != "submit_report") {
@@ -264,7 +265,7 @@ func makeMCPToolResult(value any, toolErr error) (any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		"content":           []map[string]string{{"type": "text", "text": string(raw)}},
+		"content":           []*mcp.TextContent{{Text: string(raw)}},
 		"structuredContent": json.RawMessage(raw),
 		"isError":           toolErr != nil,
 	}, nil
