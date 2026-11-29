@@ -1,0 +1,23 @@
+superagent/pkg/core/mcp_http.go
+  s_f79677779f2306::t_d19a29115c0a31 14,194,204,240,268
+superagent/pkg/core/mcp_tools.go
+  s_f79677779f2306::t_487702c46b41b8 7,18,27,31-34,45,71-88
+superagent/pkg/core/telemetry_test.go
+  s_f79677779f2306::t_46433ca6f41752 215-216,218-228,237-240,245-267,289,296-297,345-354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18f03d6ea5dd20cf79febddd6ce179b60bf744d9",
+  "prompts": {},
+  "sessions": {
+    "s_f79677779f2306": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22314-6fcf-7b71-b238-3670e7d0e030",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
