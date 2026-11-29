@@ -1,0 +1,71 @@
+massd/tests/integration/integrated_lifecycle_ticket08_test.go
+  s_51925d87812609::t_11d107809006d5 34
+massd/tests/integration/live_config_test.go
+  s_51925d87812609::t_11d107809006d5 211,231
+massd/tests/integration/overload_ticket05_test.go
+  s_51925d87812609::t_11d107809006d5 31
+massd/docs/recording.md
+  s_51925d87812609::t_11d107809006d5 17
+internal/testpeer/claude_startup.go
+  s_51925d87812609::t_11d107809006d5 1-45
+internal/testpeer/cmd/testpeer/main.go
+  s_51925d87812609::t_11d107809006d5 91
+  s_51925d87812609::t_bb97368f7ce2f4 20
+internal/recordingtest/cmd/claudereplay/main.go
+  s_51925d87812609::t_11d107809006d5 51,158
+  s_51925d87812609::t_605496155dbe98 16
+massd/pkg/service/pending_native_create_test.go
+  s_51925d87812609::t_11d107809006d5 85
+massd/tests/integration/testdata/clipeer/clipeer.go
+  s_51925d87812609::t_11d107809006d5 12,69,71
+massd/pkg/service/load_integrity_ticket06_test.go
+  s_51925d87812609::t_11d107809006d5 128
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_51925d87812609::t_11d107809006d5 50
+massd/tests/integration/history_load_ticket07_test.go
+  s_51925d87812609::t_11d107809006d5 38,68,704,796,872
+massd/pkg/service/service.go
+  s_51925d87812609::t_11d107809006d5 38-44,161,176
+massd/pkg/service/runtime_stop_test.go
+  s_51925d87812609::t_11d107809006d5 418
+massd/pkg/service/load_lifecycle_ticket06_test.go
+  s_51925d87812609::t_11d107809006d5 203,213,455,485
+cmd/mass-record-diagnose/main.go
+  s_51925d87812609::t_11d107809006d5 21
+massd/pkg/service/telemetry_test.go
+  s_51925d87812609::t_11d107809006d5 184
+massd/tests/integration/claude_test.go
+  s_51925d87812609::t_11d107809006d5 389,396
+massd/pkg/service/overload_test.go
+  s_51925d87812609::t_11d107809006d5 188,220
+massd/tests/integration/failure_test.go
+  s_51925d87812609::t_11d107809006d5 68,241,299
+massd/pkg/service/pending_native_restore_test.go
+  s_51925d87812609::t_11d107809006d5 133,157
+cmd/mass-record-diagnose/command.go
+  s_51925d87812609::t_11d107809006d5 1-28
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_51925d87812609::t_11d107809006d5 45,78
+massd/pkg/service/session_recovery_test.go
+  s_51925d87812609::t_11d107809006d5 93
+scripts/build-offline-ci.sh
+  s_51925d87812609::t_091ab6ff586bbb 19
+scripts/test-superagent-go.sh
+  s_51925d87812609::t_3729256fd0b677 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f5a71f86935a6c5617d6f47b8980a85fb1bb6e9e",
+  "prompts": {},
+  "sessions": {
+    "s_51925d87812609": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22312-7539-7a41-95d3-63c44919d5b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
