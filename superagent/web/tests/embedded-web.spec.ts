@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { audit, main, routing } from './endpoints.mjs'
+import { audit, fixtureOrigin, main, routing } from './endpoints.mjs'
 
 test('Core redirects to the console, serves built assets, and applies the HTTP boundary', async ({ page, request }) => {
   for (const path of ['/', '/console']) {
@@ -95,22 +95,76 @@ test('direct Issue and Topic URLs retain query and selection after refresh', asy
   }
 })
 
-test('browser telemetry uses the Core origin and reaches the OTLP receiver when enabled', async ({ page, request }) => {
-  for (const signal of ['traces', 'metrics']) {
-    const response = await request.post(`/apis/core/v1/telemetry/${signal}`, {
-      headers: { 'Content-Type': 'application/x-protobuf' }, data: Buffer.alloc(0),
-    })
-    expect(response.status()).toBe(404)
-  }
-  if (process.env.VITE_SUPERAGENT_WEB_TELEMETRY !== 'on') return
+const telemetryPath = '/apis/core/v1/telemetry/'
+const telemetrySignals = ['traces', 'metrics'] as const
 
-  const traces = page.waitForResponse(`${routing}/apis/core/v1/telemetry/traces`)
-  const metrics = page.waitForResponse(`${routing}/apis/core/v1/telemetry/metrics`)
+for (const [mode, traces, metrics] of [
+  ['disabled', false, false],
+  ['traces', true, false],
+  ['metrics', false, true],
+  ['both', true, true],
+] as const) {
+  test(`Web reports only enabled telemetry when ${mode}`, async ({ page, request }) => {
+    const endpoint = mode === 'disabled' ? main : mode === 'both' ? routing : await fixtureOrigin(request, 'web-telemetry-' + mode)
+    const enabled = { traces, metrics }
+    const posts: string[] = []
+    page.on('request', req => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith(telemetryPath)) posts.push(req.url())
+    })
+    const caps = page.waitForResponse(endpoint + telemetryPath + 'capabilities')
+    const receivedBefore = await (await request.get(audit + '/web-telemetry')).json()
+    const reports = telemetrySignals.filter(signal => enabled[signal]).map(signal =>
+      page.waitForResponse(resp => resp.url() === endpoint + telemetryPath + signal && resp.request().method() === 'POST'),
+    )
+    await page.goto(endpoint + '/console/?view=internal-events')
+    const capabilities = await caps
+    expect(capabilities.status()).toBe(200)
+    expect(capabilities.headers()['cache-control']).toBe('no-store')
+    expect(await capabilities.json()).toEqual(enabled)
+    const refresh = page.getByRole('button', { name: '刷新', exact: true })
+    if (reports.length > 0) {
+      await expect.poll(async () => {
+        await refresh.click()
+        return telemetrySignals.filter(signal => enabled[signal]).every(signal =>
+          posts.includes(endpoint + telemetryPath + signal),
+        )
+      }, { timeout: 12000, intervals: [200, 500, 1000] }).toBe(true)
+    } else {
+      await refresh.click()
+    }
+    for (const response of await Promise.all(reports)) expect(response.status()).toBe(200)
+    for (const signal of telemetrySignals.filter(signal => !enabled[signal])) {
+      const response = await request.post(endpoint + telemetryPath + signal, {
+        headers: { 'Content-Type': 'application/x-protobuf' }, data: Buffer.alloc(0),
+      })
+      expect(response.status()).toBe(404)
+    }
+    // The browser metrics reader waits five seconds for its first report.
+    if (!metrics) {
+      await expect(page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith(telemetryPath + 'metrics'),
+        { timeout: 5500 })).rejects.toThrow(/Timeout/)
+    }
+    expect([...new Set(posts)].sort()).toEqual(telemetrySignals.filter(signal => enabled[signal])
+      .map(signal => endpoint + telemetryPath + signal).sort())
+    const receivedAfter = await (await request.get(audit + '/web-telemetry')).json()
+    for (const signal of telemetrySignals) {
+      if (enabled[signal]) expect(receivedAfter[signal]).toBeGreaterThan(receivedBefore[signal])
+    }
+  })
+}
+
+test('Web loads without reporting telemetry when capability discovery fails', async ({ page }) => {
+  const posts: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith(telemetryPath)) posts.push(req.url())
+  })
+  await page.route(routing + telemetryPath + 'capabilities', route => route.fulfill({ status: 503 }))
+  const caps = page.waitForResponse(routing + telemetryPath + 'capabilities')
   await page.goto(routing + '/console/?view=internal-events')
+  expect((await caps).status()).toBe(503)
   await expect(page.getByText('核心服务已就绪', { exact: true })).toBeVisible()
-  expect((await traces).status()).toBe(200)
-  expect((await metrics).status()).toBe(200)
-  const received = await (await request.get(audit + '/web-telemetry')).json()
-  expect(received.traces).toBeGreaterThan(0)
-  expect(received.metrics).toBeGreaterThan(0)
+  await page.getByRole('button', { name: '刷新', exact: true }).click()
+  await expect(page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname.startsWith(telemetryPath),
+    { timeout: 5500 })).rejects.toThrow(/Timeout/)
+  expect(posts).toEqual([])
 })

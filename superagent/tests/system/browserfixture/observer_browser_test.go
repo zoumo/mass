@@ -3,11 +3,9 @@ package browserfixture
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"maps"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -17,9 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
-	metricexport "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
-	traceexport "go.opentelemetry.io/proto/otlp/collector/trace/v1"
-	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -38,40 +33,6 @@ type observerBrowserAudit struct {
 	sends       atomic.Int64
 	webTraces   atomic.Int64
 	webMetrics  atomic.Int64
-}
-
-func (a *observerBrowserAudit) startWebOTLPReceiver(t *testing.T) string {
-	t.Helper()
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-		if err != nil {
-			http.Error(w, "cannot read OTLP payload", http.StatusBadRequest)
-			return
-		}
-		switch r.URL.Path {
-		case "/v1/traces":
-			var traces traceexport.ExportTraceServiceRequest
-			if err := proto.Unmarshal(data, &traces); err != nil || len(traces.GetResourceSpans()) == 0 {
-				http.Error(w, "expected OTLP traces", http.StatusBadRequest)
-				return
-			}
-			a.webTraces.Add(1)
-		case "/v1/metrics":
-			var metrics metricexport.ExportMetricsServiceRequest
-			if err := proto.Unmarshal(data, &metrics); err != nil || len(metrics.GetResourceMetrics()) == 0 {
-				http.Error(w, "expected OTLP metrics", http.StatusBadRequest)
-				return
-			}
-			a.webMetrics.Add(1)
-		default:
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/x-protobuf")
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(receiver.Close)
-	return receiver.URL
 }
 
 func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) bool {
@@ -137,7 +98,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding core.SessionBinding, roleToken string) string {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding core.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -160,6 +121,12 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	conversation := corefixture.SeedTopicConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
 	mux := http.NewServeMux()
+	for signal, endpoint := range telemetryEndpoints {
+		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": endpoint})
+		})
+	}
 	mux.HandleFunc("GET /message-path-fixture", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": pathCore})

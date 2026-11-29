@@ -191,7 +191,6 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 	if ctx.Err() != nil {
 		return nil
 	}
-	config.WebOTLPEndpoint = os.Getenv("SUPERAGENT_WEB_OTLP_ENDPOINT")
 	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 	telemetry, err := newTelemetryRuntime(ctx, logger)
 	if err != nil {

@@ -1544,6 +1544,22 @@
         ],
         "type": "object"
       },
+      "ObserverTelemetryCapabilities": {
+        "additionalProperties": false,
+        "properties": {
+          "metrics": {
+            "type": "boolean"
+          },
+          "traces": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "traces",
+          "metrics"
+        ],
+        "type": "object"
+      },
       "OperationError": {
         "additionalProperties": false,
         "properties": {
@@ -9297,9 +9313,81 @@
         ]
       }
     },
+    "/apis/core/v1/telemetry/capabilities": {
+      "get": {
+        "operationId": "getTelemetryCapabilities",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObserverTelemetryCapabilities"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read enabled Web telemetry signals",
+        "tags": [
+          "Telemetry"
+        ]
+      },
+      "head": {
+        "operationId": "getTelemetryCapabilitiesHead",
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read enabled Web telemetry signals",
+        "tags": [
+          "Telemetry"
+        ]
+      }
+    },
     "/apis/core/v1/telemetry/metrics": {
       "post": {
-        "description": "Available when the Web OTLP gateway is configured. Accepts uncompressed Protobuf up to 1 MiB with a three-second deadline and request rate limits.",
+        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
         "operationId": "exportTelemetryMetrics",
         "requestBody": {
           "content": {
@@ -9606,7 +9694,7 @@
     },
     "/apis/core/v1/telemetry/traces": {
       "post": {
-        "description": "Available when the Web OTLP gateway is configured. Accepts uncompressed Protobuf up to 1 MiB with a three-second deadline and request rate limits.",
+        "description": "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
         "operationId": "exportTelemetryTraces",
         "requestBody": {
           "content": {

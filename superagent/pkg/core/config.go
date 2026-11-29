@@ -31,9 +31,7 @@ type Config struct {
 	ExternalURL      string                `mapstructure:"externalURL"`
 	ReadAllowedHosts []string              `mapstructure:"readAllowedHosts"`
 	// StorageMaxPages optionally bounds SQLite main database growth (4096-byte pages).
-	StorageMaxPages int `mapstructure:"storageMaxPages"`
-	// WebOTLPEndpoint is the runtime-only base URL of the Web OTLP receiver.
-	WebOTLPEndpoint string             `mapstructure:"-"`
+	StorageMaxPages int                `mapstructure:"storageMaxPages"`
 	OpenObserve     *OpenObserveConfig `mapstructure:"openobserve"`
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
 	ComposeTriggerStatus func(context.Context) TriggerStatuses           `mapstructure:"-"`
