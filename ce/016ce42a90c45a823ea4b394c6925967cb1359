@@ -1,0 +1,27 @@
+superagent/triggers/dws/message_test.go
+  s_2d973d78059022::t_a8eba200dfcf27 15
+superagent/triggers/dws/config.go
+  s_2d973d78059022::t_a8eba200dfcf27 67-68,140,148,153,164,174,178,181,183
+superagent/triggers/dws/identity.go
+  s_2d973d78059022::t_a8eba200dfcf27 38,105
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_2d973d78059022::t_a8eba200dfcf27 12,314,336
+superagent/triggers/dws/dws.go
+  s_2d973d78059022::t_a8eba200dfcf27 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce016ce42a90c45a823ea4b394c6925967cb1359",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
