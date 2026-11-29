@@ -1,0 +1,47 @@
+superagent/tests/system/browserfixture/fixture_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-11
+superagent/web/playwright.config.ts
+  s_e5ae56b88aff3a::t_df2cff5841d016 7,14,20
+scripts/build-offline-ci.sh
+  s_e5ae56b88aff3a::t_df2cff5841d016 55-57
+superagent/internal/corefixture/process.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 111
+superagent/tests/system/browserfixture/outbox_process_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-48
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-107
+superagent/tests/system/issue_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-267
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-325
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-175
+scripts/offline-test-report.mjs
+  s_e5ae56b88aff3a::t_df2cff5841d016 5-6,15,158,161
+scripts/test-superagent-web.sh
+  s_e5ae56b88aff3a::t_df2cff5841d016 3-23,35,39
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_df2cff5841d016 11-12,23,40-41,60,101
+superagent/tests/system/browserfixture/observer_router_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-28
+superagent/tests/system/fixture_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-11
+superagent/tests/system/browserfixture/process_test.go
+  s_e5ae56b88aff3a::t_df2cff5841d016 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "243e6d6355f4398a555bc85d9778ceec0155ea06",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
