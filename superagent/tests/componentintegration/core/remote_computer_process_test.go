@@ -1,0 +1,398 @@
+package core_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/mcp"
+
+	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+func readRemoteComputerSession(t *testing.T, massd *client.Client, binding core.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
+	t.Helper()
+	var session resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+	require.Equal(t, binding.SessionUID, session.Metadata.UID)
+	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false), RestrictLocalTools: new(true)}, session.Spec.Features)
+	require.Equal(t, session.Spec.Features, session.Status.EffectiveFeatures)
+	require.NotNil(t, session.Spec.MCPServers)
+	servers := *session.Spec.MCPServers
+	require.NotEmpty(t, servers)
+	headers := []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
+		FileKeyRef: &mcp.FileKeyRef{Path: corefixture.CapabilityPath(f, binding), Key: "AUTHORIZATION"},
+	}}}
+	require.Equal(t, runtime.MCPServer{
+		Name: "superagent", Type: runtime.MCPTransportHTTP, URL: endpoint + "/apis/mcp/core_tools", Headers: headers,
+	}, servers[0])
+	if binding.Role == "router" {
+		require.Len(t, servers, 1)
+		return session
+	}
+	require.Len(t, servers, 2)
+	require.Equal(t, runtime.MCPServer{
+		Name: "cua-mcp", Type: runtime.MCPTransportHTTP, URL: endpoint + "/apis/mcp/cua", Headers: headers,
+	}, servers[1])
+	return session
+}
+
+func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	f, operator := corefixture.EventFixture(t, endpoint)
+	corefixture.RemoteComputerFixtureFiles(t, f)
+	file, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+
+	// Initialize the Router binding with the old config. Core has never sent a
+	// create for it, so the first process can adopt the new config in place.
+	c, err := core.LoadConfig(f.Config)
+	require.NoError(t, err)
+	store, err := core.OpenStore(c, core.TelemetryOptions{})
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=json_set(spec,'$.mcpServers[0].url',
+		replace(json_extract(spec,'$.mcpServers[0].url'),'/apis/mcp/core_tools',?)) WHERE role='router'`, corefixture.LegacyRoleMCPPath)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	config := string(file) + fmt.Sprintf(corefixture.RemoteComputerFixture, "http://127.0.0.1:1")
+	corefixture.WriteFile(t, f.Config, config)
+	p := f.Start()
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, 1, routerBinding.Generation)
+	status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, corefixture.LegacyRoleMCPPath, corefixture.RoleToken(t, f, routerBinding), nil)
+	require.Equal(t, http.StatusNotFound, status)
+	readRemoteComputerSession(t, massd, routerBinding, f, p.Endpoint)
+	router := startRoleMCP(t, f, routerBinding)
+	topicBinding, _ := nativeWorkTopic(t, f, p, peer, router, "remote-computer")
+	originalTopicSession := readRemoteComputerSession(t, massd, topicBinding, f, p.Endpoint)
+	topic := startRoleMCP(t, f, topicBinding)
+	require.Len(t, queryTemplates(t, topic), 2)
+
+	for _, template := range []string{"default", "review"} {
+		request := corefixture.IssueInput(f.Dir, "make-remote-"+template)
+		request.Template, request.Start = template, true
+		work := mcpWork[core.WorkReceipt](t, topic, "create_issue", request)
+		require.NotNil(t, work.SessionBinding)
+		binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+		readRemoteComputerSession(t, massd, binding, f, p.Endpoint)
+		call := peer.next(t, "turn/start")
+		require.Equal(t, binding.SessionID, call.session)
+		call.accept()
+		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
+	}
+
+	var direct resource.Session
+	require.NoError(t, massd.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "direct", Name: "remote-computer"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.Dir}},
+	}, &direct))
+	require.Nil(t, direct.Spec.Features)
+	require.Nil(t, direct.Spec.MCPServers)
+	require.False(t, direct.Status.EffectiveFeatures.RestrictLocalToolsEnabled())
+
+	p.Stop(t, false)
+	var closed resource.Session
+	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: topicBinding.SessionID}, &closed))
+	require.Equal(t, "offline", string(closed.Status.State))
+	p = f.Start()
+	restarted := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
+	require.Equal(t, topicBinding.SessionID, restarted.SessionID)
+	require.Equal(t, topicBinding.SessionUID, restarted.SessionUID)
+	resumedTopic := readRemoteComputerSession(t, massd, restarted, f, p.Endpoint)
+	require.Equal(t, originalTopicSession.Spec, resumedTopic.Spec)
+	_, resumedByPeer := peer.resumeConfigs.Load(restarted.SessionID)
+	require.True(t, resumedByPeer)
+	p.Stop(t, false)
+
+	originalTopicSession = seedLegacyRoleSession(t, f, massd, topicBinding, originalTopicSession, func(spec *resource.SessionSpec) {
+		command := filepath.Join(f.Dir, "cua-mcp")
+		require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\nexit 1\n"), 0o700))
+		(*spec.MCPServers)[1] = runtime.MCPServer{
+			Name: "cua-mcp", Type: runtime.MCPTransportStdio, Command: command,
+			Args: []string{"--config", filepath.Join(f.Dir, "legacy-cua.yaml")},
+		}
+	})
+	topicBinding.SessionID = originalTopicSession.Status.SessionID
+	topicBinding.SessionUID = originalTopicSession.Metadata.UID
+	p = f.Start()
+	blocked := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "blocked")
+	require.Equal(t, topicBinding.ID, blocked.ID)
+	require.Equal(t, "remote_computer_configuration_changed", blocked.LastError)
+	require.Equal(t, routerBinding.SessionID, corefixture.WaitBinding(t, p, "router", "", "ready").SessionID)
+
+	message := corefixture.TriggerInput("held-for-remote-replacement")
+	message.Message.ThreadID, message.ReplyTarget = corefixture.FixtureThreadID("held-for-remote-replacement"), nil
+	source := corefixture.SubmitTriggerInput(t, p, f, message)
+	notice := peer.next(t, "turn/start")
+	require.Equal(t, routerBinding.SessionID, notice.session)
+	notice.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+	route := corefixture.NewRoute("hold-for-remote-replacement", []string{source.MessageID}, f.Dir)
+	route.Targets[0].Create, route.Targets[0].TopicID = nil, topicBinding.OwnerID
+	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	heldEvent := decision.Targets[0].EventIDs[source.MessageID]
+	require.NotEmpty(t, heldEvent)
+	require.Empty(t, corefixture.WaitWorkEvent(t, p, heldEvent, "pending").SentAt)
+	peer.quiet(t, 200*time.Millisecond)
+
+	operatorToken, err := os.ReadFile(operator)
+	require.NoError(t, err)
+	code, data := corefixture.Request(t, http.MethodPost, p.Endpoint, fmt.Sprintf("/apis/core/v1/session-bindings/%s/recoveries", blocked.ID),
+		strings.TrimSpace(string(operatorToken)), map[string]any{
+			"operationId": "retry-before-replace", "mode": "retry", "reconciliation": "Checked tool configuration",
+			"acceptPossibleDuplicate": true,
+		})
+	require.Equal(t, http.StatusConflict, code, "%s", data)
+	require.Contains(t, string(data), "role MCP or remote computer configuration changed")
+
+	recovery := corefixture.RecoveryFor("replace-remote-topic", "replace", blocked.ID)
+	recovery.StopRuntime = true
+	replaced := corefixture.RecoverRoleBinding(t, p, operator, recovery)
+	require.NotEmpty(t, replaced.ReplacementSessionBindingID)
+	fresh := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
+	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
+	require.NotEqual(t, topicBinding.SessionID, fresh.SessionID)
+	readRemoteComputerSession(t, massd, fresh, f, p.Endpoint)
+	resumed := peer.next(t, "turn/start")
+	require.Equal(t, fresh.SessionID, resumed.session)
+	batch := decodeInternalBatch(t, resumed)
+	require.True(t, slices.ContainsFunc(batch, func(event corefixture.InternalEvent) bool { return event.ID == heldEvent }))
+	resumed.answer <- nativeSubmitAnswer{complete: true}
+	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, heldEvent, "sent").SentAt)
+	recoveryEvents := corefixture.WorkEvents(t, p, "binding_recovered")
+	require.Len(t, recoveryEvents, 1)
+	recoveryID := recoveryEvents[0].ID
+	if !slices.ContainsFunc(batch, func(event corefixture.InternalEvent) bool { return event.ID == recoveryID }) {
+		next := peer.next(t, "turn/start")
+		require.Equal(t, fresh.SessionID, next.session)
+		decodeInternalBatch(t, next, recoveryID)
+		next.answer <- nativeSubmitAnswer{complete: true}
+	}
+	corefixture.WaitWorkEvent(t, p, recoveryID, "sent")
+	var previous resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: topicBinding.SessionID}, &previous))
+	require.Equal(t, "offline", string(previous.Status.State))
+	require.Equal(t, originalTopicSession.Spec, previous.Spec)
+}
+
+// Seed the original spec and identity together. MASS creates a real Session
+// with the older wire configuration while the test uses a controlled native peer.
+func seedLegacyRoleSession(t *testing.T, f *corefixture.Fixture, massd *client.Client, binding core.SessionBinding, original resource.Session, edit func(*resource.SessionSpec)) resource.Session {
+	t.Helper()
+	spec := original.Spec
+	edit(&spec)
+	var legacy resource.Session
+	require.NoError(t, massd.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: binding.Namespace, Name: binding.Name + "-legacy"},
+		Spec:     spec,
+	}, &legacy))
+	body, err := json.Marshal(spec)
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET spec=?,body=json_set(body,
+		'$.name',?,'$.sessionId',?,'$.sessionUid',?) WHERE id=?`,
+		body, legacy.Metadata.Name, legacy.Status.SessionID, legacy.Metadata.UID, binding.ID)
+	require.NoError(t, err)
+	return legacy
+}
+
+func TestLegacyBusinessMCPRouterReplacement(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	f, operator := corefixture.EventFixture(t, endpoint)
+	p := f.Start()
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	var original resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: router.SessionID}, &original))
+	p.Stop(t, false)
+
+	legacy := seedLegacyRoleSession(t, f, massd, router, original, func(spec *resource.SessionSpec) {
+		(*spec.MCPServers)[0].URL = p.Endpoint + corefixture.LegacyRoleMCPPath
+	})
+	p = f.Start()
+	blocked := corefixture.WaitBinding(t, p, "router", "", "blocked")
+	require.Equal(t, router.ID, blocked.ID)
+	require.Equal(t, legacy.Status.SessionID, blocked.SessionID)
+	require.Equal(t, "remote_computer_configuration_changed", blocked.LastError)
+
+	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("router-awaiting-mcp-replacement"))
+	require.Empty(t, corefixture.WaitWorkEvent(t, p, source.EventID, "pending").SentAt)
+	peer.quiet(t, 100*time.Millisecond)
+	recovery := corefixture.RecoveryFor("replace-legacy-router", "replace", blocked.ID)
+	recovery.StopRuntime = true
+	replaced := corefixture.RecoverRoleBinding(t, p, operator, recovery)
+	fresh := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
+	require.Equal(t, blocked.Generation+1, fresh.Generation)
+	require.NotEqual(t, legacy.Metadata.UID, fresh.SessionUID)
+	var current resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: fresh.SessionID}, &current))
+	require.Len(t, *current.Spec.MCPServers, 1)
+	require.Equal(t, p.Endpoint+"/apis/mcp/core_tools", (*current.Spec.MCPServers)[0].URL)
+	next := peer.next(t, "turn/start")
+	require.Equal(t, fresh.SessionID, next.session)
+	events := decodeInternalBatch(t, next, source.EventID)
+	next.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+	recoveries := corefixture.WorkEvents(t, p, "binding_recovered")
+	require.Len(t, recoveries, 1)
+	if !slices.ContainsFunc(events, func(event corefixture.InternalEvent) bool { return event.ID == recoveries[0].ID }) {
+		note := peer.next(t, "turn/start")
+		require.Equal(t, fresh.SessionID, note.session)
+		decodeInternalBatch(t, note, recoveries[0].ID)
+		note.answer <- nativeSubmitAnswer{complete: true}
+	}
+	corefixture.WaitWorkEvent(t, p, recoveries[0].ID, "sent")
+	var old resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: legacy.Status.SessionID}, &old))
+	require.Equal(t, "offline", string(old.Status.State))
+	require.Equal(t, legacy.Spec, old.Spec)
+}
+
+func TestRemoteComputerHTTPDirectory(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, _ := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	corefixture.RemoteComputerFixtureFiles(t, f)
+	var upstream atomic.Int32
+	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redirect-target" {
+			t.Error("Core followed the Relay directory redirect")
+			http.Error(w, "redirect target", http.StatusTeapot)
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/proxy/cua/relay/v1/machines" {
+			t.Errorf("unexpected directory request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		auth := r.Header.Values("Authorization")
+		if len(auth) != 1 || auth[0] != "Bearer "+corefixture.RelayAdminFixture {
+			t.Error("directory request did not carry exactly the administrator credential")
+			http.Error(w, "bad authorization", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch upstream.Load() {
+		case 0:
+			_, _ = w.Write([]byte(`[]`))
+		case 1:
+			_, _ = w.Write([]byte(`[{"id":"machine-02"},{"id":"machine-01","name":"Online One","url":"https://private-relay/m/machine-01"}]`))
+		case 2:
+			_, _ = w.Write([]byte(`[{"id":"machine-02","name":"name ` + corefixture.RelayAccessFixture + `"}]`))
+		case 3:
+			http.Error(w, corefixture.RelayAdminFixture, http.StatusUnauthorized)
+		case 4:
+			http.Error(w, corefixture.RelayAccessFixture, http.StatusServiceUnavailable)
+		case 5:
+			http.Redirect(w, r, "/redirect-target", http.StatusTemporaryRedirect)
+		default:
+			_, _ = w.Write([]byte(`null`))
+		}
+	}))
+	defer relay.Close()
+	corefixture.WriteTestCA(t, f, relay.Certificate())
+	file, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, string(file)+fmt.Sprintf(corefixture.RemoteComputerFixture, relay.URL)+"    caFile: ./relay-ca.pem\n")
+	p := f.Start()
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	topic, _ := nativeWorkTopic(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
+	cuaToken := corefixture.RoleToken(t, f, topic)
+	requestCUA := func(method, session, payload string) (http.Header, []byte) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, p.Endpoint+"/apis/mcp/cua", strings.NewReader(payload))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+cuaToken)
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
+		if session != "" {
+			req.Header.Set("Mcp-Session-Id", session)
+		}
+		response, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer response.Body.Close()
+		body, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		require.Less(t, response.StatusCode, 300, "%s", body)
+		return response.Header, body
+	}
+	headers, _ := requestCUA(http.MethodPost, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
+	session := headers.Get("Mcp-Session-Id")
+	require.NotEmpty(t, session)
+	requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	_, tools := requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	require.Contains(t, string(tools), "list_computers")
+	const toolCall = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_computers","arguments":{}}}`
+	for _, tc := range []struct {
+		state int32
+		want  string
+		fail  bool
+	}{
+		{0, `{"computers":[]}`, false},
+		{1, `{"computers":[{"computer_id":"machine-01","name":"Online One","online":true},{"computer_id":"machine-02","online":true}]}`, false},
+		{2, `{"computers":[{"computer_id":"machine-02","name":"name [redacted]","online":true}]}`, false},
+		{3, "rejected the administrator credential", true},
+		{4, "cannot reach the Relay directory (HTTP 503)", true},
+		{5, "returned a redirect", true},
+		{6, "invalid machine directory", true},
+	} {
+		upstream.Store(tc.state)
+		_, body := requestCUA(http.MethodPost, session, toolCall)
+		var response struct {
+			Result struct {
+				Structured json.RawMessage `json:"structuredContent"`
+				IsError    bool            `json:"isError"`
+			}
+		}
+		require.NoError(t, json.Unmarshal(body, &response))
+		require.Equal(t, tc.fail, response.Result.IsError, "%s", body)
+		if tc.fail {
+			require.Contains(t, string(body), tc.want)
+		} else {
+			require.JSONEq(t, tc.want, string(response.Result.Structured))
+		}
+		for _, private := range []string{corefixture.RelayAdminFixture, corefixture.RelayAccessFixture, "private-relay", relay.URL} {
+			require.NotContains(t, string(body), private)
+		}
+	}
+	_, rejected := requestCUA(http.MethodPost, session, strings.Replace(toolCall, `"arguments":{}`, `"arguments":{"relayURL":"https://ignored.test"}`, 1))
+	require.Contains(t, string(rejected), "unexpected additional properties")
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Endpoint+"/apis/mcp/cua", http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+cuaToken)
+	req.Header.Set("Mcp-Session-Id", session)
+	stream, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer stream.Body.Close()
+	require.Equal(t, http.StatusOK, stream.StatusCode)
+	p.Stop(t, false)
+	_, err = io.Copy(io.Discard, stream.Body)
+	require.NoError(t, err)
+}

@@ -1,0 +1,42 @@
+package corefixture
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+const (
+	ScheduledTaskPast  = "2020-01-02T08:00:00.012+08:00"
+	ScheduledTaskLater = "2090-01-02T08:00:00.012+08:00"
+)
+
+func ScheduledTaskInput(op, runAt string) core.CreateScheduledTaskRequest {
+	return core.CreateScheduledTaskRequest{
+		OperationID: op,
+		Schedule:    core.ScheduledTaskSchedule{Type: "once", RunAt: runAt},
+		Content:     []events.ContentBlock{events.Text("Review the build evidence.")},
+	}
+}
+
+func ScheduledTaskRevision(op string, task core.ScheduledTask) core.ScheduledTaskRevision {
+	return core.ScheduledTaskRevision{OperationID: op, ScheduledTaskID: task.ID, ExpectedRevision: task.Revision}
+}
+
+func ScheduledTaskGetArgs(id string) map[string]string {
+	return map[string]string{"scheduledTaskId": id}
+}
+
+func WaitScheduledTask(t *testing.T, p *Process, token, id, status string) core.ScheduledTask {
+	t.Helper()
+	var task core.ScheduledTask
+	require.Eventually(t, func() bool {
+		task = RoleWork[core.ScheduledTask](t, p, token, "get_scheduled_task", ScheduledTaskGetArgs(id))
+		return task.Status == status
+	}, 6*time.Second, 25*time.Millisecond, "ScheduledTask %s should be %s", id, status)
+	return task
+}

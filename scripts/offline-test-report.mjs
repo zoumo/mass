@@ -9,8 +9,10 @@ const [directory, mode = 'offline'] = process.argv.slice(2)
 const job = Object.hasOwn(testJobs, mode) ? mode : undefined
 const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.json'))
 const scale = 'massd/pkg/eventstore/file'
+const coreIntegration = 'superagent/tests/componentintegration/core'
 const requiredGo = {
-  [core]: ['TestSystemIssueQuotedReply', 'TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
+  [core]: ['TestSystemIssueQuotedReply'],
+  [coreIntegration]: ['TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
   [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite', 'TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],
@@ -132,7 +134,7 @@ function readGo(file, configuration, required, selection, layer) {
   for (const row of cases.values()) {
     if (configuration === 'go-race' && expectedSkip(row.package, row.test)) {
       if (row.status !== 'skip') problems.push(`${row.test}: expected to skip in the race suite`)
-    } else if (row.status === 'skip' && !(row.package === core && row.test === 'TestOperatorAndEmbeddedMASSViaDeploymentAddress')) {
+    } else if (row.status === 'skip' && !(row.package === coreIntegration && row.test === 'TestOperatorAndEmbeddedMASSViaDeploymentAddress')) {
       problems.push(`${row.package} ${row.test}: unexpected skip`)
     }
     if (row.status === 'incomplete') problems.push(`${row.package} ${row.test}: missing terminal event`)

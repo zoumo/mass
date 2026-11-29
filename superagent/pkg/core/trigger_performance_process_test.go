@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/testpeer/daemon"
+	"github.com/zoumo/mass/superagent/internal/corefixture"
 )
 
 type dispatchPerfConfig struct {
@@ -75,7 +76,7 @@ type dispatchPhase struct {
 	SettlementLatencyNS  dispatchLatency `json:"settlement_latency_ns"`
 	RSSBeforeBytes       uint64          `json:"core_rss_before_bytes"`
 	RSSAfterBytes        uint64          `json:"core_rss_after_offering_bytes"`
-	messages             []pressureMessage
+	messages             []corefixture.PressureMessage
 	start, end           time.Time
 }
 
@@ -117,11 +118,11 @@ func TestTriggerDispatchPerformance(t *testing.T) {
 	require.NotEqual(t, "true", report.CoreBuild["-race"])
 	require.NotContains(t, strings.Split(report.CoreBuild["-tags"], ","), "coretest")
 
-	var test *dispatchPressure
+	var test *corefixture.DispatchPressure
 	t.Cleanup(func() {
-		report.CleanupVerified = test != nil && test.cleaned
+		report.CleanupVerified = test != nil && test.Cleaned
 		if test != nil {
-			report.RejectedPeerBatches = test.rejected.Load()
+			report.RejectedPeerBatches = test.Rejected.Load()
 		}
 		report.Passed = !t.Failed() && report.CleanupVerified && report.RecoveryVerified
 		data, err := json.MarshalIndent(report, "", "  ")
@@ -131,8 +132,8 @@ func TestTriggerDispatchPerformance(t *testing.T) {
 			require.NoError(t, os.WriteFile(*perfReport, append(data, '\n'), 0o600))
 		}
 	})
-	test = newDispatchPressure(t, *perfCore)
-	pid := &osprocess.Process{Pid: int32(test.process.cmd.Process.Pid)}
+	test = corefixture.NewDispatchPressure(t, *perfCore)
+	pid := &osprocess.Process{Pid: int32(test.Process.Cmd.Process.Pid)}
 	payload := strings.Repeat("x", cfg.EventBytes)
 	offer := func(name string, duration time.Duration, concurrency int) *dispatchPhase {
 		phase := &dispatchPhase{Name: name, Concurrency: concurrency}
@@ -141,11 +142,11 @@ func TestTriggerDispatchPerformance(t *testing.T) {
 		return phase
 	}
 	settle := func(phases ...*dispatchPhase) {
-		groups := make([][]pressureMessage, len(phases))
+		groups := make([][]corefixture.PressureMessage, len(phases))
 		for i, phase := range phases {
 			groups[i] = phase.messages
 		}
-		test.verifySettled(groups)
+		test.VerifySettled(groups)
 		for _, phase := range phases {
 			phase.recordSettlement()
 		}
@@ -155,31 +156,31 @@ func TestTriggerDispatchPerformance(t *testing.T) {
 	}
 	settle(offer("steady", cfg.Duration, cfg.Concurrency))
 
-	test.pressured.Store(true)
+	test.Pressured.Store(true)
 	ramp := offer("pressure_step_1", cfg.Duration, 2*cfg.Concurrency)
-	ramp.BacklogAtReadback = test.backlog(ramp.messages)
+	ramp.BacklogAtReadback = test.Backlog(ramp.messages)
 	peak := offer("pressure_step_2", cfg.Duration, 4*cfg.Concurrency)
-	peak.BacklogAtReadback = test.backlog(ramp.messages, peak.messages)
+	peak.BacklogAtReadback = test.Backlog(ramp.messages, peak.messages)
 	require.Greater(t, peak.BacklogAtReadback, ramp.BacklogAtReadback)
-	test.checkIndependent("performance-pressure-probe")
+	test.CheckIndependent("performance-pressure-probe")
 	report.IsolationVerified = true
 
-	test.pressured.Store(false)
+	test.Pressured.Store(false)
 	recovery := offer("downshift", cfg.Duration, cfg.Concurrency)
 	settle(ramp, peak, recovery)
 	report.RecoveryVerified = true
 }
 
-func (p *dispatchPhase) offer(test *dispatchPressure, payload string, duration, interval time.Duration, pid *osprocess.Process) {
-	test.t.Helper()
+func (p *dispatchPhase) offer(test *corefixture.DispatchPressure, payload string, duration, interval time.Duration, pid *osprocess.Process) {
+	test.T.Helper()
 	readRSS := func() uint64 {
-		info, err := pid.MemoryInfoWithContext(test.t.Context())
-		require.NoError(test.t, err)
-		require.Positive(test.t, info.RSS)
+		info, err := pid.MemoryInfoWithContext(test.T.Context())
+		require.NoError(test.T, err)
+		require.Positive(test.T, info.RSS)
 		return info.RSS
 	}
 	p.RSSBeforeBytes = readRSS()
-	before := test.rejected.Load()
+	before := test.Rejected.Load()
 	p.start = time.Now()
 	for slot := range (duration-1)/interval + 1 {
 		target := p.start.Add(slot * interval)
@@ -189,7 +190,7 @@ func (p *dispatchPhase) offer(test *dispatchPressure, payload string, duration, 
 			p.DelayedBursts++
 		}
 		// Preserve the nominal window when the last burst finishes early.
-		p.messages = append(p.messages, test.burst(p.Name+"-"+strconv.Itoa(len(p.messages)), pressureThread, payload, p.Concurrency)...)
+		p.messages = append(p.messages, test.Burst(p.Name+"-"+strconv.Itoa(len(p.messages)), corefixture.PressureThread, payload, p.Concurrency)...)
 		p.Accepted = len(p.messages)
 	}
 	if left := time.Until(p.start.Add(duration)); left > 0 {
@@ -197,25 +198,25 @@ func (p *dispatchPhase) offer(test *dispatchPressure, payload string, duration, 
 	}
 	p.end = time.Now()
 	p.OfferWindowNS = p.end.Sub(p.start).Nanoseconds()
-	p.RejectedPeerBatches = test.rejected.Load() - before
+	p.RejectedPeerBatches = test.Rejected.Load() - before
 	p.AcceptedPerSecond = float64(p.Accepted) / p.end.Sub(p.start).Seconds()
-	p.AdmissionLatencyNS = dispatchPercentiles(p.messages, func(m pressureMessage) time.Duration { return m.admitted.Sub(m.started) })
+	p.AdmissionLatencyNS = dispatchPercentiles(p.messages, func(m corefixture.PressureMessage) time.Duration { return m.Admitted.Sub(m.Started) })
 	p.RSSAfterBytes = readRSS()
 }
 
 func (p *dispatchPhase) recordSettlement() {
 	for _, message := range p.messages {
-		if !message.sent.After(p.end) {
+		if !message.Sent.After(p.end) {
 			p.SettledInOfferWindow++
 		}
 	}
 	p.Settled = len(p.messages)
 	p.SettledPerSecond = float64(p.SettledInOfferWindow) / p.end.Sub(p.start).Seconds()
-	p.SettlementLatencyNS = dispatchPercentiles(p.messages, func(m pressureMessage) time.Duration { return m.sent.Sub(m.started) })
+	p.SettlementLatencyNS = dispatchPercentiles(p.messages, func(m corefixture.PressureMessage) time.Duration { return m.Sent.Sub(m.Started) })
 	p.messages = nil
 }
 
-func dispatchPercentiles(messages []pressureMessage, latency func(pressureMessage) time.Duration) dispatchLatency {
+func dispatchPercentiles(messages []corefixture.PressureMessage, latency func(corefixture.PressureMessage) time.Duration) dispatchLatency {
 	values := make([]int64, len(messages))
 	for i, message := range messages {
 		values[i] = latency(message).Nanoseconds()
