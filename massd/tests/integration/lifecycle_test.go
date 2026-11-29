@@ -16,7 +16,6 @@ import (
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -103,7 +102,7 @@ func lifecycleService(t *testing.T, dir string) (*service.Service, *massdtest.Fi
 		st.Meta, st.Events, reg,
 		service.Options{
 			SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-			InteractionPolicy:  prototype.AutoApprovePermissions,
+			InteractionPolicy:  approveFixtureToolCall,
 		},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(ctx(t))); require.NoError(t, st.Close()) })

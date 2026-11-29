@@ -13,7 +13,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
-	"github.com/zoumo/mass/massd/pkg/runtime/recovery"
+	"github.com/zoumo/mass/massd/pkg/runtime/internal/recovery"
 )
 
 type lifecycleProvider struct {

@@ -19,7 +19,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -35,6 +34,13 @@ const (
 	// incomplete cleanup and retains the Handler for an explicit retry.
 	stateHandlerCloseTimeout = time.Second
 )
+
+// EventStore is the persistence interface used by Service to commit and read Session history.
+type EventStore interface {
+	GetSyncProgress(string) (*string, error)
+	Append(string, []events.SessionEvent) (*string, error)
+	ListHistory(string, store.HistoryQuery) (store.HistoryPage, error)
+}
 
 // RuntimeService and SessionService share an owner, without transport objects.
 type RuntimeService interface {
@@ -152,7 +158,7 @@ type sessionBroadcast struct {
 type Service struct {
 	policy      InteractionPolicy
 	meta        metastore.MetaStore
-	history     eventstore.EventStore
+	history     EventStore
 	registry    *runtime.Registry
 	startup     sync.Mutex
 	mu          sync.Mutex
@@ -167,7 +173,7 @@ type Service struct {
 }
 
 // NewWithOptions assembles explicit application policy and time dependencies.
-func NewWithOptions(meta metastore.MetaStore, history eventstore.EventStore, registry *runtime.Registry, options Options) *Service {
+func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runtime.Registry, options Options) *Service {
 	clock := options.Clock
 	if clock == nil {
 		clock = systemClock{}

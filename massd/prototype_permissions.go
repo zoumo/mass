@@ -1,13 +1,10 @@
-// Package prototype contains explicit policies for the offline prototype.
-package prototype
+package massd
 
-import (
-	"github.com/zoumo/mass/massd/pkg/events"
-)
+import "github.com/zoumo/mass/massd/pkg/events"
 
-// AutoApprovePermissions selects one-time approval for requests correlated to
+// autoApprovePrototypePermissions selects one-time approval for requests correlated to
 // a tool call. Standalone permissions and questions require an explicit answer.
-func AutoApprovePermissions(p events.InteractionRequested) (map[string]any, bool) {
+func autoApprovePrototypePermissions(p events.InteractionRequested) (map[string]any, bool) {
 	if p.Request.Kind != events.InteractionPermission || p.Request.ToolCallID == "" {
 		return nil, false
 	}

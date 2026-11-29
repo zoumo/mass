@@ -1,4 +1,4 @@
-// testdws is an executable-boundary fixture. It never connects to DingTalk.
+// The DWS fixture simulates the CLI for process tests. It never connects to DingTalk.
 package main
 
 import (

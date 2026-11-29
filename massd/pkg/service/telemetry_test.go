@@ -20,7 +20,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/service"
 )
@@ -182,7 +181,7 @@ func TestEventFailureTelemetry(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
-			var history eventstore.EventStore = st.Events
+			var history service.EventStore = st.Events
 			if stage == "history_commit" {
 				history = &ticket06AppendFailure{EventStore: st.Events}
 			}
