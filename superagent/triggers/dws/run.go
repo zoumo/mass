@@ -125,35 +125,27 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	if err := enc.Encode(map[string]string{"status": "starting", "statusEndpoint": statusEndpoint.String(), "consumerState": st.get().Connection}); err != nil {
 		return err
 	}
-	if feedback != nil {
-		feedbackCtx, stopFeedback := context.WithCancel(ctx)
-		feedbackDone := make(chan struct{})
-		go func() {
-			defer close(feedbackDone)
-			feedback.run(feedbackCtx)
-		}()
-		defer func() {
-			stopFeedback()
-			<-feedbackDone
-		}()
-	}
+	feedbackCtx, stopFeedback := context.WithCancel(ctx)
+	feedbackDone := make(chan struct{})
+	go func() {
+		defer close(feedbackDone)
+		feedback.run(feedbackCtx)
+	}()
+	defer func() {
+		stopFeedback()
+		<-feedbackDone
+	}()
 	egressCtx, stopEgress := context.WithCancel(ctx)
 	defer stopEgress()
 	drain, cancelDrain := context.WithCancel(context.Background())
 	egressDone := make(chan struct{})
-	egressStarted := c.repliesEnabled()
-	if egressStarted {
-		go func() {
-			defer close(egressDone)
-			egress{config: c, core: core, evidence: evidence, log: emit, feedback: feedback}.run(egressCtx, drain)
-		}()
-	}
+	go func() {
+		defer close(egressDone)
+		egress{config: c, core: core, evidence: evidence, log: emit, feedback: feedback}.run(egressCtx, drain)
+	}()
 	defer func() {
 		stopEgress()
 		defer cancelDrain()
-		if !egressStarted {
-			return
-		}
 		select {
 		case <-egressDone:
 		case <-time.After(5 * time.Second):

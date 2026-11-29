@@ -290,7 +290,7 @@ func replyTarget(c dwsConfig, channel nativeReplyTarget) (peer string, allowed b
 	}
 	for _, group := range c.Groups {
 		if channel.ConversationID == group.ConversationID {
-			return "", group.ReplyEnabled && channel.Address["groupOpenConversationId"] == group.ConversationID
+			return "", channel.Address["groupOpenConversationId"] == group.ConversationID
 		}
 	}
 	peer = channel.Address["peerOpenDingtalkId"]

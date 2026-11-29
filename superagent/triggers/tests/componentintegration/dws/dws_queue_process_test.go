@@ -211,7 +211,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer offline.Close()
-	first := f.trigger(offline.URL, f.feedbackConfig, configure)
+	first := f.trigger(offline.URL, configure)
 	firstStatus := first.Endpoint(t, "statusEndpoint")
 	f.feed(1, "long-wait", "peer", "first queued")
 	f.feed(2, "awaiting", "peer", "second queued")
@@ -224,7 +224,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	killAdapter(t, first)
 
 	// Simulate a process stop between committing SQLite and saving feedback.
-	feedbackPath := filepath.Join(f.Dir, "feedback.json")
+	feedbackPath := database + ".feedback.json"
 	raw, err := os.ReadFile(feedbackPath)
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +263,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	}))
 	defer lost.Close()
 	emptyFeed := t.TempDir()
-	interrupted := f.triggerFeed(lost.URL, emptyFeed, f.feedbackConfig, configure)
+	interrupted := f.triggerFeed(lost.URL, emptyFeed, configure)
 	interruptedStatus := interrupted.Endpoint(t, "statusEndpoint")
 	original := f.message("long-wait")
 	f.feedbackPhase(egressConversation, "long-wait", feedbackThinking)
@@ -281,7 +281,7 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	if err := json.Unmarshal(feedback["records"], &records); err != nil || !observation(records[key]).Equal(observed) {
 		t.Fatalf("recovered feedback observation time changed: %v", err)
 	}
-	restarted := f.triggerFeed(f.Endpoint, emptyFeed, f.feedbackConfig, configure)
+	restarted := f.triggerFeed(f.Endpoint, emptyFeed, configure)
 	recoveredStatus := restarted.Endpoint(t, "statusEndpoint")
 	triggertest.Wait(t, "lost receipt replayed once with original IDs", func() bool {
 		s := snapshot(t, recoveredStatus)
@@ -292,8 +292,8 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	}
 	f.AssertRouted(original, 1)
 	f.feedbackPhase(egressConversation, "awaiting", feedbackThinking)
-	f.requireEmotion("long-wait", "thinking-id")
-	f.requireEmotion("awaiting", "thinking-id")
+	f.requireEmotion("long-wait", "思考")
+	f.requireEmotion("awaiting", "思考")
 }
 
 func TestDWSQueueWriteFailurePreservesCommittedRow(t *testing.T) {

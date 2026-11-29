@@ -85,6 +85,8 @@ func TestConfigCheckAndServeValidateYAML(t *testing.T) {
 		{"missing match", "direct: {}\n", "direct.match requires at least one rule"},
 		{"legacy direct enable", "direct: {enabled: true, match: [{prefix: hello}]}\n", "invalid configuration YAML on line"},
 		{"legacy self ID", "selfChat: {conversationId: old, match: [{prefix: hello}]}\n", "invalid configuration YAML on line"},
+		{"legacy reply switch", "groups: [{conversationId: group, replyEnabled: true, match: [{prefix: hello}]}]\n", "invalid configuration YAML on line"},
+		{"legacy feedback", validDirect + "feedback: false\n", "invalid configuration YAML on line"},
 		{"profile without account", "profile: corp\n" + validDirect, "DWS profile must be corpId:userId"},
 		{"empty matcher", "direct: {match: [{prefix: ''}]}\n", "invalid configuration YAML on line"},
 		{"null matcher in rule", "direct: {match: [{prefix: null, contains: a}]}\n", "invalid configuration YAML on line"},

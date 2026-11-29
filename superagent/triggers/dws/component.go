@@ -24,14 +24,11 @@ func Load(path string, section io.Reader, coreEndpoint string) (Component, error
 
 func (c Component) Describe() trigger.Descriptor {
 	d := c.config
-	paths := trigger.Descriptor{
+	return trigger.Descriptor{
 		Source:       d.Source,
 		CoreTokenEnv: coreTokenEnv, StatusListen: d.Listen, DatabasePath: d.DatabasePath,
+		FeedbackPath: d.feedbackPath(),
 	}
-	if d.Feedback != nil {
-		paths.FeedbackPath = d.Feedback.StatePath
-	}
-	return paths
 }
 
 func (c Component) Check(ctx context.Context, out io.Writer) error {
@@ -43,14 +40,9 @@ func (c Component) Check(ctx context.Context, out io.Writer) error {
 	if err := triggerdb.CheckDestination(paths.DatabasePath, dwsDatabaseIdentity(d)); err != nil {
 		return err
 	}
-	if paths.FeedbackPath != "" {
-		if err := triggerdb.CheckParent(paths.FeedbackPath); err != nil {
-			return fmt.Errorf("feedback.statePath: %w", err)
-		}
-		info, err := os.Stat(paths.FeedbackPath)
-		if !errors.Is(err, os.ErrNotExist) && (err != nil || !info.Mode().IsRegular()) {
-			return errors.New("feedback.statePath must be a regular file")
-		}
+	info, err := os.Stat(paths.FeedbackPath)
+	if !errors.Is(err, os.ErrNotExist) && (err != nil || !info.Mode().IsRegular()) {
+		return errors.New("DWS feedback state path must be a regular file")
 	}
 	return json.NewEncoder(out).Encode(map[string]any{
 		"status": "contract_checked", "version": version, "profileExplicit": c.config.Profile != "", "liveSubscriptionStarted": false,

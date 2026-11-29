@@ -28,7 +28,6 @@ type groupConfig struct {
 	ConversationID string      `yaml:"conversationId"`
 	Match          []matchRule `yaml:"match"`
 	Prompt         string      `yaml:"prompt,omitempty"`
-	ReplyEnabled   bool        `yaml:"replyEnabled,omitempty"`
 }
 
 type matchRule struct {
@@ -107,7 +106,6 @@ type dwsConfig struct {
 	Direct   *directConfig   `yaml:"direct,omitempty"`
 	SelfChat *selfChatConfig `yaml:"selfChat,omitempty"`
 	Groups   []groupConfig   `yaml:"groups,omitempty"`
-	Feedback *feedbackConfig `yaml:"feedback,omitempty"`
 
 	DWS           string `yaml:"-"`
 	Source        string `yaml:"-"`
@@ -170,34 +168,11 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 			return c, fmt.Errorf("%s.prompt exceeds 4096 UTF-8 bytes", scope)
 		}
 	}
-	if c.Feedback != nil {
-		c.Feedback.StatePath = trigger.ResolveSectionPath(absolute, c.Feedback.StatePath)
-		if !c.repliesEnabled() {
-			return c, errors.New("feedback requires a reply-enabled conversation scope")
-		}
-		if err := c.Feedback.validate(); err != nil {
-			return c, err
-		}
-		database := filepath.Clean(c.DatabasePath)
-		feedbackPath := filepath.Clean(c.Feedback.StatePath)
-		evidence := database + ".dws-sends"
-		if database == feedbackPath || feedbackPath == evidence || strings.HasPrefix(feedbackPath, evidence+string(filepath.Separator)) {
-			return c, errors.New("feedback.statePath must be separate from the queue and send evidence")
-		}
-	}
 	return c, nil
 }
 
-func (c dwsConfig) repliesEnabled() bool {
-	if c.Direct != nil || c.SelfChat != nil {
-		return true
-	}
-	for _, group := range c.Groups {
-		if group.ReplyEnabled {
-			return true
-		}
-	}
-	return false
+func (c dwsConfig) feedbackPath() string {
+	return c.DatabasePath + ".feedback.json"
 }
 
 func profileIDs(profile string) (corp, account string, err error) {
