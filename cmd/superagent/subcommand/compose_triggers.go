@@ -25,21 +25,27 @@ import (
 const triggerShutdownTimeout = 20 * time.Second
 
 type composeTrigger struct {
-	kind    string
-	config  []byte
-	binding triggers.Descriptor
+	kind          string
+	config        []byte
+	component     triggers.Component
+	binding       triggers.Descriptor
+	upstreamToken string
 }
 
-func (t composeTrigger) name() string { return "triggers." + t.kind }
+func (t *composeTrigger) name() string { return "triggers." + t.kind }
 
-func (t composeTrigger) command(ctx context.Context, executable, action, path, coreEndpoint string, environment []string) *exec.Cmd {
+func (t *composeTrigger) command(ctx context.Context, executable, action, path, coreEndpoint string, environment []string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, executable, "triggers", t.kind, action, "--config", path, "--compose-core-endpoint", coreEndpoint)
 	cmd.Stdin = bytes.NewReader(t.config)
+	if t.kind == triggers.GitHub {
+		// Compose supplies the same credential to preflight and serve over stdin.
+		cmd.Stdin = io.MultiReader(strings.NewReader(t.upstreamToken+"\n"), cmd.Stdin)
+	}
 	cmd.Env = environment
 	return cmd
 }
 
-func (t composeTrigger) check(ctx context.Context, executable, path, coreEndpoint string, environment []string) error {
+func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoint string, environment []string) error {
 	// Use the CLI's Component.Check with the same environment as the collector,
 	// including for any DWS CLI commands started by preflight.
 	ctx, cancel := context.WithTimeout(ctx, componentStartupTimeout)
@@ -98,6 +104,7 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 			return nil, fmt.Errorf("%s configuration (using core.listen): %w", t.name(), err)
 		}
 		t.binding = component.Describe()
+		t.component = component
 		if err := t.reserveState(statePaths); err != nil {
 			return nil, err
 		}
@@ -106,18 +113,19 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 	return configured, nil
 }
 
-func (t composeTrigger) validateUpstreamToken(config core.Config, triggerToken string) error {
-	if t.binding.UpstreamTokenEnv == "" {
-		return nil
+func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config core.Config, triggerToken string) error {
+	token, err := t.component.ResolveUpstreamToken(ctx)
+	if err != nil || token == "" {
+		return err
 	}
-	token := os.Getenv(t.binding.UpstreamTokenEnv)
-	if token == "" {
-		return fmt.Errorf("%s must contain a GitHub credential", t.binding.UpstreamTokenEnv)
+	if err := config.CheckUpstreamToken(token, triggerToken); err != nil {
+		return err
 	}
-	return config.CheckUpstreamToken(token, triggerToken)
+	t.upstreamToken = token
+	return nil
 }
 
-func (t composeTrigger) reserveState(paths map[string]string) error {
+func (t *composeTrigger) reserveState(paths map[string]string) error {
 	for _, suffix := range []string{"", ".lock", "-wal", "-shm", "-journal"} {
 		if err := reserveComposePath(paths, t.binding.DatabasePath+suffix, t.name()+" state database"); err != nil {
 			return err
@@ -171,7 +179,7 @@ func composeChildEnvironment(environment []string, configured []composeTrigger, 
 		name, _, _ := strings.Cut(item, "=")
 		scoped := false
 		for _, t := range configured {
-			if name == t.binding.CoreTokenEnv || (t.kind != kind && name == t.binding.UpstreamTokenEnv) {
+			if name == t.binding.CoreTokenEnv || name == t.binding.UpstreamTokenEnv {
 				scoped = true
 				break
 			}

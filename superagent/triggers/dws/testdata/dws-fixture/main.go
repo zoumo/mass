@@ -132,7 +132,7 @@ func identity(args []string) bool {
 		writeResult(map[string]any{"currentProfile": current})
 	case args[0] == "contact" && args[1] == "user" && len(args) > 2 && args[2] == "get-self":
 		corp, account, ok := strings.Cut(flag(args, "--profile"), ":")
-		if !ok || os.Getenv("SUPERAGENT_TRIGGER_TOKEN") != "" || os.Getenv("SUPERAGENT_GITHUB_TOKEN") != "" {
+		if !ok || os.Getenv("SUPERAGENT_TRIGGER_TOKEN") != "" {
 			os.Exit(2)
 		}
 		if mode == "mismatch" {

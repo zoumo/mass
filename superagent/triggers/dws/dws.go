@@ -411,7 +411,7 @@ func dwsEnvironment() []string {
 	var env []string
 	for _, item := range os.Environ() {
 		name, _, _ := strings.Cut(item, "=")
-		if name == coreTokenEnv || name == "SUPERAGENT_GITHUB_TOKEN" {
+		if name == coreTokenEnv {
 			continue
 		}
 		env = append(env, item)

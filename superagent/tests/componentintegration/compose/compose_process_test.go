@@ -1,6 +1,7 @@
 package compose_test
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -33,7 +34,8 @@ import (
 const (
 	composeFixtureDir   = "TEST_COMPOSE_FIXTURE_DIR"
 	composeCoreTokenEnv = "SUPERAGENT_TRIGGER_TOKEN"
-	composeGitHubEnv    = "SUPERAGENT_GITHUB_TOKEN"
+	composeGitHubEnv    = "TEST_GITHUB_CREDENTIAL"
+	composeGitHubConfig = "  github:\n    auth: {tokenEnv: " + composeGitHubEnv + "}\n"
 	composeTriggerToken = "fixture-trigger-credential-shared-across-adapters"
 	composeGitHubToken  = "fixture-github-graphql-credential"
 )
@@ -126,7 +128,12 @@ func runComposeFixture(dir string, args []string) int {
 			if path < 0 || endpoint < 0 {
 				return 1
 			}
-			_, err := triggers.Load(triggers.GitHub, args[path+1], os.Stdin, args[endpoint+1])
+			input := bufio.NewReader(os.Stdin)
+			token, err := input.ReadString('\n')
+			if err != nil || token != composeGitHubToken+"\n" {
+				return 1
+			}
+			_, err = triggers.Load(triggers.GitHub, args[path+1], input, args[endpoint+1])
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				return 1
@@ -322,6 +329,13 @@ func composeFixtureEnvironment(t *testing.T, self, dir string) []string {
 	t.Helper()
 	binDir := t.TempDir()
 	require.NoError(t, os.Symlink(self, filepath.Join(binDir, "dws")))
+	gh := `#!/bin/sh
+[ "$*" = "auth token --hostname github.com --user fixture-account" ] || exit 2
+[ -z "$GH_TOKEN$GITHUB_TOKEN$SUPERAGENT_TRIGGER_TOKEN" ] || exit 3
+printf 'gh\n' >> "$TEST_COMPOSE_FIXTURE_DIR/gh-calls"
+printf '%s\n' '` + composeGitHubToken + `'
+`
+	require.NoError(t, os.WriteFile(filepath.Join(binDir, "gh"), []byte(gh), 0o700))
 	return []string{
 		composeFixtureDir + "=" + dir,
 		composeCoreTokenEnv + "=ignored-inherited-trigger-value",
@@ -469,7 +483,7 @@ func composeFixtureConfig(coreListen string, github, dws bool) string {
 	}
 	config += "triggers:\n"
 	if github {
-		config += "  github: {}\n"
+		config += composeGitHubConfig
 	}
 	if dws {
 		config += `  dws:
@@ -504,10 +518,14 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		config string
+		gh     bool
 	}{
-		{"minimal", composeFixtureConfig("127.0.0.1:0", true, true)},
-		{"full", composeFixtureConfig("127.0.0.1:0", false, false) + `triggers:
+		{"tokenEnv", composeFixtureConfig("127.0.0.1:0", true, true), false},
+		{"ghUser", strings.Replace(composeFixtureConfig("127.0.0.1:0", true, true),
+			"tokenEnv: "+composeGitHubEnv+"}", "ghUser: fixture-account}\n    pollIntervalSeconds: 1", 1), true},
+		{"tokenFile", composeFixtureConfig("127.0.0.1:0", false, false) + `triggers:
   github:
+    auth: {tokenFile: ./github.token}
     pollIntervalSeconds: 120
     repos:
       - repo: example-org/service
@@ -522,10 +540,11 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
       - conversationId: group-fixture
         match: [{regex: '^ALERT '}]
         prompt: Read the alert
-`},
+`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "github.token"), []byte(composeGitHubToken+"\n"), 0o600))
 			env := append(composeFixtureEnvironment(t, self, dir), "TEST_GITHUB_ENDPOINT="+github.URL)
 			p := startComposeProcess(t, binary, dir, tc.config, env...)
 			// Core and both Trigger preflights run in sequence under the full race suite.
@@ -539,6 +558,12 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 			}
 			require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
 			require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
+			if tc.gh {
+				require.Equal(t, "gh\n", readComposeFile(t, filepath.Join(dir, "gh-calls")))
+			}
+			for _, path := range []string{p.stdout, p.logs} {
+				require.NotContains(t, readComposeFile(t, path), composeGitHubToken)
+			}
 		})
 	}
 }
@@ -750,7 +775,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 				for _, child := range []composeFixtureEvent{check, collector} {
 					require.Equal(t, p.cmd.Process.Pid, child.Parent)
 					require.True(t, child.TriggerToken)
-					require.Equal(t, [2]bool{true, true}, child.Env)
+					require.Equal(t, [2]bool{true, false}, child.Env)
 				}
 				require.Contains(t, collector.Args, startup.Endpoint)
 				require.Contains(t, composeHTTPBody(t, startup.TriggerEndpoints["github"]+"/status"), `"state":"stale"`)
@@ -770,11 +795,11 @@ func TestComposeProcessCombinations(t *testing.T) {
 				preflight := awaitComposeEvent(t, dir, "dws-cli:preflight")
 				require.Equal(t, check.PID, preflight.Parent)
 				require.False(t, preflight.TriggerToken)
-				require.Equal(t, [2]bool{}, preflight.Env)
+				require.Equal(t, [2]bool{false, !tc.github}, preflight.Env)
 				consumer := awaitComposeEvent(t, dir, "consumer:start")
 				require.Equal(t, collector.PID, consumer.Parent)
 				require.False(t, consumer.TriggerToken)
-				require.Equal(t, [2]bool{}, consumer.Env)
+				require.Equal(t, [2]bool{false, !tc.github}, consumer.Env)
 				endpoint := startup.TriggerEndpoints["dws"]
 				require.True(t, strings.HasPrefix(endpoint, "http://127.0.0.1:"), endpoint)
 				require.Contains(t, composeHTTPBody(t, endpoint+"/status"), `"connection":"connecting"`)
@@ -835,8 +860,9 @@ func TestComposeProcessPreflight(t *testing.T) {
 		name, old, new, errorText string
 		environment               []string
 	}{
-		{"unknown Trigger field", "  github: {}", "  github:\n    unused: PRIVATE-FIXTURE", "triggers.github configuration", nil},
-		{"removed GitHub repositories field", "  github: {}", "  github:\n    repositories: []", "triggers.github configuration", nil},
+		{"unknown Trigger field", composeGitHubConfig, composeGitHubConfig + "    unused: PRIVATE-FIXTURE\n", "triggers.github configuration", nil},
+		{"removed GitHub repositories field", composeGitHubConfig, composeGitHubConfig + "    repositories: []\n", "triggers.github configuration", nil},
+		{"missing GitHub auth", composeGitHubConfig, "  github: {}\n", "auth must specify exactly one", nil},
 		{"removed DWS selfChat selector", "    selfChat:", "    selfChat:\n      conversationId: PRIVATE-FIXTURE", "triggers.dws configuration", nil},
 		{"removed DWS feedback override", "  dws:", "  dws:\n    feedback: false", "triggers.dws configuration", nil},
 		{"credential shared across scopes", "", "", "triggers.github preflight: native service credentials must be distinct", []string{composeGitHubEnv + "=" + composeTriggerToken}},

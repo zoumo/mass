@@ -54,7 +54,6 @@ func TestConfigCheckAndServeValidateYAML(t *testing.T) {
 	t.Setenv("PATH", dwsPath)
 	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	t.Setenv(coreEndpointEnv, "http://127.0.0.1:1")
-	t.Setenv("SUPERAGENT_GITHUB_TOKEN", "secret-value")
 	validDirect := "direct:\n  match:\n    - prefix: 'please '\n"
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	write := func(config string) {
@@ -117,7 +116,6 @@ func TestConfigDefaultsAndIdentity(t *testing.T) {
 	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	t.Setenv(coreEndpointEnv, "https://core.example.test")
 	t.Setenv(coreTokenEnv, triggertest.Token)
-	t.Setenv("SUPERAGENT_GITHUB_TOKEN", "secret-value")
 	path := configFile(t, dwsConfig{SelfChat: &selfChatConfig{Match: allTextRules()}})
 	c, err := loadDWSConfig(path, nil, "")
 	if err != nil {

@@ -106,10 +106,23 @@ consumer exit, check that consumer through DWS before restarting.
    Use `repos` to limit the repositories. Each entry uses `repo` for its
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
    to accept all accessible repositories. `pollIntervalSeconds` defaults to 60.
-2. Supply a classic personal access token with `notifications` or `repo` scope
-   through `SUPERAGENT_GITHUB_TOKEN`. Private repositories and their Actions readback
-   require the corresponding `repo` access and any organization authorization.
-3. Run `check` and `serve`. The Trigger identifies the PAT owner through
+2. Configure one token source under `auth`. In Compose, use `triggers.github.auth`.
+
+   | Field | Value |
+   | --- | --- |
+   | `tokenFile` | A private regular file containing a GitHub access token. Relative paths start at the directory containing the YAML file. |
+   | `ghUser` | A GitHub.com username already authenticated with [GitHub CLI](https://cli.github.com/manual/gh_auth_login). Put `gh` on the service user's `PATH`. |
+   | `tokenEnv` | The name of an environment variable containing a GitHub access token. |
+
+   To migrate a launch that sets `SUPERAGENT_GITHUB_TOKEN`, set `auth.tokenEnv`
+   to that variable name or configure one of the other sources. Use a token with
+   `notifications` or `repo` scope. Private repositories and their Actions
+   readback require `repo` access and any organization authorization.
+
+   Startup reads the token once. Compose uses the same token for preflight and
+   serving. Restart after rotating a token or refreshing the GitHub CLI login.
+
+3. Run `check` and `serve`. The Trigger identifies the token owner through
    `GET /user`. `check` also reads the Notifications API. Query the local
    status origin printed by `serve` for successful polls, failed readbacks, PR
    tracking, backlog, and Core receipts.

@@ -124,8 +124,12 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 			return err
 		}
 	}
-	for _, trigger := range triggers {
-		if err := trigger.validateUpstreamToken(coreConfig, triggerToken); err != nil {
+	for i := range triggers {
+		trigger := &triggers[i]
+		if err := trigger.resolveUpstreamToken(ctx, coreConfig, triggerToken); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return fmt.Errorf("%s preflight: %w", trigger.name(), err)
 		}
 		err := trigger.check(ctx, superagent, path, coreEndpoint, composeChildEnvironment(environment, triggers, trigger.kind, triggerToken))
