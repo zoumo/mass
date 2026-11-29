@@ -11,6 +11,7 @@ import (
 type githubConfig struct {
 	Dir          string             `yaml:"-"`
 	CoreEndpoint string             `yaml:"-"`
+	Auth         map[string]string  `yaml:"auth"`
 	PollSeconds  int                `yaml:"pollIntervalSeconds,omitempty"`
 	Repositories []githubRepository `yaml:"repos,omitempty"`
 }

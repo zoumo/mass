@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
@@ -15,7 +14,10 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 )
 
-type Component struct{ config githubConfig }
+type Component struct {
+	config githubConfig
+	token  string
+}
 
 func Load(path string, section io.Reader, coreEndpoint string) (Component, error) {
 	c, err := loadGitHubConfig(path, section, coreEndpoint)
@@ -24,11 +26,26 @@ func Load(path string, section io.Reader, coreEndpoint string) (Component, error
 
 func (c Component) Describe() trigger.Descriptor {
 	g := c.config
+	var tokenEnv string
+	if g.Auth.TokenEnv != nil {
+		tokenEnv = *g.Auth.TokenEnv
+	}
 	return trigger.Descriptor{
 		Source:       githubSource,
-		CoreTokenEnv: coreTokenEnv, UpstreamTokenEnv: githubTokenEnv,
+		CoreTokenEnv: coreTokenEnv, UpstreamTokenEnv: tokenEnv,
 		StatusListen: githubStatusListen, DatabasePath: g.DatabasePath,
 	}
+}
+
+// ResolveUpstreamToken reads the configured authentication source at startup.
+func (c Component) ResolveUpstreamToken(ctx context.Context) (string, error) {
+	return c.config.Auth.resolve(ctx)
+}
+
+// WithUpstreamToken binds the credential already resolved by Compose.
+func (c Component) WithUpstreamToken(token string) Component {
+	c.token = token
+	return c
 }
 
 func (c Component) Check(ctx context.Context, out io.Writer) error {
@@ -40,7 +57,7 @@ func (c Component) Check(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	if _, _, _, err := api.notificationPage(ctx, time.Time{}, 1, 1); err != nil {
-		return fmt.Errorf("cannot read GitHub Notifications (classic PAT with notifications or repo scope): %w", err)
+		return fmt.Errorf("cannot read GitHub Notifications (token requires notifications or repo scope): %w", err)
 	}
 	return json.NewEncoder(out).Encode(map[string]string{"status": "notifications_checked"})
 }
@@ -55,9 +72,17 @@ func (c Component) Serve(ctx context.Context, out io.Writer) error {
 
 func (c Component) connect(ctx context.Context) (githubConfig, *githubAPI, *coreclient.Client, error) {
 	g := c.config
-	token, coreToken := os.Getenv(githubTokenEnv), os.Getenv(coreTokenEnv)
-	if token == "" || strings.ContainsAny(token, " \t\r\n") || token == coreToken {
-		return g, nil, nil, errors.New("SUPERAGENT_GITHUB_TOKEN must contain a non-whitespace PAT distinct from the Core token")
+	token := c.token
+	if token == "" {
+		var err error
+		token, err = c.ResolveUpstreamToken(ctx)
+		if err != nil {
+			return g, nil, nil, err
+		}
+	}
+	coreToken := os.Getenv(coreTokenEnv)
+	if token == coreToken {
+		return g, nil, nil, errors.New("GitHub token must be distinct from the Core token")
 	}
 	const timeout = 5 * time.Second
 	api := newGitHubAPI(githubEndpoint(), token, timeout)

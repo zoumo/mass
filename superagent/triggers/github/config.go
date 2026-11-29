@@ -13,7 +13,6 @@ import (
 
 const (
 	githubSource       = "github"
-	githubTokenEnv     = "SUPERAGENT_GITHUB_TOKEN"
 	coreTokenEnv       = "SUPERAGENT_TRIGGER_TOKEN"
 	coreEndpointEnv    = "SUPERAGENT_CORE_ENDPOINT"
 	githubStatusListen = "127.0.0.1:0"
@@ -23,6 +22,7 @@ type githubConfig struct {
 	AccountID    string             `yaml:"-"`
 	CoreEndpoint string             `yaml:"-"`
 	DatabasePath string             `yaml:"-"`
+	Auth         githubAuth         `yaml:"auth"`
 	PollSeconds  int                `yaml:"pollIntervalSeconds"`
 	Repositories []githubRepository `yaml:"repos"`
 }
@@ -44,6 +44,9 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 		return c, errors.New("cannot resolve GitHub Trigger configuration path")
 	}
 	c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
+	if err := c.Auth.validate(filepath.Dir(absolutePath)); err != nil {
+		return c, err
+	}
 	if section == nil {
 		coreEndpoint = os.Getenv(coreEndpointEnv)
 	}

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,10 +23,10 @@ func TestGitHubCheckProbesNotifications(t *testing.T) {
 	path := githubTestConfigFile(t, githubConfig{Dir: dir})
 	missingToken := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path)
 	missingToken.Env = append(os.Environ(), githubFixtureEnv("", coreEndpoint)...)
-	missingToken.Env = append(missingToken.Env, "SUPERAGENT_GITHUB_TOKEN=")
+	missingToken.Env = append(missingToken.Env, githubFixtureEnvName+"=")
 	output, err := missingToken.CombinedOutput()
 	require.Error(t, err)
-	require.Contains(t, string(output), "SUPERAGENT_GITHUB_TOKEN")
+	require.Contains(t, string(output), "auth.tokenEnv")
 	for _, code := range []int{http.StatusOK, http.StatusForbidden} {
 		provider := httptest.NewServer(githubFixtureHandler(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Query().Get("per_page") != "1" {
@@ -51,7 +52,7 @@ func TestGitHubCheckProbesNotifications(t *testing.T) {
 	require.ErrorIs(t, err, os.ErrNotExist)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	require.YAMLEq(t, "{}", string(data))
+	require.YAMLEq(t, "auth: {tokenEnv: "+githubFixtureEnvName+"}", string(data))
 	triggertest.Write(t, path, []byte("unknownOption: true\n"))
 	out, err := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path).CombinedOutput()
 	require.Error(t, err)
@@ -86,7 +87,9 @@ func TestGitHubStandaloneServeAndStatus(t *testing.T) {
 	}))
 	defer provider.Close()
 	dir := t.TempDir()
-	path := githubTestConfigFile(t, githubConfig{Dir: dir})
+	tokenPath := filepath.Join(dir, "github.token")
+	triggertest.Write(t, tokenPath, []byte(githubFixtureToken+"\n"))
+	path := githubTestConfigFile(t, githubConfig{Dir: dir, Auth: map[string]string{"tokenFile": "./github.token"}})
 	env := githubFixtureEnv(provider.URL, coreEndpoint)
 	serve := []string{"triggers", "github", "serve", "--config", path}
 	process := triggertest.Start(t, githubTestBinary(t), serve, env)
@@ -101,19 +104,68 @@ func TestGitHubStandaloneServeAndStatus(t *testing.T) {
 	require.FileExists(t, filepath.Join(dir, "trigger-state", "github.sqlite"))
 	triggertest.Terminate(t, process)
 
-	process = triggertest.Start(t, githubTestBinary(t), serve, append(env, "SUPERAGENT_GITHUB_TOKEN="+rotated))
+	triggertest.Write(t, tokenPath, []byte(rotated+"\n"))
+	process = triggertest.Start(t, githubTestBinary(t), serve, env)
 	endpoint = process.Endpoint(t, "statusEndpoint")
 	require.Equal(t, githubFixtureAccount, readGitHubStatus(t, endpoint).AccountID)
 	triggertest.Terminate(t, process)
 
+	triggertest.Write(t, tokenPath, []byte(different+"\n"))
 	for _, action := range []string{"check", "serve"} {
 		cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", action, "--config", path)
-		cmd.Env = append(os.Environ(), append(env, "SUPERAGENT_GITHUB_TOKEN="+different)...)
+		cmd.Env = append(os.Environ(), env...)
 		output, err := cmd.CombinedOutput()
 		require.Error(t, err)
 		require.Contains(t, string(output), "different source or account")
 		require.NotContains(t, string(output), different)
 	}
+	require.NoError(t, os.Chmod(tokenPath, 0o644))
+	cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path)
+	cmd.Env = append(os.Environ(), env...)
+	output, err := cmd.CombinedOutput()
+	require.Error(t, err)
+	require.Contains(t, string(output), "auth.tokenFile must be a readable private regular file")
+	require.NotContains(t, string(output), different)
+}
+
+func TestGitHubStandaloneResolvesGHUserOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	gh := `#!/bin/sh
+[ "$*" = "auth token --hostname github.com --user fixture-account" ] || exit 2
+[ -z "$GH_TOKEN$GITHUB_TOKEN$SUPERAGENT_TRIGGER_TOKEN" ] || exit 3
+printf 'gh\n' >> "$TEST_GH_CALLS"
+printf '%s\n' '` + githubFixtureToken + `'
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0o700))
+	logPath := filepath.Join(dir, "gh-calls")
+	path := githubTestConfigFile(t, githubConfig{
+		Dir: dir, PollSeconds: 1, Auth: map[string]string{"ghUser": "fixture-account"},
+	})
+	var polls atomic.Int32
+	provider := httptest.NewServer(githubFixtureHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		polls.Add(1)
+		githubFixtureJSON(w, []any{})
+	}, nil))
+	t.Cleanup(provider.Close)
+	env := append(githubFixtureEnv(provider.URL, "http://127.0.0.1:1"),
+		"PATH="+dir, "TEST_GH_CALLS="+logPath, "GH_TOKEN=ignored", "GITHUB_TOKEN=ignored")
+	process := triggertest.Start(t, githubTestBinary(t), []string{"triggers", "github", "serve", "--config", path}, env)
+	process.Endpoint(t, "statusEndpoint")
+	triggertest.Wait(t, "GitHub polls at least twice", func() bool { return polls.Load() >= 2 })
+	triggertest.Terminate(t, process)
+	calls, err := os.ReadFile(logPath)
+	require.NoError(t, err)
+	require.Equal(t, "gh\n", string(calls))
+
+	gh = "#!/bin/sh\nprintf '%s\\n' '" + githubFixtureToken + "' >&2\nexit 1\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gh"), []byte(gh), 0o700))
+	cmd := exec.CommandContext(t.Context(), githubTestBinary(t), "triggers", "github", "check", "--config", path)
+	cmd.Env = append(os.Environ(), env...)
+	output, err := cmd.CombinedOutput()
+	require.Error(t, err)
+	require.Contains(t, string(output), "auth.ghUser could not obtain a token from gh")
+	require.NotContains(t, string(output), githubFixtureToken)
 }
 
 // The local proxy refuses the HTTPS tunnel before the client can send a token.

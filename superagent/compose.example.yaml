@@ -1,4 +1,4 @@
-# Set SUPERAGENT_GITHUB_TOKEN to a GitHub PAT. Log in to DWS and put dws on PATH.
+# Log in to DWS and put dws on PATH.
 core:
   dataDir: ./superagent-core-data
   # Use an IP address or hostname with a port. Use :24370 for a wildcard.
@@ -53,6 +53,11 @@ core:
 
 triggers:
   github:
+    auth:
+      # Specify exactly one token source.
+      tokenFile: ./secrets/github.token
+      # ghUser: your-github-login
+      # tokenEnv: GITHUB_TRIGGER_TOKEN
     pollIntervalSeconds: 60
     # Omit repos to accept notifications from every accessible repository.
     repos:

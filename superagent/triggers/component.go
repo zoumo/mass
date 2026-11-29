@@ -62,6 +62,22 @@ func (c Component) selected() adapter {
 
 func (c Component) Describe() Descriptor { return c.selected().Describe() }
 
+// ResolveUpstreamToken reads the GitHub credential. DWS manages its own login.
+func (c Component) ResolveUpstreamToken(ctx context.Context) (string, error) {
+	if adapter, ok := c.adapter.(github.Component); ok {
+		return adapter.ResolveUpstreamToken(ctx)
+	}
+	return "", nil
+}
+
+// WithUpstreamToken binds the GitHub credential already resolved by Compose.
+func (c Component) WithUpstreamToken(token string) Component {
+	if adapter, ok := c.adapter.(github.Component); ok {
+		c.adapter = adapter.WithUpstreamToken(token)
+	}
+	return c
+}
+
 // Check verifies the configured credentials, state paths and local command contract.
 // State ownership and exclusive lock acquisition are checked when Serve opens the state.
 func (c Component) Check(ctx context.Context, out io.Writer) error {

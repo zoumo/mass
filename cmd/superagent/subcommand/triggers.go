@@ -1,9 +1,12 @@
 package subcommand
 
 import (
+	"bufio"
+	"errors"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -51,12 +54,25 @@ func newTriggerConfigCommand(kind, action string) *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			var section io.Reader
+			var upstreamToken string
 			if cmd.Flags().Changed("compose-core-endpoint") {
 				section = cmd.InOrStdin()
+				if kind == triggers.GitHub {
+					input := bufio.NewReader(section)
+					line, err := input.ReadString('\n')
+					if err != nil || len(line) <= 1 {
+						return errors.New("missing GitHub credential in Compose input")
+					}
+					upstreamToken = strings.TrimSuffix(line, "\n")
+					section = input
+				}
 			}
 			component, err := triggers.Load(kind, path, section, coreEndpoint)
 			if err != nil {
 				return err
+			}
+			if upstreamToken != "" {
+				component = component.WithUpstreamToken(upstreamToken)
 			}
 			if action == "check" {
 				return component.Check(ctx, cmd.OutOrStdout())

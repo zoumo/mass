@@ -1,5 +1,9 @@
-# Set SUPERAGENT_GITHUB_TOKEN to the GitHub PAT before starting the Trigger.
 # Standalone commands also use SUPERAGENT_CORE_ENDPOINT and SUPERAGENT_TRIGGER_TOKEN.
+auth:
+  # Specify exactly one token source.
+  tokenFile: ./secrets/github.token
+  # ghUser: your-github-login
+  # tokenEnv: GITHUB_TRIGGER_TOKEN
 pollIntervalSeconds: 60
 # Optional. Omit repos or set it to [] to accept notifications from
 # every repository accessible to the GitHub account.

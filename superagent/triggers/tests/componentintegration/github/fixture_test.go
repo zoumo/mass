@@ -21,6 +21,7 @@ import (
 const (
 	githubFixtureToken   = "fixture-token-github"
 	githubFixtureAccount = "9007199254740993"
+	githubFixtureEnvName = "TEST_GITHUB_CREDENTIAL"
 )
 
 type githubFixtureQuery struct {
@@ -180,6 +181,9 @@ func githubTestConfig(f *triggertest.CoreFixture) githubConfig {
 func githubTestConfigFile(t *testing.T, c githubConfig) string {
 	t.Helper()
 	path := filepath.Join(c.Dir, "github.yaml")
+	if c.Auth == nil {
+		c.Auth = map[string]string{"tokenEnv": githubFixtureEnvName}
+	}
 	cfg, err := yaml.Marshal(c)
 	require.NoError(t, err)
 	triggertest.Write(t, path, cfg)
@@ -196,7 +200,7 @@ func githubTestBinary(t *testing.T) string {
 func githubFixtureEnv(endpoint, core string) []string {
 	return []string{
 		"SUPERAGENT_CORE_ENDPOINT=" + core, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token,
-		"SUPERAGENT_GITHUB_TOKEN=" + githubFixtureToken,
+		githubFixtureEnvName + "=" + githubFixtureToken,
 		"TEST_GITHUB_ENDPOINT=" + endpoint, "GORACE=atexit_sleep_ms=0",
 	}
 }
