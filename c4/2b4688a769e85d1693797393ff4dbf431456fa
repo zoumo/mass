@@ -1,0 +1,26 @@
+massd/pkg/internal/fileio/fileio_test.go
+  s_f79677779f2306::t_92a502d1344f3e 1-27,29
+  s_f79677779f2306::t_a5379098007384 28
+massd/pkg/runtime/recovery/material_test.go
+  s_f79677779f2306::t_92a502d1344f3e 14-36
+massd/pkg/internal/fileio/fileio.go
+  s_f79677779f2306::t_92a502d1344f3e 72-79,94
+massd/pkg/runtime/recovery/material.go
+  s_f79677779f2306::t_92a502d1344f3e 16,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c42b4688a769e85d1693797393ff4dbf431456fa",
+  "prompts": {},
+  "sessions": {
+    "s_f79677779f2306": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22314-6fcf-7b71-b238-3670e7d0e030",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
