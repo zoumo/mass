@@ -1,0 +1,86 @@
+.mise/tasks/test/system-integration
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-70
+superagent/tests/systemintegration/README.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-26
+superagent/tests/componentintegration/performance/trigger_performance_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-229
+internal/testpeer/massdsmoke/smoke.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-366
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-214
+mise.toml
+  s_e5ae56b88aff3a::t_96023dd93465c2 23,30-35,37,39,43,58
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 19,25,37-38,55,96-97,99,111-113,122,130,134,139-140,154,186,197
+superagent/internal/watchdogfixture/process.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-136
+internal/recordingtest/codex.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 135,144-150,861
+massd/docs/acceptance.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 32,44,48
+.mise/tasks/test/acceptance
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-43
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-26
+scripts/offline-test-report.mjs
+  s_e5ae56b88aff3a::t_96023dd93465c2 5,21-22,362-364,372
+docs/development.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 82-85
+massd/docs/recording.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 19-28,38,41
+internal/recordingtest/gate.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 145,886
+superagent/internal/watchdogfixture/watchdog.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-156
+internal/recordingtest/registry.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 133
+internal/testpeer/massdsmoke/native.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-174
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_96023dd93465c2 13,15-18,32,38,44,50-51
+  s_e5ae56b88aff3a::t_4e572014f5a531 101
+internal/testpeer/massdsmoke/smoke_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-16
+massd/tests/acceptance/smoke/main.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-52
+superagent/tests/acceptance/README.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-19
+.mise/tasks/superagent/test/perf
+  s_e5ae56b88aff3a::t_96023dd93465c2 6
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 27,43-44,46,49,60,81,85-86,88,93,96,111,125,132-134,144,147,152-153,159-160,167,170-171,191,206-208,257,305,320
+internal/recordingtest/codex_diagnostic.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-51
+.mise/tasks/massd/diagnose/codex
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-22
+massd/tests/system/replay/claude_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-19
+massd/tests/system/replay/codex_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-15
+massd/tests/systemintegration/codex/diagnosis_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-15
+.mise/tasks/massd/test/smoke
+  s_e5ae56b88aff3a::t_96023dd93465c2 6
+internal/recordingtest/audit/gate_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-35
+massd/docs/candidate-smoke.md
+  s_e5ae56b88aff3a::t_96023dd93465c2 8,14,28
+massd/tests/systemintegration/recording/recording_test.go
+  s_e5ae56b88aff3a::t_96023dd93465c2 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8a1f58b4757f1131fb9be79b5d11ec426a0c1b67",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
