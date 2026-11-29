@@ -2,12 +2,17 @@ package entrypoints_test
 
 import (
 	"bytes"
+	"context"
+	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -17,6 +22,9 @@ import (
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	metricpb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/testpeer/replay"
@@ -49,9 +57,11 @@ func withPromptTraceScenario(t *testing.T, path, provider string) string {
 }
 
 type telemetryReceiver struct {
-	mu      sync.Mutex
-	traces  []*tracesvc.ExportTraceServiceRequest
-	metrics []*metricsvc.ExportMetricsServiceRequest
+	mu            sync.Mutex
+	traces        []*tracesvc.ExportTraceServiceRequest
+	metrics       []*metricsvc.ExportMetricsServiceRequest
+	traceTenants  []string
+	metricTenants []string
 }
 
 func (r *telemetryReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -63,25 +73,73 @@ func (r *telemetryReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch req.URL.Path {
-	case "/v1/traces":
+	case "/ingest/v1/traces":
 		data := new(tracesvc.ExportTraceServiceRequest)
 		if err := proto.Unmarshal(body, data); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		r.traces = append(r.traces, data)
-	case "/v1/metrics":
+		r.traceTenants = append(r.traceTenants, req.Header.Get("X-Test-Tenant"))
+	case "/ingest/v1/metrics":
 		data := new(metricsvc.ExportMetricsServiceRequest)
 		if err := proto.Unmarshal(body, data); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
 		r.metrics = append(r.metrics, data)
+		r.metricTenants = append(r.metricTenants, req.Header.Get("X-Test-Tenant"))
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-protobuf")
+}
+
+type grpcTraceReceiver struct {
+	tracesvc.UnimplementedTraceServiceServer
+	receiver *telemetryReceiver
+}
+
+func (r grpcTraceReceiver) Export(ctx context.Context, req *tracesvc.ExportTraceServiceRequest) (*tracesvc.ExportTraceServiceResponse, error) {
+	r.receiver.mu.Lock()
+	defer r.receiver.mu.Unlock()
+	r.receiver.traces = append(r.receiver.traces, req)
+	r.receiver.traceTenants = append(r.receiver.traceTenants, metadata.ValueFromIncomingContext(ctx, "x-test-tenant")...)
+	return &tracesvc.ExportTraceServiceResponse{}, nil
+}
+
+type grpcMetricReceiver struct {
+	metricsvc.UnimplementedMetricsServiceServer
+	receiver *telemetryReceiver
+}
+
+func (r grpcMetricReceiver) Export(ctx context.Context, req *metricsvc.ExportMetricsServiceRequest) (*metricsvc.ExportMetricsServiceResponse, error) {
+	r.receiver.mu.Lock()
+	defer r.receiver.mu.Unlock()
+	r.receiver.metrics = append(r.receiver.metrics, req)
+	r.receiver.metricTenants = append(r.receiver.metricTenants, metadata.ValueFromIncomingContext(ctx, "x-test-tenant")...)
+	return &metricsvc.ExportMetricsServiceResponse{}, nil
+}
+
+func startGRPCReceiver(t *testing.T, data *telemetryReceiver, certificate tls.Certificate) string {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	server := grpc.NewServer(grpc.Creds(credentials.NewTLS(&tls.Config{
+		MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate},
+	})))
+	tracesvc.RegisterTraceServiceServer(server, grpcTraceReceiver{receiver: data})
+	metricsvc.RegisterMetricsServiceServer(server, grpcMetricReceiver{receiver: data})
+	done := make(chan error, 1)
+	go func() {
+		done <- server.Serve(listener)
+	}()
+	t.Cleanup(func() {
+		server.Stop()
+		require.NoError(t, <-done)
+	})
+	return "https://" + listener.Addr().String() + "/"
 }
 
 func otlpAttribute(attrs []*commonpb.KeyValue, key string) string {
@@ -94,36 +152,64 @@ func otlpAttribute(attrs []*commonpb.KeyValue, key string) string {
 }
 
 func TestMassdOpenTelemetry(t *testing.T) {
-	for _, provider := range []string{"codex", "claude"} {
-		t.Run(provider, func(t *testing.T) {
+	for _, tc := range []struct{ provider, grpcSignal string }{
+		{provider: "codex", grpcSignal: "TRACES"},
+		{provider: "claude", grpcSignal: "METRICS"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
 			data := &telemetryReceiver{}
-			collector := httptest.NewServer(data)
+			collector := httptest.NewTLSServer(data)
 			t.Cleanup(collector.Close)
+			grpcEndpoint := startGRPCReceiver(t, data, collector.TLS.Certificates[0])
+			caFile := filepath.Join(t.TempDir(), "collector.pem")
+			caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: collector.Certificate().Raw})
+			require.NoError(t, os.WriteFile(caFile, caPEM, 0o600))
+
 			t.Setenv("OTEL_TRACES_EXPORTER", "otlp")
 			t.Setenv("OTEL_METRICS_EXPORTER", "otlp")
-			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL)
-			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
-			t.Setenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "")
-			t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf")
-			t.Setenv("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL", "http/protobuf")
+			t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", collector.URL+"/ingest")
+			t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+			t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "X-Test-Tenant=global%20tenant")
+			t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", caFile)
+			t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
+			for _, signal := range []string{"TRACES", "METRICS"} {
+				for _, setting := range []string{"ENDPOINT", "PROTOCOL", "HEADERS", "CERTIFICATE", "INSECURE"} {
+					t.Setenv("OTEL_EXPORTER_OTLP_"+signal+"_"+setting, "")
+				}
+			}
+			override := "OTEL_EXPORTER_OTLP_" + tc.grpcSignal + "_"
+			t.Setenv(override+"PROTOCOL", "grpc")
+			t.Setenv(override+"ENDPOINT", grpcEndpoint)
+			t.Setenv(override+"HEADERS", "X-Test-Tenant=signal%20tenant")
 			t.Setenv("OTEL_TRACES_SAMPLER", "always_on")
 			t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "100")
 			t.Cleanup(func() {
 				if !t.Failed() {
-					data.checkLifecycle(t, provider)
+					data.checkLifecycle(t, tc.provider, tc.grpcSignal)
 				}
 			})
 			s := &entrypointSuite{coldRuntime: true}
 			s.SetT(t)
 			s.SetupTest()
-			s.basic(provider)
+			s.basic(tc.provider)
 		})
 	}
 }
 
-func (r *telemetryReceiver) checkLifecycle(t *testing.T, provider string) {
+func (r *telemetryReceiver) checkLifecycle(t *testing.T, provider, grpcSignal string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for signal, tenants := range map[string][]string{"traces": r.traceTenants, "metrics": r.metricTenants} {
+		want := "global tenant"
+		if strings.EqualFold(signal, grpcSignal) {
+			want = "signal tenant"
+		}
+		require.NotEmpty(t, tenants, signal)
+		for _, tenant := range tenants {
+			require.Equal(t, want, tenant, signal)
+		}
+	}
+
 	var spans []*tracepb.Span
 	for _, batch := range r.traces {
 		for _, resource := range batch.GetResourceSpans() {
