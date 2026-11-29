@@ -1,0 +1,32 @@
+massd/pkg/runtime/internal/recovery/material.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 16,71
+massd/pkg/runtime/internal/recovery/material_test.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 14-36
+superagent/pkg/core/mcp_http.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 14,194,204,240,268
+superagent/pkg/core/mcp_tools.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 7,18,27,31-34,45,71-88
+massd/pkg/internal/fileio/fileio_test.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 1-29
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 216-217,219-229,239-240,246-268,290,297-298,346-355
+  s_e5ae56b88aff3a::t_c72cfef890fd44 238,241
+massd/pkg/internal/fileio/fileio.go
+  s_e5ae56b88aff3a::t_3f59233f343e88 72-79,94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e048ce69888bb334a52c3c91c0289500a1af6b3",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
