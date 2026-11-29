@@ -26,7 +26,6 @@ import (
 	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd"
 	"github.com/zoumo/mass/superagent/pkg/core"
-	"github.com/zoumo/mass/superagent/pkg/watchdog"
 )
 
 const (
@@ -82,12 +81,10 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 		diagnostics = &composeDiagnostics{output: diagnostics}
 	}
 
-	if config.watchdogInterval > 0 {
-		if err := watchdog.ReapOrphans(); err != nil {
-			return fmt.Errorf("cannot configure Watchdog process reaping: %w", err)
-		}
+	if config.watchdogInterval > 0 && coreConfig.Massd != nil {
+		return errors.New("watchdog requires Core embedded MASS")
 	}
-	statusServer, err := startComposeStatus(ctx, triggers, config.watchdogInterval > 0)
+	statusServer, err := startComposeStatus(ctx, triggers)
 	if err != nil {
 		return err
 	}
@@ -95,6 +92,9 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	arguments := []string{"serve", "--config", path, "--compose-config-stdin", "--compose-status-socket", statusServer.socket}
 	for _, trigger := range triggers {
 		arguments = append(arguments, "--compose-status-trigger", trigger.kind)
+	}
+	if config.watchdogInterval > 0 {
+		arguments = append(arguments, "--compose-watchdog-interval", config.watchdogInterval.String())
 	}
 	coreCommand := exec.CommandContext(context.Background(), superagent, arguments...)
 	coreCommand.Stdin, coreCommand.Stderr = bytes.NewReader(config.core), diagnostics
@@ -196,21 +196,12 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	if err := runningComposeChildren(children); err != nil {
 		return err
 	}
-	var watchdogChild *composeWatchdog
-	if config.watchdogInterval > 0 {
-		watchdogChild, err = startComposeWatchdog(superagent, coreEndpoint, config.watchdogInterval, statusServer.directory, sharedEnvironment, diagnostics, statusServer.recordWatchdog)
-		if err != nil {
-			return err
-		}
-		statusServer.registerWatchdog(watchdogChild.childProcess)
-		defer func() { result = errors.Join(result, watchdogChild.stop()) }()
-	}
 	if err := json.NewEncoder(cmd.OutOrStdout()).Encode(addresses); err != nil {
 		return err
 	}
 	startupComplete = true
 	logger := slog.New(slog.NewJSONHandler(diagnostics, nil))
-	return observeCompose(ctx, logger, server, triggerChildren, watchdogChild)
+	return observeCompose(ctx, logger, server, triggerChildren)
 }
 
 type composeStartup struct {
@@ -242,17 +233,13 @@ func runningComposeChildren(children []*childProcess) error {
 	return nil
 }
 
-func observeCompose(ctx context.Context, logger *slog.Logger, server *childProcess, triggers []*childProcess, watchdogChild *composeWatchdog) error {
+func observeCompose(ctx context.Context, logger *slog.Logger, server *childProcess, triggers []*childProcess) error {
 	exits := make(chan *childProcess, len(triggers))
 	for _, child := range triggers {
 		go func() {
 			<-child.done
 			exits <- child
 		}()
-	}
-	var watchdogDone <-chan struct{}
-	if watchdogChild != nil {
-		watchdogDone = watchdogChild.done
 	}
 	for {
 		select {
@@ -262,10 +249,6 @@ func observeCompose(ctx context.Context, logger *slog.Logger, server *childProce
 			return server.unexpectedExit()
 		case child := <-exits:
 			logger.Error("Trigger exited", "component", child.name, "error", child.unexpectedExit())
-		case <-watchdogDone:
-			logger.Error("Watchdog exited", "component", watchdogChild.name, "error", watchdogChild.unexpectedExit(),
-				"releaseUnconfirmed", watchdogChild.finish())
-			watchdogDone = nil
 		}
 	}
 }

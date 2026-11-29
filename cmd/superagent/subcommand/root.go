@@ -48,6 +48,7 @@ func New() *cobra.Command {
 	var composed bool
 	var statusSocket string
 	var statusTriggers []string
+	var watchdogInterval time.Duration
 	serve := &cobra.Command{Use: "serve", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		signals, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -66,17 +67,22 @@ func New() *cobra.Command {
 				return errors.New("status options require Compose configuration and a supervisor socket")
 			}
 			c.ComposeTriggerStatus = readComposeStatus(statusSocket, statusTriggers)
-			c.ComposeWatchdog = readComposeWatchdog(statusSocket)
 		}
+		if watchdogInterval > 0 && !composed {
+			return errors.New("watchdog interval requires Compose configuration")
+		}
+		c.WatchdogInterval = watchdogInterval
 		return runCore(signals, cmd, c)
 	}}
 	serve.Flags().StringVar(&config, "config", "", "YAML configuration file")
 	serve.Flags().BoolVar(&composed, "compose-config-stdin", false, "Read the Core configuration section from Compose")
 	serve.Flags().StringVar(&statusSocket, "compose-status-socket", "", "Private Compose status socket")
 	serve.Flags().StringArrayVar(&statusTriggers, "compose-status-trigger", nil, "Trigger managed by Compose")
+	serve.Flags().DurationVar(&watchdogInterval, "compose-watchdog-interval", 0, "Wait between Watchdog checks")
 	_ = serve.Flags().MarkHidden("compose-config-stdin")
 	_ = serve.Flags().MarkHidden("compose-status-socket")
 	_ = serve.Flags().MarkHidden("compose-status-trigger")
+	_ = serve.Flags().MarkHidden("compose-watchdog-interval")
 	_ = serve.MarkFlagRequired("config")
 	root.AddCommand(serve, newCompose(), newTriggers(), &cobra.Command{
 		Use:   "openapi",
@@ -183,7 +189,7 @@ func New() *cobra.Command {
 		observe.AddCommand(cmd)
 	}
 	root.AddCommand(observe)
-	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog(), newWatchdogAgentGuard())
+	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog())
 	return root
 }
 
@@ -192,6 +198,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 		return nil
 	}
 	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
+	config.WatchdogLogger = logger
 	telemetry, err := newTelemetryRuntime(ctx, logger)
 	if err != nil {
 		return err

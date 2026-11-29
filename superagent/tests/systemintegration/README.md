@@ -1,14 +1,14 @@
 # Verify Superagent external interfaces
 
-## Watchdog with real Codex
+## Watchdog with real Claude Code
 
-Set `SUPERAGENT_WATCHDOG_REAL_CODEX` to the authorized Codex executable.
-Supply the account's supported Codex authentication. Set `SUPERAGENT_CORE`
+Set `SUPERAGENT_WATCHDOG_REAL_CLAUDE` to the authorized Claude Code executable.
+Supply the account's supported Claude authentication. Set `SUPERAGENT_CORE`
 to reuse a Superagent binary. The test starts a local Core with temporary
 state and seeds the target Watchdog event.
 
 ```sh
-mise run test:system-integration -- superagent-watchdog-codex
+go test ./superagent/tests/systemintegration/watchdog -run '^TestWatchdogRealClaude$' -count=1
 ```
 
 Verify the Watchdog result cites the seeded event and reports confirmed

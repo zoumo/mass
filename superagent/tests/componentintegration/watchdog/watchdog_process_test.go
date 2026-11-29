@@ -2,35 +2,35 @@ package watchdog_test
 
 import (
 	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 	"github.com/zoumo/mass/superagent/internal/watchdogfixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
+const watchdogNamespace = "superagent-watchdog"
+
 func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && os.Args[1] == "app-server" {
-		if err := codexPeer(); err != nil {
+	if filepath.Base(os.Args[0]) == "claude" {
+		if clipeer.Version() {
+			return
+		}
+		if err := claudePeer(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -41,431 +41,329 @@ func TestMain(m *testing.M) {
 
 func TestWatchdogProcess(t *testing.T) {
 	binary := watchdogfixture.BuildSuperagent(t)
-	endpoint, db := watchdogfixture.StartCore(t)
+	peerDir, log := peerFixture(t, "suspected_missed_acceptance")
+	endpoint, token, db := watchdogfixture.StartCore(t, false)
 	require.Equal(t, core.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
 	watchdogfixture.SeedReports(t, db)
-	codex, log := peerFixture(t, "suspected_missed_acceptance")
-	descendants := wrapPeer(t, codex)
-	first := watchdogfixture.RunCLI(t, binary, endpoint, codex)
-	require.Equal(t, "finding", first.Status, "%+v", first)
-	require.Equal(t, "suspected_missed_acceptance", first.Reason)
-	require.Equal(t, "mass-t1-i9-r1", first.ReportID, "the oldest eligible notification is on the second page")
-	require.Equal(t, "mass-t1-i9", first.IssueID)
-	require.Equal(t, "mass-t1", first.TopicID)
-	require.Equal(t, 1, first.GoalRevision)
-	require.Equal(t, "evt-9", first.EventID)
-	require.WithinDuration(t, first.ObservedAt.Add(-2*time.Hour), first.SentAt, 10*time.Second)
-	require.NotEmpty(t, first.Recommendation)
 
-	second := watchdogfixture.RunCLI(t, binary, endpoint, codex)
-	require.Equal(t, first.ReportID, second.ReportID)
-	events := readPeerEvents(t, log)
-	require.Len(t, events, 6)
-	for i := 0; i < len(events); i += 3 {
-		require.Equal(t, []string{"initialize", "thread/start", "turn/start"}, []string{events[i].Method, events[i+1].Method, events[i+2].Method})
-		require.False(t, events[i].HasCoreCredentials)
-		require.True(t, events[i].HasAuthFile)
-		require.False(t, events[i].HasUserConfig)
-		require.True(t, events[i].HasProxy)
-		require.NoFileExists(t, filepath.Join(events[i].Home, ".codex", "auth.json"))
-		require.ErrorIs(t, syscall.Kill(events[i].PID, 0), syscall.ESRCH)
-		require.Contains(t, string(events[i+1].Params), `"ephemeral":true`)
-		require.Contains(t, string(events[i+1].Params), `"sandbox":"read-only"`)
-		require.Contains(t, string(events[i+2].Params), `"outputSchema":`)
-		require.Contains(t, string(events[i+2].Params), `\"notification\":`)
-		require.Contains(t, string(events[i+2].Params), `\"recentTopicActivity\":`)
-		require.Contains(t, string(events[i+2].Params), `\"reportId\":\"mass-t1-i9-r1\"`)
+	for range 2 {
+		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+		require.Equal(t, "finding", result.Status, "%+v", result)
+		require.Equal(t, "suspected_missed_acceptance", result.Reason)
+		require.Equal(t, "mass-t1-i9-r1", result.ReportID, "the oldest eligible notification is on the second page")
+		require.Equal(t, "mass-t1-i9", result.IssueID)
+		require.Equal(t, "mass-t1", result.TopicID)
+		require.Equal(t, 1, result.GoalRevision)
+		require.Equal(t, "evt-9", result.EventID)
+		require.WithinDuration(t, result.ObservedAt.Add(-2*time.Hour), result.SentAt, 10*time.Second)
+		require.Equal(t, "Review the fixture report.", result.Recommendation)
+		require.False(t, result.ReleaseUnconfirmed)
 	}
-	require.NotEqual(t, events[2].ThreadID, events[5].ThreadID)
-	require.NotEqual(t, events[0].Home, events[3].Home)
-	watchdogfixture.AssertReleased(t, descendantPIDs(descendants), 2)
+
+	turns := readPeerEvents(log)
+	require.Len(t, turns, 2)
+	require.NotEqual(t, turns[0].SessionID, turns[1].SessionID)
+	for _, turn := range turns {
+		require.Equal(t, os.Getpid(), turn.ParentPID, "Core owns the native process")
+		assertWatchdogPrompt(t, turn)
+		require.NoDirExists(t, turn.Cwd)
+	}
+	watchdogfixture.AssertReleased(t, []int{turns[0].PID, turns[1].PID}, 2)
+	require.FileExists(t, filepath.Join(peerDir, "mode"))
+
+	sessions := watchdogSessions(t, endpoint, token)
+	require.Len(t, sessions.Items, 2)
+	for _, session := range sessions.Items {
+		require.Equal(t, "claude", session.Spec.RuntimeRef)
+		require.NotNil(t, session.Spec.Config)
+		require.Empty(t, session.Spec.Config.Model)
+		require.Equal(t, "offline", string(session.Status.State))
+		require.Equal(t, resource.SessionReasonOwnerReleased, session.Status.Reason)
+	}
 }
 
 func TestWatchdogOutcomes(t *testing.T) {
 	binary := watchdogfixture.BuildSuperagent(t)
-	endpoint, db := watchdogfixture.StartCore(t)
-	codex, log := peerFixture(t, "unexpected")
-	result := watchdogfixture.RunCLI(t, binary, endpoint, codex)
+	peerDir, log := peerFixture(t, "unexpected")
+	endpoint, token, db := watchdogfixture.StartCore(t, false)
+	result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 	require.Equal(t, "no_finding", result.Status)
 	require.Equal(t, "no_candidate", result.Reason)
+	require.Empty(t, watchdogSessions(t, endpoint, token).Items)
 	require.NoFileExists(t, log)
 
 	watchdogfixture.SeedReports(t, db)
 	_, err := db.ExecContext(t.Context(), `UPDATE internal_events SET status='pending' WHERE event_id IN ('evt-8', 'evt-9')`)
 	require.NoError(t, err)
-	result = watchdogfixture.RunCLI(t, binary, endpoint, codex)
+	result = watchdogfixture.RunCLI(t, binary, endpoint, token)
 	require.Equal(t, "no_candidate", result.Reason, "old goal, blocker, accepted, canceled, too recent, pending and wrong Topic deliveries are ineligible")
 	require.NoFileExists(t, log)
-
 	_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET status='sent' WHERE event_id='evt-8'`)
 	require.NoError(t, err)
+
 	for _, scenario := range []struct {
-		outcome, status, reason string
+		mode, status, reason string
 	}{
 		{"normal_waiting", "no_finding", "normal_waiting"},
+		{"late-init", "no_finding", "normal_waiting"},
 		{"insufficient_evidence", "incomplete", "insufficient_evidence"},
 		{"invalid", "incomplete", "invalid_output"},
+		{"error", "incomplete", "agent_failed"},
 	} {
-		t.Run(scenario.outcome, func(t *testing.T) {
-			peer, trace := peerFixture(t, scenario.outcome)
-			assessment := watchdogfixture.RunCLI(t, binary, endpoint, peer)
-			require.Equal(t, scenario.status, assessment.Status, "%+v", assessment)
-			require.Equal(t, scenario.reason, assessment.Reason)
-			require.False(t, assessment.ReleaseUnconfirmed)
-			events := readPeerEvents(t, trace)
-			require.Len(t, events, 3)
-			require.ErrorIs(t, syscall.Kill(events[0].PID, 0), syscall.ESRCH)
-		})
-	}
-
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	deadEndpoint := "http://" + listener.Addr().String()
-	require.NoError(t, listener.Close())
-	result = watchdogfixture.RunCLI(t, binary, deadEndpoint, codex)
-	require.Equal(t, "incomplete", result.Status)
-	require.Equal(t, "core_read_failed", result.Reason)
-	require.NoFileExists(t, log)
-}
-
-func TestWatchdogStopsCodex(t *testing.T) {
-	binary := watchdogfixture.BuildSuperagent(t)
-	endpoint, db := watchdogfixture.StartCore(t)
-	watchdogfixture.SeedReports(t, db)
-	for _, reason := range []string{"timed_out", "canceled"} {
-		t.Run(reason, func(t *testing.T) {
-			codex, log := peerFixture(t, "hang")
-			descendants := wrapPeer(t, codex)
-			var extra []string
-			if reason == "timed_out" {
-				// The deadline includes starting the race-instrumented processes.
-				extra = []string{"--timeout=10s"}
-			}
-			cmd := watchdogfixture.Command(t, binary, endpoint, codex, extra...)
-			var stdout, stderr bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			process := watchdogfixture.StartProcess(t, cmd)
-			awaitComposeTurn(t, log, 1)
-			if reason == "canceled" {
-				require.NoError(t, syscall.Kill(-cmd.Process.Pid, syscall.SIGINT))
-			}
-			require.NoError(t, process.Wait(15*time.Second))
-			result := watchdogfixture.DecodeResult(t, stdout.Bytes())
-			require.Equal(t, "incomplete", result.Status)
-			require.Equal(t, reason, result.Reason)
+		t.Run(scenario.mode, func(t *testing.T) {
+			writePeerMode(t, peerDir, scenario.mode)
+			result := watchdogfixture.RunCLI(t, binary, endpoint, token)
+			require.Equal(t, scenario.status, result.Status, "%+v", result)
+			require.Equal(t, scenario.reason, result.Reason)
 			require.False(t, result.ReleaseUnconfirmed)
-			events := readPeerEvents(t, log)
-			require.Len(t, events, 3)
-			watchdogfixture.AssertReleased(t, []int{events[0].PID, events[0].ParentPID}, 2)
-			watchdogfixture.AssertReleased(t, descendantPIDs(descendants), 1)
-			require.NoDirExists(t, events[0].Home)
+			require.Equal(t, "evt-8", result.EventID)
 		})
 	}
 }
 
-func TestWatchdogContinuesAfterCandidateChanges(t *testing.T) {
+func TestWatchdogTimeoutClosesSession(t *testing.T) {
 	binary := watchdogfixture.BuildSuperagent(t)
-	for _, scenario := range []string{"stale", "read_failed"} {
-		t.Run(scenario, func(t *testing.T) {
-			endpoint, db := watchdogfixture.StartCore(t)
-			watchdogfixture.SeedReports(t, db)
-			target, err := url.Parse(endpoint)
-			require.NoError(t, err)
-			proxy := &httputil.ReverseProxy{Rewrite: func(request *httputil.ProxyRequest) { request.SetURL(target) }}
-			var activityRead atomic.Bool
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/apis/core/v1/topics/mass-t1/activity" && activityRead.CompareAndSwap(false, true) && scenario == "stale" {
-					if _, err := db.ExecContext(r.Context(), `UPDATE issues SET body=json_set(body,'$.status','completed') WHERE id='mass-t1-i9'`); err != nil {
-						http.Error(w, "fixture update failed", http.StatusInternalServerError)
-						return
-					}
-				}
-				if r.URL.Path == "/apis/core/v1/issues/mass-t1-i9" && activityRead.Load() && scenario == "read_failed" {
-					http.Error(w, "fixture read failed", http.StatusServiceUnavailable)
-					return
-				}
-				proxy.ServeHTTP(w, r)
-			}))
-			t.Cleanup(server.Close)
-			codex, log := peerFixture(t, "suspected_missed_acceptance")
-			result := watchdogfixture.RunCLI(t, binary, server.URL, codex)
-			require.True(t, activityRead.Load())
-			if scenario == "read_failed" {
-				require.Equal(t, "core_read_failed", result.Reason)
-				require.NoFileExists(t, log)
-				return
-			}
-			require.Equal(t, "finding", result.Status)
-			require.Equal(t, "mass-t1-i8-r1", result.ReportID)
-			require.Len(t, readPeerEvents(t, log), 3, "only the backup gets an Agent session")
-		})
-	}
-}
-
-func TestWatchdogReadsIssueWithLargeReportHistory(t *testing.T) {
-	binary := watchdogfixture.BuildSuperagent(t)
-	endpoint, db := watchdogfixture.StartCore(t)
+	_, log := peerFixture(t, "hang")
+	endpoint, token, db := watchdogfixture.StartCore(t, false)
 	watchdogfixture.SeedReports(t, db)
-	for i := range 11 {
-		report := core.Report{
-			ID: fmt.Sprintf("historical-%d", i), IssueID: "mass-t1-i9", TopicID: "mass-t1",
-			Sequence: int64(61 + i), Revision: 0, Kind: "ready", Historical: true,
-			CreatedAt: time.Now().Add(-3 * time.Hour).Format(time.RFC3339Nano),
-			Details:   strings.Repeat("x", 850<<10),
-		}
-		body, err := json.Marshal(report)
-		require.NoError(t, err)
-		_, err = db.ExecContext(t.Context(), `UPDATE issues SET body=json_insert(body,'$.reports[#]',json(?)) WHERE id='mass-t1-i9'`, string(body))
-		require.NoError(t, err)
-	}
-	for _, view := range []struct {
-		query  string
-		method string
-		status int
+
+	result := watchdogfixture.RunCLI(t, binary, endpoint, token, "--timeout=4s")
+	require.Equal(t, "incomplete", result.Status)
+	require.Equal(t, "timed_out", result.Reason)
+	require.False(t, result.ReleaseUnconfirmed)
+	turns := readPeerEvents(log)
+	require.Len(t, turns, 1)
+	watchdogfixture.AssertReleased(t, []int{turns[0].PID}, 1)
+	require.NoDirExists(t, turns[0].Cwd)
+	sessions := watchdogSessions(t, endpoint, token)
+	require.Len(t, sessions.Items, 1)
+	require.Equal(t, resource.SessionReasonOwnerReleased, sessions.Items[0].Status.Reason)
+}
+
+func TestWatchdogRequiresOperatorAndEmbeddedMassd(t *testing.T) {
+	endpoint, tokenFile, _ := watchdogfixture.StartCore(t, true)
+	operator, err := core.ReadOperatorToken(tokenFile)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		name, token, origin string
+		status              int
 	}{
-		{"", http.MethodGet, http.StatusOK},
-		{"?view=summary", http.MethodGet, http.StatusOK},
-		{"?view=summary", http.MethodHead, http.StatusOK},
-		{"?view=unknown", http.MethodGet, http.StatusBadRequest},
+		{name: "missing credential", status: http.StatusUnauthorized},
+		{name: "browser", token: operator, origin: endpoint, status: http.StatusForbidden},
+		{name: "external MASS", token: operator, status: http.StatusConflict},
 	} {
-		t.Run(view.method+view.query, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-			defer cancel()
-			req, err := http.NewRequestWithContext(ctx, view.method, endpoint+"/apis/core/v1/issues/mass-t1-i9"+view.query, http.NoBody)
+		t.Run(tc.name, func(t *testing.T) {
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+core.WatchdogCheckPath, http.NoBody)
 			require.NoError(t, err)
-			response, err := http.DefaultClient.Do(req)
-			require.NoError(t, err)
-			body, err := io.ReadAll(response.Body)
-			require.NoError(t, response.Body.Close())
-			require.NoError(t, err)
-			require.Equal(t, view.status, response.StatusCode)
-			if view.query == "" {
-				require.Greater(t, len(body), 8<<20)
-			} else if view.method == http.MethodHead {
-				require.Empty(t, body)
-			} else if view.status == http.StatusOK {
-				require.Less(t, len(body), 2000)
-				var summary core.IssueSummary
-				require.NoError(t, json.Unmarshal(body, &summary))
-				require.Equal(t, "mass-t1-i9", summary.ID)
-				require.Equal(t, "Confirm the fixture output is healthy.", summary.Goal)
-				require.NotContains(t, string(body), `"reports"`)
+			if tc.token != "" {
+				request.Header.Set("Authorization", "Bearer "+tc.token)
 			}
+			if tc.origin != "" {
+				request.Header.Set("Origin", tc.origin)
+			}
+			response, err := http.DefaultClient.Do(request)
+			require.NoError(t, err)
+			require.NoError(t, response.Body.Close())
+			require.Equal(t, tc.status, response.StatusCode)
 		})
 	}
-	codex, _ := peerFixture(t, "suspected_missed_acceptance")
-	result := watchdogfixture.RunCLI(t, binary, endpoint, codex)
-	require.Equal(t, "finding", result.Status, "%+v", result)
-	require.Equal(t, "mass-t1-i9-r1", result.ReportID)
+}
+
+func watchdogSessions(t *testing.T, endpoint, tokenFile string) resource.SessionPage {
+	t.Helper()
+	token, err := core.ReadOperatorToken(tokenFile)
+	require.NoError(t, err)
+	c, err := client.New("ws"+strings.TrimPrefix(endpoint, "http")+core.MassdMountPath+rpcwire.WebSocketPath, token,
+		client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 16})
+	require.NoError(t, err)
+	defer c.Close()
+	var page resource.SessionPage
+	require.NoError(t, c.ListSessions(t.Context(), resource.SessionQuery{Namespace: watchdogNamespace}, &page))
+	return page
 }
 
 type peerEvent struct {
-	Method             string          `json:"method"`
-	Params             json.RawMessage `json:"params"`
-	PID                int             `json:"pid"`
-	ParentPID          int             `json:"parentPid"`
-	ThreadID           string          `json:"threadId"`
-	Home               string          `json:"home"`
-	HasCoreCredentials bool            `json:"hasCoreCredentials"`
-	HasAuthFile        bool            `json:"hasAuthFile"`
-	HasUserConfig      bool            `json:"hasUserConfig"`
-	HasProxy           bool            `json:"hasProxy"`
+	PID       int
+	ParentPID int
+	SessionID string
+	Cwd       string
+	Args      []string
+	Prompt    json.RawMessage
 }
 
-func peerFixture(t *testing.T, outcome string) (string, string) {
+func assertWatchdogPrompt(t *testing.T, turn peerEvent) {
 	t.Helper()
-	dir := t.TempDir()
-	current, err := os.Executable()
+	for _, arg := range turn.Args {
+		require.False(t, strings.HasPrefix(arg, "--model"), arg)
+		require.False(t, strings.HasPrefix(arg, "--json-schema"), arg)
+	}
+	require.Contains(t, string(turn.Prompt), "with exactly three string fields: outcome, judgment, and recommendation.")
+	require.Contains(t, string(turn.Prompt), `\"notification\":`)
+	require.Contains(t, string(turn.Prompt), `\"recentTopicActivity\":`)
+	require.Contains(t, string(turn.Prompt), `\"reportId\":\"mass-t1-i9-r1\"`)
+}
+
+func peerFixture(t *testing.T, mode string) (string, string) {
+	t.Helper()
+	peerDir := t.TempDir()
+	executable, err := os.Executable()
 	require.NoError(t, err)
-	executable := filepath.Join(dir, "codex")
-	require.NoError(t, os.Symlink(current, executable))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "mode"), []byte(outcome), 0o600))
-	auth := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(auth, "auth.json"), []byte("{}"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(auth, "config.toml"), []byte("fixture"), 0o600))
-	t.Setenv("CODEX_HOME", auth)
-	t.Setenv("OPENAI_API_KEY", "")
-	t.Setenv("CODEX_API_KEY", "")
-	t.Setenv("MASS_TOKEN", "fixture-core-credential")
-	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
-	t.Setenv("no_proxy", "fixture.local")
-	log := filepath.Join(dir, "peer.ndjson")
-	t.Cleanup(func() {
-		pids := make(map[int]struct{})
-		for _, event := range fixtureEvents(log) {
-			if event.PID > 0 && event.ParentPID > 0 {
-				pids[event.PID] = struct{}{}
-				pids[event.ParentPID] = struct{}{}
-			}
-		}
-		owned := make([]int, 0, len(pids))
-		for pid := range pids {
-			owned = append(owned, pid)
-		}
-		watchdogfixture.ReleasePIDs(t, owned)
-	})
-	return executable, log
+	require.NoError(t, os.Symlink(executable, filepath.Join(peerDir, "claude")))
+	t.Setenv("PATH", peerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("WATCHDOG_CLAUDE_PEER_DIR", peerDir)
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
+	writePeerMode(t, peerDir, mode)
+	return peerDir, filepath.Join(peerDir, "turns.jsonl")
 }
 
-func wrapPeer(t *testing.T, codex string) string {
+func writePeerMode(t *testing.T, peerDir, mode string) {
 	t.Helper()
-	dir := filepath.Dir(codex)
-	log := filepath.Join(dir, "descendants")
-	require.NoError(t, os.Rename(codex, filepath.Join(dir, "peer")))
-	require.NoError(t, os.WriteFile(codex, []byte(`#!/bin/sh
-/bin/sleep 300 </dev/null >/dev/null 2>&1 &
-printf '%s\n' "$!" >> "${0%/*}/descendants"
-exec "${0%/*}/peer" "$@"
-`), 0o700))
-	t.Cleanup(func() { watchdogfixture.ReleasePIDs(t, descendantPIDs(log)) })
-	return log
+	require.NoError(t, os.WriteFile(filepath.Join(peerDir, "mode"), []byte(mode), 0o600))
 }
 
-func descendantPIDs(log string) []int {
+func readPeerEvents(log string) []peerEvent {
 	data, _ := os.ReadFile(log)
-	var pids []int
-	for raw := range strings.FieldsSeq(string(data)) {
-		if pid, err := strconv.Atoi(raw); err == nil && pid > 0 {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
-func readPeerEvents(t *testing.T, log string) []peerEvent {
-	t.Helper()
-	data, err := os.ReadFile(log)
-	require.NoError(t, err)
-	decoder := json.NewDecoder(bytes.NewReader(data))
 	var events []peerEvent
-	for {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		var event peerEvent
-		err := decoder.Decode(&event)
-		if errors.Is(err, io.EOF) {
-			return events
+		if json.Unmarshal([]byte(line), &event) == nil {
+			events = append(events, event)
 		}
-		require.NoError(t, err)
-		events = append(events, event)
 	}
+	return events
 }
 
-func codexPeer() error {
-	dir := filepath.Dir(os.Args[0])
-	mode, err := os.ReadFile(filepath.Join(dir, "mode"))
-	if err != nil {
-		return err
+func claudePeer() error {
+	dir := os.Getenv("WATCHDOG_CLAUDE_PEER_DIR")
+	if dir == "" {
+		return errors.New("missing watchdog peer directory")
 	}
-	log, err := os.OpenFile(filepath.Join(dir, "peer.ndjson"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintln(os.Stderr, "fixture-native-stderr")
-	pid := os.Getpid()
-	threadID := "fixture-thread-" + strconv.Itoa(pid)
-	turn := map[string]any{"id": "fixture-turn", "status": "inProgress", "items": []any{}}
-	_, auth := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), "auth.json"))
-	_, config := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), "config.toml"))
-	in, out, trace := bufio.NewScanner(os.Stdin), json.NewEncoder(os.Stdout), json.NewEncoder(log)
-	in.Buffer(make([]byte, 4096), 1<<20)
-	for in.Scan() {
-		var req struct {
-			ID     json.RawMessage `json:"id"`
-			Method string          `json:"method"`
-			Params json.RawMessage `json:"params"`
+	id := uuid.NewString()
+	for _, arg := range os.Args[1:] {
+		if value, ok := strings.CutPrefix(arg, "--session-id="); ok {
+			id = value
 		}
-		if err := json.Unmarshal(in.Bytes(), &req); err != nil {
+	}
+	out := json.NewEncoder(os.Stdout)
+	state := func(value string) error {
+		return out.Encode(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": id, "state": value})
+	}
+	scanner := bufio.NewScanner(os.Stdin)
+	scanner.Buffer(make([]byte, 4096), 1<<20)
+	for scanner.Scan() {
+		var frame map[string]any
+		if err := json.Unmarshal(scanner.Bytes(), &frame); err != nil {
 			return err
 		}
-		var result any
-		switch req.Method {
-		case "initialize":
-			result = map[string]any{"userAgent": "fixture", "codexHome": os.Getenv("CODEX_HOME"), "platformFamily": "unix", "platformOs": "linux"}
-		case "initialized":
-			continue
-		case "thread/start":
-			result = map[string]any{
-				"thread": map[string]any{
-					"id": threadID, "ephemeral": true, "preview": "", "modelProvider": "fixture", "createdAt": 1,
-					"updatedAt": 1, "status": map[string]any{"type": "idle"}, "cwd": cwd, "cliVersion": "0",
-					"source": "cli", "turns": []any{}, "sessionId": threadID, "projectId": nil,
-				},
-				"model": "fixture", "modelProvider": "fixture", "cwd": cwd, "approvalPolicy": "never",
-				"approvalsReviewer": "user", "sandbox": map[string]any{"type": "readOnly", "networkAccess": false},
+		switch frame["type"] {
+		case "control_request":
+			request := frame["request"].(map[string]any)
+			if reply, ok := clipeer.ClaimReply(frame, id); ok {
+				cwd = request["cwd"].(string)
+				if err := out.Encode(reply); err != nil {
+					return err
+				}
+				continue
 			}
-		case "turn/start":
-			result = map[string]any{"turn": turn}
-		default:
-			return fmt.Errorf("unexpected request %q", req.Method)
-		}
-		if err := trace.Encode(peerEvent{
-			Method: req.Method, Params: req.Params, PID: pid, ParentPID: os.Getppid(),
-			ThreadID: threadID, Home: os.Getenv("HOME"),
-			HasCoreCredentials: os.Getenv("MASS_TOKEN") != "", HasAuthFile: auth == nil, HasUserConfig: config == nil,
-			HasProxy: os.Getenv("HTTPS_PROXY") == "http://127.0.0.1:1" && os.Getenv("no_proxy") == "fixture.local",
-		}); err != nil {
-			return err
-		}
-		if err := out.Encode(map[string]any{"id": req.ID, "result": result}); err != nil {
-			return err
-		}
-		if req.Method == "turn/start" && string(mode) != "hang" {
-			outcome := string(mode)
-			if outcome == "gated-invalid" {
-				outcome = "invalid"
-				// Observe the release marker, even if the fixture is slow to advance.
-				for deadline := time.Now().Add(time.Minute); ; {
-					_, err := os.Stat(filepath.Join(dir, "release"))
-					if err == nil {
+			if reply, ok := clipeer.StatusReply(frame, id, cwd); ok {
+				if err := out.Encode(reply); err != nil {
+					return err
+				}
+				continue
+			}
+			subtype := request["subtype"].(string)
+			if err := out.Encode(clipeer.StartupReply(subtype, frame["request_id"])); err != nil {
+				return err
+			}
+			if subtype == "initialize" {
+				if err := out.Encode(map[string]any{
+					"type": "system", "subtype": "init", "session_id": id, "cwd": cwd, "tools": []string{},
+					"claude_code_version": clipeer.VersionNumber,
+				}); err != nil {
+					return err
+				}
+				if err := state("idle"); err != nil {
+					return err
+				}
+			}
+		case "user":
+			mode, err := os.ReadFile(filepath.Join(dir, "mode"))
+			if err != nil {
+				return err
+			}
+			if err := recordPeerTurn(dir, id, cwd, scanner.Bytes()); err != nil {
+				return err
+			}
+			if err := state("running"); err != nil {
+				return err
+			}
+			switch string(mode) {
+			case "hang":
+				continue
+			case "late-init":
+				// A versionless startup frame reports a relationship gap
+				// after the prompt subscription is active.
+				if err := out.Encode(map[string]any{"type": "system", "subtype": "init", "session_id": id, "cwd": cwd}); err != nil {
+					return err
+				}
+				mode = []byte("normal_waiting")
+			case "gated-invalid":
+				for {
+					if _, err := os.Stat(filepath.Join(dir, "release")); err == nil {
 						break
-					}
-					if !errors.Is(err, os.ErrNotExist) || time.Now().After(deadline) {
-						return err
 					}
 					time.Sleep(10 * time.Millisecond)
 				}
 			}
-			if err := completePeerTurn(out, threadID, outcome); err != nil {
+			if err := emitPeerResult(out, id, frame["uuid"], string(mode)); err != nil {
+				return err
+			}
+			if err := state("idle"); err != nil {
 				return err
 			}
 		}
 	}
-	if string(mode) == "hang" {
-		// Simulate an uncooperative app-server after stdin closes.
-		time.Sleep(30 * time.Second)
-	}
-	return in.Err()
+	return scanner.Err()
 }
 
-func completePeerTurn(out *json.Encoder, threadID, mode string) error {
-	data, err := json.Marshal(map[string]string{"outcome": mode, "judgment": "Fixture assessment.", "recommendation": "Review the fixture report."})
+func recordPeerTurn(dir, id, cwd string, input []byte) error {
+	f, err := os.OpenFile(filepath.Join(dir, "turns.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	if mode == "invalid" {
-		data = []byte("invalid non-JSON output")
-	}
-	item := func(turn, phase, text string) error {
-		return out.Encode(map[string]any{"method": "item/completed", "params": map[string]any{
-			"threadId": threadID, "turnId": turn, "completedAtMs": 2, "item": map[string]any{
-				"type": "agentMessage", "id": turn + "-" + phase, "phase": phase, "text": text,
-			},
-		}})
-	}
-	if err := item("fixture-turn", "final_answer", string(data)); err != nil {
+	defer f.Close()
+	return json.NewEncoder(f).Encode(peerEvent{PID: os.Getpid(), ParentPID: os.Getppid(), SessionID: id, Cwd: cwd, Args: os.Args[1:], Prompt: input})
+}
+
+func emitPeerResult(out *json.Encoder, id string, link any, mode string) error {
+	data, err := json.Marshal(map[string]string{
+		"outcome": mode, "judgment": "Fixture assessment.", "recommendation": "Review the fixture report.",
+	})
+	if err != nil {
 		return err
 	}
-	if err := item("other-turn", "final_answer", "unrelated turn"); err != nil {
+	text := string(data)
+	if mode == "invalid" || mode == "gated-invalid" {
+		text = "invalid Watchdog result"
+	}
+	// A complete assistant message can have multiple text blocks.
+	mid := len(text) / 2
+	message := map[string]any{
+		"id": "fixture-final", "role": "assistant", "content": []any{
+			map[string]any{"type": "text", "text": text[:mid], "apiBlockIndex": 0},
+			map[string]any{"type": "text", "text": text[mid:], "apiBlockIndex": 1},
+		},
+	}
+	if err := out.Encode(map[string]any{
+		"type": "assistant", "session_id": id, "user_message_uuid": link, "message": message,
+	}); err != nil {
 		return err
 	}
-	if err := item("fixture-turn", "commentary", "commentary"); err != nil {
-		return err
-	}
-	return out.Encode(map[string]any{"method": "turn/completed", "params": map[string]any{
-		"threadId": threadID, "turn": map[string]any{"id": "fixture-turn", "status": "completed", "items": []any{}},
-	}})
+	return out.Encode(map[string]any{
+		"type": "result", "subtype": "success", "is_error": mode == "error", "session_id": id, "user_message_uuid": link, "uuid": uuid.NewString(),
+	})
 }

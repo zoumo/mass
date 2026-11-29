@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
@@ -34,8 +36,9 @@ type Config struct {
 	StorageMaxPages int                `mapstructure:"storageMaxPages"`
 	OpenObserve     *OpenObserveConfig `mapstructure:"openobserve"`
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
-	ComposeTriggerStatus func(context.Context) TriggerStatuses           `mapstructure:"-"`
-	ComposeWatchdog      func(context.Context) (WatchdogSnapshot, error) `mapstructure:"-"`
+	ComposeTriggerStatus func(context.Context) TriggerStatuses `mapstructure:"-"`
+	WatchdogInterval     time.Duration                         `mapstructure:"-"`
+	WatchdogLogger       *slog.Logger                          `mapstructure:"-"`
 }
 
 func LoadConfig(path string) (Config, error) {
