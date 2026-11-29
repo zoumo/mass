@@ -19,7 +19,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/internal/superagentapi"
 	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/superagent/pkg/core"
@@ -108,16 +107,16 @@ func New() *cobra.Command {
 				return &core.Error{Code: "invalid_argument", Message: "endpoint " + err.Error()}
 			}
 
-			path := superagentapi.Prefix + "/" + kind
+			path := core.APIPrefix + "/" + kind
 			q := url.Values{}
 			switch kind {
 			case "status":
 				path = "/status"
 			case "router-messages":
-				path = superagentapi.Prefix + "/trigger-messages"
+				path = core.APIPrefix + "/trigger-messages"
 				q.Set("view", "router")
 			case "topic-activity":
-				path = superagentapi.Prefix + "/topics/" + url.PathEscape(args[0]) + "/activity"
+				path = core.APIPrefix + "/topics/" + url.PathEscape(args[0]) + "/activity"
 				if activityFilter != "" {
 					q.Set("filter", activityFilter)
 				}

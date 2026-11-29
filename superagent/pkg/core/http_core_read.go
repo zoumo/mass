@@ -11,11 +11,9 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
-
-	"github.com/zoumo/mass/internal/superagentapi"
 )
 
-const coreResourcePrefix = superagentapi.Prefix + "/"
+const coreResourcePrefix = APIPrefix + "/"
 
 func isTrustedResourceRead(path string) bool {
 	if path == watchdogReadPath || path == telemetryPerformancePath || strings.HasPrefix(path, telemetryTracePath+"/") {

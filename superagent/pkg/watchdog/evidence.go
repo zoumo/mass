@@ -15,12 +15,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/zoumo/mass/internal/httpaddress"
-	"github.com/zoumo/mass/internal/superagentapi"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
 const (
-	resourcePrefix = superagentapi.Prefix + "/"
+	resourcePrefix = core.APIPrefix + "/"
 	maxBodyBytes   = 8 << 20
 	maxTextBytes   = 1500
 )
