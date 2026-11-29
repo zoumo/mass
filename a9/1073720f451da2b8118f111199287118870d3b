@@ -1,0 +1,91 @@
+cmd/superagent/subcommand/recovery.go
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 78-81,107,129,152
+superagent/tests/systemintegration/watchdog/watchdog_test.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 5,13-17,20-25,27,31
+superagent/pkg/core/server.go
+  s_11f81e1bb860d3::t_b60fcefa41083a 218-219
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 40-42,57-59,150-154,215-217,220-221
+superagent/pkg/core/watchdog.go
+  s_f031d61b26b0cd::t_b0aeddf8df7642 125-127,129,139
+  s_f031d61b26b0cd::t_1643d9260584fe 128,167,209
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 231
+  s_f031d61b26b0cd::t_4a3b643379c1d9 194-196,201-208
+  s_f031d61b26b0cd::t_e365465a7d18fc 268-271,280
+  s_f031d61b26b0cd::t_293f229a86ffb7 8,20-22,24-27,182-184,221-224,233-234,237-242,244,274-279
+  s_f031d61b26b0cd::t_e9d1f547dba9e0 1,6,10-17,30-36,39,41,44,49-50,53-54,56,63-68,70-71,73-74,76-77,92-93,95-124,130-138,140-166,168-170,172-181,185-193,197-200,210-211,213-215,217-220,225-230,232,235-236,243,245-250,260-267,272-273,281-303
+  s_f031d61b26b0cd::t_0df53608cdefce 94,171,212,216
+superagent/pkg/core/http_api.go
+  s_f031d61b26b0cd::t_293f229a86ffb7 64
+superagent/internal/watchdogfixture/watchdog.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 39,42-46,61,131,135,139,141,152,155
+superagent/tests/systemintegration/README.md
+  s_f031d61b26b0cd::t_89b03c18bc4b66 3,5-6,11
+superagent/API.md
+  s_f031d61b26b0cd::t_e365465a7d18fc 153-159
+scripts/offline-test-env.sh
+  s_f031d61b26b0cd::t_89b03c18bc4b66 6
+cmd/superagent/subcommand/root.go
+  s_f031d61b26b0cd::t_e365465a7d18fc 201
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 51,71-74,81,85,192
+superagent/README.md
+  s_f031d61b26b0cd::t_89b03c18bc4b66 246-247,249,252-260,262-266,268,275-282
+superagent/pkg/core/watchdog_evidence.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 51-56
+  s_f031d61b26b0cd::t_d040dbc2a2db37 1,14,16-17,21,38,50,59-61,64-65,68-72,76,83,87,96,100,108-110,113,115-120,127-128,131-132,135-141,144-145,148,150,156-172,177,189,194,199,204,224,227
+superagent/pkg/core/http_watchdog.go
+  s_f031d61b26b0cd::t_ce8b0e7a9c148e 5,14-16,39-42,44-46,49-81
+  s_f031d61b26b0cd::t_8fc9e9469487f2 47-48
+  s_f031d61b26b0cd::t_293f229a86ffb7 34,37
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 25-26,28,30-32,34-37,39-41,46,49-50,55-57,59-60,62-63,132
+cmd/superagent/subcommand/watchdog.go
+  s_f031d61b26b0cd::t_5076055ae1b475 5-6,18-19,22,25,30-34,37-38
+scripts/offline-test-levels.mjs
+  s_f031d61b26b0cd::t_89b03c18bc4b66 15,41-42,44
+cmd/superagent/subcommand/compose.go
+  s_f031d61b26b0cd::t_8b8b1cd9fb25a9 84,87,96-98,204,236
+  s_f031d61b26b0cd::t_0df53608cdefce 85
+superagent/pkg/core/config.go
+  s_f031d61b26b0cd::t_e365465a7d18fc 7,41
+  s_f031d61b26b0cd::t_b0aeddf8df7642 12
+  s_f031d61b26b0cd::t_8fc9e9469487f2 39-40
+cmd/superagent/subcommand/compose_status.go
+  s_f031d61b26b0cd::t_8fc9e9469487f2 31-37
+  s_f031d61b26b0cd::t_b1b298509c5d31 40,86
+superagent/pkg/core/watchdog_assessment.go
+  s_f031d61b26b0cd::t_d040dbc2a2db37 1,10,16-25,27,31,37-38,40,45,48,53,58-59
+  s_f031d61b26b0cd::t_44b5c0ae5f2521 29,39
+superagent/openapi.json
+  s_f031d61b26b0cd::t_771501a34de0b7 5333-5393,11464,11485,11491-11566
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_f031d61b26b0cd::t_4a3b643379c1d9 108,283-286,307-313
+  s_f031d61b26b0cd::t_36b017a1bcc47a 185
+  s_f031d61b26b0cd::t_8fc9e9469487f2 186-191
+  s_f031d61b26b0cd::t_293f229a86ffb7 176-177
+  s_f031d61b26b0cd::t_2063e565edebf1 15,18-21,26-27,29-33,44-45,49-81,87-89,92,98,103,105,111,113-119,124,126-127,130-140,143-149,151-153,155-156,158-164,167,172,174,178-182,194-198,200-203,206,208-209,211-225,227,229-230,233,236-238,245-248,250-259,262-270,272-282,287-306,314-316,322-325,330,333-334,338-346,349-359,361-363,366-368
+  s_f031d61b26b0cd::t_0df53608cdefce 239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a91073720f451da2b8118f111199287118870d3b",
+  "prompts": {},
+  "sessions": {
+    "s_11f81e1bb860d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228ca-1e1d-75e1-a84c-28bb90cd012e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f031d61b26b0cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22881-0ffb-73b3-b4d6-bc992982b78a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
