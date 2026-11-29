@@ -122,7 +122,7 @@ func TestDWSGroupFeedbackSuppressesMatchingEchoAndUnmatchedInput(t *testing.T) {
 	feed(2, "group-question", "test question")
 	feed(3, "group-question", "test question")
 	trigger := f.trigger(f.Endpoint, f.feedbackConfig, func(c *dwsConfig) {
-		c.Direct, c.SelfChat = directConfig{}, selfChatConfig{}
+		c.Direct, c.SelfChat = nil, nil
 		prefix := "test "
 		c.Groups = []groupConfig{{ConversationID: group, ReplyEnabled: true, Match: []matchRule{{Prefix: &prefix}}}}
 	})

@@ -24,6 +24,9 @@ func main() {
 		fmt.Println("--flatten --profile --open-dingtalk-id --group --format")
 		return
 	}
+	if identity(os.Args[1:]) {
+		return
+	}
 	if len(os.Args) > 2 && os.Args[1] == "chat" {
 		egress(os.Args[2:])
 		return
@@ -112,6 +115,53 @@ func main() {
 	case <-stop:
 	case <-eof:
 	}
+}
+
+func identity(args []string) bool {
+	if len(args) < 2 {
+		return false
+	}
+	mode := os.Getenv("DWS_FIXTURE_IDENTITY")
+	switch {
+	case args[0] == "profile" && args[1] == "list":
+		current := "corp:account"
+		if mode == "missing_profile" {
+			current = ""
+		}
+		writeResult(map[string]any{"currentProfile": current})
+	case args[0] == "contact" && args[1] == "user" && len(args) > 2 && args[2] == "get-self":
+		corp, account, ok := strings.Cut(flag(args, "--profile"), ":")
+		if !ok || os.Getenv("SUPERAGENT_TRIGGER_TOKEN") != "" || os.Getenv("SUPERAGENT_GITHUB_TOKEN") != "" {
+			os.Exit(2)
+		}
+		if mode == "mismatch" {
+			account = "another"
+		}
+		openID := "self"
+		if mode == "missing_self" {
+			openID = ""
+		}
+		writeResult(map[string]any{"result": []map[string]any{{"orgEmployeeModel": map[string]string{
+			"corpId": corp, "userId": account, "openDingTalkId": openID,
+		}}}})
+	case args[0] == "chat" && args[1] == "+conversation-info":
+		conv := os.Getenv("DWS_FIXTURE_SELF_CONVERSATION")
+		if conv == "" {
+			conv = "CID:a/b%"
+		}
+		if mode == "missing_conversation" {
+			conv = ""
+		}
+		if flag(args, "--open-dingtalk-id") != "self" || flag(args, "--profile") == "" {
+			os.Exit(2)
+		}
+		writeResult(map[string]any{"result": map[string]any{
+			"conversationInfo": map[string]string{"openConversationId": conv},
+		}})
+	default:
+		return false
+	}
+	return true
 }
 
 func feed(dir string, stop <-chan os.Signal, eof <-chan struct{}) {

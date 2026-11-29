@@ -297,10 +297,10 @@ func replyTarget(c dwsConfig, channel nativeReplyTarget) (peer string, allowed b
 	if peer != channel.ActorID {
 		return "", false
 	}
-	if c.SelfChat.Enabled && channel.ConversationID == c.SelfChat.ConversationID {
+	if c.SelfChat != nil && channel.ConversationID == c.SelfChat.ConversationID {
 		return peer, peer == c.SelfID
 	}
-	return peer, c.Direct.Enabled && peer != c.SelfID
+	return peer, c.Direct != nil && peer != c.SelfID
 }
 
 func (e egress) update(ctx context.Context, item outboxItem, result channelOutcome) bool {

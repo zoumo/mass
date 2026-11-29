@@ -14,12 +14,16 @@ import (
 
 // InspectEvidence reads adapter-owned state while the destination is offline.
 func (c Component) InspectEvidence(w io.Writer) error {
-	queue, closeQueue, err := openDWSQueue(c.config)
+	d := c.config
+	if err := d.resolveProfile(context.Background()); err != nil {
+		return err
+	}
+	queue, closeQueue, err := openDWSQueue(d)
 	if err != nil {
 		return err
 	}
 	defer closeQueue()
-	store, err := openSendEvidence(c.config.DatabasePath)
+	store, err := openSendEvidence(d.DatabasePath)
 	if err != nil {
 		return err
 	}
@@ -76,12 +80,16 @@ func (c Component) ReleaseInput(nativeID, reason string) error {
 	if !validNativeID(nativeID) || strings.TrimSpace(reason) == "" || len(reason) > 1024 {
 		return errors.New("a native message ID and a nonempty release reason of up to 1024 bytes are required")
 	}
-	queue, closeQueue, err := openDWSQueue(c.config)
+	d := c.config
+	if err := d.resolveProfile(context.Background()); err != nil {
+		return err
+	}
+	queue, closeQueue, err := openDWSQueue(d)
 	if err != nil {
 		return err
 	}
 	defer closeQueue()
-	store, err := openSendEvidence(c.config.DatabasePath)
+	store, err := openSendEvidence(d.DatabasePath)
 	if err != nil {
 		return err
 	}
@@ -125,12 +133,16 @@ func (c Component) DismissSend(attemptID, reason string) error {
 	if strings.TrimSpace(reason) == "" || len(reason) > 1024 {
 		return errors.New("a nonempty dismissal reason of up to 1024 bytes is required")
 	}
-	_, closeQueue, err := openDWSQueue(c.config)
+	d := c.config
+	if err := d.resolveProfile(context.Background()); err != nil {
+		return err
+	}
+	_, closeQueue, err := openDWSQueue(d)
 	if err != nil {
 		return err
 	}
 	defer closeQueue()
-	store, err := openSendEvidence(c.config.DatabasePath)
+	store, err := openSendEvidence(d.DatabasePath)
 	if err != nil {
 		return err
 	}

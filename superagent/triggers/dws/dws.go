@@ -27,9 +27,9 @@ type subscription struct {
 
 func (c dwsConfig) subscriptions() []subscription {
 	var targets []subscription
-	if c.Direct.Enabled {
+	if c.Direct != nil {
 		targets = append(targets, subscription{eventKey: directEvent})
-	} else if c.SelfChat.Enabled {
+	} else if c.SelfChat != nil {
 		targets = append(targets, subscription{eventKey: selfEvent})
 	}
 	for i := range c.Groups {
@@ -49,7 +49,7 @@ func preflight(ctx context.Context, c dwsConfig) (string, error) {
 		sub, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(sub, c.DWS, args...)
-		cmd.Env = dwsEnvironment(c)
+		cmd.Env = dwsEnvironment()
 		var out limitedOutput
 		cmd.Stdout = &out
 		cmd.Stderr = &out
@@ -65,7 +65,7 @@ func preflight(ctx context.Context, c dwsConfig) (string, error) {
 		return "", errors.New("DWS event consume contract unavailable")
 	}
 	consumeFlags := []string{"--flatten", "--profile", "--format"}
-	if c.SelfChat.Enabled && !c.Direct.Enabled {
+	if c.SelfChat != nil && c.Direct == nil {
 		consumeFlags = append(consumeFlags, "--open-dingtalk-id")
 	}
 	if len(c.Groups) > 0 {
@@ -238,7 +238,7 @@ func dwsCall(ctx context.Context, c dwsConfig, args ...string) (dwsResult, bool)
 	defer cancel()
 	args = append(args, "--profile", c.Profile, "--format", "json")
 	cmd := exec.CommandContext(callCtx, c.DWS, args...)
-	cmd.Env = dwsEnvironment(c)
+	cmd.Env = dwsEnvironment()
 	cmd.WaitDelay = time.Second
 	var out, stderr limitedOutput
 	cmd.Stdout = &out
@@ -327,7 +327,7 @@ func consume(ctx context.Context, c dwsConfig, index int, target subscription, o
 	args = append(args, "--profile", c.Profile, "--flatten", "--format", "ndjson")
 	// Cancellation closes stdin and sends SIGTERM so DWS can confirm shutdown.
 	cmd := exec.Command(c.DWS, args...) //nolint:noctx
-	cmd.Env = dwsEnvironment(c)
+	cmd.Env = dwsEnvironment()
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		send(input{kind: "exit", consumer: index, reason: "consumer_pipe_failed"})
@@ -412,12 +412,14 @@ func consume(ctx context.Context, c dwsConfig, index int, target subscription, o
 	}
 }
 
-func dwsEnvironment(c dwsConfig) []string {
+func dwsEnvironment() []string {
 	var env []string
 	for _, item := range os.Environ() {
-		if !strings.HasPrefix(item, c.TokenEnv+"=") {
-			env = append(env, item)
+		name, _, _ := strings.Cut(item, "=")
+		if name == coreTokenEnv || name == "SUPERAGENT_GITHUB_TOKEN" {
+			continue
 		}
+		env = append(env, item)
 	}
 	return env
 }
