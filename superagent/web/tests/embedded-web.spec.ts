@@ -169,3 +169,47 @@ test('Web loads without reporting telemetry when capability discovery fails', as
     { timeout: 5500 })).rejects.toThrow(/Timeout/)
   expect(posts).toEqual([])
 })
+
+test('Web counts a live Session that connects before metrics startup', async ({ page, request }) => {
+  const endpoint = await fixtureOrigin(request, 'web-telemetry-metrics')
+  const sessions = await request.get(endpoint + '/apis/core/v1/session-bindings')
+  expect(sessions.ok()).toBe(true)
+  const { id } = (await sessions.json()).items[0]
+  let releaseSDK = () => {}
+  const pending = new Promise<void>(resolve => { releaseSDK = resolve })
+  const sdkAsset = endpoint + '/console/assets/telemetry_sdk-*.js'
+  await page.route(sdkAsset, async route => {
+    await pending
+    await route.continue()
+  })
+  const sdkRequest = page.waitForRequest(sdkAsset)
+  const live = page.getByRole('region', { name: 'Session 实时预览' })
+  try {
+    await page.goto(endpoint + '/console/?view=session-bindings&id=' + id, { waitUntil: 'domcontentloaded' })
+    await sdkRequest
+    await expect(live.getByText('实时连接', { exact: true })).toBeVisible()
+  } finally {
+    releaseSDK()
+  }
+
+  const metricURL = endpoint + telemetryPath + 'metrics'
+  const nextReport = () => page.waitForResponse(response =>
+    response.url() === metricURL && response.request().method() === 'POST',
+  )
+  const reportedActive = async () => (await (await request.get(audit + '/web-telemetry')).json()).liveActive
+  let uploaded = false
+  const connectedReport = nextReport().then(response => { uploaded = true; return response })
+  const refresh = page.getByRole('button', { name: '刷新 Session 历史', exact: true })
+  await expect.poll(async () => {
+    if (!uploaded) await refresh.click()
+    return uploaded
+  }, { timeout: 12000, intervals: [200, 500, 1000] }).toBe(true)
+  expect((await connectedReport).status()).toBe(200)
+  expect.soft(await reportedActive()).toBe(1)
+
+  const disconnectedReport = nextReport()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(live).toHaveCount(0)
+  expect((await disconnectedReport).status()).toBe(200)
+  expect(await reportedActive()).toBe(0)
+})

@@ -12,6 +12,7 @@ import (
 	metricexport "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	traceexport "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -57,6 +58,7 @@ func (a *observerBrowserAudit) startWebOTLPReceivers(t *testing.T) browserOTLP {
 		}
 		for _, resource := range request.GetResourceMetrics() {
 			if fromBrowser(resource.GetResource().GetAttributes()) {
+				a.liveActive.Store(activeConnections(resource))
 				a.webMetrics.Add(1)
 				break
 			}
@@ -77,6 +79,20 @@ func (a *observerBrowserAudit) startWebOTLPReceivers(t *testing.T) browserOTLP {
 		require.NoError(t, <-done)
 	})
 	return browserOTLP{metricURL: receiver.URL + "/v1/metrics", traceURL: "http://" + listener.Addr().String()}
+}
+
+func activeConnections(resource *metricspb.ResourceMetrics) *float64 {
+	for _, scope := range resource.GetScopeMetrics() {
+		for _, metric := range scope.GetMetrics() {
+			if metric.GetName() == "superagent.observer.live.active" {
+				for _, point := range metric.GetSum().GetDataPoints() {
+					active := float64(point.GetAsInt()) + point.GetAsDouble()
+					return &active
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type browserTraceReceiver struct {
