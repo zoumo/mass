@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+#MISE description="Select a release candidate smoke or deployment acceptance scenario"
+#MISE quiet=true
+
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: mise run test:acceptance -- SCENARIO [ARGS...]
+  massd-smoke           Run a supplied massd candidate with --provider, --cli, and --model.
+  superagent-smoke      Show the candidate and Agent configuration, smoke, and readback procedure.
+  superagent-deployment Show the authorized deployment and channel readback procedure.
+USAGE
+}
+
+case ${1:-} in
+  '')
+    usage >&2
+    exit 2
+    ;;
+  -h|--help)
+    usage
+    ;;
+  massd-smoke)
+    shift
+    exec mise run massd:test:smoke -- "$@"
+    ;;
+  superagent-smoke|superagent-deployment)
+    if [[ $# -gt 1 && ${2:-} != --help && ${2:-} != -h ]]; then
+      usage >&2
+      exit 2
+    fi
+    if [[ $1 == superagent-smoke ]]; then
+      echo 'Manual scenario. Follow superagent/tests/acceptance/README.md#candidate-smoke.'
+    else
+      echo 'Manual scenario. Follow superagent/tests/acceptance/README.md#target-deployment.'
+    fi
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac

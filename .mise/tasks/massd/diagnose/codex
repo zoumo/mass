@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+#MISE description="Diagnose the real Codex connection through a test daemon"
+
+set -euo pipefail
+
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then
+  echo 'Set MASS_RECORD_MODEL and optionally MASS_RECORD_CODEX and MASS_RECORD_DIAGNOSTICS.'
+  echo 'Use an authenticated Codex CLI authorized for one real model turn. See massd/docs/recording.md.'
+  exit 0
+fi
+if [[ ! ${MASS_RECORD_MODEL:-} =~ [^[:space:]] ]]; then
+  echo 'Set MASS_RECORD_MODEL to the model for the real Codex diagnostic.' >&2
+  exit 2
+fi
+if [[ -z ${MASS_RECORD_CODEX:-} ]] && ! command -v codex >/dev/null; then
+  echo 'Set MASS_RECORD_CODEX or make the authorized Codex CLI available on PATH.' >&2
+  exit 2
+fi
+
+export GOWORK=off GOPROXY=off GOSUMDB=off MASS_RECORD=0 MASS_DIAGNOSE_CODEX_MASS=1
+exec go test -count=1 -v -timeout=600s ./massd/tests/systemintegration/codex \
+  -run '^TestRecordingDiagnosticCodexMassSmoke$' "$@"

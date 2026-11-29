@@ -1,4 +1,4 @@
-package watchdog_test
+package watchdogfixture
 
 import (
 	"context"
@@ -15,28 +15,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fixtureProcess struct {
+type Process struct {
 	cmd     *exec.Cmd
 	done    chan struct{}
 	waitErr error // Published by closing done.
 }
 
-func startFixtureProcess(t *testing.T, cmd *exec.Cmd) *fixtureProcess {
+func StartProcess(t *testing.T, cmd *exec.Cmd) *Process {
 	t.Helper()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	require.NoError(t, cmd.Start())
-	process := &fixtureProcess{cmd: cmd, done: make(chan struct{})}
+	process := &Process{cmd: cmd, done: make(chan struct{})}
 	go func() {
 		process.waitErr = cmd.Wait()
 		close(process.done)
 	}()
-	t.Cleanup(func() { _ = process.stop(t) })
+	t.Cleanup(func() { _ = process.Stop(t) })
 	return process
 }
 
 var errFixtureWait = errors.New("fixture process wait timed out")
 
-func (p *fixtureProcess) wait(timeout time.Duration) error {
+func (p *Process) Wait(timeout time.Duration) error {
 	select {
 	case <-p.done:
 		return p.waitErr
@@ -45,7 +45,7 @@ func (p *fixtureProcess) wait(timeout time.Duration) error {
 	}
 }
 
-func (p *fixtureProcess) stop(t *testing.T) error {
+func (p *Process) Stop(t *testing.T) error {
 	t.Helper()
 	select {
 	case <-p.done:
@@ -56,20 +56,20 @@ func (p *fixtureProcess) stop(t *testing.T) error {
 	if err != nil {
 		t.Errorf("cannot identify fixture descendants: %v", err)
 	}
-	defer releaseFixturePIDs(t, pids)
+	defer ReleasePIDs(t, pids)
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		t.Errorf("cannot stop fixture process: %v", err)
 	}
-	if err := p.wait(20 * time.Second); !errors.Is(err, errFixtureWait) {
+	if err := p.Wait(20 * time.Second); !errors.Is(err, errFixtureWait) {
 		return err
 	}
 	_ = p.cmd.Process.Kill()
-	err = p.wait(5 * time.Second)
+	err = p.Wait(5 * time.Second)
 	t.Errorf("fixture process exceeded shutdown timeout: %v", err)
 	return err
 }
 
-func fixtureParentPID(t *testing.T, pid int) int {
+func ParentPID(t *testing.T, pid int) int {
 	t.Helper()
 	output, err := exec.CommandContext(t.Context(), "/bin/ps", "-o", "ppid=", "-p", strconv.Itoa(pid)).Output()
 	require.NoError(t, err)
@@ -101,7 +101,7 @@ func fixtureProcessTree(root int) ([]int, error) {
 	return pids, nil
 }
 
-func releaseFixturePIDs(t *testing.T, pids []int) {
+func ReleasePIDs(t *testing.T, pids []int) {
 	t.Helper()
 	for _, pid := range pids {
 		if !fixturePIDReleased(pid) {
@@ -116,7 +116,7 @@ func releaseFixturePIDs(t *testing.T, pids []int) {
 	}
 }
 
-func assertFixtureReleased(t *testing.T, pids []int, count int) {
+func AssertReleased(t *testing.T, pids []int, count int) {
 	t.Helper()
 	require.Len(t, pids, count)
 	for _, pid := range pids {

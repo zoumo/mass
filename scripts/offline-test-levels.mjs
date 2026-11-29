@@ -10,9 +10,12 @@ const root = 'github.com/zoumo/mass/'
 const core = 'superagent/pkg/core'
 const superagentSystem = 'superagent/tests/system'
 const browserFixturePackage = superagentSystem + '/browserfixture'
-const replay = 'massd/tests/simulation'
+const replay = 'massd/tests/system/replay'
 const massIntegration = 'massd/tests/integration'
-const smoke = 'internal/testpeer/cmd/massd-smoke'
+const smoke = 'massd/tests/componentintegration/smoke'
+const corePerformance = 'superagent/tests/componentintegration/performance'
+const codexDiagnosis = 'massd/tests/systemintegration/codex'
+const watchdogCodex = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
   TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
@@ -20,35 +23,32 @@ const browserFixtures = {
 // Keep these selectors until their migration tickets move the tests or register
 // the remaining private cases. Each selector applies only to its old packages.
 const legacyLevels = {
-  [core]: top => top === 'TestTriggerDispatchPerformance' ? integration : component,
-  [replay]: top => /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system,
-  [smoke]: top => top === 'TestSmokeRejectsInvalidCandidate' ? component : integration,
 }
 
 const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {
     TestEventStoreScaleAcceptance: 'scheduled performance suite',
   },
-  'internal/recordingtest': {
+  [codexDiagnosis]: {
     TestRecordingDiagnosticCodexMassSmoke: 'real Agent diagnostic on demand',
   },
   [smoke]: {
     TestSmokePeerProcess: 'child of the controlled smoke harness',
   },
-  [core]: {
+  [corePerformance]: {
     TestTriggerDispatchPerformance: 'scheduled performance suite',
   },
   [browserFixturePackage]: {
     ...Object.fromEntries(Object.keys(browserFixtures).map(test => [test, 'Playwright fixture configuration'])),
   },
-  'superagent/tests/componentintegration/watchdog': {
+  [watchdogCodex]: {
     TestWatchdogRealCodex: 'real Agent on demand',
   },
 }
 
 const realAgentJobs = {
-  'internal/recordingtest TestRecordingDiagnosticCodexMassSmoke': 'component',
-  'superagent/tests/componentintegration/watchdog TestWatchdogRealCodex': 'component-integration',
+  [`${codexDiagnosis} TestRecordingDiagnosticCodexMassSmoke`]: 'component',
+  [`${watchdogCodex} TestWatchdogRealCodex`]: 'component-integration',
 }
 
 const packageTrees = {
@@ -98,6 +98,6 @@ function goJob(pkg, test) {
 }
 
 export {
-  levels, root, core, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
+  levels, root, core, corePerformance, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
   testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
 }

@@ -142,8 +142,7 @@ type capturePlan struct {
 }
 
 func RunGate(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	require.NoError(t, err)
+	root := massdRoot(t)
 	require.NoError(t, validateRecordingCaseSelection(root))
 	require.NoError(t, validateActiveRecordingSelection(activeRecordingArtifacts))
 	for _, spec := range allRecordingArtifacts() {
@@ -884,8 +883,7 @@ func RunAuditRejectsInvalidCaseSelection(t *testing.T) {
 }
 
 func RunAuditRejectsInvalidArtifacts(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	require.NoError(t, err)
+	root := massdRoot(t)
 	for _, spec := range []artifactCase{recordingArtifacts[0], currentCodexArtifacts[0]} {
 		t.Run(spec.directory(), func(t *testing.T) {
 			runAuditRejectsInvalidArtifacts(t, root, spec)

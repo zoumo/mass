@@ -131,17 +131,21 @@ type flowCase struct {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	_, source, _, ok := goruntime.Caller(0)
-	require.True(t, ok)
-	root := filepath.Join(filepath.Dir(source), "..", "..", "massd")
 	dir := t.TempDir()
-	h := &harness{t: t, ctx: ctx, root: root, tool: filepath.Join(dir, "agent-replay"), daemon: filepath.Join(dir, "massd")}
+	h := &harness{t: t, ctx: ctx, root: massdRoot(t), tool: filepath.Join(dir, "agent-replay"), daemon: filepath.Join(dir, "massd")}
 	t.Cleanup(cancel)
 	h.buildFixture(h.tool, "agent-replay", replayCommandPackage)
 	requirePinnedSDK(t, h.tool)
 	h.buildFixture(h.daemon, "mass-integration/massd", "../cmd/massd")
 	requirePinnedSDK(t, h.daemon)
 	return h
+}
+
+func massdRoot(t *testing.T) string {
+	t.Helper()
+	_, source, _, ok := goruntime.Caller(0)
+	require.True(t, ok)
+	return filepath.Join(filepath.Dir(source), "..", "..", "massd")
 }
 
 const replayCommandPackage = "github.com/zoumo/agent-sdk-go/cmd/agent-replay"
@@ -854,6 +858,7 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 	}
 	require.Equal(h.t, expectedForCompare, actual)
 	require.NoError(h.t, verifyExecution(session, material, c.legacyPermissions))
+	h.t.Logf("strict replay %s/%s matched public results and verified fullConsumption=true nativeLaunched=false cleanupComplete=true", plan.AgentType, c.name)
 	return session
 }
 

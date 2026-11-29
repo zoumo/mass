@@ -1,4 +1,4 @@
-package main
+package massdsmoke
 
 import (
 	"context"
@@ -29,12 +29,22 @@ const (
 	runtimeName   = "candidate-smoke"
 )
 
-type stage struct {
+// Options select a candidate, native CLI, and model for one bounded turn.
+type Options struct {
+	Candidate string
+	Provider  string
+	CLI       string
+	Model     string
+	Timeout   time.Duration
+}
+
+type Stage struct {
 	Status string `json:"status"`
 	Reason string `json:"reason,omitempty"`
 }
 
-type report struct {
+// Report records the outcomes and cleanup for a candidate smoke run.
+type Report struct {
 	Status           string                `json:"status"`
 	Mode             string                `json:"mode"`
 	Provider         string                `json:"provider"`
@@ -48,7 +58,7 @@ type report struct {
 	Timeout          string                `json:"timeout"`
 	Authentication   string                `json:"authentication,omitempty"`
 	Blockers         []string              `json:"blockers,omitempty"`
-	Stages           map[string]stage      `json:"stages"`
+	Stages           map[string]Stage      `json:"stages"`
 	Input            *runtime.InputReceipt `json:"input,omitempty"`
 	AssistantEventID string                `json:"assistantEventId,omitempty"`
 	DaemonCleanup    *daemon.Cleanup       `json:"daemonCleanup,omitempty"`
@@ -58,35 +68,36 @@ type report struct {
 	WorkspaceRemoved bool                  `json:"workspaceRemoved"`
 }
 
-func run(parent context.Context, opts options, controlled bool) (result report) {
-	result = report{
-		Status: configuration, Mode: "real", Provider: opts.provider, Candidate: opts.candidate,
-		CLI: opts.cli, RequestedModel: strings.TrimSpace(opts.model),
-		Platform: goruntime.GOOS + "/" + goruntime.GOARCH, Timeout: opts.timeout.String(),
-		Stages: make(map[string]stage),
+// Run checks a candidate with the selected CLI. Controlled mode uses a test peer.
+func Run(parent context.Context, opts Options, controlled bool) (result Report) {
+	result = Report{
+		Status: configuration, Mode: "real", Provider: opts.Provider, Candidate: opts.Candidate,
+		CLI: opts.CLI, RequestedModel: strings.TrimSpace(opts.Model),
+		Platform: goruntime.GOOS + "/" + goruntime.GOARCH, Timeout: opts.Timeout.String(),
+		Stages: make(map[string]Stage),
 	}
 	if controlled {
 		result.Mode = "controlled"
 	}
 	for _, name := range []string{"preflight", "daemon", "session", "admission", "completion", "history", "cleanup"} {
-		result.Stages[name] = stage{Status: notExecuted}
+		result.Stages[name] = Stage{Status: notExecuted}
 	}
-	if (opts.provider != "codex" && opts.provider != "claude") || opts.timeout <= 0 {
+	if (opts.Provider != "codex" && opts.Provider != "claude") || opts.Timeout <= 0 {
 		result.set("preflight", configuration, "select codex or claude and a positive timeout")
 		return result
 	}
-	digest, err := daemon.ExecutableSHA256(opts.candidate)
+	digest, err := daemon.ExecutableSHA256(opts.Candidate)
 	if err != nil {
 		result.set("preflight", configuration, "candidate must be an absolute, readable executable")
 		return result
 	}
 	result.CandidateSHA256 = digest
-	if _, err := daemon.ExecutableSHA256(opts.cli); err != nil {
+	if _, err := daemon.ExecutableSHA256(opts.CLI); err != nil {
 		result.set("preflight", configuration, "CLI must be an absolute, readable executable")
 		return result
 	}
 
-	ctx, cancel := context.WithTimeout(parent, opts.timeout)
+	ctx, cancel := context.WithTimeout(parent, opts.Timeout)
 	defer cancel()
 	root, err := os.MkdirTemp("", "massd-smoke-")
 	if err != nil {
@@ -109,7 +120,7 @@ func run(parent context.Context, opts options, controlled bool) (result report) 
 		result.set("preflight", configuration, "selected CLI did not report a valid provider version")
 		return result
 	}
-	auth := selectAuth(opts.provider, controlled)
+	auth := selectAuth(opts.Provider, controlled)
 	if result.RequestedModel == "" {
 		result.Blockers = append(result.Blockers, "explicit model required")
 	}
@@ -127,7 +138,7 @@ func run(parent context.Context, opts options, controlled bool) (result report) 
 	}
 	result.set("preflight", passed, "")
 
-	d, err := daemon.Start(ctx, opts.candidate, layout.daemonDir, layout.environment, nil)
+	d, err := daemon.Start(ctx, opts.Candidate, layout.daemonDir, layout.environment, nil)
 	if d != nil {
 		defer result.finish(d, opts, layout)
 	}
@@ -146,7 +157,7 @@ func run(parent context.Context, opts options, controlled bool) (result report) 
 	runtimeSpec := resource.Runtime{
 		Metadata: resource.Metadata{Name: runtimeName},
 		Spec: resource.RuntimeSpec{
-			Type:             opts.provider,
+			Type:             opts.Provider,
 			Config:           runtime.Config{"executable": layout.launcher, "envPolicy": "inherit"},
 			MCPServers:       new([]runtime.MCPServer{}),
 			PermissionPreset: agent.PermissionPresetManualReview,
@@ -167,7 +178,7 @@ func run(parent context.Context, opts options, controlled bool) (result report) 
 	return result
 }
 
-func (r *report) runTurn(ctx context.Context, api *client.Client, workingDir, model string) {
+func (r *Report) runTurn(ctx context.Context, api *client.Client, workingDir, model string) {
 	var session resource.Session
 	err := api.CreateSession(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "smoke", Name: "one-turn"},
@@ -228,7 +239,7 @@ func inputAccepted(receipt runtime.InputReceipt, provider string) bool {
 	}
 }
 
-func (r *report) observeCompletion(ctx context.Context, observation *client.Subscription, ref resource.SessionRef) error {
+func (r *Report) observeCompletion(ctx context.Context, observation *client.Subscription, ref resource.SessionRef) error {
 	running := false
 	for {
 		event, err := observation.Next(ctx)
@@ -305,11 +316,11 @@ func readHistory(ctx context.Context, api *client.Client, ref resource.SessionRe
 	}
 }
 
-func (r *report) finish(d *daemon.Daemon, opts options, layout workspace) {
+func (r *Report) finish(d *daemon.Daemon, opts Options, layout workspace) {
 	cleanup, err := d.Stop()
 	r.DaemonCleanup = &cleanup
 	r.NativeProcesses, r.NativeGroupsGone = nativeProcessesGone(layout.tracker)
-	digest, hashErr := daemon.ExecutableSHA256(opts.candidate)
+	digest, hashErr := daemon.ExecutableSHA256(opts.Candidate)
 	switch {
 	case !cleanup.ProcessGone || !cleanup.GroupGone:
 		r.set("cleanup", failed, "candidate exit or daemon group release was unconfirmed")
@@ -329,8 +340,8 @@ func (r *report) finish(d *daemon.Daemon, opts options, layout workspace) {
 	}
 }
 
-func (r *report) set(name, status, reason string) {
-	r.Stages[name] = stage{Status: status, Reason: reason}
+func (r *Report) set(name, status, reason string) {
+	r.Stages[name] = Stage{Status: status, Reason: reason}
 	if status != passed {
 		r.Status = status
 	}

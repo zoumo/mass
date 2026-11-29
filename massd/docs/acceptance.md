@@ -29,7 +29,7 @@ Start the real daemon with its own temporary store and a controlled peer. Drive 
 | --- | --- |
 | `mise run massd:test:integration` | Runs all tests in the integration package plus the direct SDK probes with the race detector. Its system tests include the default SQLite `TestEntrypointSuite` and the file-backed `TestFileEntrypointSuite`. |
 | `mise run massd:test:entrypoints` | Runs only `TestEntrypointSuite` without the race detector. The controlled peers exercise both drivers, the public RPC, and CLI in the default metadata configuration. |
-| `mise run massd:test:replay` | Runs strict replay scenarios and supporting recording audits with the race detector. For example, [TestCodexBasicReplay](../tests/simulation/codex_test.go) drives a real daemon with captured Codex traffic. |
+| `mise run massd:test:replay` | Runs strict replay scenarios and supporting recording audits with the race detector. For example, [TestCodexBasicReplay](../tests/system/replay/codex_test.go) drives a real daemon with captured Codex traffic. |
 
 Use `entrypoints` and `sdk` for focused reruns. Include the full integration coverage and strict replay in PR CI. Run each integration case once per configuration in the standard gate.
 
@@ -41,11 +41,11 @@ Keep bounded concurrency, overload, and recovery assertions in the PR gate. Run 
 
 When an external connection changes or needs diagnosis, select the actual Agent CLI, model endpoint, or proxy and identify the interface behavior to check. Verify the relevant protocol exchange, authentication, receipt, or failure handling. Record the executable version, endpoint and model where applicable, and the completed assertions. Reuse the evidence from an acceptance run if that run checks the same interface behavior with the required configuration.
 
-Run `mise run massd:diagnose:codex` on demand to investigate the real Codex connection through a test-built daemon. Record each diagnostic stage that completed. Run `mise run massd:record` when a scenario or protocol change needs a new recording. Follow the [recording guide](recording.md) to supply authenticated inputs, select scenarios, and verify the export. An assertion that checks a live interface provides evidence for the combination it exercised.
+Run `mise run test:system-integration -- massd-codex-diagnosis` on demand to investigate the real Codex connection through a test-built daemon. Record each diagnostic stage that completed. Run `mise run test:system-integration -- massd-record -run PATTERN` when a scenario or protocol change needs a new recording. Follow the [recording guide](recording.md) to supply authenticated inputs, select scenarios, and verify the export. An assertion that checks a live interface provides evidence for the combination it exercised.
 
 ## Acceptance testing
 
-Use `mise run massd:test:smoke` for minimum release acceptance when a release or change calls for it. Supply the candidate binary, provider, native CLI, and model for one real turn. To build local artifacts, run `mise run massd:build` for both binaries or `mise run massd:build:massctl` for the CLI alone. Check the candidate digest, CLI version, and requested model. Require input receipt, completion, history readback, and cleanup for the selected turn. Apply the result to the tested candidate, CLI, and environment. The report identifies the observed model when the public event stream supplies it. Follow the [candidate smoke guide](candidate-smoke.md).
+Use `mise run test:acceptance -- massd-smoke` for minimum release acceptance when a release or change calls for it. Supply the candidate binary, provider, native CLI, and model for one real turn. To build local artifacts, run `mise run massd:build` for both binaries or `mise run massd:build:massctl` for the CLI alone. Check the candidate digest, CLI version, and requested model. Require input receipt, completion, history readback, and cleanup for the selected turn. Apply the result to the tested candidate, CLI, and environment. The report identifies the observed model when the public event stream supplies it. Follow the [candidate smoke guide](candidate-smoke.md).
 
 For final end-to-end acceptance, use the target deployment when the release requires it. Identify the candidate, target environment, user scenarios, and pass criteria before running the selected checks. Record the source commit, candidate and CLI identities, model and proxy configuration where applicable, and the result of each check. Keep secrets out of the evidence.
 

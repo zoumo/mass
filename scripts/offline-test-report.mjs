@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  levels, root, core, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures,
+  levels, root, core, corePerformance, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures,
   guardedOfflineTests, goLevel, goJob, integration, system, testJobs,
 } from './offline-test-levels.mjs'
 
@@ -18,7 +18,8 @@ const requiredGo = {
   'massd/tests/componentintegration': ['TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],
-  [replay]: ['TestRecordingGate', 'TestCodexBasicReplay', 'TestCodexPermissionReplay',
+  'internal/recordingtest/audit': ['TestRecordingGate'],
+  [replay]: ['TestCodexBasicReplay', 'TestCodexPermissionReplay',
     'TestClaudeBasicReplay', 'TestClaudePermissionReplay', 'TestClaudeCapturedUUIDReplay'],
 }
 const expectedSkip = (pkg, test) =>
@@ -358,8 +359,9 @@ if (mode === 'performance') {
   const superagentLog = optionalLog('superagent.log')
   const terminal = goTerminal(superagentLog, superagentTest)
   const packageResult = superagentLog.match(/^(ok|FAIL)[ \t]+(\S+)[ \t]+([\d.]+)s[ \t]*$/m)
-  if (packageResult?.[2] === root + core) {
-    packages.push({ package: core, configuration: 'superagent-load',
+  const performancePackage = packageResult?.[2] === root + core ? core : corePerformance
+  if (packageResult?.[2] === root + performancePackage) {
+    packages.push({ package: performancePackage, configuration: 'superagent-load',
       status: packageResult[1] === 'ok' ? 'pass' : 'fail', seconds: Number(packageResult[3]) })
   }
   let passed = false
@@ -367,7 +369,7 @@ if (mode === 'performance') {
     passed = json('superagent.json').cleanup_verified && /^--- PASS: TestTriggerDispatchPerformance\b/m.test(superagentLog)
   })
   readLoad('superagent-load', integration, superagentTest, passed,
-    { package: core, seconds: terminal ? Number(terminal[2]) : undefined })
+    { package: performancePackage, seconds: terminal ? Number(terminal[2]) : undefined })
 } else if (mode === 'build') {
   // The build job reports elapsed build stages and runs no tests.
 } else if (job) {

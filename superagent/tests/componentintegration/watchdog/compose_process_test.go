@@ -16,12 +16,13 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/superagent/internal/watchdogfixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 	"github.com/zoumo/mass/superagent/pkg/watchdog"
 )
 
 func TestWatchdogCompose(t *testing.T) {
-	binary := superagentBinary(t)
+	binary := watchdogfixture.BuildSuperagent(t)
 	dir := t.TempDir()
 	coreDir := filepath.Join(dir, "core-state")
 	seedComposeReports(t, coreDir)
@@ -33,8 +34,8 @@ func TestWatchdogCompose(t *testing.T) {
 	path, config := writeWatchdogCompose(t, dir, interval)
 	pid, endpoint, logs, process := startWatchdogCompose(t, binary, path, peerDir)
 	first := awaitComposeTurn(t, peerLog, 1)
-	child := fixtureParentPID(t, first.ParentPID)
-	require.Equal(t, pid, fixtureParentPID(t, child), "native Codex is owned by the Watchdog child")
+	child := watchdogfixture.ParentPID(t, first.ParentPID)
+	require.Equal(t, pid, watchdogfixture.ParentPID(t, child), "native Codex is owned by the Watchdog child")
 	require.Equal(t, core.WatchdogSnapshot{Enabled: true, Running: true}, readWatchdogSnapshot(t, endpoint))
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"/apis/core/v1/watchdog", http.NoBody)
 	require.NoError(t, err)
@@ -51,7 +52,7 @@ func TestWatchdogCompose(t *testing.T) {
 	second := awaitComposeTurn(t, peerLog, 2)
 	require.NotEqual(t, first.ParentPID, second.ParentPID)
 	require.NotEqual(t, first.ThreadID, second.ThreadID)
-	assertFixtureReleased(t, []int{first.PID, first.ParentPID}, 2)
+	watchdogfixture.AssertReleased(t, []int{first.PID, first.ParentPID}, 2)
 	var rounds []composeWatchdogLog
 	require.Eventually(t, func() bool {
 		rounds = composeWatchdogRounds(logs)
@@ -92,10 +93,10 @@ func TestWatchdogCompose(t *testing.T) {
 	require.True(t, stopped.Enabled)
 	require.False(t, stopped.Running)
 	require.Equal(t, snapshot.Latest, stopped.Latest)
-	assertFixtureReleased(t, []int{child, active.PID, active.ParentPID}, 3)
-	assertFixtureReleased(t, descendantPIDs(descendants), 3)
+	watchdogfixture.AssertReleased(t, []int{child, active.PID, active.ParentPID}, 3)
+	watchdogfixture.AssertReleased(t, descendantPIDs(descendants), 3)
 	require.NoDirExists(t, active.Home)
-	require.NoError(t, process.stop(t))
+	require.NoError(t, process.Stop(t))
 
 	// Keep the original Report in Core. Restart should pick it up in the
 	// first round, even though the new interval is much longer.
@@ -107,9 +108,9 @@ func TestWatchdogCompose(t *testing.T) {
 	require.NotEqual(t, active.ThreadID, restarted.ThreadID)
 	require.Contains(t, string(restarted.Params), `\"reportId\":\"mass-t1-i9-r1\"`)
 	require.Equal(t, core.WatchdogSnapshot{Enabled: true, Running: true}, readWatchdogSnapshot(t, endpoint))
-	require.NoError(t, process.stop(t))
-	assertFixtureReleased(t, []int{restarted.PID, restarted.ParentPID}, 2)
-	assertFixtureReleased(t, descendantPIDs(descendants), 4)
+	require.NoError(t, process.Stop(t))
+	watchdogfixture.AssertReleased(t, []int{restarted.PID, restarted.ParentPID}, 2)
+	watchdogfixture.AssertReleased(t, descendantPIDs(descendants), 4)
 	require.NoDirExists(t, restarted.Home)
 	rounds = composeWatchdogRounds(logs)
 	require.Len(t, rounds, 1)
@@ -118,7 +119,7 @@ func TestWatchdogCompose(t *testing.T) {
 }
 
 func TestWatchdogComposeForcedStop(t *testing.T) {
-	binary := superagentBinary(t)
+	binary := watchdogfixture.BuildSuperagent(t)
 	dir := t.TempDir()
 	seedComposeReports(t, filepath.Join(dir, "core-state"))
 	path, _ := writeWatchdogCompose(t, dir, time.Hour)
@@ -126,17 +127,17 @@ func TestWatchdogComposeForcedStop(t *testing.T) {
 	descendants := wrapPeer(t, codex)
 	_, endpoint, logs, process := startWatchdogCompose(t, binary, path, filepath.Dir(codex))
 	active := awaitComposeTurn(t, log, 1)
-	child := fixtureParentPID(t, active.ParentPID)
+	child := watchdogfixture.ParentPID(t, active.ParentPID)
 	require.Equal(t, core.WatchdogSnapshot{Enabled: true, Running: true}, readWatchdogSnapshot(t, endpoint))
 	// Freeze Watchdog mid-turn so Compose must escalate its stop to SIGKILL.
 	require.NoError(t, syscall.Kill(child, syscall.SIGSTOP))
-	require.Error(t, process.stop(t))
+	require.Error(t, process.Stop(t))
 	data, err := os.ReadFile(logs)
 	require.NoError(t, err)
 	require.Contains(t, string(data), "watchdog exceeded shutdown timeout")
 	require.NotContains(t, string(data), "release unconfirmed")
-	assertFixtureReleased(t, []int{child, active.ParentPID, active.PID}, 3)
-	assertFixtureReleased(t, descendantPIDs(descendants), 1)
+	watchdogfixture.AssertReleased(t, []int{child, active.ParentPID, active.PID}, 3)
+	watchdogfixture.AssertReleased(t, descendantPIDs(descendants), 1)
 	require.NoDirExists(t, active.Home)
 }
 
@@ -150,7 +151,7 @@ func seedComposeReports(t *testing.T, coreDir string) {
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(coreDir, "core.sqlite"))
 	require.NoError(t, err)
-	seedReports(t, db)
+	watchdogfixture.SeedReports(t, db)
 	require.NoError(t, db.Close())
 }
 
@@ -182,7 +183,7 @@ func readWatchdogSnapshot(t *testing.T, endpoint string) core.WatchdogSnapshot {
 	return snapshot
 }
 
-func startWatchdogCompose(t *testing.T, binary, path, peerDir string) (int, string, string, *fixtureProcess) {
+func startWatchdogCompose(t *testing.T, binary, path, peerDir string) (int, string, string, *watchdogfixture.Process) {
 	t.Helper()
 	stdout, err := os.CreateTemp(t.TempDir(), "startup-")
 	require.NoError(t, err)
@@ -193,7 +194,7 @@ func startWatchdogCompose(t *testing.T, binary, path, peerDir string) (int, stri
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "compose", "--config", path)
 	cmd.Env = append(os.Environ(), "PATH="+peerDir, "GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	process := startFixtureProcess(t, cmd)
+	process := watchdogfixture.StartProcess(t, cmd)
 	var ready struct{ Status, Endpoint string }
 	require.Eventually(t, func() bool {
 		data, _ := os.ReadFile(stdout.Name())

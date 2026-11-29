@@ -3,5 +3,5 @@
 
 set -euo pipefail
 export GOWORK=off GOPROXY=off GOSUMDB=off
-exec go test -count=1 -v -timeout=10m ./superagent/pkg/core \
+exec go test -count=1 -v -timeout=10m ./superagent/tests/componentintegration/performance \
   -run '^TestTriggerDispatchPerformance$' -args -perf-run "$@"

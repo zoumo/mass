@@ -5,13 +5,13 @@ Run one provider at a time from the repository root. Use an absolute path to the
 Supply authentication through the environment. For Codex, set `OPENAI_API_KEY` or `CODEX_ACCESS_TOKEN`. The runner passes the value to Codex login over stdin and configures the CLI to keep the resulting credentials in the private run directory. For Claude, set `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or `CLAUDE_CODE_OAUTH_TOKEN`. The runner passes one selected credential to the CLI. It uses a new HOME and provider config for each run.
 
 ```sh
-mise run massd:test:smoke -- \
+mise run test:acceptance -- massd-smoke \
   --massd /absolute/path/to/bin/massd \
   --provider codex \
   --cli /absolute/path/to/codex \
   --model "$CODEX_SMOKE_MODEL" > /var/tmp/massd-codex-smoke.json
 
-mise run massd:test:smoke -- \
+mise run test:acceptance -- massd-smoke \
   --massd /absolute/path/to/bin/massd \
   --provider claude \
   --cli /absolute/path/to/claude \
@@ -25,5 +25,5 @@ The process exits with a nonzero status if any required phase fails or a prerequ
 To verify the runner itself against a controlled Codex peer, build massd with the release flags and set `MASS_SMOKE_TEST_CANDIDATE` to that absolute binary path. Run the command below. This check uses a local fixture, exercises the failure paths, and requires no model credentials.
 
 ```sh
-mise exec -- go test -count=1 -v -run TestControlledCandidateSmoke ./internal/testpeer/cmd/massd-smoke
+mise exec -- go test -count=1 -v -run TestControlledCandidateSmoke ./massd/tests/componentintegration/smoke
 ```

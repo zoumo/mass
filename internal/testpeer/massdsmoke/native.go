@@ -1,4 +1,4 @@
-package main
+package massdsmoke
 
 import (
 	"context"
@@ -21,12 +21,12 @@ type workspace struct {
 	environment []string
 }
 
-func prepareWorkspace(root string, opts options) (workspace, error) {
+func prepareWorkspace(root string, opts Options) (workspace, error) {
 	layout := workspace{
 		daemonDir: filepath.Join(root, "daemon"),
 		workDir:   filepath.Join(root, "work"),
 		tracker:   filepath.Join(root, "native"),
-		launcher:  filepath.Join(root, opts.provider),
+		launcher:  filepath.Join(root, opts.Provider),
 	}
 	home := filepath.Join(root, "home")
 	tmp := filepath.Join(root, "tmp")
@@ -41,14 +41,14 @@ func prepareWorkspace(root string, opts options) (workspace, error) {
 		"XDG_CONFIG_HOME=" + filepath.Join(root, "xdg-config"),
 		"XDG_DATA_HOME=" + filepath.Join(root, "xdg-data"),
 		"XDG_CACHE_HOME=" + filepath.Join(root, "xdg-cache"),
-		"MASS_SMOKE_CLI=" + opts.cli, "MASS_SMOKE_TRACKER=" + layout.tracker,
+		"MASS_SMOKE_CLI=" + opts.CLI, "MASS_SMOKE_TRACKER=" + layout.tracker,
 	}
 	for _, name := range []string{"PATH", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"} {
 		if value, ok := os.LookupEnv(name); ok {
 			layout.environment = append(layout.environment, name+"="+value)
 		}
 	}
-	if opts.provider == "codex" {
+	if opts.Provider == "codex" {
 		layout.environment = append(layout.environment, "CODEX_HOME="+agentConfig)
 		config := []byte("cli_auth_credentials_store = \"file\"\nproject_root_markers = []\nproject_doc_max_bytes = 0\n")
 		if err := os.WriteFile(filepath.Join(agentConfig, "config.toml"), config, 0o600); err != nil {
@@ -91,11 +91,11 @@ func selectAuth(provider string, controlled bool) authentication {
 	return authentication{}
 }
 
-func (a authentication) configure(ctx context.Context, opts options, layout *workspace) error {
+func (a authentication) configure(ctx context.Context, opts Options, layout *workspace) error {
 	if a.name == "" {
 		return nil
 	}
-	if opts.provider == "claude" {
+	if opts.Provider == "claude" {
 		layout.environment = append(layout.environment, a.name+"="+a.value)
 		return nil
 	}
@@ -116,7 +116,7 @@ var versions = map[string]*regexp.Regexp{
 	"claude": regexp.MustCompile(`^\d+\.\d+\.\d+[A-Za-z0-9.+-]* \(Claude Code\)$`),
 }
 
-func readVersion(ctx context.Context, opts options, layout workspace) (string, error) {
+func readVersion(ctx context.Context, opts Options, layout workspace) (string, error) {
 	command, cancel := nativeCommand(ctx, opts, layout, "--version")
 	defer cancel()
 	output, err := command.Output()
@@ -124,15 +124,15 @@ func readVersion(ctx context.Context, opts options, layout workspace) (string, e
 		return "", err
 	}
 	version := strings.TrimSpace(string(output))
-	if !versions[opts.provider].MatchString(version) {
+	if !versions[opts.Provider].MatchString(version) {
 		return "", errors.New("unrecognized CLI version")
 	}
 	return version, nil
 }
 
-func nativeCommand(ctx context.Context, opts options, layout workspace, args ...string) (*exec.Cmd, context.CancelFunc) {
+func nativeCommand(ctx context.Context, opts Options, layout workspace, args ...string) (*exec.Cmd, context.CancelFunc) {
 	stageCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	command := exec.CommandContext(stageCtx, opts.cli, args...)
+	command := exec.CommandContext(stageCtx, opts.CLI, args...)
 	command.Dir, command.Env = layout.workDir, layout.environment
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	command.WaitDelay = time.Second
