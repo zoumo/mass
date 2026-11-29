@@ -21,8 +21,8 @@ and use the matching addresses in the steps below.
 ## Enable Core telemetry
 
 Set the following environment variables before you run `superagent serve` or
-`superagent compose`. The Go exporters use OTLP/HTTP with Protobuf. Set an
-exporter to `none` to disable its signal explicitly.
+`superagent compose`. Set each exporter to `otlp` to enable its signal. An
+unset exporter or one set to `none` leaves its signal disabled.
 
 ```sh
 export OTEL_TRACES_EXPORTER=otlp
@@ -30,6 +30,22 @@ export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318
 bin/superagent serve --config /absolute/run/core.yaml
 ```
+
+Use the same environment with `bin/superagent compose --config /absolute/run/stack.yaml`.
+The default protocol is `http/protobuf`. To send traces to a separate gRPC
+receiver, set these variables in the startup environment:
+
+```sh
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://collector.example.com:4317
+```
+
+Set `OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL`, `_ENDPOINT`, `_HEADERS`, or
+`_TIMEOUT` to override the common OTLP variables for `TRACES` or `METRICS`.
+HTTP exports use the full signal URL when you specify a signal endpoint.
+If you set the common `OTEL_EXPORTER_OTLP_ENDPOINT`, Core appends
+`/v1/traces` or `/v1/metrics` for HTTP. The URL scheme selects TLS for both
+protocols. See the [OTLP exporter configuration](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
 
 Embedded MASS uses Core's trace and metric providers. For standalone `massd`,
 set the same export variables in the daemon environment. Submit a Message or
@@ -104,12 +120,18 @@ and Agent subprocess measurements.
 
 ## Enable Superagent Web telemetry
 
-Build the binary with `VITE_SUPERAGENT_WEB_TELEMETRY=on mise run superagent:build`.
-Set `SUPERAGENT_WEB_OTLP_ENDPOINT=http://127.0.0.1:14320` when starting Core.
-Set the endpoint to the receiver's HTTP or HTTPS base URL. Include the path
-prefix if a proxy uses one. The browser sends telemetry to Core at the same
-origin. Core forwards it to the Collector's browser receiver. Use the
-updated Collector configuration to set `service.name` to `superagent-web`.
+Build Superagent with `mise run superagent:build`. At startup the browser
+reads the signals enabled by Core. It posts those signals to the same origin.
+Core filters browser telemetry, sets `service.name=superagent-web`, and uses
+its configured HTTP or gRPC exporter destination and credentials to forward
+each signal.
+
+When upgrading an existing deployment, remove `VITE_SUPERAGENT_WEB_TELEMETRY`
+from the build and `SUPERAGENT_WEB_OTLP_ENDPOINT` from the runtime environment.
+Use the standard OTLP settings above for both server and browser telemetry.
+The example Collector accepts HTTP on local port 14318 and gRPC on 14317.
+If you previously configured a dedicated browser receiver, remove it and its
+pipelines after Core begins forwarding to the shared receiver.
 
 Open a Superagent Web view and search **Traces** for `service_name = superagent-web`.
 An `observer.http` client span and its Core server span share a trace ID. Web

@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	telemetryPerformancePath = APIPrefix + "/telemetry/performance"
-	telemetryTracePath       = APIPrefix + "/telemetry/traces"
-	telemetryMetricsPath     = APIPrefix + "/telemetry/metrics"
+	telemetryCapabilitiesPath = APIPrefix + "/telemetry/capabilities"
+	telemetryPerformancePath  = APIPrefix + "/telemetry/performance"
+	telemetryTracePath        = APIPrefix + "/telemetry/traces"
+	telemetryMetricsPath      = APIPrefix + "/telemetry/metrics"
 )
 
 type telemetryTraceInput struct {
@@ -21,6 +22,13 @@ type telemetryTraceInput struct {
 }
 
 func (s *Server) registerTelemetryResources(api *httpAPI) {
+	registerJSONRead(s, api, huma.Operation{
+		Path: telemetryCapabilitiesPath, OperationID: "getTelemetryCapabilities", Summary: "Read enabled Web telemetry signals",
+		Tags: []string{"Telemetry"}, Responses: api.readResponses(api.schema(reflect.TypeFor[observerTelemetryCapabilities]()), false),
+	}, func(context.Context, *struct{}, bool) (observerTelemetryCapabilities, error) {
+		return s.observerTelemetry.capabilities(), nil
+	})
+
 	traceResponses := api.readResponses(api.schema(reflect.TypeFor[telemetryTrace]()), true)
 	traceResponses["409"] = api.coreError("Trace query source is not configured")
 	registerJSONRead(s, api, huma.Operation{
@@ -67,7 +75,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 		wire := map[string]*huma.MediaType{observerOTLPContentType: {Schema: &huma.Schema{Type: huma.TypeString, Format: "binary"}}}
 		api.registerRaw(huma.Operation{
 			Method: http.MethodPost, Path: signal.path, OperationID: signal.operation, Summary: signal.summary, Tags: []string{"Telemetry"},
-			Description: "Available when the Web OTLP gateway is configured. Accepts uncompressed Protobuf up to 1 MiB with a three-second deadline and request rate limits.",
+			Description: "Available when Core enables this signal. Accepts uncompressed Protobuf up to 1 MiB with a three-second read deadline and request rate limits.",
 			RequestBody: &huma.RequestBody{Required: true, Content: wire},
 			Responses: map[string]*huma.Response{
 				"200": {Description: "OTLP export response", Content: wire},

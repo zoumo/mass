@@ -346,6 +346,11 @@ printf '%s\n' '` + composeGitHubToken + `'
 
 func startComposeProcess(t *testing.T, binary, dir, yaml string, environment ...string) *composeProcess {
 	t.Helper()
+	return startSuperagentProcess(t, binary, "compose", dir, yaml, environment...)
+}
+
+func startSuperagentProcess(t *testing.T, binary, mode, dir, yaml string, environment ...string) *composeProcess {
+	t.Helper()
 	stack := filepath.Join(dir, "stack.yaml")
 	require.NoError(t, os.WriteFile(stack, []byte(yaml), 0o600))
 	stdout, err := os.CreateTemp(dir, "stdout-")
@@ -354,7 +359,7 @@ func startComposeProcess(t *testing.T, binary, dir, yaml string, environment ...
 	stderr, err := os.CreateTemp(dir, "stderr-")
 	require.NoError(t, err)
 	defer stderr.Close()
-	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "compose", "--config", stack)
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, mode, "--config", stack)
 	cmd.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
 	cmd.Env = append(cmd.Env, environment...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -568,7 +573,8 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 	}
 }
 
-func TestComposeEmbeddedMASSProcess(t *testing.T) {
+func composeCoreExecutable(t *testing.T) string {
+	t.Helper()
 	binary := os.Getenv("SUPERAGENT_CORE")
 	if binary == "" {
 		binary = filepath.Join(t.TempDir(), "superagent")
@@ -578,6 +584,11 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		out, err := build.CombinedOutput()
 		require.NoError(t, err, "%s", out)
 	}
+	return binary
+}
+
+func TestComposeEmbeddedMASSProcess(t *testing.T) {
+	binary := composeCoreExecutable(t)
 	t.Run("default sessions", func(t *testing.T) {
 		dir := t.TempDir()
 		const traceID = "db64663e60fb444b8a93ea9c06c24413"

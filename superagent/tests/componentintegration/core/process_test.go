@@ -298,8 +298,10 @@ func TestPublicCrashCommitBoundary(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			f := corefixture.New(t)
 			gate := t.TempDir()
-			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate,
-				"OTEL_TRACES_EXPORTER=otlp", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:0")
+			receiver, _ := corefixture.OTLPReceiver(t, "")
+			env := append(corefixture.TraceTestEnv(receiver.URL),
+				"SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+			p := f.Start(env...)
 			r := corefixture.TriggerInput("crash")
 			outcome := make(chan error, 1)
 			go func() {

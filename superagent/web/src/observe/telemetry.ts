@@ -1,10 +1,5 @@
 import { ROOT_CONTEXT, SpanKind, SpanStatusCode, trace, type Context, type Span } from '@opentelemetry/api'
-import { W3CTraceContextPropagator } from '@opentelemetry/core'
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
-import { resourceFromAttributes } from '@opentelemetry/resources'
-import { MeterProvider, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
-import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
+import type { createTelemetry, TelemetryCapabilities } from './telemetry_sdk'
 
 const apiCollections = new Set([
   'session-bindings',
@@ -33,79 +28,38 @@ type Outcome = 'ok' | 'error' | 'canceled'
 const viewAttribute = 'superagent.observer.view'
 const outcomeAttribute = 'superagent.outcome'
 
-function instanceId() {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
-}
-
-function createTelemetry() {
-  const url = (signal: 'metrics' | 'traces') => new URL(`/apis/core/v1/telemetry/${signal}`, location.origin).href
-  const resource = resourceFromAttributes({
-    'service.name': 'superagent-web',
-    'service.instance.id': instanceId(),
-  })
-  const traces = new TracerProvider({
-    resource,
-    spanProcessors: [
-      new BatchSpanProcessor({
-        exporter: new OTLPTraceExporter({ url: url('traces'), timeoutMillis: 3000, concurrencyLimit: 1 }),
-        exportTimeoutMillis: 3000,
-        scheduledDelayMillis: 2000,
-        maxQueueSize: 128,
-        maxExportBatchSize: 32,
-      }),
-    ],
-  })
-  const metrics = new MeterProvider({
-    resource,
-    readers: [
-      new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporter({ url: url('metrics'), timeoutMillis: 3000, concurrencyLimit: 1 }),
-        exportTimeoutMillis: 3000,
-        exportIntervalMillis: 5000,
-      }),
-    ],
-  })
-  const meter = metrics.getMeter('superagent.observer')
-  const duration = {
-    unit: 's',
-    advice: { explicitBucketBoundaries: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10] },
-  }
-  // The browser's BatchSpanProcessor already flushes traces on hide.
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) void metrics.forceFlush().catch(() => undefined)
-  })
-  return {
-    tracer: traces.getTracer('superagent.observer'),
-    propagator: new W3CTraceContextPropagator(),
-    httpDuration: meter.createHistogram('http.client.request.duration', duration),
-    viewDuration: meter.createHistogram('superagent.observer.view.duration', duration),
-    liveActive: meter.createUpDownCounter('superagent.observer.live.active', { unit: '{connection}' }),
-    liveEnded: meter.createCounter('superagent.observer.live.ended', { unit: '{connection}' }),
-  }
-}
-
 let sdk: ReturnType<typeof createTelemetry> | undefined
+let activeLiveConnections = 0
 
-export function startObserverTelemetry() {
-  if (import.meta.env.VITE_SUPERAGENT_WEB_TELEMETRY !== 'on') return
+export async function startObserverTelemetry() {
   try {
-    sdk = createTelemetry()
+    const response = await fetch('/apis/core/v1/telemetry/capabilities', {
+      credentials: 'omit', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(1000),
+    })
+    if (!response.ok) return
+    const capabilities = await response.json() as Partial<TelemetryCapabilities>
+    if (typeof capabilities?.traces !== 'boolean' || typeof capabilities?.metrics !== 'boolean' ||
+      (!capabilities.traces && !capabilities.metrics)) return
+    const { createTelemetry } = await import('./telemetry_sdk')
+    sdk = createTelemetry({ traces: capabilities.traces, metrics: capabilities.metrics })
+    if (activeLiveConnections > 0) sdk.liveActive?.add(activeLiveConnections)
   } catch {
     return
   }
-  const telemetry = sdk
+  const tracer = sdk.tracer
+  if (!tracer) return
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   if (!navigation) return
   const record = () => {
-    const span = telemetry.tracer.startSpan('observer.document', { startTime: performance.timeOrigin })
+    const span = tracer.startSpan('observer.document', { startTime: performance.timeOrigin })
     span.end(performance.timeOrigin + (navigation.loadEventEnd || performance.now()))
   }
   if (document.readyState === 'complete') record()
   else window.addEventListener('load', () => window.setTimeout(record, 0), { once: true })
 }
 
-function finish(span: Span, outcome: Outcome) {
+function finish(span: Span | undefined, outcome: Outcome) {
+  if (!span) return
   span.setAttribute(outcomeAttribute, outcome)
   if (outcome === 'error') span.setStatus({ code: SpanStatusCode.ERROR })
   span.end()
@@ -120,8 +74,8 @@ export async function measureView<T>(
   if (!telemetry) return load()
   const start = performance.now()
   const attributes = { [viewAttribute]: view }
-  const span = telemetry.tracer.startSpan('observer.view', { attributes })
-  const context = trace.setSpan(ROOT_CONTEXT, span)
+  const span = telemetry.tracer?.startSpan('observer.view', { attributes })
+  const context = span ? trace.setSpan(ROOT_CONTEXT, span) : ROOT_CONTEXT
   let outcome: Outcome = 'error'
   try {
     const result = await load(context)
@@ -130,7 +84,7 @@ export async function measureView<T>(
   } finally {
     if (signal.aborted) outcome = 'canceled'
     finish(span, outcome)
-    telemetry.viewDuration.record((performance.now() - start) / 1000, { ...attributes, [outcomeAttribute]: outcome }, context)
+    telemetry.viewDuration?.record((performance.now() - start) / 1000, { ...attributes, [outcomeAttribute]: outcome }, context)
   }
 }
 
@@ -147,10 +101,10 @@ export async function observerRequest<T>(
 
   const start = performance.now()
   const attributes = { 'http.request.method': 'GET', 'superagent.observer.api': api }
-  const span = telemetry.tracer.startSpan('observer.http', { kind: SpanKind.CLIENT, attributes }, parent)
-  const context = trace.setSpan(parent, span)
+  const span = telemetry.tracer?.startSpan('observer.http', { kind: SpanKind.CLIENT, attributes }, parent)
+  const context = span ? trace.setSpan(parent, span) : parent
   const headers: Record<string, string> = {}
-  telemetry.propagator.inject(context, headers, {
+  if (span) telemetry.propagator.inject(context, headers, {
     set: (carrier, key, value) => { carrier[key] = value },
   })
   let outcome: Outcome = 'error'
@@ -158,14 +112,14 @@ export async function observerRequest<T>(
   try {
     const response = await fetch(endpoint, { ...options, headers })
     status = response.status
-    span.setAttribute('http.response.status_code', status)
+    span?.setAttribute('http.response.status_code', status)
     const result = await consume(response)
     if (response.ok) outcome = 'ok'
     return result
   } finally {
     if (signal.aborted) outcome = 'canceled'
     finish(span, outcome)
-    telemetry.httpDuration.record((performance.now() - start) / 1000, {
+    telemetry.httpDuration?.record((performance.now() - start) / 1000, {
       ...attributes,
       ...status && { 'http.response.status_code': status },
       [outcomeAttribute]: outcome,
@@ -174,10 +128,14 @@ export async function observerRequest<T>(
 }
 
 export function liveConnected() {
-  sdk?.liveActive.add(1)
+  activeLiveConnections++
+  sdk?.liveActive?.add(1)
 }
 
 export function liveEnded(connected: boolean, outcome: Outcome) {
-  if (connected) sdk?.liveActive.add(-1)
-  sdk?.liveEnded.add(1, { [outcomeAttribute]: outcome })
+  if (connected) {
+    activeLiveConnections--
+    sdk?.liveActive?.add(-1)
+  }
+  sdk?.liveEnded?.add(1, { [outcomeAttribute]: outcome })
 }

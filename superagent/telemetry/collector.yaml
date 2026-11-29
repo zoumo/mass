@@ -1,13 +1,10 @@
 receivers:
-  otlp/core:
+  otlp:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
-  otlp/observer:
-    protocols:
-      http:
-        endpoint: 0.0.0.0:4320
-        max_request_body_size: 1048576
+      grpc:
+        endpoint: 0.0.0.0:4317
 
 processors:
   memory_limiter:
@@ -18,25 +15,6 @@ processors:
     timeout: 1s
     send_batch_size: 512
     send_batch_max_size: 1024
-  filter/observer:
-    error_mode: propagate
-    trace_conditions:
-      - 'not IsMatch(span.name, "^observer\\.(document|view|http)$")'
-      - 'spanevent.name != nil'
-    metric_conditions:
-      - 'not IsMatch(metric.name, "^(http\\.client\\.request\\.duration|superagent\\.observer\\.(view\\.duration|live\\.(active|ended)))$")'
-  transform/observer:
-    error_mode: propagate
-    trace_statements:
-      - keep_keys(resource.attributes, ["service.instance.id"])
-      - set(resource.attributes["service.name"], "superagent-web")
-      - keep_keys(span.attributes, ["http.request.method", "http.response.status_code", "superagent.observer.api", "superagent.observer.view", "superagent.outcome"])
-      - set(span.status.message, "")
-    metric_statements:
-      - keep_keys(resource.attributes, ["service.instance.id"])
-      - set(resource.attributes["service.name"], "superagent-web")
-      - keep_keys(datapoint.attributes, ["http.request.method", "http.response.status_code", "superagent.observer.api", "superagent.observer.view", "superagent.outcome"])
-
 exporters:
   otlp_http/openobserve:
     endpoint: http://openobserve:5080/api/default
@@ -50,19 +28,11 @@ exporters:
 
 service:
   pipelines:
-    traces/core:
-      receivers: [otlp/core]
+    traces:
+      receivers: [otlp]
       processors: [memory_limiter, batch]
       exporters: [otlp_http/openobserve]
-    metrics/core:
-      receivers: [otlp/core]
+    metrics:
+      receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [otlp_http/openobserve]
-    traces/observer:
-      receivers: [otlp/observer]
-      processors: [memory_limiter, filter/observer, transform/observer, batch]
-      exporters: [otlp_http/openobserve]
-    metrics/observer:
-      receivers: [otlp/observer]
-      processors: [memory_limiter, filter/observer, transform/observer, batch]
       exporters: [otlp_http/openobserve]

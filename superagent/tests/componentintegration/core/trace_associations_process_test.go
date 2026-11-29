@@ -65,7 +65,8 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 	}
 	checkSchema(8)
 
-	p = f.Start("OTEL_TRACES_EXPORTER=otlp", "OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:0")
+	receiver, _ := corefixture.OTLPReceiver(t, "")
+	p = f.Start(corefixture.TraceTestEnv(receiver.URL)...)
 	require.Empty(t, observedTraces(t, p, "trigger-messages", historical.MessageID))
 	saved := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("after-tracing"))
 	original := observedTraces(t, p, "trigger-messages", saved.MessageID)
