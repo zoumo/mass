@@ -124,7 +124,7 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 	addr := triggertest.FreeAddress(t)
 	core := coreStart(t, t.TempDir(), addr)
 	c := dwsConfig{
-		Source: "dws", AccountID: "account", InstanceID: "fixture-instance",
+		Source: "dws", AccountID: "account",
 		DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"),
 	}
 	// Have the Trigger initialize the database before inserting the old row.

@@ -431,8 +431,8 @@ func startCutoverTrigger(t *testing.T, f *corefixture.Fixture, coreEndpoint, sup
 	config := filepath.Join(f.Dir, "trigger.yaml")
 	body, err := json.Marshal(map[string]any{
 		"dwsExecutable": dws, "profile": "corp:account", "source": "dws", "accountId": "account",
-		"selfOpenDingtalkId": "self", "instanceId": "collector-1",
-		"coreEndpoint": coreEndpoint, "coreTokenEnv": "CUTOVER_TEST_TOKEN", "retryMillis": 25,
+		"selfOpenDingtalkId": "self",
+		"coreEndpoint":       coreEndpoint, "coreTokenEnv": "CUTOVER_TEST_TOKEN", "retryMillis": 25,
 		"databasePath": filepath.Join(f.Dir, "dws.sqlite"),
 		"direct": map[string]any{
 			"enabled": true,

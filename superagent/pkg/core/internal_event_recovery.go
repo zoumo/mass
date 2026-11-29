@@ -66,7 +66,7 @@ func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (s *Server) applyInputRecovery(w http.ResponseWriter, r *http.Request, req RecoveryRequest) {
-	if !triggeridentity.ValidInstance(req.OperationID) ||
+	if !triggeridentity.ValidIdentifier(req.OperationID) ||
 		req.SessionBindingID == "" || (req.Mode != "retry" && req.Mode != "replace" && req.Mode != "settle") ||
 		req.Mode == "retry" && req.StopRuntime ||
 		strings.TrimSpace(req.Reconciliation) == "" || len(req.Reconciliation) > 4096 || !req.AcceptPossibleDuplicate {

@@ -103,7 +103,6 @@ type dwsConfig struct {
 	Source        string          `yaml:"source"`
 	AccountID     string          `yaml:"accountId"`
 	SelfID        string          `yaml:"selfOpenDingtalkId"`
-	InstanceID    string          `yaml:"instanceId"`
 	CoreEndpoint  string          `yaml:"coreEndpoint"`
 	TokenEnv      string          `yaml:"coreTokenEnv"`
 	Listen        string          `yaml:"statusListen"`
@@ -150,8 +149,8 @@ func loadDWSConfig(path string, section io.Reader, coreEndpoint string) (dwsConf
 	if !triggeridentity.ValidSource(c.Source) || !trigger.ValidEnvVariable(c.TokenEnv) || c.DWS == "" {
 		return c, errors.New("valid source, coreTokenEnv and dwsExecutable are required")
 	}
-	if !triggeridentity.ValidAccount(c.AccountID) || !triggeridentity.ValidInstance(c.InstanceID) {
-		return c, errors.New("accountId is required and instanceId must use the Core identifier format")
+	if !triggeridentity.ValidAccount(c.AccountID) {
+		return c, errors.New("valid accountId is required")
 	}
 	if c.SelfID == "" || strings.TrimSpace(c.SelfID) != c.SelfID {
 		return c, errors.New("selfOpenDingtalkId is required and must be the profile's exact native openDingTalk ID")

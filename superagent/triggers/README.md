@@ -10,8 +10,7 @@ and the Triggers together.
 
 For standalone Triggers, use an absolute `databasePath` on local persistent
 storage for each instance. In Compose, resolve paths relative to the stack
-YAML file. Preserve the database, source, account, and instance ID across
-restarts. For a standalone adapter, supply the shared Core Trigger token
+YAML file. Preserve the database, source, and account across restarts. For a standalone adapter, supply the shared Core Trigger token
 through the environment variable named by `coreTokenEnv`. Compose reads
 `<core.dataDir>/credentials/triggers.token`. By default, Compose injects
 `SUPERAGENT_TRIGGER_TOKEN` into each adapter. An adapter can set
@@ -149,10 +148,9 @@ notification to resume tracking. See the [PR routing contract](../API.md#pull-re
 For a fresh rollout, stop the old Triggers and keep their data paths for
 reference. Configure an unused `databasePath` for each new Trigger. For DWS,
 use a path with an unused adjacent `.dws-sends` directory and an unused
-`feedback.statePath` if reactions are enabled. Each Trigger creates a SQLite
-schema 3 database.
+`feedback.statePath` if reactions are enabled. Each Trigger initializes its own SQLite database.
 
-On restart, use the same paths and source, account, and instance IDs to
+On restart, use the same paths, source, and account to
 recover queued Messages, GitHub checkpoints, and DWS send evidence. Check
 the Trigger's local status for readiness and backlog. Read a delivered
 Message's receipt from Core by its original `sourceMessageId`.

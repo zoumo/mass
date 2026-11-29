@@ -50,7 +50,7 @@ func (f *egressFixture) triggerFeed(endpoint, feed string, options ...func(*dwsC
 	f.t.Helper()
 	c := dwsConfig{
 		DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self",
-		InstanceID: "fixture-instance", CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
+		CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
 		Direct:       directConfig{Enabled: true, Match: allTextRules()},
 		SelfChat:     selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()},
 		DatabasePath: filepath.Join(f.Dir, "dws.sqlite"),
@@ -442,7 +442,7 @@ func TestEgressCrashBeforeTaskCommitAndEchoRelease(t *testing.T) {
 	f.StartCore(true)
 	c := dwsConfig{
 		DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self",
-		InstanceID: "fixture-instance", CoreEndpoint: f.Endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
+		CoreEndpoint: f.Endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0",
 		SelfChat:     selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()},
 		DatabasePath: filepath.Join(f.Dir, "dws.sqlite"),
 	}

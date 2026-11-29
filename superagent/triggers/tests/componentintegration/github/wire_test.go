@@ -11,7 +11,6 @@ import (
 type githubConfig struct {
 	GitHubTokenEnv string             `yaml:"githubTokenEnv"`
 	AccountID      string             `yaml:"accountId"`
-	InstanceID     string             `yaml:"instanceId"`
 	CoreEndpoint   string             `yaml:"coreEndpoint"`
 	TokenEnv       string             `yaml:"coreTokenEnv"`
 	Listen         string             `yaml:"statusListen"`
@@ -28,7 +27,7 @@ type githubRepository struct {
 
 type githubStatus struct {
 	Source           string                            `json:"source"`
-	InstanceID       string                            `json:"instanceId"`
+	AccountID        string                            `json:"accountId"`
 	RateLimitedUntil time.Time                         `json:"rateLimitedUntil,omitzero"`
 	Notifications    githubStreamStatus                `json:"notifications"`
 	Repositories     map[string]githubRepositoryStatus `json:"repositories"`

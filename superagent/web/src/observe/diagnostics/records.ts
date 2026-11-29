@@ -30,7 +30,6 @@ export type DiagnosticRow = WorkbenchRow & {
   evidence?: string[]
   questions?: string[]
   messageId?: string
-  instanceId?: string
   connection?: string
   admission?: string
   role?: string

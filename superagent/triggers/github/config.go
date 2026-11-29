@@ -15,7 +15,6 @@ const githubSource = "github"
 type githubConfig struct {
 	GitHubTokenEnv string             `yaml:"githubTokenEnv"`
 	AccountID      string             `yaml:"accountId"`
-	InstanceID     string             `yaml:"instanceId"`
 	CoreEndpoint   string             `yaml:"coreEndpoint"`
 	TokenEnv       string             `yaml:"coreTokenEnv"`
 	Listen         string             `yaml:"statusListen"`
@@ -51,8 +50,8 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:0"
 	}
-	if !filepath.IsAbs(c.DatabasePath) || !trigger.ValidIdentifier(c.AccountID) || !trigger.ValidIdentifier(c.InstanceID) || !trigger.ValidEnvVariable(c.TokenEnv) || !trigger.ValidEnvVariable(c.GitHubTokenEnv) {
-		return c, errors.New("GitHub Trigger requires an absolute databasePath, stable accountId and instanceId, coreTokenEnv and githubTokenEnv")
+	if !filepath.IsAbs(c.DatabasePath) || !trigger.ValidIdentifier(c.AccountID) || !trigger.ValidEnvVariable(c.TokenEnv) || !trigger.ValidEnvVariable(c.GitHubTokenEnv) {
+		return c, errors.New("GitHub Trigger requires an absolute databasePath, stable accountId, coreTokenEnv and githubTokenEnv")
 	}
 	if c.TokenEnv == c.GitHubTokenEnv {
 		return c, errors.New("the Core and GitHub tokens require separate environment variables")

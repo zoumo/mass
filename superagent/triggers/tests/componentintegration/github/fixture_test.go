@@ -168,7 +168,7 @@ func githubFixtureComment(id int, url, body, actor string, at time.Time) map[str
 
 func githubTestConfig(f *triggertest.CoreFixture) githubConfig {
 	return githubConfig{
-		AccountID: "account", InstanceID: "fixture-instance", CoreEndpoint: f.Endpoint,
+		AccountID: "account", CoreEndpoint: f.Endpoint,
 		DatabasePath: filepath.Join(f.Dir, "github.sqlite"), TokenEnv: "TEST_CORE_TOKEN",
 		GitHubTokenEnv: "TEST_GITHUB_TOKEN", PollSeconds: 1, RequestMillis: 2500,
 	}

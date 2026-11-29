@@ -21,7 +21,7 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			oldPath := filepath.Join(t.TempDir(), "active.sqlite")
-			identity := Identity{ApplicationID: 0x44575354, Version: tc.version, Source: "dws", AccountID: "a", InstanceID: "i"}
+			identity := Identity{ApplicationID: 0x44575354, Version: tc.version, Source: "dws", AccountID: "a"}
 			writer, closeWriter, err := Open(oldPath, identity, queueSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeWriter)
@@ -60,7 +60,7 @@ func TestRejectsDatabaseWithIdentityOnlyInWAL(t *testing.T) {
 		PRAGMA user_version = 1; CREATE TABLE pending (payload TEXT NOT NULL); INSERT INTO pending VALUES ('old message');`)
 	require.NoError(t, err)
 	path, initial := copyDatabaseAndWAL(t, oldPath)
-	identity := Identity{ApplicationID: 0x44575354, Version: 2, Source: "dws", AccountID: "a", InstanceID: "i"}
+	identity := Identity{ApplicationID: 0x44575354, Version: 2, Source: "dws", AccountID: "a"}
 	require.ErrorContains(t, CheckDestination(path, identity), "uncheckpointed schema")
 	_, _, err = Open(path, identity, queueSchema)
 	require.ErrorContains(t, err, "uncheckpointed schema")

@@ -8,12 +8,11 @@ import (
 )
 
 const (
-	SourceHeader    = "X-Superagent-Source"
-	AccountHeader   = "X-Superagent-Account-Id"
-	InstancePattern = `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`
+	SourceHeader  = "X-Superagent-Source"
+	AccountHeader = "X-Superagent-Account-Id"
 )
 
-var instanceID = regexp.MustCompile(InstancePattern)
+var identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 
 func ReservedSource(value string) bool {
 	return strings.HasPrefix(value, "core:")
@@ -30,8 +29,8 @@ func ValidAccount(value string) bool {
 		!strings.ContainsFunc(value, unicode.IsControl)
 }
 
-func ValidInstance(value string) bool {
-	return instanceID.MatchString(value)
+func ValidIdentifier(value string) bool {
+	return identifier.MatchString(value)
 }
 
 func ValidToken(token string) bool {

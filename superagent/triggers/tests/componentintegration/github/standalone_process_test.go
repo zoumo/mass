@@ -20,7 +20,7 @@ func TestGitHubCheckProbesNotifications(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	cfg := githubConfig{
-		AccountID: "account", InstanceID: "fixture-instance", CoreEndpoint: "http://127.0.0.1:1",
+		AccountID: "account", CoreEndpoint: "http://127.0.0.1:1",
 		DatabasePath: filepath.Join(dir, "github.sqlite"), TokenEnv: "TEST_CORE_TOKEN", GitHubTokenEnv: "TEST_GITHUB_TOKEN",
 	}
 	path := githubTestConfigFile(t, cfg)
@@ -75,7 +75,7 @@ func TestGitHubStandaloneServeAndStatus(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "github.yaml")
 	config, err := yaml.Marshal(githubConfig{
-		AccountID: "account", InstanceID: "fixture-instance", CoreEndpoint: "http://127.0.0.1:1",
+		AccountID: "account", CoreEndpoint: "http://127.0.0.1:1",
 		DatabasePath: filepath.Join(dir, "github.sqlite"), TokenEnv: "TEST_CORE_TOKEN", GitHubTokenEnv: "TEST_GITHUB_TOKEN",
 		Repositories: []githubRepository{{Repository: "demo/project"}},
 	})
@@ -106,7 +106,7 @@ func TestGitHubStandaloneServeAndStatus(t *testing.T) {
 		if err := json.Unmarshal(output, &status); err != nil {
 			t.Fatalf("GitHub status was not JSON: %s %v", output, err)
 		}
-		return status.Source == "github" && status.InstanceID == "fixture-instance" &&
+		return status.Source == "github" && status.AccountID == "account" &&
 			status.Notifications.State == "stale"
 	})
 	triggertest.Terminate(t, process)
