@@ -1,0 +1,23 @@
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_08d2613b53359d::t_4c7b6fa2071c4f 68-69
+superagent/tests/componentintegration/core/process_test.go
+  s_08d2613b53359d::t_4c7b6fa2071c4f 301-304
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_08d2613b53359d::t_4c7b6fa2071c4f 8-9,157-162,165,171
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0dda9c2b43ad10c414ffff64b1a5a7e1656cdac0",
+  "prompts": {},
+  "sessions": {
+    "s_08d2613b53359d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227ae-952d-7b81-b13e-98f2a2b4ed24",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
