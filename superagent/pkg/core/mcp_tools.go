@@ -4,6 +4,7 @@ import (
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // MCP input schemas are standalone. Inline content block references so the tool
@@ -14,7 +15,7 @@ func (r mcpSchemaRegistry) Schema(t reflect.Type, _ bool, hint string) *huma.Sch
 	return r.Registry.Schema(t, false, hint)
 }
 
-func roleTools(role string) []mcpTool {
+func roleTools(role string) []mcp.Tool {
 	text := stringSchema()
 	revision := map[string]any{"type": "integer", "minimum": 1}
 	limit := map[string]any{"type": "integer", "minimum": 1, "maximum": 200}
@@ -23,12 +24,14 @@ func roleTools(role string) []mcpTool {
 	include := func(values ...string) map[string]any {
 		return map[string]any{"type": "array", "items": enum(values...), "uniqueItems": true}
 	}
-	tool := func(name, description string, props map[string]any, required ...string) mcpTool {
-		result := mcpTool{Name: name, Description: description, InputSchema: objectSchema(props, required...)}
+	toolSchema := func(name string, props map[string]any, required ...string) map[string]any {
 		if traceRoleTool(name) {
 			props[triggerEventArg] = map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "description": triggerEventDescription}
 		}
-		return result
+		return objectSchema(props, required...)
+	}
+	tool := func(name, description string, props map[string]any, required ...string) mcp.Tool {
+		return mcp.Tool{Name: name, Description: description, InputSchema: toolSchema(name, props, required...)}
 	}
 	material := objectSchema(map[string]any{"label": text, "messageId": text, "uri": text})
 	material["oneOf"] = []map[string]any{{"required": []string{"messageId"}}, {"required": []string{"uri"}}}
@@ -39,7 +42,7 @@ func roleTools(role string) []mcpTool {
 	transition["then"] = map[string]any{"required": []string{"evidence"}}
 	transition["else"] = map[string]any{"not": map[string]any{"required": []string{"evidence"}}}
 	issueUpdate := map[string]any{"operationId": text, "expectedRevision": revision, "title": text, "materials": objectSchema(map[string]any{"add": map[string]any{"type": "array", "items": material, "minItems": 1}}, "add"), "pullRequests": prs}
-	tools := []mcpTool{tool("get_internal_event", "Read the stored event addressed to you. Use when truncated input omits a fact you need.", map[string]any{"event_id": text}, "event_id")}
+	tools := []mcp.Tool{tool("get_internal_event", "Read the stored event addressed to you. Use when truncated input omits a fact you need.", map[string]any{"event_id": text}, "event_id")}
 	if role == "issue" {
 		return append(tools,
 			tool("get_issue", "Read your bound Issue, goal revision, materials, and blockers.", nil),
@@ -65,10 +68,24 @@ func roleTools(role string) []mcpTool {
 		ids := map[string]any{"type": "array", "items": text, "minItems": 1, "uniqueItems": true}
 		target := objectSchema(map[string]any{"messageIds": ids, "topicId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text, "description": map[string]any{"type": "string"}, "goal": text}, "title", "workspace")}, "messageIds")
 		target["oneOf"] = []map[string]any{{"required": []string{"topicId"}}, {"required": []string{"create"}}}
-		route := tool("route_messages", "Route or ignore an explicit set of Messages. Map each Message ID to its current routing round. To route, select targets and supply explicit messageIds for each target.", map[string]any{"operationId": text, "messageIds": ids, "rounds": map[string]any{"type": "object", "additionalProperties": revision}, "kind": enum("route", "ignore"), "reason": text, "targets": map[string]any{"type": "array", "items": target, "minItems": 1}}, "operationId", "messageIds", "rounds", "kind", "reason")
-		route.InputSchema["if"] = map[string]any{"properties": map[string]any{"kind": enum("route")}}
-		route.InputSchema["then"] = map[string]any{"required": []string{"targets"}}
-		route.InputSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
+		route := mcp.Tool{
+			Name:        "route_messages",
+			Description: "Route or ignore an explicit set of Messages. Map each Message ID to its current routing round. To route, select targets and supply explicit messageIds for each target.",
+		}
+		targets := array(target)
+		targets["minItems"] = 1
+		routeSchema := toolSchema(route.Name, map[string]any{
+			"operationId": text,
+			"messageIds":  ids,
+			"rounds":      map[string]any{"type": "object", "additionalProperties": revision},
+			"kind":        enum("route", "ignore"),
+			"reason":      text,
+			"targets":     targets,
+		}, "operationId", "messageIds", "rounds", "kind", "reason")
+		routeSchema["if"] = map[string]any{"properties": map[string]any{"kind": enum("route")}}
+		routeSchema["then"] = map[string]any{"required": []string{"targets"}}
+		routeSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
+		route.InputSchema = routeSchema
 		return append(tools, tool("list_topics", "Find candidate Topic summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}), route)
 	}
 	resolve := array(objectSchema(map[string]any{"blockerId": text, "reason": text, "messageId": text}, "blockerId", "reason"))

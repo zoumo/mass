@@ -212,11 +212,20 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		return sendMCPRequest(t, req)
 	}
 	for _, check := range []struct {
-		token, role, present, absent string
+		token, role string
+		tools       []string
 	}{
-		{routerToken, "router", "route_messages", "create_issue"},
-		{topicToken, "topic", "create_issue", "route_messages"},
-		{issueToken, "issue", "submit_report", "create_issue"},
+		{routerToken, "router", []string{
+			"get_internal_event", "get_message", "list_messages", "send_reply", "list_topics", "route_messages",
+		}},
+		{topicToken, "topic", []string{
+			"get_internal_event", "get_message", "list_messages", "send_reply", "get_topic", "update_topic",
+			"create_issue", "get_issue", "list_issues", "start_issue", "update_issue", "get_report", "decline_message",
+			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
+		}},
+		{issueToken, "issue", []string{
+			"get_internal_event", "get_issue", "get_message", "update_issue", "submit_report",
+		}},
 	} {
 		identity := initializeMCP(t, p.endpoint, check.token)
 		var binding core.SessionBinding
@@ -225,13 +234,37 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		status, body := call(check.token, "notifications/initialized", nil, nil)
 		require.Equal(t, http.StatusAccepted, status)
 		require.Empty(t, body)
-		status, body = call(check.token, "tools/list", -9007199254740993, nil)
+		req, err := newMCPRequest(t.Context(), p.endpoint, check.token, "tools/list", -9007199254740993, nil)
+		require.NoError(t, err)
+		req.Header.Set("Accept", "application/json")
+		status, body = sendMCPRequest(t, req)
 		require.Equal(t, http.StatusOK, status)
 		response := decodeMCPResponse(t, body, "-9007199254740993")
 		require.Equal(t, "-9007199254740993", string(response.ID))
 		require.Nil(t, response.Error)
-		require.Contains(t, string(response.Result), `"name":"`+check.present+`"`)
-		require.NotContains(t, string(response.Result), `"name":"`+check.absent+`"`)
+		var listed struct {
+			Tools []struct {
+				Name        string          `json:"name"`
+				Description string          `json:"description"`
+				InputSchema json.RawMessage `json:"inputSchema"`
+			} `json:"tools"`
+		}
+		require.NoError(t, json.Unmarshal(response.Result, &listed))
+		names := make([]string, 0, len(listed.Tools))
+		for _, tool := range listed.Tools {
+			names = append(names, tool.Name)
+			require.NotEmpty(t, tool.Description, tool.Name)
+			require.Contains(t, string(tool.InputSchema), `"type":"object"`, tool.Name)
+			if tool.Name == "route_messages" {
+				var schema struct {
+					Properties map[string]map[string]json.RawMessage `json:"properties"`
+				}
+				require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
+				require.JSONEq(t, "1", string(schema.Properties["targets"]["minItems"]))
+			}
+		}
+		require.Equal(t, check.tools, names)
+		require.JSONEq(t, `{"type":"object","properties":{"event_id":{"type":"string","minLength":1}},"required":["event_id"],"additionalProperties":false}`, string(listed.Tools[0].InputSchema))
 	}
 	status, body := call(topicToken, "notifications/initialized", json.RawMessage(`null`), nil)
 	require.Equal(t, http.StatusBadRequest, status)
@@ -253,14 +286,15 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	require.Nil(t, response.Error)
 	var result struct {
 		StructuredContent core.Topic `json:"structuredContent"`
-		IsError           bool       `json:"isError"`
+		IsError           *bool      `json:"isError"`
 		Content           []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
 	}
 	require.NoError(t, json.Unmarshal(response.Result, &result))
-	require.False(t, result.IsError)
+	require.NotNil(t, result.IsError)
+	require.False(t, *result.IsError)
 	require.Equal(t, topicID, result.StructuredContent.ID)
 	require.Len(t, result.Content, 1)
 	require.Equal(t, "text", result.Content[0].Type)
@@ -308,6 +342,16 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	var failure mcpTestToolResult
 	require.NoError(t, json.Unmarshal(response.Result, &failure))
 	require.Equal(t, "invalid_argument", decodeMCPToolError(t, failure).Code)
+	var failureContent struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	require.NoError(t, json.Unmarshal(response.Result, &failureContent))
+	require.Len(t, failureContent.Content, 1)
+	require.Equal(t, "text", failureContent.Content[0].Type)
+	require.JSONEq(t, string(failure.StructuredContent), failureContent.Content[0].Text)
 
 	wanted := map[[3]string]uint64{
 		{"router", "route_messages", "ok"}:         1,

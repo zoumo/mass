@@ -69,7 +69,14 @@ func AtomicBytes(path string, b []byte) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".write-*")
+	return ReplaceBytes(path, b)
+}
+
+// ReplaceBytes atomically replaces path and syncs its parent directory. The
+// caller validates the destination and creates its parent directory.
+func ReplaceBytes(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	f, err := os.CreateTemp(dir, ".write-*")
 	if err != nil {
 		return err
 	}
@@ -84,7 +91,7 @@ func AtomicBytes(path string, b []byte) error {
 	if err := os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	return SyncDirectory(filepath.Dir(path))
+	return SyncDirectory(dir)
 }
 
 func ReadJSON(path string, value any) error {
