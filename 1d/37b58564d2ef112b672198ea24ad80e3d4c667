@@ -1,0 +1,28 @@
+superagent/web/tests/embedded-web.spec.ts
+  s_08d2613b53359d::t_9ee6f9da53dfc1 172-215
+superagent/tests/system/browserfixture/observer_otlp_browser_test.go
+  s_08d2613b53359d::t_9ee6f9da53dfc1 15,61,84-95
+  s_08d2613b53359d::t_5c2a4c5628a010 96-97
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_08d2613b53359d::t_9ee6f9da53dfc1 48-51
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_08d2613b53359d::t_9ee6f9da53dfc1 36,162-164
+superagent/web/src/observe/telemetry.ts
+  s_08d2613b53359d::t_9ee6f9da53dfc1 32,45,131,136-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d37b58564d2ef112b672198ea24ad80e3d4c667",
+  "prompts": {},
+  "sessions": {
+    "s_08d2613b53359d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a227ae-952d-7b81-b13e-98f2a2b4ed24",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
