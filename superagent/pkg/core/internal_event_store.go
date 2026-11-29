@@ -59,14 +59,15 @@ type internalEvent struct {
 	Body      json.RawMessage    `json:"body,omitempty"`
 	Refs      []eventReference   `json:"refs,omitempty"`
 	// Optional facts on the copy used for dispatch.
-	truncated      bool
-	threadID       string
-	routing        json.RawMessage
-	quotedReply    json.RawMessage
-	topic          *Topic
-	issue          *Issue
-	report         *Report
-	messageContent []eventMessageContent
+	truncated        bool
+	threadID         string
+	routing          json.RawMessage
+	quotedReply      json.RawMessage
+	topic            *Topic
+	issue            *Issue
+	report           *Report
+	messageContent   []eventMessageContent
+	replyInstruction string
 }
 
 type messageContentReference struct {
@@ -117,6 +118,9 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	if d.truncated {
 		event["truncated"] = true
 		return json.Marshal(event)
+	}
+	if d.replyInstruction != "" {
+		event["replyInstruction"] = d.replyInstruction
 	}
 	if d.Content != nil && (d.Kind == routedMessageKind || d.Kind == issueSessionUpdateKind || d.Kind == contextSupplement ||
 		d.Kind == routeRequestKind) {

@@ -245,8 +245,8 @@ func projection(kind string, b *SessionBinding) string {
 	return "body"
 }
 
-const agentSourceMessageProjection = `json_object('id',id,'source',source,'threadId',thread_id,
- 'content',json(body->'$.content'))`
+const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',source,'threadId',thread_id,
+ 'content',json(body->'$.content')),CASE WHEN ` + dwsReplyRequired + ` THEN '{"replyRequired":true}' ELSE '{}' END)`
 
 // Projection placeholders precede filter placeholders in both list and detail queries.
 func projectionArgs(kind string, b *SessionBinding) []any {

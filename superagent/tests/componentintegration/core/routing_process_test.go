@@ -563,6 +563,23 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
+	dwsPolicyView := func(input, responsibility string) string {
+		t.Helper()
+		var batch struct {
+			Events []map[string]json.RawMessage `json:"events"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(input), &batch))
+		require.Len(t, batch.Events, 1)
+		var policy string
+		require.NoError(t, json.Unmarshal(batch.Events[0]["replyInstruction"], &policy))
+		require.Contains(t, policy, "get_message for replyRequired")
+		require.Contains(t, policy, responsibility)
+		require.Contains(t, policy, "Reuse operationId and arguments on retry")
+		delete(batch.Events[0], "replyInstruction")
+		body, err := json.Marshal(batch)
+		require.NoError(t, err)
+		return string(body)
+	}
 
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -579,7 +596,7 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 	msg := corefixture.SubmitTriggerInput(t, p, f, short)
 	route := peer.next(t, "turn/start")
 	require.Equal(t, routerBinding.SessionID, route.session)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"messageContent":[{"messageId":%q,"blockCount":1}],"threadId":%q,"routing":{"round":1,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.MessageID, msg.ThreadID), route.text)
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"messageContent":[{"messageId":%q,"blockCount":1}],"threadId":%q,"routing":{"round":1,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.MessageID, msg.ThreadID), dwsPolicyView(route.text, "route it to one Topic"))
 	require.Equal(t, short.Message.Content[0].Text.Text, route.blocks[1].Text)
 	var payload struct {
 		Events []struct {
@@ -605,7 +622,7 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 	delivered := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, delivered.session)
 	topicView := fmt.Sprintf(`{"id":%q,"title":"Topic short-topic","workspace":%q,"status":"active","revision":1}`, target.TopicID, f.Dir)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, target.EventIDs[msg.MessageID], msg.MessageID, topicView, msg.MessageID), delivered.text)
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, target.EventIDs[msg.MessageID], msg.MessageID, topicView, msg.MessageID), dwsPolicyView(delivered.text, "use send_reply with the Message ID to answer or ask for clarification"))
 	require.Equal(t, short.Message.Content[0].Text.Text, delivered.blocks[1].Text)
 	delivered.answer <- nativeSubmitAnswer{complete: true}
 
@@ -627,10 +644,11 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 			require.Equal(t, req.Message.Content[0].Text.Text, call.blocks[1].Text)
 		}
 		require.NotContains(t, call.text, "quotedMessage")
+		dwsPolicyView(call.text, "use send_reply with the Message ID to answer or ask for clarification")
 		call.answer <- nativeSubmitAnswer{complete: true}
 
 		item := mcpWork[json.RawMessage](t, topic, "get_message", map[string]string{"messageId": receipt.MessageID})
-		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
+		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q,"replyRequired":true}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
 		items := mcpWork[core.Page](t, topic, "list_messages", map[string]any{"threadId": receipt.ThreadID})
 		require.JSONEq(t, string(item), string(items.Items[len(items.Items)-1]))
 		original := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+receipt.MessageID)
@@ -653,7 +671,7 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 	answer := corefixture.SubmitTriggerInput(t, p, f, reply)
 	call := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, call.session)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}],"quotedReply":{"outboxId":%q,"blockerRef":{"issueId":%q,"blockerId":%q}},"issue":{"id":%q,"revision":%d,"status":"blocked","blockers":[{"id":%q,"kind":"human","reason":"Confirm the release date"}]}}]}`, answer.EventID, answer.MessageID, topicView, answer.MessageID, question.ID, issue.ID, blocker.BlockerID, issue.ID, issue.Revision, blocker.BlockerID), call.text)
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}],"quotedReply":{"outboxId":%q,"blockerRef":{"issueId":%q,"blockerId":%q}},"issue":{"id":%q,"revision":%d,"status":"blocked","blockers":[{"id":%q,"kind":"human","reason":"Confirm the release date"}]}}]}`, answer.EventID, answer.MessageID, topicView, answer.MessageID, question.ID, issue.ID, blocker.BlockerID, issue.ID, issue.Revision, blocker.BlockerID), dwsPolicyView(call.text, "use send_reply with the Message ID to answer or ask for clarification"))
 	view := decodeInternalBatch(t, call, answer.EventID)[0]
 	var quotedIssue core.Issue
 	require.NoError(t, json.Unmarshal(view.Issue, &quotedIssue))
