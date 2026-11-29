@@ -1,0 +1,56 @@
+internal/testpeer/build.go
+  s_11f81e1bb860d3::t_9bc5d124093267 17
+scripts/build-offline-ci.sh
+  s_11f81e1bb860d3::t_76ac9870f5346c 36
+internal/recordingtest/replaybridge/relay.go
+  s_11f81e1bb860d3::t_1657011e6923bc 1
+go.mod
+  s_11f81e1bb860d3::t_e66df837734f51 24
+internal/recordingtest/codex_diagnostic.go
+  s_11f81e1bb860d3::t_76ac9870f5346c 10,34,39
+internal/recordingtest/replay_peer_test.go
+  s_11f81e1bb860d3::t_bbb4536e6b4279 1-51
+internal/recordingtest/versions.go
+  s_11f81e1bb860d3::t_b4f62e196793ae 14-16
+  s_11f81e1bb860d3::t_76ac9870f5346c 12,24
+internal/recordingtest/codex.go
+  s_11f81e1bb860d3::t_b4f62e196793ae 168-171
+  s_11f81e1bb860d3::t_fff6ed69471f98 1188,1210
+  s_11f81e1bb860d3::t_34e918228163fb 1541,1547,1558,1566,1614,1621,1640,1648
+  s_11f81e1bb860d3::t_6c9bd1324d68d9 106-107,135,137-138,151,287,289-293,295,318-333,494,825-829,848,855,948-949,963-964,1068,1153,1473-1475,1478
+README.md
+  s_11f81e1bb860d3::t_bbb4536e6b4279 160
+internal/recordingtest/cmd/replaypeer/main.go
+  s_11f81e1bb860d3::t_9bc2337819d3d7 1-17,21-51,54-94
+  s_11f81e1bb860d3::t_d78e428ac576e3 18-20,52-53
+internal/recordingtest/claude.go
+  s_11f81e1bb860d3::t_76ac9870f5346c 14,89,95,118,138
+internal/recordingtest/cmd/claudereplay/main.go
+  s_11f81e1bb860d3::t_1657011e6923bc 2,42
+massd/docs/recording.md
+  s_11f81e1bb860d3::t_1657011e6923bc 5,31,43
+internal/recordingtest/cmd/codexreplay/main.go
+  s_11f81e1bb860d3::t_1657011e6923bc 2,19
+internal/recordingtest/gate.go
+  s_11f81e1bb860d3::t_b4f62e196793ae 1126-1127,1129-1130,1134-1135,1137-1138,1228
+AGENTS.md
+  s_11f81e1bb860d3::t_bbb4536e6b4279 27
+go.sum
+  s_11f81e1bb860d3::t_514c0e3ec2b88b 154-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb90453175eb4c2a3e34f6d531c267fbdf55742b",
+  "prompts": {},
+  "sessions": {
+    "s_11f81e1bb860d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228ca-1e1d-75e1-a84c-28bb90cd012e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
