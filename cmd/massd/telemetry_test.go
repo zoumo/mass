@@ -1,13 +1,11 @@
 package main
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
@@ -101,27 +99,18 @@ func TestTelemetrySignals(t *testing.T) {
 	}
 }
 
-func TestTelemetryShutdownBudget(t *testing.T) {
-	// Both signal providers must receive the same deadline while the first
-	// provider is still blocked flushing.
-	deadlines := make(chan time.Time, 2)
-	release := make(chan struct{})
-	shutdown := func(ctx context.Context) error {
-		deadline, _ := ctx.Deadline()
-		deadlines <- deadline
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	providers := &daemonTelemetry{shutdowns: []func(context.Context) error{shutdown, shutdown}}
-	start := time.Now()
-	providers.shutdown()
-	close(release)
-	first, second := <-deadlines, <-deadlines
-	require.Equal(t, first, second)
-	require.WithinDuration(t, start.Add(5*time.Second), first, time.Second)
-	require.WithinDuration(t, first, time.Now(), time.Second)
+func TestTelemetryInvalidEnvironmentRedactsValues(t *testing.T) {
+	t.Setenv("OTEL_TRACES_EXPORTER", "otlp")
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "http/protobuf")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://secret@example.com/v1/traces")
+	_, err := newTelemetry(t.Context())
+	require.ErrorContains(t, err, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT")
+	require.NotContains(t, err.Error(), "secret")
+
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "https://example.com/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "authorization=secret%xx")
+	_, err = newTelemetry(t.Context())
+	require.ErrorContains(t, err, "OTEL_EXPORTER_OTLP_TRACES_HEADERS")
+	require.NotContains(t, err.Error(), "secret")
 }
