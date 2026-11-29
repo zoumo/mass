@@ -43,10 +43,14 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	oldListen := strings.Split(strings.SplitN(string(data), "listen: ", 2)[1], "\n")[0]
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(data), "listen: "+oldListen, "listen: 127.0.0.1:"+port, 1))
 	otlp := audit.startWebOTLPReceivers(t)
-	p := f.Start(append(otlp.env(true, true), "SUPERAGENT_TEST_EVENTS="+corefixture.TestProducerToken)...)
+	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
 	traces := corefixture.New(t).Start(otlp.env(true, false)...)
 	metrics := corefixture.New(t).Start(otlp.env(false, true)...)
-	telemetryEndpoints := map[string]string{"traces": traces.Endpoint, "metrics": metrics.Endpoint}
+	disabled := corefixture.New(t).Start(otlp.env(false, false)...)
+	both := corefixture.New(t).Start(otlp.env(true, true)...)
+	telemetryEndpoints := map[string]string{
+		"traces": traces.Endpoint, "metrics": metrics.Endpoint, "disabled": disabled.Endpoint, "both": both.Endpoint,
+	}
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	token := corefixture.RoleToken(t, f, router)
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-routing"))

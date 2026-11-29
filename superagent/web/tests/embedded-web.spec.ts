@@ -105,7 +105,7 @@ for (const [mode, traces, metrics] of [
   ['both', true, true],
 ] as const) {
   test(`Web reports only enabled telemetry when ${mode}`, async ({ page, request }) => {
-    const endpoint = mode === 'disabled' ? main : mode === 'both' ? routing : await fixtureOrigin(request, 'web-telemetry-' + mode)
+    const endpoint = await fixtureOrigin(request, 'web-telemetry-' + mode)
     const enabled = { traces, metrics }
     const posts: string[] = []
     page.on('request', req => {
@@ -153,14 +153,15 @@ for (const [mode, traces, metrics] of [
   })
 }
 
-test('Web loads without reporting telemetry when capability discovery fails', async ({ page }) => {
+test('Web loads without reporting telemetry when capability discovery fails', async ({ page, request }) => {
+  const endpoint = await fixtureOrigin(request, 'web-telemetry-both')
   const posts: string[] = []
   page.on('request', req => {
     if (req.method() === 'POST' && new URL(req.url()).pathname.startsWith(telemetryPath)) posts.push(req.url())
   })
-  await page.route(routing + telemetryPath + 'capabilities', route => route.fulfill({ status: 503 }))
-  const caps = page.waitForResponse(routing + telemetryPath + 'capabilities')
-  await page.goto(routing + '/console/?view=internal-events')
+  await page.route(endpoint + telemetryPath + 'capabilities', route => route.fulfill({ status: 503 }))
+  const caps = page.waitForResponse(endpoint + telemetryPath + 'capabilities')
+  await page.goto(endpoint + '/console/?view=internal-events')
   expect((await caps).status()).toBe(503)
   await expect(page.getByText('核心服务已就绪', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '刷新', exact: true }).click()
