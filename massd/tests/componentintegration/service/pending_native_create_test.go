@@ -18,7 +18,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -83,7 +82,7 @@ func TestPendingNativeCreatePeer(t *testing.T) {
 			if err := encoder.Encode(map[string]any{
 				"type": "control_response",
 				"response": map[string]any{
-					"subtype": "success", "request_id": frame.RequestID, "response": map[string]any{"current_permission_mode": startup.ClaudeFullAccessMode},
+					"subtype": "success", "request_id": frame.RequestID, "response": map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode},
 				},
 			}); err != nil {
 				os.Exit(5)

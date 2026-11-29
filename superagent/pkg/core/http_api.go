@@ -11,6 +11,9 @@ import (
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 )
 
+// APIPrefix is the URL path prefix for the Core v1 HTTP API.
+const APIPrefix = "/apis/core/v1"
+
 const (
 	triggerBearer  = "triggerBearer"
 	operatorBearer = "operatorBearer"

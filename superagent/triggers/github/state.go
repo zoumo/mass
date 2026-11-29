@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/internal/triggercontent"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 type githubDeliveryState struct {
@@ -73,14 +73,14 @@ func (o githubObservation) submission(c githubConfig, repo githubRepository, str
 	if c.InstanceID != "" {
 		meta["collectorInstance"] = c.InstanceID
 	}
-	content := []events.ContentBlock{triggercontent.SourceText(githubMessageText(o.Title, o.Body, repo.Prompt), o.Actor, o.At)}
+	content := []events.ContentBlock{trigger.SourceText(githubMessageText(o.Title, o.Body, repo.Prompt), o.Actor, o.At)}
 	prURL := ""
 	if strings.HasPrefix(o.ThreadID, "https://") {
 		prURL = o.ThreadID
-		content = append(content, triggercontent.WebLink(prURL))
+		content = append(content, trigger.WebLink(prURL))
 	}
 	if o.URL != "" && o.URL != prURL {
-		content = append(content, triggercontent.WebLink(o.URL))
+		content = append(content, trigger.WebLink(o.URL))
 	}
 	diagnostics, err := json.Marshal(meta)
 	if err != nil {

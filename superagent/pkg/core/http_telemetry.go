@@ -7,14 +7,12 @@ import (
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
-
-	"github.com/zoumo/mass/internal/superagentapi"
 )
 
 const (
-	telemetryPerformancePath = superagentapi.Prefix + "/telemetry/performance"
-	telemetryTracePath       = superagentapi.Prefix + "/telemetry/traces"
-	telemetryMetricsPath     = superagentapi.Prefix + "/telemetry/metrics"
+	telemetryPerformancePath = APIPrefix + "/telemetry/performance"
+	telemetryTracePath       = APIPrefix + "/telemetry/traces"
+	telemetryMetricsPath     = APIPrefix + "/telemetry/metrics"
 )
 
 type telemetryTraceInput struct {

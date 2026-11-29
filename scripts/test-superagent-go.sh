@@ -12,7 +12,7 @@ echo 'Preparing shared Superagent Go fixtures' >&2
 time {
   go build -race -trimpath -o "$test_bin/superagent" ./cmd/superagent
   go build -race -trimpath -tags coretest -o "$test_bin/superagent-coretest" ./cmd/superagent
-  go build -race -o "$test_bin/testdws" ./superagent/triggers/internal/testdws
+  go build -race -o "$test_bin/testdws" ./superagent/triggers/dws/testdata/dws-fixture
   go build -race -o "$test_bin/massd-race" ./cmd/massd
   go build -race -o "$test_bin/live-config-peer-race" ./massd/tests/testdata/integration/live-config-peer
   go build -o "$test_bin/claude-mcp-peer" ./superagent/pkg/core/testdata/claude-mcp-peer

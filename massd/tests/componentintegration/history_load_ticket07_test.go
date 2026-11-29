@@ -20,11 +20,9 @@ import (
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -36,7 +34,7 @@ import (
 type ticket07Setup struct {
 	path, config       string
 	env                map[string]string
-	history            func(eventstore.EventStore) eventstore.EventStore
+	history            func(service.EventStore) service.EventStore
 	factory            func(runtime.Factory) runtime.Factory
 	allowShutdownError bool
 	fileStoreDir       string
@@ -66,7 +64,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 		o(setup)
 	}
 	var meta metastore.MetaStore
-	var history eventstore.EventStore
+	var history service.EventStore
 	if setup.fileStoreDir != "" {
 		// Use the product's independent stores, retaining file authority for both.
 		metadata, err := backend.Open(setup.fileStoreDir, metastore.Config{Backend: "file"}, false)
@@ -367,7 +365,7 @@ func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
 }
 
 func TestClaudeHistoryMatchesLiveNativeBlockItemIdentity(t *testing.T) {
-	liveService, _ := setup(t, prototype.AutoApprovePermissions)
+	liveService, _ := setup(t, approveFixtureToolCall)
 	live := openNative(t, liveService, "claude", "basic", "live")
 	liveRef := resource.SessionRef{SessionID: live.Status.SessionID}
 	subscription, err := liveService.SubscribeEvents(liveRef)
@@ -697,7 +695,7 @@ func (s *ticket07Stream) Next(ctx context.Context) (events.SessionEvent, error) 
 }
 
 type ticket07AppendGate struct {
-	eventstore.EventStore
+	service.EventStore
 	gate   *ticket07Gate
 	record string
 }
@@ -789,7 +787,7 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 	gate := ticket07NewGate(t)
 	finished := make(chan error, 1)
 	_, url, cwd, _ := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
-		s.history = func(h eventstore.EventStore) eventstore.EventStore {
+		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate}
 		}
 		s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, finished: finished} }
@@ -871,7 +869,7 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.T) {
 	gate := ticket07NewGate(t)
 	_, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(205), func(s *ticket07Setup) {
-		s.history = func(h eventstore.EventStore) eventstore.EventStore {
+		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate, record: "row-000"}
 		}
 	})

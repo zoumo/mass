@@ -8,8 +8,8 @@ import (
 	"time"
 
 	massevents "github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/superagent/internal/triggercontent"
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 type dwsEvent struct {
@@ -149,7 +149,7 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 	}
 	return newQueuedSubmission(coreclient.TriggerMessage{
 		SourceMessageID: e.MessageID, ThreadID: dwsThreadID(c.Source, e.ConversationID),
-		Content: []massevents.ContentBlock{triggercontent.SourceText(text, e.SenderID, at)},
+		Content: []massevents.ContentBlock{trigger.SourceText(text, e.SenderID, at)},
 	}, reply, meta, "dws-message:"+e.MessageID, e.ConversationID, selfSent, e.Quoted)
 }
 

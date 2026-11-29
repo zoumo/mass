@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 	triggerBinary = triggertest.TriggerBinary()
 	fixtureBinary = os.Getenv("SUPERAGENT_CUTOVER_DWS")
 	os.Exit(triggertest.Run(m,
-		triggertest.Binary{Path: &fixtureBinary, Name: "dws-fixture", Package: "../../../internal/testdws"},
+		triggertest.Binary{Path: &fixtureBinary, Name: "dws-fixture", Package: "../../../dws/testdata/dws-fixture"},
 		triggertest.Binary{Path: &triggerBinary, Name: "superagent", Package: "../../../../../cmd/superagent"},
 	))
 }

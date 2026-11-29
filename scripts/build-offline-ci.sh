@@ -29,7 +29,7 @@ build() {
 
 build superagent -race -trimpath ./cmd/superagent
 build superagent-coretest -race -trimpath -tags coretest ./cmd/superagent
-build testdws -race ./superagent/triggers/internal/testdws
+build testdws -race ./superagent/triggers/dws/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
 build claude-mcp-peer ./superagent/pkg/core/testdata/claude-mcp-peer

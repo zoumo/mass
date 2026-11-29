@@ -12,7 +12,6 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -126,7 +125,7 @@ func TestTicket06AcceptanceResolvesUnknownMetadataByReadback(t *testing.T) {
 }
 
 type ticket06AppendFailure struct {
-	eventstore.EventStore
+	service.EventStore
 	failed atomic.Bool
 }
 

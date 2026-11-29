@@ -21,7 +21,6 @@ import (
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/internal/testpeer"
-	peerstartup "github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -48,7 +47,7 @@ func TestFailedCreateCleanupPeer(t *testing.T) {
 		os.Exit(5)
 	}
 	enc := json.NewEncoder(os.Stdout)
-	mode := peerstartup.ClaudeFullAccessMode
+	mode := testpeer.ClaudeFullAccessMode
 	if os.Getenv("MASS_FAILED_CREATE_CLEANUP_WAIT") == "mismatched-permission" {
 		mode = "default"
 	}

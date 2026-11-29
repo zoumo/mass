@@ -10,14 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/internal/superagentapi"
 	"github.com/zoumo/mass/superagent/internal/triggeridentity"
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
 
 const (
-	TriggerMessagesPath = superagentapi.Prefix + "/trigger-messages"
-	OutboxMessagesPath  = superagentapi.Prefix + "/outbox-messages"
+	TriggerMessagesPath = "/apis/core/v1/trigger-messages"
+	OutboxMessagesPath  = "/apis/core/v1/outbox-messages"
 )
 
 type Client struct {

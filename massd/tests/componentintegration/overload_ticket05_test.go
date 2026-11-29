@@ -19,7 +19,6 @@ import (
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -30,7 +29,7 @@ import (
 )
 
 type nativeOverloadGate struct {
-	eventstore.EventStore
+	service.EventStore
 	id      string
 	release chan struct{}
 	once    sync.Once

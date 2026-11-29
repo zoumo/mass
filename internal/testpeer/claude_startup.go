@@ -1,6 +1,4 @@
-// Package startup describes the permission exchange expected by test peers
-// that exercise MASS's unified SDK entrypoints.
-package startup
+package testpeer
 
 import (
 	"encoding/json"

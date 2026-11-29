@@ -22,7 +22,6 @@ import (
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -33,7 +32,7 @@ import (
 )
 
 type ticket08Gate struct {
-	eventstore.EventStore
+	service.EventStore
 	item             string
 	entered, release chan struct{}
 	once             sync.Once

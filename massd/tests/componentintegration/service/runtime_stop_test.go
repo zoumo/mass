@@ -15,7 +15,6 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -409,7 +408,7 @@ func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSett
 }
 
 type unavailableFinalHistory struct {
-	eventstore.EventStore
+	service.EventStore
 	unavailable atomic.Bool
 	entered     chan struct{}
 	once        sync.Once

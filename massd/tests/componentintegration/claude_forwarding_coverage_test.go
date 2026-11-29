@@ -14,7 +14,6 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/prototype"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -76,7 +75,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 		authority.Meta, authority.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
 		service.Options{
 			SessionIdleTimeout: service.DefaultSessionIdleTimeout,
-			InteractionPolicy:  prototype.AutoApprovePermissions,
+			InteractionPolicy:  approveFixtureToolCall,
 		},
 	)
 	t.Cleanup(func() {
