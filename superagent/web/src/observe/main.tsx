@@ -4,5 +4,5 @@ import { startObserverTelemetry } from './telemetry'
 import './observe.css'
 
 document.documentElement.classList.add('dark')
-startObserverTelemetry()
+void startObserverTelemetry()
 createRoot(document.getElementById('app')!).render(<App />)

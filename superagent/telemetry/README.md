@@ -120,12 +120,18 @@ and Agent subprocess measurements.
 
 ## Enable Superagent Web telemetry
 
-Build the binary with `VITE_SUPERAGENT_WEB_TELEMETRY=on mise run superagent:build`.
-Set `SUPERAGENT_WEB_OTLP_ENDPOINT=http://127.0.0.1:14320` when starting Core.
-Set the endpoint to the receiver's HTTP or HTTPS base URL. Include the path
-prefix if a proxy uses one. The browser sends telemetry to Core at the same
-origin. Core forwards it to the Collector's browser receiver. Use the
-updated Collector configuration to set `service.name` to `superagent-web`.
+Build Superagent with `mise run superagent:build`. At startup the browser
+reads the signals enabled by Core. It posts those signals to the same origin.
+Core filters browser telemetry, sets `service.name=superagent-web`, and uses
+its configured HTTP or gRPC exporter destination and credentials to forward
+each signal.
+
+When upgrading an existing deployment, remove `VITE_SUPERAGENT_WEB_TELEMETRY`
+from the build and `SUPERAGENT_WEB_OTLP_ENDPOINT` from the runtime environment.
+Use the standard OTLP settings above for both server and browser telemetry.
+The example Collector accepts HTTP on local port 14318 and gRPC on 14317.
+If you previously configured a dedicated browser receiver, remove it and its
+pipelines after Core begins forwarding to the shared receiver.
 
 Open a Superagent Web view and search **Traces** for `service_name = superagent-web`.
 An `observer.http` client span and its Core server span share a trace ID. Web

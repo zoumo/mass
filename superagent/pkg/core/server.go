@@ -68,10 +68,15 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			return nil, err
 		}
 	}
-	gateway, err := newObserverTelemetryGateway(c.WebOTLPEndpoint)
+	gateway, err := newObserverTelemetryGateway(options.OTLP)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if result != nil {
+			gateway.close()
+		}
+	}()
 	traces, err := newObserverTraceReader(c.OpenObserve)
 	if err != nil {
 		return nil, err
@@ -166,9 +171,7 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	if s.observerTraces != nil {
 		defer s.observerTraces.client.CloseIdleConnections()
 	}
-	if s.observerTelemetry != nil {
-		defer s.observerTelemetry.client.CloseIdleConnections()
-	}
+	defer s.observerTelemetry.close()
 	// Shutdown closes admission before waiting for active requests. A timeout never
 	// closes SQLite underneath an active transaction; the process exits without a false receipt.
 	if s.executionCancel != nil {

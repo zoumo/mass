@@ -22,7 +22,12 @@ test('Message entry reads the selected record, its full text and Core receipt', 
   const methods: string[] = []
   page.on('request', req => {
     if (req.url().includes('/v1/')) {
-      expect(new URL(req.url()).pathname).toMatch(/^\/apis\/core\/v1\//)
+      const path = new URL(req.url()).pathname
+      expect(path).toMatch(/^\/apis\/core\/v1\//)
+      if (req.method() === 'POST' && path === '/apis/core/v1/telemetry/traces') {
+        expect(req.headers()['authorization']).toBeUndefined()
+        return
+      }
       methods.push(req.method())
     }
   })

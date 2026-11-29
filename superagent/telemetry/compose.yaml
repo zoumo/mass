@@ -19,7 +19,7 @@ services:
     depends_on: [openobserve]
     ports:
       - "127.0.0.1:${SUPERAGENT_OTLP_PORT:-14318}:4318"
-      - "127.0.0.1:${SUPERAGENT_OBSERVER_OTLP_PORT:-14320}:4320"
+      - "127.0.0.1:${SUPERAGENT_OTLP_GRPC_PORT:-14317}:4317"
     volumes:
       - ./collector.yaml:/etc/otelcol/superagent.yaml:ro
 

@@ -211,10 +211,14 @@ Values are cores for `cpu`, bytes for `rss`, counts for `goroutines` and
 `mcp_failure_rate`, and seconds for `mcp_p95`. An empty series list indicates
 no samples. An `unavailable: true` metric indicates a query failure.
 
-`POST /apis/core/v1/telemetry/traces` and `POST /apis/core/v1/telemetry/metrics` accept
-uncompressed OTLP Protobuf when Core starts with `SUPERAGENT_WEB_OTLP_ENDPOINT`.
-See the
-[telemetry deployment guide](telemetry/README.md#enable-superagent-web-telemetry).
+`GET /apis/core/v1/telemetry/capabilities` returns the `traces` and `metrics`
+booleans for browser startup. The response uses `Cache-Control: no-store`.
+
+`POST /apis/core/v1/telemetry/traces` and `POST /apis/core/v1/telemetry/metrics`
+accept uncompressed OTLP Protobuf for the corresponding enabled signal.
+Core filters and forwards browser data using its exporter settings.
+A disabled signal returns HTTP 404.
+[Telemetry deployment guide](telemetry/README.md#enable-superagent-web-telemetry).
 
 Topic activity merges routing events and saved Issue facts in descending
 `(at, id)` order. Use `filter=all`, `filter=message`, or `filter=issue` to
