@@ -23,13 +23,8 @@ const legacyLevels = {
     return /^Test(PermanentHandshakeRejection|CoreProbesWithoutAdmission|IssueSubmissionReceipt|IssueDeliveredWithoutLiveObservation|ScheduledTaskRules?|ScheduledTaskNewYorkLeapYearEnd|EventCandidates|SessionReuseRequiresMatchingProfileAndLocation|RoleMCPEndpointDefaultsToLoopback|StartupQueryIndexNamesMatchSchema|ReadAllowedHostsConfig|MCPHTTPRouteContract)/.test(top)
       ? component : integration
   },
-  [massIntegration]: top =>
-    /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
-      ? system : integration,
   [replay]: top => /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system,
   [smoke]: top => top === 'TestSmokeRejectsInvalidCandidate' ? component : integration,
-  'massd': () => integration,
-  'massd/pkg/service': () => integration,
   'superagent/pkg/watchdog': () => integration,
   'superagent/triggers/dws': () => integration,
   'superagent/triggers/github': () => integration,
@@ -65,6 +60,7 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
+  [massIntegration]: system, // Public daemon cases pending migration to the system tree.
   'superagent/tests/system': system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,

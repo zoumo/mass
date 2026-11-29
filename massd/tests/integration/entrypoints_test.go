@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/suite"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	file "github.com/zoumo/mass/massd/pkg/eventstore/file"
@@ -38,8 +39,10 @@ type entrypointSuite struct {
 	stderr       bytes.Buffer
 }
 
-func TestEntrypointSuite(t *testing.T)     { suite.Run(t, new(entrypointSuite)) }
+func TestEntrypointSuite(t *testing.T) { suite.Run(t, new(entrypointSuite)) }
+
 func TestFileEntrypointSuite(t *testing.T) { suite.Run(t, &entrypointSuite{backend: "file"}) }
+
 func (s *entrypointSuite) SetupTest() {
 	daemonCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	s.T().Cleanup(cancel)
@@ -100,7 +103,7 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 	s.T().Helper()
 	// RPC-only capabilities stay covered without exposing CLI compatibility flags.
 	if op == "session.answer" || len(p.History.Types) > 0 || p.SessionQuery.Namespace != "" || p.SessionQuery.RuntimeRef != "" || p.SessionQuery.State != "" {
-		s.Require().NoError(workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), op, p, out))
+		s.Require().NoError(workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), op, p, out))
 		return
 	}
 	parts := strings.Split(op, ".")
@@ -168,7 +171,7 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 			args = append(args, "--after", p.SessionQuery.After)
 		}
 	}
-	cmd := exec.CommandContext(ctx(s.T()), ctl, args...)
+	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, args...)
 	v, e := cmd.CombinedOutput()
 	s.Require().NoError(e, "%s: %s", op, v)
 	if out != nil {
@@ -185,9 +188,9 @@ func (s *entrypointSuite) open(kind, mode string) (resource.SessionRef, resource
 }
 
 func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.SessionRef, resource.Session, string) {
-	path, work := nativeScenario(s.T(), kind, mode)
+	path, work := fixture.NativeScenario(s.T(), kind, mode)
 	if kind == "claude" && filepath.Base(bin) == "claude-linked-replay" {
-		path = replaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
+		path = fixture.ReplaceClaudeScenarioSessionID(s.T(), path, "55555555-5555-4555-8555-555555555555")
 	}
 	if s.coldRuntime {
 		path = withPromptTraceScenario(s.T(), path, kind)
@@ -212,7 +215,7 @@ func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.S
 	s.NotEmpty(session.Status.SessionID)
 	ref := resource.SessionRef{SessionID: session.Status.SessionID}
 	if kind == "claude" {
-		prepareClaudeSavedSession(s.T(), s.claudeConfig, work, ref.SessionID)
+		fixture.PrepareClaudeSavedSession(s.T(), s.claudeConfig, work, ref.SessionID)
 	}
 	s.Eventually(func() bool {
 		var v resource.Session
@@ -234,7 +237,7 @@ func (s *entrypointSuite) observer(ref resource.SessionRef) (*exec.Cmd, *bufio.S
 	} else {
 		args = append(args, ref.Name, "-n", ref.Namespace)
 	}
-	cmd := exec.CommandContext(ctx(s.T()), ctl, args...)
+	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, args...)
 	out, e := cmd.StdoutPipe()
 	s.Require().NoError(e)
 	diagnostics, e := cmd.StderrPipe()
@@ -349,7 +352,7 @@ func (s *entrypointSuite) basic(kind string) {
 	}
 	ref, original, work := s.openWithExecutable(kind, "basic", bin)
 	// Closing a registered observer does not close or cancel the native session.
-	watch, e := newHTTPClient(s.T(), s.url, "").Subscribe(ctx(s.T()), ref)
+	watch, e := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), ref)
 	s.Require().NoError(e)
 	s.Require().NoError(watch.Close())
 	s.runWork(ref, "hello", false)
@@ -357,13 +360,13 @@ func (s *entrypointSuite) basic(kind string) {
 		// Unsupported input after settlement still rejects before dispatch. Actual
 		// repeated text input uses the dedicated continuity peer below this suite.
 		audio := events.ContentBlock{Audio: &events.ContentBlockAudio{Data: "AA==", MIMEType: "audio/wav"}}
-		e = workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{audio}}}, nil)
+		e = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{audio}}}, nil)
 		var public *transport.Error
 		s.Require().ErrorAs(e, &public)
 		s.Equal("unsupported", public.Code)
 	}
 	for _, q := range []store.HistoryQuery{{Types: []string{}}, {Limit: -1}, {After: "not-a-cursor"}} {
-		e = workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.history", workflowParams{Session: ref, History: q}, nil)
+		e = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.history", workflowParams{Session: ref, History: q}, nil)
 		var public *transport.Error
 		s.Require().ErrorAs(e, &public)
 		s.Equal("invalid_argument", public.Code)
@@ -379,10 +382,10 @@ func (s *entrypointSuite) basic(kind string) {
 	s.Require().Len(filtered.Events, 1)
 	s.Equal("agent.message", filtered.Events[0].Type())
 	s.call("session.close", workflowParams{Session: ref}, nil)
-	resumePath, _ := nativeScenario(s.T(), kind, "lifecycle-resume")
-	resumePath = replaceWorkspace(s.T(), resumePath, work)
+	resumePath, _ := fixture.NativeScenario(s.T(), kind, "lifecycle-resume")
+	resumePath = fixture.ReplaceWorkspace(s.T(), resumePath, work)
 	if kind == "claude" {
-		resumePath = replaceClaudeScenarioSessionID(s.T(), resumePath, ref.SessionID)
+		resumePath = fixture.ReplaceClaudeScenarioSessionID(s.T(), resumePath, ref.SessionID)
 	}
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
@@ -436,16 +439,22 @@ func (s *entrypointSuite) basic(kind string) {
 	s.Len(sessions.Items, 1)
 	s.T().Log("PASS synthetic no-input identity, independent input, live chunks, persisted complete facts, filtering/pagination, unsubscribe isolation, close/stop/same-ID resume and fresh input via product CLI/JSON-RPC subscriptions")
 }
-func (s *entrypointSuite) TestCodexBasicRecovery()  { s.basic("codex") }
+
+func (s *entrypointSuite) TestCodexBasicRecovery() { s.basic("codex") }
+
 func (s *entrypointSuite) TestClaudeBasicRecovery() { s.basic("claude") }
+
 func (s *entrypointSuite) question(kind string) {
 	ref, _, _ := s.open(kind, "question")
 	s.runWork(ref, "hello", true)
 	s.call("session.close", workflowParams{Session: ref}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 }
-func (s *entrypointSuite) TestCodexQuestion()  { s.question("codex") }
+
+func (s *entrypointSuite) TestCodexQuestion() { s.question("codex") }
+
 func (s *entrypointSuite) TestClaudeQuestion() { s.question("claude") }
+
 func (s *entrypointSuite) cancel(kind string) {
 	ref, _, _ := s.open(kind, "cancel")
 	_, scan := s.observer(ref)
@@ -458,7 +467,7 @@ func (s *entrypointSuite) cancel(kind string) {
 		}
 	}
 	// Disconnect while work remains executing, then cancel through another client.
-	o, e := newHTTPClient(s.T(), s.url, "").Subscribe(ctx(s.T()), ref)
+	o, e := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), ref)
 	s.Require().NoError(e)
 	s.Require().NoError(o.Close())
 	var state resource.Session
@@ -476,13 +485,16 @@ func (s *entrypointSuite) cancel(kind string) {
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	s.T().Log("PASS synthetic disconnect during running work does not cancel; explicit cancellation acknowledged and later termination confirmed before closure")
 }
-func (s *entrypointSuite) TestCodexCancellation()  { s.cancel("codex") }
+
+func (s *entrypointSuite) TestCodexCancellation() { s.cancel("codex") }
+
 func (s *entrypointSuite) TestClaudeCancellation() { s.cancel("claude") }
+
 func (s *entrypointSuite) TestParametersAndDirectory() {
-	c := newHTTPClient(s.T(), s.url, "")
+	c := fixture.NewRPCClient(s.T(), s.url, "")
 	var out any
 	for _, op := range []string{"unknown", "session.get", "runtime.get"} {
-		e := workflowHTTP(c, ctx(s.T()), op, workflowParams{}, &out)
+		e := workflowHTTP(c, fixture.Context(s.T()), op, workflowParams{}, &out)
 		var public *transport.Error
 		s.Require().ErrorAs(e, &public)
 		s.Equal("invalid_argument", public.Code)
@@ -493,17 +505,17 @@ func (s *entrypointSuite) TestParametersAndDirectory() {
 	s.call("runtime.list", workflowParams{}, &rs)
 	s.Len(rs, 3)
 	s.call("runtime.delete", workflowParams{Name: "unused"}, nil)
-	e := workflowHTTP(c, ctx(s.T()), "runtime.get", workflowParams{Name: "unused"}, nil)
+	e := workflowHTTP(c, fixture.Context(s.T()), "runtime.get", workflowParams{Name: "unused"}, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(e, &public)
 	s.Equal("not_found", public.Code)
-	cmd := exec.CommandContext(ctx(s.T()), ctl, "--url", s.url, "session", "get")
+	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "session", "get")
 	cmd.Stdin = strings.NewReader(`{"unexpected":"secret"}`)
 	v, e := cmd.CombinedOutput()
 	s.Require().Error(e)
 	s.NotContains(string(v), "secret")
 	for _, params := range []string{`null`, `{}`, `{"input":{"metadata":{}}}`, `{"unexpected":"private-diagnostic"}`} {
-		response := rawRPCCall(s.T(), s.url, "", "session.create", json.RawMessage(params))
+		response := fixture.CallRawRPC(s.T(), s.url, "", "session.create", json.RawMessage(params))
 		s.Require().NotNil(response.Error)
 		s.Equal(int64(-32602), response.Error.Code)
 		s.NotContains(response.Error.Message, "private-diagnostic")
@@ -521,9 +533,9 @@ func (s *entrypointSuite) TestCodexQuestionBeforeACK() {
 }
 
 func (s *entrypointSuite) TestFailedCreateCleanup() {
-	path, work := writeNativeScenario(s.T(), map[string]any{
+	path, work := fixture.WriteNativeScenario(s.T(), map[string]any{
 		"version": 1, "provenance": "synthetic",
-		"frames": []any{scenarioFrame(1, "client", map[string]any{
+		"frames": []any{fixture.ScenarioFrame(1, "client", map[string]any{
 			"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "unexpected-initialize"},
 		})},
 	})
@@ -531,8 +543,8 @@ func (s *entrypointSuite) TestFailedCreateCleanup() {
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "session"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}}
-	c := newHTTPClient(s.T(), s.url, "")
-	e := workflowHTTP(c, ctx(s.T()), "session.create", workflowParams{Create: &create}, nil)
+	c := fixture.NewRPCClient(s.T(), s.url, "")
+	e := workflowHTTP(c, fixture.Context(s.T()), "session.create", workflowParams{Create: &create}, nil)
 	s.Require().Error(e)
 	var public *transport.Error
 	s.Require().ErrorAs(e, &public)
@@ -553,7 +565,7 @@ func (s *entrypointSuite) TestFailedCreateCleanup() {
 func (s *entrypointSuite) TestDualAgentDirectory() {
 	refs := map[string]resource.SessionRef{}
 	for _, kind := range []string{"codex", "claude"} {
-		path, work := nativeScenario(s.T(), kind, "basic")
+		path, work := fixture.NativeScenario(s.T(), kind, "basic")
 		bin := mock
 		if kind == "claude" {
 			bin = claudeMock
@@ -575,7 +587,7 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 	s.Require().Len(second.Items, 1)
 	s.Empty(second.Next)
 	s.NotEqual(first.Items[0].Status.SessionID, second.Items[0].Status.SessionID)
-	e := workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "other", After: first.Next, Limit: 1}}, nil)
+	e := workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{Namespace: "other", After: first.Next, Limit: 1}}, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(e, &public)
 	s.Equal("invalid_argument", public.Code)
@@ -595,7 +607,7 @@ func (s *entrypointSuite) unsupportedMedia(kind string) {
 	var input runtime.Input
 	err := json.Unmarshal([]byte(`{"content":[{"type":"resource_link","uri":"https://example.test/archive.zip","name":"archive.zip","mimeType":"application/zip"}]}`), &input)
 	s.Require().NoError(err)
-	err = newHTTPClient(s.T(), s.url, "").SendPrompt(ctx(s.T()), ref, input, nil)
+	err = fixture.NewRPCClient(s.T(), s.url, "").SendPrompt(fixture.Context(s.T()), ref, input, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(err, &public)
 	s.Equal("unsupported", public.Code)
@@ -606,15 +618,17 @@ func (s *entrypointSuite) unsupportedMedia(kind string) {
 	s.Equal("noActiveWork", canceled.Result)
 	s.Empty(canceled.Target)
 	s.call("session.close", workflowParams{Session: ref}, nil)
-	err = workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.get", workflowParams{Session: ref}, nil)
+	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.get", workflowParams{Session: ref}, nil)
 	s.Require().NoError(err)
-	observation, err := newHTTPClient(s.T(), s.url, "").Subscribe(ctx(s.T()), ref)
+	observation, err := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)
 	s.Require().NoError(observation.Close())
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	s.T().Log("PASS valid unsupported media rejected before native input; text still works; idle cancellation has no target; offline observation remains available")
 }
-func (s *entrypointSuite) TestCodexUnsupportedMedia()  { s.unsupportedMedia("codex") }
+
+func (s *entrypointSuite) TestCodexUnsupportedMedia() { s.unsupportedMedia("codex") }
+
 func (s *entrypointSuite) TestClaudeUnsupportedMedia() { s.unsupportedMedia("claude") }
 
 // The first CLI release has the same command workflow for both supported drivers.
@@ -622,7 +636,7 @@ func (s *entrypointSuite) TestClaudeUnsupportedMedia() { s.unsupportedMedia("cla
 func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 	for _, kind := range []string{"codex", "claude"} {
 		s.Run(kind, func() {
-			path, work := nativeScenario(s.T(), kind, "basic")
+			path, work := fixture.NativeScenario(s.T(), kind, "basic")
 			bin := mock
 			if kind == "claude" {
 				bin = claudeMock
@@ -655,7 +669,7 @@ func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 
 func (s *entrypointSuite) TestOpaqueIDCommandRoundTrip() {
 	for i, id := range []string{"a/b", "a%2Fb", "a b?#", "空间/会话"} {
-		path, work := identityOnlyScenario(s.T(), id)
+		path, work := fixture.CodexIdentityScenario(s.T(), id)
 		name := fmt.Sprintf("opaque-%d", i)
 		v := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}}
 		s.call("runtime.create", workflowParams{Runtime: &v}, nil)

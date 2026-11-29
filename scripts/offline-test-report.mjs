@@ -11,7 +11,8 @@ const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.js
 const scale = 'massd/pkg/eventstore/file'
 const requiredGo = {
   [core]: ['TestSystemIssueQuotedReply', 'TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
-  [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite', 'TestTicket08ContinuousInputWithApproval'],
+  [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite'],
+  'massd/tests/componentintegration': ['TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],
   [replay]: ['TestRecordingGate', 'TestCodexBasicReplay', 'TestCodexPermissionReplay',

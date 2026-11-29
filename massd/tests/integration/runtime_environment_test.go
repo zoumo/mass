@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -16,12 +17,12 @@ import (
 )
 
 func (s *entrypointSuite) TestCodexRuntimeFileEnvironment() {
-	scenario, work := nativeScenario(s.T(), "codex", "lifecycle-create")
+	scenario, work := fixture.NativeScenario(s.T(), "codex", "lifecycle-create")
 	s.runtimeFileEnvironment("codex", mock, scenario, work)
 }
 
 func (s *entrypointSuite) TestClaudeRuntimeFileEnvironment() {
-	scenario, work := nativeScenario(s.T(), "claude", "question")
+	scenario, work := fixture.NativeScenario(s.T(), "claude", "question")
 	s.runtimeFileEnvironment("claude", claudeMock, scenario, work)
 }
 
@@ -79,7 +80,7 @@ exec "$MASS_AGENT" "$@"
 		"SOURCE_TOKEN=\"" + string(marker) + "\"\n",
 	} {
 		s.Require().NoError(os.WriteFile(source, []byte(content), 0o600))
-		response := rawRPCCall(s.T(), s.url, "", "runtime.start", ref)
+		response := fixture.CallRawRPC(s.T(), s.url, "", "runtime.start", ref)
 		s.Require().NotNil(response.Error)
 		s.Require().Empty(response.Result)
 		s.Require().False(bytes.Contains([]byte(response.Error.Message), marker), "start error message contains a file value")
@@ -119,7 +120,7 @@ exec "$MASS_AGENT" "$@"
 		{"runtime.get", ref},
 		{"runtime.list", json.RawMessage(`{}`)},
 	} {
-		response := rawRPCCall(s.T(), s.url, "", call.method, call.params)
+		response := fixture.CallRawRPC(s.T(), s.url, "", call.method, call.params)
 		s.Require().Nil(response.Error)
 		s.Require().False(bytes.Contains(response.Result, marker), "Runtime read contains the resolved value")
 		s.Require().Contains(string(response.Result), "fileKeyRef")

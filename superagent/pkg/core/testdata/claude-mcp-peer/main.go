@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/zoumo/mass/massd/tests/integration/testdata/clipeer"
+	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 )
 
 func check(err error) {

@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -61,16 +62,16 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 			s.restartForHistory(rebuild)
 			named := resource.SessionRef{Namespace: before.Metadata.Namespace, Name: before.Metadata.Name}
 			// Subscription readiness is established before the queries.
-			idWatch, err := newHTTPClient(s.T(), s.url, "").Subscribe(ctx(s.T()), ref)
+			idWatch, err := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), ref)
 			s.Require().NoError(err)
 			defer idWatch.Close()
-			nameWatch, err := newHTTPClient(s.T(), s.url, "").Subscribe(ctx(s.T()), named)
+			nameWatch, err := fixture.NewRPCClient(s.T(), s.url, "").Subscribe(fixture.Context(s.T()), named)
 			s.Require().NoError(err)
 			defer nameWatch.Close()
 			// Read during the queries; shutdown is allowed to end a stream without
 			// draining its queue, so its terminal frame alone cannot prove no replay.
 			idResult, nameResult := make(chan error, 1), make(chan error, 1)
-			readCtx := ctx(s.T())
+			readCtx := fixture.Context(s.T())
 			go func() { _, err := idWatch.Next(readCtx); idResult <- err }()
 			go func() { _, err := nameWatch.Next(readCtx); nameResult <- err }()
 			var after resource.Session
@@ -153,7 +154,7 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.Require().Equal(syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
 	address := strings.TrimPrefix(strings.TrimSuffix(s.url, "/jsonrpc"), "ws://")
 	dialer := net.Dialer{Timeout: time.Second}
-	conn, err := dialer.DialContext(ctx(t), "tcp", address)
+	conn, err := dialer.DialContext(fixture.Context(t), "tcp", address)
 	if conn != nil {
 		_ = conn.Close()
 	}
@@ -170,8 +171,8 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.call("runtime.get", workflowParams{Name: original.Spec.RuntimeRef}, &dormant)
 	s.Require().Equal("unknown", dormant.Status.State)
 
-	c := newHTTPClient(t, s.url, "")
-	err = c.SendPrompt(ctx(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
+	c := fixture.NewRPCClient(t, s.url, "")
+	err = c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
 	var problem *runtime.OperationError
 	s.Require().ErrorAs(err, &problem)
 	s.Require().Equal("conflict", problem.Code)

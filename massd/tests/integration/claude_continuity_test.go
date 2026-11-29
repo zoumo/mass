@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -27,20 +28,20 @@ func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "continuous"}, Spec: resource.SessionSpec{RuntimeRef: "continuous", SessionSpec: runtime.SessionSpec{Cwd: work}}}
 	var opened resource.Session
 	s.call("session.create", workflowParams{Create: &create}, &opened)
-	prepareClaudeSavedSession(s.T(), config, work, opened.Status.SessionID)
+	fixture.PrepareClaudeSavedSession(s.T(), config, work, opened.Status.SessionID)
 	return resource.SessionRef{SessionID: opened.Status.SessionID}, evidence
 }
 
 func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	ref, evidence := s.openClaudeContinuity()
 	unsupported := events.ContentBlock{Audio: &events.ContentBlockAudio{Data: "AA==", MIMEType: "audio/wav"}}
-	err := workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{unsupported}}}, nil)
+	err := workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{unsupported}}}, nil)
 	var public *transport.Error
 	s.Require().ErrorAs(err, &public)
 	s.Equal("unsupported", public.Code, "rejected input must not consume the first submission")
 	// The fixed SDK rejects a text frame over its 4 MiB limit before writing.
 	// This exercises actual Submit NotSent through HTTP, not a fake receipt.
-	err = workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", (4<<20)+1))}}}, nil)
+	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", (4<<20)+1))}}}, nil)
 	s.Require().ErrorAs(err, &public)
 	s.Equal("resource_exhausted", public.Code, "SDK classifies an oversized frame before dispatch")
 	_, scan := s.observer(ref)

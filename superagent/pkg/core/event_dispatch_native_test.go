@@ -41,7 +41,7 @@ func dispatchBinaries(t *testing.T) (string, string) {
 		dir := filepath.Dir(binary)
 		dispatchBuild.massd = filepath.Join(dir, "massd")
 		dispatchBuild.relay = filepath.Join(dir, "live-config-peer")
-		for target, pkg := range map[string]string{dispatchBuild.massd: "./cmd/massd", dispatchBuild.relay: "./massd/tests/integration/testdata/live-config-peer"} {
+		for target, pkg := range map[string]string{dispatchBuild.massd: "./cmd/massd", dispatchBuild.relay: "./massd/tests/testdata/integration/live-config-peer"} {
 			cmd := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", target, pkg)
 			cmd.Dir = "../../.."
 			cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")

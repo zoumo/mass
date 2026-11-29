@@ -2,14 +2,6 @@ package integration_test
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"strings"
-	"testing"
-	"time"
-
-	"github.com/gorilla/websocket"
-	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -72,73 +64,4 @@ func workflowHTTP(c *client.Client, ctx context.Context, op string, p workflowPa
 		return c.ResumeSession(ctx, p.Session, out)
 	}
 	return transport.Invalid()
-}
-
-func rpcEndpoint(serverURL string) string {
-	if strings.HasPrefix(serverURL, "ws://") || strings.HasPrefix(serverURL, "wss://") {
-		return serverURL
-	}
-	endpoint := "ws" + strings.TrimPrefix(serverURL, "http")
-	if !strings.HasSuffix(endpoint, "/jsonrpc") {
-		endpoint += "/jsonrpc"
-	}
-	return endpoint
-}
-
-// newHTTPClient binds WebSocket JSON-RPC client cleanup to the current test.
-func newHTTPClient(t *testing.T, serverURL, token string) *client.Client {
-	t.Helper()
-	c, err := client.New(rpcEndpoint(serverURL), token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if err := c.Close(); err != nil {
-			t.Errorf("close RPC client: %v", err)
-		}
-	})
-	return c
-}
-
-func withTestWriteTimeout(opts transport.Options) transport.Options {
-	if opts.WriteTimeout <= 0 {
-		opts.WriteTimeout = time.Second
-	}
-	return opts
-}
-
-type rawRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  json.RawMessage `json:"result"`
-	Error   *struct {
-		Code    int64           `json:"code"`
-		Message string          `json:"message"`
-		Data    json.RawMessage `json:"data"`
-	} `json:"error"`
-}
-
-func rawRPCCall(t *testing.T, endpoint, token, method string, params json.RawMessage) rawRPCResponse {
-	t.Helper()
-	return rawRPCCallWithDialer(t, websocket.DefaultDialer, endpoint, token, method, params)
-}
-
-func rawRPCCallWithDialer(t *testing.T, dialer *websocket.Dialer, endpoint, token, method string, params json.RawMessage) rawRPCResponse {
-	t.Helper()
-	headers := http.Header{}
-	if token != "" {
-		headers.Set("Authorization", "Bearer "+token)
-	}
-	conn, handshake, err := dialer.DialContext(ctx(t), endpoint, headers)
-	if handshake != nil {
-		_ = handshake.Body.Close()
-	}
-	require.NoError(t, err)
-	defer conn.Close()
-	require.NoError(t, conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]string{"protocolVersion": "1"}}))
-	var initialized rawRPCResponse
-	require.NoError(t, conn.ReadJSON(&initialized))
-	require.Nil(t, initialized.Error)
-	require.NoError(t, conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": "call", "method": method, "params": params}))
-	var response rawRPCResponse
-	require.NoError(t, conn.ReadJSON(&response))
-	return response
 }
