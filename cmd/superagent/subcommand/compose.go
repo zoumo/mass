@@ -23,6 +23,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/zoumo/mass/internal/httpaddress"
+	"github.com/zoumo/mass/internal/otlpexport"
 	"github.com/zoumo/mass/massd"
 	"github.com/zoumo/mass/superagent/pkg/core"
 	"github.com/zoumo/mass/superagent/pkg/watchdog"
@@ -30,7 +31,7 @@ import (
 
 const (
 	componentStartupTimeout    = 30 * time.Second
-	composeCoreShutdownTimeout = coreShutdownTimeout + massd.ShutdownTimeout + telemetryShutdownTimeout + 5*time.Second
+	composeCoreShutdownTimeout = coreShutdownTimeout + massd.ShutdownTimeout + otlpexport.ShutdownTimeout + 5*time.Second
 )
 
 func newCompose() *cobra.Command {

@@ -21,8 +21,8 @@ and use the matching addresses in the steps below.
 ## Enable Core telemetry
 
 Set the following environment variables before you run `superagent serve` or
-`superagent compose`. The Go exporters use OTLP/HTTP with Protobuf. Set an
-exporter to `none` to disable its signal explicitly.
+`superagent compose`. Set each exporter to `otlp` to enable its signal. An
+unset exporter or one set to `none` leaves its signal disabled.
 
 ```sh
 export OTEL_TRACES_EXPORTER=otlp
@@ -30,6 +30,22 @@ export OTEL_METRICS_EXPORTER=otlp
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:14318
 bin/superagent serve --config /absolute/run/core.yaml
 ```
+
+Use the same environment with `bin/superagent compose --config /absolute/run/stack.yaml`.
+The default protocol is `http/protobuf`. To send traces to a separate gRPC
+receiver, set these variables in the startup environment:
+
+```sh
+export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://collector.example.com:4317
+```
+
+Set `OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL`, `_ENDPOINT`, `_HEADERS`, or
+`_TIMEOUT` to override the common OTLP variables for `TRACES` or `METRICS`.
+HTTP exports use the full signal URL when you specify a signal endpoint.
+If you set the common `OTEL_EXPORTER_OTLP_ENDPOINT`, Core appends
+`/v1/traces` or `/v1/metrics` for HTTP. The URL scheme selects TLS for both
+protocols. See the [OTLP exporter configuration](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
 
 Embedded MASS uses Core's trace and metric providers. For standalone `massd`,
 set the same export variables in the daemon environment. Submit a Message or

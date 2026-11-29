@@ -15,13 +15,16 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.41.0"
 	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
+
+	"github.com/zoumo/mass/internal/otlpexport"
 )
 
-// TelemetryOptions supplies providers owned by the process that starts Core.
+// TelemetryOptions supplies providers and resolved OTLP settings from the process that starts Core.
 // An omitted provider disables its signal.
 type TelemetryOptions struct {
 	Traces  trace.TracerProvider
 	Metrics metric.MeterProvider
+	OTLP    otlpexport.Config
 }
 
 type coreTelemetry struct {
