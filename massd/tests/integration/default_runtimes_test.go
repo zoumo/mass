@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -48,7 +49,7 @@ func defaultRuntimeDaemon(t *testing.T, backend, data string, env []string) (*cl
 		URL string `json:"url"`
 	}
 	require.NoError(t, json.NewDecoder(stdout).Decode(&ready), stderr.String())
-	return newHTTPClient(t, ready.URL, ""), ready.URL, stop
+	return fixture.NewRPCClient(t, ready.URL, ""), ready.URL, stop
 }
 
 func TestDefaultRuntimeRegistration(t *testing.T) {
@@ -58,7 +59,7 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 			data := t.TempDir()
 			env := []string{"HOME=" + t.TempDir(), "PATH=" + t.TempDir(), "PEER_KIND=codex", "PEER_DIR=" + t.TempDir()}
 			c, url, stop := defaultRuntimeDaemon(t, backend, data, env)
-			out, err := exec.CommandContext(ctx(t), ctl, "--url", url, "-o", "json", "runtime", "list").CombinedOutput()
+			out, err := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "list").CombinedOutput()
 			require.NoError(t, err, string(out))
 			var runtimes []resource.Runtime
 			require.NoError(t, json.Unmarshal(out, &runtimes))
@@ -75,26 +76,26 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 			require.Contains(t, byName, "claude")
 			require.Contains(t, byName, "codex")
 			for _, name := range []string{"claude", "codex"} {
-				output, startErr := exec.CommandContext(ctx(t), ctl, "--url", url, "runtime", "start", name).CombinedOutput()
+				output, startErr := exec.CommandContext(fixture.Context(t), ctl, "--url", url, "runtime", "start", name).CombinedOutput()
 				require.Error(t, startErr, string(output))
 				require.Contains(t, string(output), "agent_executable_unavailable")
 				require.Contains(t, string(output), `"`+name+`"`)
 			}
 
-			out, err = exec.CommandContext(ctx(t), ctl, "--url", url, "-o", "json", "runtime", "update", "codex", "--executable", peer, "--permission-preset", "manualReview").CombinedOutput()
+			out, err = exec.CommandContext(fixture.Context(t), ctl, "--url", url, "-o", "json", "runtime", "update", "codex", "--executable", peer, "--permission-preset", "manualReview").CombinedOutput()
 			require.NoError(t, err, string(out))
 			var edited resource.Runtime
 			require.NoError(t, json.Unmarshal(out, &edited))
 			require.Equal(t, byName["codex"].Metadata.UID, edited.Metadata.UID)
 			require.Equal(t, agent.PermissionPresetManualReview, edited.Spec.PermissionPreset)
 			require.Equal(t, peer, edited.Spec.Config["executable"])
-			require.NoError(t, c.StartRuntime(ctx(t), "codex", &resource.Runtime{}))
-			require.NoError(t, c.StopRuntime(ctx(t), "codex", &resource.Runtime{}))
-			require.NoError(t, c.GetRuntime(ctx(t), "codex", &edited))
+			require.NoError(t, c.StartRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
+			require.NoError(t, c.StopRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &edited))
 
-			require.NoError(t, c.DeleteRuntime(ctx(t), "claude"))
+			require.NoError(t, c.DeleteRuntime(fixture.Context(t), "claude"))
 			var replacement resource.Runtime
-			require.NoError(t, c.CreateRuntime(ctx(t), resource.Runtime{
+			require.NoError(t, c.CreateRuntime(fixture.Context(t), resource.Runtime{
 				Metadata: resource.Metadata{Name: "claude"},
 				Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": peer}},
 			}, &replacement))
@@ -102,20 +103,20 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 
 			c, _, stop = defaultRuntimeDaemon(t, backend, data, env)
 			var got resource.Runtime
-			require.NoError(t, c.GetRuntime(ctx(t), "claude", &got))
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "claude", &got))
 			require.Equal(t, replacement, got)
 			got = resource.Runtime{}
-			require.NoError(t, c.GetRuntime(ctx(t), "codex", &got))
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &got))
 			require.Equal(t, edited, got)
-			require.NoError(t, c.DeleteRuntime(ctx(t), "codex"))
+			require.NoError(t, c.DeleteRuntime(fixture.Context(t), "codex"))
 			stop()
 
 			c, _, _ = defaultRuntimeDaemon(t, backend, data, env)
 			got = resource.Runtime{}
-			require.NoError(t, c.GetRuntime(ctx(t), "claude", &got))
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "claude", &got))
 			require.Equal(t, replacement, got)
 			got = resource.Runtime{}
-			require.NoError(t, c.GetRuntime(ctx(t), "codex", &got))
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &got))
 			require.NotEqual(t, edited.Metadata.UID, got.Metadata.UID)
 			require.Equal(t, byName["codex"].Spec, got.Spec)
 			require.Equal(t, "stopped", got.Status.State)
@@ -156,9 +157,9 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				c, _, stop := defaultRuntimeDaemon(t, backend, data, env)
 				if scenario.sdkDefault {
 					var r resource.Runtime
-					require.NoError(t, c.GetRuntime(ctx(t), kind, &r))
+					require.NoError(t, c.GetRuntime(fixture.Context(t), kind, &r))
 					r.Spec.PermissionPreset = ""
-					require.NoError(t, c.UpdateRuntime(ctx(t), kind, r.Spec, &r))
+					require.NoError(t, c.UpdateRuntime(fixture.Context(t), kind, r.Spec, &r))
 				}
 				wire := filepath.Join(native, "wire.jsonl")
 				require.NoFileExists(t, wire)
@@ -170,7 +171,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				}
 				input := runtime.Input{Content: []events.ContentBlock{events.Text("seed native history")}}
 				var created resource.SessionCreated
-				require.NoError(t, c.CreateSessionWithInput(ctx(t), resource.SessionCreateInput{
+				require.NoError(t, c.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{
 					Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: spec, InitialInput: &input,
 				}, &created))
 				require.NotNil(t, created.InitialInputReceipt)
@@ -184,32 +185,32 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				require.Eventually(t, func() bool {
 					var page store.HistoryPage
 					var current resource.Session
-					return c.History(ctx(t), ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page) == nil && len(page.Events) == 1 &&
-						c.GetSession(ctx(t), ref, &current) == nil && current.Status.State == events.Idle
+					return c.History(fixture.Context(t), ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page) == nil && len(page.Events) == 1 &&
+						c.GetSession(fixture.Context(t), ref, &current) == nil && current.Status.State == events.Idle
 				}, 5*time.Second, 10*time.Millisecond)
-				require.NoError(t, c.CloseSession(ctx(t), ref, &resource.Session{}))
-				require.NoError(t, c.StopRuntime(ctx(t), kind, &resource.Runtime{}))
+				require.NoError(t, c.CloseSession(fixture.Context(t), ref, &resource.Session{}))
+				require.NoError(t, c.StopRuntime(fixture.Context(t), kind, &resource.Runtime{}))
 
 				var r resource.Runtime
-				require.NoError(t, c.GetRuntime(ctx(t), kind, &r))
+				require.NoError(t, c.GetRuntime(fixture.Context(t), kind, &r))
 				r.Spec.PermissionPreset = agent.PermissionPresetAutoReview
 				if kind == "claude" {
 					r.Spec.Config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config})
 				}
-				require.NoError(t, c.UpdateRuntime(ctx(t), kind, r.Spec, &r))
+				require.NoError(t, c.UpdateRuntime(fixture.Context(t), kind, r.Spec, &r))
 				stop()
 
 				c, _, _ = defaultRuntimeDaemon(t, backend, data, env)
 				var persisted, resumed resource.Session
-				require.NoError(t, c.GetSession(ctx(t), ref, &persisted))
+				require.NoError(t, c.GetSession(fixture.Context(t), ref, &persisted))
 				require.Equal(t, created.Spec.Config, persisted.Spec.Config)
-				require.NoError(t, c.ResumeSession(ctx(t), ref, &resumed))
+				require.NoError(t, c.ResumeSession(fixture.Context(t), ref, &resumed))
 				require.Equal(t, ref.SessionID, resumed.Status.SessionID)
 				require.Equal(t, created.Spec.Config, resumed.Spec.Config)
-				require.NoError(t, c.CloseSession(ctx(t), ref, &resource.Session{}))
+				require.NoError(t, c.CloseSession(fixture.Context(t), ref, &resource.Session{}))
 
 				var methods []string
-				for _, call := range ticket12Calls(t, wire) {
+				for _, call := range fixture.ReadNativeCalls(t, wire) {
 					if kind == "claude" && call.Method == "full_access" {
 						require.Equal(t, ref.SessionID, call.Params["sessionId"])
 						methods = append(methods, "full_access")

@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
@@ -63,7 +64,7 @@ func TestDataDirectoryHasOneWriterAcrossPathAliases(t *testing.T) {
 	require.True(t, strings.HasPrefix(ready.URL, "ws://127.0.0.1:"))
 	require.True(t, strings.HasSuffix(ready.URL, "/jsonrpc"))
 
-	c := newHTTPClient(t, ready.URL, "")
+	c := fixture.NewRPCClient(t, ready.URL, "")
 	var rows []resource.Runtime
 	require.NoError(t, c.ListRuntimes(t.Context(), resource.RuntimeQuery{}, &rows))
 	require.Len(t, rows, 2)

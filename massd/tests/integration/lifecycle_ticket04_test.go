@@ -3,15 +3,19 @@ package integration_test
 import (
 	"encoding/json"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func (s *entrypointSuite) TestCodexCloseDrainsFinalFact()  { s.ticket04Drain("codex", false) }
+func (s *entrypointSuite) TestCodexCloseDrainsFinalFact() { s.ticket04Drain("codex", false) }
+
 func (s *entrypointSuite) TestClaudeCloseDrainsFinalFact() { s.ticket04Drain("claude", false) }
-func (s *entrypointSuite) TestCodexStopDrainsFinalFact()   { s.ticket04Drain("codex", true) }
-func (s *entrypointSuite) TestClaudeStopDrainsFinalFact()  { s.ticket04Drain("claude", true) }
+
+func (s *entrypointSuite) TestCodexStopDrainsFinalFact() { s.ticket04Drain("codex", true) }
+
+func (s *entrypointSuite) TestClaudeStopDrainsFinalFact() { s.ticket04Drain("claude", true) }
 
 func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	mode := "ticket04-close-drain"
@@ -45,7 +49,7 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	// required publication. Match the same fact through the subscription and public history.
 	page := s.history(ref)
 	finalID := ""
-	finalItem := messageItemID(kind, expectedFact)
+	finalItem := fixture.MessageItemID(kind, expectedFact)
 	for _, e := range page.Events {
 		if p, ok := e.Payload().(events.AgentMessage); ok && p.MessageID == finalItem {
 			finalID = e.EventID

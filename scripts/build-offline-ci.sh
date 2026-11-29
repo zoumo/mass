@@ -31,7 +31,7 @@ build superagent -race -trimpath ./cmd/superagent
 build superagent-coretest -race -trimpath -tags coretest ./cmd/superagent
 build testdws -race ./superagent/triggers/internal/testdws
 build massd-race -race ./cmd/massd
-build live-config-peer-race -race ./massd/tests/integration/testdata/live-config-peer
+build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
 build claude-mcp-peer ./superagent/pkg/core/testdata/claude-mcp-peer
 build agent-replay github.com/zoumo/agent-sdk-go/cmd/agent-replay
 build claude-replay ./internal/recordingtest/cmd/claudereplay
@@ -42,7 +42,7 @@ build mass-integration/mass-testpeer-codex ./internal/testpeer/cmd/testpeer
 for peer in claude-continuity claude-linked-replay claude-load-peer history-load-peer lifecycle-peer \
   live-config-peer ticket08-continuity-peer ticket08-lifecycle-peer ticket08-load-peer \
   ticket14-codex-peer ticket14-recovery-peer ticket18-approval-peer; do
-  build "mass-integration/fixtures/$peer" "./massd/tests/integration/testdata/$peer"
+  build "mass-integration/fixtures/$peer" "./massd/tests/testdata/integration/$peer"
 done
 
 cp "$candidate" "$fixtures/massd-release"

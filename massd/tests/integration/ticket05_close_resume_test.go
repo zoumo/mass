@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -28,16 +29,16 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 	s.call("runtime.get", workflowParams{Name: "agent"}, &runtimeAfterClose)
 	s.Equal("running", runtimeAfterClose.Status.State, "close must not stop the owning Runtime")
 
-	raw, err := exec.CommandContext(ctx(s.T()), ctl, "--url", s.url, "-o", "json", "session", "prompt", ref.SessionID, "--text", "blocked").CombinedOutput()
+	raw, err := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "prompt", ref.SessionID, "--text", "blocked").CombinedOutput()
 	require.Error(t, err, "prompt after close must fail")
 	require.Contains(t, string(raw), `"reason":"session_resume_required"`)
 	require.Contains(t, string(raw), "resume")
 
-	raw, err = exec.CommandContext(ctx(s.T()), ctl, "--url", s.url, "-o", "json", "session", "archive", ref.SessionID).CombinedOutput()
+	raw, err = exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "archive", ref.SessionID).CombinedOutput()
 	require.Error(t, err, "archive command must not exist")
 	require.NotEmpty(t, raw)
 
-	err = workflowHTTP(newHTTPClient(s.T(), s.url, ""), ctx(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{State: "archived"}}, nil)
+	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{State: "archived"}}, nil)
 	var rpcErr *rpcwire.RPCError
 	require.ErrorAs(t, err, &rpcErr)
 	require.Equal(t, int64(-32602), rpcErr.Code)

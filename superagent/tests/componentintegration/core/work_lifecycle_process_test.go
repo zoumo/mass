@@ -440,7 +440,7 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	if shared := testpeer.SharedBinary("mass-integration/fixtures/ticket14-recovery-peer"); shared != "" {
 		require.NoError(t, testpeer.InstallBinary(shared, peer))
 	} else {
-		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", peer, "github.com/zoumo/mass/massd/tests/integration/testdata/ticket14-recovery-peer")
+		cmd := exec.CommandContext(t.Context(), "go", "build", "-o", peer, "github.com/zoumo/mass/massd/tests/testdata/integration/ticket14-recovery-peer")
 		cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off")
 		out, err := cmd.CombinedOutput()
 		require.NoError(t, err, "%s", out)

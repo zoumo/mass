@@ -20,12 +20,12 @@ run = "golangci-lint run ./massd/... ./internal/... ./cmd/massd/... ./cmd/massct
 [tasks."massd:test:package"]
 description = "Run package-level race tests offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
+run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./massd/tests/componentintegration/service ./massd/tests/componentintegration/assembly ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
 
 [tasks."massd:test:integration"]
 description = "Run massd integration and SDK probe race tests offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -timeout=900s ./massd/tests/integration ./massd/examples/sdkprobe"
+run = "go test -race -count=1 -timeout=900s ./massd/tests/integration ./massd/tests/componentintegration ./massd/tests/component/driver ./massd/examples/sdkprobe"
 
 [tasks."massd:test:replay"]
 description = "Run the strict fixed recording gate offline"
@@ -44,7 +44,7 @@ run = "go test -count=1 -v -timeout=600s ./massd/tests/integration -run \"^TestE
 [tasks."massd:test:sdk"]
 description = "Run the offline cross-capability SDK acceptance suite"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -v -timeout=600s ./massd/tests/integration -run \"^TestTicket08\""
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/integration ./massd/tests/componentintegration -run \"^TestTicket08\""
 
 [tasks."massd:record"]
 description = "Explicitly record real Agent flows with operator-provided settings"

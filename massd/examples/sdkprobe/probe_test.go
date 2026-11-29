@@ -20,6 +20,7 @@ import (
 	codex "github.com/zoumo/agent-sdk-go/client/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
 
+	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
 )
 
@@ -29,33 +30,9 @@ var bins map[string]string
 
 // Build by public import path from this consumer module, using its pinned SDK.
 func TestMain(m *testing.M) {
-	mainCtx, mainCancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	dir, err := os.MkdirTemp("", "mass-sdk-probe-")
-	if err != nil {
-		panic(err)
-	}
-	bins = make(map[string]string)
-	code := 1
-	func() {
-		defer func() {
-			// SDK Close waits for its owned child. Independently read back the process
-			// table before deleting binaries so leaked children cannot hide in cleanup.
-			output, err := exec.CommandContext(mainCtx, "ps", "-axo", "pid=,args=").Output()
-			if err != nil || bytes.Contains(output, []byte(dir+"/")) {
-				fmt.Fprintln(os.Stderr, "FAIL process cleanup readback", err)
-				code = 1
-			} else {
-				fmt.Println("PASS cleanup: no owned peer process remains")
-			}
-			if err := os.RemoveAll(dir); err != nil {
-				code = 1
-			}
-			if _, err := os.Stat(dir); !os.IsNotExist(err) {
-				code = 1
-			} else {
-				fmt.Println("PASS cleanup: temporary binaries removed")
-			}
-		}()
+	os.Exit(massdtest.RunOwnedProcesses("mass-sdk-probe-", func(dir string) int {
+		mainCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
 		// Verify the SDK used by the probe and the replay tools.
 		output, err := exec.CommandContext(mainCtx, "go", "list", "-m", "-json", "github.com/zoumo/agent-sdk-go").Output()
 		var sdkModule struct {
@@ -64,20 +41,17 @@ func TestMain(m *testing.M) {
 		}
 		if err != nil || json.Unmarshal(output, &sdkModule) != nil || sdkModule.Version != testpeer.SDKVersion || sdkModule.Replace != nil {
 			fmt.Fprintln(os.Stderr, "FAIL: probe requires the pinned SDK without replacement", err)
-			return
+			return 1
 		}
 		fmt.Println("SDK github.com/zoumo/agent-sdk-go", sdkModule.Version)
-		for _, native := range []string{"codex", "claude"} {
-			bins[native], err = testpeer.Build(mainCtx, dir, native)
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				return
-			}
+		codexPeer, claudePeer, err := massdtest.ProtocolPeers(mainCtx, dir, "")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
 		}
-		code = m.Run()
-	}()
-	mainCancel()
-	os.Exit(code)
+		bins = map[string]string{"codex": codexPeer, "claude": claudePeer}
+		return m.Run()
+	}))
 }
 
 // Every owned directory is removed and read back even after a failed assertion.

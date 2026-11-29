@@ -23,13 +23,8 @@ const legacyLevels = {
     if (top === 'TestTriggerDispatchPerformance') return integration
     return component
   },
-  [massIntegration]: top =>
-    /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
-      ? system : integration,
   [replay]: top => /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system,
   [smoke]: top => top === 'TestSmokeRejectsInvalidCandidate' ? component : integration,
-  'massd': () => integration,
-  'massd/pkg/service': () => integration,
 }
 
 const guardedOfflineTests = {
@@ -61,6 +56,7 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
+  [massIntegration]: system, // Public daemon cases pending migration to the system tree.
   'superagent/tests/system': system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,

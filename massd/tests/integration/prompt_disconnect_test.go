@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -24,21 +25,21 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		healthy := openHealthyDaemonSession(t, c)
 		input := runtime.Input{Content: []events.ContentBlock{events.Text("uncertain input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
-		call := peer.next(t)
-		require.NotNil(t, call.disconnect)
-		defer call.disconnect()
-		require.Equal(t, "turn/start", call.method)
-		require.Equal(t, ref.SessionID, call.params["threadId"])
-		require.Equal(t, []any{map[string]any{"type": "text", "text": "uncertain input"}}, call.params["input"])
+		call := peer.Next(t)
+		require.NotNil(t, call.Disconnect)
+		defer call.Disconnect()
+		require.Equal(t, "turn/start", call.Method)
+		require.Equal(t, ref.SessionID, call.Params["threadId"])
+		require.Equal(t, []any{map[string]any{"type": "text", "text": "uncertain input"}}, call.Params["input"])
 
 		// The peer has the whole input frame and withholds the native reply.
 		// A second caller cannot enter while the first dispatch still owns it.
-		err := c.SendPrompt(ctx(t), ref, input, nil)
+		err := c.SendPrompt(fixture.Context(t), ref, input, nil)
 		var problem *runtime.OperationError
 		require.ErrorAs(t, err, &problem)
 		require.Equal(t, "conflict", problem.Code)
 		require.Equal(t, "input_in_flight", problem.Reason)
-		call.disconnect()
+		call.Disconnect()
 		r := awaitDaemonPrompt(t, response)
 		require.ErrorAs(t, r.err, &problem)
 		require.Equal(t, "outcome_unknown", problem.Code)
@@ -55,14 +56,14 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		healthy := openHealthyDaemonSession(t, c)
 		input := runtime.Input{Content: []events.ContentBlock{events.Text("write-only input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
-		call := peer.next(t)
-		require.NotNil(t, call.disconnect)
-		defer call.disconnect()
-		require.Equal(t, "user", call.method)
-		sessionID, ok := call.params["session_id"].(string)
+		call := peer.Next(t)
+		require.NotNil(t, call.Disconnect)
+		defer call.Disconnect()
+		require.Equal(t, "user", call.Method)
+		sessionID, ok := call.Params["session_id"].(string)
 		require.True(t, ok, "the user frame must include a string session_id")
 		require.Empty(t, sessionID, "the native process already owns the Session")
-		require.Equal(t, map[string]any{"role": "user", "content": "write-only input"}, call.params["message"])
+		require.Equal(t, map[string]any{"role": "user", "content": "write-only input"}, call.Params["message"])
 
 		// Claude reports a successful write without a request-specific native
 		// acknowledgement. No native result or completion has been sent.
@@ -73,7 +74,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		require.Equal(t, runtime.Bool(true), r.receipt.Acceptance.Sent)
 		require.Nil(t, r.receipt.Acceptance.NativeAccepted)
 		t.Logf("PASS Claude public prompt returned %s with write evidence only", r.receipt.Result)
-		call.disconnect()
+		call.Disconnect()
 
 		assertPromptDisconnected(t, c, ref, input)
 		assertHealthyDaemonPrompt(t, c, healthy)
@@ -87,7 +88,7 @@ type daemonPromptResult struct {
 
 func sendDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input) <-chan daemonPromptResult {
 	t.Helper()
-	request := ctx(t)
+	request := fixture.Context(t)
 	done := make(chan daemonPromptResult, 1)
 	go func() {
 		var receipt runtime.InputReceipt
@@ -102,15 +103,15 @@ func awaitDaemonPrompt(t *testing.T, done <-chan daemonPromptResult) daemonPromp
 	select {
 	case result := <-done:
 		return result
-	case <-ctx(t).Done():
+	case <-fixture.Context(t).Done():
 		t.Fatal("public prompt did not settle")
 		return daemonPromptResult{}
 	}
 }
 
-func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.Client, *configNativePeer, resource.SessionRef) {
+func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.Client, *fixture.ConfigNativePeer, resource.SessionRef) {
 	t.Helper()
-	var peer *configNativePeer
+	var peer *fixture.ConfigNativePeer
 	// Read the native trace after the daemon and peer listener are closed so
 	// the count includes every frame, even if an unintended retry opens anew.
 	t.Cleanup(func() {
@@ -118,7 +119,7 @@ func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.
 			return
 		}
 		count := 0
-		for _, raw := range peer.trace {
+		for _, raw := range peer.Trace() {
 			var frame struct {
 				Method string `json:"method"`
 				Type   string `json:"type"`
@@ -130,15 +131,15 @@ func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.
 		require.Equal(t, 1, count, "the faulted peer received the original input only once")
 		t.Logf("PASS faulted %s peer received %d input; peer listener released", kind, count)
 	})
-	peer = newBuiltConfigNativePeer(t, kind)
+	peer = fixture.NewConfigNativePeer(t, fixtureBinary(t, "live-config-peer"), kind)
 	daemon := ticket08Daemon(t, shutdownReason)
-	c := newHTTPClient(t, daemon.url, "")
+	c := fixture.NewRPCClient(t, daemon.url, "")
 	return c, peer, openConfigDaemonSession(t, c, peer)
 }
 
 func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input) {
 	t.Helper()
-	request := ctx(t)
+	request := fixture.Context(t)
 	require.Eventually(t, func() bool {
 		var session resource.Session
 		return c.GetSession(request, ref, &session) == nil && session.Status.State == events.Unknown && session.Status.Reason == "session_observation_lost"
@@ -160,11 +161,11 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	t.Helper()
 	// A Codex process may serve multiple Sessions in one Runtime. The second
 	// Runtime has its own peer and tests isolation across that fault boundary.
-	path, work := nativeScenario(t, "codex", "close-resume")
+	path, work := fixture.NativeScenario(t, "codex", "close-resume")
 	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
 		"executable": mock, "scenario": path, "envPolicy": "replace", "env": testpeer.RuntimeEnv(nil),
 	}}}
-	request := ctx(t)
+	request := fixture.Context(t)
 	require.NoError(t, c.CreateRuntime(request, r, nil))
 	var created resource.Session
 	require.NoError(t, c.CreateSession(request, resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: healthyRuntimeName}, Spec: resource.SessionSpec{
@@ -175,7 +176,7 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 
 func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.SessionRef) {
 	t.Helper()
-	request := ctx(t)
+	request := fixture.Context(t)
 	watch, err := c.Subscribe(request, ref)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, watch.Close()) }()

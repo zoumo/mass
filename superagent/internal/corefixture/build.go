@@ -98,7 +98,7 @@ func BuildMASSD(t *testing.T) string {
 // BuildCodexRelay returns the native CLI relay used by the controlled Codex peer.
 func BuildCodexRelay(t *testing.T) string {
 	t.Helper()
-	return relayBuild.executable(t, "live-config-peer-race", "massd/tests/integration/testdata/live-config-peer", "-race")
+	return relayBuild.executable(t, "live-config-peer-race", "massd/tests/testdata/integration/live-config-peer", "-race")
 }
 
 // BuildClaudeMCPPeer installs the fake Claude executable at a case-owned path.
