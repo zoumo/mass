@@ -1,0 +1,123 @@
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 93
+massd/pkg/service/service.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 38-44,161,176
+massd/pkg/runtime/claude/driver.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 26
+massd/tests/componentintegration/service/overload_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 188,220
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 45,78
+superagent/pkg/core/http_core_read.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 16
+cmd/mass-record-diagnose/main.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 21
+superagent/triggers/internal/coreclient/client.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 18-19
+internal/massdtest/fixture/scenario.go
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 301,308
+  s_e5ae56b88aff3a::t_40d2de1e23ed01 19
+massd/tests/componentintegration/failure_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 69,76,214,272
+internal/massdtest/fixture/config_peer.go
+  s_e5ae56b88aff3a::t_40d2de1e23ed01 19
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 185,205
+cmd/mass-record-diagnose/command.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-28
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 411
+cmd/superagent/subcommand/root.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 110,116,119
+cmd/superagent/subcommand/scheduled_tasks.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 10,14
+massd/pkg/runtime/codex/lifecycle_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 16
+cmd/superagent/subcommand/recovery.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 36,58
+massd/prototype_permissions_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-36
+massd/tests/componentintegration/service/pending_native_restore_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 133,157
+scripts/test-superagent-go.sh
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 15
+massd/tests/componentintegration/service/pending_native_create_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 85
+massd/tests/componentintegration/lifecycle_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 106
+massd/tests/componentintegration/service/load_integrity_ticket06_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 128
+superagent/triggers/dws/message.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 12,152
+massd/pkg/runtime/internal/recovery/material_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-127
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 35
+massd/docs/recording.md
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 17
+massd/prototype_permissions.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-18
+massd/tests/testdata/integration/clipeer/clipeer.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 12,69,71
+superagent/pkg/watchdog/evidence.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 22
+superagent/pkg/core/http_messages.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 15-16
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 32
+massd/tests/componentintegration/service/load_lifecycle_ticket06_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 203,213,455,485
+superagent/triggers/github/state.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 13,76,80,83
+internal/testpeer/claude_startup.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-45
+scripts/build-offline-ci.sh
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 32
+massd/tests/componentintegration/claude_test.go
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 50,116-128,176,217,346,365,445
+superagent/triggers/dws/config_test.go
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 23
+massd/tests/componentintegration/claude_forwarding_coverage_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 78
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 50
+massd/pkg/runtime/codex/driver.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 25
+internal/testpeer/cmd/testpeer/main.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 20,91
+massd/pkg/runtime/internal/recovery/material.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-142
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 37,67,368,698,790,872
+superagent/pkg/core/http_api.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 14-16
+superagent/triggers/dws/testdata/dws-fixture/main.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-242
+superagent/triggers/internal/trigger/content.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 1-23
+massd/instance.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 79
+superagent/pkg/core/http_telemetry.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 13-15
+internal/recordingtest/cmd/claudereplay/main.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 16,51,158
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_e5ae56b88aff3a::t_438fb3250c9ed5 28
+massd/tests/componentintegration/service/telemetry_test.go
+  s_e5ae56b88aff3a::t_d6f6a577e7ae3d 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3545aaa97daa8791447400995e3c46c927955190",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
