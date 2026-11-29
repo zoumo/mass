@@ -23,6 +23,10 @@ type inputBatch struct {
 
 const inlineMessageBytes = 2 * 1024
 
+const routerDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, route it to one Topic that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with kind=ignore. Reuse operationId and arguments on retry."
+
+const topicDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
+
 type internalEventBatch struct {
 	boundIssueRevision int
 	input              runtime.Input
@@ -160,6 +164,12 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		}
 		var contents []eventMessageContent
 		var contentSize int
+		if err == nil && view.replyInstruction != "" {
+			// Keep the reply policy even when the Message and its other context do not fit.
+			minimal := q.item
+			minimal.replyInstruction = view.replyInstruction
+			raw, err = minimal.MarshalAgentPromptJSON()
+		}
 		if err == nil && (view.Content != q.item.Content || view.topic != nil || view.issue != nil || len(view.routing) != 0 || len(view.quotedReply) != 0 || len(view.messageContent) != 0) {
 			var enriched json.RawMessage
 			enriched, err = view.MarshalAgentPromptJSON()
@@ -228,10 +238,12 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	if err != nil {
 		return err
 	}
-	columns := `CASE WHEN length(CAST(body->'$.content' AS BLOB))<=? THEN body->'$.content' END, thread_id`
+	columns := `CASE WHEN length(CAST(body->'$.content' AS BLOB))<=? THEN body->'$.content' END,
+ thread_id, CASE WHEN ` + dwsReplyableMessage + ` THEN 1 ELSE 0 END`
 	params := []any{inlineMessageBytes}
 	var content, routing, quote []byte
-	targets := []any{&content, &d.threadID}
+	var replyableDWS bool
+	targets := []any{&content, &d.threadID, &replyableDWS}
 	if b.Role == "router" {
 		columns += ",json_object('round'," + routingRound + ",'state'," + routingState + ")"
 		scope += " AND " + routingState + "='pending'"
@@ -253,6 +265,12 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	d.routing = routing
+	if replyableDWS {
+		d.replyInstruction = topicDWSReplyInstruction
+		if b.Role == "router" {
+			d.replyInstruction = routerDWSReplyInstruction
+		}
+	}
 	if len(quote) != 0 {
 		if _, err := d.attachQuotedReply(ctx, tx, b, quote); err != nil {
 			return err

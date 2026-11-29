@@ -82,6 +82,16 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 		errorCode(t, code, raw, tc.http, tc.code)
 	}
 	topicMCP := startRoleMCP(t, f, topic)
+	for _, role := range []*roleMCPClient{routerMCP, topicMCP} {
+		getMessage := func(id string) map[string]json.RawMessage {
+			return mcpWork[map[string]json.RawMessage](t, role, "get_message", map[string]string{"messageId": id})
+		}
+		require.NotContains(t, getMessage(first.MessageID), "replyRequired")
+		item := getMessage(second.MessageID)
+		require.JSONEq(t, `"dws"`, string(item["source"]))
+		require.JSONEq(t, `true`, string(item["replyRequired"]))
+		require.NotContains(t, item, "replyTarget")
+	}
 	args := core.ReplyRequest{OperationID: "explicit", Content: corefixture.MarkdownReply("From the owning Topic"), MessageID: second.MessageID}
 	mcpReply := topicMCP.call("tools/call", map[string]any{"name": "send_reply", "arguments": args})
 	var mcpResult struct {
@@ -93,6 +103,10 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	require.Equal(t, second.MessageID, reply.MessageID)
 	require.Equal(t, "pending", reply.Status)
 	require.Nil(t, reply.Receipt)
+	for _, role := range []*roleMCPClient{routerMCP, topicMCP} {
+		item := mcpWork[map[string]json.RawMessage](t, role, "get_message", map[string]string{"messageId": second.MessageID})
+		require.NotContains(t, item, "replyRequired")
+	}
 	args.Content = corefixture.MarkdownReply("changed payload")
 	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", topicToken, args)
 	errorCode(t, code, raw, 409, "conflict")

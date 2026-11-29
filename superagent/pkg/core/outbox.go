@@ -24,6 +24,12 @@ const channelOutboxProjection = `(SELECT CASE WHEN target IS NOT NULL
 const channelOutboxScope = ` AND EXISTS(SELECT 1 FROM trigger_messages
  WHERE id=outbox.message_id AND source=? AND account_id=?)`
 
+const dwsReplyableMessage = `trigger_messages.source='dws'
+ AND json_type(trigger_messages.body,'$.replyTarget')='object'`
+
+const dwsReplyRequired = dwsReplyableMessage + `
+ AND NOT EXISTS(SELECT 1 FROM outbox WHERE outbox.message_id=trigger_messages.id)`
+
 // The immutable reply ID includes its author's binding, so the six-column
 // record can retain role ownership without a command or authorship table.
 const (
