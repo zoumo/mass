@@ -1,4 +1,4 @@
-package subcommand
+package compose_test
 
 import (
 	"encoding/json"

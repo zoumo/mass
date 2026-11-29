@@ -1,4 +1,4 @@
-package dws
+package dws_test
 
 import (
 	"bytes"
@@ -18,10 +18,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
 const egressConversation = "CID:other-dm"
+
+type capturedOutboxCommand struct {
+	Expected  core.OutboxState `json:"expected"`
+	Outcome   string           `json:"outcome"`
+	TaskID    string           `json:"taskId"`
+	ErrorCode string           `json:"errorCode"`
+}
 
 type egressFixture struct {
 	*triggertest.CoreFixture
@@ -94,7 +103,7 @@ func (f *egressFixture) message(nativeID string) map[string]any {
 func (f *egressFixture) reply(nativeID, text string) string {
 	f.t.Helper()
 	m := f.message(nativeID)
-	reply := triggertest.CallRoleTool[outboxItem](f.t, f.Endpoint, f.RoleToken, "send_reply", map[string]any{
+	reply := triggertest.CallRoleTool[core.OutboxItem](f.t, f.Endpoint, f.RoleToken, "send_reply", map[string]any{
 		"operationId": "reply-" + nativeID,
 		"messageId":   m["id"],
 		"content": map[string]any{
@@ -108,24 +117,9 @@ func (f *egressFixture) reply(nativeID, text string) string {
 	return reply.ID
 }
 
-func TestOutboxRendersStructuredReply(t *testing.T) {
-	item := outboxItem{Content: outboxContent{Type: "options", Data: json.RawMessage(`{
-		"prompt": "**Choose a response**",
-		"options": [{"id": "later", "label": "Review later"}, {"id": "now", "label": "Start now"}]
-	}`)}}
-	const want = "**Choose a response**\n\n1. Review later\n2. Start now"
-	if got := item.renderText(); got != want {
-		t.Fatalf("rendered options = %q, want %q", got, want)
-	}
-	item.Content = outboxContent{Type: "markdown", Data: json.RawMessage(`{"text":"**Reply**"}`)}
-	if got := item.renderText(); got != "**Reply**" {
-		t.Fatalf("rendered Markdown = %q", got)
-	}
-}
-
-func (f *egressFixture) outbox(id string) outboxItem {
+func (f *egressFixture) outbox(id string) core.OutboxItem {
 	f.t.Helper()
-	var item outboxItem
+	var item core.OutboxItem
 	if code := triggertest.Request(f.t, "GET", f.Endpoint, "/apis/core/v1/outbox-messages/"+id, "", nil, &item); code != http.StatusOK {
 		f.t.Fatalf("outbox readback: %d", code)
 	}
@@ -186,7 +180,12 @@ func (f *egressFixture) nativeResult(id, messageID string) bool {
 	files, _ := filepath.Glob(filepath.Join(f.Dir, "dws.sqlite.dws-sends", "*.json"))
 	for _, file := range files {
 		raw, err := os.ReadFile(file)
-		var attempt sendEvidence
+		var attempt struct {
+			OutboxID string `json:"outboxId"`
+			Result   struct {
+				MessageID string `json:"messageId"`
+			} `json:"result"`
+		}
 		if err == nil && json.Unmarshal(raw, &attempt) == nil && attempt.OutboxID == id && attempt.Result.MessageID == messageID {
 			return true
 		}
@@ -199,14 +198,14 @@ func TestEgressDurableTaskExactEchoAndLostWriteReceipt(t *testing.T) {
 	f := newEgressFixture(t, false)
 	var dropped, taskSeen, allowTask atomic.Bool
 	var mu sync.Mutex
-	var writes []outboxCommand
+	var writes []capturedOutboxCommand
 	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, outboxPath+"/") {
+		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/") {
 			return false
 		}
 		data, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(data))
-		var req outboxCommand
+		var req capturedOutboxCommand
 		_ = json.Unmarshal(data, &req)
 		if req.Outcome == "pending" && !allowTask.Load() {
 			taskSeen.Store(true)
@@ -220,7 +219,7 @@ func TestEgressDurableTaskExactEchoAndLostWriteReceipt(t *testing.T) {
 		}
 		return false
 	}, func(res *http.Response) error {
-		if (res.Request.Method != http.MethodPatch || !strings.HasPrefix(res.Request.URL.Path, outboxPath+"/")) || res.StatusCode != http.StatusOK {
+		if (res.Request.Method != http.MethodPatch || !strings.HasPrefix(res.Request.URL.Path, coreclient.OutboxMessagesPath+"/")) || res.StatusCode != http.StatusOK {
 			return nil
 		}
 		mu.Lock()
@@ -343,7 +342,7 @@ func TestEgressDWSAtomicSendDataReceipt(t *testing.T) {
 			_ = f.trigger(f.Endpoint)
 			const text = "**Plain reply**"
 			id := f.reply("ask", text)
-			var detail outboxItem
+			var detail core.OutboxItem
 			triggertest.Wait(t, "atomic send reached sent or unknown", func() bool {
 				detail = f.outbox(id)
 				return detail.Status == "sent" || detail.Status == "failed"
@@ -420,7 +419,7 @@ func TestEgressCrashBeforeTaskCommitAndEchoRelease(t *testing.T) {
 	f := newEgressFixture(t, true)
 	var blocked atomic.Bool
 	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, outboxPath+"/") {
+		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/") {
 			return false
 		}
 		blocked.Store(true)
@@ -473,7 +472,7 @@ func TestEgressKnownSuccessOnlyRetriesWrite(t *testing.T) {
 	f := newEgressFixture(t, false)
 	var allow, waiting atomic.Bool
 	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, outboxPath+"/") && !allow.Load() {
+		if r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/") && !allow.Load() {
 			waiting.Store(true)
 			w.WriteHeader(http.StatusBadGateway)
 			return true
@@ -585,12 +584,12 @@ func TestEgressEarlyQuoteWaitsForCoreAndRecoversAfterRestart(t *testing.T) {
 	f := newEgressFixture(t, false)
 	var allow, sawSent atomic.Bool
 	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, outboxPath+"/") {
+		if r.Method != http.MethodPatch || !strings.HasPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/") {
 			return false
 		}
 		data, _ := io.ReadAll(r.Body)
 		r.Body = io.NopCloser(bytes.NewReader(data))
-		var request outboxCommand
+		var request capturedOutboxCommand
 		if json.Unmarshal(data, &request) == nil && request.Outcome == "sent" && !allow.Load() {
 			sawSent.Store(true)
 			w.WriteHeader(http.StatusServiceUnavailable)
@@ -645,7 +644,7 @@ func TestEgressLateTaskResultSettlesBeforeRetry(t *testing.T) {
 	t.Parallel()
 	f := newEgressFixture(t, true)
 	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
-		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, outboxPath+"/") {
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, coreclient.OutboxMessagesPath+"/") {
 			http.Error(w, "test unavailable", http.StatusServiceUnavailable)
 			return true
 		}
@@ -674,4 +673,13 @@ func TestEgressLateTaskResultSettlesBeforeRetry(t *testing.T) {
 		return f.outbox(id).Status == "sent"
 	})
 	f.assertContentSentOnce("answer")
+}
+
+func testMarshalMessage(t *testing.T, message any) []byte {
+	t.Helper()
+	data, err := json.Marshal(message)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

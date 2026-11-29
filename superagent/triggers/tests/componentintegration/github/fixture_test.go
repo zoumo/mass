@@ -1,4 +1,4 @@
-package github
+package github_test
 
 import (
 	"encoding/json"
@@ -119,25 +119,38 @@ func githubFixtureEmpty(w http.ResponseWriter, q githubFixtureQuery) {
 	}
 }
 
+// Provider responses use the upstream wire field names.
+type githubNotification map[string]any
+
 func githubFixtureNotice(id, number int, repo, kind, reason string, updated time.Time) githubNotification {
-	n := githubNotification{ID: strconv.Itoa(id), Reason: reason, UpdatedAt: updated}
-	n.Repository.FullName = repo
-	n.Subject.Type = kind
 	collection := map[string]string{"Issue": "issues", "PullRequest": "pulls", "CheckSuite": "check-suites"}[kind]
-	n.Subject.URL = fmt.Sprintf("https://api.github.com/repos/%s/%s/%d", repo, collection, number)
-	return n
-}
-
-func githubFixtureIssue(id int64, number int, old time.Time) githubIssue {
-	return githubIssue{ID: githubDatabaseID(id), Number: number, Title: "Old Issue", Body: "Existing issue body", State: "OPEN", CreatedAt: old, UpdatedAt: old}
-}
-
-func githubFixturePull(repo string, number int, old time.Time) githubPull {
-	return githubPull{
-		ID: githubDatabaseID(700 + number), Number: number, State: "OPEN", Title: "Old PR", Body: "Existing pull body", CreatedAt: old, UpdatedAt: old,
-		BaseRefOID: strings.Repeat("d", 40), BaseRefName: "main", HeadRefOID: strings.Repeat("a", 40),
-		HeadRepository: &githubRepositoryName{NameWithOwner: repo}, Mergeable: "CONFLICTING",
+	return githubNotification{
+		"id": strconv.Itoa(id), "reason": reason, "updated_at": updated,
+		"repository": map[string]string{"full_name": repo},
+		"subject": map[string]string{
+			"type": kind, "url": fmt.Sprintf("https://api.github.com/repos/%s/%s/%d", repo, collection, number),
+		},
 	}
+}
+
+func githubFixtureIssue(id int64, number int, old time.Time) map[string]any {
+	return map[string]any{
+		"fullDatabaseId": strconv.FormatInt(id, 10), "number": number,
+		"title": "Old Issue", "body": "Existing issue body", "state": "OPEN", "createdAt": old, "updatedAt": old,
+	}
+}
+
+func githubFixturePull(repo string, number int, old time.Time) map[string]any {
+	return map[string]any{
+		"fullDatabaseId": strconv.Itoa(700 + number), "number": number, "isDraft": false,
+		"title": "Old PR", "body": "Existing pull body", "state": "OPEN", "createdAt": old, "updatedAt": old,
+		"baseRefOid": strings.Repeat("d", 40), "baseRefName": "main", "headRefOid": strings.Repeat("a", 40),
+		"headRepository": map[string]string{"nameWithOwner": repo}, "mergeable": "CONFLICTING", "potentialMergeCommit": nil,
+	}
+}
+
+func githubObjectURL(repo, kind string, number int) string {
+	return fmt.Sprintf("https://github.com/%s/%s/%d", repo, kind, number)
 }
 
 func githubFixtureAuthor(kind string) map[string]any {

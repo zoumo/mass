@@ -1,4 +1,4 @@
-package dws
+package dws_test
 
 import (
 	"encoding/json"
@@ -19,12 +19,23 @@ func (f *egressFixture) feedbackConfig(c *dwsConfig) {
 	}
 }
 
+const (
+	feedbackAwaiting = "awaiting_admission"
+	feedbackReady    = "ready"
+	feedbackThinking = "thinking"
+	feedbackDone     = "done"
+)
+
 func (f *egressFixture) feedbackPhase(conversation, message, expected string) {
 	f.t.Helper()
-	key := feedbackKey(nativeReplyTarget{ConversationID: conversation, MessageID: message})
+	key := conversation + "\x00" + message
 	triggertest.Wait(f.t, message+" feedback phase "+expected, func() bool {
 		raw, err := os.ReadFile(filepath.Join(f.Dir, "feedback.json"))
-		var state feedbackState
+		var state struct {
+			Records map[string]struct {
+				Phase string `json:"phase"`
+			} `json:"records"`
+		}
 		return err == nil && json.Unmarshal(raw, &state) == nil && state.Records[key].Phase == expected
 	})
 }

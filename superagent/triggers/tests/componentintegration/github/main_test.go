@@ -1,4 +1,4 @@
-package github
+package github_test
 
 import (
 	"os"
@@ -12,6 +12,6 @@ var triggerBinary string
 func TestMain(m *testing.M) {
 	triggerBinary = triggertest.TriggerBinary()
 	os.Exit(triggertest.Run(m,
-		triggertest.Binary{Path: &triggerBinary, Name: "superagent", Package: "../../../cmd/superagent"},
+		triggertest.Binary{Path: &triggerBinary, Name: "superagent", Package: "../../../../../cmd/superagent"},
 	))
 }

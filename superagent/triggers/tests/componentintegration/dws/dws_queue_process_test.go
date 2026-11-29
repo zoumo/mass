@@ -1,4 +1,4 @@
-package dws
+package dws_test
 
 import (
 	"bytes"
@@ -17,67 +17,8 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
-	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
-
-func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
-	c := dwsConfig{Source: "dws", AccountID: "account", InstanceID: "fixture-instance", DatabasePath: filepath.Join(t.TempDir(), "private", "dws?#.sqlite")}
-	queue, closeQueue, err := openDWSQueue(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var journal string
-	if err := queue.db.QueryRowContext(t.Context(), `PRAGMA journal_mode`).Scan(&journal); err != nil || journal != "wal" {
-		t.Fatalf("journal %q, %v", journal, err)
-	}
-	for name, want := range map[string]int{
-		"application_id": 0x44575354,
-		"user_version":   3,
-		"synchronous":    2,
-		"foreign_keys":   1,
-		"busy_timeout":   2000,
-	} {
-		var got int
-		if err := queue.db.QueryRowContext(t.Context(), `PRAGMA `+name).Scan(&got); err != nil || got != want {
-			t.Fatalf("%s = %d, want %d: %v", name, got, want, err)
-		}
-	}
-	if got := queue.db.Stats().MaxOpenConnections; got != 1 {
-		t.Fatalf("maximum open connections = %d, want 1", got)
-	}
-	if _, _, err := queue.counts(); err != nil {
-		t.Fatal(err)
-	}
-	for _, suffix := range []string{"", "-wal", "-shm", ".lock"} {
-		file, err := os.Stat(c.DatabasePath + suffix)
-		if err != nil || file.Mode().Perm() != 0o600 {
-			t.Fatalf("database file %q is not private: %v, %v", suffix, file, err)
-		}
-	}
-	if _, _, err := openDWSQueue(c); err == nil || !strings.Contains(err.Error(), "acquire") {
-		t.Fatalf("concurrent database access: %v", err)
-	}
-	closeQueue()
-	other := c
-	other.InstanceID = "other"
-	if _, _, err := openDWSQueue(other); err == nil || !strings.Contains(err.Error(), "different source, account or instance") {
-		t.Fatalf("cross-instance database access: %v", err)
-	}
-	if _, _, err := triggerdb.Open(c.DatabasePath, triggerdb.Identity{
-		ApplicationID: 0x47485452, Version: 1, Source: "github", AccountID: c.AccountID, InstanceID: c.InstanceID,
-	}, ""); err == nil || !strings.Contains(err.Error(), "type") {
-		t.Fatalf("cross-trigger database access: %v", err)
-	}
-	queue, closeQueue, err = openDWSQueue(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer closeQueue()
-	if count, failures, err := queue.counts(); err != nil || count != 0 || failures != 0 {
-		t.Fatalf("empty database counts %d, %d, %v", count, failures, err)
-	}
-}
 
 func TestDWSQueueRestartsAfterOutageInOrder(t *testing.T) {
 	triggertest.CorePath(t)
@@ -155,12 +96,22 @@ func TestDWSQueueRestartsAfterOutageInOrder(t *testing.T) {
 	if index != len(want)-1 {
 		t.Fatalf("received %d distinct submissions, want %d", index+1, len(want))
 	}
-	original, err := decodeQueuedSubmission(originalPayload)
+	var original struct {
+		coreclient.TriggerSubmission
+		ConversationID string `json:"conversationId"`
+	}
+	if err := json.Unmarshal(originalPayload, &original); err != nil {
+		t.Fatal(err)
+	}
+	if original.ConversationID != fixtureSelfConversation {
+		t.Fatalf("stored conversation: %q", original.ConversationID)
+	}
+	originalRequest, err := json.Marshal(original.TriggerSubmission)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Contains(got[0].Message.Meta, []byte(`"eventId":"original-envelope"`)) ||
-		!bytes.Equal(gotBodies[0], testMarshalMessage(t, original.TriggerSubmission)) {
+		!bytes.Equal(gotBodies[0], originalRequest) {
 		t.Fatalf("redelivery changed the stored submission: %+v", got[0].Message)
 	}
 	if rows := triggertest.ReadMessages(t, "http://"+addr); len(rows) != 3 {
@@ -176,18 +127,26 @@ func TestDWSDrainsExistingWirePayload(t *testing.T) {
 		Source: "dws", AccountID: "account", InstanceID: "fixture-instance",
 		DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"),
 	}
-	queue, closeQueue, err := openDWSQueue(c)
+	// Have the Trigger initialize the database before inserting the old row.
+	bootstrap, _ := triggerStart(t, "http://"+addr, t.TempDir(), "feed", 100, func(config *dwsConfig) {
+		config.DatabasePath = c.DatabasePath
+	})
+	triggertest.Terminate(t, bootstrap)
+	db, err := sql.Open("sqlite", c.DatabasePath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// This is the persisted v3 row shape, including the adapter-only conversationId.
 	const message = `{"operationId":"dws-message:pre-upgrade","message":{"sourceMessageId":"pre-upgrade","threadId":"dws:old","content":[{"type":"text","text":"Queued before upgrade"}]}}`
 	payload := []byte(strings.TrimSuffix(message, "}") + `,"conversationId":"old"}`)
-	_, err = queue.db.ExecContext(t.Context(), `INSERT INTO dws_submissions (account_id,native_message_id,observed_at,payload) VALUES (?,?,?,?)`,
+	_, err = db.ExecContext(t.Context(), `INSERT INTO dws_submissions (account_id,native_message_id,observed_at,payload) VALUES (?,?,?,?)`,
 		c.AccountID, "pre-upgrade", time.Now().UTC().Format(time.RFC3339Nano), payload)
-	closeQueue()
+	closeErr := db.Close()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if closeErr != nil {
+		t.Fatal(closeErr)
 	}
 
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -271,13 +230,30 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var feedback feedbackState
+	var feedback map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &feedback); err != nil {
 		t.Fatal(err)
 	}
-	key := feedbackKey(nativeReplyTarget{ConversationID: egressConversation, MessageID: "long-wait"})
-	observed := feedback.Records[key].ObservedAt
-	delete(feedback.Records, key)
+	key := egressConversation + "\x00long-wait"
+	var records map[string]json.RawMessage
+	if err := json.Unmarshal(feedback["records"], &records); err != nil {
+		t.Fatal(err)
+	}
+	observation := func(raw json.RawMessage) time.Time {
+		var record struct {
+			ObservedAt time.Time `json:"observedAt"`
+		}
+		if err := json.Unmarshal(raw, &record); err != nil {
+			t.Fatal(err)
+		}
+		return record.ObservedAt
+	}
+	observed := observation(records[key])
+	delete(records, key)
+	feedback["records"], err = json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
 	raw, err = json.Marshal(feedback)
 	if err != nil {
 		t.Fatal(err)
@@ -300,7 +276,10 @@ func TestDWSQueueReplaysLostReceiptWithFeedback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal(raw, &feedback); err != nil || !feedback.Records[key].ObservedAt.Equal(observed) {
+	if err := json.Unmarshal(raw, &feedback); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(feedback["records"], &records); err != nil || !observation(records[key]).Equal(observed) {
 		t.Fatalf("recovered feedback observation time changed: %v", err)
 	}
 	restarted := f.triggerFeed(f.Endpoint, emptyFeed, f.feedbackConfig, configure)
@@ -342,13 +321,26 @@ func TestDWSQueueWriteFailurePreservesCommittedRow(t *testing.T) {
 	if strings.Contains(trigger.Text(), "fixture write fault") || strings.Contains(trigger.Text(), "do not log this") {
 		t.Fatal("storage failure was not sanitized")
 	}
-	queue := newDWSQueue(db, "")
-	pending, err := queue.pending(0)
-	if err != nil || len(pending) != 1 || pending[0].submission.Message.SourceMessageID != "committed" {
-		t.Fatalf("committed row unavailable: %+v, %v", pending, err)
+	var count, pending int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*), count(*) FILTER (WHERE failure IS NULL) FROM dws_submissions`).Scan(&count, &pending); err != nil || count != 1 || pending != 1 {
+		t.Fatalf("atomic insert counts: %d rows, %d pending, %v", count, pending, err)
 	}
-	if count, failed, err := queue.counts(); err != nil || count != 1 || failed != 0 {
-		t.Fatalf("atomic insert counts %d, %d, %v", count, failed, err)
+	var observed string
+	var payload []byte
+	if err := db.QueryRowContext(t.Context(), `SELECT observed_at, payload FROM dws_submissions WHERE failure IS NULL`).Scan(&observed, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := time.Parse(time.RFC3339Nano, observed); err != nil {
+		t.Fatal(err)
+	}
+	var row struct {
+		coreclient.TriggerSubmission
+		ConversationID string `json:"conversationId"`
+	}
+	if err := json.Unmarshal(payload, &row); err != nil || row.Message.SourceMessageID != "committed" ||
+		row.OperationID != "dws-message:committed" || row.Message.ThreadID == "" ||
+		len(row.Message.Content) == 0 || row.ConversationID != fixtureSelfConversation {
+		t.Fatalf("committed row unavailable: %+v, %v", row, err)
 	}
 }
 
@@ -374,9 +366,9 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	queue := newDWSQueue(db, "")
-	if pending, err := queue.pending(0); err != nil || len(pending) != 0 {
-		t.Fatalf("failed row remains at the pending head: %v", err)
+	var pending int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM dws_submissions WHERE failure IS NULL`).Scan(&pending); err != nil || pending != 0 {
+		t.Fatalf("failed row remains at the pending head: %d, %v", pending, err)
 	}
 	var failure string
 	var payload []byte

@@ -30,10 +30,6 @@ const legacyLevels = {
   [smoke]: top => top === 'TestSmokeRejectsInvalidCandidate' ? component : integration,
   'massd': () => integration,
   'massd/pkg/service': () => integration,
-  'superagent/pkg/watchdog': () => integration,
-  'superagent/triggers/dws': () => integration,
-  'superagent/triggers/github': () => integration,
-  'cmd/superagent/subcommand': () => integration,
 }
 
 const guardedOfflineTests = {
@@ -50,14 +46,14 @@ const guardedOfflineTests = {
     TestTriggerDispatchPerformance: 'scheduled performance suite',
     ...Object.fromEntries(Object.keys(browserFixtures).map(test => [test, 'Playwright fixture configuration'])),
   },
-  'superagent/pkg/watchdog': {
+  'superagent/tests/componentintegration/watchdog': {
     TestWatchdogRealCodex: 'real Agent on demand',
   },
 }
 
 const realAgentJobs = {
   'internal/recordingtest TestRecordingDiagnosticCodexMassSmoke': 'component',
-  'superagent/pkg/watchdog TestWatchdogRealCodex': 'component-integration',
+  'superagent/tests/componentintegration/watchdog TestWatchdogRealCodex': 'component-integration',
 }
 
 const packageTrees = {
@@ -90,8 +86,6 @@ function goLevel(pkg, test) {
   if (registered) return registered.level
   const legacy = legacyLevels[pkg]
   if (legacy) return legacy(top)
-  // Baseline policy covers the complete legacy Trigger adapter trees.
-  if (/^superagent\/triggers\/(dws|github)\//.test(pkg)) return integration
   return packageLevel(pkg)
 }
 

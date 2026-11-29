@@ -1,4 +1,4 @@
-package github
+package github_test
 
 import (
 	"bytes"
@@ -142,7 +142,7 @@ func TestGitHubNotificationsRecoverPagesReadbacksAndCoreReceipts(t *testing.T) {
 	})
 	require.GreaterOrEqual(t, pages.Load(), int32(2))
 	cursorMu.Lock()
-	require.Equal(t, baseline.Add(-githubOverlap).Truncate(time.Second).Format(time.RFC3339), pageOneSince)
+	require.Equal(t, baseline.Add(-2*time.Minute).Truncate(time.Second).Format(time.RFC3339), pageOneSince)
 	cursorMu.Unlock()
 	sdkDown.Store(false)
 	triggertest.Wait(t, "Core receives the first native SDK Message before its receipt is lost", func() bool {
