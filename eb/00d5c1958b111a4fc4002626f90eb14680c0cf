@@ -1,0 +1,73 @@
+massd/tests/system/entrypoints/data_directory_owner_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-158
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_8bc4f7ccea5d95::t_2191025e1008de 37-38,46,48,50-53,56-57,60,64-66
+  s_8bc4f7ccea5d95::t_ea0b05b1672eaa 17,54-55,58-59,61-62
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-16,18-36,39-45,47,49,63,67-658
+massd/tests/system/entrypoints/metadata_config_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-46
+massd/tests/system/entrypoints/native_interactions_ticket02_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-126
+massd/tests/system/entrypoints/telemetry_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-217
+massd/docs/acceptance.md
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 22,26,30
+massd/tests/system/entrypoints/ticket05_close_resume_test.go
+  s_8bc4f7ccea5d95::t_ea0b05b1672eaa 61
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-60,62-88
+massd/tests/system/entrypoints/default_runtimes_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-238
+massd/tests/system/entrypoints/codex_native_content_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-58
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_8bc4f7ccea5d95::t_2191025e1008de 29-32,34
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-28,33,35-300
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-209
+mise.toml
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 28,42,47
+scripts/offline-test-report.mjs
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 5,16
+massd/tests/system/entrypoints/daemon_test.go
+  s_8bc4f7ccea5d95::t_2191025e1008de 1-80,84-89,94,97,99-110,120-127,130-147
+  s_8bc4f7ccea5d95::t_857a0a7b8ba0ca 81-83,90-93,95-96,98,111-119,128-129
+massd/tests/system/entrypoints/http_auth_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-135
+massd/tests/system/entrypoints/store_broadcast_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-114,116-147,149,151,154-165,167-175,178-184,186
+  s_8bc4f7ccea5d95::t_ea0b05b1672eaa 115,153,185
+  s_8bc4f7ccea5d95::t_2191025e1008de 148,150,152,166,176-177
+massd/tests/system/entrypoints/inject_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-344
+massd/tests/system/entrypoints/close_ticket02_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-67
+scripts/offline-test-levels.mjs
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 99
+massd/tests/system/entrypoints/workflow_client_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-67
+massd/tests/system/entrypoints/lifecycle_ticket04_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-72
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-152
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-247
+massd/tests/system/entrypoints/fixtures_test.go
+  s_8bc4f7ccea5d95::t_3a6289c612a71d 1-13,15-37
+  s_8bc4f7ccea5d95::t_2191025e1008de 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb00d5c1958b111a4fc4002626f90eb14680c0cf",
+  "prompts": {},
+  "sessions": {
+    "s_8bc4f7ccea5d95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2251c-0f7e-79c2-bf8d-68f7236acf40",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
