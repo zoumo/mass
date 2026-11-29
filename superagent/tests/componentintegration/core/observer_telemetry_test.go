@@ -106,22 +106,23 @@ func requireObserverCapabilities(t *testing.T, endpoint string, traces, metrics 
 }
 
 type observerTraceBatch struct {
-	path   string
-	header http.Header
-	input  *tracespb.ExportTraceServiceRequest
+	path          string
+	protocolMajor int
+	header        http.Header
+	input         *tracespb.ExportTraceServiceRequest
 }
 
-func observerHTTPTraces(t *testing.T) (string, <-chan observerTraceBatch) {
+func observerHTTPTraces(t *testing.T) (*httptest.Server, <-chan observerTraceBatch) {
 	t.Helper()
 	forwarded := make(chan observerTraceBatch, 8)
-	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	receiver := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		input := new(tracespb.ExportTraceServiceRequest)
 		if err != nil || proto.Unmarshal(body, input) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		forwarded <- observerTraceBatch{r.URL.Path, r.Header.Clone(), input}
+		forwarded <- observerTraceBatch{r.URL.Path, r.ProtoMajor, r.Header.Clone(), input}
 		span := input.GetResourceSpans()[0].GetScopeSpans()[0].GetSpans()[0]
 		switch span.GetStartTimeUnixNano() {
 		case 2:
@@ -141,8 +142,10 @@ func observerHTTPTraces(t *testing.T) (string, <-chan observerTraceBatch) {
 		})
 		_, _ = w.Write(reply)
 	}))
+	receiver.EnableHTTP2 = true
+	receiver.StartTLS()
 	t.Cleanup(receiver.Close)
-	return receiver.URL, forwarded
+	return receiver, forwarded
 }
 
 func browserTracePayload(t *testing.T, timeStamp uint64) *bytes.Reader {
@@ -171,9 +174,9 @@ func TestObserverTelemetryGateway(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	traces := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	t.Cleanup(func() { require.NoError(t, traces.Shutdown(context.Background())) })
-	endpoint := startObserverTelemetryCore(t, core.TelemetryOptions{Traces: traces, OTLP: otlpexport.Config{
-		Traces: observerSignal(t, upstream+"/collector/v1/traces", otlpexport.HTTPProtobuf, time.Second),
-	}})
+	signal := observerSignal(t, upstream.URL+"/collector/v1/traces", otlpexport.HTTPProtobuf, time.Second)
+	signal.TLS = upstream.Client().Transport.(*http.Transport).TLSClientConfig
+	endpoint := startObserverTelemetryCore(t, core.TelemetryOptions{Traces: traces, OTLP: otlpexport.Config{Traces: signal}})
 	disabled := startObserverTelemetryCore(t, core.TelemetryOptions{})
 	requireObserverCapabilities(t, disabled, false, false)
 	requireObserverCapabilities(t, endpoint, true, false)
@@ -208,6 +211,7 @@ func TestObserverTelemetryGateway(t *testing.T) {
 	require.EqualValues(t, 1, response.GetPartialSuccess().GetRejectedSpans())
 	got := <-forwarded
 	require.Equal(t, "/collector/v1/traces", got.path)
+	require.Equal(t, 2, got.protocolMajor)
 	require.Equal(t, observerContentType, got.header.Get("Content-Type"))
 	require.Equal(t, "Bearer fixture", got.header.Get("Authorization"))
 	for _, header := range []string{"Cookie", "Origin", "Traceparent", "X-Private"} {

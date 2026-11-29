@@ -79,7 +79,7 @@ func newObserverOTLPUpstream(config *otlpexport.SignalConfig) (*observerOTLPUpst
 		Transport: &http.Transport{
 			DisableCompression:  true,
 			ForceAttemptHTTP2:   true,
-			TLSClientConfig:     config.TLS,
+			TLSClientConfig:     config.TLS.Clone(),
 			MaxIdleConnsPerHost: 4,
 			IdleConnTimeout:     30 * time.Second,
 		},
