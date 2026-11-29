@@ -1,12 +1,9 @@
-package integration_test
+package entrypoints_test
 
 import (
-	"encoding/json"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -115,7 +112,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 			_, err = os.Stat(probe + ".called")
 			s.True(os.IsNotExist(err), "read/rebuild/subscribe/shutdown must not activate an Agent")
 			// The suite owns the final process and verifies its port/data cleanup.
-			s.startForHistory()
+			s.startDaemon("")
 		}()
 	}
 	if s.backend == "" {
@@ -148,18 +145,12 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 
 	// Use a process kill so neither session close nor orderly daemon shutdown
 	// can reconcile the live state or create the historical observation.
-	s.Require().NoError(s.daemon.Process.Kill())
+	s.Require().NoError(s.daemon.cmd.Process.Kill())
 	var exit *exec.ExitError
-	s.Require().ErrorAs(s.daemon.Wait(), &exit)
+	s.Require().ErrorAs(s.daemon.cmd.Wait(), &exit)
 	s.Require().Equal(syscall.SIGKILL, exit.Sys().(syscall.WaitStatus).Signal())
-	address := strings.TrimPrefix(strings.TrimSuffix(s.url, "/jsonrpc"), "ws://")
-	dialer := net.Dialer{Timeout: time.Second}
-	conn, err := dialer.DialContext(fixture.Context(t), "tcp", address)
-	if conn != nil {
-		_ = conn.Close()
-	}
-	s.Require().Error(err, "the killed daemon released the old listener")
-	s.startForHistory()
+	s.Require().True(s.daemon.checkReleased(t), "the killed daemon released the old listener")
+	s.startDaemon("")
 
 	var restored resource.Session
 	s.call("session.get", workflowParams{Session: ref}, &restored)
@@ -172,7 +163,7 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 	s.Require().Equal("unknown", dormant.Status.State)
 
 	c := fixture.NewRPCClient(t, s.url, "")
-	err = c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
+	err := c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked after restart")}}, nil)
 	var problem *runtime.OperationError
 	s.Require().ErrorAs(err, &problem)
 	s.Require().Equal("conflict", problem.Code)
@@ -182,22 +173,8 @@ func (s *entrypointSuite) TestPublicHistoryAfterDaemonCrash() {
 }
 
 func (s *entrypointSuite) stopForHistory() {
-	s.Require().NoError(s.daemon.Process.Signal(syscall.SIGTERM))
-	s.Require().NoError(s.daemon.Wait(), s.stderr.String())
-}
-
-func (s *entrypointSuite) startForHistory() {
-	s.daemon = exec.CommandContext(s.daemonCtx, app, "--config", filepath.Join(s.data, "daemon-config.yaml"), "--data", s.data)
-	s.stderr.Reset()
-	s.daemon.Stderr = &s.stderr
-	out, err := s.daemon.StdoutPipe()
-	s.Require().NoError(err)
-	s.Require().NoError(s.daemon.Start())
-	var ready struct {
-		URL string `json:"url"`
-	}
-	s.Require().NoError(json.NewDecoder(out).Decode(&ready))
-	s.url = ready.URL
+	s.Require().True(s.daemon.stop(s.T(), ""))
+	s.Require().True(s.daemon.checkReleased(s.T()))
 }
 
 func (s *entrypointSuite) restartForHistory(rebuild bool) {
@@ -205,5 +182,5 @@ func (s *entrypointSuite) restartForHistory(rebuild bool) {
 	if rebuild {
 		s.Require().NoError(os.Remove(filepath.Join(s.data, "history.sqlite")))
 	}
-	s.startForHistory()
+	s.startDaemon("")
 }

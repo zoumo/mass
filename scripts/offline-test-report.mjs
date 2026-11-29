@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import {
-  levels, root, core, corePerformance, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures,
+  levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures,
   guardedOfflineTests, goLevel, goJob, integration, system, testJobs,
 } from './offline-test-levels.mjs'
 
@@ -14,7 +14,7 @@ const coreIntegration = 'superagent/tests/componentintegration/core'
 const requiredGo = {
   [superagentSystem]: ['TestSystemIssueQuotedReply'],
   [coreIntegration]: ['TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
-  [massIntegration]: ['TestEntrypointSuite', 'TestFileEntrypointSuite'],
+  'massd/tests/system/entrypoints': ['TestEntrypointSuite', 'TestFileEntrypointSuite'],
   'massd/tests/componentintegration': ['TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],

@@ -1,4 +1,4 @@
-package integration_test
+package entrypoints_test
 
 import (
 	"os"
@@ -58,7 +58,7 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 
 	history := s.history(ref)
 	s.stopForHistory()
-	s.startForHistory()
+	s.startDaemon("")
 
 	var reopened resource.Session
 	s.call("session.get", workflowParams{Session: ref}, &reopened)

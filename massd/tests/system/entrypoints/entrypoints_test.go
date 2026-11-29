@@ -1,12 +1,10 @@
-package integration_test
+package entrypoints_test
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/suite"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
@@ -35,8 +34,8 @@ type entrypointSuite struct {
 	coldRuntime  bool
 	claudeConfig string
 	daemonCtx    context.Context
-	daemon       *exec.Cmd
-	stderr       bytes.Buffer
+	config       string
+	daemon       *entrypointDaemon
 }
 
 func TestEntrypointSuite(t *testing.T) { suite.Run(t, new(entrypointSuite)) }
@@ -44,59 +43,27 @@ func TestEntrypointSuite(t *testing.T) { suite.Run(t, new(entrypointSuite)) }
 func TestFileEntrypointSuite(t *testing.T) { suite.Run(t, &entrypointSuite{backend: "file"}) }
 
 func (s *entrypointSuite) SetupTest() {
-	daemonCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	s.T().Cleanup(cancel)
-	s.daemonCtx = daemonCtx
-	s.data = s.T().TempDir()
-	config := filepath.Join(s.data, "daemon-config.yaml")
-	s.Require().NoError(os.WriteFile(config, []byte("listen: 127.0.0.1:0\nprototypeAutoApprovePermissions: true\n"), 0o600))
+	config := "listen: 127.0.0.1:0\nprototypeAutoApprovePermissions: true\n"
 	if s.backend != "" {
-		f, e := os.OpenFile(config, os.O_APPEND|os.O_WRONLY, 0o600)
-		s.Require().NoError(e)
-		_, e = f.WriteString("metaStore:\n  backend: " + s.backend + "\n")
-		s.Require().NoError(e)
-		s.Require().NoError(f.Close())
-		s.Require().NoError(os.Mkdir(filepath.Join(s.data, "metadata.sqlite"), 0o700), "file authority requires no metadata SQL")
+		config += "metaStore:\n  backend: " + s.backend + "\n"
 	}
-	s.stderr.Reset()
-	s.daemon = exec.CommandContext(daemonCtx, app, "--config", config, "--data", s.data)
-	s.daemon.Stderr = &s.stderr
-	out, e := s.daemon.StdoutPipe()
-	s.Require().NoError(e)
-	s.Require().NoError(s.daemon.Start())
-	var ready struct {
-		URL string `json:"url"`
-	}
-	s.Require().NoError(json.NewDecoder(out).Decode(&ready))
-	s.url = ready.URL
-	s.T().Cleanup(func() {
-		// A failed restart assertion may leave a reaped or unstarted command.
-		// Attempt every cleanup/readback even if one release check fails.
-		if s.daemon.Process != nil && s.daemon.ProcessState == nil {
-			s.NoError(s.daemon.Process.Signal(syscall.SIGTERM))
-			done := make(chan error, 1)
-			go func() { done <- s.daemon.Wait() }()
-			select {
-			case e := <-done:
-				s.NoError(e, s.stderr.String())
-			case <-time.After(15 * time.Second):
-				_ = s.daemon.Process.Kill()
-				<-done
-				s.Fail("daemon failed graceful release", s.stderr.String())
+	s.claudeConfig = ""
+	s.prepareDaemon(config, 30*time.Second)
+	if s.backend == "file" {
+		t := s.T()
+		data := s.data
+		legacySQLite := filepath.Join(data, "metadata.sqlite")
+		s.Require().NoError(os.Mkdir(legacySQLite, 0o700), "file authority requires no metadata SQL")
+		t.Cleanup(func() {
+			assert.DirExists(t, legacySQLite, "the daemon must leave the legacy SQLite path untouched")
+			assert.FileExists(t, filepath.Join(data, ".store.json"), "file metadata authority")
+			for _, name := range []string{".metadata-sqlite.json", "metadata-authority.sqlite", "metadata-authority.sqlite-wal", "metadata-authority.sqlite-shm"} {
+				_, err := os.Lstat(filepath.Join(data, name))
+				assert.ErrorIs(t, err, os.ErrNotExist, "unexpected SQLite metadata file %s", name)
 			}
-		}
-		checkCtx, checkCancel := context.WithTimeout(context.Background(), time.Second)
-		defer checkCancel()
-		conn, e := (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(checkCtx, "tcp", strings.TrimPrefix(strings.TrimSuffix(s.url, "/jsonrpc"), "ws://"))
-		if conn != nil {
-			conn.Close()
-		}
-		s.Error(e, "owned listener must be released")
-		s.NoError(os.RemoveAll(s.data))
-		_, e = os.Stat(s.data)
-		s.True(os.IsNotExist(e))
-		s.T().Log("PASS synthetic daemon exit, owned port and data directory cleanup readback")
-	})
+		})
+	}
+	s.startDaemon("")
 }
 
 func (s *entrypointSuite) call(op string, p workflowParams, out any) {

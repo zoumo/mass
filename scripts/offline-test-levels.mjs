@@ -11,7 +11,6 @@ const core = 'superagent/pkg/core'
 const superagentSystem = 'superagent/tests/system'
 const browserFixturePackage = superagentSystem + '/browserfixture'
 const replay = 'massd/tests/system/replay'
-const massIntegration = 'massd/tests/integration'
 const smoke = 'massd/tests/componentintegration/smoke'
 const corePerformance = 'superagent/tests/componentintegration/performance'
 const codexDiagnosis = 'massd/tests/systemintegration/codex'
@@ -56,7 +55,6 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
-  [massIntegration]: system, // Public daemon cases pending migration to the system tree.
   [superagentSystem]: system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,
@@ -98,6 +96,6 @@ function goJob(pkg, test) {
 }
 
 export {
-  levels, root, core, corePerformance, replay, massIntegration, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
+  levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
   testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
 }

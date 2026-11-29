@@ -1,4 +1,4 @@
-package integration_test
+package entrypoints_test
 
 import (
 	"os"
@@ -11,15 +11,15 @@ import (
 )
 
 var (
-	fixtures                         *massdtest.IntegrationFixtures
-	mock, claudeMock, app, ctl, root string
+	fixtures                   *massdtest.IntegrationFixtures
+	mock, claudeMock, app, ctl string
 )
 
 func TestMain(m *testing.M) {
-	os.Exit(massdtest.RunIntegrationFixtures("mass-integration-", true, func(f *massdtest.IntegrationFixtures) int {
+	os.Exit(massdtest.RunIntegrationFixtures("mass-entrypoints-", true, func(f *massdtest.IntegrationFixtures) int {
 		fixtures = f
 		mock, claudeMock = f.Codex, f.Claude
-		app, ctl, root = f.Daemon, f.CLI, f.Root
+		app, ctl = f.Daemon, f.CLI
 		return m.Run()
 	}))
 }
