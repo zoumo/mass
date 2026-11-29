@@ -1,0 +1,79 @@
+superagent/triggers/dws/config.go
+  s_2d973d78059022::t_192d0e375b644b 152-153
+superagent/triggers/tests/componentintegration/dws/process_test.go
+  s_2d973d78059022::t_192d0e375b644b 77
+superagent/triggers/internal/triggerdb/database_test.go
+  s_2d973d78059022::t_192d0e375b644b 24,63
+superagent/triggers/github/config_test.go
+  s_2d973d78059022::t_192d0e375b644b 18
+superagent/triggers/dws/config_test.go
+  s_2d973d78059022::t_192d0e375b644b 110,123
+superagent/pkg/core/outbox_channel.go
+  s_2d973d78059022::t_192d0e375b644b 103
+superagent/triggers/dws/dws_queue.go
+  s_2d973d78059022::t_192d0e375b644b 23,42-43
+superagent/triggers/github/store.go
+  s_2d973d78059022::t_192d0e375b644b 28,52-53,284,291,308,324,483
+superagent/triggers/internal/trigger/config.go
+  s_2d973d78059022::t_192d0e375b644b 28
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_2d973d78059022::t_192d0e375b644b 56
+superagent/internal/triggeridentity/identity.go
+  s_2d973d78059022::t_192d0e375b644b 15,32-33
+  s_2d973d78059022::t_8880c21eeb17d1 11-12
+superagent/triggers/internal/triggerdb/database.go
+  s_2d973d78059022::t_192d0e375b644b 155-157,160-161,186,190-191
+superagent/triggers/README.md
+  s_2d973d78059022::t_192d0e375b644b 13,151,153
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_2d973d78059022::t_192d0e375b644b 171
+superagent/triggers/dws/feedback.go
+  s_2d973d78059022::t_8880c21eeb17d1 71-74
+  s_2d973d78059022::t_192d0e375b644b 52,104,136
+superagent/triggers/dws/message_test.go
+  s_2d973d78059022::t_192d0e375b644b 12,25
+superagent/triggers/github/config.go
+  s_2d973d78059022::t_192d0e375b644b 53-54
+superagent/pkg/core/internal_event_recovery.go
+  s_2d973d78059022::t_192d0e375b644b 69
+superagent/triggers/dws/run.go
+  s_2d973d78059022::t_192d0e375b644b 84
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_2d973d78059022::t_192d0e375b644b 127
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  s_2d973d78059022::t_192d0e375b644b 53,445
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_2d973d78059022::t_192d0e375b644b 23,78,109
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_2d973d78059022::t_192d0e375b644b 434
+  s_2d973d78059022::t_8880c21eeb17d1 435
+superagent/triggers/dws/dws_queue_test.go
+  s_2d973d78059022::t_192d0e375b644b 13,24,51-53,56
+superagent/triggers/github/state.go
+  s_2d973d78059022::t_192d0e375b644b 58
+superagent/tests/componentintegration/core/process_test.go
+  s_2d973d78059022::t_192d0e375b644b 86
+superagent/triggers/github/run.go
+  s_2d973d78059022::t_192d0e375b644b 145
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_2d973d78059022::t_192d0e375b644b 30
+superagent/triggers/github/store_test.go
+  s_2d973d78059022::t_192d0e375b644b 51,56,93,99,148,168,184,194,216
+  s_2d973d78059022::t_8880c21eeb17d1 21,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6bab3e0acab1b53c5dd803694694a29ed1287e7f",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
