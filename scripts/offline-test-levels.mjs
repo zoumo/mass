@@ -6,32 +6,69 @@ const acceptance = 'Acceptance Testing'
 const levels = [component, integration, system, external, acceptance]
 const root = 'github.com/zoumo/mass/'
 const core = 'superagent/pkg/core'
-const replay = 'massd/tests/simulation'
-const massIntegration = 'massd/tests/integration'
-const smoke = 'internal/testpeer/cmd/massd-smoke'
+const superagentSystem = 'superagent/tests/system'
+const browserFixturePackage = superagentSystem + '/browserfixture'
+const replay = 'massd/tests/system/replay'
+const smoke = 'massd/tests/componentintegration/smoke'
+const corePerformance = 'superagent/tests/componentintegration/performance'
+const codexDiagnosis = 'massd/tests/systemintegration/codex'
+const watchdogCodex = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
   TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
 }
-function goLevel(pkg, test) {
-  const top = test.split('/')[0]
-  if (top === 'TestWatchdogRealCodex' || top === 'TestRecordingDiagnosticCodexMassSmoke') return external
-  if (pkg === smoke && top !== 'TestSmokeRejectsInvalidCandidate') return integration
-  if (pkg === replay) {
-    return /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system
+// These cases exercise the offline guards and keep their original skip reasons.
+const guardedOfflineTests = {
+  'massd/pkg/eventstore/file': {
+    TestEventStoreScaleAcceptance: { reason: 'opt-in disk/memory acceptance' },
+  },
+  [codexDiagnosis]: {
+    TestRecordingDiagnosticCodexMassSmoke: {
+      job: 'component',
+      reason: 'set MASS_DIAGNOSE_CODEX_MASS=1 for one real 60-second MASS/SDK smoke',
+    },
+  },
+  [smoke]: {
+    TestSmokePeerProcess: { reason: 'run as a controlled smoke child' },
+  },
+  [corePerformance]: {
+    TestTriggerDispatchPerformance: { reason: 'run mise run superagent:test:perf with a candidate executable' },
+  },
+  [browserFixturePackage]: {
+    TestObserverBrowserFixture: { reason: 'explicit browser fixture only' },
+    TestRoutingObserverBrowserFixture: { reason: 'explicit routing browser fixture only' },
+  },
+  [watchdogCodex]: {
+    TestWatchdogRealCodex: {
+      job: 'component-integration',
+      reason: 'set SUPERAGENT_WATCHDOG_REAL_CODEX to the real Codex executable',
+    },
+  },
+  'superagent/tests/componentintegration/core': {
+    TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
+  },
+}
+
+const packageTrees = {
+  'massd/tests/componentintegration': integration,
+  'superagent/tests/componentintegration': integration,
+  'superagent/triggers/tests/componentintegration': integration,
+  'massd/tests/system': system,
+  [superagentSystem]: system,
+  'massd/tests/systemintegration': external,
+  'superagent/tests/systemintegration': external,
+  'massd/tests/acceptance': acceptance,
+  'superagent/tests/acceptance': acceptance,
+}
+
+function packageLevel(pkg) {
+  // The scheduled load driver is invoked by test:performance.
+  const loadDriver = 'massd/tests/performance'
+  if (pkg === loadDriver || pkg.startsWith(loadDriver + '/')) return undefined
+  if (pkg === 'massd/examples/sdkprobe') return integration
+  for (const [path, level] of Object.entries(packageTrees)) {
+    if (pkg === path || pkg.startsWith(path + '/')) return level
   }
-  if (pkg === massIntegration) {
-    return /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
-      ? system : integration
-  }
-  if (pkg === core) {
-    if (top === 'TestSystemIssueQuotedReply' || Object.hasOwn(browserFixtures, top)) return system
-    return /^Test(PermanentHandshakeRejection|CoreProbesWithoutAdmission|IssueSubmissionReceipt|IssueDeliveredWithoutLiveObservation|ScheduledTaskRules?|ScheduledTaskNewYorkLeapYearEnd|EventCandidates|SessionReuseRequiresMatchingProfileAndLocation|RoleMCPEndpointDefaultsToLoopback|StartupQueryIndexNamesMatchSchema|ReadAllowedHostsConfig|MCPHTTPRouteContract)/.test(top)
-      ? component : integration
-  }
-  if (pkg === 'massd' || pkg === 'massd/pkg/service' || pkg === 'massd/examples/sdkprobe' ||
-      /^superagent\/(pkg\/watchdog|triggers\/(dws|github))(\/|$)/.test(pkg) ||
-      pkg === 'cmd/superagent/subcommand') return integration
   return component
 }
 
@@ -41,13 +78,11 @@ const testJobs = {
   'system': system,
 }
 
-function goJob(pkg, test) {
-  const level = goLevel(pkg, test)
-  if (level === external) {
-    // Preserve the existing guarded skip in the PR inventory.
-    return test === 'TestWatchdogRealCodex' ? 'component-integration' : 'component'
-  }
+function jobForLevel(level) {
   return Object.keys(testJobs).find(job => testJobs[job] === level)
 }
 
-export { levels, root, core, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, testJobs, integration, system }
+export {
+  levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures,
+  packageLevel, jobForLevel, testJobs, integration, system, guardedOfflineTests,
+}

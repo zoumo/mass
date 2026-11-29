@@ -43,13 +43,14 @@ jobs:
           { time mise run massd:build:massd; } 2>&1 | tee "$report/massd-build.log"
           { time mise run superagent:web:build; } 2>&1 | tee "$report/web-build.log"
           { time mise run check:static; } 2>&1 | tee "$report/static-checks.log"
-      - name: Build shared test binaries and plan the three test jobs
+      - name: Build shared fixtures and discover test packages
         shell: bash
         env:
           MISE_OFFLINE: "true"
         run: |
           bundle="$RUNNER_TEMP/mass-offline"
           { time mise exec -- bash scripts/build-offline-ci.sh "$bundle"; } 2>&1 | tee "$RUNNER_TEMP/mass-offline-build/go-fixture-build.log"
+          cp "$bundle"/source-inputs-sha256 "$bundle"/go-env "$bundle"/node-version "$bundle"/playwright-version "$bundle"/fixture-builds.tsv "$bundle"/fixture-build-info.txt "$bundle"/go-list.json "$bundle"/top-level.jsonl "$bundle"/test-plan.json "$RUNNER_TEMP/mass-offline-build/"
           tar -C "$bundle" -czf "$RUNNER_TEMP/mass-offline.tar.gz" .
       - name: Report build timings
         if: ${{ always() }}
@@ -110,12 +111,12 @@ jobs:
         run: |
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
           mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
-      - name: Run selected offline tests and verify the execution inventory
+      - name: Run the offline layer and verify the execution inventory
         env:
           LAYER: ${{ matrix.layer }}
           MISE_OFFLINE: "true"
           NPM_CONFIG_OFFLINE: "true"
-        run: mise exec -- bash scripts/run-offline-ci.sh "$LAYER" "$RUNNER_TEMP/mass-offline" "$PWD/.cache/ci/$LAYER"
+        run: mise run "test:$LAYER" -- "$RUNNER_TEMP/mass-offline" "$PWD/.cache/ci/$LAYER"
       - name: Upload logs and case reports
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

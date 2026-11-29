@@ -18,5 +18,5 @@ bearer. Core Source, Operator, and role credentials retain their own authority.
 Switch ownership of a MASS data directory only after its previous owner exits.
 
 [Decision commit](https://github.com/zoumo/mass/commit/7bd52cf1d20e14b948248f004add44569bbb2199) ·
-[Mount and authentication process tests](../../pkg/core/massd_mount_process_test.go) ·
+[Mount and authentication process tests](../../tests/componentintegration/core/massd_mount_process_test.go) ·
 [MASS WebSocket contract](../../../harness/bindings/websocket.md)

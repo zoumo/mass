@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/zoumo/mass/massd/tests/integration/testdata/clipeer"
+	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 

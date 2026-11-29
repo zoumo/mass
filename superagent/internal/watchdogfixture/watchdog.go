@@ -1,0 +1,156 @@
+// Package watchdogfixture prepares an isolated Core and Watchdog CLI for tests.
+package watchdogfixture
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/pkg/core"
+	"github.com/zoumo/mass/superagent/pkg/watchdog"
+)
+
+func BuildSuperagent(t *testing.T) string {
+	t.Helper()
+	if binary := os.Getenv("SUPERAGENT_CORE"); binary != "" {
+		return binary
+	}
+	binary := filepath.Join(t.TempDir(), "superagent")
+	_, source, _, ok := runtime.Caller(0)
+	require.True(t, ok)
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "./cmd/superagent")
+	cmd.Dir = filepath.Join(filepath.Dir(source), "..", "..", "..")
+	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
+	data, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", data)
+	return binary
+}
+
+func StartCore(t *testing.T) (string, *sql.DB) {
+	t.Helper()
+	dir := t.TempDir()
+	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(
+		"dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\nmassd: {endpoint: 'ws://127.0.0.1:1/jsonrpc'}\n"))
+	require.NoError(t, err)
+	server, err := core.StartWithContext(t.Context(), config, core.TelemetryOptions{})
+	require.NoError(t, err)
+	served := make(chan error, 1)
+	go func() { served <- server.Serve() }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, server.Shutdown(ctx))
+		require.NoError(t, <-served)
+	})
+	db, err := sql.Open("sqlite", filepath.Join(dir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	return server.Endpoint(), db
+}
+
+func SeedReports(t *testing.T, db *sql.DB) {
+	t.Helper()
+	at := time.Now().UTC().Add(-3 * time.Hour)
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.ExecContext(ctx, `INSERT INTO topics(created_at,body,creation_key,creation_digest)
+ VALUES(?1,'{"title":"Fixture Topic","status":"active"}','fixture','')`, at.Format(time.RFC3339Nano))
+	require.NoError(t, err)
+	for n := 1; n <= 9; n++ {
+		id := fmt.Sprintf("mass-t1-i%d", n)
+		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
+		issue := core.Issue{
+			ID: id, TopicID: "mass-t1", Status: "active", Template: "default", CurrentSessionBindingID: binding,
+			Requirements: "Confirm the fixture output is healthy.", RequirementsRevision: 1,
+			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
+			Reports: []core.Report{{
+				ID: id + "-r1", TopicID: "mass-t1", IssueID: id, SessionBindingID: binding,
+				Revision: 1, Kind: "ready", Summary: "Fixture output checked.",
+				Details:   "The fixture's results are ready for acceptance.",
+				CreatedAt: at.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano), Sequence: int64(n), EventID: event,
+			}},
+		}
+		sent, status, recipient := at, "sent", "mass-t1"
+		switch n {
+		case 1:
+			issue.Status = "completed"
+			issue.Completion = &core.Completion{Reason: "Accepted fixture output."}
+		case 2:
+			issue.RequirementsRevision++
+		case 3:
+			status = "pending"
+		case 4:
+			issue.Blockers = []core.Blocker{{ID: "wait", BlockerInput: core.BlockerInput{Kind: "human", Reason: "Waiting for manual verification."}}}
+		case 5:
+			sent = at.Add(3 * time.Hour)
+		case 6:
+			issue.Status = "canceled"
+		case 7:
+			recipient = "unrelated-topic"
+		case 8:
+			sent = at.Add(90 * time.Minute)
+			for seq := 10; seq < 60; seq++ {
+				issue.Reports = append(issue.Reports, core.Report{
+					ID: fmt.Sprintf("%s-extra-%d", id, seq), Sequence: int64(seq), Kind: "progress",
+					CreatedAt: at.Add(8 * time.Second).Format(time.RFC3339Nano),
+				})
+			}
+		case 9:
+			sent = at.Add(time.Hour)
+			issue.Reports[0].Sequence = 60
+		}
+		body, err := json.Marshal(issue)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
+ VALUES('mass-t1',?1,?2,?3,?4,'')`, n, issue.CreatedAt, string(body), id)
+		require.NoError(t, err)
+		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
+ VALUES(?1,'report_submitted',json_object('kind','issue','session_binding_id',?2),json_object('kind','topic','topic_id',?3),
+ json_array(json_object('kind','report','id',?4,'issue_id',?5,'goal_revision',1)),?6,?7,?8)`,
+			event, binding, recipient, issue.Reports[0].ID, id, issue.CreatedAt, status, sent.Format(time.RFC3339Nano))
+		require.NoError(t, err)
+	}
+	require.NoError(t, tx.Commit())
+}
+
+func Command(t *testing.T, binary, endpoint, codex string, extra ...string) *exec.Cmd {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 150*time.Second)
+	t.Cleanup(cancel)
+	args := append([]string{"watchdog", "--endpoint", endpoint, "--codex-bin", codex}, extra...)
+	return exec.CommandContext(ctx, binary, args...)
+}
+
+func RunCLI(t *testing.T, binary, endpoint, codex string, extra ...string) watchdog.Result {
+	t.Helper()
+	cmd := Command(t, binary, endpoint, codex, extra...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	process := StartProcess(t, cmd)
+	require.NoError(t, process.Wait(150*time.Second))
+	require.Empty(t, stderr.String())
+	return DecodeResult(t, stdout.Bytes())
+}
+
+func DecodeResult(t *testing.T, output []byte) watchdog.Result {
+	t.Helper()
+	require.Equal(t, 1, bytes.Count(output, []byte{'\n'}), "%s", output)
+	var result watchdog.Result
+	require.NoError(t, json.Unmarshal(output, &result), "%s", output)
+	return result
+}

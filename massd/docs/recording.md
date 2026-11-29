@@ -16,6 +16,16 @@ mise exec -- go run ./cmd/mass-record-diagnose \
 
 Read `diagnosis.json` for the preflight result. `preflight_only` confirms metadata and redacted authentication checks. Add `--smoke` with a new output path if you intend to make a real model call. `ready` requires native completion and an assistant message. Use `--help` for selectors and [the diagnosis command](../../cmd/mass-record-diagnose/command.go) for option definitions.
 
+For the MASS/SDK diagnostic, set `MASS_RECORD_MODEL` and select an authorized
+Codex CLI through `MASS_RECORD_CODEX` or `PATH`. Set a fresh absolute
+`MASS_RECORD_DIAGNOSTICS` path to retain the diagnostic. The command runs one
+real model turn through the test daemon. Read `diagnosis.json` for the
+completed stages and cleanup.
+
+```sh
+mise run test:system-integration -- massd-codex-diagnosis
+```
+
 ## Capture a new recording
 
 Supply credentials through the recording process environment or the native CLI's supported sign-in mechanism. `agent-replay` isolates the native home. If Claude auth requires `ANTHROPIC_BASE_URL` or a token configured in user settings, supply the needed values to the recording environment. Treat private source sessions and diagnostics as sensitive.
@@ -25,9 +35,9 @@ Set `MASS_RECORD_MODEL` to the model to record and select an absolute binary pat
 ```sh
 MASS_RECORD_CODEX=/absolute/path/to/codex \
   MASS_RECORD_OUTPUT=/var/tmp/mass-new-codex-basic \
-  mise run massd:record -- -run '^TestRecordCodexBasic$'
+  mise run test:system-integration -- massd-record -run '^TestRecordCodexBasic$'
 ```
 
-For Claude, use `MASS_RECORD_CLAUDE` and the appropriate `MASS_RECORD_CLAUDE_BASIC_OUTPUT` or `MASS_RECORD_CLAUDE_PERMISSION_OUTPUT` with a fresh path. Choose the basic or permission test in the [E2E entry point](../tests/e2e/recording_test.go). The `massd:record` task sets `MASS_RECORD=1` and builds the tests with `-tags=e2e` to enable real Agent and model calls. A permission recording requires an actual native interaction and verifies its result.
+For Claude, use `MASS_RECORD_CLAUDE` and the appropriate `MASS_RECORD_CLAUDE_BASIC_OUTPUT` or `MASS_RECORD_CLAUDE_PERMISSION_OUTPUT` with a fresh path. Choose the basic or permission test in the [recording tests](../tests/systemintegration/recording/recording_test.go). The `massd:record` task sets `MASS_RECORD=1` and builds the tests with `-tags=e2e` to enable real Agent and model calls. A permission recording requires an actual native interaction and verifies its result.
 
 Read the export index for recording provenance and inspect the artifact before sharing it. In new exports, `versions.testify` and `toolSHA256.testify` identify the `agent-replay` binary. The `testify` field in diagnostic reports gives its SDK module version. The recorder publishes only after strict replays and audit checks. If recording stops early, inspect `diagnosis.json` and the logs in the test's private scratch directory. Set `MASS_RECORD_DIAGNOSTICS` to choose a separate evidence directory. Preserve the previous export while diagnosing a failed recording.

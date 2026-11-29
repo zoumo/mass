@@ -20,41 +20,42 @@ run = "golangci-lint run ./massd/... ./internal/... ./cmd/massd/... ./cmd/massct
 [tasks."massd:test:package"]
 description = "Run package-level race tests offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/..."
+run = "go test -race -count=1 -timeout=600s ./massd ./massd/pkg/... ./massd/tests/componentintegration/service ./massd/tests/componentintegration/assembly ./internal/... ./cmd/massd/... ./cmd/massctl/... ./cmd/mass-record-diagnose/... ./extensions/cua/... ./massd/tests/componentintegration/smoke ./massd/tests/systemintegration/codex"
 
 [tasks."massd:test:integration"]
 description = "Run massd integration and SDK probe race tests offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -timeout=900s ./massd/tests/integration ./massd/examples/sdkprobe"
+run = "go test -race -count=1 -timeout=900s ./massd/tests/system/entrypoints ./massd/tests/componentintegration ./massd/tests/component/driver ./massd/examples/sdkprobe"
+
+[tasks."massd:test:replay:fixed"]
+description = "Run the five strict fixed replays offline"
+hide = true
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay"
 
 [tasks."massd:test:replay"]
-description = "Run the strict fixed recording gate offline"
+description = "Run the strict fixed replays and the recording audits offline"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -v -timeout=600s ./massd/tests/simulation"
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/replay ./internal/recordingtest/audit"
 
 [tasks."massd:test"]
 description = "Run the offline massd package, integration, and strict replay suites"
-run = [{ task = "massd:test:package" }, { task = "massd:test:integration" }, { task = "massd:test:replay" }]
+run = [{ task = "massd:test:package" }, { task = "massd:test:integration" }, { task = "massd:test:replay:fixed" }]
 
 [tasks."massd:test:entrypoints"]
 description = "Exercise public daemon, SDK, and CLI entrypoints with controlled peers"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -count=1 -v -timeout=600s ./massd/tests/integration -run \"^TestEntrypointSuite$\""
+run = "go test -count=1 -v -timeout=600s ./massd/tests/system/entrypoints -run \"^TestEntrypointSuite$\""
 
 [tasks."massd:test:sdk"]
 description = "Run the offline cross-capability SDK acceptance suite"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -race -count=1 -v -timeout=600s ./massd/tests/integration -run \"^TestTicket08\""
+run = "go test -race -count=1 -v -timeout=600s ./massd/tests/system/entrypoints ./massd/tests/componentintegration -run \"^TestTicket08\""
 
 [tasks."massd:record"]
 description = "Explicitly record real Agent flows with operator-provided settings"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "1", MASS_DIAGNOSE_CODEX_MASS = "0" }
-run = "go test -tags=e2e -count=1 -v -timeout=600s ./massd/tests/e2e"
-
-[tasks."massd:diagnose:codex"]
-description = "Explicitly diagnose the real Codex connection through a test daemon"
-env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", MASS_RECORD = "0", MASS_DIAGNOSE_CODEX_MASS = "1" }
-run = "go test -count=1 -v -timeout=600s ./internal/recordingtest -run \"^TestRecordingDiagnosticCodexMassSmoke$\""
+run = "go test -tags=e2e -count=1 -v -timeout=600s ./massd/tests/systemintegration/recording"
 
 [tasks."massd:build:massctl"]
 description = "Build bin/massctl"
@@ -89,6 +90,22 @@ run = [{ task = "massd:lint" }, { task = "superagent:lint" }]
 [tasks.test]
 description = "Run offline Go race tests and the Superagent browser suite"
 run = { task = "test:offline" }
+
+[tasks."test:prepare"]
+description = "Build one shared offline test bundle in an empty directory"
+run = "bash scripts/prepare-offline-ci.sh"
+
+[tasks."test:component"]
+description = "Run offline Component Testing"
+run = "bash scripts/test-offline-layer.sh component"
+
+[tasks."test:component-integration"]
+description = "Run offline Component Integration Testing"
+run = "bash scripts/test-offline-layer.sh component-integration"
+
+[tasks."test:system"]
+description = "Run offline System Testing with the locked Chromium"
+run = "bash scripts/test-offline-layer.sh system"
 
 [tasks."test:report"]
 description = "Read the ISTQB layer reports from an existing offline or performance run"

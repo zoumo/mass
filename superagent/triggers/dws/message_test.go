@@ -10,7 +10,7 @@ import (
 func TestNormalizeNativeIdentity(t *testing.T) {
 	c := dwsConfig{
 		Source: "dws", AccountID: "account", InstanceID: "instance", SelfID: "self",
-		SelfChat: selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()},
+		SelfChat: selfChatConfig{Enabled: true, ConversationID: "CID:a/b%", Match: allTextRules()},
 	}
 	if err := validateRules("selfChat", c.SelfChat.Match, true); err != nil {
 		t.Fatal(err)
