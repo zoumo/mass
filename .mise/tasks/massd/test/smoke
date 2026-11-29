@@ -3,4 +3,4 @@
 #MISE quiet=true
 set -eu
 export GOWORK=off GOPROXY=off GOSUMDB=off
-exec go run ./internal/testpeer/cmd/massd-smoke "$@"
+exec go run ./massd/tests/acceptance/smoke "$@"

@@ -1,4 +1,4 @@
-package simulation_test
+package replay_test
 
 import (
 	"testing"
@@ -12,8 +12,4 @@ func TestCodexBasicReplay(t *testing.T) {
 
 func TestCodexPermissionReplay(t *testing.T) {
 	recordingtest.RunCodexPermissionReplay(t)
-}
-
-func TestRecordingRejectsInvalidMaterial(t *testing.T) {
-	recordingtest.RunRejectsInvalidMaterial(t)
 }

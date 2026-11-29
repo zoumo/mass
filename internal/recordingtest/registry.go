@@ -130,8 +130,7 @@ func RunAuditRejectsInvalidRegistry(t *testing.T) {
 			require.Error(t, validateActiveRecordingSelection(selected))
 		})
 	}
-	root, err := filepath.Abs("../..")
-	require.NoError(t, err)
+	root := massdRoot(t)
 	for _, mutation := range []string{"SDK", "testify", "model", "material", "raw manifest hash", "closure", "tool identity", "tool result"} {
 		t.Run("material/"+mutation, func(t *testing.T) {
 			spec := currentCodexArtifacts[1]

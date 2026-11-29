@@ -1,4 +1,4 @@
-package simulation_test
+package replay_test
 
 import (
 	"testing"

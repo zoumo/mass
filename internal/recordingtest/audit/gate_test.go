@@ -1,4 +1,4 @@
-package simulation_test
+package audit_test
 
 import (
 	"testing"
@@ -28,4 +28,8 @@ func TestRecordingAuditRejectsSensitiveMaterial(t *testing.T) {
 
 func TestRecordingRejectsIncompleteExecution(t *testing.T) {
 	recordingtest.RunRejectsIncompleteExecution(t)
+}
+
+func TestRecordingRejectsInvalidMaterial(t *testing.T) {
+	recordingtest.RunRejectsInvalidMaterial(t)
 }

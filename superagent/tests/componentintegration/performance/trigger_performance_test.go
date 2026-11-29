@@ -1,4 +1,4 @@
-package core_test
+package performance_test
 
 import (
 	"debug/buildinfo"

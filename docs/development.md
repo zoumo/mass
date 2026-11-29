@@ -79,9 +79,10 @@ its two Web-enabled Go fixtures once and runs the full browser suite.
 | Component Integration Testing | Core and MASS delivery and recovery, Trigger integration including DWS cutover, bounded pressure, and massd's controlled smoke harness. |
 | System Testing | massd public entrypoints and strict protocol playback, Superagent Issue continuation by an Agent fixture, and the browser suite. |
 
-System Integration Testing with real Agents, models, Triggers, or channels,
-and Acceptance Testing with real smoke tests or final end-to-end tests run
-on demand. Real recording also requires an explicit invocation. See the
+Select a scenario with `mise run test:system-integration -- SCENARIO` or
+`mise run test:acceptance -- SCENARIO`. Use `--help` after either task to list
+its scenarios. Use the guides to prepare the authorized Agent, model, Trigger,
+channel, or deployment and verify the result.
 [massd acceptance guide](../massd/docs/acceptance.md) and
 [Superagent release validation](../superagent/docs/acceptance.md).
 

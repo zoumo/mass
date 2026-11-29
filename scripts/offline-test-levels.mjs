@@ -8,9 +8,12 @@ const acceptance = 'Acceptance Testing'
 const levels = [component, integration, system, external, acceptance]
 const root = 'github.com/zoumo/mass/'
 const core = 'superagent/pkg/core'
-const replay = 'massd/tests/simulation'
+const replay = 'massd/tests/system/replay'
 const massIntegration = 'massd/tests/integration'
-const smoke = 'internal/testpeer/cmd/massd-smoke'
+const smoke = 'massd/tests/componentintegration/smoke'
+const corePerformance = 'superagent/tests/componentintegration/performance'
+const codexDiagnosis = 'massd/tests/systemintegration/codex'
+const watchdogCodex = 'superagent/tests/systemintegration/watchdog'
 const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
   TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
@@ -20,14 +23,11 @@ const browserFixtures = {
 const legacyLevels = {
   [core]: top => {
     if (top === 'TestSystemIssueQuotedReply' || Object.hasOwn(browserFixtures, top)) return system
-    if (top === 'TestTriggerDispatchPerformance') return integration
     return component
   },
   [massIntegration]: top =>
     /^Test((File)?EntrypointSuite|WebSocketAuthSuite|InjectNativeDaemon|StructuredInputThroughNativeDaemon|MetadataBackendStartupFailures|DataDirectoryHasOneWriterAcrossPathAliases|DefaultRuntime|Ticket14ExplicitCreateCLI|Ticket06CLILoadRPCHistoryAndFutureEvents)/.test(top)
       ? system : integration,
-  [replay]: top => /^TestRecording(Gate|Audit|Rejects)/.test(top) ? component : system,
-  [smoke]: top => top === 'TestSmokeRejectsInvalidCandidate' ? component : integration,
   'massd': () => integration,
   'massd/pkg/service': () => integration,
 }
@@ -36,24 +36,26 @@ const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {
     TestEventStoreScaleAcceptance: 'scheduled performance suite',
   },
-  'internal/recordingtest': {
+  [codexDiagnosis]: {
     TestRecordingDiagnosticCodexMassSmoke: 'real Agent diagnostic on demand',
   },
   [smoke]: {
     TestSmokePeerProcess: 'child of the controlled smoke harness',
   },
-  [core]: {
+  [corePerformance]: {
     TestTriggerDispatchPerformance: 'scheduled performance suite',
+  },
+  [core]: {
     ...Object.fromEntries(Object.keys(browserFixtures).map(test => [test, 'Playwright fixture configuration'])),
   },
-  'superagent/tests/componentintegration/watchdog': {
+  [watchdogCodex]: {
     TestWatchdogRealCodex: 'real Agent on demand',
   },
 }
 
 const realAgentJobs = {
-  'internal/recordingtest TestRecordingDiagnosticCodexMassSmoke': 'component',
-  'superagent/tests/componentintegration/watchdog TestWatchdogRealCodex': 'component-integration',
+  [`${codexDiagnosis} TestRecordingDiagnosticCodexMassSmoke`]: 'component',
+  [`${watchdogCodex} TestWatchdogRealCodex`]: 'component-integration',
 }
 
 const packageTrees = {
@@ -102,6 +104,6 @@ function goJob(pkg, test) {
 }
 
 export {
-  levels, root, core, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, packageLevel,
+  levels, root, core, corePerformance, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, packageLevel,
   testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
 }

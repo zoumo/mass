@@ -1,4 +1,4 @@
-package main
+package smoke_test
 
 import (
 	"encoding/json"
@@ -10,15 +10,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-)
 
-func TestSmokeRejectsInvalidCandidate(t *testing.T) {
-	opts := options{candidate: "relative/massd", provider: "codex", timeout: time.Second}
-	result := run(t.Context(), opts, true)
-	require.Equal(t, configuration, result.Status)
-	require.Equal(t, configuration, result.Stages["preflight"].Status)
-	require.Equal(t, notExecuted, result.Stages["daemon"].Status)
-}
+	"github.com/zoumo/mass/internal/testpeer/massdsmoke"
+)
 
 func TestControlledCandidateSmoke(t *testing.T) {
 	candidate := os.Getenv("MASS_SMOKE_TEST_CANDIDATE")
@@ -34,17 +28,17 @@ func TestControlledCandidateSmoke(t *testing.T) {
 			script := fmt.Sprintf("#!/bin/sh\nexport MASS_SMOKE_PEER_TRACE=%s\nexec %s -test.run '^TestSmokePeerProcess$' -- %s \"$@\"\n", shellQuote(trace), shellQuote(self), name)
 			require.NoError(t, os.WriteFile(peer, []byte(script), 0o700))
 
-			opts := options{
-				candidate: candidate, provider: "codex", cli: peer,
-				model: "smoke-fixture", timeout: 12 * time.Second,
+			opts := massdsmoke.Options{
+				Candidate: candidate, Provider: "codex", CLI: peer,
+				Model: "smoke-fixture", Timeout: 12 * time.Second,
 			}
 			if name == "daemon_exited" {
-				opts.candidate = "/usr/bin/false"
-				if _, err := os.Stat(opts.candidate); err != nil {
-					opts.candidate = "/bin/false"
+				opts.Candidate = "/usr/bin/false"
+				if _, err := os.Stat(opts.Candidate); err != nil {
+					opts.Candidate = "/bin/false"
 				}
 			}
-			result := run(t.Context(), opts, true)
+			result := massdsmoke.Run(t.Context(), opts, true)
 			data, _ := os.ReadFile(trace)
 			t.Logf("report: %+v\npeer methods: %s", result, data)
 			require.Equal(t, "controlled", result.Mode)
@@ -55,24 +49,24 @@ func TestControlledCandidateSmoke(t *testing.T) {
 			require.True(t, result.DaemonCleanup.ProcessGone)
 			require.True(t, result.DaemonCleanup.GroupGone)
 			require.True(t, result.NativeGroupsGone)
-			require.Equal(t, passed, result.Stages["cleanup"].Status)
+			require.Equal(t, "passed", result.Stages["cleanup"].Status)
 			switch name {
 			case "completed":
-				require.Equal(t, passed, result.Status)
-				require.Equal(t, passed, result.Stages["admission"].Status)
-				require.Equal(t, passed, result.Stages["completion"].Status)
-				require.Equal(t, passed, result.Stages["history"].Status)
+				require.Equal(t, "passed", result.Status)
+				require.Equal(t, "passed", result.Stages["admission"].Status)
+				require.Equal(t, "passed", result.Stages["completion"].Status)
+				require.Equal(t, "passed", result.Stages["history"].Status)
 				require.NotEmpty(t, result.AssistantEventID)
 				require.True(t, result.RuntimeStopped)
 				require.Positive(t, result.NativeProcesses)
 			case "disconnected":
-				require.Equal(t, failed, result.Status)
-				require.Equal(t, failed, result.Stages["admission"].Status)
-				require.Equal(t, notExecuted, result.Stages["completion"].Status)
+				require.Equal(t, "failed", result.Status)
+				require.Equal(t, "failed", result.Stages["admission"].Status)
+				require.Equal(t, "not_executed", result.Stages["completion"].Status)
 				require.Positive(t, result.NativeProcesses)
 			case "daemon_exited":
-				require.Equal(t, failed, result.Status)
-				require.Equal(t, failed, result.Stages["daemon"].Status)
+				require.Equal(t, "failed", result.Status)
+				require.Equal(t, "failed", result.Stages["daemon"].Status)
 				require.Zero(t, result.NativeProcesses)
 			}
 			if name != "daemon_exited" {
@@ -160,7 +154,7 @@ func serveSmokePeer(args []string) int {
 				return 3
 			}
 		case "turn/start":
-			if !strings.Contains(string(message.Params.Input), prompt) {
+			if !strings.Contains(string(message.Params.Input), "Reply with exactly MASS_SMOKE_OK. Do not use any tools.") {
 				return 4
 			}
 			if args[0] == "disconnected" {
@@ -192,7 +186,7 @@ func sendSmokeTurn(enc *json.Encoder) error {
 	started := map[string]any{"threadId": "smoke-session", "turn": smokeTurn("inProgress")}
 	item := map[string]any{
 		"threadId": "smoke-session", "turnId": "smoke-turn", "completedAtMs": time.Now().UnixMilli(),
-		"item": map[string]string{"type": "agentMessage", "id": "smoke-answer", "text": marker},
+		"item": map[string]string{"type": "agentMessage", "id": "smoke-answer", "text": "MASS_SMOKE_OK"},
 	}
 	completed := map[string]any{"threadId": "smoke-session", "turn": smokeTurn("completed")}
 	for _, event := range []struct {
@@ -212,9 +206,9 @@ func TestSmokeMissingInputsNeverExecutes(t *testing.T) {
 	}
 	peer := filepath.Join(t.TempDir(), "codex")
 	require.NoError(t, os.WriteFile(peer, []byte("#!/bin/sh\n[ \"$1\" = --version ] || exit 3\nprintf '%s\\n' 'codex-cli 1.0.0'\n"), 0o700))
-	result := run(t.Context(), options{candidate: peer, provider: "codex", cli: peer, timeout: 5 * time.Second}, false)
-	require.Equal(t, notExecuted, result.Status)
+	result := massdsmoke.Run(t.Context(), massdsmoke.Options{Candidate: peer, Provider: "codex", CLI: peer, Timeout: 5 * time.Second}, false)
+	require.Equal(t, "not_executed", result.Status)
 	require.Equal(t, []string{"explicit model required", "operator-provided provider authentication required"}, result.Blockers)
-	require.Equal(t, notExecuted, result.Stages["daemon"].Status)
+	require.Equal(t, "not_executed", result.Stages["daemon"].Status)
 	require.True(t, result.WorkspaceRemoved)
 }
