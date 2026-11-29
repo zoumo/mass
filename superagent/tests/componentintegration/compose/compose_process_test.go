@@ -385,12 +385,32 @@ func (p *composeProcess) wait(t *testing.T) error {
 
 func (p *composeProcess) startup(t *testing.T) composeStartup {
 	t.Helper()
-	var startup composeStartup
-	require.Eventually(t, func() bool {
+	return p.awaitStartup(t, 12*time.Second)
+}
+
+func (p *composeProcess) awaitStartup(t *testing.T, timeout time.Duration) composeStartup {
+	t.Helper()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var startup composeStartup
 		data, _ := os.ReadFile(p.stdout)
-		return json.Unmarshal(data, &startup) == nil && startup.Status == "ready"
-	}, 12*time.Second, 20*time.Millisecond, "Compose did not publish its startup record")
-	return startup
+		if json.Unmarshal(data, &startup) == nil && startup.Status == "ready" {
+			return startup
+		}
+		var reason string
+		select {
+		case <-p.done:
+			reason = fmt.Sprintf("Compose exited before publishing its startup record: %v", p.err)
+		case <-deadline.C:
+			reason = fmt.Sprintf("Compose did not publish its startup record within %s", timeout)
+		case <-ticker.C:
+			continue
+		}
+		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", reason, readComposeFile(t, p.stdout), readComposeFile(t, p.logs))
+	}
 }
 
 func readComposeFile(t *testing.T, file string) string {
@@ -508,7 +528,8 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 			dir := t.TempDir()
 			env := append(composeFixtureEnvironment(t, self, dir), "TEST_GITHUB_ENDPOINT="+github.URL)
 			p := startComposeProcess(t, binary, dir, tc.config, env...)
-			startup := p.startup(t)
+			// Core and both Trigger preflights run in sequence under the full race suite.
+			startup := p.awaitStartup(t, 30*time.Second)
 			require.Len(t, startup.TriggerEndpoints, 2)
 			require.NotEqual(t, startup.TriggerEndpoints["github"], startup.TriggerEndpoints["dws"])
 			for _, kind := range []string{"github", "dws"} {
