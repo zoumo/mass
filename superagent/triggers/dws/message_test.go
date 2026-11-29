@@ -9,7 +9,7 @@ import (
 
 func TestNormalizeNativeIdentity(t *testing.T) {
 	c := dwsConfig{
-		Source: "dws", AccountID: "account", InstanceID: "instance", SelfID: "self",
+		Source: "dws", AccountID: "account", SelfID: "self",
 		SelfChat: selfChatConfig{Enabled: true, ConversationID: "CID:a/b%", Match: allTextRules()},
 	}
 	if err := validateRules("selfChat", c.SelfChat.Match, true); err != nil {
@@ -22,18 +22,13 @@ func TestNormalizeNativeIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Message.SourceMessageID != id || s.Message.ThreadID != dwsThreadID(c.Source, c.SelfChat.ConversationID) ||
+	if s.Message.SourceMessageID != id || s.OperationID != "dws-message:"+id || s.Message.ThreadID != dwsThreadID(c.Source, c.SelfChat.ConversationID) ||
 		len(s.Message.Content) != 1 || s.Message.Content[0].Text == nil || s.Message.Content[0].Text.Text != "normal text without prefix\n\nAuthor: self\n\nSource time: 2026-11-15T16:45:43.211Z" || !s.SelfSent || s.Quote != nil {
 		t.Fatalf("wrong normalized message: %+v", s)
 	}
 	b := testMarshalMessage(t, s)
 	if strings.Contains(string(b), `"human"`) || strings.Contains(string(b), `"url"`) {
 		t.Fatal("invented optional facts")
-	}
-	c.InstanceID = "restart"
-	second, err := normalize(line, c, target)
-	if err != nil || second.OperationID != s.OperationID {
-		t.Fatal("unstable identity")
 	}
 }
 

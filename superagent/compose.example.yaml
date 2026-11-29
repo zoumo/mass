@@ -55,7 +55,6 @@ core:
 triggers:
   github:
     accountId: github-local
-    instanceId: github-trigger-1
     githubTokenEnv: SUPERAGENT_GITHUB_TOKEN
     # Use port 0 to let the OS choose a port.
     statusListen: 127.0.0.1:24372
@@ -70,7 +69,6 @@ triggers:
     source: dws
     accountId: ACCOUNT_ID
     selfOpenDingtalkId: ACCOUNT_OPEN_DINGTALK_ID
-    instanceId: dws-trigger-1
     statusListen: 127.0.0.1:24371
     databasePath: ./trigger-state/dws.sqlite
     direct:

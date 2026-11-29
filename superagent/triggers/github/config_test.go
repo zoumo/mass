@@ -15,7 +15,7 @@ import (
 func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "github.yaml")
-	cfg := githubConfig{AccountID: "github-account", InstanceID: "github-instance", CoreEndpoint: "http://127.0.0.1:8080", TokenEnv: "CORE_TOKEN", GitHubTokenEnv: "GITHUB_TOKEN", DatabasePath: filepath.Join(dir, "github.sqlite")}
+	cfg := githubConfig{AccountID: "github-account", CoreEndpoint: "http://127.0.0.1:8080", TokenEnv: "CORE_TOKEN", GitHubTokenEnv: "GITHUB_TOKEN", DatabasePath: filepath.Join(dir, "github.sqlite")}
 	write := func() {
 		data, err := yaml.Marshal(cfg)
 		if err != nil {

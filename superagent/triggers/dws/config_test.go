@@ -53,7 +53,6 @@ profile: corp:account
 source: dws
 accountId: account
 selfOpenDingtalkId: self
-instanceId: fixture-instance
 coreEndpoint: http://127.0.0.1:1
 coreTokenEnv: TEST_CORE_TOKEN
 databasePath: %q
@@ -108,7 +107,7 @@ databasePath: %q
 }
 
 func TestConfigDeploymentAddresses(t *testing.T) {
-	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", InstanceID: "i", CoreEndpoint: "http://127.0.0.1:9999", TokenEnv: "TOKEN", DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Direct: directConfig{Enabled: true, Match: allTextRules()}}
+	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", CoreEndpoint: "http://127.0.0.1:9999", TokenEnv: "TOKEN", DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Direct: directConfig{Enabled: true, Match: allTextRules()}}
 	for _, addresses := range []struct{ listen, endpoint string }{
 		{"0.0.0.0:0", "http://core.example.com:24370"},
 		{"localhost:0", "https://core.example.com"},
@@ -121,7 +120,7 @@ func TestConfigDeploymentAddresses(t *testing.T) {
 			t.Fatalf("deployment addresses %v: listen %q, endpoint %q, error %v", addresses, cfg.Listen, cfg.CoreEndpoint, err)
 		}
 	}
-	for _, mutate := range []func(*dwsConfig){func(v *dwsConfig) { v.Profile = "corp:wrong" }, func(v *dwsConfig) { v.InstanceID = "invalid id" }, func(v *dwsConfig) { v.Listen = "[localhost]:1" }, func(v *dwsConfig) { v.DatabasePath = "relative.sqlite" }, func(v *dwsConfig) {
+	for _, mutate := range []func(*dwsConfig){func(v *dwsConfig) { v.Profile = "corp:wrong" }, func(v *dwsConfig) { v.Listen = "[localhost]:1" }, func(v *dwsConfig) { v.DatabasePath = "relative.sqlite" }, func(v *dwsConfig) {
 		v.Groups = []groupConfig{{ConversationID: "group", Match: allTextRules()}, {ConversationID: "group", Match: allTextRules()}}
 	}, func(v *dwsConfig) { v.CoreEndpoint = "http://example.com:65536" }} {
 		v := c

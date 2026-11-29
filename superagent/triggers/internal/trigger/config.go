@@ -25,7 +25,7 @@ func CoreTokenEnv(value string, composed bool) string {
 
 func ValidEnvVariable(value string) bool { return envVariablePattern.MatchString(value) }
 
-func ValidIdentifier(value string) bool { return triggeridentity.ValidInstance(value) }
+func ValidIdentifier(value string) bool { return triggeridentity.ValidIdentifier(value) }
 
 func ValidateCoreEndpoint(s string) error {
 	return validateHTTPEndpoint(s, "coreEndpoint")

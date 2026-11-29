@@ -1,5 +1,4 @@
 accountId: github-local
-instanceId: github-trigger-1
 coreEndpoint: http://127.0.0.1:24370
 coreTokenEnv: GITHUB_CORE_TOKEN
 githubTokenEnv: GITHUB_TOKEN

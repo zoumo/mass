@@ -74,7 +74,7 @@ func event(id, text string) map[string]any {
 
 func triggerStart(t *testing.T, endpoint, input, mode string, capacity int, options ...func(*dwsConfig)) (*triggertest.Process, string) {
 	t.Helper()
-	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", InstanceID: "fixture-instance", CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0", SelfChat: selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()}, DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Capacity: capacity, RetryMillis: 20, RequestMillis: 100}
+	c := dwsConfig{DWS: fixtureBinary, Profile: "corp:account", Source: "dws", AccountID: "account", SelfID: "self", CoreEndpoint: endpoint, TokenEnv: "TEST_CORE_TOKEN", Listen: "127.0.0.1:0", SelfChat: selfChatConfig{Enabled: true, ConversationID: fixtureSelfConversation, Match: allTextRules()}, DatabasePath: filepath.Join(t.TempDir(), "dws.sqlite"), Capacity: capacity, RetryMillis: 20, RequestMillis: 100}
 	for _, option := range options {
 		option(&c)
 	}

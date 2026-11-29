@@ -432,7 +432,6 @@ func composeFixtureConfig(t *testing.T, dir, coreListen string, github, dws bool
 	if github {
 		config += fmt.Sprintf(`  github:
     accountId: fixture-github
-    instanceId: github-adapter
     coreTokenEnv: %s
     githubTokenEnv: %s
     databasePath: ./github.sqlite
@@ -448,7 +447,6 @@ func composeFixtureConfig(t *testing.T, dir, coreListen string, github, dws bool
     profile: corp:fixture-dws
     source: dws
     accountId: fixture-dws
-    instanceId: dws-adapter
     selfOpenDingtalkId: self
     coreTokenEnv: %s
     databasePath: ./dws.sqlite

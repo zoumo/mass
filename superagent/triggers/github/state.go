@@ -55,7 +55,7 @@ type githubObservation struct {
 	Meta                   map[string]any
 }
 
-func (o githubObservation) submission(c githubConfig, repo githubRepository, stream string, version uint64) (coreclient.TriggerSubmission, error) {
+func (o githubObservation) submission(repo githubRepository, stream string, version uint64) (coreclient.TriggerSubmission, error) {
 	key := fmt.Sprintf("%s\n%s\n%s\n%s\n%d", repo.Repository, stream, o.Key, o.Kind, version)
 	id := fmt.Sprintf("github:%x", sha256.Sum256([]byte(key)))
 	if o.Actor == "" {
@@ -69,9 +69,6 @@ func (o githubObservation) submission(c githubConfig, repo githubRepository, str
 	meta["human"] = o.Human
 	if o.SourceEventID != "" {
 		meta["sourceEventId"] = o.SourceEventID
-	}
-	if c.InstanceID != "" {
-		meta["collectorInstance"] = c.InstanceID
 	}
 	content := []events.ContentBlock{trigger.SourceText(githubMessageText(o.Title, o.Body, repo.Prompt), o.Actor, o.At)}
 	prURL := ""

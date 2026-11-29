@@ -49,7 +49,7 @@ func (c feedbackConfig) validate() error {
 }
 
 const (
-	feedbackStateVersion = 2
+	feedbackStateVersion = 3
 
 	feedbackAwaiting   = "awaiting_admission"
 	feedbackReady      = "ready"
@@ -68,11 +68,10 @@ type feedbackRecord struct {
 }
 
 type feedbackState struct {
-	Version  int                       `json:"version"`
-	Profile  string                    `json:"profile"`
-	Source   string                    `json:"source"`
-	Instance string                    `json:"instanceId"`
-	Records  map[string]feedbackRecord `json:"records"`
+	Version int                       `json:"version"`
+	Profile string                    `json:"profile"`
+	Source  string                    `json:"source"`
+	Records map[string]feedbackRecord `json:"records"`
 }
 
 type feedbackWorker struct {
@@ -102,7 +101,7 @@ func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceSt
 		closeLock()
 		return nil, nil, errors.New("cannot acquire DWS feedback state lock")
 	}
-	state := feedbackState{Version: feedbackStateVersion, Profile: c.Profile, Source: c.Source, Instance: c.InstanceID, Records: map[string]feedbackRecord{}}
+	state := feedbackState{Version: feedbackStateVersion, Profile: c.Profile, Source: c.Source, Records: map[string]feedbackRecord{}}
 	file, err := os.Open(path)
 	switch {
 	case err == nil:
@@ -134,7 +133,7 @@ func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceSt
 }
 
 func (s feedbackState) validFor(c dwsConfig) bool {
-	if s.Profile != c.Profile || s.Source != c.Source || s.Instance != c.InstanceID || s.Records == nil {
+	if s.Profile != c.Profile || s.Source != c.Source || s.Records == nil {
 		return false
 	}
 	for key, record := range s.Records {

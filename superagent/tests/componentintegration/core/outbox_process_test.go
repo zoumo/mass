@@ -53,7 +53,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	addressless.Message.Meta = json.RawMessage(`{"sourceTime":"2098-01-02T08:00:00Z"}`)
 	first := corefixture.SubmitTriggerInput(t, p, f, addressless)
 	addressed := corefixture.TriggerInput("verified-instance")
-	addressed.Message.Meta = json.RawMessage(`{"sourceTime":"2000-01-01T12:00:00Z","collectorInstance":"collector-2"}`)
+	addressed.Message.Meta = json.RawMessage(`{"sourceTime":"2000-01-01T12:00:00Z","collectorDiagnostic":"collector-2"}`)
 	second := corefixture.SubmitTriggerInput(t, p, f, addressed)
 	var code int
 	var raw []byte

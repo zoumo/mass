@@ -20,7 +20,6 @@ import (
 type statusSnapshot struct {
 	Source            string `json:"source"`
 	AccountID         string `json:"accountId"`
-	InstanceID        string `json:"instanceId"`
 	Connection        string `json:"connection"`
 	ConsumerReady     bool   `json:"consumerReady"`
 	ReadyConsumers    int    `json:"readyConsumers"`
@@ -82,7 +81,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	}
 	targets := c.subscriptions()
 	st := &state{snapshot: statusSnapshot{
-		Source: c.Source, AccountID: c.AccountID, InstanceID: c.InstanceID,
+		Source: c.Source, AccountID: c.AccountID,
 		Connection: "connecting", Consumers: len(targets), Capacity: c.Capacity, Admission: "waiting",
 		Backlog: backlog, PermanentFailures: failed,
 	}}

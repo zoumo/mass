@@ -142,7 +142,7 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 	if stream.Active {
 		stream.NextAttemptAt = time.Now().UTC().Add(t.interval)
 	}
-	queued, err := t.store.commitReadback(t.config, repo, scope, stream, items, t.api.pauseUntil, pull)
+	queued, err := t.store.commitReadback(repo, scope, stream, items, t.api.pauseUntil, pull)
 	if err != nil {
 		return errors.New("cannot commit GitHub readback")
 	}
@@ -223,7 +223,6 @@ func githubBackoff(base time.Duration, failures int, limit time.Duration) time.D
 type githubStatus struct {
 	Source           string                            `json:"source"`
 	AccountID        string                            `json:"accountId"`
-	InstanceID       string                            `json:"instanceId"`
 	RateLimitedUntil time.Time                         `json:"rateLimitedUntil,omitzero"`
 	Notifications    githubStreamStatus                `json:"notifications"`
 	Repositories     map[string]githubRepositoryStatus `json:"repositories"`

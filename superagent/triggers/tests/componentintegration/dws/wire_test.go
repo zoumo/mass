@@ -8,7 +8,6 @@ type dwsConfig struct {
 	Source        string          `yaml:"source"`
 	AccountID     string          `yaml:"accountId"`
 	SelfID        string          `yaml:"selfOpenDingtalkId"`
-	InstanceID    string          `yaml:"instanceId"`
 	CoreEndpoint  string          `yaml:"coreEndpoint"`
 	TokenEnv      string          `yaml:"coreTokenEnv"`
 	Listen        string          `yaml:"statusListen"`
