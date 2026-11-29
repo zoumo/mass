@@ -42,6 +42,32 @@ func newGitHubAPI(origin, token string, timeout time.Duration) *githubAPI {
 	return api
 }
 
+func (a *githubAPI) accountID(ctx context.Context) (string, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, a.origin+"/user", http.NoBody)
+	if err != nil {
+		return "", errors.New("github_invalid_user_request")
+	}
+	response, err := a.http.Do(request)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", errors.New("github_user_request_failed")
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", githubHTTPError{response.StatusCode}
+	}
+	var user struct {
+		ID uint64 `json:"id"`
+	}
+	data, err := io.ReadAll(response.Body)
+	if err != nil || json.Unmarshal(data, &user) != nil || user.ID == 0 {
+		return "", errors.New("github_invalid_user_response")
+	}
+	return strconv.FormatUint(user.ID, 10), nil
+}
+
 type githubTransport struct {
 	base  http.RoundTripper
 	token string
@@ -63,8 +89,11 @@ func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	defer response.Body.Close()
 	now := time.Now().UTC()
 	t.api.applyRateLimit(response.StatusCode, response.Header, now)
-	const maximumResponse = 32 << 20
-	body, err := io.ReadAll(io.LimitReader(response.Body, maximumResponse+1))
+	maximumResponse := 32 << 20
+	if request.Method == http.MethodGet && request.URL.Path == "/user" {
+		maximumResponse = 64 << 10
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, int64(maximumResponse+1)))
 	if response.StatusCode != http.StatusOK {
 		if response.StatusCode == http.StatusForbidden && bytes.Contains(bytes.ToLower(body), []byte("secondary rate limit")) && !t.api.pauseUntil.After(now) {
 			t.api.pauseUntil = now.Add(time.Minute)

@@ -96,7 +96,7 @@ func TestGitHubNotificationsRecoverPagesReadbacksAndCoreReceipts(t *testing.T) {
 	var captures [][]byte
 	proxy := f.Proxy(func(_ http.ResponseWriter, r *http.Request) bool {
 		if r.Method == http.MethodPost && r.URL.Path == "/apis/core/v1/trigger-messages" &&
-			(r.Header.Get("X-Superagent-Source") != "github" || r.Header.Get("X-Superagent-Account-Id") != "account") {
+			(r.Header.Get("X-Superagent-Source") != "github" || r.Header.Get("X-Superagent-Account-Id") != githubFixtureAccount) {
 			t.Error("GitHub submission did not declare its Source and Account")
 		}
 		data, _ := io.ReadAll(r.Body)
