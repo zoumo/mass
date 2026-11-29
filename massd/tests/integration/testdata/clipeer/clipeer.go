@@ -9,7 +9,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/client/claude"
 
-	"github.com/zoumo/mass/internal/testpeer/startup"
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 // VersionNumber is the stable native version these peers advertise.
@@ -66,9 +66,9 @@ func StartupReply(subtype string, id any) map[string]any {
 	body := map[string]any{}
 	switch subtype {
 	case "initialize":
-		body["current_permission_mode"] = startup.ClaudeFullAccessMode
+		body["current_permission_mode"] = testpeer.ClaudeFullAccessMode
 	case "get_settings":
-		body = startup.ClaudeSettings(startup.ClaudeFullAccessSandbox)
+		body = testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox)
 	}
 	return map[string]any{
 		"type":     "control_response",

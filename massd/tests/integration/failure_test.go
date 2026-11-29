@@ -21,7 +21,6 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -66,7 +65,7 @@ func (s *failureSuite) TearDownTest() {
 	s.Require().NoError(s.st.Close())
 }
 
-func (s *failureSuite) start(kind, name string, history eventstore.EventStore) {
+func (s *failureSuite) start(kind, name string, history service.EventStore) {
 	path, work := nativeScenario(s.T(), kind, name)
 	s.work = work
 	s.svc = service.NewWithOptions(
@@ -239,7 +238,7 @@ func (s *failureSuite) TestUnknownInputIsNotResent() {
 // The fault injects a successful authoritative file append followed by an unknown
 // return. It does not synthesize Agent observations or replace the SDK Driver.
 type unknownAppend struct {
-	eventstore.EventStore
+	service.EventStore
 	once    sync.Once
 	entered chan struct{}
 }
@@ -297,7 +296,7 @@ func (s *failureSuite) TestUnknownAppendExplicitSettlement() {
 }
 
 type slowAppend struct {
-	eventstore.EventStore
+	service.EventStore
 	once             sync.Once
 	entered, release chan struct{}
 }

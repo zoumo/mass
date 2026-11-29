@@ -22,7 +22,6 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/internal/testpeer/replay"
-	"github.com/zoumo/mass/internal/testpeer/startup"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -387,14 +386,14 @@ func applySyntheticClaudePermissions(scenario map[string]any) {
 		if !ok {
 			continue
 		}
-		body["current_permission_mode"] = startup.ClaudeFullAccessMode
+		body["current_permission_mode"] = testpeer.ClaudeFullAccessMode
 		id := "synthetic-startup-settings"
 		requestFrame := scenarioFrame(0, "client", map[string]any{
 			"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "get_settings"},
 		})
 		replyFrame := scenarioFrame(0, "server", map[string]any{
 			"type": "control_response", "response": map[string]any{
-				"subtype": "success", "request_id": id, "response": startup.ClaudeSettings(startup.ClaudeFullAccessSandbox),
+				"subtype": "success", "request_id": id, "response": testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox),
 			},
 		})
 		frames = slices.Insert(frames, i+1, any(requestFrame), any(replyFrame))

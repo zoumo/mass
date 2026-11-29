@@ -14,7 +14,7 @@ mise exec -- go run ./cmd/mass-record-diagnose \
   --model "$MASS_RECORD_MODEL" --output /var/tmp/mass-codex-preflight
 ```
 
-Read `diagnosis.json` for the preflight result. `preflight_only` confirms metadata and redacted authentication checks. Add `--smoke` with a new output path if you intend to make a real model call. `ready` requires native completion and an assistant message. Use `--help` for selectors and [the diagnosis command](../../cmd/mass-record-diagnose/subcommand/root.go) for option definitions.
+Read `diagnosis.json` for the preflight result. `preflight_only` confirms metadata and redacted authentication checks. Add `--smoke` with a new output path if you intend to make a real model call. `ready` requires native completion and an assistant message. Use `--help` for selectors and [the diagnosis command](../../cmd/mass-record-diagnose/command.go) for option definitions.
 
 ## Capture a new recording
 

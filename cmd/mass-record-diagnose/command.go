@@ -1,4 +1,4 @@
-package subcommand
+package main
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"github.com/zoumo/mass/internal/recordingtest"
 )
 
-func NewCommand() *cobra.Command {
+func newCommand() *cobra.Command {
 	var options recordingtest.DiagnosticOptions
 	command := &cobra.Command{
 		Use: "mass-record-diagnose", Short: "Check recording prerequisites and optionally run one bounded native smoke",
