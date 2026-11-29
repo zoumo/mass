@@ -31,12 +31,11 @@ import (
 )
 
 const (
-	composeFixtureDir    = "TEST_COMPOSE_FIXTURE_DIR"
-	composeGitHubCoreEnv = "TEST_COMPOSE_GITHUB_CORE"
-	composeGitHubEnv     = "TEST_COMPOSE_GITHUB_UPSTREAM"
-	composeDWSCoreEnv    = "TEST_COMPOSE_DWS_CORE"
-	composeTriggerToken  = "fixture-trigger-credential-shared-across-adapters"
-	composeGitHubToken   = "fixture-github-graphql-credential"
+	composeFixtureDir   = "TEST_COMPOSE_FIXTURE_DIR"
+	composeCoreTokenEnv = "SUPERAGENT_TRIGGER_TOKEN"
+	composeGitHubEnv    = "SUPERAGENT_GITHUB_TOKEN"
+	composeTriggerToken = "fixture-trigger-credential-shared-across-adapters"
+	composeGitHubToken  = "fixture-github-graphql-credential"
 )
 
 func TestMain(m *testing.M) {
@@ -54,7 +53,7 @@ type composeFixtureEvent struct {
 	PID          int
 	Parent       int
 	Args         []string
-	Env          [3]bool
+	Env          [2]bool
 	TriggerToken bool
 }
 
@@ -72,8 +71,8 @@ func recordComposeEvent(dir, name string) {
 	defer f.Close()
 	err = json.NewEncoder(f).Encode(composeFixtureEvent{
 		Name: name, PID: os.Getpid(), Parent: os.Getppid(), Args: os.Args[1:],
-		Env:          [3]bool{os.Getenv(composeGitHubCoreEnv) != "", os.Getenv(composeGitHubEnv) != "", os.Getenv(composeDWSCoreEnv) != ""},
-		TriggerToken: token != "" && (os.Getenv(composeGitHubCoreEnv) == token || os.Getenv(composeDWSCoreEnv) == token),
+		Env:          [2]bool{os.Getenv(composeCoreTokenEnv) != "", os.Getenv(composeGitHubEnv) != ""},
+		TriggerToken: token != "" && os.Getenv(composeCoreTokenEnv) == token,
 	})
 	if err != nil {
 		panic(err)
@@ -112,7 +111,11 @@ func runComposeFixture(dir string, args []string) int {
 		}
 		recordComposeEvent(dir, role)
 		if role == "dws:serve" && os.Getenv("TEST_COMPOSE_INVALID_DWS_DATABASE_ON_SERVE") != "" {
-			if err := os.WriteFile(filepath.Join(dir, "dws.sqlite"), []byte("invalid SQLite fixture"), 0o600); err != nil {
+			stateDir := filepath.Join(dir, "trigger-state")
+			if err := os.MkdirAll(stateDir, 0o700); err != nil {
+				panic(err)
+			}
+			if err := os.WriteFile(filepath.Join(stateDir, "dws.sqlite"), []byte("invalid SQLite fixture"), 0o600); err != nil {
 				panic(err)
 			}
 		}
@@ -134,7 +137,7 @@ func runComposeFixture(dir string, args []string) int {
 		code := subcommand.Execute()
 		recordComposeEvent(dir, role+":stop")
 		return code
-	case "--version", "event", "chat":
+	case "--version", "event", "chat", "profile", "contact":
 		return runComposeDWSFixture(dir, args)
 	default:
 		return 1
@@ -152,7 +155,16 @@ func runComposeDWSFixture(dir string, args []string) int {
 		fmt.Println("dws version v1.0.0-fixture")
 		return 0
 	case args[len(args)-1] == "--help":
-		fmt.Println("--flatten --profile --format --open-dingtalk-id --group --message-id --ref-sender --content --idempotency-key --yes --open-task-id")
+		fmt.Println("--flatten --profile --format --open-dingtalk-id --group --message-id --ref-sender --content --idempotency-key --yes --open-task-id --conversation-id --msg-id --msg-ids --emoji")
+		return 0
+	case args[0] == "profile" && args[1] == "list":
+		fmt.Println(`{"currentProfile":"corp:fixture-dws"}`)
+		return 0
+	case args[0] == "contact" && args[1] == "user" && args[2] == "get-self":
+		fmt.Println(`{"success":true,"result":[{"orgEmployeeModel":{"corpId":"corp","userId":"fixture-dws","openDingTalkId":"self"}}]}`)
+		return 0
+	case args[0] == "chat" && args[1] == "+conversation-info":
+		fmt.Println(`{"success":true,"result":{"conversationInfo":{"openConversationId":"fixture-self-chat"}}}`)
 		return 0
 	case args[0] == "event":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
@@ -302,12 +314,20 @@ func startComposeFixture(t *testing.T, dir, yaml string, environment ...string) 
 	t.Helper()
 	self, err := os.Executable()
 	require.NoError(t, err)
-	return startComposeProcess(t, self, dir, yaml, append([]string{
+	environment = append(composeFixtureEnvironment(t, self, dir), environment...)
+	return startComposeProcess(t, self, dir, yaml, environment...)
+}
+
+func composeFixtureEnvironment(t *testing.T, self, dir string) []string {
+	t.Helper()
+	binDir := t.TempDir()
+	require.NoError(t, os.Symlink(self, filepath.Join(binDir, "dws")))
+	return []string{
 		composeFixtureDir + "=" + dir,
-		composeGitHubCoreEnv + "=ignored-inherited-github-value",
+		composeCoreTokenEnv + "=ignored-inherited-trigger-value",
 		composeGitHubEnv + "=" + composeGitHubToken,
-		composeDWSCoreEnv + "=ignored-inherited-dws-value",
-	}, environment...)...)
+		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}
 }
 
 func startComposeProcess(t *testing.T, binary, dir, yaml string, environment ...string) *composeProcess {
@@ -365,12 +385,32 @@ func (p *composeProcess) wait(t *testing.T) error {
 
 func (p *composeProcess) startup(t *testing.T) composeStartup {
 	t.Helper()
-	var startup composeStartup
-	require.Eventually(t, func() bool {
+	return p.awaitStartup(t, 12*time.Second)
+}
+
+func (p *composeProcess) awaitStartup(t *testing.T, timeout time.Duration) composeStartup {
+	t.Helper()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var startup composeStartup
 		data, _ := os.ReadFile(p.stdout)
-		return json.Unmarshal(data, &startup) == nil && startup.Status == "ready"
-	}, 12*time.Second, 20*time.Millisecond, "Compose did not publish its startup record")
-	return startup
+		if json.Unmarshal(data, &startup) == nil && startup.Status == "ready" {
+			return startup
+		}
+		var reason string
+		select {
+		case <-p.done:
+			reason = fmt.Sprintf("Compose exited before publishing its startup record: %v", p.err)
+		case <-deadline.C:
+			reason = fmt.Sprintf("Compose did not publish its startup record within %s", timeout)
+		case <-ticker.C:
+			continue
+		}
+		t.Fatalf("%s\nstdout:\n%s\nstderr:\n%s", reason, readComposeFile(t, p.stdout), readComposeFile(t, p.logs))
+	}
 }
 
 func readComposeFile(t *testing.T, file string) string {
@@ -418,8 +458,7 @@ func assertComposeOrder(t *testing.T, dir string, names ...string) {
 	}
 }
 
-func composeFixtureConfig(t *testing.T, dir, coreListen string, github, dws bool) string {
-	t.Helper()
+func composeFixtureConfig(coreListen string, github, dws bool) string {
 	config := fmt.Sprintf(`core:
   listen: %q
   dataDir: ./core-state
@@ -430,35 +469,78 @@ func composeFixtureConfig(t *testing.T, dir, coreListen string, github, dws bool
 	}
 	config += "triggers:\n"
 	if github {
-		config += fmt.Sprintf(`  github:
-    accountId: fixture-github
-    coreTokenEnv: %s
-    githubTokenEnv: %s
-    databasePath: ./github.sqlite
-    coreEndpoint: invalid-and-overridden
-    repositories: [{repository: fixture/example}]
-`, composeGitHubCoreEnv, composeGitHubEnv)
+		config += "  github: {}\n"
 	}
 	if dws {
-		self, err := os.Executable()
-		require.NoError(t, err)
-		config += fmt.Sprintf(`  dws:
-    dwsExecutable: %q
-    profile: corp:fixture-dws
-    source: dws
-    accountId: fixture-dws
-    selfOpenDingtalkId: self
-    coreTokenEnv: %s
-    databasePath: ./dws.sqlite
-    retryMillis: 20
-    requestTimeoutMillis: 2000
-    selfChat: {enabled: true, conversationId: fixture-self-chat, match: [{prefix: "admit "}]}
-`, self, composeDWSCoreEnv)
-		if strings.HasPrefix(coreListen, "[") {
-			config += "    statusListen: '[::1]:0'\n"
-		}
+		config += `  dws:
+    selfChat:
+      match: [{prefix: "admit "}]
+`
 	}
 	return config
+}
+
+func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
+	binary := os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
+	self, err := os.Executable()
+	require.NoError(t, err)
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer "+composeGitHubToken || r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprintln(w, `{"id":12345}`)
+		case "/notifications":
+			fmt.Fprintln(w, `[]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(github.Close)
+	for _, tc := range []struct {
+		name   string
+		config string
+	}{
+		{"minimal", composeFixtureConfig("127.0.0.1:0", true, true)},
+		{"full", composeFixtureConfig("127.0.0.1:0", false, false) + `triggers:
+  github:
+    pollIntervalSeconds: 120
+    repos:
+      - repo: example-org/service
+        prompt: Review changes
+  dws:
+    profile: "corp:fixture-dws"
+    direct:
+      match: [{prefix: "request "}]
+    selfChat:
+      match: [{prefix: "admit "}]
+    groups:
+      - conversationId: group-fixture
+        match: [{regex: '^ALERT '}]
+        prompt: Read the alert
+`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			env := append(composeFixtureEnvironment(t, self, dir), "TEST_GITHUB_ENDPOINT="+github.URL)
+			p := startComposeProcess(t, binary, dir, tc.config, env...)
+			// Core and both Trigger preflights run in sequence under the full race suite.
+			startup := p.awaitStartup(t, 30*time.Second)
+			require.Len(t, startup.TriggerEndpoints, 2)
+			require.NotEqual(t, startup.TriggerEndpoints["github"], startup.TriggerEndpoints["dws"])
+			for _, kind := range []string{"github", "dws"} {
+				require.True(t, strings.HasPrefix(startup.TriggerEndpoints[kind], "http://127.0.0.1:"))
+				require.FileExists(t, filepath.Join(dir, "trigger-state", kind+".sqlite"))
+				composeHTTPBody(t, startup.TriggerEndpoints[kind]+"/status")
+			}
+			require.NoError(t, p.cmd.Process.Signal(syscall.SIGTERM))
+			require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
+		})
+	}
 }
 
 func TestComposeEmbeddedMASSProcess(t *testing.T) {
@@ -482,7 +564,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 			_, _ = fmt.Fprintf(w, `{"hits":[{"trace_id":%q,"span_id":"5b147a1058d5e09f","operation_name":"fixture-span","start_time":1795196579345675000,"duration":1000}]}`, traceID)
 		}))
 		t.Cleanup(upstream.Close)
-		config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + fmt.Sprintf(`  openobserve:
+		config := composeFixtureConfig("127.0.0.1:0", false, false) + fmt.Sprintf(`  openobserve:
     endpoint: %q
     organization: fixture_org
 `, upstream.URL+"/observability/")
@@ -549,7 +631,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		dir := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "relay-admin.token"), []byte("fixture-relay-admin\n"), 0o600))
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "relay-access.token"), []byte("fixture-relay-access\n"), 0o600))
-		config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + `  remoteComputer:
+		config := composeFixtureConfig("127.0.0.1:0", false, false) + `  remoteComputer:
     cua:
       relayURL: http://127.0.0.1:1/proxy/cua
       auth: {mode: static, adminTokenFile: ./relay-admin.token, accessTokenFile: ./relay-access.token}
@@ -609,7 +691,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		external := httptest.NewServer(instance.Handler())
 		t.Cleanup(external.Close)
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "external.token"), []byte(token), 0o600))
-		config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + fmt.Sprintf(`  massd:
+		config := composeFixtureConfig("127.0.0.1:0", false, false) + fmt.Sprintf(`  massd:
     endpoint: %q
     tokenFile: ./external.token
 `, "ws"+strings.TrimPrefix(external.URL, "http")+"/jsonrpc")
@@ -632,7 +714,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 		{"without triggers", "127.0.0.1:0", "http://127.0.0.1:", false, false, syscall.SIGTERM},
 		{"github only", "0.0.0.0:0", "http://127.0.0.1:", true, false, syscall.SIGINT},
 		{"dws only", "127.0.0.1:0", "http://127.0.0.1:", false, true, syscall.SIGTERM},
-		{"hostname and wildcard Trigger", "localhost:0", "http://127.0.0.1:", false, true, syscall.SIGTERM},
+		{"Core with hostname", "localhost:0", "http://127.0.0.1:", false, true, syscall.SIGTERM},
 		{"both on IPv6 wildcard", "[::]:0", "http://[::1]:", true, true, syscall.SIGTERM},
 		{"both on IPv6 loopback", "[::1]:0", "http://[::1]:", true, true, syscall.SIGINT},
 	} {
@@ -644,10 +726,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 				_ = unrelated.Process.Kill()
 				_ = unrelated.Wait()
 			})
-			config := composeFixtureConfig(t, dir, tc.listen, tc.github, tc.dws)
-			if tc.listen == "localhost:0" {
-				config += "    statusListen: '0.0.0.0:0'\n"
-			}
+			config := composeFixtureConfig(tc.listen, tc.github, tc.dws)
 			p := startComposeFixture(t, dir, config, "TEST_COMPOSE_FEED_DWS=1")
 			startup := p.startup(t)
 			if tc.listen == "localhost:0" {
@@ -663,7 +742,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 			require.DirExists(t, filepath.Join(dir, "core-state", "massd"))
 			server := awaitComposeEvent(t, dir, "core:start")
 			require.Equal(t, p.cmd.Process.Pid, server.Parent)
-			require.Equal(t, [3]bool{!tc.github, !tc.github, !tc.dws}, server.Env)
+			require.Equal(t, [2]bool{!tc.github && !tc.dws, !tc.github}, server.Env)
 			require.False(t, server.TriggerToken)
 			if tc.github {
 				check := awaitComposeEvent(t, dir, "github:check")
@@ -671,7 +750,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 				for _, child := range []composeFixtureEvent{check, collector} {
 					require.Equal(t, p.cmd.Process.Pid, child.Parent)
 					require.True(t, child.TriggerToken)
-					require.Equal(t, [3]bool{true, true, !tc.dws}, child.Env)
+					require.Equal(t, [2]bool{true, true}, child.Env)
 				}
 				require.Contains(t, collector.Args, startup.Endpoint)
 				require.Contains(t, composeHTTPBody(t, startup.TriggerEndpoints["github"]+"/status"), `"state":"stale"`)
@@ -685,19 +764,19 @@ func TestComposeProcessCombinations(t *testing.T) {
 				for _, child := range []composeFixtureEvent{check, collector} {
 					require.Equal(t, p.cmd.Process.Pid, child.Parent)
 					require.True(t, child.TriggerToken)
-					require.Equal(t, [3]bool{!tc.github, !tc.github, true}, child.Env)
+					require.Equal(t, [2]bool{true, !tc.github}, child.Env)
 				}
 				require.Contains(t, collector.Args, startup.Endpoint)
 				preflight := awaitComposeEvent(t, dir, "dws-cli:preflight")
 				require.Equal(t, check.PID, preflight.Parent)
 				require.False(t, preflight.TriggerToken)
-				require.Equal(t, [3]bool{!tc.github, !tc.github, false}, preflight.Env)
+				require.Equal(t, [2]bool{}, preflight.Env)
 				consumer := awaitComposeEvent(t, dir, "consumer:start")
 				require.Equal(t, collector.PID, consumer.Parent)
 				require.False(t, consumer.TriggerToken)
-				require.Equal(t, [3]bool{!tc.github, !tc.github, false}, consumer.Env)
+				require.Equal(t, [2]bool{}, consumer.Env)
 				endpoint := startup.TriggerEndpoints["dws"]
-				require.True(t, strings.HasPrefix(endpoint, tc.origin), endpoint)
+				require.True(t, strings.HasPrefix(endpoint, "http://127.0.0.1:"), endpoint)
 				require.Contains(t, composeHTTPBody(t, endpoint+"/status"), `"connection":"connecting"`)
 				require.NoError(t, os.WriteFile(filepath.Join(dir, "consumer-ready"), nil, 0o600))
 				require.Eventually(t, func() bool {
@@ -731,7 +810,7 @@ func TestComposeProcessCombinations(t *testing.T) {
 
 func TestComposeWatchdogWaitsForCore(t *testing.T) {
 	dir := t.TempDir()
-	config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + "watchdog: {interval: 1h}\n"
+	config := composeFixtureConfig("127.0.0.1:0", false, false) + "watchdog: {interval: 1h}\n"
 	p := startComposeFixture(t, dir, config, "TEST_COMPOSE_CORE_FIXTURE=watchdog")
 	awaitComposeEvent(t, dir, "core:readiness-probe")
 	require.Never(t, func() bool {
@@ -756,21 +835,19 @@ func TestComposeProcessPreflight(t *testing.T) {
 		name, old, new, errorText string
 		environment               []string
 	}{
-		{"unknown Trigger field", "    repositories:", "    unused: PRIVATE-FIXTURE\n    repositories:", "triggers.github configuration", nil},
+		{"unknown Trigger field", "  github: {}", "  github:\n    unused: PRIVATE-FIXTURE", "triggers.github configuration", nil},
+		{"removed GitHub repositories field", "  github: {}", "  github:\n    repositories: []", "triggers.github configuration", nil},
+		{"removed DWS selfChat selector", "    selfChat:", "    selfChat:\n      conversationId: PRIVATE-FIXTURE", "triggers.dws configuration", nil},
+		{"removed DWS feedback override", "  dws:", "  dws:\n    feedback: false", "triggers.dws configuration", nil},
 		{"credential shared across scopes", "", "", "triggers.github preflight: native service credentials must be distinct", []string{composeGitHubEnv + "=" + composeTriggerToken}},
-		{"credential environment shared across scopes", "coreTokenEnv: " + composeDWSCoreEnv, "coreTokenEnv: " + composeGitHubEnv, "triggers.github githubTokenEnv conflicts with triggers.dws coreTokenEnv", nil},
-		{"state under MASS", "./dws.sqlite", "./core-state/massd/dws.sqlite", "triggers.dws databasePath conflicts with core dataDir", nil},
-		{"state under Core", "./dws.sqlite", "./core-state/dws.sqlite", "triggers.dws databasePath conflicts with core dataDir", nil},
-		{"shared state", "./dws.sqlite", "./github.sqlite-wal", "triggers.dws databasePath conflicts with triggers.github databasePath", nil},
-		{"invalid status port", "    databasePath: ./dws.sqlite", "    statusListen: 127.0.0.1:invalid\n    databasePath: ./dws.sqlite", "statusListen must use host:port with a numeric port", nil},
+		{"state under Core", "./core-state", "./trigger-state", "triggers.github state database conflicts with core dataDir", nil},
+		{"removed status override", "  dws:", "  dws:\n    statusListen: 127.0.0.1:24371", "triggers.dws configuration", nil},
 		{"invalid Core address", "127.0.0.1:0", "'bad/name:0'", "listen must use host:port with a numeric port", nil},
-		{"shared status port", "    databasePath:", "    statusListen: 127.0.0.1:15443\n    databasePath:", "triggers.dws statusListen conflicts with triggers.github", nil},
-		{"wildcard status port", "    databasePath:", "    statusListen: 0.0.0.0:15443\n    databasePath:", "triggers.dws statusListen conflicts with triggers.github", nil},
 		{"DWS CLI local contract", "", "", "triggers.dws preflight: DWS executable/version check failed", []string{"TEST_COMPOSE_DWS_BAD_CLI=1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			config := composeFixtureConfig(t, dir, "127.0.0.1:0", true, true)
+			config := composeFixtureConfig("127.0.0.1:0", true, true)
 			if tc.old != "" {
 				require.Contains(t, config, tc.old)
 				config = strings.ReplaceAll(config, tc.old, tc.new)
@@ -802,7 +879,7 @@ func TestComposeProcessPreflight(t *testing.T) {
 
 func TestComposeProcessSecondTriggerStartupFailure(t *testing.T) {
 	dir := t.TempDir()
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, "127.0.0.1:0", true, true),
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", true, true),
 		"TEST_COMPOSE_INVALID_DWS_DATABASE_ON_SERVE=1")
 	require.Error(t, p.wait(t))
 	require.Empty(t, readComposeFile(t, p.stdout))
@@ -812,7 +889,7 @@ func TestComposeProcessSecondTriggerStartupFailure(t *testing.T) {
 
 func TestComposeProcessTriggerFailureIsolated(t *testing.T) {
 	dir := t.TempDir()
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, "127.0.0.1:0", true, true))
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", true, true))
 	startup := p.startup(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "consumer-ready"), nil, 0o600))
 	require.Eventually(t, func() bool {
@@ -833,7 +910,7 @@ func TestComposeProcessTriggerFailureIsolated(t *testing.T) {
 
 func TestComposeProcessCoreFailure(t *testing.T) {
 	dir := t.TempDir()
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, "127.0.0.1:0", true, true))
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", true, true))
 	p.startup(t)
 	target := awaitComposeEvent(t, dir, "core:start")
 	require.NoError(t, syscall.Kill(target.PID, syscall.SIGTERM))
@@ -845,7 +922,7 @@ func TestComposeProcessCoreFailure(t *testing.T) {
 
 func TestComposeProcessCoreFailureDuringStartup(t *testing.T) {
 	dir := t.TempDir()
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, "127.0.0.1:0", true, true), "TEST_COMPOSE_HOLD_GITHUB_STARTUP=1")
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", true, true), "TEST_COMPOSE_HOLD_GITHUB_STARTUP=1")
 	awaitComposeEvent(t, dir, "github:start")
 	target := awaitComposeEvent(t, dir, "core:start")
 	require.NoError(t, syscall.Kill(target.PID, syscall.SIGTERM))
@@ -862,7 +939,7 @@ func TestComposeProcessCoreFailureDuringStartup(t *testing.T) {
 func TestComposeProcessDWSDuringShutdown(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "consumer-ready"), nil, 0o600))
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, "127.0.0.1:0", true, true),
+	p := startComposeFixture(t, dir, composeFixtureConfig("127.0.0.1:0", true, true),
 		"TEST_COMPOSE_CORE_FIXTURE=wait-for-shutdown", "TEST_COMPOSE_FEED_DWS=1")
 	p.startup(t)
 	awaitComposeEvent(t, dir, "core:submission")
@@ -875,7 +952,7 @@ func TestComposeProcessDWSDuringShutdown(t *testing.T) {
 func TestComposeProcessDWSRetainsPendingOnShutdown(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "consumer-ready"), nil, 0o600))
-	config := composeFixtureConfig(t, dir, "127.0.0.1:0", false, true)
+	config := composeFixtureConfig("127.0.0.1:0", false, true)
 	first := startComposeFixture(t, dir, config, "TEST_COMPOSE_CORE_FIXTURE=unavailable", "TEST_COMPOSE_FEED_DWS=1")
 	first.startup(t)
 	awaitComposeEvent(t, dir, "core:submission")

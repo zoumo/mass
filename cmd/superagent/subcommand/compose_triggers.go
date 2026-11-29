@@ -13,7 +13,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -70,7 +69,7 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 	if len(sections) == 0 {
 		return nil, nil
 	}
-	coreHost, corePort, _ := net.SplitHostPort(config.Listen) // Validated by Core.
+	coreHost, _, _ := net.SplitHostPort(config.Listen) // Validated by Core.
 	probeHost := coreHost
 	if probeHost == "" {
 		probeHost = "::"
@@ -88,7 +87,6 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 	if err := reserveComposePath(statePaths, config.DataDir, "core dataDir"); err != nil {
 		return nil, err
 	}
-	statusListeners := make(map[string]string)
 	for _, kind := range []string{triggers.GitHub, triggers.DWS} {
 		section, enabled := sections[kind]
 		if !enabled {
@@ -103,17 +101,7 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 		if err := t.reserveState(statePaths); err != nil {
 			return nil, err
 		}
-		if err := t.reserveStatus(coreHost, corePort, statusListeners); err != nil {
-			return nil, err
-		}
 		configured = append(configured, t)
-	}
-	for _, native := range configured {
-		for _, adapter := range configured {
-			if native.binding.UpstreamTokenEnv == adapter.binding.CoreTokenEnv {
-				return nil, fmt.Errorf("%s githubTokenEnv conflicts with %s coreTokenEnv", native.name(), adapter.name())
-			}
-		}
 	}
 	return configured, nil
 }
@@ -124,14 +112,14 @@ func (t composeTrigger) validateUpstreamToken(config core.Config, triggerToken s
 	}
 	token := os.Getenv(t.binding.UpstreamTokenEnv)
 	if token == "" {
-		return errors.New("githubTokenEnv must reference a nonempty GitHub credential")
+		return fmt.Errorf("%s must contain a GitHub credential", t.binding.UpstreamTokenEnv)
 	}
 	return config.CheckUpstreamToken(token, triggerToken)
 }
 
 func (t composeTrigger) reserveState(paths map[string]string) error {
 	for _, suffix := range []string{"", ".lock", "-wal", "-shm", "-journal"} {
-		if err := reserveComposePath(paths, t.binding.DatabasePath+suffix, t.name()+" databasePath"); err != nil {
+		if err := reserveComposePath(paths, t.binding.DatabasePath+suffix, t.name()+" state database"); err != nil {
 			return err
 		}
 	}
@@ -142,7 +130,7 @@ func (t composeTrigger) reserveState(paths map[string]string) error {
 	}
 	if t.binding.FeedbackPath != "" {
 		for _, suffix := range []string{"", ".lock"} {
-			if err := reserveComposePath(paths, t.binding.FeedbackPath+suffix, t.name()+" feedback.statePath"); err != nil {
+			if err := reserveComposePath(paths, t.binding.FeedbackPath+suffix, t.name()+" feedback state"); err != nil {
 				return err
 			}
 		}
@@ -175,44 +163,6 @@ func resolveComposePath(path string) (string, error) {
 	}
 	resolved, err = resolveComposePath(parent)
 	return filepath.Join(resolved, filepath.Base(path)), err
-}
-
-func (t composeTrigger) reserveStatus(coreHost, corePort string, statusListeners map[string]string) error {
-	host, port, _ := net.SplitHostPort(t.binding.StatusListen) // Host validated by the Trigger.
-	number, err := strconv.ParseUint(port, 10, 16)
-	if err != nil {
-		return fmt.Errorf("%s statusListen requires a numeric port", t.name())
-	}
-	if number == 0 {
-		return nil
-	}
-	coreNumber, _ := strconv.ParseUint(corePort, 10, 16)
-	if number == coreNumber && overlappingListenHosts(host, coreHost) {
-		return fmt.Errorf("%s statusListen conflicts with core.listen", t.name())
-	}
-	port = strconv.FormatUint(number, 10)
-	for endpoint, other := range statusListeners {
-		otherHost, otherPort, _ := net.SplitHostPort(endpoint)
-		if port == otherPort && overlappingListenHosts(host, otherHost) {
-			return fmt.Errorf("%s statusListen conflicts with %s", t.name(), other)
-		}
-	}
-	statusListeners[net.JoinHostPort(host, port)] = t.name()
-	return nil
-}
-
-func overlappingListenHosts(a, b string) bool {
-	if a == "" || b == "" || strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, ".")) {
-		return true
-	}
-	first, second := net.ParseIP(a), net.ParseIP(b)
-	if first == nil || second == nil {
-		// The OS resolves DNS names when binding the listeners.
-		return false
-	}
-	return first.Equal(second) ||
-		(first.IsUnspecified() && (first.To4() == nil || second.To4() != nil)) ||
-		(second.IsUnspecified() && (second.To4() == nil || first.To4() != nil))
 }
 
 func composeChildEnvironment(environment []string, configured []composeTrigger, kind, triggerToken string) []string {

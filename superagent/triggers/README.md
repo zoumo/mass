@@ -8,18 +8,16 @@ and the Triggers together.
 
 ## Bind a Trigger to Core
 
-For standalone Triggers, use an absolute `databasePath` on local persistent
-storage for each instance. In Compose, resolve paths relative to the stack
-YAML file. Preserve the database, source, and account across restarts. For a standalone adapter, supply the shared Core Trigger token
-through the environment variable named by `coreTokenEnv`. Compose reads
-`<core.dataDir>/credentials/triggers.token`. By default, Compose injects
-`SUPERAGENT_TRIGGER_TOKEN` into each adapter. An adapter can set
-`coreTokenEnv` to choose a different variable name. Keep native service
-credentials separate from the shared Trigger token.
+Each Trigger stores state under `trigger-state/` next to its YAML file. Keep
+that directory on persistent storage and keep it separate from the Core data
+directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT` to the Core
+origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
+supplies both the Core address and the token from
+`<core.dataDir>/credentials/triggers.token`.
 
 Use one DWS adapter per Core source and account. The same adapter collects all
 configured conversations and consumes their Outbox. Keep the adapter's database
-and its adjacent `<databasePath>.dws-sends` directory together on persistent
+and its adjacent `dws.sqlite.dws-sends` directory together on persistent
 storage. The local owner lock rejects another process under the same OS user
 with the same Core origin, source, and account, even when the profile or state
 path differs. Deploy one owner across hosts, OS users, and Core endpoint aliases.
@@ -29,26 +27,25 @@ its `source` and `accountId`.
 
 ### Connect to Core on another host
 
-Set `coreEndpoint` to an HTTP or HTTPS origin. HTTP carries the Core token
+Set `SUPERAGENT_CORE_ENDPOINT` to an HTTP or HTTPS origin. HTTP carries the Core token
 and Message contents in clear text.
 
 For direct access, use the address and port that receive the request or the
 hostname configured in Core's `listen`. For HTTPS through a reverse proxy, set
 the upstream `Host` to that Core address and port. Trigger requests ignore redirect responses and proxy environment
-settings. Set `statusListen` to a hostname or IP address with a port. Use
-`:0` to bind to a wildcard address and let the OS choose the port.
+settings. The status server binds to a system-assigned loopback port. Read
+the published `statusEndpoint` before running the status command.
 
 ## Configure the DWS Trigger
 
-1. Copy [the DWS example](config.example.yaml) to your run directory. Configure
-   the local `dws` executable and its existing `corpId:accountId` profile. Set
-   `accountId` to the profile's account ID and `selfOpenDingtalkId` to its native
-   openDingTalk ID.
-2. Enable the scopes you need. `direct` collects messages from the other
-   participant. `selfChat` uses the exact native self conversation ID. Each
-   group uses its native conversation ID. Use `replyEnabled` for any group
-   that should receive Outbox replies. Authorize non-interactive DWS reply
-   confirmation before starting a sender.
+1. Copy [the DWS example](config.example.yaml) to your run directory. Put
+   `dws` on `PATH` and log in. Set `profile` to an existing `corpId:userId`
+   to override the current profile. The Trigger resolves the account and
+   its native openDingTalk ID at startup.
+2. Add the scopes you need. `direct` collects messages from the other
+   participant. `selfChat` looks up the native self conversation ID. Each
+   group uses its configured native conversation ID. Every matched message
+   carries a reply target for its original conversation and message.
 3. Configure at least one match rule per enabled scope. Rules apply before the
    optional group prompt is appended. Quote a prefix with trailing whitespace.
 4. Check the configuration and start the Trigger. Query the local status origin
@@ -58,7 +55,7 @@ settings. Set `statusListen` to a hostname or IP address with a port. Use
    ```sh
    bin/superagent triggers dws check --config /absolute/run/dws.yaml
    bin/superagent triggers dws serve --config /absolute/run/dws.yaml
-   bin/superagent triggers dws status --endpoint http://127.0.0.1:24371
+   bin/superagent triggers dws status --endpoint "$STATUS_ENDPOINT"
    ```
 
 The DWS adapter derives `threadId` from the source and native conversation ID.
@@ -95,10 +92,9 @@ bin/superagent triggers dws release-input <native-id> --reason "<reason>" --conf
 bin/superagent triggers dws dismiss-send <attempt-id> --reason "<reason>" --config /absolute/run/dws.yaml
 ```
 
-For optional message reactions, configure two reusable text emotion templates
-for the same DWS profile. Keep `feedback.statePath` on persistent storage,
-separate from the queue. Feedback adds `thinking` on admission and replaces it
-with `done` after the first confirmed reply in that conversation.
+The Trigger adds the built-in DingTalk reaction `思考` after Core accepts
+a Message. It switches the reaction to `OK` after the first confirmed reply.
+The Trigger stores the feedback state with its other local state.
 
 On shutdown, the Trigger stops its owned DWS consumers and attempts to admit
 pending Messages and save known reply results. If it reports an unconfirmed
@@ -107,20 +103,21 @@ consumer exit, check that consumer through DWS before restarting.
 ## Follow GitHub account notifications
 
 1. Copy [the GitHub example](github.config.example.yaml) to your run directory.
-   Choose repository filters or omit `repositories` for all accessible
-   repositories. A repository prompt affects
-   newly queued Messages.
+   Use `repos` to limit the repositories. Each entry uses `repo` for its
+   `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
+   to accept all accessible repositories. `pollIntervalSeconds` defaults to 60.
 2. Supply a classic personal access token with `notifications` or `repo` scope
-   through `githubTokenEnv`. Private repositories and their Actions readback
+   through `SUPERAGENT_GITHUB_TOKEN`. Private repositories and their Actions readback
    require the corresponding `repo` access and any organization authorization.
-3. Run `check` and `serve`. `check` reads the Notifications API. Query the local
+3. Run `check` and `serve`. The Trigger identifies the PAT owner through
+   `GET /user`. `check` also reads the Notifications API. Query the local
    status origin printed by `serve` for successful polls, failed readbacks, PR
    tracking, backlog, and Core receipts.
 
    ```sh
    bin/superagent triggers github check --config /absolute/run/github.yaml
    bin/superagent triggers github serve --config /absolute/run/github.yaml
-   bin/superagent triggers github status --endpoint http://127.0.0.1:24372
+   bin/superagent triggers github status --endpoint "$STATUS_ENDPOINT"
    ```
 
 A fresh database considers notification versions from its startup boundary.
@@ -146,9 +143,8 @@ notification to resume tracking. See the [PR routing contract](../API.md#pull-re
 ## Replace deployed Triggers
 
 For a fresh rollout, stop the old Triggers and keep their data paths for
-reference. Configure an unused `databasePath` for each new Trigger. For DWS,
-use a path with an unused adjacent `.dws-sends` directory and an unused
-`feedback.statePath` if reactions are enabled. Each Trigger initializes its own SQLite database.
+reference. Put the new YAML in a run directory whose `trigger-state/` has
+no old Trigger data. Each Trigger initializes its own SQLite database.
 
 On restart, use the same paths, source, and account to
 recover queued Messages, GitHub checkpoints, and DWS send evidence. Check

@@ -134,6 +134,26 @@ func TestDWSFeedbackRecoversNativeQuoteAndLostReactionReceipts(t *testing.T) {
 	f.requireEmotion("peer-delayed", "思考")
 }
 
+func TestDWSDirectReplyAndFeedback(t *testing.T) {
+	t.Parallel()
+	f := newEgressFixture(t, false)
+	f.feed(1, "direct-request", "peer", "review request")
+	trigger := f.trigger(f.Endpoint, func(c *dwsConfig) { c.SelfChat = nil })
+	trigger.Endpoint(t, "statusEndpoint")
+	f.feedbackPhase(egressConversation, "direct-request", feedbackThinking)
+	f.requireEmotion("direct-request", "思考")
+
+	reply := f.reply("direct-request", "review answer")
+	task := f.waitTask(reply)
+	f.settle(task, egressConversation, "direct-answer")
+	f.feedbackPhase(egressConversation, "direct-request", feedbackDone)
+	f.requireEmotion("direct-request", "OK")
+	if calls := f.calls(false); len(calls) != 1 ||
+		!strings.Contains(strings.Join(calls[0], " "), "--open-dingtalk-id peer --group "+egressConversation+" --message-id direct-request --ref-sender peer") {
+		t.Fatalf("expected exactly one native direct quote: %v", calls)
+	}
+}
+
 func TestDWSGroupFeedbackSuppressesMatchingEchoAndUnmatchedInput(t *testing.T) {
 	t.Parallel()
 	const group = "CID:test-group"

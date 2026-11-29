@@ -52,7 +52,7 @@ func TestComposeProcessStatusObservesStartupAndFailures(t *testing.T) {
 	require.NoError(t, err)
 	listen := listener.Addr().String()
 	require.NoError(t, listener.Close())
-	p := startComposeFixture(t, dir, composeFixtureConfig(t, dir, listen, true, false), "TEST_COMPOSE_HOLD_GITHUB_STARTUP=1")
+	p := startComposeFixture(t, dir, composeFixtureConfig(listen, true, false), "TEST_COMPOSE_HOLD_GITHUB_STARTUP=1")
 	awaitComposeEvent(t, dir, "github:start")
 	coreChild := awaitComposeEvent(t, dir, "core:start")
 	index := slices.Index(coreChild.Args, "--compose-status-socket")
