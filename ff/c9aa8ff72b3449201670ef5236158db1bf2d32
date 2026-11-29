@@ -1,0 +1,27 @@
+.github/workflows/offline.yml
+  s_e5ae56b88aff3a::t_3f6adf0a7d98d7 46,114
+docs/development.md
+  s_e5ae56b88aff3a::t_250048e783646e 32-33,82-99,112-116,129-134
+scripts/offline-ci-go.mjs
+  s_e5ae56b88aff3a::t_1a667db8c25851 4-5,28,30-36,38-39,41,43,49-55,57-61,65-72,74-77,79-80,83-94,117-119,125,127-130,134-136
+scripts/offline-test-levels.mjs
+  s_e5ae56b88aff3a::t_7d8c6986751c63 20,23,26-29,32,35,38-39,42-48,81,86-87
+scripts/offline-test-report.mjs
+  s_e5ae56b88aff3a::t_44db2a0a48debf 6,8,26-29,68,70,85-90,99-103,151-160,366,438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ffc9aa8ff72b3449201670ef5236158db1bf2d32",
+  "prompts": {},
+  "sessions": {
+    "s_e5ae56b88aff3a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a224c6-d83a-72c1-b464-19db5ef2f15b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
