@@ -1,4 +1,4 @@
-package core_test
+package browserfixture
 
 import (
 	"encoding/json"
@@ -161,8 +161,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	}))
 	t.Cleanup(channel.Close)
 	seedObserverOutbox(t, p, f, token, channel.URL)
-	serveObserverBrowserAudit(t, audit, boundary, f, p, topic, topicToken)
-	t.Logf("routing browser fixture ready endpoint=%s topic=%s elapsed=%s", p.Endpoint, topic.OwnerID, time.Since(started))
+	auditEndpoint := serveObserverBrowserAudit(t, audit, boundary, f, p, topic, topicToken)
+	t.Logf("routing browser fixture ready endpoint=%s audit=%s topic=%s pid=%d elapsed=%s",
+		p.Endpoint, auditEndpoint, topic.OwnerID, os.Getpid(), time.Since(started))
 	<-signals
 	p.Stop(t, false)
 	for _, credential := range []string{f.Token, token, topicToken} {

@@ -1,4 +1,4 @@
-package core_test
+package browserfixture
 
 import (
 	"os"
@@ -43,6 +43,7 @@ func TestObserverBrowserFixture(t *testing.T) {
 		corefixture.SubmitTriggerInput(t, p, f, r)
 	}
 	tieBrowserRouterRegistrations(t, f)
-	t.Logf("observer browser fixture ready at %s message=%s platform=%s/%s elapsed=%s", p.Endpoint, receipt.MessageID, runtime.GOOS, runtime.GOARCH, time.Since(started))
+	t.Logf("observer browser fixture ready at %s message=%s pid=%d platform=%s/%s elapsed=%s",
+		p.Endpoint, receipt.MessageID, os.Getpid(), runtime.GOOS, runtime.GOARCH, time.Since(started))
 	<-signals
 }

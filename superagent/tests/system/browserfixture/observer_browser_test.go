@@ -1,4 +1,4 @@
-package core_test
+package browserfixture
 
 import (
 	"context"
@@ -137,7 +137,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding core.SessionBinding, roleToken string) {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding core.SessionBinding, roleToken string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -242,6 +242,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		require.ErrorIs(t, <-done, http.ErrServerClosed)
 		t.Logf("Observer audit released; Outbox polls=%d sent offers=%d controlled sends=%d", audit.polls.Load(), audit.offers.Load(), audit.sends.Load())
 	})
+	return "http://" + listener.Addr().String()
 }
 
 func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, text string, stored bool) error {
