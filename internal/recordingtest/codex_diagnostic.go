@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/replay"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -30,14 +31,12 @@ func RunDiagnosticCodexMassSmoke(t *testing.T) {
 		"version": 1, "agentType": "codex", "caseId": "mass-diagnose-codex",
 		"driverProfile": "consumer", "project": recordProject, "cliVersion": version, "model": selectedModel,
 	})
-	h.phase = "testify-prepare"
-	prepared := h.prepare(session, "--plan", plan, "record", recordProject)
+	prepared := h.prepare(replay.PrepareOptions{FixtureDir: session, Plan: plan}, "record", recordProject)
 	cli := filepath.Join(scratch, "codex")
 	require.NoError(t, os.Symlink(codex, cli))
 	native := filepath.Join(scratch, "native-codex")
 	require.NoError(t, os.WriteFile(native, []byte("#!/bin/sh\ncd "+quote(recordProject)+" || exit 1\nexec "+quote(cli)+" -c 'project_root_markers=[]' -c 'project_doc_max_bytes=0' \"$@\"\n"), 0o700))
-	wrapper := filepath.Join(scratch, "record-codex")
-	require.NoError(t, os.WriteFile(wrapper, []byte("#!/bin/sh\nexec "+quote(h.tool)+" agent record --fixture-dir "+quote(session)+" --cmd "+quote(native)+" -- \"$@\"\n"), 0o700))
+	wrapper := h.recordLauncher(filepath.Join(scratch, "record-codex"), session, native)
 	h.phase = "mass-sdk-smoke"
 	observed := h.flow(prepared, wrapper, flowCase{
 		name: "diagnostic", prompt: prompt, project: recordProject, evidence: scratch, budget: time.Minute,

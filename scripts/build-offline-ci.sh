@@ -33,7 +33,7 @@ build testdws -race ./superagent/triggers/dws/testdata/dws-fixture
 build massd-race -race ./cmd/massd
 build live-config-peer-race -race ./massd/tests/testdata/integration/live-config-peer
 build claude-mcp-peer ./superagent/pkg/core/testdata/claude-mcp-peer
-build agent-replay github.com/zoumo/agent-sdk-go/cmd/agent-replay
+build mass-replay-peer ./internal/recordingtest/cmd/replaypeer
 build claude-replay ./internal/recordingtest/cmd/claudereplay
 build codex-replay ./internal/recordingtest/cmd/codexreplay
 build mass-integration/massd ./cmd/massd

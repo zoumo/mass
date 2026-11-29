@@ -2,7 +2,7 @@
 
 Run the commands from the repository root. `mise run massd:test:replay` replays the selected exports through MASS and runs the artifact and receipt checks. Use the [simulation registry](../../internal/recordingtest/registry.go) to find the inputs.
 
-Check the replay CLI version with `GOWORK=off mise exec -- go tool agent-replay version`. The replay CLI and library use the same Agent SDK version as MASS. The recording and simulation tests build the CLI from that module and verify the SDK module in the build information of both the CLI and the daemon.
+Check the Replay library version with `GOWORK=off mise exec -- go list -m github.com/zoumo/agent-sdk-go`. The tests verify that the daemon and the MASS stdio peer use the pinned SDK version. The peer calls the Replay library to capture and replay the native protocol.
 
 ## Check the native executable
 
@@ -28,7 +28,7 @@ mise run test:system-integration -- massd-codex-diagnosis
 
 ## Capture a new recording
 
-Supply credentials through the recording process environment or the native CLI's supported sign-in mechanism. `agent-replay` isolates the native home. If Claude auth requires `ANTHROPIC_BASE_URL` or a token configured in user settings, supply the needed values to the recording environment. Treat private source sessions and diagnostics as sensitive.
+Supply credentials through the recording process environment or the native CLI's supported sign-in mechanism. The Replay library isolates the native home. If Claude auth requires `ANTHROPIC_BASE_URL` or a token configured in user settings, supply the needed values to the recording environment. Treat private source sessions and diagnostics as sensitive.
 
 Set `MASS_RECORD_MODEL` to the model to record and select an absolute binary path. Use a fresh output directory outside the checkout. For example, run the Codex basic case.
 
@@ -40,4 +40,4 @@ MASS_RECORD_CODEX=/absolute/path/to/codex \
 
 For Claude, use `MASS_RECORD_CLAUDE` and the appropriate `MASS_RECORD_CLAUDE_BASIC_OUTPUT` or `MASS_RECORD_CLAUDE_PERMISSION_OUTPUT` with a fresh path. Choose the basic or permission test in the [recording tests](../tests/systemintegration/recording/recording_test.go). The `massd:record` task sets `MASS_RECORD=1` and builds the tests with `-tags=e2e` to enable real Agent and model calls. A permission recording requires an actual native interaction and verifies its result.
 
-Read the export index for recording provenance and inspect the artifact before sharing it. In new exports, `versions.testify` and `toolSHA256.testify` identify the `agent-replay` binary. The `testify` field in diagnostic reports gives its SDK module version. The recorder publishes only after strict replays and audit checks. If recording stops early, inspect `diagnosis.json` and the logs in the test's private scratch directory. Set `MASS_RECORD_DIAGNOSTICS` to choose a separate evidence directory. Preserve the previous export while diagnosing a failed recording.
+Read the export index for recording provenance and inspect the artifact before sharing it. New exports use the existing `versions.testify` field for the Replay library version and `toolSHA256.testify` for the MASS stdio peer digest. The `testify` field in diagnostic reports gives the Replay library version. The recorder publishes only after strict replays and audit checks. If recording stops early, inspect `diagnosis.json` and the logs in the test's private scratch directory. Set `MASS_RECORD_DIAGNOSTICS` to choose a separate evidence directory. Preserve the previous export while diagnosing a failed recording.

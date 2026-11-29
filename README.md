@@ -157,7 +157,7 @@ Superagent is experimental.
 | `mise run test` | Run offline Go tests with the race detector and run Superagent Web browser tests |
 | `mise run massd:test:package` | Run package-local tests only |
 | `mise run massd:test:integration` | Run constructed multi-module scenarios and SDK probes |
-| `mise run massd:test:replay` | Replay recorded Agent material through `agent-replay` |
+| `mise run massd:test:replay` | Replay recorded Agent traffic through the SDK Replay library |
 | `mise run massd:record` | Capture selected native recordings with real Codex or Claude |
 | `mise run build` | Build the daemon, CLI, and Superagent Core and Superagent Web |
 | `mise run check` | Check the Go module and Superagent Web with lint, tests, builds, and formatting checks |

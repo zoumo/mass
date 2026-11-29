@@ -1123,19 +1123,19 @@ func RunRejectsIncompleteExecution(t *testing.T) {
 			},
 		},
 		{
-			name: "missing process receipt",
-			want: "main.process.json",
+			name: "process-only evidence on a library receipt",
+			want: "declares process fact",
 			mutate: func(t *testing.T, session string) {
-				_, _, process := executionEvidencePaths(t, session)
-				require.NoError(t, os.Remove(process))
+				_, receipt, _ := executionEvidencePaths(t, session)
+				rewriteJSONFile(t, receipt, func(value map[string]any) { value["exitCode"] = 0 })
 			},
 		},
 		{
-			name: "failed process receipt",
-			want: "mock process receipt",
+			name: "missing connection result",
+			want: "main.result.json",
 			mutate: func(t *testing.T, session string) {
-				_, _, process := executionEvidencePaths(t, session)
-				rewriteJSONFile(t, process, func(value map[string]any) { value["status"] = "failed" })
+				_, _, result := executionEvidencePaths(t, session)
+				require.NoError(t, os.Remove(result))
 			},
 		},
 		{
@@ -1225,7 +1225,7 @@ func executionEvidencePaths(t *testing.T, session string) (string, string, strin
 	report, err := fixture.ExecutionReport(index.Executions[0].ID)
 	require.NoError(t, err)
 	require.Len(t, report.Connections, 1)
-	return report.ExecutionPath, report.Connections[0].ReceiptPath, report.Connections[0].ProcessReceiptPath
+	return report.ExecutionPath, report.Connections[0].ReceiptPath, report.Connections[0].ResultPath
 }
 
 func mustReadFile(t *testing.T, filePath string) []byte {

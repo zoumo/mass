@@ -24,7 +24,7 @@ agent 只有在当前人类请求明确要求修改 harness 中的相关内容�
 | mise run massd:test | 依次执行包级、集成和严格回放的离线 race 测试 |
 | mise run massd:test:package | 包级单元测试、模块合同测试及包内组件集成用例 |
 | mise run massd:test:integration | 受控组件集成与系统测试、SDK 协议探针 |
-| mise run massd:test:replay | 通过 agent-replay 严格回放固定录制 |
+| mise run massd:test:replay | 通过 SDK Replay Go 库严格回放固定录制 |
 | mise run massd:record | 显式启动真实 Agent 生成录制 |
 | mise run build | 构建 `bin/massctl`、`bin/massd`、`bin/superagent` 与 `superagent/web/dist` |
 | mise run massd:build | 构建 `bin/massctl` 与 `bin/massd` |
