@@ -90,6 +90,22 @@ run = [{ task = "massd:lint" }, { task = "superagent:lint" }]
 description = "Run offline Go race tests and the Superagent browser suite"
 run = { task = "test:offline" }
 
+[tasks."test:prepare"]
+description = "Build one shared offline test bundle in an empty directory"
+run = "bash scripts/prepare-offline-ci.sh"
+
+[tasks."test:component"]
+description = "Run offline Component Testing"
+run = "bash scripts/test-offline-layer.sh component"
+
+[tasks."test:component-integration"]
+description = "Run offline Component Integration Testing"
+run = "bash scripts/test-offline-layer.sh component-integration"
+
+[tasks."test:system"]
+description = "Run offline System Testing with the locked Chromium"
+run = "bash scripts/test-offline-layer.sh system"
+
 [tasks."test:report"]
 description = "Read the ISTQB layer reports from an existing offline or performance run"
 run = "node scripts/offline-test-report.mjs"

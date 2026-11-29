@@ -46,6 +46,26 @@ CI=true MISE_OFFLINE=true GOWORK=off GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off \
     NPM_CONFIG_OFFLINE=true MASS_PLAYWRIGHT_CHROMIUM=1 mise run check
 ```
 
+Run one layer with `mise run test:component`,
+`mise run test:component-integration`, or `mise run test:system`. Each task
+prepares a bundle and prints its report directory. The system task uses the
+locked Chromium by default. Install it with the command above before running
+the system task.
+
+To prepare one bundle for all three tasks, pass an empty directory to
+`test:prepare`. Pass that directory and a separate report directory to each
+task. A shared run checks the source commit, the checkout files, the Go build
+configuration, and the prepared artifacts before running tests. If you share
+the bundle with another checkout, install the locked npm dependencies there
+before running the system task.
+
+```sh
+mise run test:prepare -- .cache/ci/shared-bundle
+mise run test:component -- .cache/ci/shared-bundle .cache/ci/component
+mise run test:component-integration -- .cache/ci/shared-bundle .cache/ci/component-integration
+mise run test:system -- .cache/ci/shared-bundle .cache/ci/system
+```
+
 The Go scan records each case once in the race configuration. Local Core,
 massd, and Trigger fixtures use temporary state and test credentials.
 The DWS cutover starts the local Trigger with the repository's `testdws`
