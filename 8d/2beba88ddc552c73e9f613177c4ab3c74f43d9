@@ -1,0 +1,29 @@
+scripts/offline-ci-go.mjs
+  s_c2b87133c60af1::t_a8cbaaecf53f6c 4-5,28,30-36,38-39,41,43,49-55,57-61,65-72,74-77,79-80,83-92,94,117-119,125,127-130,134-136
+  s_c2b87133c60af1::t_dd9932fdd49d94 93
+scripts/offline-test-levels.mjs
+  s_c2b87133c60af1::t_a8cbaaecf53f6c 20,23,26-29,32,35,38-39,42-48,81,86-87
+scripts/offline-test-report.mjs
+  s_c2b87133c60af1::t_5da228738f92b7 6,8,26-29,68,70,85-90,99-103,151-160,366,438
+docs/development.md
+  s_c2b87133c60af1::t_13ebe52f3725d6 32-33,82-99,112-116,129-133
+  s_c2b87133c60af1::t_cb51e2200f92d4 134
+.github/workflows/offline.yml
+  s_c2b87133c60af1::t_13ebe52f3725d6 46,114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d2beba88ddc552c73e9f613177c4ab3c74f43d9",
+  "prompts": {},
+  "sessions": {
+    "s_c2b87133c60af1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22532-709c-7930-9c0d-c00ebd379786",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
