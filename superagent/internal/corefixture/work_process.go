@@ -1,0 +1,51 @@
+package corefixture
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+func RoleWork[T any](t *testing.T, p *Process, token, name string, request any) T {
+	t.Helper()
+	var out T
+	require.NoError(t, json.Unmarshal(RoleCall(t, p, token, name, request), &out))
+	return out
+}
+
+func IssueInput(workspace, id string) core.CreateIssueRequest {
+	return core.CreateIssueRequest{OperationID: id, Title: "Validate sample output", Goal: "Run the checks and record exact output.", Workspace: workspace, Template: "default"}
+}
+
+type WorkEventRecord struct {
+	InternalEvent
+	Status   string `json:"status"`
+	SentAt   string `json:"sentAt"`
+	Revision int    `json:"revision"`
+}
+
+func WorkEvents(t *testing.T, p *Process, kind string) []WorkEventRecord {
+	t.Helper()
+	records := ReadRecord[struct{ Items []WorkEventRecord }](t, p, "internal-events?limit=200")
+	var found []WorkEventRecord
+	for _, item := range records.Items {
+		if item.Kind == kind {
+			found = append(found, item)
+		}
+	}
+	return found
+}
+
+func WaitWorkEvent(t *testing.T, p *Process, id, status string) WorkEventRecord {
+	t.Helper()
+	var found WorkEventRecord
+	require.Eventually(t, func() bool {
+		found = ReadRecord[WorkEventRecord](t, p, "internal-events/"+id)
+		return found.Status == status
+	}, 7*time.Second, 20*time.Millisecond, "%s should be %s", id, status)
+	return found
+}

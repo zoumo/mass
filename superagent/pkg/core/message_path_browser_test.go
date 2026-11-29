@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
@@ -15,86 +16,86 @@ import (
 // Issues cannot change the diagnostic and legacy workbench fixtures' totals.
 func seedMessagePathObserver(t *testing.T) string {
 	t.Helper()
-	boundary := newRouteBoundary(t)
-	f, _ := eventFixture(t, boundary.url)
-	p := f.start()
-	router := roleToken(t, f, waitBinding(t, p, "router", "", "ready"))
-	setup := submit(t, p, f, input("observer-path-setup"))
-	route := newRoute("path-setup", []string{setup.MessageID}, f.dir)
+	boundary := corefixture.NewRouteBoundary(t)
+	f, _ := corefixture.EventFixture(t, boundary.URL)
+	p := f.Start()
+	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+	setup := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-setup"))
+	route := corefixture.NewRoute("path-setup", []string{setup.MessageID}, f.Dir)
 	route.Targets[0].Create.Title = "发布准备"
-	first := decide(t, p, router, route).Targets[0].TopicID
-	firstBinding := waitBinding(t, p, "topic", first, "ready")
-	firstToken := roleToken(t, f, firstBinding)
-	direct := submit(t, p, f, input("observer-path-direct"))
-	waitDelivered(t, p, direct.MessageID, "topic", first)
+	first := corefixture.Decide(t, p, router, route).Targets[0].TopicID
+	firstBinding := corefixture.WaitBinding(t, p, "topic", first, "ready")
+	firstToken := corefixture.RoleToken(t, f, firstBinding)
+	direct := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-direct"))
+	corefixture.WaitDelivered(t, p, direct.MessageID, "topic", first)
 
-	r := input("observer-path-rerouted")
+	r := corefixture.TriggerInput("observer-path-rerouted")
 	r.Message.Content[0].Text.Text = "发布前检查：请确认版本、回归结果与值班交接。"
 	// Hold native acceptance until the Topic has returned the original delivery.
 	m := func() core.Receipt {
-		boundary.driver.mu.Lock()
-		defer boundary.driver.mu.Unlock()
-		msg := submit(t, p, f, r)
-		roleCall(t, p, firstToken, "decline_message", core.DeclineMessageRequest{EventID: msg.EventID, Reason: "需要值班同学一起确认"})
+		boundary.Driver.Mu.Lock()
+		defer boundary.Driver.Mu.Unlock()
+		msg := corefixture.SubmitTriggerInput(t, p, f, r)
+		corefixture.RoleCall(t, p, firstToken, "decline_message", core.DeclineMessageRequest{EventID: msg.EventID, Reason: "需要值班同学一起确认"})
 		return msg
 	}()
 	ids := []string{m.MessageID}
-	reroute := newRoute("path-reroute", ids, f.dir)
+	reroute := corefixture.NewRoute("path-reroute", ids, f.Dir)
 	reroute.Rounds[m.MessageID] = 2
 	reroute.Reason = "发布准备与值班交接分别核对各自的检查项"
 	reroute.Targets[0].Create.Title = "值班交接与发布后验证"
 	reroute.Targets = append(reroute.Targets, core.RouteTarget{TopicID: first, MessageIDs: ids})
-	decision := decide(t, p, router, reroute)
+	decision := corefixture.Decide(t, p, router, reroute)
 	second := decision.Targets[0].TopicID
-	secondBinding := waitBinding(t, p, "topic", second, "ready")
-	secondToken := roleToken(t, f, secondBinding)
-	waitDelivered(t, p, m.MessageID, "topic", first)
-	waitDelivered(t, p, m.MessageID, "topic", second)
+	secondBinding := corefixture.WaitBinding(t, p, "topic", second, "ready")
+	secondToken := corefixture.RoleToken(t, f, secondBinding)
+	corefixture.WaitDelivered(t, p, m.MessageID, "topic", first)
+	corefixture.WaitDelivered(t, p, m.MessageID, "topic", second)
 
 	for i := range 8 {
-		create := issueInput(f.dir, fmt.Sprintf("path-reference-%d", i))
+		create := corefixture.IssueInput(f.Dir, fmt.Sprintf("path-reference-%d", i))
 		create.Title = fmt.Sprintf("检查发布材料 %d", i+1)
 		create.Materials = []core.Material{{Label: "发布前检查", MessageID: m.MessageID}}
 		token := firstToken
 		if i == 0 || i == 7 {
 			token = secondToken
 		}
-		roleWork[core.WorkReceipt](t, p, token, "create_issue", create)
+		corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
 	}
-	unrelated := issueInput(f.dir, "path-unrelated")
+	unrelated := corefixture.IssueInput(f.Dir, "path-unrelated")
 	unrelated.Title = "归档旧版本日志"
-	roleWork[core.WorkReceipt](t, p, firstToken, "create_issue", unrelated)
+	corefixture.RoleWork[core.WorkReceipt](t, p, firstToken, "create_issue", unrelated)
 
-	partial := submit(t, p, f, input("observer-path-partial-return"))
+	partial := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-partial-return"))
 	partialIDs := []string{partial.MessageID}
 	pass := core.RouteRequest{
 		OperationID: "path-first-pass", MessageIDs: partialIDs, Rounds: map[string]int{partial.MessageID: 1},
 		Kind: "route", Reason: "两个 Topic 各自核对", Targets: []core.RouteTarget{{TopicID: first, MessageIDs: partialIDs}, {TopicID: second, MessageIDs: partialIDs}},
 	}
-	dispatched := decide(t, p, router, pass)
-	waitDelivered(t, p, partial.MessageID, "topic", second)
-	roleCall(t, p, secondToken, "decline_message", core.DeclineMessageRequest{
+	dispatched := corefixture.Decide(t, p, router, pass)
+	corefixture.WaitDelivered(t, p, partial.MessageID, "topic", second)
+	corefixture.RoleCall(t, p, secondToken, "decline_message", core.DeclineMessageRequest{
 		EventID: dispatched.Targets[1].EventIDs[partial.MessageID], Reason: "值班安排待澄清",
 	})
 	pass.OperationID, pass.Reason, pass.Rounds[partial.MessageID] = "path-second-pass", "值班安排已明确", 2
 	pass.Targets = []core.RouteTarget{{TopicID: second, MessageIDs: partialIDs}}
-	decide(t, p, router, pass)
-	waitDelivered(t, p, partial.MessageID, "topic", second)
+	corefixture.Decide(t, p, router, pass)
+	corefixture.WaitDelivered(t, p, partial.MessageID, "topic", second)
 	// Simulate incomplete retained history for a separate Message after Core has
 	// validated its Issue material. The surviving records are served by Core.
-	gap := submit(t, p, f, input("observer-path-material-only"))
+	gap := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-material-only"))
 	gapIDs := []string{gap.MessageID}
-	gapDecision := decide(t, p, router, core.RouteRequest{
+	gapDecision := corefixture.Decide(t, p, router, core.RouteRequest{
 		OperationID: "path-material-only", Kind: "route",
 		MessageIDs: gapIDs, Rounds: map[string]int{gap.MessageID: 1}, Reason: "历史投递",
 		Targets: []core.RouteTarget{{TopicID: second, MessageIDs: gapIDs}},
 	})
-	waitDelivered(t, p, gap.MessageID, "topic", second)
-	material := issueInput(f.dir, "path-history-gap")
+	corefixture.WaitDelivered(t, p, gap.MessageID, "topic", second)
+	material := corefixture.IssueInput(f.Dir, "path-history-gap")
 	material.Title = "留存材料核对"
 	material.Materials = []core.Material{{MessageID: gap.MessageID}}
-	roleWork[core.WorkReceipt](t, p, secondToken, "create_issue", material)
-	db, err := sql.Open("sqlite", filepath.Join(f.data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_issue", material)
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
 	result, err := db.ExecContext(t.Context(), "DELETE FROM internal_events WHERE event_id=?", gapDecision.Targets[0].EventIDs[gap.MessageID])
@@ -102,5 +103,5 @@ func seedMessagePathObserver(t *testing.T) string {
 	deleted, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
-	return p.endpoint
+	return p.Endpoint
 }

@@ -1,0 +1,111 @@
+// Package corefixture contains the process and protocol fixtures used by Superagent tests.
+package corefixture
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/superagent/web"
+)
+
+const module = "github.com/zoumo/mass/"
+
+var buildDir string
+
+// Run scopes fallback builds to one test binary. Call it from TestMain.
+func Run(m *testing.M) {
+	dir, err := os.MkdirTemp("", "superagent-build-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	buildDir = dir
+	code := m.Run()
+	if err := os.RemoveAll(dir); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	os.Exit(code)
+}
+
+type artifact struct {
+	once sync.Once
+	path string
+	err  error
+}
+
+func (a *artifact) executable(t *testing.T, name, pkg string, flags ...string) string {
+	t.Helper()
+	if path := testpeer.SharedBinary(name); path != "" {
+		return path
+	}
+	require.NotEmpty(t, buildDir, "call corefixture.Run from TestMain before building fixtures")
+	a.once.Do(func() {
+		a.path = filepath.Join(buildDir, name)
+		args := append([]string{"build", "-o", a.path}, flags...)
+		cmd := exec.CommandContext(context.Background(), "go", append(args, module+pkg)...)
+		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			a.err = fmt.Errorf("build %s: %w\n%s", name, err, out)
+		}
+	})
+	require.NoError(t, a.err)
+	return a.path
+}
+
+var (
+	coreBuild      artifact
+	coreGatesBuild artifact
+	massdBuild     artifact
+	relayBuild     artifact
+	claudeBuild    artifact
+)
+
+// BuildCore returns the race-built Core without test gates.
+func BuildCore(t *testing.T) string {
+	t.Helper()
+	if path := os.Getenv("SUPERAGENT_CORE"); path != "" {
+		return path
+	}
+	return coreBuild.executable(t, "superagent", "cmd/superagent", "-race")
+}
+
+// BuildCoreWithGates returns the race-built Core with test clocks and commit gates.
+func BuildCoreWithGates(t *testing.T) string {
+	t.Helper()
+	if path := os.Getenv("SUPERAGENT_CORE_CLOCK"); path != "" {
+		return path
+	}
+	if web.Assets() != nil {
+		return coreGatesBuild.executable(t, "superagent-web", "cmd/superagent", "-race", "-tags", "coretest,superagentweb")
+	}
+	return coreGatesBuild.executable(t, "superagent-coretest", "cmd/superagent", "-race", "-tags", "coretest")
+}
+
+func BuildMASSD(t *testing.T) string {
+	t.Helper()
+	return massdBuild.executable(t, "massd-race", "cmd/massd", "-race")
+}
+
+// BuildCodexRelay returns the native CLI relay used by the controlled Codex peer.
+func BuildCodexRelay(t *testing.T) string {
+	t.Helper()
+	return relayBuild.executable(t, "live-config-peer-race", "massd/tests/integration/testdata/live-config-peer", "-race")
+}
+
+// BuildClaudeMCPPeer installs the fake Claude executable at a case-owned path.
+func BuildClaudeMCPPeer(t *testing.T, dir string) string {
+	t.Helper()
+	launcher := filepath.Join(dir, "claude-with-mcp")
+	source := claudeBuild.executable(t, "claude-mcp-peer", "superagent/pkg/core/testdata/claude-mcp-peer")
+	require.NoError(t, testpeer.InstallBinary(source, launcher))
+	return launcher
+}

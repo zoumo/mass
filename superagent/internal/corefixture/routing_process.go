@@ -1,0 +1,445 @@
+package corefixture
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+// This is the controlled execution boundary. Core, SQLite, MASS client,
+// WebSocket transport and Service remain real; no model or external account runs.
+type RouteDriver struct {
+	Pipe          *events.EventPipe
+	Mu            sync.Mutex
+	Opens         int
+	FailOpens     int
+	AllowResume   bool
+	Inputs        map[string][]runtime.Input
+	Injects       map[string]int
+	Sources       map[string]events.Source
+	rejectPrompt  func(string) error
+	injectErr     error
+	InjectReceipt runtime.InjectReceipt
+	Answer        func(string, any) (runtime.Acceptance, error)
+}
+
+func (d *RouteDriver) Events() (events.Stream, error) { return d.Pipe, nil }
+
+func (*RouteDriver) Start(context.Context) (runtime.Capabilities, error) {
+	return runtime.Capabilities{"textInput": true}, nil
+}
+
+func (d *RouteDriver) OpenSession(_ context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	d.Opens++
+	if d.FailOpens > 0 {
+		d.FailOpens--
+		return runtime.DriverSession{}, errors.Join(runtime.Unavailable("fixture_prepare_failure"), runtime.ErrResourcesReleased)
+	}
+	id, source := a.Namespace+"/"+a.SessionName, events.NewSource()
+	d.Sources[id] = source
+	return runtime.DriverSession{SessionID: id, Source: source, Capabilities: runtime.Capabilities{"textInput": true}}, nil
+}
+
+func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	if !d.AllowResume {
+		return runtime.DriverSession{}, errors.New("unexpected resume")
+	}
+	source := events.NewSource()
+	d.Sources[id] = source
+	return runtime.DriverSession{SessionID: id, Source: source, Capabilities: runtime.Capabilities{"textInput": true}}, nil
+}
+
+func (*RouteDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+	return errors.New("unexpected load")
+}
+
+func (*RouteDriver) CancelHistoryLoad(context.Context, string, string) error {
+	return errors.New("unexpected load cancel")
+}
+
+func (d *RouteDriver) SendPrompt(_ context.Context, id string, input runtime.Input) (runtime.InputReceipt, error) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	if d.rejectPrompt != nil {
+		if err := d.rejectPrompt(id); err != nil {
+			return runtime.InputReceipt{Result: "not_applied", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
+		}
+	}
+	d.Inputs[id] = append(d.Inputs[id], input)
+	return runtime.InputReceipt{Submission: "start", Result: "applied_new_work", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}, nil
+}
+
+func (d *RouteDriver) Inject(_ context.Context, id string, input runtime.Input) (runtime.InjectReceipt, error) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	d.Inputs[id] = append(d.Inputs[id], input)
+	d.Injects[id]++
+	return d.InjectReceipt, d.injectErr
+}
+
+func (*RouteDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
+	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
+}
+
+func (d *RouteDriver) AnswerInteraction(_ context.Context, _, ref string, answer any) (runtime.Acceptance, error) {
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	if d.Answer != nil {
+		return d.Answer(ref, answer)
+	}
+	return runtime.Acceptance{}, errors.New("unexpected answer")
+}
+
+func (*RouteDriver) CloseSession(context.Context, string) error { return nil }
+
+func (d *RouteDriver) Stop(context.Context) error { d.Pipe.End(nil); return nil }
+
+type routeFactory map[string]*RouteDriver
+
+func (routeFactory) Validate(runtime.Config) error { return nil }
+
+func (f routeFactory) New(name string, _ runtime.Config) (runtime.Driver, error) {
+	driver, found := f[name]
+	if !found {
+		return nil, errors.Join(runtime.ErrResourcesReleased, errors.New("unexpected fixture Runtime"))
+	}
+	return driver, nil
+}
+
+type RouteBoundary struct {
+	URL            string
+	Driver         *RouteDriver
+	Svc            *service.Service
+	meta           metastore.MetaStore
+	DropNextCreate atomic.Bool
+	Dropped        atomic.Int32
+}
+
+func NewRouteBoundary(t *testing.T) *RouteBoundary {
+	t.Helper()
+	return NewRouteBoundaryWithRuntime(t, "fixture")
+}
+
+func NewRouteBoundaryWithRuntime(t *testing.T, runtimeType string, runtimeNames ...string) *RouteBoundary {
+	t.Helper()
+	if len(runtimeNames) == 0 {
+		runtimeNames = []string{"agent"}
+	}
+	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	require.NoError(t, err)
+	drivers := make(routeFactory, len(runtimeNames))
+	for _, name := range runtimeNames {
+		drivers[name] = &RouteDriver{Pipe: events.NewEventPipe(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
+	}
+	svc := service.NewWithOptions(
+		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{runtimeType: drivers}),
+		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
+	)
+	for _, name := range runtimeNames {
+		_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: runtimeType, Config: runtime.Config{}}})
+		require.NoError(t, err)
+	}
+	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary"})
+	require.NoError(t, err)
+	upstream := httptest.NewServer(api)
+	f := &RouteBoundary{Driver: drivers[runtimeNames[0]], Svc: svc, meta: st.Meta}
+	f.URL = DropRPCResponse(t, "ws"+strings.TrimPrefix(upstream.URL, "http")+"/jsonrpc", func(method string) bool {
+		return method == "session.create" && f.DropNextCreate.CompareAndSwap(true, false)
+	}, func() { f.Dropped.Add(1) })
+	t.Cleanup(func() {
+		api.Shutdown()
+		upstream.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, svc.Shutdown(ctx))
+		require.NoError(t, st.Close())
+		t.Log("controlled MASS transport and Driver released")
+	})
+	return f
+}
+
+func DropRPCResponse(t *testing.T, upstream string, drop func(string) bool, dropped func()) string {
+	t.Helper()
+	return ProxyRPC(t, upstream, func(method string, _ func()) bool { return drop(method) }, dropped)
+}
+
+func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool, dropped func()) string {
+	t.Helper()
+	// Drop a successful WebSocket response after massd has performed the operation.
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers := http.Header{}
+		if p := r.Header.Get("Sec-WebSocket-Protocol"); p != "" {
+			headers.Set("Sec-WebSocket-Protocol", p)
+		}
+		up, resp, dialErr := websocket.DefaultDialer.DialContext(r.Context(), upstream, headers)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		if dialErr != nil {
+			http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		upgrader := websocket.Upgrader{Subprotocols: []string{up.Subprotocol()}}
+		down, upgradeErr := upgrader.Upgrade(w, r, nil)
+		if upgradeErr != nil {
+			_ = up.Close()
+			return
+		}
+		var mu sync.Mutex
+		dropID := ""
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = up.Close(); _ = down.Close() }()
+			for {
+				kind, data, readErr := down.ReadMessage()
+				if readErr != nil {
+					return
+				}
+				var req struct {
+					Method string          `json:"method"`
+					ID     json.RawMessage `json:"id"`
+				}
+				if json.Unmarshal(data, &req) == nil && intercept(req.Method, func() { _ = down.Close() }) {
+					mu.Lock()
+					dropID = string(req.ID)
+					mu.Unlock()
+				}
+				if up.WriteMessage(kind, data) != nil {
+					return
+				}
+			}
+		}()
+		for {
+			kind, data, readErr := up.ReadMessage()
+			if readErr != nil {
+				break
+			}
+			var result struct {
+				ID     json.RawMessage `json:"id"`
+				Result json.RawMessage `json:"result"`
+			}
+			if json.Unmarshal(data, &result) == nil {
+				mu.Lock()
+				discard := dropID != "" && string(result.ID) == dropID && len(result.Result) > 0
+				mu.Unlock()
+				if discard {
+					dropped()
+					break
+				}
+			}
+			if down.WriteMessage(kind, data) != nil {
+				break
+			}
+		}
+		_ = down.Close()
+		_ = up.Close()
+		<-done
+	}))
+	t.Cleanup(proxy.Close)
+	return "ws" + strings.TrimPrefix(proxy.URL, "http") + "/jsonrpc"
+}
+
+const FixtureSessions = `sessions:
+  router:
+    workspace: %q
+    runtimeRef: agent
+    model: router-model
+    effort: low
+  topic:
+    runtimeRef: agent
+    model: topic-model
+  issue:
+    templates:
+      - name: default
+        runtimeRef: agent
+        model: issue-model
+        effort: medium
+        description: Implement changes
+      - name: review
+        runtimeRef: agent
+        model: review-model
+        description: Review results
+`
+
+func (f *Fixture) ConfigureExecution(massdEndpoint string) {
+	f.t.Helper()
+	b, err := os.ReadFile(f.Config)
+	require.NoError(f.t, err)
+	b = append(b, fmt.Appendf(nil, "massd:\n  endpoint: %s\n", massdEndpoint)...)
+	b = fmt.Appendf(b, FixtureSessions, f.Dir)
+	require.NoError(f.t, os.WriteFile(f.Config, []byte(FixedListen(f.t, string(b))), 0o600))
+}
+
+const UnavailableFixtureMassd = "ws://127.0.0.1:1/jsonrpc"
+
+func (f *Fixture) ExecutionWithUnavailableMassd() string {
+	f.t.Helper()
+	f.ConfigureExecution(UnavailableFixtureMassd)
+	config, err := os.ReadFile(f.Config)
+	require.NoError(f.t, err)
+	return string(config)
+}
+
+func (f *Fixture) SwitchMassd(config, endpoint string) {
+	f.t.Helper()
+	require.Contains(f.t, config, UnavailableFixtureMassd)
+	WriteFile(f.t, f.Config, strings.Replace(config, UnavailableFixtureMassd, endpoint, 1))
+}
+
+func Bindings(t *testing.T, p *Process) []core.SessionBinding {
+	t.Helper()
+	_, data := Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings", "", nil)
+	var page struct {
+		Items []core.SessionBinding `json:"items"`
+	}
+	require.NoError(t, json.Unmarshal(data, &page))
+	return page.Items
+}
+
+func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.SessionBinding {
+	t.Helper()
+	var found core.SessionBinding
+	t.Cleanup(func() {
+		if t.Failed() && found.State != state {
+			t.Logf("last binding at failed readiness check: %+v", found)
+		}
+	})
+	require.Eventually(t, func() bool {
+		for _, b := range Bindings(t, p) {
+			id := b.OwnerID
+			if b.Role == "issue" {
+				id = b.ID
+			}
+			if b.Role == role && id == identity {
+				found = b
+				if b.State == state {
+					return true
+				}
+			}
+		}
+		return false
+	}, 15*time.Second, 50*time.Millisecond, "binding role=%s identity=%s state=%s", role, identity, state)
+	return found
+}
+
+func RoleToken(t *testing.T, f *Fixture, b core.SessionBinding) string {
+	t.Helper()
+	path := CapabilityPath(f, b)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	token, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "AUTHORIZATION='Bearer ")
+	require.True(t, ok)
+	token, ok = strings.CutSuffix(token, "'")
+	require.True(t, ok)
+	require.NotEmpty(t, token)
+	return token
+}
+
+func CapabilityPath(f *Fixture, b core.SessionBinding) string {
+	id := b.ID
+	if b.CapabilityFileID != "" {
+		id = b.CapabilityFileID
+	}
+	return filepath.Join(f.Data, "mcp-files", id+".env")
+}
+
+func RoleCall(t *testing.T, p *Process, token, tool string, args any) json.RawMessage {
+	t.Helper()
+	status, data := RequestMCPTool(t, p.Endpoint, tool, token, args)
+	require.Equal(t, http.StatusOK, status, string(data))
+	var result struct {
+		Result json.RawMessage `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(data, &result))
+	return result.Result
+}
+
+func NewRoute(op string, ids []string, workspace string) core.RouteRequest {
+	rounds := map[string]int{}
+	for _, id := range ids {
+		rounds[id] = 1
+	}
+	return core.RouteRequest{OperationID: op, MessageIDs: ids, Rounds: rounds, Kind: "route", Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewTopic{Title: "Topic " + op, Workspace: workspace}, MessageIDs: ids}}}
+}
+
+func Decide(t *testing.T, p *Process, token string, r core.RouteRequest) core.RouteDecision {
+	t.Helper()
+	data := RoleCall(t, p, token, "route_messages", r)
+	var result core.RouteDecision
+	require.NoError(t, json.Unmarshal(data, &result))
+	return result
+}
+
+type ObservedRoutingEvent struct {
+	ID     string `json:"event_id"`
+	Kind   string `json:"kind"`
+	Status string `json:"status"`
+	Sender struct {
+		Kind    string `json:"kind"`
+		TopicID string `json:"topic_id"`
+	} `json:"sender"`
+	Recipient struct {
+		Kind    string `json:"kind"`
+		TopicID string `json:"topic_id"`
+	} `json:"recipient"`
+	Body            string `json:"body"`
+	Returned        bool   `json:"returned"`
+	ReturnedEventID string `json:"returnedEventId"`
+}
+
+func RoutingEvents(t *testing.T, p *Process, messageID string) []ObservedRoutingEvent {
+	t.Helper()
+	records := ReadRecord[struct{ Items []ObservedRoutingEvent }](t, p, "internal-events?limit=200&messageId="+messageID)
+	return records.Items
+}
+
+func WaitRouteStatus(t *testing.T, p *Process, id, status string) ObservedRoutingEvent {
+	t.Helper()
+	var got ObservedRoutingEvent
+	require.Eventually(t, func() bool {
+		got = ReadRecord[ObservedRoutingEvent](t, p, "internal-events/"+id)
+		return got.Status == status
+	}, 15*time.Second, 50*time.Millisecond)
+	return got
+}
+
+func WaitDelivered(t *testing.T, p *Process, message, role, owner string) string {
+	t.Helper()
+	var id string
+	require.Eventually(t, func() bool {
+		for _, d := range RoutingEvents(t, p, message) {
+			if d.Recipient.Kind == role && d.Recipient.TopicID == owner && d.Status == "sent" && !d.Returned {
+				id = d.ID
+			}
+		}
+		return id != ""
+	}, 15*time.Second, 50*time.Millisecond)
+	return id
+}
