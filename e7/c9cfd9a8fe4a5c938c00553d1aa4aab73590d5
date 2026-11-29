@@ -1,0 +1,58 @@
+superagent/triggers/README.md
+  s_25aae5d5942484::t_9a72770e58a50c 109-125
+cmd/superagent/subcommand/triggers.go
+  s_25aae5d5942484::t_8e0b9281f29c33 4-5,9,57,60-68,74-75
+  s_25aae5d5942484::t_3be8e3d47cec30 76
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_25aae5d5942484::t_6781f12ae92c27 14
+superagent/triggers/component.go
+  s_25aae5d5942484::t_8e0b9281f29c33 65-80
+superagent/triggers/github/auth.go
+  s_25aae5d5942484::t_6781f12ae92c27 59
+  s_25aae5d5942484::t_59df0b53754dec 1-58,60-124
+superagent/triggers/dws/testdata/dws-fixture/main.go
+  s_25aae5d5942484::t_6781f12ae92c27 135
+superagent/triggers/github/component.go
+  s_25aae5d5942484::t_59df0b53754dec 17-20,29-32,35,40-50,60,75-85
+cmd/superagent/subcommand/compose.go
+  s_25aae5d5942484::t_8e0b9281f29c33 127-132
+superagent/triggers/github.config.example.yaml
+  s_25aae5d5942484::t_9a72770e58a50c 2-6
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_25aae5d5942484::t_6781f12ae92c27 24,184-186,203
+superagent/compose.example.yaml
+  s_25aae5d5942484::t_9a72770e58a50c 1,56-60
+superagent/triggers/dws/dws.go
+  s_25aae5d5942484::t_8e0b9281f29c33 414
+superagent/triggers/tests/componentintegration/github/standalone_process_test.go
+  s_25aae5d5942484::t_9a72770e58a50c 10,129-168
+  s_25aae5d5942484::t_6781f12ae92c27 26,29,55,90-92,107-108,113,116,122-128
+superagent/triggers/github/config.go
+  s_25aae5d5942484::t_59df0b53754dec 25,47-49
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_25aae5d5942484::t_55b41b1a94a3d4 4,37-38,131-136,332-338,486,521,523-526,528,543,547,561-566,778,798,802,863-865
+cmd/superagent/subcommand/compose_triggers.go
+  s_25aae5d5942484::t_94d567f61040ae 35,37,48,128
+  s_25aae5d5942484::t_8e0b9281f29c33 28-32,40-43,107,116-119,121-122,124-125,182
+superagent/README.md
+  s_25aae5d5942484::t_9a72770e58a50c 288-289,291-294
+superagent/triggers/github/config_test.go
+  s_25aae5d5942484::t_6781f12ae92c27 18,20,32,51,56,59-60,66-90
+  s_25aae5d5942484::t_80af8a2316936e 91-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e7c9cfd9a8fe4a5c938c00553d1aa4aab73590d5",
+  "prompts": {},
+  "sessions": {
+    "s_25aae5d5942484": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22881-a167-71f0-b71f-699cf6fcfdd9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
