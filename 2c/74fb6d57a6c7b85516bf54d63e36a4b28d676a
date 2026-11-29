@@ -1,0 +1,33 @@
+superagent/triggers/README.md
+  s_2d973d78059022::t_c44a840bc50b85 11-16,20,30,36-37,41-48,58,95-97,106-108,110,112-113,120,146-147
+cmd/superagent/subcommand/compose_triggers.go
+  s_2d973d78059022::t_c44a840bc50b85 72,115,122,133
+superagent/README.md
+  s_2d973d78059022::t_c44a840bc50b85 288-292
+superagent/triggers/internal/triggerdb/database.go
+  s_2d973d78059022::t_c44a840bc50b85 139,153
+superagent/triggers/tests/componentintegration/dws/feedback_process_test.go
+  s_2d973d78059022::t_c44a840bc50b85 137-156
+superagent/compose.example.yaml
+  s_2d973d78059022::t_c44a840bc50b85 1,56-60,62,66-73
+superagent/tests/componentintegration/compose/compose_status_process_test.go
+  s_2d973d78059022::t_c44a840bc50b85 55
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_2d973d78059022::t_c44a840bc50b85 34-38,56,74-75,114-118,140,158-167,317-325,327,329-330,388-398,400-413,461,472,475-478,483-545,567,634,694,717,729,745,753,767,773,777,779,813,838-841,843-844,850,882,892,913,925,942,955
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c74fb6d57a6c7b85516bf54d63e36a4b28d676a",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
