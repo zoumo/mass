@@ -3,8 +3,9 @@ import { join } from 'node:path'
 
 import {
   levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures,
-  guardedOfflineTests, goLevel, goJob, integration, system, testJobs,
+  guardedOfflineTests, jobForLevel, packageLevel, integration, system, testJobs,
 } from './offline-test-levels.mjs'
+import { privateGoTests } from './offline-test-private.mjs'
 
 const [directory, mode = 'offline'] = process.argv.slice(2)
 const job = Object.hasOwn(testJobs, mode) ? mode : undefined
@@ -22,8 +23,10 @@ const requiredGo = {
   [replay]: ['TestCodexBasicReplay', 'TestCodexPermissionReplay',
     'TestClaudeBasicReplay', 'TestClaudePermissionReplay', 'TestClaudeCapturedUUIDReplay'],
 }
-const expectedSkip = (pkg, test) =>
-  Object.hasOwn(guardedOfflineTests[pkg] ?? {}, test) ? guardedOfflineTests[pkg][test] : undefined
+function offlineGuard(pkg, test) {
+  const guards = guardedOfflineTests[pkg]
+  return guards && Object.hasOwn(guards, test) ? guards[test] : undefined
+}
 
 const rows = []
 const problems = []
@@ -62,8 +65,9 @@ function readGo(file, configuration, required, selection, layer) {
   const packageStarts = new Map()
   const completedPackages = new Set()
   const firstTests = new Map()
+  const guardOutput = new Map()
   for (const line of read(file).trim().split('\n').filter(Boolean)) {
-    const { Package, Test, Action, Elapsed, Time } = JSON.parse(line)
+    const { Package, Test, Action, Elapsed, Time, Output } = JSON.parse(line)
     if (!Package) continue
     const pkg = Package.replace(root, '')
     if (!Test) {
@@ -77,8 +81,13 @@ function readGo(file, configuration, required, selection, layer) {
       if (Action === 'fail') problems.push(`${pkg}: Go package failed (see ${file})`)
       continue
     }
-    if (!['run', 'pass', 'fail', 'skip'].includes(Action)) continue
     const identity = `${pkg} ${Test}`
+    const guard = configuration === 'go-race' ? offlineGuard(pkg, Test) : undefined
+    if (Action === 'output' && guard) {
+      const message = Output?.trimEnd().match(/^\s*.*\.go:\d+: (.*)$/)?.[1]
+      if (message === guard.reason) guardOutput.set(identity, message)
+    }
+    if (!['run', 'pass', 'fail', 'skip'].includes(Action)) continue
     if (Action === 'run') {
       if (!firstTests.has(pkg) && packageStarts.has(pkg)) {
         const seconds = (Date.parse(Time) - packageStarts.get(pkg)) / 1000
@@ -87,7 +96,11 @@ function readGo(file, configuration, required, selection, layer) {
       const configuredIdentity = JSON.stringify([configuration, pkg, Test])
       if (observedGoCases.has(configuredIdentity)) problems.push(`${identity}: ran more than once in ${configuration}`)
       observedGoCases.add(configuredIdentity)
-      const row = { configuration, level: goLevel(pkg, Test), package: pkg, test: Test, status: 'incomplete' }
+      const top = Test.split('/')[0]
+      const packageLayer = packageLevel(pkg)
+      const level = offlineGuard(pkg, top)?.job ? packageLayer : layer ? testJobs[layer] :
+        privateGoTests.find(entry => entry.package === pkg && entry.test === top)?.level ?? packageLayer
+      const row = { configuration, level, package: pkg, test: Test, status: 'incomplete' }
       cases.set(identity, row)
       rows.push(row)
     } else {
@@ -135,10 +148,16 @@ function readGo(file, configuration, required, selection, layer) {
     }
   }
   for (const row of cases.values()) {
-    if (configuration === 'go-race' && expectedSkip(row.package, row.test)) {
-      if (row.status !== 'skip') problems.push(`${row.test}: expected to skip in the race suite`)
-    } else if (row.status === 'skip' && !(row.package === coreIntegration && row.test === 'TestOperatorAndEmbeddedMASSViaDeploymentAddress')) {
-      problems.push(`${row.package} ${row.test}: unexpected skip`)
+    const guard = configuration === 'go-race' ? offlineGuard(row.package, row.test) : undefined
+    const identity = `${row.package} ${row.test}`
+    if (row.status === 'skip') {
+      if (guard && guardOutput.has(identity)) {
+        row.skipReason = guardOutput.get(identity)
+      } else {
+        problems.push(`${identity}: unexpected skip or skip reason`)
+      }
+    } else if (guard && !guard.optional) {
+      problems.push(`${identity}: expected to skip in the race suite`)
     }
     if (row.status === 'incomplete') problems.push(`${row.package} ${row.test}: missing terminal event`)
     if (row.status === 'fail') problems.push(`${row.package} ${row.test}: Go test failed`)
@@ -344,7 +363,7 @@ function appendTimingSummary(summary, timings) {
 function readLayer(layer, path = '') {
   const selection = json(path + 'selection.json')
   const required = Object.fromEntries(Object.entries(requiredGo).map(([pkg, tests]) =>
-    [pkg, tests.filter(test => goJob(pkg, test) === layer)]))
+    [pkg, jobForLevel(packageLevel(pkg)) === layer ? tests : []]))
   readGo(path + 'go.jsonl', 'go-race', required, selection, layer)
 }
 
@@ -416,8 +435,7 @@ if (mode !== 'build') {
       mode === 'performance' || requiredGo[row.package]?.includes(row.test) ||
       row.status === 'skip' || row.status === 'incomplete' ||
       (row.status === 'fail' && !row.test.includes('/')))) {
-    const reason = row.status === 'skip' ? expectedSkip(row.package, row.test) : undefined
-    const note = reason ? ` (${reason})` : ''
+    const note = row.skipReason ? ` (${row.skipReason})` : ''
     summary.push(`| ${row.configuration} | ${row.test.replaceAll('|', '\\|')} | ${row.status}${note} | ${row.seconds ?? ''} |`)
   }
   summary.push('', 'Real Agents, models, external Triggers and channels, recording generation, and release acceptance are on demand.')

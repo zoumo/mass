@@ -29,8 +29,8 @@ builds, formatting, and an OpenAPI check. GitHub Actions runs four checks for
 pull request creation, updates, and reopening. Build and static checks build
 the release binaries, Go fixtures and shared race test binaries, and Web
 assets. The Component Testing, Component Integration Testing, and System
-Testing jobs use disjoint test selections from one source inventory. They
-reuse the prepared artifacts for packages and fixtures shared by layers.
+Testing jobs discover packages with `go list -race` and run ordinary packages
+with `go test -json -race -count=1`. They reuse one artifact bundle.
 Use one of these commands per run. The separate package and diagnostic
 tasks remain available for focused reruns. The gate builds the Web assets
 once and reuses the release-built massd for the controlled smoke harness.
@@ -79,6 +79,24 @@ its two Web-enabled Go fixtures once and runs the full browser suite.
 | Component Integration Testing | Core and MASS delivery and recovery, Trigger integration including DWS cutover, bounded pressure, and massd's controlled smoke harness. |
 | System Testing | massd public entrypoints and strict protocol playback, Superagent Issue continuation by an Agent fixture, and the browser suite. |
 
+Put component tests beside the code they exercise. Put component integration
+tests under `massd/tests/componentintegration`,
+`superagent/tests/componentintegration`, or
+`superagent/triggers/tests/componentintegration`. The SDK probes join that
+layer from `massd/examples/sdkprobe`. Put system tests under
+`massd/tests/system` or `superagent/tests/system`. Go discovers new tests in
+those directories through their packages. Playwright discovers its tests
+under `superagent/web/tests`.
+
+Use [the private test registry](../scripts/offline-test-private.mjs) when a
+test needs private access and belongs to a different layer from its package.
+Register its exact package and top-level test name, layer, configuration,
+module, private access, and condition for moving the test. Each mixed
+package shares one race test executable across the two jobs. The
+[offline guard registry](../scripts/offline-test-levels.mjs) records the
+exact skip reasons, including the two real-Agent tests that run only to
+verify their offline guards. The build rejects stale registrations.
+
 Select a scenario with `mise run test:system-integration -- SCENARIO` or
 `mise run test:acceptance -- SCENARIO`. Use `--help` after either task to list
 its scenarios. Use the guides to prepare the authorized Agent, model, Trigger,
@@ -91,8 +109,11 @@ channel, or deployment and verify the result.
 Each local gate run prints its directory under `.cache/ci/offline.*`. Use
 `mise run test:report -- REPORT_DIR` to rebuild its ISTQB summary. For a
 GitHub job artifact, append the job's layer key (`component`,
-`component-integration`, `system`, or `build`) to the same command. `cases.json` records the level, execution configuration, package or spec,
-case and subcase name, status, and elapsed time. Playwright also records the
+`component-integration`, `system`, or `build`) to the same command. Use the
+source commit in `REPORT_DIR/source-sha` to rebuild a saved report.
+`cases.json` records the level, execution configuration, package or spec,
+case and subcase name, status, elapsed time, and verified skip reason when
+present. Playwright also records the
 project. Use those fields to compare identities across runs. Inspect the
 `go.jsonl` and `playwright.json` logs for assertions, and `go-setup.log`,
 `packages.json`, `web-build.log`, and `playwright.log` for build, startup,
@@ -104,6 +125,12 @@ checks its observed test starts and package results against its selection.
 ```sh
 jq -r '.[] | select(.level == "System Testing") | [.configuration, .package, .test, .status] | @tsv' REPORT_DIR/cases.json
 ```
+
+For a clean layer rerun, use the same `test:*` entry with its bundle and a new
+report directory. The `selection.json` file lists the packages and expected
+top-level tests for the job. Use the package and full test name from
+`cases.json` for a focused Go rerun. Follow the owning test guide for any
+fixture settings.
 
 Use `timings.json` to compare elapsed times across runs with the same execution
 configuration and test identity. `summary.md` lists the slowest packages and

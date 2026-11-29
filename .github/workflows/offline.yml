@@ -43,7 +43,7 @@ jobs:
           { time mise run massd:build:massd; } 2>&1 | tee "$report/massd-build.log"
           { time mise run superagent:web:build; } 2>&1 | tee "$report/web-build.log"
           { time mise run check:static; } 2>&1 | tee "$report/static-checks.log"
-      - name: Build shared test binaries and plan the three test jobs
+      - name: Build shared fixtures and discover test packages
         shell: bash
         env:
           MISE_OFFLINE: "true"
@@ -111,7 +111,7 @@ jobs:
         run: |
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
           mise exec -- npm exec --prefix superagent/web -- playwright install --with-deps --no-shell chromium
-      - name: Run selected offline tests and verify the execution inventory
+      - name: Run the offline layer and verify the execution inventory
         env:
           LAYER: ${{ matrix.layer }}
           MISE_OFFLINE: "true"

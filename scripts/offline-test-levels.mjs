@@ -1,5 +1,3 @@
-import { privateGoTests } from './offline-test-private.mjs'
-
 const component = 'Component Testing'
 const integration = 'Component Integration Testing'
 const system = 'System Testing'
@@ -19,35 +17,36 @@ const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
   TestRoutingObserverBrowserFixture: /routing browser fixture ready endpoint=[^\r\n]*/g,
 }
-// Keep these selectors until their migration tickets move the tests or register
-// the remaining private cases. Each selector applies only to its old packages.
-const legacyLevels = {
-}
-
+// These cases exercise the offline guards and keep their original skip reasons.
 const guardedOfflineTests = {
   'massd/pkg/eventstore/file': {
-    TestEventStoreScaleAcceptance: 'scheduled performance suite',
+    TestEventStoreScaleAcceptance: { reason: 'opt-in disk/memory acceptance' },
   },
   [codexDiagnosis]: {
-    TestRecordingDiagnosticCodexMassSmoke: 'real Agent diagnostic on demand',
+    TestRecordingDiagnosticCodexMassSmoke: {
+      job: 'component',
+      reason: 'set MASS_DIAGNOSE_CODEX_MASS=1 for one real 60-second MASS/SDK smoke',
+    },
   },
   [smoke]: {
-    TestSmokePeerProcess: 'child of the controlled smoke harness',
+    TestSmokePeerProcess: { reason: 'run as a controlled smoke child' },
   },
   [corePerformance]: {
-    TestTriggerDispatchPerformance: 'scheduled performance suite',
+    TestTriggerDispatchPerformance: { reason: 'run mise run superagent:test:perf with a candidate executable' },
   },
   [browserFixturePackage]: {
-    ...Object.fromEntries(Object.keys(browserFixtures).map(test => [test, 'Playwright fixture configuration'])),
+    TestObserverBrowserFixture: { reason: 'explicit browser fixture only' },
+    TestRoutingObserverBrowserFixture: { reason: 'explicit routing browser fixture only' },
   },
   [watchdogCodex]: {
-    TestWatchdogRealCodex: 'real Agent on demand',
+    TestWatchdogRealCodex: {
+      job: 'component-integration',
+      reason: 'set SUPERAGENT_WATCHDOG_REAL_CODEX to the real Codex executable',
+    },
   },
-}
-
-const realAgentJobs = {
-  [`${codexDiagnosis} TestRecordingDiagnosticCodexMassSmoke`]: 'component',
-  [`${watchdogCodex} TestWatchdogRealCodex`]: 'component-integration',
+  'superagent/tests/componentintegration/core': {
+    TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
+  },
 }
 
 const packageTrees = {
@@ -73,29 +72,17 @@ function packageLevel(pkg) {
   return component
 }
 
-function goLevel(pkg, test) {
-  const top = test.split('/')[0]
-  if (Object.hasOwn(realAgentJobs, `${pkg} ${top}`)) return external
-  const registered = privateGoTests.find(entry => entry.package === pkg && entry.test === top)
-  if (registered) return registered.level
-  const legacy = legacyLevels[pkg]
-  if (legacy) return legacy(top)
-  return packageLevel(pkg)
-}
-
 const testJobs = {
   'component': component,
   'component-integration': integration,
   'system': system,
 }
 
-function goJob(pkg, test) {
-  const level = goLevel(pkg, test)
-  if (level === external) return realAgentJobs[`${pkg} ${test.split('/')[0]}`]
+function jobForLevel(level) {
   return Object.keys(testJobs).find(job => testJobs[job] === level)
 }
 
 export {
-  levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures, goLevel, goJob, packageLevel,
-  testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
+  levels, root, core, corePerformance, replay, smoke, superagentSystem, browserFixturePackage, browserFixtures,
+  packageLevel, jobForLevel, testJobs, integration, system, guardedOfflineTests,
 }
