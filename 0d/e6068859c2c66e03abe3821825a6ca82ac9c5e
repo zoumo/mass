@@ -1,0 +1,29 @@
+superagent/pkg/core/internal_event_dispatch.go
+  s_2d973d78059022::t_77f3f77cb2684d 26-29,167-172,241-242,245-246,268-273
+superagent/pkg/core/internal_event_store.go
+  s_2d973d78059022::t_cf51ffbc056e73 62-70,122-124
+superagent/pkg/core/outbox.go
+  s_2d973d78059022::t_56e221fbafd006 27-32
+superagent/pkg/core/roles.go
+  s_2d973d78059022::t_3b1e85178c7d7e 248-249
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_2d973d78059022::t_67a0ebb7caa4e7 85-94,106-109
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_2d973d78059022::t_a96c37d50c0e46 566-582,599,625,647,651,674
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0de6068859c2c66e03abe3821825a6ca82ac9c5e",
+  "prompts": {},
+  "sessions": {
+    "s_2d973d78059022": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a226b0-9097-75b3-a405-2b6bd3809f73",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
