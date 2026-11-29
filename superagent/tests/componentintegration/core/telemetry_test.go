@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,14 +154,21 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 }
 
 func TestCoreTelemetryExporterUnavailable(t *testing.T) {
+	var exports atomic.Int32
+	unavailable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		exports.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(unavailable.Close)
 	f := corefixture.New(t)
 	p := f.Start("OTEL_TRACES_EXPORTER=otlp", "OTEL_METRICS_EXPORTER=otlp",
-		"OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:0", "OTEL_BSP_SCHEDULE_DELAY=1", "OTEL_METRIC_EXPORT_INTERVAL=5")
+		"OTEL_EXPORTER_OTLP_ENDPOINT="+unavailable.URL, "OTEL_BSP_SCHEDULE_DELAY=1", "OTEL_METRIC_EXPORT_INTERVAL=5")
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("collector-unavailable"))
 	require.Equal(t, "accepted", receipt.Status)
 	started := time.Now()
 	p.Stop(t, false)
 	require.Less(t, time.Since(started), 8*time.Second)
+	require.Positive(t, exports.Load())
 }
 
 func TestCoreMCPEndpointTelemetry(t *testing.T) {
