@@ -29,6 +29,7 @@ const viewAttribute = 'superagent.observer.view'
 const outcomeAttribute = 'superagent.outcome'
 
 let sdk: ReturnType<typeof createTelemetry> | undefined
+let activeLiveConnections = 0
 
 export async function startObserverTelemetry() {
   try {
@@ -41,6 +42,7 @@ export async function startObserverTelemetry() {
       (!capabilities.traces && !capabilities.metrics)) return
     const { createTelemetry } = await import('./telemetry_sdk')
     sdk = createTelemetry({ traces: capabilities.traces, metrics: capabilities.metrics })
+    if (activeLiveConnections > 0) sdk.liveActive?.add(activeLiveConnections)
   } catch {
     return
   }
@@ -126,10 +128,14 @@ export async function observerRequest<T>(
 }
 
 export function liveConnected() {
+  activeLiveConnections++
   sdk?.liveActive?.add(1)
 }
 
 export function liveEnded(connected: boolean, outcome: Outcome) {
-  if (connected) sdk?.liveActive?.add(-1)
+  if (connected) {
+    activeLiveConnections--
+    sdk?.liveActive?.add(-1)
+  }
   sdk?.liveEnded?.add(1, { [outcomeAttribute]: outcome })
 }

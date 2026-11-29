@@ -45,7 +45,10 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	otlp := audit.startWebOTLPReceivers(t)
 	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
 	traces := corefixture.New(t).Start(otlp.env(true, false)...)
-	metrics := corefixture.New(t).Start(otlp.env(false, true)...)
+	metricsFixture := corefixture.New(t)
+	metricsFixture.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	metrics := metricsFixture.Start(otlp.env(false, true)...)
+	corefixture.WaitBinding(t, metrics, "router", "", "ready")
 	disabled := corefixture.New(t).Start(otlp.env(false, false)...)
 	both := corefixture.New(t).Start(otlp.env(true, true)...)
 	telemetryEndpoints := map[string]string{

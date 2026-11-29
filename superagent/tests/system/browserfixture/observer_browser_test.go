@@ -33,6 +33,7 @@ type observerBrowserAudit struct {
 	sends       atomic.Int64
 	webTraces   atomic.Int64
 	webMetrics  atomic.Int64
+	liveActive  atomic.Pointer[float64]
 }
 
 func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) bool {
@@ -158,7 +159,9 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	})
 	mux.HandleFunc("GET /web-telemetry", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]int64{"traces": audit.webTraces.Load(), "metrics": audit.webMetrics.Load()})
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"traces": audit.webTraces.Load(), "metrics": audit.webMetrics.Load(), "liveActive": audit.liveActive.Load(),
+		})
 	})
 	mux.HandleFunc("POST /emit-live", func(w http.ResponseWriter, r *http.Request) {
 		if err := emit(r.Context(), "Live before disconnect "+f.Token+" "+roleToken, false); err != nil {
