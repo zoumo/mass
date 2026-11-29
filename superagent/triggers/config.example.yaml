@@ -9,7 +9,6 @@ selfChat:
     - prefix: "记录 "
 # groups:
 #   - conversationId: NATIVE_GROUP_CONVERSATION_ID
-#     replyEnabled: true
 #     match:
 #       - contains: "请跟进"
 #       - regex: "^告警 [A-Z]+-[0-9]+"

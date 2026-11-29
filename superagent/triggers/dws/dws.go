@@ -76,9 +76,6 @@ func preflight(ctx context.Context, c dwsConfig) (string, error) {
 			return "", errors.New("DWS event consume contract drift")
 		}
 	}
-	if !c.repliesEnabled() {
-		return strings.Split(version, "\n")[0], nil
-	}
 	type contract struct {
 		command []string
 		flags   []string
@@ -86,13 +83,9 @@ func preflight(ctx context.Context, c dwsConfig) (string, error) {
 	checks := []contract{
 		{[]string{"chat", "+messages-reply"}, []string{"--message-id", "--ref-sender", "--open-dingtalk-id", "--group", "--content", "--idempotency-key", "--yes", "--profile", "--format"}},
 		{[]string{"chat", "+messages-query-send-status"}, []string{"--open-task-id", "--profile", "--format"}},
-	}
-	if c.Feedback != nil {
-		checks = append(checks,
-			contract{[]string{"chat", "+messages-add-text-emotion"}, []string{"--conversation-id", "--msg-id", "--emotion-id", "--emotion-name", "--text", "--background-id", "--yes"}},
-			contract{[]string{"chat", "message", "update-text-emotion"}, []string{"--conversation-id", "--message-id", "--old-emotion-id", "--emotion-id", "--emotion-name", "--text", "--background-id"}},
-			contract{[]string{"chat", "message", "list-emotion-replies"}, []string{"--msg-ids"}},
-		)
+		{[]string{"chat", "+messages-add-emoji"}, []string{"--conversation-id", "--msg-id", "--emoji", "--yes", "--profile", "--format"}},
+		{[]string{"chat", "+messages-remove-emoji"}, []string{"--conversation-id", "--msg-id", "--emoji", "--yes", "--profile", "--format"}},
+		{[]string{"chat", "message", "list-emotion-replies"}, []string{"--msg-ids", "--profile", "--format"}},
 	}
 	for _, check := range checks {
 		help, err := run(append(check.command, "--help")...)

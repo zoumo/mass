@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -18,38 +17,12 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 )
 
-type textEmotion struct {
-	ID           string `json:"emotionId" yaml:"emotionId"`
-	BackgroundID string `json:"backgroundId" yaml:"backgroundId"`
-	Name         string `json:"name" yaml:"name"`
-	Text         string `json:"text" yaml:"text"`
-}
-
-func (e textEmotion) valid() bool {
-	return validNativeID(e.ID) && validNativeID(e.BackgroundID) &&
-		strings.TrimSpace(e.Name) != "" && !strings.ContainsRune(e.Name, 0) &&
-		strings.TrimSpace(e.Text) != "" && !strings.ContainsRune(e.Text, 0)
-}
-
-func (e textEmotion) args() []string {
-	return []string{"--emotion-id", e.ID, "--emotion-name", e.Name, "--text", e.Text, "--background-id", e.BackgroundID}
-}
-
-type feedbackConfig struct {
-	StatePath string      `yaml:"statePath"`
-	Thinking  textEmotion `yaml:"thinking"`
-	Done      textEmotion `yaml:"done"`
-}
-
-func (c feedbackConfig) validate() error {
-	if !filepath.IsAbs(c.StatePath) || !c.Thinking.valid() || !c.Done.valid() || c.Thinking.ID == c.Done.ID {
-		return errors.New("feedback requires an absolute statePath and two distinct complete text emotion templates")
-	}
-	return nil
-}
-
 const (
-	feedbackStateVersion = 3
+	feedbackStateVersion = 4
+	thinkingEmoji        = "思考"
+	thinkingEmojiID      = "emotion_040"
+	doneEmoji            = "OK"
+	doneEmojiID          = "emotion_023"
 
 	feedbackAwaiting   = "awaiting_admission"
 	feedbackReady      = "ready"
@@ -61,8 +34,6 @@ const (
 type feedbackRecord struct {
 	Channel    nativeReplyTarget `json:"channel"`
 	ObservedAt time.Time         `json:"observedAt"`
-	Thinking   textEmotion       `json:"thinking"`
-	Done       textEmotion       `json:"done"`
 	Phase      string            `json:"phase"`
 	OutboxIDs  []string          `json:"outboxIds,omitempty"`
 }
@@ -85,14 +56,11 @@ type feedbackWorker struct {
 }
 
 func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceStore, log func(string, string)) (*feedbackWorker, func(), error) {
-	if c.Feedback == nil {
-		return nil, func() {}, nil
-	}
-	path := c.Feedback.StatePath
+	path := c.feedbackPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, errors.New("cannot create DWS feedback state directory")
 	}
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return nil, nil, errors.New("cannot open DWS feedback state lock")
 	}
@@ -114,7 +82,7 @@ func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceSt
 		}
 		if state.Version != feedbackStateVersion {
 			closeLock()
-			return nil, nil, errors.New("unsupported DWS feedback state version. Configure a new feedback.statePath")
+			return nil, nil, errors.New("unsupported DWS feedback state version. Use a fresh run directory")
 		}
 		if !state.validFor(c) {
 			closeLock()
@@ -142,8 +110,7 @@ func (s feedbackState) validFor(c dwsConfig) bool {
 		default:
 			return false
 		}
-		if key != feedbackKey(record.Channel) || record.ObservedAt.IsZero() || !record.Thinking.valid() ||
-			!record.Done.valid() || record.Thinking.ID == record.Done.ID {
+		if key != feedbackKey(record.Channel) || record.ObservedAt.IsZero() {
 			return false
 		}
 	}
@@ -151,7 +118,7 @@ func (s feedbackState) validFor(c dwsConfig) bool {
 }
 
 func (w *feedbackWorker) save() error {
-	path := w.config.Feedback.StatePath
+	path := w.config.feedbackPath()
 	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err
@@ -206,8 +173,7 @@ func (w *feedbackWorker) remember(target *nativeReplyTarget, observedAt time.Tim
 		return nil
 	}
 	w.state.Records[key] = feedbackRecord{
-		Channel: channel, ObservedAt: observedAt,
-		Thinking: w.config.Feedback.Thinking, Done: w.config.Feedback.Done, Phase: feedbackAwaiting,
+		Channel: channel, ObservedAt: observedAt, Phase: feedbackAwaiting,
 	}
 	if err := w.save(); err != nil {
 		delete(w.state.Records, key)
@@ -340,13 +306,9 @@ func (w *feedbackWorker) advance(ctx context.Context, record feedbackRecord) str
 		if code != "" || json.Unmarshal(raw, &receipt) != nil || receipt.MessageID == "" {
 			return feedbackAwaiting
 		}
-		phase := admittedFeedback(record, receipt, true)
-		if phase != feedbackReady {
-			return phase
-		}
+		return admittedFeedback(record, receipt, true)
 	}
-	delivered := w.replyDelivered(ctx, record)
-	if record.Phase == feedbackThinking && !delivered {
+	if record.Phase == feedbackThinking && !w.replyDelivered(ctx, record) {
 		return feedbackThinking
 	}
 	dwsCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -356,38 +318,35 @@ func (w *feedbackWorker) advance(ctx context.Context, record feedbackRecord) str
 		w.log("feedback_reaction_failed", "readback")
 		return record.Phase
 	}
-	if done && delivered && !thinking {
-		return feedbackDone
-	}
-	if thinking && !delivered {
-		return feedbackThinking
-	}
-	if delivered && thinking {
-		args := []string{
-			"chat", "message", "update-text-emotion", "--conversation-id", record.Channel.ConversationID,
-			"--message-id", record.Channel.MessageID, "--old-emotion-id", record.Thinking.ID,
+	if record.Phase == feedbackReady {
+		if !thinking {
+			w.changeEmoji(dwsCtx, record.Channel, "+messages-add-emoji", thinkingEmoji)
+			thinking, _, known = readEmotions(dwsCtx, w.config, record)
 		}
-		_, _ = dwsCall(dwsCtx, w.config, append(args, record.Done.args()...)...)
-	} else if !thinking && !done {
-		emotion := record.Thinking
-		if delivered {
-			emotion = record.Done
+		if known && thinking {
+			return feedbackThinking
 		}
-		args := []string{
-			"chat", "+messages-add-text-emotion", "--conversation-id", record.Channel.ConversationID,
-			"--msg-id", record.Channel.MessageID, "--yes",
+	} else {
+		// Confirm OK before removing 思考 so an interrupted replacement can resume.
+		if !done {
+			w.changeEmoji(dwsCtx, record.Channel, "+messages-add-emoji", doneEmoji)
+			thinking, done, known = readEmotions(dwsCtx, w.config, record)
 		}
-		_, _ = dwsCall(dwsCtx, w.config, append(args, emotion.args()...)...)
-	}
-	thinking, done, known = readEmotions(dwsCtx, w.config, record)
-	if known && done && delivered && !thinking {
-		return feedbackDone
-	}
-	if known && thinking {
-		return feedbackThinking
+		if known && done && thinking {
+			w.changeEmoji(dwsCtx, record.Channel, "+messages-remove-emoji", thinkingEmoji)
+			thinking, done, known = readEmotions(dwsCtx, w.config, record)
+		}
+		if known && done && !thinking {
+			return feedbackDone
+		}
 	}
 	w.log("feedback_reaction_failed", "write_unconfirmed")
 	return record.Phase
+}
+
+func (w *feedbackWorker) changeEmoji(ctx context.Context, target nativeReplyTarget, command, emoji string) {
+	_, _ = dwsCall(ctx, w.config, "chat", command, "--conversation-id", target.ConversationID,
+		"--msg-id", target.MessageID, "--emoji", emoji, "--yes")
 }
 
 func (w *feedbackWorker) replyDelivered(ctx context.Context, record feedbackRecord) bool {
@@ -433,22 +392,49 @@ func readEmotions(ctx context.Context, c dwsConfig, record feedbackRecord) (thin
 		Messages []struct {
 			MessageID string `json:"openMessageId"`
 			Reactions []struct {
-				ID           string `json:"emotionId"`
-				BackgroundID string `json:"backgroundId"`
+				ID    string            `json:"emotionId"`
+				Emoji string            `json:"emoji"`
+				Users []json.RawMessage `json:"replyUsers"`
 			} `json:"emotionReplyList"`
 		} `json:"messages"`
 	}
-	if !ok || result.Success == nil || !*result.Success || json.Unmarshal(result.Result, &body) != nil ||
+	if !ok || (result.Success != nil && !*result.Success) || result.Error != nil || json.Unmarshal(result.Result, &body) != nil ||
 		len(body.Messages) != 1 || body.Messages[0].MessageID != record.Channel.MessageID || body.Messages[0].Reactions == nil {
 		return false, false, false
 	}
 	for _, reaction := range body.Messages[0].Reactions {
-		switch {
-		case reaction.ID == record.Thinking.ID && reaction.BackgroundID == record.Thinking.BackgroundID:
-			thinking = true
-		case reaction.ID == record.Done.ID && reaction.BackgroundID == record.Done.BackgroundID:
-			done = true
+		isThinking := reaction.ID == thinkingEmojiID || reaction.Emoji == thinkingEmojiID || reaction.Emoji == thinkingEmoji
+		isDone := reaction.ID == doneEmojiID || reaction.Emoji == doneEmojiID || reaction.Emoji == doneEmoji
+		if !isThinking && !isDone {
+			continue
+		}
+		if reaction.Users == nil {
+			return false, false, false
+		}
+		for _, user := range reaction.Users {
+			if emojiByProfile(c, user) {
+				thinking = thinking || isThinking
+				done = done || isDone
+			}
 		}
 	}
 	return thinking, done, true
+}
+
+func emojiByProfile(c dwsConfig, user json.RawMessage) bool {
+	var id string
+	if json.Unmarshal(user, &id) == nil && id != "" {
+		return id == c.SelfID || id == c.AccountID
+	}
+	var identity struct {
+		OpenID  string `json:"openDingTalkId"`
+		Account string `json:"userId"`
+	}
+	if json.Unmarshal(user, &identity) != nil {
+		return false
+	}
+	if identity.OpenID != "" {
+		return identity.OpenID == c.SelfID
+	}
+	return identity.Account != "" && identity.Account == c.AccountID
 }

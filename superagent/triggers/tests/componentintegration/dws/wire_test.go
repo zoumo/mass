@@ -7,7 +7,6 @@ type dwsConfig struct {
 	Direct   *directConfig   `yaml:"direct,omitempty"`
 	SelfChat *selfChatConfig `yaml:"selfChat,omitempty"`
 	Groups   []groupConfig   `yaml:"groups,omitempty"`
-	Feedback *feedbackConfig `yaml:"feedback,omitempty"`
 
 	DatabasePath    string `yaml:"-"`
 	FixtureIdentity string `yaml:"-"`
@@ -25,26 +24,12 @@ type groupConfig struct {
 	ConversationID string      `yaml:"conversationId"`
 	Match          []matchRule `yaml:"match"`
 	Prompt         string      `yaml:"prompt,omitempty"`
-	ReplyEnabled   bool        `yaml:"replyEnabled,omitempty"`
 }
 
 type matchRule struct {
 	Prefix   *string `yaml:"prefix,omitempty"`
 	Contains *string `yaml:"contains,omitempty"`
 	Regex    *string `yaml:"regex,omitempty"`
-}
-
-type feedbackConfig struct {
-	StatePath string      `yaml:"statePath"`
-	Thinking  textEmotion `yaml:"thinking"`
-	Done      textEmotion `yaml:"done"`
-}
-
-type textEmotion struct {
-	ID           string `json:"emotionId" yaml:"emotionId"`
-	BackgroundID string `json:"backgroundId" yaml:"backgroundId"`
-	Name         string `json:"name" yaml:"name"`
-	Text         string `json:"text" yaml:"text"`
 }
 
 type statusSnapshot struct {

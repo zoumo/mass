@@ -119,12 +119,10 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 	chatType := "direct"
 	if target.group != nil {
 		chatType = "group"
-		if target.group.ReplyEnabled {
-			selfSent = e.SenderID == c.SelfID
-			reply = &nativeReplyTarget{
-				Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
-				ActorID: e.SenderID, Address: map[string]string{"groupOpenConversationId": e.ConversationID, "senderOpenDingtalkId": e.SenderID},
-			}
+		selfSent = e.SenderID == c.SelfID
+		reply = &nativeReplyTarget{
+			Type: "dws", ConversationID: e.ConversationID, MessageID: e.MessageID,
+			ActorID: e.SenderID, Address: map[string]string{"groupOpenConversationId": e.ConversationID, "senderOpenDingtalkId": e.SenderID},
 		}
 		if strings.TrimSpace(target.group.Prompt) != "" {
 			text = "<dws-source>\n" + dwsTextEscaper.Replace(e.Content) + "\n</dws-source>\n\n<group-context>\n" +
