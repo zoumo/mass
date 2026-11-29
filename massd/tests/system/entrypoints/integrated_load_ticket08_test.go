@@ -1,10 +1,8 @@
-package integration_test
+package entrypoints_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,53 +26,12 @@ func ticket08Daemon(t *testing.T, expectedShutdown ...string) *entrypointSuite {
 	t.Helper()
 	s := new(entrypointSuite)
 	s.SetT(t)
-	s.data = t.TempDir()
-	config := filepath.Join(s.data, "config.yaml")
-	require.NoError(t, os.WriteFile(config, []byte("listen: 127.0.0.1:0\n"), 0o600))
-	c, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-	t.Cleanup(cancel)
-	s.daemonCtx = c
-	s.daemon = exec.CommandContext(c, app, "--config", config, "--data", s.data)
-	s.daemon.Stderr = &s.stderr
-	out, err := s.daemon.StdoutPipe()
-	require.NoError(t, err)
-	require.NoError(t, s.daemon.Start())
-	t.Cleanup(func() {
-		if s.daemon.ProcessState == nil {
-			s.NoError(s.daemon.Process.Signal(syscall.SIGTERM))
-			done := make(chan error, 1)
-			go func() { done <- s.daemon.Wait() }()
-			select {
-			case err := <-done:
-				if len(expectedShutdown) == 0 {
-					s.NoError(err, s.stderr.String())
-				} else {
-					s.Error(err, "fault-injected native observation failure remains visible on shutdown")
-					s.Contains(s.stderr.String(), expectedShutdown[0])
-				}
-			case <-time.After(15 * time.Second):
-				_ = s.daemon.Process.Kill()
-				<-done
-				t.Error("owned daemon did not stop", s.stderr.String())
-			}
-		}
-		checkCtx, checkCancel := context.WithTimeout(context.Background(), time.Second)
-		defer checkCancel()
-		conn, err := (&net.Dialer{Timeout: 100 * time.Millisecond}).DialContext(checkCtx, "tcp", strings.TrimPrefix(strings.TrimSuffix(s.url, "/jsonrpc"), "ws://"))
-		if conn != nil {
-			_ = conn.Close()
-		}
-		s.Error(err, "owned listener released")
-		s.NoError(os.RemoveAll(s.data))
-		_, err = os.Stat(s.data)
-		s.True(os.IsNotExist(err))
-		t.Log("PASS owned daemon exit, listener and data cleanup readback")
-	})
-	var ready struct {
-		URL string `json:"url"`
+	s.prepareDaemon("listen: 127.0.0.1:0\n", 40*time.Second)
+	var shutdownError string
+	if len(expectedShutdown) != 0 {
+		shutdownError = expectedShutdown[0]
 	}
-	require.NoError(t, json.NewDecoder(out).Decode(&ready))
-	s.url = ready.URL
+	s.startDaemon(shutdownError)
 	return s
 }
 

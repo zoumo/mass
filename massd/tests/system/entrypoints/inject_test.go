@@ -1,4 +1,4 @@
-package integration_test
+package entrypoints_test
 
 import (
 	"bytes"

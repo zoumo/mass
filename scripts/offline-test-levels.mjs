@@ -9,7 +9,6 @@ const levels = [component, integration, system, external, acceptance]
 const root = 'github.com/zoumo/mass/'
 const core = 'superagent/pkg/core'
 const replay = 'massd/tests/simulation'
-const massIntegration = 'massd/tests/integration'
 const smoke = 'internal/testpeer/cmd/massd-smoke'
 const browserFixtures = {
   TestObserverBrowserFixture: /observer browser fixture ready at [^\r\n]*/g,
@@ -56,7 +55,6 @@ const packageTrees = {
   'superagent/tests/componentintegration': integration,
   'superagent/triggers/tests/componentintegration': integration,
   'massd/tests/system': system,
-  [massIntegration]: system, // Public daemon cases pending migration to the system tree.
   'superagent/tests/system': system,
   'massd/tests/systemintegration': external,
   'superagent/tests/systemintegration': external,
@@ -98,6 +96,6 @@ function goJob(pkg, test) {
 }
 
 export {
-  levels, root, core, replay, massIntegration, smoke, browserFixtures, goLevel, goJob, packageLevel,
+  levels, root, core, replay, smoke, browserFixtures, goLevel, goJob, packageLevel,
   testJobs, integration, system, guardedOfflineTests, privateGoTests, realAgentJobs,
 }
