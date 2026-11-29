@@ -283,7 +283,7 @@ func superagentBinary(t *testing.T) string {
 		return binary
 	}
 	binary := filepath.Join(t.TempDir(), "superagent")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../../cmd/superagent")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../../../cmd/superagent")
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOSUMDB=off", "GOWORK=off")
 	data, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", data)
@@ -306,7 +306,7 @@ func runCore(t *testing.T) (string, *sql.DB) {
 		require.NoError(t, server.Shutdown(ctx))
 		require.NoError(t, <-served)
 	})
-	db, err := sql.Open("sqlite", filepath.Join(dir, "core.sqlite"))
+	db, err := sql.Open("sqlite", filepath.Join(dir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	return server.Endpoint(), db

@@ -107,7 +107,11 @@ func TestComposeRejectsInvalidExternalMASS(t *testing.T) {
 		t.Run(tc.config, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "stack.yaml")
-			data := composeFixtureConfig(t, dir, "127.0.0.1:0", false, false) + "  massd: " + tc.config + "\n"
+			data := `core:
+  listen: 127.0.0.1:0
+  dataDir: ./core-state
+  externalURL: http://127.0.0.1:24370
+  massd: ` + tc.config + "\n"
 			require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
 			command := New()
 			command.SetArgs([]string{"compose", "--config", path})

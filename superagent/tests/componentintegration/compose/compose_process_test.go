@@ -1,4 +1,4 @@
-package subcommand
+package compose_test
 
 import (
 	"context"
@@ -22,6 +22,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/cmd/superagent/subcommand"
 	"github.com/zoumo/mass/massd"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -40,7 +41,7 @@ const (
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "watchdog" {
-		os.Exit(Execute())
+		os.Exit(subcommand.Execute())
 	}
 	if dir := os.Getenv(composeFixtureDir); dir != "" && len(os.Args) > 1 {
 		os.Exit(runComposeFixture(dir, os.Args[1:]))
@@ -82,7 +83,7 @@ func recordComposeEvent(dir, name string) {
 func runComposeFixture(dir string, args []string) int {
 	switch args[0] {
 	case "compose":
-		return Execute()
+		return subcommand.Execute()
 	case "serve":
 		if os.Getenv("TEST_COMPOSE_CORE_FIXTURE") != "" {
 			path := composeTokenPath(dir, "triggers.token")
@@ -101,7 +102,7 @@ func runComposeFixture(dir string, args []string) int {
 			return runComposeHTTPFixture(dir, "core")
 		}
 		recordComposeEvent(dir, "core:start")
-		code := Execute()
+		code := subcommand.Execute()
 		recordComposeEvent(dir, "core:stop")
 		return code
 	case "triggers":
@@ -130,7 +131,7 @@ func runComposeFixture(dir string, args []string) int {
 			recordComposeEvent(dir, role+":stop")
 			return 0
 		}
-		code := Execute()
+		code := subcommand.Execute()
 		recordComposeEvent(dir, role+":stop")
 		return code
 	case "--version", "event", "chat":
@@ -280,6 +281,14 @@ func composeFixtureAdmission(dir string, w http.ResponseWriter, r *http.Request)
 	recordComposeEvent(dir, "core:receipt")
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintln(w, `{"status":"accepted","messageId":"fixture-message","threadId":"fixture-thread","acceptedAt":"2026-11-22T10:00:00Z"}`)
+}
+
+// composeStartup is the public startup record emitted on stdout.
+type composeStartup struct {
+	Endpoint         string            `json:"endpoint"`
+	MassdEndpoint    string            `json:"massdEndpoint"`
+	Status           string            `json:"status"`
+	TriggerEndpoints map[string]string `json:"triggerEndpoints"`
 }
 
 type composeProcess struct {
@@ -459,7 +468,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 	if binary == "" {
 		binary = filepath.Join(t.TempDir(), "superagent")
 		build := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", binary, "./cmd/superagent")
-		build.Dir = "../../.."
+		build.Dir = "../../../.."
 		build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
 		out, err := build.CombinedOutput()
 		require.NoError(t, err, "%s", out)

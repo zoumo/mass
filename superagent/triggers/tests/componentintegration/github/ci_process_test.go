@@ -1,4 +1,4 @@
-package github
+package github_test
 
 import (
 	"fmt"
@@ -46,10 +46,10 @@ func TestGitHubDiscoveredPullTracksActionsAndStopsOnClosure(t *testing.T) {
 		switch q.connection() {
 		case "":
 			pull := githubFixturePull("fork-owner/sdk", q.Variables.Number, old)
-			pull.Mergeable = "MERGEABLE"
-			pull.PotentialMergeCommit = &githubCommitOID{OID: merge}
+			pull["mergeable"] = "MERGEABLE"
+			pull["potentialMergeCommit"] = map[string]string{"oid": merge}
 			if q.Variables.Number == 44 {
-				pull.State = "CLOSED"
+				pull["state"] = "CLOSED"
 			} else {
 				if unavailable.Load() {
 					w.WriteHeader(http.StatusServiceUnavailable)
@@ -57,11 +57,11 @@ func TestGitHubDiscoveredPullTracksActionsAndStopsOnClosure(t *testing.T) {
 				}
 				switch pullState.Load() {
 				case 1:
-					pull.State, pull.UpdatedAt = "MERGED", recent.Add(time.Second)
+					pull["state"], pull["updatedAt"] = "MERGED", recent.Add(time.Second)
 				case 2:
-					pull.State, pull.UpdatedAt = "OPEN", recent.Add(2*time.Second)
+					pull["state"], pull["updatedAt"] = "OPEN", recent.Add(2*time.Second)
 				case 3:
-					pull.State, pull.UpdatedAt = "CLOSED", recent.Add(3*time.Second)
+					pull["state"], pull["updatedAt"] = "CLOSED", recent.Add(3*time.Second)
 				}
 			}
 			githubFixtureObject(w, q, pull)
