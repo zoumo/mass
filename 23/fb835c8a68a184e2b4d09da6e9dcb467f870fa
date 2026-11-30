@@ -1,0 +1,55 @@
+massd/pkg/runtime/codex/load_test.go
+  s_4d6ab7cc09df7f::t_9572aff054c4df 4,11-13,46-80
+harness/modules/service/load.md
+  s_4d6ab7cc09df7f::t_c912c507a732d4 28-31,33,56-59
+  s_4d6ab7cc09df7f::t_34fbcf19b308b4 8,32
+  s_4d6ab7cc09df7f::t_f7c36f1708d1c0 44-45,65-67
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_4d6ab7cc09df7f::t_ec1f3a07b1e04a 20-22,72-74,209-216,219-221,245-265
+internal/testpeer/build.go
+  s_4d6ab7cc09df7f::t_941cc5ff8e4a79 17
+massd/pkg/runtime/agentrelay/history.go
+  s_4d6ab7cc09df7f::t_dea9ed862c499f 1-54
+massd/pkg/runtime/codex/driver.go
+  s_4d6ab7cc09df7f::t_5d175bb8a0929f 34
+harness/modules/runtime/runtime-driver.tsp
+  s_4d6ab7cc09df7f::t_c912c507a732d4 24-26
+massd/pkg/runtime/claude/load.go
+  s_4d6ab7cc09df7f::t_5d175bb8a0929f 80-82,93,101-103,125-131,159,171-172,177
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_4d6ab7cc09df7f::t_dea9ed862c499f 59-68,71,76
+massd/pkg/runtime/codex/load.go
+  s_4d6ab7cc09df7f::t_5d175bb8a0929f 11,36,65-67,69-70,96,104,113-114,116-119,121-122,124,142,162-163,168
+  s_4d6ab7cc09df7f::t_dd77ef3472df3c 102-103
+harness/log.md
+  s_4d6ab7cc09df7f::t_c912c507a732d4 5-6
+harness/modules/runtime/events.md
+  s_4d6ab7cc09df7f::t_34fbcf19b308b4 8,121
+  s_4d6ab7cc09df7f::t_c912c507a732d4 117-120
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_4d6ab7cc09df7f::t_a6611e68835c9f 5,158-164
+  s_4d6ab7cc09df7f::t_ec1f3a07b1e04a 174,214-245
+  s_4d6ab7cc09df7f::t_725dae14e8ced9 246
+internal/recordingtest/versions.go
+  s_4d6ab7cc09df7f::t_941cc5ff8e4a79 14-16
+go.mod
+  s_4d6ab7cc09df7f::t_47f481c9b5175a 25
+go.sum
+  s_4d6ab7cc09df7f::t_2bd53fac2bc89a 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23fb835c8a68a184e2b4d09da6e9dcb467f870fa",
+  "prompts": {},
+  "sessions": {
+    "s_4d6ab7cc09df7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d51-f49f-7591-9af2-b16df8c657b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
