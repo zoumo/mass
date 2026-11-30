@@ -5,7 +5,7 @@ namespace MASS.Design;
 /** 面向一种资源类型的元数据存储；不执行业务校验或 Agent 操作；当前不提供 JSON Patch。
  * 由配置选择唯一权威后端，默认 SQLite，可选文件；返回值均为资源快照。 */
 interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
-  /** 名称冲突则失败；生成 uid、createdAt、resourceVersion，初始化 generation=1。
+  /** 名称或 Session 原生 ID 冲突则失败。生成 uid、createdAt、resourceVersion，初始化 generation=1。
    * 输入包含完整初始 spec/status，系统维护的只读 metadata 不接受调用方赋值。 */
   @parameterVisibility(Lifecycle.Create)
   create(resource: Resource): Resource | OperationError;
@@ -19,14 +19,14 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
   list(query?: Query): ListResult | OperationError;
 
   /** 完整替换资源；以 metadata.resourceVersion 原子检查并发冲突，不存在则报错。
-   * namespace/name、uid、createdAt 不可修改；generation 由 Store 维护。
+   * namespace/name、uid、createdAt 和 Session 原生 ID 不可修改。generation 由 Store 维护。
    * 持久内容变化生成新 resourceVersion，只有 spec 变化递增 generation。
-   * 返回实际写入快照；不解析、合并或重放 JSON Patch。 */
+   * 版本有效且持久内容相同时返回原快照和版本。 */
   update(resource: Resource): Resource | OperationError;
 
   /** 原子比较预期 resourceVersion 并删除；版本不符则冲突且不修改。
    * 运行资源释放及引用检查由 Service 协调，不在本方法中调用 Driver。
-   * 资源不存在时的行为仍待定义。 */
+   * 资源不存在时返回未找到。 */
   delete(
     `namespace`: NamespaceName | "",
     name: ResourceName,

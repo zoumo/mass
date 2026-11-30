@@ -29,21 +29,24 @@ func readSQLAuthority(ctx context.Context, tx *sql.Tx) (format int, cursorKey st
 	return format, cursorKey, nil
 }
 
-func (s *Store) readSQL(ctx context.Context, tx *sql.Tx, markerFormat int) error {
+func validateSQLAuthority(ctx context.Context, tx *sql.Tx, markerFormat int) (string, error) {
 	format, cursorKey, err := readSQLAuthority(ctx, tx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	switch {
 	case format != previousAuthorityFormat && format != authorityFormat:
-		return &SQLiteFormatError{fmt.Sprintf("unsupported metadata authority format %d; use a new data directory", format)}
+		return "", &SQLiteFormatError{fmt.Sprintf("unsupported metadata authority format %d; use a new data directory", format)}
 	case markerFormat == previousAuthorityFormat:
-		return &SQLiteFormatError{"SQLite authority upgrade required; stop the writer and run massd migrate-metastore --data ABSOLUTE_DIR"}
+		return "", &SQLiteFormatError{"SQLite authority upgrade required; stop the writer and run massd migrate-metastore --data ABSOLUTE_DIR"}
 	case format != markerFormat:
-		return &SQLiteFormatError{fmt.Sprintf("SQLite authority format mismatch: marker is %d, database is %d", markerFormat, format)}
+		return "", &SQLiteFormatError{fmt.Sprintf("SQLite authority format mismatch: marker is %d, database is %d", markerFormat, format)}
 	}
-	s.data, err = readSQLSnapshot(ctx, tx, cursorKey, true)
-	return err
+	if err := checkSQLVersionColumns(ctx, tx); err != nil {
+		return "", err
+	}
+	_, err = readSQLSnapshot(ctx, tx, cursorKey, true)
+	return cursorKey, err
 }
 
 func readSQLSnapshot(ctx context.Context, tx *sql.Tx, cursorKey string, versioned bool) (snapshot, error) {

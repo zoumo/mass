@@ -1,0 +1,124 @@
+package metadata
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+func (s *Store) createSessionSQL(r resource.Session) (resource.Session, error) {
+	ctx := context.Background()
+	tx, err := s.beginSQLWrite(ctx)
+	if err != nil {
+		return r, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	r.Metadata, err = initialSession(r)
+	if err != nil {
+		return r, err
+	}
+	saved, payload, err := encodeSQLRecord(r)
+	if err != nil {
+		return resource.Session{}, err
+	}
+	m := saved.Metadata
+	_, err = tx.ExecContext(ctx, `INSERT INTO session
+		(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		key(m.Namespace, m.Name), saved.Status.SessionID, m.Namespace, m.Name, saved.Spec.RuntimeRef,
+		saved.Status.State, saved.Archived, payload, m.ResourceVersion)
+	if err != nil {
+		return resource.Session{}, mapSQLUniqueConflict(err)
+	}
+	if err := s.commitSQLWrite(tx); err != nil {
+		return resource.Session{}, err
+	}
+	return saved, nil
+}
+
+func (s *Store) updateSessionSQL(r resource.Session) (resource.Session, error) {
+	ctx := context.Background()
+	tx, err := s.beginSQLWrite(ctx)
+	if err != nil {
+		return r, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	ref := resource.SessionRef{Namespace: r.Metadata.Namespace, Name: r.Metadata.Name}
+	old, err := readSessionSQL(ctx, tx, ref)
+	if err != nil {
+		return r, err
+	}
+	version := r.Metadata.ResourceVersion
+	var changed bool
+	r.Metadata, changed, err = updatedSession(old, r)
+	if err != nil {
+		return r, err
+	}
+	if !changed {
+		return old, nil
+	}
+	saved, payload, err := encodeSQLRecord(r)
+	if err != nil {
+		return resource.Session{}, err
+	}
+	err = execSQLVersioned(ctx, tx, `UPDATE session SET runtime_ref = ?, state = ?, archived = ?, payload = ?, resource_version = ?
+		WHERE key = ? AND resource_version = ?`,
+		saved.Spec.RuntimeRef, saved.Status.State, saved.Archived, payload, saved.Metadata.ResourceVersion,
+		key(ref.Namespace, ref.Name), version)
+	if err != nil {
+		return resource.Session{}, err
+	}
+	if err := s.commitSQLWrite(tx); err != nil {
+		return resource.Session{}, err
+	}
+	return saved, nil
+}
+
+func (s *Store) deleteSessionSQL(ref resource.SessionRef, version string) error {
+	ctx := context.Background()
+	tx, err := s.beginSQLWrite(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	r, err := readSessionSQL(ctx, tx, ref)
+	if err != nil {
+		return err
+	}
+	if err := execSQLVersioned(ctx, tx, "DELETE FROM session WHERE key = ? AND resource_version = ?",
+		key(r.Metadata.Namespace, r.Metadata.Name), version); err != nil {
+		return err
+	}
+	return s.commitSQLWrite(tx)
+}
+
+func readSessionSQL(ctx context.Context, tx *sql.Tx, ref resource.SessionRef) (resource.Session, error) {
+	const selectSession = "SELECT " + sessionSQLColumns + ", resource_version FROM session"
+	var row *sql.Row
+	if ref.SessionID != "" {
+		row = tx.QueryRowContext(ctx, selectSession+" WHERE session_id = ?", ref.SessionID)
+	} else {
+		row = tx.QueryRowContext(ctx, selectSession+" WHERE namespace = ? AND name = ?", ref.Namespace, ref.Name)
+	}
+	k, r, err := scanSessionSQL(row, true)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return resource.Session{}, store.ErrNotFound
+	case err != nil:
+		return resource.Session{}, err
+	}
+	if err := validateSessionRecord(k, r); err != nil {
+		return resource.Session{}, fmt.Errorf("session %q: %w", k, err)
+	}
+	return r, nil
+}

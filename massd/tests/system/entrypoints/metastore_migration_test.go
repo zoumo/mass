@@ -54,7 +54,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	last, err := st.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "z-last"},
-		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+		Spec:     resource.SessionSpec{RuntimeRef: "codex"},
 		Status:   resource.SessionStatus{SessionID: "other", State: "offline"},
 	})
 	require.NoError(t, err)
@@ -137,6 +137,11 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	require.Equal(t, []resource.Session{last}, next.Items)
 	require.Empty(t, next.Next)
 	require.Equal(t, history, s.history(ref))
+	c := fixture.NewRPCClient(t, s.url, "")
+	var problem *runtime.OperationError
+	require.ErrorAs(t, c.DeleteRuntime(fixture.Context(t), "agent"), &problem)
+	require.Equal(t, "conflict", problem.Code)
+	require.Equal(t, "operation_rejected", problem.Reason)
 
 	s.call("session.unarchive", workflowParams{Session: ref}, nil)
 	var resumed resource.Session

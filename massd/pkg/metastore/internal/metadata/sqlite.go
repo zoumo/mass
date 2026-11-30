@@ -3,7 +3,6 @@ package metadata
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -43,9 +42,9 @@ func (e *SQLiteFormatError) Error() string { return e.message }
 
 // This database is the resource authority, never a disposable projection.
 type database struct {
-	db   *sql.DB
-	conn *sql.Conn
-	tx   *sql.Tx
+	db        *sql.DB
+	conn      *sql.Conn
+	cursorKey string
 }
 
 func (d *database) close() error {
@@ -138,7 +137,7 @@ func (s *Store) openSQL() error {
 		if err := s.initializeSQL(ctx); err != nil {
 			return err
 		}
-		return s.refreshSQL(authorityFormat)
+		return s.validateSQL(authorityFormat)
 	}
 	format, err := readAuthorityMarker(marker)
 	if err != nil {
@@ -147,7 +146,7 @@ func (s *Store) openSQL() error {
 	if err := s.sql.connect(ctx, path, s.readOnly); err != nil {
 		return err
 	}
-	return s.refreshSQL(format)
+	return s.validateSQL(format)
 }
 
 func readAuthorityMarker(path string) (int, error) {
@@ -202,51 +201,21 @@ func (s *Store) initializeSQL(ctx context.Context) error {
 	return fileio.SyncDirectory(s.dir)
 }
 
-func (s *Store) refreshSQL(markerFormat int) error {
+func (s *Store) validateSQL(markerFormat int) error {
 	ctx := context.Background()
 	tx, err := s.sql.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.readSQL(ctx, tx, markerFormat); err != nil {
-		return err
-	}
-	if err := checkSQLVersionColumns(ctx, tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func (s *Store) beginSQL() error {
-	ctx := context.Background()
-	tx, err := s.sql.conn.BeginTx(ctx, nil)
+	cursorKey, err := validateSQLAuthority(ctx, tx, markerFormat)
 	if err != nil {
 		return err
 	}
-	s.sql.tx = tx
-	return s.readSQL(ctx, tx, authorityFormat)
-}
-
-func (s *Store) rollbackSQL() {
-	if s.sql != nil && s.sql.tx != nil {
-		_ = s.sql.tx.Rollback()
-		s.sql.tx = nil
-	}
-}
-
-func (s *Store) commitSQL(next snapshot) error {
-	tx := s.sql.tx
-	if tx == nil {
-		return errors.New("metadata transaction required")
-	}
-	if err := syncSessionsSQL(tx, next, s.data); err != nil {
+	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if err := s.commitSQLWrite(tx); err != nil {
-		return err
-	}
-	s.data = next
+	s.sql.cursorKey = cursorKey
 	return nil
 }
 
@@ -291,38 +260,4 @@ func mapSQLUniqueConflict(err error) error {
 		}
 	}
 	return err
-}
-
-func syncSessionsSQL(tx *sql.Tx, next, previous snapshot) error {
-	ctx := context.Background()
-	for k, old := range previous.Sessions {
-		current, exists := next.Sessions[k]
-		if exists && current.Status.SessionID == old.Status.SessionID {
-			continue
-		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM session WHERE key = ?", k); err != nil {
-			return err
-		}
-	}
-	for k, r := range next.Sessions {
-		if old, exists := previous.Sessions[k]; exists && fileio.Equal(old, r) {
-			continue
-		}
-		b, err := json.Marshal(r)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO session
-			(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(key) DO UPDATE SET session_id = excluded.session_id, namespace = excluded.namespace,
-				name = excluded.name, runtime_ref = excluded.runtime_ref, state = excluded.state,
-				archived = excluded.archived, payload = excluded.payload, resource_version = excluded.resource_version`,
-			k, r.Status.SessionID, r.Metadata.Namespace, r.Metadata.Name, r.Spec.RuntimeRef, string(r.Status.State),
-			r.Archived, b, r.Metadata.ResourceVersion)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }

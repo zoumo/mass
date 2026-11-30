@@ -49,11 +49,15 @@ func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	_, err = writer.UpdateRuntime(changed)
 	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
 	require.ErrorContains(t, writer.DeleteRuntime("saved", original.Metadata.ResourceVersion), "outcome_unknown: reopen Store")
-	_, err = writer.CreateSession(resource.Session{
+	session := resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
 		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
-	})
+	}
+	_, err = writer.CreateSession(session)
 	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
+	_, err = writer.UpdateSession(session)
+	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
+	require.ErrorContains(t, writer.DeleteSession(resource.SessionRef{SessionID: "native"}, "version"), "outcome_unknown: reopen Store")
 	require.ErrorContains(t, writer.Reconcile(), "SQLite authority requires reopen")
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, writer.Close())
@@ -109,7 +113,7 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 		require.NoError(t, err)
 	}
 	// Damage an unrelated Runtime, a filtered-out Session, and the lookahead
-	// Session. Reads and Runtime writes can skip them. Reopening checks all rows.
+	// Session. Reads and writes can skip them. Reopening checks all rows.
 	_, err = s.sql.conn.ExecContext(t.Context(), `
 		UPDATE runtime SET payload = 'invalid payload' WHERE name = 'other';
 		UPDATE session SET payload = 'invalid payload' WHERE name IN ('b', 'c');
@@ -162,6 +166,24 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 	_, err = s.UpdateRuntime(r)
 	require.ErrorContains(t, err, "invalid character")
 	require.ErrorContains(t, s.DeleteRuntime("other", r.Metadata.ResourceVersion), "invalid character")
+
+	freshSession := resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "fresh"},
+		Status:   resource.SessionStatus{SessionID: "native/fresh", State: "offline"},
+	}
+	created, err := s.CreateSession(freshSession)
+	require.NoError(t, err)
+	saved.Archived = true
+	archived, err := s.UpdateSession(saved)
+	require.NoError(t, err)
+	require.True(t, archived.Archived)
+	require.NotEqual(t, saved.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
+	require.NoError(t, s.DeleteSession(resource.SessionRef{SessionID: "native/fresh"}, created.Metadata.ResourceVersion))
+
+	saved.Metadata.Name = "b"
+	_, err = s.UpdateSession(saved)
+	require.ErrorContains(t, err, "invalid character")
+	require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: "native/b"}, saved.Metadata.ResourceVersion), "invalid character")
 	require.NoError(t, s.Close())
 	requireMetadataReadsFail(t, s, "store closed")
 
@@ -261,27 +283,54 @@ func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
 	}
 }
 
-func TestSQLiteRejectsArchiveColumnMismatchOnWriteAndOpen(t *testing.T) {
+func TestSQLiteRejectsNonBooleanArchiveColumn(t *testing.T) {
 	dir := t.TempDir()
 	s, err := OpenSQLite(dir, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
-	saved, err := s.CreateSession(resource.Session{
+	_, err = s.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
 		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
 	})
 	require.NoError(t, err)
 	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 2")
 	require.ErrorContains(t, err, "session_archived_bool")
-	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 1")
-	require.NoError(t, err)
+}
 
-	saved.Archived = true
-	_, err = s.UpdateSession(saved)
-	require.ErrorContains(t, err, "session query columns do not match payload")
-	require.NoError(t, s.Close())
-	_, err = OpenSQLite(dir, true)
-	require.ErrorContains(t, err, "session query columns do not match payload")
+func TestSQLiteSessionWritesRejectInconsistentTarget(t *testing.T) {
+	for _, test := range []struct {
+		name, damage, diagnostic string
+	}{
+		{"version", "resource_version = 'damaged'", "session resource_version does not match payload"},
+		{"archive", "archived = 1", "session query columns do not match payload"},
+		{"runtime", "runtime_ref = 'damaged'", "session query columns do not match payload"},
+		{"state", "state = 'damaged'", "session query columns do not match payload"},
+		{"key", "key = 'one/other'", "invalid session record"},
+		{"metadata", "payload = json_set(payload, '$.metadata.generation', 0)", "invalid session record"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s, err := OpenSQLite(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, s.Close()) })
+			saved, err := s.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "saved"},
+				Spec:     resource.SessionSpec{RuntimeRef: "codex"},
+				Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+			})
+			require.NoError(t, err)
+			_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET "+test.damage+" WHERE name = 'saved'")
+			require.NoError(t, err)
+
+			_, err = s.UpdateSession(saved)
+			require.ErrorContains(t, err, test.diagnostic)
+			require.ErrorContains(t, s.DeleteSession(resource.SessionRef{Namespace: "one", Name: "saved"}, saved.Metadata.ResourceVersion), test.diagnostic)
+			require.ErrorContains(t, s.DeleteSession(resource.SessionRef{SessionID: "native"}, saved.Metadata.ResourceVersion), test.diagnostic)
+			require.NoError(t, s.Close())
+			_, err = OpenSQLite(dir, true)
+			require.ErrorContains(t, err, test.diagnostic)
+		})
+	}
 }
 
 func TestSQLiteRejectsOldAuthorityWithoutChangingIt(t *testing.T) {
@@ -330,7 +379,7 @@ func TestSessionDirectoryRejectsOldCursor(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, s.Close()) })
 			legacy := []byte(`{"kind":"sessions","query":{},"position":"one\u0000a\u0000uid"}`)
-			mac := hmac.New(sha256.New, []byte(s.data.CursorKey))
+			mac := hmac.New(sha256.New, []byte(s.sessionCursorKey()))
 			mac.Write(legacy)
 			after := base64.RawURLEncoding.EncodeToString(append(mac.Sum(nil), legacy...))
 			_, err = s.ListSessions(resource.SessionQuery{After: after})
