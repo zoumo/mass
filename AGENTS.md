@@ -1,12 +1,20 @@
 # Agent 入口
 
-[harness/index.md](harness/index.md) 是指导本项目当前演进和发展的唯一真相源。开始工作前，先读取 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试验收原则](harness/principles/testing.md)，再按任务读取架构、模块与 API 合同。
+[harness 入口](harness/index.md)是 MASS 设计与合同的唯一真相源。[根词汇表](GLOSSARY.md)解释领域术语。开始工作前，先读 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试与验收原则](harness/principles/testing.md)，再按任务查阅架构、模块与 API 合同。
 
-## harness 写入限制
+agent 写入 harness 须有人类明确授权，包括工具生成的改动。授权范围和变更时的处理见 [harness 写入授权](harness/AGENTS.md#harness-写入授权)。
 
-agent 只有在当前人类请求明确要求修改 harness 中的相关内容，或已事先征得人类同意时，才可写入 harness/。这包括新增、编辑、移动、重命名、删除和工具生成的改动。普通实现任务不自动授权修改 harness；已授权范围内无需重复确认。完整规则见 [harness 写入授权](harness/AGENTS.md#harness-写入授权)。
+## 工具与外部系统
 
-本文件提供知识入口、写入提醒和当前项目的实现操作说明。通用原则、项目设计和合同统一维护在 harness/；实现与其不一致时记录差距，不以既有实现覆盖设计。
+外部系统操作首先使用专用 CLI。先作有界的能力发现，按需核对可执行路径、版本、命令合同、认证账号、目标环境与资源。浏览器和 UI 自动化仅在人类明确要求，或已确认 CLI 不可用/缺少所需能力后使用，并说明具体原因。
+
+操作后读取权威状态验证结果。命令已提交、退出码为零或状态为 running 不等于最终完成。不得输出凭据或展开后的秘密；不得在未获明确指示时向他人发送消息。
+
+## 修改与验证
+
+修改前确认工作目录、分支与工作区状态。保留其他任务的修改、运行数据、认证材料和 scratch 证据，不覆盖、重置或批量清理无关内容。默认不引入兼容层。
+
+修改主干规则时，同时检查关联引用、合同和验收场景。根据改动运行必要检查，区分通过、失败和未验证。跨语言验收条件不得依赖某语言的私有函数或调度步骤。
 
 ## 新增数据库表
 
