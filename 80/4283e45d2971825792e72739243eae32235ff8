@@ -1,0 +1,50 @@
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 59-68,71,76
+go.mod
+  s_0f0c45d096e58d::t_b39e16e9ec4617 25
+harness/modules/service/load.md
+  s_0f0c45d096e58d::t_b39e16e9ec4617 8,28-33,44-45,56-59,65-67
+internal/testpeer/build.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 17
+harness/modules/runtime/runtime-driver.tsp
+  s_0f0c45d096e58d::t_b39e16e9ec4617 24-26
+massd/pkg/runtime/agentrelay/history.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 1-54
+massd/pkg/runtime/claude/load.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 80-82,93,101-103,125-131,159,171-172,177
+massd/pkg/runtime/codex/load.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 11,36,65-67,69-70,96,102-104,113-114,116-119,121-122,124,142,162-163,168
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 5,158-164,174,214-245
+  s_0f0c45d096e58d::t_f64023b3ed0af5 246
+massd/pkg/runtime/codex/load_test.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 4,11-13,46-80
+massd/pkg/runtime/codex/driver.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 34
+harness/log.md
+  s_0f0c45d096e58d::t_b39e16e9ec4617 5-6
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 20-22,72-74,209-216,219-221,245-265
+internal/recordingtest/versions.go
+  s_0f0c45d096e58d::t_b39e16e9ec4617 14-16
+harness/modules/runtime/events.md
+  s_0f0c45d096e58d::t_b39e16e9ec4617 8,117-121
+go.sum
+  s_0f0c45d096e58d::t_cbff95351c7359 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "804283e45d2971825792e72739243eae32235ff8",
+  "prompts": {},
+  "sessions": {
+    "s_0f0c45d096e58d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d09-a1a3-7210-95aa-dc73948b52b0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
