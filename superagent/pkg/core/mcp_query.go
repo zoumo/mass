@@ -118,13 +118,10 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			return nil, err
 		}
 		markMCPIssueTarget(ctx, q.IssueID)
-		if slices.Contains(q.Include, "reports") {
-			value["reports"], err = s.store.mcpExpansion(ctx, b, QueryRequest{Collection: "reports", IssueID: q.IssueID})
-			if err != nil {
-				return nil, err
-			}
-		} else {
+		if !slices.Contains(q.Include, "reports") {
 			delete(value, "reports")
+		} else if value["reports"] == nil {
+			value["reports"] = json.RawMessage(`[]`)
 		}
 		if !slices.Contains(q.Include, "pullRequests") {
 			delete(value, "pullRequests")
@@ -140,17 +137,18 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		return s.store.mcpRecord(ctx, b, "scheduled-tasks", q.ScheduledTaskID)
 	case "get_report":
 		var q struct {
+			IssueID  string `json:"issueId"`
 			ReportID string `json:"reportId"`
 		}
 		if err := decodeStrict(raw, &q); err != nil {
 			return nil, err
 		}
-		value, err := s.store.mcpRecord(ctx, b, "reports", q.ReportID)
+		if strings.TrimSpace(q.IssueID) == "" || strings.TrimSpace(q.ReportID) == "" {
+			return nil, problem("invalid_argument", "issueId and reportId are required")
+		}
+		value, err := s.store.getIssueReport(ctx, q.IssueID, q.ReportID, &b, false)
 		if err == nil {
-			var issueID string
-			if json.Unmarshal(value["issueId"], &issueID) == nil {
-				markMCPIssueTarget(ctx, issueID)
-			}
+			markMCPIssueTarget(ctx, q.IssueID)
 		}
 		return value, err
 	}

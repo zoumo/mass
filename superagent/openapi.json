@@ -1224,7 +1224,7 @@
           },
           "reports": {
             "items": {
-              "$ref": "#/components/schemas/Report"
+              "$ref": "#/components/schemas/ReportReadProjection"
             },
             "type": [
               "array",
@@ -1259,6 +1259,15 @@
           "topicTitle": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "traceAssociations": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAssociationProjection"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -2049,80 +2058,6 @@
         ],
         "type": "object"
       },
-      "Report": {
-        "additionalProperties": true,
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "details": {
-            "type": "string"
-          },
-          "eventId": {
-            "type": "string"
-          },
-          "evidence": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "goalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "historical": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "issueId": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "questions": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "sequence": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "sessionBindingId": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "topicId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "topicId",
-          "issueId",
-          "sessionBindingId",
-          "sequence",
-          "kind",
-          "summary",
-          "createdAt",
-          "eventId",
-          "historical"
-        ],
-        "type": "object"
-      },
       "ReportReadProjection": {
         "additionalProperties": true,
         "properties": {
@@ -2172,10 +2107,6 @@
               "null"
             ]
           },
-          "sequence": {
-            "format": "int64",
-            "type": "integer"
-          },
           "sessionBindingId": {
             "type": "string"
           },
@@ -2184,6 +2115,15 @@
           },
           "topicId": {
             "type": "string"
+          },
+          "traceAssociations": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAssociationProjection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2192,7 +2132,6 @@
           "topicId",
           "issueId",
           "sessionBindingId",
-          "sequence",
           "kind",
           "summary",
           "createdAt",
@@ -6004,15 +5943,6 @@
                           "reopening": {
                             "$ref": "#/components/schemas/LifecycleChange"
                           },
-                          "reports": {
-                            "items": {
-                              "$ref": "#/components/schemas/Report"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
                           "resolvedBlockers": {
                             "items": {
                               "$ref": "#/components/schemas/Blocker"
@@ -6041,6 +5971,15 @@
                           "topicTitle": {
                             "type": [
                               "string",
+                              "null"
+                            ]
+                          },
+                          "traceAssociations": {
+                            "items": {
+                              "$ref": "#/components/schemas/TraceAssociationProjection"
+                            },
+                            "type": [
+                              "array",
                               "null"
                             ]
                           },
@@ -6347,6 +6286,143 @@
           }
         },
         "summary": "Read Issue",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/issues/{issueId}/reports/{reportId}": {
+      "get": {
+        "operationId": "getReport",
+        "parameters": [
+          {
+            "description": "Include recorded Trace associations",
+            "in": "query",
+            "name": "trace",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reportId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReadProjection"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read Issue Report",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getReportHead",
+        "parameters": [
+          {
+            "description": "Include recorded Trace associations",
+            "in": "query",
+            "name": "trace",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "reportId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read Issue Report",
         "tags": [
           "Core"
         ]
@@ -7045,327 +7121,6 @@
           }
         ],
         "summary": "Record an Outbox delivery outcome using the expected state",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/reports": {
-      "get": {
-        "operationId": "listReports",
-        "parameters": [
-          {
-            "description": "Maximum records per page",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Filter Reports by Issue",
-            "in": "query",
-            "name": "issueId",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Return the resource preview projection",
-            "in": "query",
-            "name": "preview",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use newest to read in reverse chronological order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Use newest to read in reverse chronological order",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "$ref": "#/components/schemas/ReportReadProjection"
-                      },
-                      "type": "array"
-                    },
-                    "nextCursor": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "items"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List reports",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "listReportsHead",
-        "parameters": [
-          {
-            "description": "Maximum records per page",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Filter Reports by Issue",
-            "in": "query",
-            "name": "issueId",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Return the resource preview projection",
-            "in": "query",
-            "name": "preview",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use newest to read in reverse chronological order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Use newest to read in reverse chronological order",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List reports",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/reports/{reportId}": {
-      "get": {
-        "operationId": "getReport",
-        "parameters": [
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reportId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportReadProjection"
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource not found"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Report",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "getReportHead",
-        "parameters": [
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reportId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "description": "Resource not found"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Report",
         "tags": [
           "Core"
         ]

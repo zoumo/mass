@@ -332,23 +332,35 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 		ready = report
 	}
 	require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), 4)
-	require.Len(t, corefixture.Page(t, p, "reports").Items, 4)
+	require.Len(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+started.Issue.ID).Reports, 4)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+started.Issue.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+mainBinding.OwnerID).Status)
 	review := mcpWork[struct {
 		core.Report
 		Current bool `json:"current"`
-	}](t, topic, "get_report", map[string]string{"reportId": ready.ID})
+	}](t, topic, "get_report", map[string]string{"issueId": started.Issue.ID, "reportId": ready.ID})
 	require.Empty(t, review.SessionBindingID)
 	require.True(t, review.Current)
 	review.SessionBindingID = ready.SessionBindingID
 	require.Equal(t, ready, review.Report)
-	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "reports/"+ready.ID))
-	mcpWorkError(t, foreign, "get_report", "not_found", map[string]string{"reportId": ready.ID})
+	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "issues/"+ready.IssueID+"/reports/"+ready.ID))
+	mcpWorkError(t, foreign, "get_report", "not_found", map[string]string{"issueId": started.Issue.ID, "reportId": ready.ID})
 	withReports := mcpWork[core.Issue](t, topic, "get_issue", map[string]any{
 		"issueId": started.Issue.ID, "include": []string{"reports"},
 	})
 	require.Len(t, withReports.Reports, 4)
+	for i, r := range withReports.Reports {
+		require.Empty(t, r.SessionBindingID)
+		require.Equal(t, fmt.Sprintf("%s-r%d", started.Issue.ID, i+1), r.ID)
+	}
+	mcpWorkError(t, topic, "get_report", "invalid_argument", map[string]string{"issueId": started.Issue.ID})
+	mcpWorkError(t, topic, "get_report", "invalid_argument", map[string]string{"reportId": ready.ID})
+	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": started.Issue.ID, "reportId": foreignIssue.Issue.ID + "-r1"})
+	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": foreignIssue.Issue.ID, "reportId": ready.ID})
+	for _, path := range []string{"reports", "reports?issueId=" + started.Issue.ID, "reports/" + ready.ID, "issues/" + started.Issue.ID + "/reports", "issues/" + foreignIssue.Issue.ID + "/reports/" + ready.ID} {
+		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, core.APIPrefix+"/"+path, "", nil)
+		require.Equal(t, http.StatusNotFound, status, path)
+	}
 	mcpWorkError(t, foreign, "get_issue", "not_found", map[string]any{
 		"issueId": started.Issue.ID, "include": []string{"reports"},
 	})
@@ -442,7 +454,8 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	history, err := json.Marshal(output)
 	require.NoError(t, err)
 	require.Contains(t, string(history), "This is ordinary model output.")
-	require.Empty(t, corefixture.Page(t, p, "reports?issueId="+second.Issue.ID).Items)
+	require.Empty(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+second.Issue.ID).Reports)
+	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": second.Issue.ID, "reportId": ready.ID})
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+second.Issue.ID).Status)
 	mcpWorkError(t, topic, "topic_complete", "failed_precondition", acceptance("accept-topic", 1, ready.ID))
 	mcpWork[core.WorkReceipt](t, topic, "issue_complete", core.CompleteIssueRequest{IssueID: second.Issue.ID, CompleteRequest: acceptance("accept-second", second.Issue.Revision, "notes/check.txt")})
@@ -512,14 +525,12 @@ func TestIssueReportCommitCrash(t *testing.T) {
 			if stage == "report_after_commit" {
 				expected = 1
 			}
-			require.Len(t, corefixture.Page(t, p, "reports").Items, expected)
 			require.Len(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+work.Issue.ID).Reports, expected)
 			require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), expected)
 			roleClient := startRoleMCP(t, f, binding)
 			saved := mcpWork[core.Report](t, roleClient, "submit_report", r)
 			require.Equal(t, "mass-t1-i1-r1", saved.ID)
 			require.Equal(t, saved, mcpWork[core.Report](t, roleClient, "submit_report", r))
-			require.Len(t, corefixture.Page(t, p, "reports").Items, 1)
 			require.Equal(t, []core.Report{saved}, corefixture.ReadRecord[core.Issue](t, p, "issues/"+work.Issue.ID).Reports)
 			require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), 1)
 			require.Equal(t, topic.OwnerID, corefixture.WaitWorkEvent(t, p, saved.EventID, "sent").Recipient.TopicID)
