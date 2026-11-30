@@ -97,8 +97,8 @@ func (d snapshot) validate() error {
 	}
 	ids := map[string]resource.Session{}
 	for k, r := range d.Runtimes {
-		if k != r.Metadata.Name || r.Metadata.Namespace != "" || r.Metadata.UID == "" || r.Metadata.ResourceVersion == "" || r.Metadata.Generation == 0 || r.Metadata.CreatedAt.IsZero() {
-			return errors.New("invalid runtime record")
+		if err := validateRuntimeRecord(k, r); err != nil {
+			return err
 		}
 	}
 	for k, r := range d.Sessions {
@@ -113,6 +113,14 @@ func (d snapshot) validate() error {
 			return errors.New("duplicate native session identity")
 		}
 		ids[r.Status.SessionID] = r
+	}
+	return nil
+}
+
+func validateRuntimeRecord(name string, r resource.Runtime) error {
+	m := r.Metadata
+	if name != m.Name || m.Namespace != "" || m.UID == "" || m.ResourceVersion == "" || m.Generation == 0 || m.CreatedAt.IsZero() {
+		return errors.New("invalid runtime record")
 	}
 	return nil
 }
@@ -197,7 +205,9 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.createRuntimeSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err
@@ -205,10 +215,7 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	if _, ok := n.Runtimes[r.Metadata.Name]; ok {
 		return r, store.ErrConflict
 	}
-	if r.Metadata.Namespace != "" || r.Metadata.Name == "" {
-		return r, runtime.InvalidArgument("invalid runtime key")
-	}
-	r.Metadata, err = initial(r.Metadata)
+	r.Metadata, err = initialRuntime(r.Metadata)
 	if err != nil {
 		return r, err
 	}
@@ -218,6 +225,13 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 		return resource.Runtime{}, err
 	}
 	return fileio.CopyValue(r)
+}
+
+func initialRuntime(m resource.Metadata) (resource.Metadata, error) {
+	if m.Namespace != "" || m.Name == "" {
+		return m, runtime.InvalidArgument("invalid runtime key")
+	}
+	return initial(m)
 }
 
 func (s *Store) GetRuntime(name string) (resource.Runtime, error) {
@@ -244,7 +258,9 @@ func (s *Store) UpdateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.updateRuntimeSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err

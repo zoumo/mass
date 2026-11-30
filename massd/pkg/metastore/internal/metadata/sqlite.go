@@ -11,11 +11,13 @@ import (
 	"path/filepath"
 
 	_ "embed"
-	_ "modernc.org/sqlite"
 
 	"github.com/google/uuid"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 const (
@@ -238,50 +240,67 @@ func (s *Store) commitSQL(next snapshot) error {
 	if tx == nil {
 		return errors.New("metadata transaction required")
 	}
-	if err := s.syncMetadata(tx, next, s.data); err != nil {
+	if err := syncSessionsSQL(tx, next, s.data); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		s.uncertain = true
-		return fmt.Errorf("outcome_unknown: metadata authority commit: %w", err)
+	if err := s.commitSQLWrite(tx); err != nil {
+		return err
 	}
 	s.data = next
 	return nil
 }
 
-func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
-	ctx := context.Background()
-	// Replace only changed resource rows.
-	for name := range previous.Runtimes {
-		if _, exists := next.Runtimes[name]; !exists {
-			if _, err := tx.ExecContext(ctx, "DELETE FROM runtime WHERE name = ?", name); err != nil {
-				return err
-			}
+// The caller holds the Store mutex through commit or rollback.
+func (s *Store) beginSQLWrite(ctx context.Context) (*sql.Tx, error) {
+	if err := s.usable(true); err != nil {
+		return nil, err
+	}
+	return s.sql.conn.BeginTx(ctx, nil)
+}
+
+func (s *Store) commitSQLWrite(tx *sql.Tx) error {
+	if err := tx.Commit(); err != nil {
+		s.uncertain = true
+		return fmt.Errorf("outcome_unknown: metadata authority commit: %w", err)
+	}
+	return nil
+}
+
+// Conditional writes first verify that the target exists in the transaction.
+func execSQLVersioned(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return store.ErrConflict
+	}
+	return nil
+}
+
+func mapSQLUniqueConflict(err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		switch sqliteErr.Code() {
+		case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+			return store.ErrConflict
 		}
 	}
+	return err
+}
+
+func syncSessionsSQL(tx *sql.Tx, next, previous snapshot) error {
+	ctx := context.Background()
 	for k, old := range previous.Sessions {
 		current, exists := next.Sessions[k]
 		if exists && current.Status.SessionID == old.Status.SessionID {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM session WHERE key = ?", k); err != nil {
-			return err
-		}
-	}
-	for name, r := range next.Runtimes {
-		if old, exists := previous.Runtimes[name]; exists && fileio.Equal(old, r) {
-			continue
-		}
-		b, err := json.Marshal(r)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO runtime (name, type, state, payload, resource_version)
-			VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT(name) DO UPDATE SET type = excluded.type, state = excluded.state,
-				payload = excluded.payload, resource_version = excluded.resource_version`,
-			name, r.Spec.Type, r.Status.State, b, r.Metadata.ResourceVersion)
-		if err != nil {
 			return err
 		}
 	}

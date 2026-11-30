@@ -161,7 +161,9 @@ func (s *Store) listFileSessions(q resource.SessionQuery, after sessionPosition,
 func (s *Store) DeleteRuntime(name, version string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.deleteRuntimeSQL(name, version)
+	}
 	n, err := s.next()
 	if err != nil {
 		return err
