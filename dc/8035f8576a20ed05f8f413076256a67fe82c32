@@ -1,0 +1,19 @@
+massd/pkg/runtime/claude/load.go
+  s_4409a7884b54df::t_65d653a8f5d7a3 133-134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dc8035f8576a20ed05f8f413076256a67fe82c32",
+  "prompts": {},
+  "sessions": {
+    "s_4409a7884b54df": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d96-19ed-7713-a988-a9929eb05e1e",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
