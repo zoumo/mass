@@ -1,0 +1,71 @@
+massd/pkg/runtime/agentrelay/relay.go
+  s_0f0c45d096e58d::t_aa4776839acf52 12,29,35-43,45-47,62-64,74-76,84-90,127-128,135-194,217-220,224,231-257
+massd/pkg/runtime/codex/load.go
+  s_0f0c45d096e58d::t_aa4776839acf52 96,113,116,137-150,155
+massd/pkg/runtime/codex/load_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 52,54
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_0f0c45d096e58d::t_aa4776839acf52 9,22,255-262,267,349-361
+  s_0f0c45d096e58d::t_d2b70af041e31a 362-363
+massd/pkg/runtime/codex/lifecycle_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 121
+internal/recordingtest/versions.go
+  s_0f0c45d096e58d::t_aa4776839acf52 15-16
+massd/pkg/runtime/claude/driver.go
+  s_0f0c45d096e58d::t_aa4776839acf52 321,397-399,405,411-414,420
+massd/pkg/runtime/agentrelay/relay_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 120-142
+massd/pkg/events/events.go
+  s_0f0c45d096e58d::t_aa4776839acf52 78-79
+harness/modules/runtime/events.md
+  s_0f0c45d096e58d::t_aa4776839acf52 8,117-122
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 7,9,249-333
+  s_0f0c45d096e58d::t_934585137cea51 334-336
+harness/log.md
+  s_0f0c45d096e58d::t_aa4776839acf52 5-6
+massd/pkg/events/events_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 11,58-75
+  s_0f0c45d096e58d::t_fade9b74d7d357 76-77
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 5,14,23,30-31,64,67,72,94-100
+internal/testpeer/build.go
+  s_0f0c45d096e58d::t_aa4776839acf52 17
+harness/modules/service/load.md
+  s_0f0c45d096e58d::t_aa4776839acf52 8,28-30,55-58,60-62,78-82,137-138
+massd/pkg/runtime/claude/session_test.go
+  s_0f0c45d096e58d::t_aa4776839acf52 141,150
+harness/typespec/README.md
+  s_0f0c45d096e58d::t_aa4776839acf52 8-9,33
+massd/pkg/runtime/claude/load.go
+  s_0f0c45d096e58d::t_aa4776839acf52 5,11,95,127-130,133-134,147-163,177
+harness/modules/runtime/runtime-driver.tsp
+  s_0f0c45d096e58d::t_aa4776839acf52 25-26
+harness/modules/runtime/session-events.tsp
+  s_0f0c45d096e58d::t_aa4776839acf52 19,22
+massd/pkg/runtime/codex/driver.go
+  s_0f0c45d096e58d::t_aa4776839acf52 350,364,369-370,373-375,377,382,387-389
+massd/pkg/service/load.go
+  s_0f0c45d096e58d::t_aa4776839acf52 274,311-314,344,353-372
+  s_0f0c45d096e58d::t_d07705f7007fa9 373-374
+go.mod
+  s_0f0c45d096e58d::t_aa4776839acf52 25
+go.sum
+  s_0f0c45d096e58d::t_30ee0a57977264 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "516d0d0ffd56d95cac925add4767754847ff999d",
+  "prompts": {},
+  "sessions": {
+    "s_0f0c45d096e58d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d09-a1a3-7210-95aa-dc73948b52b0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
