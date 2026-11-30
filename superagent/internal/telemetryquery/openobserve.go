@@ -18,14 +18,6 @@ var (
 	traceAttributeColumn = strings.NewReplacer(".", "_", "-", "_")
 )
 
-// TraceClient reads trace spans from a configured backend.
-type TraceClient struct {
-	endpoint string
-	stream   string
-	http     queryHTTP
-	inFlight chan struct{}
-}
-
 // NewOpenObserveTraceClient accepts a validated URL for the organization API.
 func NewOpenObserveTraceClient(endpoint *url.URL, stream string, auth BasicAuth) (*TraceClient, error) {
 	path := strings.TrimRight(endpoint.EscapedPath(), "/")
@@ -45,16 +37,9 @@ func NewOpenObserveTraceClient(endpoint *url.URL, stream string, auth BasicAuth)
 	}
 	search := endpoint.JoinPath("_search")
 	search.RawQuery = "type=traces"
-	return &TraceClient{
-		endpoint: search.String(), stream: stream, http: newQueryHTTP(auth), inFlight: make(chan struct{}, 4),
-	}, nil
-}
-
-// Close releases idle connections owned by the client.
-func (c *TraceClient) Close() {
-	if c != nil {
-		c.http.client.CloseIdleConnections()
-	}
+	return newTraceClient(auth, func(ctx context.Context, client queryHTTP, query TraceQuery) (TraceResult, error) {
+		return searchOpenObserve(ctx, client, search.String(), stream, query)
+	}), nil
 }
 
 type traceSearchHit struct {
@@ -68,15 +53,15 @@ type traceSearchHit struct {
 	Status     int    `json:"status_code"`
 }
 
-func (c *TraceClient) searchOpenObserve(ctx context.Context, query TraceQuery) (TraceResult, error) {
+func searchOpenObserve(ctx context.Context, client queryHTTP, endpoint, stream string, query TraceQuery) (TraceResult, error) {
 	payload, err := json.Marshal(map[string]any{"query": map[string]any{
-		"sql":        `SELECT * FROM "` + c.stream + `" WHERE trace_id = '` + query.ID + `' ORDER BY start_time,span_id`,
+		"sql":        `SELECT * FROM "` + stream + `" WHERE trace_id = '` + query.ID + `' ORDER BY start_time,span_id`,
 		"start_time": query.Start.UnixMicro(), "end_time": query.End.UnixMicro(), "from": 0, "size": query.Limit + 1,
 	}, "search_type": "ui", "timeout": 10})
 	if err != nil {
 		return TraceResult{}, errors.New("cannot encode Trace query")
 	}
-	response, err := c.http.do(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	response, err := client.do(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return TraceResult{}, errors.New("cannot connect to Trace query source")
 	}
@@ -89,8 +74,7 @@ func (c *TraceClient) searchOpenObserve(ctx context.Context, query TraceQuery) (
 		Total   int               `json:"total"`
 		Partial bool              `json:"is_partial"`
 	}
-	const maxBytes = 8 << 20
-	if decodeLimitedJSON(response.Body, maxBytes, &page) != nil || page.Hits == nil {
+	if decodeLimitedJSON(response.Body, maxTraceResponseBytes, &page) != nil || page.Hits == nil {
 		return TraceResult{}, errors.New("invalid or oversized Trace search response")
 	}
 	result := TraceResult{

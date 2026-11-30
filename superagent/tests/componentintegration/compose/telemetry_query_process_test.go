@@ -154,6 +154,9 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 				{"missing organization path", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/proxy}", "traceQuery.endpoint"},
 				{"legacy organization field", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default, organization: default}", "traceQuery.organization"},
 				{"invalid stream", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default, stream: invalid-name}", "traceQuery.stream"},
+				{"Tempo stream", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, stream: traces}", "traceQuery.stream"},
+				{"Tempo empty stream", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, stream: ''}", "traceQuery.stream"},
+				{"Tempo organization", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, organization: default}", "traceQuery.organization"},
 				{"missing credentials", "metricsQuery: {endpoint: http://127.0.0.1:1, credentialFile: ./missing.txt}", "metricsQuery.credentialFile"},
 				{"non-private credentials", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default, credentialFile: ./public.txt}", "traceQuery.credentialFile"},
 			} {

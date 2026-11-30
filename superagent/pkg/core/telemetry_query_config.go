@@ -47,6 +47,9 @@ func takeTelemetryQueryConfig(c *Config, fields map[string]any, resolve func(str
 		}
 	}
 	if traces != nil {
+		if _, specified := traces["stream"]; traces["backend"] == "tempo" && specified {
+			return problem("invalid_argument", "traceQuery.stream is only supported by openobserve")
+		}
 		c.TraceQuery = &TraceQueryConfig{
 			Backend: traces["backend"], Endpoint: traces["endpoint"], Stream: traces["stream"],
 			CredentialFile: resolve(traces["credentialFile"]),
@@ -104,12 +107,21 @@ func openTraceQuery(config *TraceQueryConfig) (*telemetryquery.TraceClient, erro
 	if config == nil {
 		return nil, nil
 	}
-	if config.Backend != "openobserve" {
-		return nil, problem("invalid_argument", "traceQuery.backend must be openobserve")
+	switch config.Backend {
+	case "openobserve":
+	case "tempo":
+		if config.Stream != "" {
+			return nil, problem("invalid_argument", "traceQuery.stream is only supported by openobserve")
+		}
+	default:
+		return nil, problem("invalid_argument", "traceQuery.backend must be openobserve or tempo")
 	}
 	endpoint, auth, err := loadQuerySettings("traceQuery", config.Endpoint, config.CredentialFile)
 	if err != nil {
 		return nil, err
+	}
+	if config.Backend == "tempo" {
+		return telemetryquery.NewTempoTraceClient(endpoint, auth), nil
 	}
 	query, err := telemetryquery.NewOpenObserveTraceClient(endpoint, config.Stream, auth)
 	if err != nil {
