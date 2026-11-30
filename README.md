@@ -168,7 +168,7 @@ See [Build and check MASS](docs/development.md) for tool setup, offline caches, 
 | [Glossary](GLOSSARY.md) | MASS resource, lifecycle, and event terminology |
 | 🧭 [MASS harness](harness/index.md) | Session service design, contracts, and repository development principles |
 | 🌐 [massd JSON-RPC contract](harness/bindings/jsonrpc.md) | JSON-RPC 2.0 methods, subscription events, and transport rules |
-| [Superagent Core HTTP API](superagent/API.md) · [OpenAPI](superagent/openapi.json) | Core business operations, methods, schemas, and credentials |
+| [Superagent Core HTTP API](superagent/API.md) · [Role MCP](superagent/docs/role-mcp.md) · [OpenAPI](superagent/openapi.json) | Core HTTP contracts, Role/CUA MCP orchestration, wire schemas, and credentials |
 | [Superagent guide](superagent/README.md) | Configuration, execution, and Superagent Web |
 | [Documentation governance](docs/AGENTS.md) | Non-harness documentation ownership, language rules, and component ADR index |
 

@@ -82,24 +82,9 @@ Poll `session get` for `historyLoad`. Wait for `historyLoad.completed=true` and 
 
 ## Export telemetry
 
-Set `OTEL_TRACES_EXPORTER=otlp` or `OTEL_METRICS_EXPORTER=otlp` to enable a signal. An unset exporter or `none` leaves that signal disabled. `OTEL_EXPORTER_OTLP_PROTOCOL` selects `http/protobuf` (the default) or `grpc`. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to a collector URL. HTTP appends the signal path to the common URL. With gRPC, use the receiver URL including its port.
+Standalone `massd` uses the shared OTLP environment variables documented in [Enable Core telemetry](../superagent/telemetry/README.md#enable-core-telemetry) (see the [local telemetry guide](../superagent/telemetry/README.md) for Collector setup and query examples). Configure the native Agent CLI's environment separately if it exports its own telemetry.
 
-For example, enable traces over gRPC and metrics over HTTP/Protobuf.
-
-```sh
-export OTEL_TRACES_EXPORTER=otlp
-export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4317
-export OTEL_METRICS_EXPORTER=otlp
-export OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:4318/v1/metrics
-```
-
-Signal-specific settings override common settings. This includes endpoints, headers, timeout, CA roots, and client certificates. A signal-specific HTTP endpoint includes its full request path, such as `/v1/metrics`. [OTLP exporter options](https://opentelemetry.io/docs/specs/otel/protocol/exporter/)
-
-Set the native CLI's environment separately if it exports its own telemetry. For proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context.
-
-In the trace backend, filter on `service.name=massd` and the RPC span name. For `session.load`, inspect the child `mass.session.load` span for background settlement. See the [local telemetry guide](../superagent/telemetry/README.md) for Collector setup and query examples.
+In proxy deployments, preserve the `Mass-Trace-Context` Upgrade response header so the Go client can forward request trace context. In the trace backend, filter on `service.name=massd` and the RPC span name; for `session.load`, inspect the child `mass.session.load` span for background settlement.
 
 ## Verify the implementation
 

@@ -41,7 +41,7 @@ Use a fixed Core listen port or stable `externalURL` for the role MCP endpoint.
 When MASS runs on another host, set an HTTPS `externalURL` that the MASS host
 can reach. The MASS host must be able to read the Session workspaces and
 `<dataDir>/mcp-files` at the absolute paths Core puts in the Session spec.
-See the [Session preparation contract](API.md#session-configuration-and-preparation).
+See the [Session preparation contract](docs/role-mcp.md#session-configuration-and-preparation).
 
 Core resource reads need no login. Keep the Core listener within a network
 boundary for trusted readers. When `listen` uses a wildcard, use a
@@ -347,7 +347,9 @@ bin/superagent observe issues mass-t1-i1
 bin/superagent observe reports mass-t1-i1-r1 --issue-id mass-t1-i1
 ```
 
-See [the Core API](API.md) for the resource contract.
+See [the Core API](API.md) for the HTTP resource contract and
+[Role MCP and orchestration](docs/role-mcp.md) for Role/CUA MCP, routing,
+Issue/Report lifecycle, Internal Events, and Trigger Outbox rules.
 
 - Use `inspect-session-binding` before `recover-input` to reconcile an uncertain
   dispatch, settle a retired binding, or replace a Session.

@@ -40,12 +40,13 @@ export OTEL_EXPORTER_OTLP_TRACES_PROTOCOL=grpc
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=https://collector.example.com:4317
 ```
 
-Set `OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL`, `_ENDPOINT`, `_HEADERS`, or
-`_TIMEOUT` to override the common OTLP variables for `TRACES` or `METRICS`.
-HTTP exports use the full signal URL when you specify a signal endpoint.
-If you set the common `OTEL_EXPORTER_OTLP_ENDPOINT`, Core appends
-`/v1/traces` or `/v1/metrics` for HTTP. The URL scheme selects TLS for both
-protocols. See the [OTLP exporter configuration](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
+Set `OTEL_EXPORTER_OTLP_<SIGNAL>_PROTOCOL`, `_ENDPOINT`, `_HEADERS`,
+`_TIMEOUT`, or TLS certificate variables to override the common OTLP variables
+for `TRACES` or `METRICS`. HTTP exports use the full signal URL when you specify
+a signal endpoint; if you set the common `OTEL_EXPORTER_OTLP_ENDPOINT`, Core and
+`massd` append `/v1/traces` or `/v1/metrics` for HTTP. For gRPC, pass the
+receiver URL with its port. The URL scheme selects TLS for both protocols. See
+the [OTLP exporter configuration](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
 
 Embedded MASS uses Core's trace and metric providers. For standalone `massd`,
 set the same export variables in the daemon environment. Submit a Message or
@@ -100,10 +101,9 @@ Set the section at the top level for [`serve`](../config.example.yaml) and under
 `core` for [`compose`](../compose.example.yaml).
 
 Core rejects a base URL at startup; always supply the full `/api/v1/query_range` URL.
-
-In **Metrics**, filter process charts by service and instance. For MCP
-failure rate, group or filter by role, tool, or action. The denominator
-includes all outcomes.
+For `/apis/core/v1/telemetry/performance` query parameters, dimensions, response
+units, and `409` behavior when `metricsQuery` is omitted, see the
+[Core telemetry API](../API.md#telemetry-and-resource-associations).
 
 Metrics are sampled with `OTEL_METRICS_EXPORTER=otlp` even when the service is
 idle. Embedded MASS shares the `superagent-core` process and its process
@@ -157,18 +157,19 @@ export OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf
 export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:9090/api/v1/otlp/v1/metrics
 ```
 
-The Core charts query these metric names and units. Keep the histogram in
-classic `_count` and `_bucket` form and export cumulative data.
+Core queries these Prometheus metric names (keep histograms in classic `_count`
+and `_bucket` form and export cumulative data; see
+[Core telemetry API](../API.md#telemetry-and-resource-associations) for HTTP
+chart units and query options):
 
-| Chart | Prometheus metric | Chart unit |
-| --- | --- | --- |
-| CPU | `process_cpu_time` | CPU seconds per second |
-| RSS | `process_memory_usage` | Bytes |
-| Goroutines | `go_goroutine_count` | Goroutines |
-| File descriptors | `process_unix_file_descriptor_count` | Open file descriptors |
-| MCP call rate | `superagent_mcp_tool_duration_count` | Calls per second |
-| MCP failure rate | `superagent_mcp_tool_duration_count` | Fraction from 0 to 1 |
-| MCP P95 | `superagent_mcp_tool_duration_bucket` | Seconds |
+| Chart | Prometheus metric |
+| --- | --- |
+| CPU | `process_cpu_time` |
+| RSS | `process_memory_usage` |
+| Goroutines | `go_goroutine_count` |
+| File descriptors | `process_unix_file_descriptor_count` |
+| MCP call rate / failure rate | `superagent_mcp_tool_duration_count` |
+| MCP P95 | `superagent_mcp_tool_duration_bucket` |
 
 Process charts use `service_name` and `service_instance_id`. MCP charts
 select `service_name="superagent-core"` and use `superagent_role`,
@@ -183,22 +184,20 @@ The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`
 
 ## Enable Superagent Web telemetry
 
-Build Superagent with `mise run superagent:build`. At startup the browser
-reads the signals enabled by Core. It posts those signals to the same origin.
-Core filters browser telemetry, sets `service.name=superagent-web`, and uses
-its configured HTTP or gRPC exporter destination and credentials to forward
-each signal.
+Build Superagent with `mise run superagent:build`. The browser discovers enabled
+signals and posts OTLP telemetry to Core at the same origin (see
+[Core telemetry API](../API.md#telemetry-and-resource-associations)); Core
+filters browser data, tags it with `service.name=superagent-web`, and forwards
+each signal using its configured OTLP exporter.
 
-The example Collector accepts HTTP on local port 14318 and gRPC on 14317.
-Upgrading from legacy `VITE_SUPERAGENT_WEB_TELEMETRY` or
-`SUPERAGENT_WEB_OTLP_ENDPOINT` settings? See
+The example Collector listens on HTTP `14318` and gRPC `14317`. Upgrading from
+legacy `VITE_SUPERAGENT_WEB_TELEMETRY` or `SUPERAGENT_WEB_OTLP_ENDPOINT`? See
 [Upgrading MASS](../../docs/upgrading.md#migrate-superagent-web-telemetry-environment-variables).
 
 Open a Superagent Web view and search **Traces** for `service_name = superagent-web`.
-An `observer.http` client span and its Core server span share a trace ID. Web
-keeps the `superagent.observer.*` span and metric attribute names. Update the
-service filter in queries for newly exported data. The view histogram measures
-data loads, including refreshes, by view.
+An `observer.http` client span shares a trace ID with its Core server span; Web
+uses `superagent.observer.*` attributes and records view loads (including
+refreshes) in `superagent_observer_view_duration_count`:
 
 ```promql
 sum by (superagent_observer_api) (http_client_request_duration_count{service_name="superagent-web"})
@@ -234,14 +233,14 @@ the [Prometheus OTLP receiver example](#send-core-metrics-directly-to-prometheus
 See the [Tempo v2 query API](https://grafana.com/docs/tempo/latest/api_docs/#query-v2).
 
 Open a Message, Internal Event, Scheduled Task, SessionBinding, or Outbox record
-in Superagent Web Diagnostics. Select its Trace ID to open the waterfall
-when `traceQuery` is configured.
-Core saves the trace association with its business record when tracing is
-enabled and reads saved associations after export is disabled. A singleton
-dispatch continues its source trace. A batch links the source traces, so search
-for the linked Trace IDs when the whole batch is absent from a single waterfall.
-Role tools can continue a validated source event with `triggerEventId`. A saved
-Trace ID can outlive its sampled or retained spans.
+in Superagent Web Diagnostics and select its Trace ID to open the waterfall when
+`traceQuery` is configured (see
+[Core telemetry API](../API.md#telemetry-and-resource-associations) for HTTP
+trace query behavior). Core saves trace associations when tracing is enabled and
+continues reading them if export is later disabled. Singleton dispatches continue
+their source trace while batches link source traces; role tools can continue a
+validated source event with `triggerEventId`. Saved Trace IDs may outlive sampled
+or retained spans.
 
 ## Stop the stack
 
