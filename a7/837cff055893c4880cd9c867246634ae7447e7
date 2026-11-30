@@ -1,0 +1,43 @@
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_4360e6f94aff40::t_4bc46f351f12c7 251-252
+superagent/web/src/observe/IssueView.tsx
+  s_4360e6f94aff40::t_93a54dae60f541 9,23,49,62,66,96-97,113,135,159,162
+superagent/web/src/observe/TopicConversation.tsx
+  s_4360e6f94aff40::t_9be5707f85035d 8,369,394
+superagent/web/src/observe/TopicView.tsx
+  s_4360e6f94aff40::t_9daee7f0aaf09a 9,76-78,109,145
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_4360e6f94aff40::t_b64f628086b034 5,123-125,132-134,145,150-151,155,159,183-185,253
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_4360e6f94aff40::t_64137c5c025410 3,247-252
+superagent/web/src/observe/diagnostics/SessionEvidence.tsx
+  s_4360e6f94aff40::t_c7da47b8c9b944 138
+superagent/web/src/observe/diagnostics/records.ts
+  s_4360e6f94aff40::t_8ff5c9b3a2203a 17,89,93
+superagent/web/src/observe/observer.tsx
+  s_4360e6f94aff40::t_e08ad8e9bb9181 41-48
+superagent/web/tests/readonly.spec.ts
+  s_4360e6f94aff40::t_98b009872cfb85 33
+superagent/web/tests/topic-activity.spec.ts
+  s_4360e6f94aff40::t_4b7d51a6652b59 4,144
+superagent/web/tests/topic-conversation.spec.ts
+  s_4360e6f94aff40::t_e7b3721fe3e883 205
+superagent/web/tests/work.spec.ts
+  s_4360e6f94aff40::t_024f639b8c0455 43,64-70,86-91,104-131,194,197,201,204,210,213-223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a7837cff055893c4880cd9c867246634ae7447e7",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
