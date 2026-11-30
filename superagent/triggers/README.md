@@ -93,8 +93,9 @@ bin/superagent triggers dws dismiss-send <attempt-id> --reason "<reason>" --conf
 ```
 
 The Trigger adds the built-in DingTalk reaction `思考` after Core accepts
-a Message. It switches the reaction to `OK` after the first confirmed reply.
-The Trigger stores the feedback state with its other local state.
+a Message. It switches the reaction to `Done` after the first confirmed reply.
+The Trigger confirms `Done` before removing `思考`. It saves the feedback state
+and allows up to five attempts per reaction step across restarts.
 
 On shutdown, the Trigger stops its owned DWS consumers and attempts to admit
 pending Messages and save known reply results. If it reports an unconfirmed

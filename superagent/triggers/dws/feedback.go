@@ -21,21 +21,26 @@ const (
 	feedbackStateVersion = 4
 	thinkingEmoji        = "思考"
 	thinkingEmojiID      = "emotion_040"
-	doneEmoji            = "OK"
-	doneEmojiID          = "emotion_023"
+	doneEmoji            = "Done"
+	doneEmojiID          = "emotion_193"
+	feedbackMaxAttempts  = 5
 
 	feedbackAwaiting   = "awaiting_admission"
 	feedbackReady      = "ready"
 	feedbackThinking   = "thinking"
+	feedbackAddingDone = "adding_ok" // Preserve the stored phase name.
+	feedbackClearing   = "clearing_thinking"
 	feedbackDone       = "done"
 	feedbackSuppressed = "suppressed"
 )
 
 type feedbackRecord struct {
-	Channel    nativeReplyTarget `json:"channel"`
-	ObservedAt time.Time         `json:"observedAt"`
-	Phase      string            `json:"phase"`
-	OutboxIDs  []string          `json:"outboxIds,omitempty"`
+	Channel       nativeReplyTarget `json:"channel"`
+	ObservedAt    time.Time         `json:"observedAt"`
+	Phase         string            `json:"phase"`
+	OutboxIDs     []string          `json:"outboxIds,omitempty"`
+	Attempts      int               `json:"attempts,omitempty"`
+	NextAttemptAt time.Time         `json:"nextAttemptAt,omitzero"`
 }
 
 type feedbackState struct {
@@ -106,7 +111,7 @@ func (s feedbackState) validFor(c dwsConfig) bool {
 	}
 	for key, record := range s.Records {
 		switch record.Phase {
-		case feedbackAwaiting, feedbackReady, feedbackThinking, feedbackDone, feedbackSuppressed:
+		case feedbackAwaiting, feedbackReady, feedbackThinking, feedbackAddingDone, feedbackClearing, feedbackDone, feedbackSuppressed:
 		default:
 			return false
 		}
@@ -246,6 +251,7 @@ func (w *feedbackWorker) setPhase(key, previous, next string) error {
 	}
 	original := record
 	record.Phase = next
+	record.Attempts, record.NextAttemptAt = 0, time.Time{}
 	if next == feedbackDone || next == feedbackSuppressed {
 		record.OutboxIDs = nil
 	}
@@ -267,9 +273,23 @@ func (w *feedbackWorker) run(ctx context.Context) {
 		w.mu.Lock()
 		var pending []feedbackRecord
 		for _, record := range w.state.Records {
-			if record.Phase == feedbackAwaiting || record.Phase == feedbackReady ||
-				(record.Phase == feedbackThinking && len(record.OutboxIDs) > 0) {
+			hasReply := len(record.OutboxIDs) > 0
+			canTry := record.Attempts < feedbackMaxAttempts && !time.Now().Before(record.NextAttemptAt)
+			switch record.Phase {
+			case feedbackAwaiting:
 				pending = append(pending, record)
+			case feedbackReady:
+				if hasReply || canTry {
+					pending = append(pending, record)
+				}
+			case feedbackThinking:
+				if hasReply {
+					pending = append(pending, record)
+				}
+			case feedbackAddingDone, feedbackClearing:
+				if canTry {
+					pending = append(pending, record)
+				}
 			}
 		}
 		w.mu.Unlock()
@@ -308,45 +328,72 @@ func (w *feedbackWorker) advance(ctx context.Context, record feedbackRecord) str
 		}
 		return admittedFeedback(record, receipt, true)
 	}
-	if record.Phase == feedbackThinking && !w.replyDelivered(ctx, record) {
-		return feedbackThinking
+	switch record.Phase {
+	case feedbackReady, feedbackThinking:
+		if len(record.OutboxIDs) > 0 && w.replyDelivered(ctx, record) {
+			return feedbackAddingDone
+		}
+		if record.Phase == feedbackReady {
+			return w.applyReaction(ctx, record, thinkingEmoji, thinkingEmojiID, true, feedbackThinking)
+		}
+	case feedbackAddingDone:
+		return w.applyReaction(ctx, record, doneEmoji, doneEmojiID, true, feedbackClearing)
+	case feedbackClearing:
+		return w.applyReaction(ctx, record, thinkingEmoji, thinkingEmojiID, false, feedbackDone)
 	}
-	dwsCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	thinking, done, known := readEmotions(dwsCtx, w.config, record)
-	if !known {
-		w.log("feedback_reaction_failed", "readback")
-		return record.Phase
-	}
-	if record.Phase == feedbackReady {
-		if !thinking {
-			w.changeEmoji(dwsCtx, record.Channel, "+messages-add-emoji", thinkingEmoji)
-			thinking, _, known = readEmotions(dwsCtx, w.config, record)
-		}
-		if known && thinking {
-			return feedbackThinking
-		}
-	} else {
-		// Confirm OK before removing 思考 so an interrupted replacement can resume.
-		if !done {
-			w.changeEmoji(dwsCtx, record.Channel, "+messages-add-emoji", doneEmoji)
-			thinking, done, known = readEmotions(dwsCtx, w.config, record)
-		}
-		if known && done && thinking {
-			w.changeEmoji(dwsCtx, record.Channel, "+messages-remove-emoji", thinkingEmoji)
-			thinking, done, known = readEmotions(dwsCtx, w.config, record)
-		}
-		if known && done && !thinking {
-			return feedbackDone
-		}
-	}
-	w.log("feedback_reaction_failed", "write_unconfirmed")
 	return record.Phase
 }
 
-func (w *feedbackWorker) changeEmoji(ctx context.Context, target nativeReplyTarget, command, emoji string) {
-	_, _ = dwsCall(ctx, w.config, "chat", command, "--conversation-id", target.ConversationID,
-		"--msg-id", target.MessageID, "--emoji", emoji, "--yes")
+func (w *feedbackWorker) applyReaction(ctx context.Context, record feedbackRecord, emoji, emojiID string, add bool, next string) string {
+	if record.Attempts >= feedbackMaxAttempts || time.Now().Before(record.NextAttemptAt) {
+		return record.Phase
+	}
+	if err := w.recordReactionAttempt(record.Channel); err != nil {
+		w.log("feedback_state_failed", "record_reaction_attempt")
+		return record.Phase
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	present, known := readEmotion(ctx, w.config, record.Channel.MessageID, emoji, emojiID)
+	if known && present == add {
+		return next
+	}
+	command := "+messages-add-emoji"
+	if !add {
+		command = "+messages-remove-emoji"
+	}
+	result, ok := dwsCall(ctx, w.config, "chat", command, "--conversation-id", record.Channel.ConversationID,
+		"--msg-id", record.Channel.MessageID, "--emoji", emoji, "--yes")
+	// The write targets the authenticated profile. Readback can contain only display names.
+	if ok && result.Success != nil && *result.Success && result.Error == nil && result.ErrorCode == "" {
+		return next
+	}
+	present, known = readEmotion(ctx, w.config, record.Channel.MessageID, emoji, emojiID)
+	if known && present == add {
+		return next
+	}
+	reason := "write_unconfirmed"
+	if record.Attempts+1 == feedbackMaxAttempts {
+		reason = "attempts_exhausted"
+	}
+	w.log("feedback_reaction_failed", reason)
+	return record.Phase
+}
+
+func (w *feedbackWorker) recordReactionAttempt(channel nativeReplyTarget) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	key := feedbackKey(channel)
+	record := w.state.Records[key]
+	original := record
+	record.Attempts++
+	record.NextAttemptAt = time.Now().UTC().Add(time.Second)
+	w.state.Records[key] = record
+	if err := w.save(); err != nil {
+		w.state.Records[key] = original
+		return err
+	}
+	return nil
 }
 
 func (w *feedbackWorker) replyDelivered(ctx context.Context, record feedbackRecord) bool {
@@ -386,8 +433,8 @@ func (w *feedbackWorker) forgetFailedReplies(channel nativeReplyTarget, failures
 	}
 }
 
-func readEmotions(ctx context.Context, c dwsConfig, record feedbackRecord) (thinking, done, known bool) {
-	result, ok := dwsCall(ctx, c, "chat", "message", "list-emotion-replies", "--msg-ids", record.Channel.MessageID)
+func readEmotion(ctx context.Context, c dwsConfig, messageID, emoji, emojiID string) (present, known bool) {
+	result, ok := dwsCall(ctx, c, "chat", "message", "list-emotion-replies", "--msg-ids", messageID)
 	var body struct {
 		Messages []struct {
 			MessageID string `json:"openMessageId"`
@@ -399,42 +446,43 @@ func readEmotions(ctx context.Context, c dwsConfig, record feedbackRecord) (thin
 		} `json:"messages"`
 	}
 	if !ok || (result.Success != nil && !*result.Success) || result.Error != nil || json.Unmarshal(result.Result, &body) != nil ||
-		len(body.Messages) != 1 || body.Messages[0].MessageID != record.Channel.MessageID || body.Messages[0].Reactions == nil {
-		return false, false, false
+		len(body.Messages) != 1 || body.Messages[0].MessageID != messageID || body.Messages[0].Reactions == nil {
+		return false, false
 	}
+	known = true
 	for _, reaction := range body.Messages[0].Reactions {
-		isThinking := reaction.ID == thinkingEmojiID || reaction.Emoji == thinkingEmojiID || reaction.Emoji == thinkingEmoji
-		isDone := reaction.ID == doneEmojiID || reaction.Emoji == doneEmojiID || reaction.Emoji == doneEmoji
-		if !isThinking && !isDone {
+		if reaction.ID != emojiID && reaction.Emoji != emojiID && reaction.Emoji != emoji {
 			continue
 		}
 		if reaction.Users == nil {
-			return false, false, false
+			return false, false
 		}
 		for _, user := range reaction.Users {
-			if emojiByProfile(c, user) {
-				thinking = thinking || isThinking
-				done = done || isDone
+			owned, identified := emojiByProfile(c, user)
+			if owned {
+				return true, true
 			}
+			known = known && identified
 		}
 	}
-	return thinking, done, true
+	return false, known
 }
 
-func emojiByProfile(c dwsConfig, user json.RawMessage) bool {
+func emojiByProfile(c dwsConfig, user json.RawMessage) (owned, identified bool) {
 	var id string
 	if json.Unmarshal(user, &id) == nil && id != "" {
-		return id == c.SelfID || id == c.AccountID
+		owned := id == c.SelfID || id == c.AccountID
+		return owned, owned
 	}
 	var identity struct {
 		OpenID  string `json:"openDingTalkId"`
 		Account string `json:"userId"`
 	}
 	if json.Unmarshal(user, &identity) != nil {
-		return false
+		return false, false
 	}
 	if identity.OpenID != "" {
-		return identity.OpenID == c.SelfID
+		return identity.OpenID == c.SelfID, true
 	}
-	return identity.Account != "" && identity.Account == c.AccountID
+	return identity.Account != "" && identity.Account == c.AccountID, identity.Account != ""
 }

@@ -59,7 +59,7 @@ const statusLabels: Record<string, string> = {
  unavailable: '不可用', waiting: '等待接收', buffer_full: '缓冲区已满', admission_failed: '接收失败',
  scheduled: '已安排', revoked: '已撤销', open: '待执行',
  running: '运行中', busy: '忙碌', idle: '空闲', stopped: '已停止', preparing: '准备中',
- noActiveWork: '无活跃任务', never_dispatched: '从未投递', requested: '已请求', observed: '已观测',
+ noActiveWork: '无活跃任务', already_ended: '停止请求前已结束', never_dispatched: '从未投递', requested: '已请求', observed: '已观测',
  router: 'Router Session', topic: 'Topic Session', issue: 'Issue Session',
  send: '发送', query: '查询', started: '已开始', task: '已登记渠道任务', skipped: '已跳过',
  ambiguous: '结果不明', permanent_failure: '永久失败',

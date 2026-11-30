@@ -72,7 +72,7 @@ func TestDWSFeedbackRecoversNativeQuoteAndLostReactionReceipts(t *testing.T) {
 	f.feed(1, "self-question", "self", "request")
 	f.feed(2, "peer-question", "peer", "request")
 	triggertest.Write(t, filepath.Join(f.Dir, "reaction-self-question.json"),
-		[]byte(`[{"emoji":"思考","replyUsers":["other"]},{"emoji":"OK","replyUsers":["other"]}]`))
+		[]byte(`[{"emoji":"思考","replyUsers":["other"]},{"emoji":"Done","replyUsers":["other"]}]`))
 	first := f.trigger(f.Endpoint)
 	first.Endpoint(t, "statusEndpoint")
 	f.feedbackPhase(fixtureSelfConversation, "self-question", feedbackThinking)
@@ -89,8 +89,8 @@ func TestDWSFeedbackRecoversNativeQuoteAndLostReactionReceipts(t *testing.T) {
 	f.settle(task, fixtureSelfConversation, "self-answer")
 	restarted := f.trigger(f.Endpoint)
 	restarted.Endpoint(t, "statusEndpoint")
-	triggertest.Wait(t, "added own OK with 思考 still attached", func() bool {
-		return slices.Equal(f.emotionsBy("self-question", "self"), []string{"OK", "思考"})
+	triggertest.Wait(t, "added own Done with 思考 still attached", func() bool {
+		return slices.Equal(f.emotionsBy("self-question", "self"), []string{"Done", "思考"})
 	})
 	killAdapter(t, restarted)
 	if err := os.Remove(blockRemove); err != nil {
@@ -99,9 +99,9 @@ func TestDWSFeedbackRecoversNativeQuoteAndLostReactionReceipts(t *testing.T) {
 	resumed := f.trigger(f.Endpoint)
 	resumed.Endpoint(t, "statusEndpoint")
 	f.feedbackPhase(fixtureSelfConversation, "self-question", feedbackDone)
-	f.requireEmotion("self-question", "OK")
+	f.requireEmotion("self-question", "Done")
 	f.requireEmotion("peer-question", "思考")
-	if got := f.emotionsBy("self-question", "other"); !slices.Equal(got, []string{"OK", "思考"}) {
+	if got := f.emotionsBy("self-question", "other"); !slices.Equal(got, []string{"Done", "思考"}) {
 		t.Fatalf("another user's reactions changed: %v", got)
 	}
 	if calls := f.calls(false); len(calls) != 1 ||
@@ -147,11 +147,54 @@ func TestDWSDirectReplyAndFeedback(t *testing.T) {
 	task := f.waitTask(reply)
 	f.settle(task, egressConversation, "direct-answer")
 	f.feedbackPhase(egressConversation, "direct-request", feedbackDone)
-	f.requireEmotion("direct-request", "OK")
+	f.requireEmotion("direct-request", "Done")
 	if calls := f.calls(false); len(calls) != 1 ||
 		!strings.Contains(strings.Join(calls[0], " "), "--open-dingtalk-id peer --group "+egressConversation+" --message-id direct-request --ref-sender peer") {
 		t.Fatalf("expected exactly one native direct quote: %v", calls)
 	}
+}
+
+func TestDWSFeedbackUsesWriteReceiptsWhenReadbackReturnsDisplayNames(t *testing.T) {
+	t.Parallel()
+	f := newEgressFixture(t, false)
+	const message = "display-name-question"
+	triggertest.Write(t, filepath.Join(f.Dir, "reaction-display-names-"+message), nil)
+	f.feed(1, message, "self", "review request")
+	trigger := f.trigger(f.Endpoint)
+	trigger.Endpoint(t, "statusEndpoint")
+	f.feedbackPhase(fixtureSelfConversation, message, feedbackThinking)
+	f.requireEmotion(message, "思考")
+
+	reply := f.reply(message, "review answer")
+	task := f.waitTask(reply)
+	f.settle(task, fixtureSelfConversation, "display-name-answer")
+	f.feedbackPhase(fixtureSelfConversation, message, feedbackDone)
+	f.requireEmotion(message, "Done")
+}
+
+func TestDWSFeedbackFinishesAfterThinkingAttemptsExhausted(t *testing.T) {
+	t.Parallel()
+	f := newEgressFixture(t, false)
+	const message = "blocked-reaction-question"
+	block := filepath.Join(f.Dir, "block-reaction-"+message)
+	triggertest.Write(t, block, nil)
+	f.feed(1, message, "self", "review request")
+	trigger := f.trigger(f.Endpoint)
+	trigger.Endpoint(t, "statusEndpoint")
+	triggertest.Wait(t, "reaction attempt budget runs out", func() bool {
+		return strings.Contains(trigger.Text(), `"reason":"attempts_exhausted"`)
+	})
+	f.requireEmotion(message, "")
+	if err := os.Remove(block); err != nil {
+		t.Fatal(err)
+	}
+
+	reply := f.reply(message, "review answer")
+	task := f.waitTask(reply)
+	f.requireEmotion(message, "")
+	f.settle(task, fixtureSelfConversation, "blocked-reaction-answer")
+	f.feedbackPhase(fixtureSelfConversation, message, feedbackDone)
+	f.requireEmotion(message, "Done")
 }
 
 func TestDWSGroupFeedbackSuppressesMatchingEchoAndUnmatchedInput(t *testing.T) {
@@ -186,7 +229,7 @@ func TestDWSGroupFeedbackSuppressesMatchingEchoAndUnmatchedInput(t *testing.T) {
 	f.requireEmotion("group-answer", "")
 	f.settle(task, group, "group-answer")
 	f.feedbackPhase(group, "group-question", feedbackDone)
-	f.requireEmotion("group-question", "OK")
+	f.requireEmotion("group-question", "Done")
 	f.requireEmotion("group-answer", "")
 	f.requireEmotion("unmatched", "")
 	f.assertLocalEcho("group-answer", "outbound_echo")

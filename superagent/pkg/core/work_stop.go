@@ -65,7 +65,39 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,'$.stop.status','unknown',
  '$.stop.errorCode','stop_response_unconfirmed','$.stop.observationGap','core_stopped_before_stop_settlement',
  '$.stop.observedAt',?) WHERE json_extract(body,'$.stop.status')='dispatching'`, now())
-	return err
+	if err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT body FROM session_bindings WHERE role='issue'
+ AND json_extract(body,'$.stop.workState')='unknown'
+ AND json_extract(body,'$.stop.receipt.result')='noActiveWork'`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	var settled []SessionBinding
+	for rows.Next() {
+		var raw []byte
+		var b SessionBinding
+		if err := rows.Scan(&raw); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return err
+		}
+		if settleEndedStop(b, b.Stop) {
+			settled = append(settled, b)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, b := range settled {
+		if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.stop',json(?2)) WHERE id=?1", b.Stop, b.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func requestBindingStop(ctx context.Context, tx *sql.Tx, bindingID, at string) (*StopRequest, error) {
@@ -174,9 +206,25 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 		return
 	}
 	stop.Status, stop.Receipt = "observed", &receipt
-	if sub != nil {
+	if !settleEndedStop(b, stop) && sub != nil {
 		recordStopObservation(ctx, sub, b, stop)
 	}
+}
+
+func settleEndedStop(b SessionBinding, stop *StopRequest) bool {
+	o := b.WorkObservation
+	if b.Role != "issue" || stop == nil || stop.Status != "observed" || stop.Receipt == nil || stop.Receipt.Result != "noActiveWork" ||
+		o == nil || o.State != "ended" || !o.Continuous || o.End == nil || o.End.EventID == "" ||
+		o.SessionBindingID != b.ID || o.Generation != b.Generation || o.SessionID != b.SessionID || o.SessionUID != b.SessionUID {
+		return false
+	}
+	end, endErr := time.Parse(time.RFC3339Nano, o.End.At)
+	requested, requestErr := time.Parse(time.RFC3339Nano, stop.RequestedAt)
+	if endErr != nil || requestErr != nil || end.After(requested) {
+		return false
+	}
+	stop.WorkState, stop.ObservationGap = "already_ended", ""
+	return true
 }
 
 func recordStopObservation(ctx context.Context, sub *client.Subscription, b SessionBinding, stop *StopRequest) {
