@@ -57,7 +57,7 @@ func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {
 	credentials := filepath.Join(t.TempDir(), "login.txt")
 	require.NoError(t, os.WriteFile(credentials, []byte("observer\nfixture\n"), 0o600))
 	reader, err := openMetricsQuery(&MetricsQueryConfig{
-		Endpoint: upstream.URL + "/api/review/prometheus", CredentialFile: credentials,
+		Endpoint: upstream.URL + "/api/review/prometheus/api/v1/query_range", CredentialFile: credentials,
 	})
 	require.NoError(t, err)
 	t.Cleanup(reader.Close)
@@ -123,7 +123,7 @@ func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
 ]}}`, start)
 			}))
 			t.Cleanup(upstream.Close)
-			reader, err := openMetricsQuery(&MetricsQueryConfig{Endpoint: upstream.URL})
+			reader, err := openMetricsQuery(&MetricsQueryConfig{Endpoint: upstream.URL + "/api/v1/query_range"})
 			require.NoError(t, err)
 			t.Cleanup(reader.Close)
 			server := &Server{metricsQuery: reader, store: store}

@@ -13,7 +13,7 @@ import (
 	"github.com/zoumo/mass/superagent/internal/telemetryquery"
 )
 
-// MetricsQueryConfig selects a Prometheus-compatible query API.
+// MetricsQueryConfig selects a Prometheus-compatible range query endpoint.
 type MetricsQueryConfig struct {
 	Endpoint       string
 	CredentialFile string
@@ -99,6 +99,9 @@ func openMetricsQuery(config *MetricsQueryConfig) (*telemetryquery.MetricsClient
 	endpoint, auth, err := loadQuerySettings("metricsQuery", config.Endpoint, config.CredentialFile)
 	if err != nil {
 		return nil, err
+	}
+	if !strings.HasSuffix(endpoint.EscapedPath(), "/api/v1/query_range") {
+		return nil, problem("invalid_argument", "metricsQuery.endpoint must be the full range query URL ending in /api/v1/query_range")
 	}
 	return telemetryquery.NewMetricsClient(endpoint, auth), nil
 }

@@ -17,10 +17,10 @@ type MetricsClient struct {
 	inFlight chan struct{}
 }
 
-// NewMetricsClient adds the Prometheus range query path to the validated base URL.
+// NewMetricsClient uses the validated range query URL.
 func NewMetricsClient(endpoint *url.URL, auth BasicAuth) *MetricsClient {
 	return &MetricsClient{
-		endpoint: *endpoint.JoinPath("api", "v1", "query_range"),
+		endpoint: *endpoint,
 		http:     newQueryHTTP(auth),
 		inFlight: make(chan struct{}, 2),
 	}
