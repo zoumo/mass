@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,32 +30,10 @@ type ReplaySource struct {
 	NativeParentID string `json:"nativeParentId,omitempty"`
 }
 
-type ResumedSession struct {
-	SessionID         string                 `json:"sessionId"`
-	Capabilities      map[string]bool        `json:"capabilities"`
-	EffectiveFeatures ResumedSessionFeatures `json:"effectiveFeatures"`
-}
-
-type ResumedSessionFeatures struct {
-	AgentQuestions     bool `json:"agentQuestions"`
-	RestrictLocalTools bool `json:"restrictLocalTools,omitempty"`
-}
-
-type HistoryReplay struct {
-	LoadID         string          `json:"loadId"`
-	Phase          string          `json:"phase"`
-	RetainedScope  string          `json:"retainedScope"`
-	ResumedSession *ResumedSession `json:"resumedSession,omitempty"`
-	CurrentState   **SessionState  `json:"currentState,omitempty"`
-	Error          map[string]any  `json:"error,omitempty"`
-}
-
-func (HistoryReplay) eventType() string { return "session.history_replay" }
-
 type UnsupportedNativeEvent = agent.UnsupportedNativeEventPayload
 
-// Payload holds an SDK payload or a MASS-specific event branch.
-type Payload any
+// Payload is the SDK content or live notification carried by a public event.
+type Payload = agent.Payload
 
 // SessionEvent is the only event model. Source stays private and unserialized.
 //
@@ -73,14 +50,7 @@ func NewEvent(base EventBase, payload Payload, source Source) (SessionEvent, err
 }
 
 func (e SessionEvent) Type() string {
-	if replay, ok := historyPayload(e.payload); ok {
-		return replay.eventType()
-	}
-	live, ok := e.payload.(agent.Payload)
-	if !ok {
-		return ""
-	}
-	return string(agent.Event{Payload: live}.Type())
+	return string(agent.Event{Payload: e.payload}.Type())
 }
 
 func (e SessionEvent) Payload() Payload { return e.payload }
@@ -105,40 +75,12 @@ func (e SessionEvent) Validate() error {
 		e.SessionName == "" ||
 		e.SessionID == "" ||
 		e.Time.IsZero() ||
-		e.payload == nil {
+		e.payload == nil ||
+		!ValidType(e.Type()) {
 		return errors.New("invalid event envelope")
 	}
 	if e.Replay != nil && e.Replay.LoadID == "" {
 		return errors.New("missing replay loadId")
-	}
-	if replay, ok := historyPayload(e.payload); ok {
-		if err := CheckDynamicJSON(e.Meta); err != nil {
-			return err
-		}
-		if replay.LoadID == "" ||
-			replay.RetainedScope == "" ||
-			!oneOf(replay.Phase, "started", "native_completed", "failed", "canceled") {
-			return errors.New("invalid history replay")
-		}
-		if (replay.Phase == "started" || replay.Phase == "native_completed") &&
-			(replay.ResumedSession == nil ||
-				replay.ResumedSession.SessionID != e.SessionID ||
-				replay.ResumedSession.Capabilities == nil) {
-			return errors.New("missing or mismatched resumed session")
-		}
-		if replay.CurrentState != nil &&
-			*replay.CurrentState != nil &&
-			!oneOf(string(**replay.CurrentState), string(Idle), string(Running), string(RequiresAction)) {
-			return errors.New("invalid replay current state")
-		}
-		if err := CheckDynamicJSON(replay.Error); err != nil {
-			return err
-		}
-		return nil
-	}
-	live, ok := e.payload.(agent.Payload)
-	if !ok {
-		return errors.New("unsupported payload branch")
 	}
 	if e.Replay != nil && e.Type() == string(agent.EventSessionUnsupportedNativeEvent) {
 		return errors.New("unsupported native events are live only")
@@ -148,7 +90,7 @@ func (e SessionEvent) Validate() error {
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
-		Payload:   live,
+		Payload:   e.payload,
 		Meta:      e.Meta,
 	}).Validate()
 }
@@ -157,20 +99,12 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
-	if replay, ok := historyPayload(e.payload); ok {
-		return json.Marshal(struct {
-			EventBase
-			Type    string        `json:"type"`
-			Payload HistoryReplay `json:"payload"`
-		}{EventBase: e.EventBase, Type: replay.eventType(), Payload: replay})
-	}
-	live := e.payload.(agent.Payload)
 	encoded, err := json.Marshal(agent.Event{
 		EventID:   e.EventID,
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
-		Payload:   live,
+		Payload:   e.payload,
 		Meta:      e.Meta,
 	})
 	if err != nil {
@@ -209,30 +143,6 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 	}
 	if len(raw.Payload) == 0 || bytes.Equal(bytes.TrimSpace(raw.Payload), []byte("null")) {
 		return errors.New("missing event payload")
-	}
-	if raw.Type == "session.history_replay" {
-		var replay HistoryReplay
-		payloadDecoder := json.NewDecoder(bytes.NewReader(raw.Payload))
-		payloadDecoder.DisallowUnknownFields()
-		payloadDecoder.UseNumber()
-		if err := payloadDecoder.Decode(&replay); err != nil {
-			return err
-		}
-		var members map[string]json.RawMessage
-		if err := json.Unmarshal(raw.Payload, &members); err != nil {
-			return err
-		}
-		if value, ok := members["currentState"]; ok &&
-			bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-			var unknown *SessionState
-			replay.CurrentState = &unknown
-		}
-		event := SessionEvent{EventBase: raw.EventBase, payload: replay}
-		if err := event.Validate(); err != nil {
-			return err
-		}
-		*e = event
-		return nil
 	}
 	liveJSON, err := json.Marshal(struct {
 		EventID   string          `json:"eventId"`
@@ -300,23 +210,5 @@ func ValidType(kind string) bool {
 		agent.EventInteractionClosed:
 		return true
 	}
-	return kind == "session.history_replay"
-}
-
-func historyPayload(payload Payload) (HistoryReplay, bool) {
-	switch value := payload.(type) {
-	case HistoryReplay:
-		return value, true
-	case *HistoryReplay:
-		if value == nil {
-			return HistoryReplay{}, false
-		}
-		return *value, true
-	default:
-		return HistoryReplay{}, false
-	}
-}
-
-func oneOf(value string, values ...string) bool {
-	return slices.Contains(values, value)
+	return false
 }

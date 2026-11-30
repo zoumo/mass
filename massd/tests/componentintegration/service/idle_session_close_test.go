@@ -927,28 +927,29 @@ func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address r
 	d.mu.Lock()
 	d.source = source
 	d.mu.Unlock()
-	for _, payload := range []events.Payload{
-		events.HistoryReplay{LoadID: loadID, Phase: "started", RetainedScope: "all_retained_main_history", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{}}},
-		events.ToolCall{ID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}},
-		events.HistoryReplay{LoadID: loadID, Phase: "native_completed", RetainedScope: "all_retained_main_history", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{}}},
-	} {
-		event, err := events.NewEvent(events.EventBase{
-			EventID:     uuid.NewString(),
-			Namespace:   address.Namespace,
-			SessionName: address.SessionName,
-			SessionID:   id,
-			Time:        time.Now(),
-			ItemID:      "old-tool",
-			Replay:      &events.ReplaySource{LoadID: loadID, NativeRecordID: "old-tool"},
-		}, payload, source)
-		if err != nil {
-			return err
-		}
-		if err := d.pipe.Send(ctx, event); err != nil {
-			return err
-		}
+	resumed := &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: false}}
+	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
+		return err
 	}
-	return nil
+	payload := events.ToolCall{ID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
+	event, err := events.NewEvent(events.EventBase{
+		EventID:     uuid.NewString(),
+		Namespace:   address.Namespace,
+		SessionName: address.SessionName,
+		SessionID:   id,
+		Time:        time.Now(),
+		ItemID:      "old-tool",
+		Replay:      &events.ReplaySource{LoadID: loadID, NativeRecordID: "old-tool"},
+	}, payload, source)
+	if err != nil {
+		return err
+	}
+	if err := d.pipe.Send(ctx, event); err != nil {
+		return err
+	}
+	control.Phase = "native_completed"
+	return d.pipe.SendLoadControl(ctx, control)
 }
 func (*idleReplayDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *idleReplayDriver) CloseSession(context.Context, string) error {

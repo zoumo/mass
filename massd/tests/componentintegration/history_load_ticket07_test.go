@@ -684,11 +684,11 @@ type ticket07Stream struct {
 	gate *ticket07Gate
 }
 
-func (s *ticket07Stream) Next(ctx context.Context) (events.SessionEvent, error) {
+func (s *ticket07Stream) Next(ctx context.Context) (events.StreamItem, error) {
 	e, err := s.Stream.Next(ctx)
-	if err == nil && s.gate != nil && e.Replay != nil && e.Persistent() {
+	if err == nil && s.gate != nil && e.Event.Replay != nil && e.Event.Persistent() {
 		if gateErr := s.gate.wait(ctx); gateErr != nil {
-			return events.SessionEvent{}, gateErr
+			return events.StreamItem{}, gateErr
 		}
 	}
 	return e, err

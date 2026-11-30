@@ -37,20 +37,21 @@ func (d *loadDriver) LoadSession(ctx context.Context, id string, a runtime.Addre
 	d.entered <- ctx
 	<-d.release
 	source := events.NewSource()
-	for _, p := range []events.Payload{
-		events.HistoryReplay{LoadID: loadID, Phase: "started", RetainedScope: "all_retained_main_history", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: false}}},
-		events.UserMessage{MessageID: "first", Content: []events.ContentBlock{events.Text("saved input")}},
-		events.HistoryReplay{LoadID: loadID, Phase: "native_completed", RetainedScope: "all_retained_main_history", ResumedSession: &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: false}}},
-	} {
-		e, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Time: time.Now(), ItemID: "first", Replay: &events.ReplaySource{LoadID: loadID, NativeRecordID: "first", NativeParentID: "turn"}}, p, source)
-		if err != nil {
-			return err
-		}
-		if err := d.pipe.Send(ctx, e); err != nil {
-			return err
-		}
+	resumed := &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: false}}
+	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
+		return err
 	}
-	return nil
+	payload := events.UserMessage{MessageID: "first", Content: []events.ContentBlock{events.Text("saved input")}}
+	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Time: time.Now(), ItemID: "first", Replay: &events.ReplaySource{LoadID: loadID, NativeRecordID: "first", NativeParentID: "turn"}}, payload, source)
+	if err != nil {
+		return err
+	}
+	if err := d.pipe.Send(ctx, event); err != nil {
+		return err
+	}
+	control.Phase = "native_completed"
+	return d.pipe.SendLoadControl(ctx, control)
 }
 
 type loadFactory struct{ d *loadDriver }

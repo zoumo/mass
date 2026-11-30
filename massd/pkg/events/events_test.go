@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 )
@@ -52,6 +53,26 @@ func (eventsSuite *EventsSuite) TestEventWireContract() {
 	base.Meta = map[string]any{"bad": make(chan int)}
 	_, err = events.NewEvent(base, events.AgentMessage{MessageID: "message", Content: []events.ContentBlock{events.Text("full")}}, events.NewSource())
 	require.Error(t, err)
+}
+
+func TestSDKReplayCompletionIsNotPublic(t *testing.T) {
+	base := events.EventBase{EventID: uuid.NewString(), Namespace: "default", SessionName: "demo", SessionID: "native", Time: time.Now().UTC()}
+	payload := agent.ReplayCompletedPayload{Verification: "fixture"}
+	wire, err := json.Marshal(agent.Event{EventID: base.EventID, SessionID: base.SessionID, Time: base.Time, Payload: payload})
+	require.NoError(t, err)
+	var object map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire, &object))
+	object["namespace"] = json.RawMessage(`"default"`)
+	object["sessionName"] = json.RawMessage(`"demo"`)
+	wire, err = json.Marshal(object)
+	require.NoError(t, err)
+	var public events.SessionEvent
+	require.Error(t, json.Unmarshal(wire, &public))
+	public, err = events.NewEvent(base, payload, events.NewSource())
+	require.Error(t, err)
+	_, err = json.Marshal(public)
+	require.Error(t, err)
+	require.False(t, events.ValidType(string(agent.EventReplayCompleted)))
 }
 
 func TestEventsSuite(t *testing.T) { suite.Run(t, new(EventsSuite)) }

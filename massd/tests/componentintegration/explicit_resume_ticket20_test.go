@@ -71,16 +71,16 @@ type ticket20TerminalStream struct {
 	seen    chan events.SessionEvent
 }
 
-func (s ticket20TerminalStream) Next(ctx context.Context) (events.SessionEvent, error) {
+func (s ticket20TerminalStream) Next(ctx context.Context) (events.StreamItem, error) {
 	e, err := s.Stream.Next(ctx)
-	state, ok := e.Payload().(events.StateUpdate)
+	state, ok := e.Event.Payload().(events.StateUpdate)
 	terminal := ok && state.State != nil && *state.State == events.Idle
-	observe := e.Type() == "agent.message"
+	observe := e.Event.Type() == "agent.message"
 	if s.release != "" {
-		observe = e.Source().Work() == "turn-2" && (terminal || observe)
+		observe = e.Event.Source().Work() == "turn-2" && (terminal || observe)
 	}
 	if err == nil && observe {
-		s.seen <- e
+		s.seen <- e.Event
 		if terminal && s.release != "" {
 			err = os.WriteFile(s.release, nil, 0o600)
 		}

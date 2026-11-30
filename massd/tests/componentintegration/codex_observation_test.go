@@ -53,18 +53,18 @@ type observedCodexStream struct {
 	observation *codexTurnObservation
 }
 
-func (s observedCodexStream) Next(ctx context.Context) (events.SessionEvent, error) {
+func (s observedCodexStream) Next(ctx context.Context) (events.StreamItem, error) {
 	e, err := s.Stream.Next(ctx)
 	if err != nil {
 		return e, err
 	}
-	if _, ok := e.Payload().(events.StateUpdate); ok {
-		s.observation.work.Store(e.EventID, e.Source().Work())
+	if _, ok := e.Event.Payload().(events.StateUpdate); ok {
+		s.observation.work.Store(e.Event.EventID, e.Event.Source().Work())
 	}
 	select {
 	case <-s.observation.release:
 		return e, nil
 	case <-ctx.Done():
-		return events.SessionEvent{}, ctx.Err()
+		return events.StreamItem{}, ctx.Err()
 	}
 }

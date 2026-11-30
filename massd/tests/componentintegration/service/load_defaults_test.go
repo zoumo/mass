@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
@@ -38,45 +37,13 @@ func (d *defaultsLoadDriver) Stop(context.Context) error {
 func (d *defaultsLoadDriver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
 	d.specs <- spec
 	source := events.NewSource()
-	for _, payload := range []events.Payload{
-		events.HistoryReplay{
-			LoadID:        loadID,
-			Phase:         "started",
-			RetainedScope: "all_retained_main_history",
-			ResumedSession: &events.ResumedSession{
-				SessionID:         id,
-				Capabilities:      runtime.Capabilities{},
-				EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: spec.Features.AgentQuestionsEnabled()},
-			},
-		},
-		events.HistoryReplay{
-			LoadID:        loadID,
-			Phase:         "native_completed",
-			RetainedScope: "all_retained_main_history",
-			ResumedSession: &events.ResumedSession{
-				SessionID:         id,
-				Capabilities:      runtime.Capabilities{},
-				EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: spec.Features.AgentQuestionsEnabled()},
-			},
-		},
-	} {
-		event, err := events.NewEvent(events.EventBase{
-			EventID:     uuid.NewString(),
-			Namespace:   address.Namespace,
-			SessionName: address.SessionName,
-			SessionID:   id,
-			Time:        time.Now(),
-			ItemID:      "replay",
-			Replay:      &events.ReplaySource{LoadID: loadID, NativeRecordID: "replay", NativeParentID: "turn"},
-		}, payload, source)
-		if err != nil {
-			return err
-		}
-		if err := d.pipe.Send(ctx, event); err != nil {
-			return err
-		}
+	resumed := &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: spec.Features.AgentQuestionsEnabled()}}
+	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
+		return err
 	}
-	return nil
+	control.Phase = "native_completed"
+	return d.pipe.SendLoadControl(ctx, control)
 }
 
 type defaultsLoadFactory struct{ driver *defaultsLoadDriver }

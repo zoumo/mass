@@ -60,11 +60,15 @@ checkCoverage(getProperty(sdkModel, "contentBlocks").type.indexer.value, sdk.con
 
 const mass = example(domain.namespaces.get("Examples").models.get("SessionEventExamples"));
 const preview = {
-  events: [mass.historyReplay, ...sdk.events.map((event) => ({ ...mass.address, ...event }))],
+  events: sdk.events.map((event) => ({
+    ...(event.type === "user.message" ? mass.replayAddress : mass.address),
+    ...event,
+  })),
   interactionRequests: sdk.interactionRequests,
   contentBlocks: sdk.contentBlocks,
 };
-checkCoverage(domain.unions.get("SessionEvent"), preview.events);
+const [sessionEvent] = program.resolveTypeReference("MASS.Design.SessionEvent");
+checkCoverage(sessionEvent, preview.events);
 const ids = new Set();
 for (const event of preview.events) {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.eventId)) {

@@ -82,7 +82,7 @@ _Avoid_: 将前台空闲等同于后台活动全部结束，或与单次输入�
 
 ## 事实与历史
 
-**SessionEvent**：MASS 对外发布的会话事件。进入历史的事件沿用同一信封。字段和历史控制事件见 [MASS 事件合同](harness/modules/runtime/events.md#mass-信封与持久化)。
+**SessionEvent**：MASS 对外发布的会话事件。进入历史的事件沿用同一信封。字段和回放来源见 [MASS 事件合同](harness/modules/runtime/events.md#mass-信封与持久化)。
 
 **思考（thinking）**：与消息（message）采用相同身份、内容块结构、增量和完整事实规则的内容，仅以事件类型区分其思考含义；内部多个独立内容块也按消息规则处理。
 

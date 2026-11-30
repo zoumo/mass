@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"strings"
+	"time"
 )
 
 func main() {
@@ -17,6 +18,10 @@ func main() {
 	}
 	passes, resumes, reads := 0, 0, 0
 	mode := os.Getenv("LOAD_MODE")
+	cursorMode := strings.HasPrefix(mode, "cursor-")
+	earlyLive := strings.HasPrefix(mode, "cursor-early-live")
+	const boundary = "resume/+:boundary"
+	lastItem := map[string]any{"turnId": "turn-a", "item": map[string]any{"id": "last", "type": "agentMessage", "text": "saved last"}, "completedAtMs": 17}
 	evidence := func(method string, params any) {
 		if path := os.Getenv("LOAD_EVIDENCE"); path != "" {
 			f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -66,6 +71,9 @@ func main() {
 			nativeStatus["retainedExtension"] = "unchanged"
 		}
 		t := map[string]any{"id": "native-thread", "sessionId": nativeSession, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": cwd, "ephemeral": false, "modelProvider": "synthetic", "preview": "not transcript", "projectId": nil, "source": "appServer", "status": nativeStatus, "turns": []any{}}
+		if cursorMode {
+			t["historyMode"] = "paginated"
+		}
 		if strings.HasPrefix(mode, "cold") {
 			t["path"] = "/synthetic/rollouts/native-thread.jsonl"
 		}
@@ -200,9 +208,19 @@ func main() {
 				panic("load retried resume")
 			}
 			requireProjectIsolation(v.Params)
-			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": os.Getenv("LOAD_CWD"), "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
+			result := map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": os.Getenv("LOAD_CWD"), "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}}
+			if cursorMode {
+				result["itemsBackwardsCursor"] = boundary
+				if mode == "cursor-empty" {
+					result["itemsBackwardsCursor"] = nil
+				}
+			}
+			respond(result)
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "idle"}}})
 		case "thread/turns/list":
+			if cursorMode {
+				panic("resume cursor must be used without turn paging")
+			}
 			if v.Params["cursor"] == nil {
 				passes++
 			}
@@ -226,6 +244,35 @@ func main() {
 			}
 			respond(map[string]any{"data": data, "nextCursor": next})
 		case "thread/items/list":
+			if cursorMode {
+				if mode == "cursor-empty" || v.Params["turnId"] != nil {
+					panic("unexpected bounded history request")
+				}
+				switch {
+				case v.Params["sortDirection"] == "desc" && v.Params["cursor"] == boundary && v.Params["limit"] == float64(1):
+					respond(map[string]any{"data": []any{lastItem}, "nextCursor": nil})
+				case v.Params["sortDirection"] == "asc" && v.Params["cursor"] == nil:
+					if earlyLive {
+						live := map[string]any{"id": "early-live", "type": "agentMessage", "text": "live during native history read"}
+						send(map[string]any{"method": "item/completed", "params": map[string]any{"threadId": "native-thread", "turnId": "early-live-turn", "completedAtMs": 23, "item": live}})
+						if err := os.WriteFile(os.Getenv("LOAD_HISTORY_GATE")+".ready", nil, 0o600); err != nil {
+							panic(err)
+						}
+						waitForHistoryRelease(os.Getenv("LOAD_HISTORY_GATE"))
+					}
+					first := map[string]any{"turnId": "turn-z", "item": map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved first", "text_elements": []any{}}}}}
+					respond(map[string]any{"data": []any{first}, "nextCursor": "item/+:next"})
+				case v.Params["sortDirection"] == "asc" && v.Params["cursor"] == "item/+:next":
+					data := []any{}
+					if mode != "cursor-missing-boundary" && mode != "cursor-early-live-failure" {
+						data = append(data, lastItem, map[string]any{"turnId": "later", "item": map[string]any{"id": "outside", "type": "agentMessage", "text": "outside resume boundary"}})
+					}
+					respond(map[string]any{"data": data, "nextCursor": nil})
+				default:
+					panic("unexpected history cursor request")
+				}
+				continue
+			}
 			if v.Params["sortDirection"] != "asc" {
 				panic("must request ascending items")
 			}
@@ -297,5 +344,20 @@ func main() {
 		default:
 			panic("unexpected method " + v.Method)
 		}
+	}
+}
+
+func waitForHistoryRelease(path string) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		} else if !os.IsNotExist(err) {
+			panic(err)
+		}
+		if time.Now().After(deadline) {
+			panic("test did not release the native history response")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

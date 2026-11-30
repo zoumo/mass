@@ -38,7 +38,7 @@ func TestPipeReservesAdmissionAndServesSessionsRoundRobin(t *testing.T) {
 	for _, expected := range []events.SessionEvent{a1, b1, a2} {
 		got, err := p.Next(ctx)
 		require.NoError(t, err)
-		require.Equal(t, expected.EventID, got.EventID)
+		require.Equal(t, expected.EventID, got.Event.EventID)
 	}
 	p.End(nil)
 	_, err := p.Next(ctx)
@@ -61,7 +61,7 @@ func TestPipeTotalExhaustionAndEndRetainOriginalFacts(t *testing.T) {
 	for _, expected := range []events.SessionEvent{a, b} {
 		got, err := p.Next(ctx)
 		require.NoError(t, err)
-		require.Equal(t, expected.EventID, got.EventID)
+		require.Equal(t, expected.EventID, got.Event.EventID)
 	}
 	_, err := p.Next(ctx)
 	require.ErrorIs(t, err, cause)
@@ -101,7 +101,7 @@ func TestPipeEndReleasesWaitingProducerWithoutAdmittingItsFact(t *testing.T) {
 	}
 	got, err := p.Next(ctx)
 	require.NoError(t, err)
-	require.Equal(t, first.EventID, got.EventID)
+	require.Equal(t, first.EventID, got.Event.EventID)
 	_, err = p.Next(ctx)
 	require.ErrorIs(t, err, io.EOF)
 }

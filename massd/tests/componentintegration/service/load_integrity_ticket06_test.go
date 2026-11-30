@@ -37,6 +37,68 @@ func (h *ticket06FailingPublication) Handle(e events.SessionEvent) error {
 	return nil
 }
 
+// Both consumers attach before the Driver proves the resume. The idle update
+// follows the terminal control in the same lane and bounds the observation.
+func TestLoadPublishesOnlyHistoryFactsAndLiveEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		records int
+	}{{"empty", 0}, {"one fact", 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := massdtest.OpenFileStores(t.TempDir(), false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, st.Close()) })
+			svc, d := ticket06FaultService(t, st.Meta, st.Events)
+			receipt, b := acceptFaultLoad(t, svc, d)
+			ctx := ticket06FaultContext(t)
+			ref := resource.SessionRef{SessionID: b.id}
+			broadcast, err := svc.EventBroadcast(ref)
+			require.NoError(t, err)
+			required := &ticket06FailingPublication{}
+			require.NoError(t, broadcast.AddHandler(required))
+			sub, err := broadcast.Subscribe()
+			require.NoError(t, err)
+			defer sub.Close()
+
+			require.NoError(t, d.marker(ctx, b, "started"))
+			if tc.records != 0 {
+				require.NoError(t, d.emit(ctx, b, "saved", events.AgentMessage{MessageID: "saved", Content: []events.ContentBlock{events.Text("retained")}}, true))
+			}
+			require.NoError(t, d.marker(ctx, b, "native_completed"))
+			history := ticket06FaultHistory(t, svc, ref, tc.records)
+			var ids []string
+			for index := 0; index <= tc.records; index++ {
+				select {
+				case event := <-sub.Events():
+					ids = append(ids, event.EventID)
+					if index < tc.records {
+						require.Equal(t, history[index].EventID, event.EventID)
+						require.Equal(t, "agent.message", event.Type())
+						require.NotNil(t, event.Replay)
+						require.Equal(t, receipt.LoadID, event.Replay.LoadID)
+						require.Equal(t, "saved", event.Replay.NativeRecordID)
+					} else {
+						require.Equal(t, "session.state_update", event.Type())
+						require.Nil(t, event.Replay)
+					}
+				case <-ctx.Done():
+					t.Fatal("timed out waiting for public history and live state")
+				}
+			}
+			required.mu.Lock()
+			seen := append([]string(nil), required.ids...)
+			required.mu.Unlock()
+			require.Equal(t, ids, seen)
+			r, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.True(t, r.Status.HistoryLoad.NativeResumed)
+			require.True(t, r.Status.HistoryLoad.NativeCompleted)
+			require.True(t, r.Status.HistoryLoad.DeliveryCompleted)
+			require.Equal(t, "completed", r.Status.HistoryLoad.Phase)
+		})
+	}
+}
+
 func TestTicket06FailedPublicationCannotBeOvertaken(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
@@ -54,6 +116,12 @@ func TestTicket06FailedPublicationCannotBeOvertaken(t *testing.T) {
 	}
 	ticket06FaultHistory(t, svc, ref, 2)
 	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.CleanupCompleted }, time.Second, time.Millisecond)
+	r, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, "failed", r.Status.HistoryLoad.Phase)
+	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
+	_, err = svc.SendPrompt(ticket06FaultContext(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must remain fenced")}})
+	require.Error(t, err)
 	handler.mu.Lock()
 	defer handler.mu.Unlock()
 	require.Equal(t, []string{"failed"}, handler.seen, "later facts stay durable but cannot overtake a failed required publish")
@@ -159,6 +227,37 @@ func TestTicket06AppendFailureRequiresExplicitOriginalUUIDSettlement(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "failed", r.Status.HistoryLoad.Phase)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
+}
+
+type rejectLoadCompletion struct{ metastore.MetaStore }
+
+func (m rejectLoadCompletion) UpdateSession(r resource.Session) (resource.Session, error) {
+	if h := r.Status.HistoryLoad; h != nil && h.Phase == "completed" {
+		return resource.Session{}, errors.New("completion write rejected")
+	}
+	return m.MetaStore.UpdateSession(r)
+}
+
+func TestLoadCompletionWriteFailureKeepsInputFenced(t *testing.T) {
+	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	svc, driver := ticket06FaultService(t, rejectLoadCompletion{st.Meta}, st.Events)
+	_, b := ticket06FaultLoad(t, svc, driver)
+	ctx := ticket06FaultContext(t)
+	require.NoError(t, driver.marker(ctx, b, "native_completed"))
+	ref := resource.SessionRef{SessionID: b.id}
+	require.Eventually(t, func() bool {
+		r, err := svc.GetSession(ref)
+		return err == nil && r.Status.HistoryLoad.CleanupCompleted
+	}, time.Second, time.Millisecond)
+	r, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, "failed", r.Status.HistoryLoad.Phase)
+	require.True(t, r.Status.HistoryLoad.NativeCompleted)
+	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
+	_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("must remain fenced")}})
+	require.Error(t, err)
 }
 
 func TestCompletedLoadLivePublishFailureDoesNotSilenceLaterFacts(t *testing.T) {

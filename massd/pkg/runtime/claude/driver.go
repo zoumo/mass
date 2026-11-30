@@ -318,7 +318,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		remove()
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, cause)
 	}
-	if err := d.startRelay(s); err != nil {
+	if err := d.startRelay(s, nil); err != nil {
 		return fail(err)
 	}
 
@@ -394,32 +394,36 @@ func (s *session) arcClose() error {
 	return closeErr
 }
 
-func (d *Driver) startRelay(s *session) error {
+func (d *Driver) startRelay(s *session, replay *agentrelay.ReplayConfig) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	relay, err := agentrelay.Start(d.life, agentrelay.Config{
 		Session:      s.native,
 		Address:      s.address,
 		Source:       s.source,
 		Interactions: &s.interactions,
+		Replay:       replay,
 		ExpectedEOF: func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			return s.closing
 		},
-		Sink: func(_ context.Context, event events.SessionEvent) error {
+		Sink: func(ctx context.Context, event events.SessionEvent) error {
+			if event.Replay != nil {
+				return d.pipe.Send(ctx, event)
+			}
 			s.mu.Lock()
 			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
 				s.clearCancelLocked()
 			}
 			s.mu.Unlock()
-			return d.pipe.Send(d.life, event)
+			return d.pipe.Send(ctx, event)
 		},
 	})
 	if err != nil {
 		return err
 	}
-	d.mu.Lock()
 	s.relay = relay
-	d.mu.Unlock()
 	go func() {
 		<-relay.Done()
 		s.mu.Lock()

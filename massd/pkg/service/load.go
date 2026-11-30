@@ -264,25 +264,23 @@ func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef
 	return h.status, nil
 }
 
-func (s *Service) loadMarker(run *runBinding, l *lane, e events.SessionEvent) error {
+func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 	h := l.load
 	if h == nil {
-		return runtime.FailedPrecondition("unbound history marker")
+		return
 	}
 	h.mu.Lock()
-	p := e.Payload().(events.HistoryReplay)
-	var err error
-	if p.LoadID != h.id || h.nativeTerminal {
+	completed := false
+	var observation runtime.SessionObservation
+	err := p.Validate()
+	if err == nil && (p.LoadID != h.id || h.nativeTerminal) {
 		err = runtime.FailedPrecondition("history marker order or load identity mismatch")
-	} else {
+	}
+	if err == nil {
 		switch p.Phase {
 		case "started":
 			if h.status.NativeResumed {
 				err = runtime.FailedPrecondition("duplicate history start")
-				break
-			}
-			if p.ResumedSession == nil {
-				err = runtime.FailedPrecondition("history start lacks resumed session")
 				break
 			}
 			h.status.NativeVerified = true
@@ -310,6 +308,10 @@ func (s *Service) loadMarker(run *runBinding, l *lane, e events.SessionEvent) er
 					err = runtime.FailedPrecondition("recovered binding unhealthy")
 					break
 				}
+				observation, err = loadSessionObservation(run.driver, p.SessionID)
+				if err != nil {
+					break
+				}
 				h.status.Phase = "completed"
 				h.status.DeliveryCompleted = true
 			}
@@ -325,6 +327,9 @@ func (s *Service) loadMarker(run *runBinding, l *lane, e events.SessionEvent) er
 			if h.status.Phase == "completed" {
 				if err == nil {
 					h.complete.Store(true)
+					completed = true
+				} else {
+					h.status.DeliveryCompleted = false
 				}
 				close(h.completionSettled)
 				if err == nil {
@@ -334,55 +339,53 @@ func (s *Service) loadMarker(run *runBinding, l *lane, e events.SessionEvent) er
 		}
 	}
 	failed := h.status.Error != nil
-	completed := h.complete.Load()
 	h.mu.Unlock()
 	if completed {
-		if observer, ok := run.driver.(interface {
-			SessionObservation(string) runtime.SessionObservation
-		}); ok {
-			s.watchObservation(run, l, runtime.DriverSession{SessionID: e.SessionID, Source: e.Source(), Observation: observer.SessionObservation(e.SessionID)})
-		}
+		s.watchObservation(run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observation})
 	}
 	if err != nil {
 		s.failLoad(run, l, "failed", err)
 	} else if failed {
 		s.failLoad(run, l, "failed", errors.New("native history failed"))
 	}
-	return err
+}
+
+func loadSessionObservation(driver runtime.Driver, id string) (runtime.SessionObservation, error) {
+	observer, ok := driver.(interface {
+		SessionObservation(string) runtime.SessionObservation
+	})
+	if !ok {
+		return nil, nil
+	}
+	observation := observer.SessionObservation(id)
+	if observation == nil {
+		return nil, runtime.FailedPrecondition("recovered session observation unavailable")
+	}
+	if err := observation.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case <-observation.Done():
+		return nil, runtime.FailedPrecondition("recovered session observation ended")
+	default:
+		return observation, nil
+	}
 }
 
 func (s *Service) validateLoadEvent(l *lane, e events.SessionEvent) error {
-	h := l.load
-	marker, isMarker := e.Payload().(events.HistoryReplay)
-	if h == nil {
-		if isMarker || e.Replay != nil {
-			return runtime.FailedPrecondition("replay without original load")
-		}
+	if e.Replay == nil {
 		return nil
 	}
-	if !isMarker && e.Replay == nil {
-		return nil
-	} // Real live observations keep their original source, not replay authority.
+	h := l.load
+	if h == nil {
+		return runtime.FailedPrecondition("replay without original load")
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if e.Replay == nil || e.Replay.LoadID != h.id || e.Source().Work() != "" || h.nativeTerminal {
+	if e.Replay.LoadID != h.id || e.Source().Work() != "" || h.nativeTerminal {
 		return runtime.FailedPrecondition("replay identity or terminal order mismatch")
 	}
-	if isMarker {
-		if marker.LoadID != h.id {
-			return runtime.FailedPrecondition("marker load identity mismatch")
-		}
-		switch marker.Phase {
-		case "started":
-			if h.status.NativeResumed {
-				return runtime.FailedPrecondition("duplicate replay start")
-			}
-		case "native_completed":
-			if !h.status.NativeResumed {
-				return runtime.FailedPrecondition("completion before verified resume")
-			}
-		}
-	} else if !e.Persistent() || !h.status.NativeResumed || e.Replay.NativeRecordID == "" {
+	if !e.Persistent() || !h.status.NativeResumed || e.Replay.NativeRecordID == "" {
 		return runtime.FailedPrecondition("history content lacks verified record identity")
 	}
 	return nil

@@ -18,7 +18,7 @@ func TestHarnessEventExamplesRoundTrip(t *testing.T) {
 		Events []json.RawMessage `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(data, &examples))
-	require.Len(t, examples.Events, 18)
+	require.Len(t, examples.Events, 17)
 	for _, raw := range examples.Events {
 		var label struct {
 			Type string `json:"type"`
@@ -35,15 +35,11 @@ func TestHarnessEventExamplesRoundTrip(t *testing.T) {
 	}
 }
 
-func TestReplayCurrentStatePreservesAbsentAndNull(t *testing.T) {
-	for _, state := range []string{"", `,"currentState":null`, `,"currentState":"idle"`} {
-		raw := `{"eventId":"01234567-89ab-4cde-8fab-0123456789ab","namespace":"one","sessionName":"demo","sessionId":"original","time":"2026-10-20T00:00:00Z","type":"session.history_replay","payload":{"loadId":"load-1","phase":"failed","retainedScope":"retained-main-chain"` + state + `}}`
-		var event events.SessionEvent
-		require.NoError(t, json.Unmarshal([]byte(raw), &event))
-		encoded, err := json.Marshal(event)
-		require.NoError(t, err)
-		require.JSONEq(t, raw, string(encoded))
-	}
+func TestHistoryLoadControlIsNotAPublicEvent(t *testing.T) {
+	const legacy = `{"eventId":"01234567-89ab-4cde-8fab-0123456789ab","namespace":"one","sessionName":"demo","sessionId":"original","time":"2026-10-20T00:00:00Z","type":"session.history_replay","payload":{"loadId":"load-1","phase":"failed","retainedScope":"retained-main-chain"}}`
+	require.False(t, events.ValidType("session.history_replay"))
+	var event events.SessionEvent
+	require.Error(t, json.Unmarshal([]byte(legacy), &event))
 }
 
 func TestConfigNotificationsRejectMissingOrNullFields(t *testing.T) {

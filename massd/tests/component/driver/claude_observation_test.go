@@ -159,7 +159,8 @@ func TestClaudeLiveAssistantFramesSuppressConflictingCompletedContent(t *testing
 	read, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for {
-		event, err := sub.Next(read)
+		item, err := sub.Next(read)
+		event := item.Event
 		require.NoError(t, err)
 		observe(event)
 		if problem, ok := event.Payload().(events.SessionError); ok {
@@ -277,7 +278,8 @@ func requireClaudeObservationFailure(t *testing.T, stream claudeDriverObservatio
 		}
 	}()
 	for {
-		event, err := stream.Next(read)
+		item, err := stream.Next(read)
+		event := item.Event
 		if err != nil {
 			require.ErrorIs(t, err, context.Canceled, "the shared stream must remain open after one observation fails")
 			var operation *runtime.OperationError

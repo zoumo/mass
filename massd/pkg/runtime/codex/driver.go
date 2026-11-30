@@ -31,13 +31,11 @@ func parse(c runtime.Config) (options, error) {
 	return runtime.ParseProcessConfig(c)
 }
 
-// codexReadClient is the read-only subset MASS uses for recovery and history.
+// codexReadClient is the read-only subset MASS uses for recovery and reconciliation.
 // The concrete SDK client remains owned by the provider.
 type codexReadClient interface {
-	ServerInfo() ct.InitializeResponse
 	ReadThread(context.Context, ct.ThreadReadParams) (ct.ThreadReadResponse, error)
 	ListThreadTurns(context.Context, ct.ThreadTurnsListParams) (ct.ThreadTurnsListResponse, error)
-	ListThreadItems(context.Context, ct.ThreadItemsListParams) (ct.ThreadItemsListResponse, error)
 }
 
 type Factory struct {
@@ -118,10 +116,6 @@ type session struct {
 	cancelWork    string
 	cancelReceipt runtime.CancelReceipt
 	cancelErr     error
-}
-
-func (s *session) ordinaryAvailable() bool {
-	return s.observationError() == nil
 }
 
 func (s *session) observationError() error {
@@ -353,7 +347,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		return runtime.DriverSession{}, outcomeUnknown("recovery_material_unverified", "Recovery material could not be saved", err)
 	}
 
-	s, err := d.bindSession(native, address, events.NewSource())
+	s, err := d.bindSession(native, address, events.NewSource(), nil)
 	if err != nil {
 		return runtime.DriverSession{}, err
 	}
@@ -367,27 +361,32 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	}, nil
 }
 
-func (d *Driver) bindSession(native agent.Session, address runtime.Address, source events.Source) (*session, error) {
+func (d *Driver) bindSession(native agent.Session, address runtime.Address, source events.Source, replay *agentrelay.ReplayConfig) (*session, error) {
 	if native == nil || native.ID() == "" {
 		return nil, errors.New("bound agent session has no native identity")
 	}
 	d.mu.Lock()
-	life := d.life
-	unavailable := d.stopped || d.stopping || life == nil
-	d.mu.Unlock()
-	if unavailable {
+	defer d.mu.Unlock()
+	if d.stopped || d.stopping || d.life == nil {
 		return nil, noResources("driver unavailable")
 	}
+	if d.sessions[native.ID()] != nil {
+		return nil, errors.New("duplicate native identity")
+	}
 	s := &session{native: native, address: address, source: source}
-	relay, err := agentrelay.Start(life, agentrelay.Config{
+	relay, err := agentrelay.Start(d.life, agentrelay.Config{
 		Session:      native,
 		Address:      address,
 		Source:       source,
 		Interactions: &s.interactions,
+		Replay:       replay,
 		ExpectedEOF: func() bool {
 			return s.closing.Load()
 		},
 		Sink: func(ctx context.Context, event events.SessionEvent) error {
+			if event.Replay != nil {
+				return d.pipe.Send(ctx, event)
+			}
 			source := codexEventSource(event)
 			if work := source.Work(); work != "" {
 				s.observeWork(event, work)
@@ -405,14 +404,7 @@ func (d *Driver) bindSession(native agent.Session, address runtime.Address, sour
 	}
 	s.relay = relay
 
-	d.mu.Lock()
-	if d.stopped || d.stopping || d.sessions[native.ID()] != nil {
-		d.mu.Unlock()
-		relay.Close()
-		return nil, errors.New("duplicate native identity")
-	}
 	d.sessions[native.ID()] = s
-	d.mu.Unlock()
 	return s, nil
 }
 

@@ -4,13 +4,26 @@ import "./event-stream.tsp";
 
 namespace MASS.Design.Execution;
 
+/** 同一 Driver 有序交付的内部加载进度，仅由 Service 结算。 */
+model LoadControl {
+  ...DriverSessionAddress;
+  sessionId: string;
+  loadId: string;
+  phase: "started" | "native_completed" | "failed" | "canceled";
+
+  /** started 与 native_completed 携带已核验的同一会话。 */
+  resumedSession?: DriverSession;
+}
+
 /** 绑定具体运行资源。内部维护恢复材料、运行代际及事件来源；不读写资源目录。
  * sessionId 由Service 模块从名称解析得到。命令接纳时固定原运行，旧操作不转向新运行。
  * 每个 Driver 一条事件流，由 Service 独占消费并按 sessionId 路由。 */
 interface RuntimeDriver {
   /** Service 已固定 loadId/预期身份并建立接收绑定。异步恢复与回放；先验证来源。
    * spec 已包含当前 Runtime 默认值与本次显式覆盖合并后的 cwd、config、features 和 mcpServers。
-   * 复用原生 resume 恢复同一会话后回放，成功保留原运行，回放及标记沿唯一 events 流。 */
+   * Codex 和 Claude 使用 SDK 的可选历史恢复能力并保存私有恢复材料。
+   * Driver 从同一 SDK 流接收历史、完成标记和实时事件。Driver 核对会话绑定仍健康，
+   * 将 SDK 完成标记映射为内部 native_completed，再转发实时事件。成功保留原运行。 */
   loadSession(
     sessionId: string,
     address: DriverSessionAddress,
@@ -27,7 +40,7 @@ interface RuntimeDriver {
    * 重复取得报错，不创建第二条流或原生连接；流终止后不能重新订阅补历史。
    * 保证同一 Session 内已接纳事件的顺序，不承诺跨 Session 的业务顺序。
    * 有界背压、隔离、停止排空及错误终止见 events.md。 */
-  events(): EventStream<SessionEvent> | OperationError;
+  events(): EventStream<SessionEvent | LoadControl> | OperationError;
 
   /** 取得本类型的运行资源；重复启动不创建第二个所有者。 */
   start(): CapabilitySet | OperationError;

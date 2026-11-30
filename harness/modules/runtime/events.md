@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T15:19:28Z"
+  at: "2026-12-01T02:00:01+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -16,23 +16,23 @@ sources:
 
 ## 权威声明与范围
 
-SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，并为历史导入和交互结算产生自己的事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
+SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，历史导入时附加来源，交互结算时产生对应的 SDK 类型事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。该联合直接使用 SDK 的事件类型，在每个分支平铺原运行的 namespace、sessionName 及可选历史来源。MASS 另加历史控制分支。[^direction]
+实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。该联合直接使用 SDK 的事件类型，在每个分支平铺原运行的 namespace、sessionName 及可选历史来源。[^direction]
 
 ## 职责归属
 
 Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 DriverSessionAddress 补充 namespace、sessionName 和 MASS Source。Driver.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
-同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 在显式 load 时生成 `session.history_replay` 控制事件，每个控制事件分配自己的 UUID。
+同一事件在发布、持久保存与失败重试时沿用原 UUID。
 
 URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受时，Runtime 保持交互待决。原生完成观察能关联到原流程时，Runtime 发布独立的 `session.interaction_closed`，使用新 UUID 和支持该结算的 SDK 观察时间。Runtime 在内部消费已用于结算的 SDK 未映射诊断、URL 接受回复的关闭通知，以及同一已完成交互随后到达的 SDK 关闭通知。原生 Session 确认释放时，仍待完成的流程用独立事件报告 `expired`。其余 SDK 事件按原样交付。详见 [交互结算合同](interactions.md#请求与结束)。
 
 ## Driver 事件流
 
-[RuntimeDriver.events()](runtime-driver.tsp) 返回一个 [EventStream<SessionEvent>](event-stream.tsp)。每个 Driver 对象只有一条流，其全部 Session 共用；Service 是唯一消费者，按 sessionId 路由，Runtime 不为各 Session 暴露单独事件流，也不为每个外部订阅者创建流。
+[RuntimeDriver.events()](runtime-driver.tsp) 返回一个 [有序 Driver 流](event-stream.tsp)。每个 Driver 对象只有一条流，其全部 Session 共用；Service 是唯一消费者，按 sessionId 路由，Runtime 不为各 Session 暴露单独事件流，也不为每个外部订阅者创建流。
 
-EventStream.next 是语言无关的异步读取操作：返回下一事件、正常结束 void 或异常终止 OperationError。同一流不允许并发 next，终止后的读取保持原终止结果；等待取消由语言绑定表达，不等于取消 Agent 工作、关闭 Session 或解除 Service 的消费责任。Driver 级失败没有合法 sessionId 时通过流错误表达，不能伪造会话事件；Session 级错误只影响对应会话，不能无依据终止健康共享流。
+EventStream.next 是语言无关的异步读取操作：返回下一 SessionEvent 或内部加载信号、正常结束 void 或异常终止 OperationError。同一流不允许并发 next，终止后的读取保持原终止结果；等待取消由语言绑定表达，不等于取消 Agent 工作、关闭 Session 或解除 Service 的消费责任。Driver 级失败没有合法 sessionId 时通过流错误表达，不能伪造会话事件；Session 级错误只影响对应会话，不能无依据终止健康共享流。
 
 ### 顺序与来源
 
@@ -74,10 +74,10 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | --- | --- |
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
 | `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
-| `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的控制或结算事件使用独立 UUID 和对应的观察时间。 |
-| `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。MASS 历史控制分支的宿主扩展允许任意值，编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
+| `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的交互结算事件使用独立 UUID 和对应的观察时间。 |
+| `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
-EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。所有其他类型只参与实时交付或内部结算，包括 `session.unsupported_native_event` 和 `session.history_replay`。历史保存与发布时保留完整原始 payload 和条目身份，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
+EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。所有其他类型只参与实时交付或内部结算，包括 `session.unsupported_native_event`。历史保存与发布时保留完整原始 payload 和条目身份，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
 
 relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收到完整事实才写入历史。显示端可自行累积预览。工具身份、输出可用性、截断和诊断原始数据的解释见 [SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。
 
@@ -106,25 +106,18 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 
 ## 事件示例
 
-[SDK 示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)覆盖实时类型与内容块。[MASS 示例](event-examples.tsp)给出 `session.history_replay` 的 load 来源和阶段。
+[SDK 示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)覆盖实时类型与内容块。[MASS 示例](event-examples.tsp)给出事件寻址和保留消息的回放来源。
 
 [^direction]: 项目负责人确认实时与历史共用事件信封，事件名称及元数据随事件保存。
 
 ## 显式回放来源
 
-显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。session.history_replay 是本次恢复及回放的控制事件；started 确认原生身份和同一会话恢复，native_completed 确认上游穷尽并携带保留的恢复会话及真实当前观察，failed/canceled 明确结束原因。终止标记排在本 load 内容之后；Service 结算提交与 publish 后才保存本地完成并开放同一会话输入。成功保留执行连接，失败/取消释放本次恢复资源；没有终止标记的断流是失败。
+显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。客户端通过 `session.get` 的 `status.historyLoad` 查询加载进度。内部开始和终止信号的顺序、输入门禁与资源归属见[加载合同](../service/load.md#接纳原生结束与可继续输入)。
 
-### Claude 条目身份与主会话历史映射（草案）
-
-实时转发保留 SDK 交付的不透明 `itemId`。Claude 如何为消息、思考和工具关联原生条目，由 [SDK 实时条目身份](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/item-identity.md)定义。
-
-显式导入只覆盖保留的主会话记录，按原生 record 及内容数组的顺序交付：
-
-| 主会话历史内容 | MASS 事件与条目身份 |
-| --- | --- |
-| assistant 的文本或思考 | 分别交付 `agent.message` 或 `agent.thinking`。原生 message.id 和 apiBlockIndex 都存在时与实时条目身份相同。多个 block 共用起始 apiBlockIndex 时按数组位置递增。空文本、隐藏或 redacted thinking 占用原位置但不产生条目；仅含空白的非空文本也产生条目。 |
-| 缺少 assistant 坐标 | 只有能证明同一 response 内的原生顺序时才推导索引；缺少 response ID 或无法证明坐标时使用 `<record.uuid>:<contentOrdinal>`。contentOrdinal 从零起，仅标识该次观察，无法据此关联实时条目。 |
-| tool_use 或 tool_result | 调用使用 tool_use.id，结果使用 tool_use_id。只有工具结果的 user record 只生成工具结果。历史记录同时包含文本与结果时分别交付。 |
-| user 的文本 | `user.message` 使用 `<record.uuid>:<contentOrdinal>`。 |
-
-同一 record 中的可见 block 分别交付；`replay.nativeRecordId` 保留 record.uuid，`replay.nativeParentId` 保留 parentUuid。两者描述 transcript 记录链。草案只适用于新观察和新导入，旧事件日志无需迁移、回填或双写。
+SDK 将原生记录转换为完整内容事件。MASS 沿用 SDK 的 `eventId`、`itemId`、`time` 和
+`_meta.timeSource`。同一原生记录可以产生多条事实，每条使用独立的 `eventId`。
+MASS 在 `replay.nativeRecordId` 和 `replay.nativeParentId` 中保存原生记录身份，
+在 `_meta.native` 中保存原生记录。Claude 的原始 JSONL 行同时保存在 `_meta.nativeRaw`。
+Driver 将 SDK 回放完成标记转换为内部加载信号。公共 SessionEvent 使用 SDK 的普通事件集合。
+旧事件日志按原格式读取。
+[SDK 历史回放](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史)

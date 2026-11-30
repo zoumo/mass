@@ -247,7 +247,8 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		pending.events = nil
 		s.mu.Unlock()
 		for i, e := range batch {
-			if !l.source.SameRun(e.Source()) {
+			source := e.Route().Source
+			if !l.source.SameRun(source) {
 				err := errors.New("pending event source mismatch")
 				s.mu.Lock()
 				pending.events = append(batch[i:], pending.events...)
@@ -257,7 +258,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 				return nil, err
 			}
 			select {
-			case l.queue <- delivery{event: e}:
+			case l.queue <- delivery{item: e}:
 			case <-ctx.Done():
 				s.mu.Lock()
 				pending.events = append(batch[i:], pending.events...)

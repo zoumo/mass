@@ -6,26 +6,28 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
+	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
 type loadCleanupSession struct {
 	agent.Session
 	id                     string
+	source                 agent.HistorySource
 	eventsErr, closeErr    error
 	eventCalls, closeCalls int
 }
 
 func (s *loadCleanupSession) ID() string { return s.id }
+
+func (s *loadCleanupSession) ReplaySource() agent.HistorySource { return s.source }
 
 func (*loadCleanupSession) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
@@ -59,7 +61,7 @@ func (*loadCleanupProvider) Start(context.Context) (agent.Capabilities, error) {
 
 func (*loadCleanupProvider) Stop(context.Context) error { return nil }
 
-func (p *loadCleanupProvider) Resume(_ context.Context, options agent.ResumeOptions) (agent.Session, error) {
+func (p *loadCleanupProvider) ResumeWithReplay(_ context.Context, options agent.ResumeOptions) (agent.ReplaySession, error) {
 	p.resumes++
 	if options.SessionID != p.native.id {
 		return nil, errors.New("unexpected resume identity")
@@ -77,15 +79,6 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			require.NoError(t, err)
 			config, recoveryDir := t.TempDir(), filepath.Join(t.TempDir(), "recovery")
 			const id = "11111111-1111-4111-8111-111111111111"
-			project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
-			require.NoError(t, os.MkdirAll(project, 0o700))
-			// Constructed native history is read through the actual SDK query API.
-			row, err := json.Marshal(map[string]any{
-				"type": "user", "uuid": "retained", "parentUuid": nil, "sessionId": id, "cwd": cwd,
-				"message": map[string]any{"role": "user", "content": "retained prompt"},
-			})
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(project, id+".jsonl"), append(row, '\n'), 0o600))
 			if phase == "recovery-save" {
 				require.NoError(t, os.WriteFile(recoveryDir, []byte("blocks recovery directory creation"), 0o600))
 			}
@@ -98,7 +91,13 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			// The controlled SDK session owns no process or goroutine. Always
 			// release the Driver lifetime, including when the panic regression fails.
 			t.Cleanup(func() { driver.cancel(); driver.pipe.End(nil) })
-			native := &loadCleanupSession{id: id, eventsErr: errors.New("synthetic Events refusal")}
+			evidence, err := json.Marshal(agentclaude.HistorySource{ID: id, Cwd: cwd, ConfigDir: config, Path: filepath.Join(config, id+".jsonl")})
+			require.NoError(t, err)
+			native := &loadCleanupSession{
+				id:        id,
+				source:    agent.HistorySource{SessionID: id, Scope: agent.HistoryMainSession, Native: evidence},
+				eventsErr: errors.New("synthetic Events refusal"),
+			}
 			closeFailure := errors.New("synthetic native close uncertainty")
 			if phase == "relay-claim-close-failure" {
 				native.closeErr = &agent.Error{Code: agent.ErrorOutcomeUnknown, Reason: "close_outcome_unknown", Cause: closeFailure}
@@ -157,8 +156,8 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			require.ErrorIs(t, cleanupErr, context.DeadlineExceeded, "the admitted failure marker must still be routed")
 			marker, err := stream.Next(ctx)
 			require.NoError(t, err)
-			replay, ok := marker.Payload().(events.HistoryReplay)
-			require.True(t, ok)
+			replay := marker.Control
+			require.NotNil(t, replay)
 			require.Equal(t, "load", replay.LoadID)
 			require.Contains(t, []string{"failed", "canceled"}, replay.Phase)
 			// Advancing Next acknowledges routing of the previous marker.
