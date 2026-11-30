@@ -137,10 +137,10 @@ consumer exit, check that consumer through DWS before restarting.
    | `ghUser` | A GitHub.com username already authenticated with [GitHub CLI](https://cli.github.com/manual/gh_auth_login). Put `gh` on the service user's `PATH`. |
    | `tokenEnv` | The name of an environment variable containing a GitHub access token. |
 
-   To migrate a launch that sets `SUPERAGENT_GITHUB_TOKEN`, set `auth.tokenEnv`
-   to that variable name or configure one of the other sources. Use a token with
-   `notifications` or `repo` scope. Private repositories and their Actions
-   readback require `repo` access and any organization authorization.
+   Use a token with `notifications` or `repo` scope. Private repositories and
+   their Actions readback require `repo` access and any organization
+   authorization. (Upgrading from `SUPERAGENT_GITHUB_TOKEN`? See
+   [Upgrading MASS](../../docs/upgrading.md#migrate-superagent_github_token).)
 
    Startup reads the token once. Compose uses the same token for preflight and
    serving. Restart after rotating a token or refreshing the GitHub CLI login.

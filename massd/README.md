@@ -6,11 +6,11 @@
 
 Run `mise run massd:build` from the repository root. Run `bin/massd --help` for flags and defaults.
 
-`massd` reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
+`massd` listens on `ws://127.0.0.1:24368/jsonrpc`, stores state under `~/.mass`, and reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
 
 Set `sessionIdleTimeout` in YAML or pass `--session-idle-timeout` to control idle Session close. The default is `10m`. Use `0` to disable automatic close. See the [idle eligibility and retry rules](../harness/modules/service/session.md#session-空闲自动-close).
 
-For an authenticated loopback instance, put these settings in a YAML file and pass that file to `bin/massd --config`.
+When `tokenFile` is unset, loopback RPC connections require no authentication. For an authenticated loopback instance, put these settings in a YAML file and pass that file to `bin/massd --config` (or pass `--token-file`).
 
 ```yaml
 dataDir: /absolute/owned/data
@@ -26,28 +26,13 @@ Check HTTP `GET /readyz`, then run `bin/massctl runtime list` against the report
 
 For a fresh rollout with independent state, set `dataDir` to a separate, empty directory and keep the previous directory. For a restart, stop the current owner and start MASS with the same directory and `metaStore.backend`. After `/readyz` succeeds, use `massctl runtime list` to verify the saved Runtimes.
 
-Before reusing a directory from an older release, check whether it contains Sessions stored as `archived`. The daemon rejects such a directory at startup with either MetaStore backend. To keep access to those Sessions, retain the previous binary and data directory. To reuse the directory with this version, first run a release that converts `archived` to `offline` and verify the Sessions before switching binaries.
-
 To initialize SQLite authority for a new instance, use an empty directory. If the directory contains a legacy `metadata.sqlite` projection, arrange a separate migration before reusing it.
 
 For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Keep Driver recovery records under `private/` with the data directory.
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
-### Upgrade a SQLite MetaStore
-
-When startup reports that SQLite authority needs an upgrade, use the new `massd` binary to upgrade the format 2 directory in place.
-
-1. Stop the daemon or embedding process that writes to the directory.
-2. Back up the entire stopped data directory as described above.
-3. Run `bin/massd migrate-metastore --data /absolute/path/to/data`. The command requires an explicit absolute path and rejects a directory with an active writer.
-4. Start the new daemon with the same data directory. Check `/readyz` and read back the existing Runtimes, Sessions, and Session history. A Session list cursor issued for format 2 remains valid for the same query.
-
-If the upgrade stops after the database commits, rerun the same command while the writer is stopped. It verifies the format 3 database and finishes the marker update. Running the command on a completed upgrade verifies the directory again.
-
-### Upgrade the WebSocket endpoint
-
-Upgrade `massd`, `massctl`, Go clients, and Superagent Core together. Change explicit endpoints from `/rpc` to `/jsonrpc`, including reverse proxy Upgrade routes. Check `/readyz` and `massctl runtime list` through the configured client address. To run two versions simultaneously, give each its own endpoint and data directory.
+Upgrading from an earlier release (checking `archived` Sessions, migrating SQLite MetaStore format 2 to 3, or moving from `/rpc` to `/jsonrpc`)? See [Upgrading MASS](../docs/upgrading.md#massd-upgrades).
 
 ## Operate a Session
 
@@ -77,9 +62,7 @@ Set `env` to an array of entries. Each entry has a `name` and exactly one of `va
 }
 ```
 
-File references use absolute paths on the daemon host. Use the MCP file format with `NAME='literal value'` assignments. With `envPolicy: inherit`, the daemon starts with the inherited environment. Later `envFrom` entries override earlier imports and inherited variables. Explicit `env` entries override imports. The daemon reads files when it starts a new Runtime instance. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files.
-
-Convert an existing `env` object to the array format with `runtime update` before starting the Runtime on the new version.
+File references use absolute paths on the daemon host. Use the MCP file format with `NAME='literal value'` assignments. With `envPolicy: inherit`, the daemon starts with the inherited environment. Later `envFrom` entries override earlier imports and inherited variables. Explicit `env` entries override imports. The daemon reads files when it starts a new Runtime instance. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. (Upgrading from the legacy `env` object format? See [Upgrading MASS](../docs/upgrading.md#convert-runtime-env-object-to-array-format).)
 
 See [Session defaults](../harness/modules/runtime/session-defaults.md) for how the daemon applies `features`, `mcpServers`, and permission presets. See the [main Session configuration contract](../harness/modules/runtime/session-config.md) for initial `--model` and `--effort` and for transient `session set-config` calls. Wait for each configuration call before sending the next change or input when order matters.
 
@@ -120,6 +103,16 @@ In the trace backend, filter on `service.name=massd` and the RPC span name. For 
 
 ## Verify the implementation
 
-[Go JSON-RPC adapter notes](docs/go-jsonrpc.md) describe request dispatch, connection cleanup, and protocol checks.
-
 Use the [acceptance guide](docs/acceptance.md) to select an offline test or a real Agent check. Use the [recording guide](docs/recording.md) to capture consumer material or diagnose recording failures.
+
+### Go JSON-RPC transport notes
+
+The Go transport implements the [Go JSON-RPC binding](../harness/bindings/go-jsonrpc.md) on top of [`sourcegraph/jsonrpc2`](https://github.com/sourcegraph/jsonrpc2) `Conn` via a WebSocket `ObjectStream` adapter (without maintaining a library fork):
+
+- **Pre-decode frame checks**: The stream adapter validates text frame types, duplicate keys, JSON-RPC version, envelope fields, missing vs. explicit `null` IDs, open JSON number precision, and batch rejection before messages enter `Conn`.
+- **Ordered dispatch and bounded buffering**: Initialization, in-flight ID checks, and subscription slot reservations run synchronously before `AsyncHandler` dispatches slow handlers. Pre-validation errors, replies, and notifications share one write-deadlined serialized output path so independent goroutines cannot reorder ready/close notifications, broadcast callbacks do not block on network writes, and Go subscriptions buffer through a single bounded channel with coordinated send/close.
+- **Explicit error mapping**: `OperationError` and internal errors are mapped explicitly rather than using default `HandlerWithError`, preventing unsanitized `err.Error()` strings from leaking to clients.
+
+## Architecture decisions
+
+- [ADR 0001: Give SQLite metadata authority its own layout](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) — Why SQLite MetaStore authority uses `metadata-authority.sqlite` and `.metadata-sqlite.json` separately from legacy `metadata.sqlite` projections.

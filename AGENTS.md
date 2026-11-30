@@ -1,6 +1,6 @@
 # Agent 入口
 
-[MASS harness](harness/index.md)维护会话服务的设计与合同。Superagent Core 的 HTTP 行为见 [Core API](superagent/API.md)，方法、schema 与凭据要求见 [OpenAPI](superagent/openapi.json)。透传的实时事件遵循 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。[根词汇表](GLOSSARY.md)解释领域术语。开始工作前，先读 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试与验收原则](harness/principles/testing.md)，再按任务查阅架构、模块与 API 合同。
+[MASS harness](harness/index.md)维护会话服务的设计与合同。Superagent Core 的 HTTP 行为见 [Core API](superagent/API.md)，方法、schema 与凭据要求见 [OpenAPI](superagent/openapi.json)。透传的实时事件遵循 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。[根词汇表](GLOSSARY.md)解释领域术语。非 harness 文档的归属、语种边界与组件级 ADR 索引见 [文档维护规则](docs/AGENTS.md)。开始工作前，先读 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试与验收原则](harness/principles/testing.md)，再按任务查阅架构、模块与 API 合同。
 
 agent 写入 harness 须有人类明确授权，包括工具生成的改动。授权范围和变更时的处理见 [harness 写入授权](harness/AGENTS.md#harness-写入授权)。
 
@@ -26,18 +26,11 @@ agent 写入 harness 须有人类明确授权，包括工具生成的改动。�
 
 | 命令 | 用途 |
 |---|---|
-| mise run fmt / mise run massd:fmt | 格式化 Go 代码 |
-| mise run lint / mise run massd:lint | Go lint |
-| mise run test | MASS 与 Superagent 的离线 race 测试，以及 Superagent Web 浏览器测试 |
-| mise run massd:test | 依次执行包级、集成和严格回放的离线 race 测试 |
-| mise run massd:test:package | 包级单元测试、模块合同测试及包内组件集成用例 |
-| mise run massd:test:integration | 受控组件集成与系统测试、SDK 协议探针 |
-| mise run massd:test:replay | 通过 SDK Replay Go 库严格回放固定录制 |
-| mise run massd:record | 显式启动真实 Agent 生成录制 |
-| mise run build | 构建 `bin/massctl`、`bin/massd`、`bin/superagent` 与 `superagent/web/dist` |
-| mise run massd:build | 构建 `bin/massctl` 与 `bin/massd` |
-| mise run check | 验证 MASS、Superagent 和 Superagent Web |
-| mise run massd:check | MASS lint、离线测试、构建和格式检查 |
-| mise run massd:test:entrypoints | 隔离的合成产品入口端到端验收 |
+| `mise run fmt` | 格式化 `massd` 与 `superagent` 的 Go 代码 |
+| `mise run lint` | 运行 Go lint |
+| `mise run build` | 构建 `bin/massctl`、`bin/massd`、`bin/superagent` 与 `superagent/web/dist` |
+| `mise run test` | 运行 MASS 与 Superagent 的离线 race 测试，以及 Superagent Web 浏览器测试 |
+| `mise run check` | 运行完整离线门禁（`validate-harness`、lint、vet、测试、构建、格式与 OpenAPI 校验） |
+| `mise run massd:record` | 显式启动真实 Agent 生成录制（仅在操作者明确要求时执行） |
 
-默认 `mise run test` 执行离线验证。真实 Agent 验收由操作者显式启动。源码位置变化不隐式移动现有运行数据，现有安装须显式配置原来的绝对数据目录。
+完整任务清单与分层测试命令见[开发指南](docs/development.md#task-reference)。默认 `mise run test` 执行离线验证。真实 Agent 验收由操作者显式启动。源码位置变化不隐式移动现有运行数据，现有安装须显式配置原来的绝对数据目录。
