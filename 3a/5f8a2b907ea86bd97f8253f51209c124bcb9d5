@@ -1,0 +1,55 @@
+superagent/openapi.json
+  s_4360e6f94aff40::t_94287a87ea400f 1227,1265-1273,2061,2067-2069,2119,2121,5977-5985,6294-6430
+superagent/pkg/core/http_core_projections.go
+  s_4360e6f94aff40::t_ca7da5fb7b6b76 30-31,54-55
+superagent/pkg/core/http_core_read.go
+  s_4360e6f94aff40::t_cc94d22337e2dc 6,29-32,70-72,119-120,157-162,198
+superagent/pkg/core/issue_session.go
+  s_4360e6f94aff40::t_abfd9272fb84a4 22
+superagent/pkg/core/mcp_query.go
+  s_4360e6f94aff40::t_ab44ba4b8bd4b5 121,123-124,140,146-149,151
+superagent/pkg/core/mcp_tools.go
+  s_4360e6f94aff40::t_954d1581065dc5 107
+superagent/pkg/core/observer_observability_test.go
+  s_4360e6f94aff40::t_40060f4c423896 69-81,83-84,86-102,104-129
+superagent/pkg/core/observer_queries.go
+  s_4360e6f94aff40::t_204d9ae4cc0d1b 113-149
+superagent/pkg/core/roles.go
+  s_4360e6f94aff40::t_0b21681184063d 119
+superagent/pkg/core/store.go
+  s_4360e6f94aff40::t_04b0ad7a8ef2dd 539,578-583,637-639,787,823-825,827,830-833
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_4360e6f94aff40::t_1b2025687395f9 231
+superagent/pkg/core/trace_associations.go
+  s_4360e6f94aff40::t_d19c397f9bc851 123
+superagent/pkg/core/watchdog_evidence.go
+  s_4360e6f94aff40::t_d2b03050cb8ad2 60,116
+superagent/pkg/core/work.go
+  s_4360e6f94aff40::t_b1c954aabdd346 229-239
+superagent/tests/componentintegration/core/observer_topic_conversation_test.go
+  s_4360e6f94aff40::t_589e7b9f66693f 249
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_4360e6f94aff40::t_4f6e41f0dc153b 357
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_4360e6f94aff40::t_c25c53088952ce 152
+superagent/tests/componentintegration/core/work_process_test.go
+  s_4360e6f94aff40::t_dfe6cc31157635 335,341,346-347,352-363,457-458
+superagent/tests/system/issue_test.go
+  s_4360e6f94aff40::t_860c4dbbd968ce 122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3a5f8a2b907ea86bd97f8253f51209c124bcb9d5",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
