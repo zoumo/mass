@@ -124,9 +124,15 @@ run = [
   { task = "check:static" },
 ]
 
+[tasks.validate-harness]
+description = "Check the directory boundary of local links in harness Markdown"
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
+run = "go run ./tools/validate-harness"
+
 [tasks."check:static"]
 description = "Check lint, vet, formatting, and release builds with the prepared Web assets"
 run = [
+  { task = "validate-harness" },
   { task = "lint" },
   { task = "superagent:vet" },
   { task = "build:checked" },

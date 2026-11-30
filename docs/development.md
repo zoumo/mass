@@ -21,6 +21,14 @@ Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/superagent`,
 and `superagent/web/dist`. The Superagent binary includes the Web assets and
 the CUA MCP.
 
+## Check links in the harness
+
+Run `mise run validate-harness` to check that local Markdown links, images,
+reference definitions, and frontmatter `sources[].resource` links stay inside
+`harness/`. Relative paths start at the directory containing the Markdown
+file. External links are allowed. The check runs offline as part of
+`check:static`; target existence and heading validity are outside its scope.
+
 ## Check the TypeSpec contracts
 
 Run these commands from the repository root. The lockfile in
