@@ -1,0 +1,39 @@
+harness/modules/events/design.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 32,77
+harness/architecture.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 40,52,54,58-60,64,66,70,72,74,76,78
+harness/modules/service/design.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 29,48,54,60,62,68,76,80,104,112,134,159,161,188
+harness/modules/service/session.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 13-15,42,46,52,58,70-71,91-107,109-126,128,130,132,134-154,158,163,188,192,236,240,242,244
+harness/modules/service/load.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 26,94
+harness/modules/metastore/design.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 47,61,63
+massd/README.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 11-12,54
+harness/bindings/storage.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 16,18,22,24,26,32,34,36,38,40,44,46
+harness/modules/eventstore/design.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 14,20,22,26,36,40,42,44,46,64,66
+harness/modules/massctl/design.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 42,44,79,83,91,97,113,164,180-181,187,207,218
+harness/modules/service/history.md
+  s_bf8ca2478a4308::t_236b1c1ac0c8ee 21,38,43,51,61,63,65,73,86,93,95,97,99,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "06ebe7dd07a01613008e82d732061187764256dd",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
