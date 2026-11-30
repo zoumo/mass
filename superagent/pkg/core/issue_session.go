@@ -19,7 +19,6 @@ type Report struct {
 	IssueID          string   `json:"issueId"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Revision         int      `json:"goalRevision,omitempty"`
-	Sequence         int64    `json:"sequence,omitempty" hidden:"true"`
 	Kind             string   `json:"kind"`
 	Summary          string   `json:"summary"`
 	Details          string   `json:"details,omitempty"`
@@ -228,13 +227,9 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 		if r.GoalRevision < stored.StartGoalRevision || r.GoalRevision > upper {
 			return nil, problem("invalid_argument", "goalRevision is outside the SessionBinding's goal revisions")
 		}
-		var seq int64
-		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0)+1 FROM reports").Scan(&seq); err != nil {
-			return nil, storageError()
-		}
 		report := Report{
 			ID: issue.ID + "-r" + strconv.Itoa(len(issue.Reports)+1), TopicID: issue.TopicID, IssueID: issue.ID, SessionBindingID: stored.ID,
-			Revision: r.GoalRevision, Sequence: seq, Kind: r.Kind, Summary: r.Summary, Details: r.Details,
+			Revision: r.GoalRevision, Kind: r.Kind, Summary: r.Summary, Details: r.Details,
 			Evidence: r.Evidence, Questions: r.Questions, CreatedAt: now(), EventID: newID("evt"), Historical: historical,
 		}
 		issue.Reports = append(issue.Reports, report)

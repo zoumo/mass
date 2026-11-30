@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	schemaVersion       = 28
+	schemaVersion       = 29
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -177,6 +177,11 @@ func OpenStore(c Config, options TelemetryOptions) (_ *Store, retErr error) {
 		if err := checkDatabaseIdentity(version, app); err != nil {
 			return nil, err
 		}
+		if version == 28 {
+			if _, err := tx.ExecContext(ctx, "DROP VIEW reports; PRAGMA user_version=29;"); err != nil {
+				return nil, storageError()
+			}
+		}
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -310,7 +315,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != schemaVersion {
+	if version != 28 && version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil

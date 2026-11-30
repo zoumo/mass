@@ -37,5 +37,5 @@ func TestStartupQueryIndexNamesMatchSchema(t *testing.T) {
 	_, err = db.ExecContext(ctx, queryIndexSchema)
 	require.NoError(t, err)
 	require.ElementsMatch(t, expected, readIndexNames(),
-		"queryIndexNames must list every index installed by 0028-query-indexes.sql")
+		"queryIndexNames must list every startup query index")
 }
