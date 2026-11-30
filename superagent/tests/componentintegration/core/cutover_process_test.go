@@ -39,14 +39,16 @@ func TestCutoverDefaultAndSchema(t *testing.T) {
 const dropStartupQueryIndexes = dropIssueQueryIndexes + `
 DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
-DROP INDEX topics_created_at;`
+DROP INDEX topics_created_at;
+DROP INDEX internal_events_report_topics;
+DROP INDEX internal_events_watchdog_sent;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'topics_created_at','issues_topic_status','issues_unfinished')`).Scan(&count))
+ 'topics_created_at','issues_topic_status','issues_unfinished','internal_events_report_topics','internal_events_watchdog_sent')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -74,11 +76,112 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 	f.Configure(0)
 	for range 2 {
 		p = f.Start()
-		assertStartupQueryIndexes(t, db, 5)
+		assertStartupQueryIndexes(t, db, 7)
 		retained := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("retained-before-index-install"))
 		require.True(t, retained.Duplicate)
 		require.Equal(t, message.MessageID, retained.MessageID)
 		p.Stop(t, false)
+	}
+}
+
+func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	p := f.Start()
+	_, topicToken := workBoundaryTopic(t, f, p)
+	create := corefixture.IssueInput(f.Dir, "create")
+	create.Start = true
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
+	binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	request := core.ReportRequest{OperationID: "first", Kind: "progress", Summary: "Before upgrade", GoalRevision: binding.StartGoalRevision}
+	token := corefixture.RoleToken(t, f, binding)
+	first := corefixture.RoleWork[core.Report](t, p, token, "submit_report", request)
+	corefixture.WaitWorkEvent(t, p, first.EventID, "sent")
+	p.Stop(t, false)
+	path := filepath.Join(f.Data, "core.sqlite")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	db.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+
+	// Restore the schema 28 view and keep the connection open so that the
+	// main file and the committed WAL can carry different versions.
+	const reportView = `CREATE VIEW reports AS
+ SELECT CAST(json_extract(r.value,'$.sequence') AS INTEGER) AS seq, json_extract(r.value,'$.id') AS id,
+ json_extract(r.value,'$.sessionBindingId') AS session_binding_id, issues.id AS issue_id,
+ json_extract(r.value,'$.createdAt') AS created_at, r.value AS body
+ FROM issues, json_each(issues.body,'$.reports') r;`
+	execSQL := func(query string) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), query)
+		require.NoError(t, err)
+	}
+	headerVersion := func() uint32 {
+		t.Helper()
+		header, err := os.ReadFile(path)
+		require.NoError(t, err)
+		return encodingbinary.BigEndian.Uint32(header[60:64])
+	}
+	assertSchema := func(version, views, indexes int) {
+		t.Helper()
+		var actual int
+		require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&actual))
+		require.Equal(t, version, actual)
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='view' AND name='reports'").Scan(&actual))
+		require.Equal(t, views, actual)
+		assertStartupQueryIndexes(t, db, indexes)
+	}
+	execSQL(`PRAGMA wal_autocheckpoint=0;
+ DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent;
+ PRAGMA user_version=28;` + reportView)
+	_, err = db.ExecContext(t.Context(), "UPDATE issues SET body=json_set(body,'$.reports[0].sequence',17) WHERE id=?", work.Issue.ID)
+	require.NoError(t, err)
+	readIssueRow := func() (body, keys string) {
+		t.Helper()
+		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT body, report_creations FROM issues WHERE id=?", work.Issue.ID).Scan(&body, &keys))
+		return body, keys
+	}
+	legacyBody, legacyKeys := readIssueRow()
+	require.Contains(t, legacyBody, `"sequence":17`)
+	require.Contains(t, legacyKeys, first.ID)
+	require.EqualValues(t, 29, headerVersion())
+	assertSchema(28, 1, 5)
+
+	// Fail the second new index build after DROP VIEW and the version write.
+	execSQL("CREATE TABLE internal_events_watchdog_sent (id TEXT)")
+	f.Fails("unavailable")
+	assertSchema(28, 1, 5)
+	execSQL("DROP TABLE internal_events_watchdog_sent")
+	// First open must migrate despite the schema 29 main-file header.
+	p = f.Start()
+	assertSchema(29, 0, 7)
+	body, keys := readIssueRow()
+	require.Equal(t, legacyBody, body)
+	require.Equal(t, legacyKeys, keys)
+	replayed := corefixture.RoleWork[map[string]any](t, p, token, "submit_report", request)
+	require.Equal(t, first.ID, replayed["id"])
+	require.Equal(t, first.EventID, replayed["eventId"])
+	require.NotContains(t, replayed, "sequence")
+	require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), 1)
+	request.OperationID, request.Summary = "second", "After upgrade"
+	next := corefixture.RoleWork[core.Report](t, p, token, "submit_report", request)
+	require.Equal(t, work.Issue.ID+"-r2", next.ID)
+	var hasSequence bool
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT json_type(body,'$.reports[1].sequence') IS NOT NULL
+ FROM issues WHERE id=? AND body->>'$.reports[1].id'=?`, work.Issue.ID, next.ID).Scan(&hasSequence))
+	require.False(t, hasSequence)
+	p.Stop(t, false)
+
+	// Simulate a schema 28 file with no checkpoint of the successful migration.
+	execSQL("DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent; PRAGMA user_version=28;" + reportView)
+	execSQL("PRAGMA wal_checkpoint(TRUNCATE)")
+	require.EqualValues(t, 28, headerVersion())
+	for range 2 {
+		p = f.Start()
+		assertSchema(29, 0, 7)
+		p.Stop(t, false)
+		require.EqualValues(t, 28, headerVersion())
 	}
 }
 
@@ -124,7 +227,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	require.EqualValues(t, 28, encodingbinary.BigEndian.Uint32(header[60:64]))
+	require.EqualValues(t, 29, encodingbinary.BigEndian.Uint32(header[60:64]))
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
@@ -139,8 +242,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	defer func() { require.NoError(t, db.Close()) }()
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 28, version)
-	assertStartupQueryIndexes(t, db, 5)
+	require.Equal(t, 29, version)
+	assertStartupQueryIndexes(t, db, 7)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
 		require.NoError(t, err)
@@ -157,6 +260,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	}
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "threads", "topics", "trigger_messages"})
+	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"event_id", "kind", "sender", "recipient", "content", "body", "refs", "created_at", "status", "sent_at"})

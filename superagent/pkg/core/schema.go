@@ -4,7 +4,7 @@ import _ "embed"
 
 // schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0028.sql
+//go:embed schema/0029.sql
 var schema string
 
 const (
@@ -18,7 +18,12 @@ var traceAssociationSchema string
 // Core installs these indexes on startup for both new and existing stores.
 //
 //go:embed schema/0028-query-indexes.sql
-var queryIndexSchema string
+var baseQueryIndexes string
+
+//go:embed schema/0029-report-event-indexes.sql
+var reportEventIndexes string
+
+var queryIndexSchema = baseQueryIndexes + reportEventIndexes
 
 // TestStartupQueryIndexNamesMatchSchema checks this list against queryIndexSchema.
 var queryIndexNames = []string{
@@ -27,4 +32,6 @@ var queryIndexNames = []string{
 	"topics_created_at",
 	"issues_topic_status",
 	"issues_unfinished",
+	"internal_events_report_topics",
+	"internal_events_watchdog_sent",
 }

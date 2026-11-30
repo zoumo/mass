@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Outbox maps outbox in core/schema/0028.sql.
+// Outbox maps outbox in core/schema/0029.sql.
 type Outbox struct{ ent.Schema }
 
 func (Outbox) Fields() []ent.Field {

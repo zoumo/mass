@@ -49,10 +49,18 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-For a fresh rollout, point `dataDir` at a separate, empty directory. Keep the
-previous directory and its binary together to access the prior state. Core
-creates `core.sqlite` with schema 28 and rejects databases with earlier schema
-versions.
+Core creates schema 29 in an empty `dataDir`. To upgrade schema 28, stop
+the Core that owns the directory and back up the entire directory, including
+any SQLite sidecar files. Start the new Core with the same `dataDir`. Startup
+removes the global Reports view, installs the Report event indexes and commits
+the new version in one transaction. Existing Issue Reports and their retry
+keys remain available. If the transaction fails, correct the startup error
+and retry with the same directory.
+
+For rollback, stop Core and run the previous binary against the saved schema
+28 directory. Changes committed after the backup stay in the upgraded
+directory. For stores older than schema 28, keep the original binary and
+directory together and use a separate, empty directory for the new Core.
 
 To restart the new instance, stop its current owner and start Core with the
 same `dataDir`. After `/readyz` succeeds, read a previously accepted receipt

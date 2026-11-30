@@ -226,17 +226,6 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 	case "issue_cancel", "issue_reopen", "topic_cancel", "topic_reopen":
 		commitGate("lifecycle_after_commit")
 	}
-	// Until storage retires the legacy index, keep its sequence out of command receipts.
-	switch receipt := result.(type) {
-	case Report:
-		receipt.Sequence = 0
-		result = receipt
-	case WorkReceipt:
-		for i := range receipt.Issue.Reports {
-			receipt.Issue.Reports[i].Sequence = 0
-		}
-		result = receipt
-	}
 	return json.Marshal(result)
 }
 

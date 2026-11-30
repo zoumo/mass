@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Topic maps topics in core/schema/0028.sql.
+// Topic maps topics in core/schema/0029.sql.
 type Topic struct{ ent.Schema }
 
 func (Topic) Fields() []ent.Field {

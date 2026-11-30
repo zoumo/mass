@@ -63,11 +63,6 @@ CREATE TABLE outbox (
  blocker_ref TEXT
 );
 CREATE INDEX outbox_message ON outbox(message_id);
-CREATE VIEW reports AS
- SELECT CAST(json_extract(r.value,'$.sequence') AS INTEGER) AS seq, json_extract(r.value,'$.id') AS id,
- json_extract(r.value,'$.sessionBindingId') AS session_binding_id, issues.id AS issue_id,
- json_extract(r.value,'$.createdAt') AS created_at, r.value AS body
- FROM issues, json_each(issues.body,'$.reports') r;
 CREATE VIEW work_pull_requests AS
  SELECT CAST(json_extract(p.value,'$.sequence') AS INTEGER) AS seq, json_extract(p.value,'$.id') AS id,
  t.id AS topic_id, NULL AS issue_id, json_extract(p.value,'$.createdAt') AS created_at,
