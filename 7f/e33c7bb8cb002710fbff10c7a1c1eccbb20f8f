@@ -1,0 +1,43 @@
+harness/adr/0004-massd-test-layers.md
+  s_bf8ca2478a4308::t_ac47b3db41620f 14,16,18,20,22,24-30
+harness/principles/testing.md
+  s_bf8ca2478a4308::t_ac47b3db41620f 4,6-9,14,16,18-24,26-32,49-50
+superagent/docs/acceptance.md
+  s_bf8ca2478a4308::t_f798fbd791f0ad 19-22
+harness/log.md
+  s_bf8ca2478a4308::t_5b417758dd7e2c 5-6,36
+  s_bf8ca2478a4308::t_f798fbd791f0ad 10
+AGENTS.md
+  s_bf8ca2478a4308::t_5b417758dd7e2c 3,5,7,9-14,16
+  s_bf8ca2478a4308::t_f798fbd791f0ad 15,17
+harness/index.md
+  s_bf8ca2478a4308::t_32eb68d77d6473 19
+  s_bf8ca2478a4308::t_5b417758dd7e2c 7,9,11-13,15,17-18,20-22,26-30,40,42
+README.md
+  s_bf8ca2478a4308::t_5b417758dd7e2c 172
+harness/adr/0005-superagent-test-layers.md
+  s_bf8ca2478a4308::t_ac47b3db41620f 17,19,21,25,27,29,31,33,35,41,49,51,53
+massd/docs/acceptance.md
+  s_bf8ca2478a4308::t_f798fbd791f0ad 5
+  s_bf8ca2478a4308::t_d388107c03e244 20
+harness/AGENTS.md
+  s_bf8ca2478a4308::t_5b417758dd7e2c 4,19,36,38,47-48,64
+  s_bf8ca2478a4308::t_f798fbd791f0ad 30
+  s_bf8ca2478a4308::t_32eb68d77d6473 60,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7fe33c7bb8cb002710fbff10c7a1c1eccbb20f8f",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
