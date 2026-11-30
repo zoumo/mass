@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -25,7 +26,10 @@ func isTrustedResourceRead(path string) bool {
 	}
 	collection, suffix, _ := strings.Cut(rest, "/")
 	switch collection {
-	case "trigger-messages", "outbox-messages", "threads", "topics", "issues", "reports", "internal-events":
+	case "trigger-messages", "outbox-messages", "threads", "topics", "issues", "internal-events":
+		return true
+	case "reports":
+		// The router returns 404 for retired Report URLs, including on trusted read hosts.
 		return true
 	case "session-bindings":
 		_, view, _ := strings.Cut(suffix, "/")
@@ -63,8 +67,9 @@ type issueReadInput struct {
 }
 
 type reportReadInput struct {
-	Trace string `query:"trace" hidden:"true"`
-	ID    string `path:"reportId"`
+	IssueID string `path:"issueId"`
+	Trace   string `query:"trace" hidden:"true"`
+	ID      string `path:"reportId"`
 }
 
 type internalEventReadInput struct {
@@ -111,6 +116,8 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	topic := api.schema(reflect.TypeFor[Topic]())
 	issue := api.projectionSchema(reflect.TypeFor[issueReadProjection]())
 	issuePreview := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(issue.Ref)
+	issuePreview.Properties = maps.Clone(issuePreview.Properties)
+	delete(issuePreview.Properties, "reports")
 	issuePreview.Required = slices.DeleteFunc(slices.Clone(issuePreview.Required), func(field string) bool { return field == "goal" })
 	report := api.projectionSchema(reflect.TypeFor[reportReadProjection]())
 	event := api.projectionSchema(reflect.TypeFor[internalEventReadProjection]())
@@ -125,7 +132,6 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	s.registerCoreList(api, "issues", "Issues", pageSchema(&issuePreview), []*huma.Param{
 		queryString("topicId", "Filter Issues by Topic"), queryString("messageId", "Filter Issues by a material referencing this Trigger Message"),
 	})
-	s.registerCoreList(api, "reports", "Reports", pageSchema(report), []*huma.Param{queryString("issueId", "Filter Reports by Issue")})
 	s.registerCoreList(api, "internal-events", "InternalEvents", pageSchema(event), []*huma.Param{
 		queryString("issueId", "Filter Internal Events referencing this Issue"),
 		queryString("messageId", "Filter routing events referencing this Trigger Message, including Topic titles in previews"),
@@ -148,7 +154,12 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 			return nil, problem("invalid_argument", "unknown Issue view")
 		}
 	})
-	registerCoreRecord(s, api, "reports/{reportId}", "Report", report, func(in *reportReadInput) (string, string) { return in.ID, in.Trace })
+	registerJSONRead(s, api, huma.Operation{
+		Path: coreResourcePrefix + "issues/{issueId}/reports/{reportId}", OperationID: "getReport", Summary: "Read Issue Report",
+		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()}, Responses: api.readResponses(report, true),
+	}, func(ctx context.Context, in *reportReadInput, _ bool) (json.RawMessage, error) {
+		return s.store.getIssueReport(ctx, in.IssueID, in.ID, nil, in.Trace == "true")
+	})
 	registerCoreRecord(s, api, "internal-events/{eventId}", "InternalEvent", event, func(in *internalEventReadInput) (string, string) { return in.ID, in.Trace })
 	registerCoreRecord(s, api, "session-bindings/{bindingId}", "SessionBinding", binding, func(in *bindingReadInput) (string, string) { return in.ID, in.Trace })
 
@@ -184,7 +195,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 	}
 	params := append([]*huma.Param{limitParam}, filters...)
 	switch kind {
-	case "issues", "reports", "session-bindings", "internal-events":
+	case "issues", "session-bindings", "internal-events":
 		params = append(params, queryBoolean("preview", "Return the resource preview projection"), traceQuery())
 	}
 	registerJSONRead(s, api, huma.Operation{

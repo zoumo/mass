@@ -149,7 +149,7 @@ func TestIssueSessionRecoveryThroughMassd(t *testing.T) {
 	require.Equal(t, nextGoal.Issue.RequirementsRevision, continuation.Issue.RequirementsRevision)
 	require.Equal(t, create.Materials, continuation.Issue.Materials)
 	require.Equal(t, issue.Blockers, continuation.Issue.Blockers)
-	require.Equal(t, history, corefixture.ReadRecord[core.Report](t, p, "reports/"+history.ID))
+	require.Equal(t, history, corefixture.ReadRecord[core.Report](t, p, "issues/"+history.IssueID+"/reports/"+history.ID))
 	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).State)
 	mcpWorkError(t, issueMCP, "get_issue", "stale_binding", struct{}{})
 	require.Len(t, issueBindings(t, p), 2)

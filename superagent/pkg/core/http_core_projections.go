@@ -27,7 +27,8 @@ type traceAssociationProjection struct {
 
 type issueReadProjection struct {
 	Issue
-	traceReadProjection
+	TraceAssociations              []traceAssociationProjection            `json:"traceAssociations,omitempty"`
+	Reports                        []reportReadProjection                  `json:"reports,omitempty"`
 	LatestRequirementsNotification *internalEventReadProjection            `json:"latestRequirementsNotification,omitempty"`
 	LifecycleTraces                map[string][]traceAssociationProjection `json:"lifecycleTraces,omitempty"`
 	SessionObservation             *issueSessionObservation                `json:"issueSession,omitempty"`
@@ -50,8 +51,8 @@ type IssueSummary struct {
 
 type reportReadProjection struct {
 	Report
-	traceReadProjection
-	Current bool `json:"current"`
+	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`
+	Current           bool                         `json:"current"`
 }
 
 type bindingReadProjection struct {
@@ -112,10 +113,6 @@ func (api *httpAPI) projectionSchema(t reflect.Type) *huma.Schema {
 	ref := api.schema(t)
 	schema := api.huma.OpenAPI().Components.Schemas.SchemaFromRef(ref.Ref)
 	schema.AdditionalProperties = true
-	if t == reflect.TypeFor[issueReadProjection]() {
-		reports := schema.Properties["reports"].Items
-		api.huma.OpenAPI().Components.Schemas.SchemaFromRef(reports.Ref).AdditionalProperties = true
-	}
 	if t == reflect.TypeFor[bindingReadProjection]() {
 		for _, field := range []string{"startup", "reminder"} {
 			schema.Properties[field] = &huma.Schema{AnyOf: []*huma.Schema{schema.Properties[field], {Type: "null"}}}

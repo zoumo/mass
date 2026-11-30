@@ -228,7 +228,7 @@ func (s *systemScript) onTopicReport(e systemEvent) string {
 	report := toolResult[struct {
 		core.Report
 		Current bool
-	}](s.mcp, "get_report", map[string]string{"reportId": e.ref("report")})
+	}](s.mcp, "get_report", map[string]string{"issueId": e.Issue.ID, "reportId": e.ref("report")})
 	issue := s.topicIssue(report.IssueID)
 	expect(report.Current && report.Revision == issue.RequirementsRevision, "Report %s is not current", report.ID)
 	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "issueId": issue.ID, "expectedRevision": issue.Revision}

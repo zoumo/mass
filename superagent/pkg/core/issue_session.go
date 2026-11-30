@@ -19,7 +19,7 @@ type Report struct {
 	IssueID          string   `json:"issueId"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Revision         int      `json:"goalRevision,omitempty"`
-	Sequence         int64    `json:"sequence"`
+	Sequence         int64    `json:"sequence,omitempty" hidden:"true"`
 	Kind             string   `json:"kind"`
 	Summary          string   `json:"summary"`
 	Details          string   `json:"details,omitempty"`

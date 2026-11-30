@@ -116,6 +116,7 @@ type QueryRequest struct {
 	Cursor          string `json:"cursor,omitempty"`
 	Limit           int    `json:"limit,omitempty"`
 	preview         bool
+	watchdogReports bool
 	observerTrace   bool
 	newest          bool
 	search          string
@@ -166,8 +167,6 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return " AND topic_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
 		return " AND owner_type='topic' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
-	case "reports":
-		return " AND issue_id IN (SELECT id FROM issues WHERE topic_id=?)", []any{b.OwnerID}, nil
 	default:
 		return "", nil, problem("forbidden", "Topic cannot query outside its own sources and Topic")
 	}

@@ -110,6 +110,43 @@ func workNotificationProjection(table, field string) string {
 	return "(SELECT " + internalEventProjection + " FROM internal_events WHERE event_id=json_extract(" + table + ".body,'$." + field + "'))"
 }
 
+// report.value is an element of the selected Issue's reports array.
+func issueReportProjection(binding *SessionBinding, trace bool) string {
+	report := `json_set(json_remove(report.value,'$.sequence'),'$.current',json(CASE WHEN
+ report.value->>'$.historical'=0 AND report.value->>'$.sessionBindingId'=issues.body->>'$.currentSessionBindingId'
+ AND report.value->>'$.goalRevision'=issues.body->>'$.goalRevision' THEN 'true' ELSE 'false' END))`
+	if binding != nil {
+		return "json_remove(" + report + ",'$.sessionBindingId')"
+	}
+	if trace {
+		return observerTraceProjection("internal-events", "report.value->>'$.eventId'", report)
+	}
+	return report
+}
+
+func (s *Store) getIssueReport(ctx context.Context, issueID, reportID string, binding *SessionBinding, trace bool) (json.RawMessage, error) {
+	scope, args, err := scopeSQL("issues", binding)
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	if binding != nil {
+		if err := checkBinding(ctx, tx, *binding); err != nil {
+			return nil, err
+		}
+	}
+	project := issueReportProjection(binding, trace && s.hasTraceAssociations)
+	query := "SELECT " + project + ` FROM issues CROSS JOIN json_each(issues.body,'$.reports') report
+ WHERE issues.id=? AND report.value->>'$.id'=?` + scope
+	var result json.RawMessage
+	err = readJSON(ctx, tx, query, &result, append([]any{issueID, reportID}, args...)...)
+	return result, err
+}
+
 func (s *Store) issueSummary(ctx context.Context, id string) (json.RawMessage, error) {
 	var body []byte
 	// Project from the stored Issue without expanding its Report or event history.

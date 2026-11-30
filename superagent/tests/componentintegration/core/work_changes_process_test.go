@@ -354,7 +354,7 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 		Current          *bool  `json:"current"`
 		GoalRevision     int    `json:"goalRevision"`
 	}
-	require.NoError(t, json.Unmarshal(mcpWork[json.RawMessage](t, topic, "get_report", map[string]string{"reportId": staleReport.ID}), &readback))
+	require.NoError(t, json.Unmarshal(mcpWork[json.RawMessage](t, topic, "get_report", map[string]string{"issueId": a.ID, "reportId": staleReport.ID}), &readback))
 	require.NotNil(t, readback.Current)
 	require.False(t, *readback.Current)
 	require.Equal(t, staleReport.Revision, readback.GoalRevision)

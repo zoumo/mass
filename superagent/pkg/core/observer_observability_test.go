@@ -1,7 +1,6 @@
 package core
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -67,34 +66,66 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	require.Contains(t, string(body), "invalid Trace time anchor")
 }
 
-func TestObserverIssueTracePreservesReports(t *testing.T) {
-	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "observer.sqlite"))
+func TestObserverIssueReportReads(t *testing.T) {
+	s, server := startCoreResourceFixture(t)
+	db, ctx := s.store.db, t.Context()
+	_, err := db.ExecContext(ctx, `
+INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','topic','');
+INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest) VALUES
+ ('mass-t1',1,'2026-01-02','{"goalRevision":2,"currentSessionBindingId":"binding","reports":[
+ {"id":"mass-t1-i1-r1","eventId":"report-event","sessionBindingId":"binding","goalRevision":2,"summary":"Report evidence","historical":false,"sequence":17},
+ {"id":"mass-t1-i1-r2","sessionBindingId":"earlier","goalRevision":2,"historical":false},
+ {"id":"mass-t1-i1-r3","sessionBindingId":"binding","goalRevision":1,"historical":false},
+ {"id":"mass-t1-i1-r4","sessionBindingId":"binding","goalRevision":2,"historical":true}
+ ]}','first',''),
+ ('mass-t1',2,'2026-01-02','{"reports":[{"id":"mass-t1-i2-r1","summary":"Other evidence"}]}','second','');`)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	ctx := t.Context()
-	_, err = db.ExecContext(ctx, schema+";"+traceAssociationSchema)
+	const traceID = "db64663e60fb444b8a93ea9c06c24413"
+	_, err = db.ExecContext(ctx, `INSERT INTO trace_associations VALUES('internal-events','report-event','enqueue',0,?,'',?)`, "00-"+traceID+"-5b147a1058d5e09f-01", now())
 	require.NoError(t, err)
-	s := &Store{db: db, hasTraceAssociations: true}
-	at := now()
-	_, err = db.ExecContext(ctx, `INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES(?,'{}','topic','')`, at)
-	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-t1',1,?,json_object('reports',json_array(json_object('id','mass-t1-i1-r1','eventId','report-event','summary','Report evidence'))),'issue','')`, at)
-	require.NoError(t, err)
-	traceID := "db64663e60fb444b8a93ea9c06c24413"
-	_, err = db.ExecContext(ctx, `INSERT INTO trace_associations VALUES('internal-events','report-event','enqueue',0,?,'',?)`, "00-"+traceID+"-5b147a1058d5e09f-01", at)
-	require.NoError(t, err)
-	body, err := s.getRecord(ctx, "issues", "mass-t1-i1", nil, nil, true)
-	require.NoError(t, err)
-	var result struct {
-		Reports []struct {
-			Summary           string
-			TraceAssociations []struct{ TraceID string }
+	_, err = s.store.List(ctx, "reports", "", "", 1)
+	require.Equal(t, "not_found", errorCode(err))
+	_, err = s.store.Get(ctx, "reports", "mass-t1-i1-r1")
+	require.Equal(t, "not_found", errorCode(err))
+	const issuePath = APIPrefix + "/issues/mass-t1-i1"
+	const reportPath = issuePath + "/reports/mass-t1-i1-r1"
+	for _, trace := range []string{"", "?trace=true"} {
+		status, _, body := resourceRequest(t, server.URL, http.MethodGet, issuePath+trace)
+		require.Equal(t, http.StatusOK, status, "%s", body)
+		var issue struct{ Reports []map[string]any }
+		require.NoError(t, json.Unmarshal(body, &issue))
+		require.Len(t, issue.Reports, 4)
+		for i, r := range issue.Reports {
+			require.Equal(t, fmt.Sprintf("mass-t1-i1-r%d", i+1), r["id"])
+			require.Equal(t, i == 0, r["current"])
+			require.Equal(t, i == 3, r["historical"])
+			require.NotContains(t, r, "sequence")
 		}
+		status, _, body = resourceRequest(t, server.URL, http.MethodGet, reportPath+trace)
+		require.Equal(t, http.StatusOK, status, "%s", body)
+		var report map[string]any
+		require.NoError(t, json.Unmarshal(body, &report))
+		require.Equal(t, issue.Reports[0], report)
+		require.Equal(t, "Report evidence", report["summary"])
+		require.Equal(t, "binding", report["sessionBindingId"])
+		if trace == "" {
+			require.NotContains(t, report, "traceAssociations")
+		} else {
+			require.Equal(t, []any{map[string]any{"phase": "enqueue", "traceId": traceID}}, report["traceAssociations"])
+		}
+		status, _, body = resourceRequest(t, server.URL, http.MethodHead, reportPath+trace)
+		require.Equal(t, http.StatusOK, status)
+		require.Empty(t, body)
 	}
-	require.NoError(t, json.Unmarshal(body, &result))
-	require.Len(t, result.Reports, 1)
-	require.Equal(t, "Report evidence", result.Reports[0].Summary)
-	require.Len(t, result.Reports[0].TraceAssociations, 1)
-	require.Equal(t, traceID, result.Reports[0].TraceAssociations[0].TraceID)
+	for _, path := range []string{issuePath + "/reports/mass-t1-i2-r1", issuePath + "/reports/absent", APIPrefix + "/issues/absent/reports/mass-t1-i1-r1"} {
+		status, _, body := resourceRequest(t, server.URL, http.MethodGet, path)
+		require.Equal(t, http.StatusNotFound, status)
+		require.Contains(t, string(body), "not_found")
+	}
+	for _, q := range []string{"", "?trace=true", "?preview=true", "?preview=true&trace=true"} {
+		status, _, body := resourceRequest(t, server.URL, http.MethodGet, APIPrefix+"/issues"+q)
+		require.Equal(t, http.StatusOK, status)
+		require.NotContains(t, string(body), `"reports"`)
+		require.NotContains(t, string(body), "Report evidence")
+	}
 }

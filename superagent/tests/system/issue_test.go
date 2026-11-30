@@ -119,7 +119,7 @@ func TestSystemIssueQuotedReply(t *testing.T) {
 	require.Equal(t, issue.ID, ready.SessionBindingID)
 	require.Equal(t, issue.StartGoalRevision, ready.Revision)
 	require.False(t, ready.Historical)
-	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "reports/"+ready.ID))
+	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "issues/"+ready.IssueID+"/reports/"+ready.ID))
 	require.NotNil(t, completed.Completion)
 	require.Equal(t, topic.ID, completed.Completion.SessionBindingID)
 	require.Equal(t, []string{ready.ID}, completed.Completion.Evidence)

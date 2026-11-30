@@ -95,8 +95,6 @@ func observerTraceProjection(collection, id, body string) string {
 	switch collection {
 	case "routing-events":
 		collection = "internal-events"
-	case "reports":
-		collection, id = "internal-events", "json_extract("+body+",'$.eventId')"
 	case "issues", "messages", "internal-events", "scheduled-tasks", "session-bindings", "outbox":
 	default:
 		return body
@@ -122,7 +120,5 @@ func observerIssueActivityTraces(body, id string) string {
 		at := "json_extract(" + body + ",'$." + transition.kind + "." + transition.at + "')"
 		lifecycle = append(lifecycle, "'"+transition.kind+"',json("+issueLifecycleTraces(id, at)+")")
 	}
-	return "json_set(" + body + ",'$.lifecycleTraces',json_object(" + strings.Join(lifecycle, ",") +
-		`),'$.reports',json((SELECT json_group_array(json(` + observerTraceProjection("reports", "", "report.value") + `))
- FROM json_each(issues.body,'$.reports') report)))`
+	return "json_set(" + body + ",'$.lifecycleTraces',json_object(" + strings.Join(lifecycle, ",") + "))"
 }

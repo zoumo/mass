@@ -57,7 +57,7 @@ type watchdogEvidence struct {
 }
 
 func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*watchdogEvidence, error) {
-	query := QueryRequest{Collection: "reports", Limit: 50, preview: true}
+	query := QueryRequest{Collection: "reports", Limit: 50, preview: true, watchdogReports: true}
 	var candidates []watchdogCandidate
 	seen := make(map[string]bool)
 	for {
@@ -113,7 +113,7 @@ type watchdogCandidate struct {
 func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Time, candidate watchdogCandidate) (*watchdogEvidence, error) {
 	delivery := candidate.delivery
 	var report watchdogReport
-	raw, err := s.coreRecord(ctx, "reports", delivery.ReportID, false, false)
+	raw, err := s.store.getIssueReport(ctx, delivery.IssueID, delivery.ReportID, nil, false)
 	if err != nil {
 		return nil, err
 	}
