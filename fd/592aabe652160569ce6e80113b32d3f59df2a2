@@ -1,0 +1,29 @@
+docs/development.md
+  s_eb3f2115ec4a8d::t_612c6aafce6c70 38,41,45-49
+harness/log.md
+  s_eb3f2115ec4a8d::t_a735dabe7381a9 5-6
+harness/modules/runtime/event-examples.tsp
+  s_eb3f2115ec4a8d::t_578b71d28f0d30 2
+harness/modules/runtime/session-events.tsp
+  s_eb3f2115ec4a8d::t_663fc9c4327020 1
+harness/shared/content-blocks.tsp
+  s_eb3f2115ec4a8d::t_ceb591be03edf1 1
+tools/typespec/export-examples.mjs
+  s_eb3f2115ec4a8d::t_e4cd1c3cd33cfe 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd592aabe652160569ce6e80113b32d3f59df2a2",
+  "prompts": {},
+  "sessions": {
+    "s_eb3f2115ec4a8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c7f-c16e-7a30-a45e-2f32b62034b4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
