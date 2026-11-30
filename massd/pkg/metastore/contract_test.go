@@ -86,12 +86,23 @@ func (metaSuite *MetaStoreSuite) TestAtomicIdentityAndWriterOwnership() {
 func (metaSuite *MetaStoreSuite) TestResourceVersionsSnapshotsAndEncoding() {
 	t := metaSuite.T()
 	s, dir := open(t, metaSuite.backend)
-	r, err := s.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"nested": map[string]any{"value": "one"}}}, Status: resource.RuntimeStatus{State: "stopped"}})
+	large := json.Number("9007199254740993")
+	input := resource.Runtime{
+		Metadata: resource.Metadata{Name: "codex"},
+		Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"nested": map[string]any{"value": "one"}, "large": large}},
+		Status:   resource.RuntimeStatus{State: "stopped"},
+	}
+	r, err := s.CreateRuntime(input)
 	require.NoError(t, err)
+	require.Equal(t, large, r.Spec.Config["large"])
+	input.Status.State = "running"
+	_, err = s.CreateRuntime(input)
+	require.ErrorIs(t, err, store.ErrConflict)
 	initial := r
 	r.Spec.Config["nested"].(map[string]any)["value"] = "local mutation"
 	stored, err := s.GetRuntime("codex")
 	require.NoError(t, err)
+	require.Equal(t, "stopped", stored.Status.State)
 	require.Equal(t, "one", stored.Spec.Config["nested"].(map[string]any)["value"])
 	stored.Status.State = "running"
 	status, err := s.UpdateRuntime(stored)
@@ -108,7 +119,7 @@ func (metaSuite *MetaStoreSuite) TestResourceVersionsSnapshotsAndEncoding() {
 	require.EqualValues(t, 2, next.Metadata.Generation)
 	same, err := s.UpdateRuntime(next)
 	require.NoError(t, err)
-	require.Equal(t, next.Metadata, same.Metadata)
+	require.Equal(t, next, same)
 	invalid := same
 	invalid.Metadata.Generation++
 	_, err = s.UpdateRuntime(invalid)

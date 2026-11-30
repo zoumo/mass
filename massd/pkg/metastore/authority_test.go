@@ -168,6 +168,41 @@ func (metaSuite *MetaStoreSuite) TestConcurrentRuntimeUpdatesUseOneVersion() {
 	require.NotEqual(t, original.Metadata.ResourceVersion, saved.Metadata.ResourceVersion)
 }
 
+func (metaSuite *MetaStoreSuite) TestRuntimeWritesPersistAcrossSessionCommits() {
+	t := metaSuite.T()
+	s, dir := open(t, metaSuite.backend)
+	runtimeInput := resource.Runtime{Metadata: resource.Metadata{Name: "codex"}}
+	r, err := s.CreateRuntime(runtimeInput)
+	require.NoError(t, err)
+	first, err := s.CreateSession(session("demo", "first", "native-first"))
+	require.NoError(t, err)
+	current, err := s.GetRuntime("codex")
+	require.NoError(t, err)
+	require.Equal(t, r, current)
+
+	r.Status.State = "running"
+	updatedRuntime, err := s.UpdateRuntime(r)
+	require.NoError(t, err)
+	first.Archived = true
+	updatedSession, err := s.UpdateSession(first)
+	require.NoError(t, err)
+	current, err = s.GetRuntime("codex")
+	require.NoError(t, err)
+	require.Equal(t, updatedRuntime, current)
+
+	require.NoError(t, s.DeleteRuntime("codex", updatedRuntime.Metadata.ResourceVersion))
+	require.NoError(t, s.DeleteSession(resource.SessionRef{SessionID: first.Status.SessionID}, updatedSession.Metadata.ResourceVersion))
+	_, err = s.GetRuntime("codex")
+	require.ErrorIs(t, err, store.ErrNotFound)
+	require.NoError(t, s.Close())
+
+	reader, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	_, err = reader.GetRuntime("codex")
+	require.ErrorIs(t, err, store.ErrNotFound)
+}
+
 func TestIndependentStoreLifecycles(t *testing.T) {
 	for _, name := range []string{"sqlite", "file"} {
 		t.Run(name, func(t *testing.T) {

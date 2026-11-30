@@ -44,6 +44,16 @@ func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	_, err = writer.UpdateRuntime(changed)
 	require.ErrorContains(t, err, "outcome_unknown: metadata authority commit:")
 	requireMetadataReadsFail(t, writer, "outcome_unknown: reopen Store")
+	_, err = writer.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "fresh"}})
+	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
+	_, err = writer.UpdateRuntime(changed)
+	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
+	require.ErrorContains(t, writer.DeleteRuntime("saved", original.Metadata.ResourceVersion), "outcome_unknown: reopen Store")
+	_, err = writer.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
+		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+	})
+	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
 	require.ErrorContains(t, writer.Reconcile(), "SQLite authority requires reopen")
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, writer.Close())
@@ -99,7 +109,7 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 		require.NoError(t, err)
 	}
 	// Damage an unrelated Runtime, a filtered-out Session, and the lookahead
-	// Session. Reads can skip them. Writes and reopening still check all rows.
+	// Session. Reads and Runtime writes can skip them. Reopening checks all rows.
 	_, err = s.sql.conn.ExecContext(t.Context(), `
 		UPDATE runtime SET payload = 'invalid payload' WHERE name = 'other';
 		UPDATE session SET payload = 'invalid payload' WHERE name IN ('b', 'c');
@@ -136,13 +146,57 @@ func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
 	_, err = s.ListSessions(query)
 	require.ErrorContains(t, err, "invalid character")
 
+	freshInput := resource.Runtime{Metadata: resource.Metadata{Name: "fresh"}}
+	fresh, err := s.CreateRuntime(freshInput)
+	require.NoError(t, err)
+	_, err = s.CreateRuntime(freshInput)
+	require.ErrorIs(t, err, store.ErrConflict)
+	r.Status.State = "running"
+	updated, err := s.UpdateRuntime(r)
+	require.NoError(t, err)
+	require.NotEqual(t, r.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
+	require.NoError(t, s.DeleteRuntime("fresh", fresh.Metadata.ResourceVersion))
+	require.ErrorIs(t, s.DeleteRuntime("fresh", fresh.Metadata.ResourceVersion), store.ErrNotFound)
+
+	r.Metadata.Name = "other"
 	_, err = s.UpdateRuntime(r)
 	require.ErrorContains(t, err, "invalid character")
+	require.ErrorContains(t, s.DeleteRuntime("other", r.Metadata.ResourceVersion), "invalid character")
 	require.NoError(t, s.Close())
 	requireMetadataReadsFail(t, s, "store closed")
 
 	_, err = OpenSQLite(dir, true)
 	require.ErrorContains(t, err, "invalid character")
+}
+
+func TestSQLiteRuntimeWritesRejectInconsistentTarget(t *testing.T) {
+	for _, test := range []struct {
+		name, damage, diagnostic string
+	}{
+		{"version", "resource_version = 'damaged'", "runtime resource_version does not match payload"},
+		{"type", "type = 'damaged'", "runtime query columns do not match payload"},
+		{"state", "state = 'damaged'", "runtime query columns do not match payload"},
+		{"key", "payload = json_set(payload, '$.metadata.name', 'other')", "invalid runtime record"},
+		{"generation", "payload = json_set(payload, '$.metadata.generation', 0)", "invalid runtime record"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			s, err := OpenSQLite(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, s.Close()) })
+			saved, err := s.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "saved"}})
+			require.NoError(t, err)
+			_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE runtime SET "+test.damage+" WHERE name = 'saved'")
+			require.NoError(t, err)
+
+			_, err = s.UpdateRuntime(saved)
+			require.ErrorContains(t, err, test.diagnostic)
+			require.ErrorContains(t, s.DeleteRuntime("saved", saved.Metadata.ResourceVersion), test.diagnostic)
+			require.NoError(t, s.Close())
+			_, err = OpenSQLite(dir, true)
+			require.ErrorContains(t, err, test.diagnostic)
+		})
+	}
 }
 
 func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {

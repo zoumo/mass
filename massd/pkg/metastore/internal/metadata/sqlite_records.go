@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -66,6 +67,16 @@ func readSQLSnapshot(ctx context.Context, tx *sql.Tx, cursorKey string, versione
 
 type rowScanner interface {
 	Scan(...any) error
+}
+
+// Encode the persisted payload and decode the detached snapshot derived from it.
+func encodeSQLRecord[T any](r T) (T, []byte, error) {
+	var saved T
+	payload, err := json.Marshal(r)
+	if err == nil {
+		err = fileio.Decode(payload, &saved)
+	}
+	return saved, payload, err
 }
 
 func readSQLRecords[T any](ctx context.Context, tx *sql.Tx, query string, versioned bool, scan func(rowScanner, bool) (string, T, error)) (map[string]T, error) {
