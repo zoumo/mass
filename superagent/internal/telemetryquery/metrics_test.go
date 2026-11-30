@@ -17,14 +17,16 @@ import (
 
 func TestMetricsQueryRanges(t *testing.T) {
 	const expression = `sum by (role) (rate(mcp_calls{service="core"}[5m]))`
+	const rangePath = "/proxy%2Fteam/api/v1/query_range"
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
-		assert.Equal(t, "/proxy/api/v1/query_range", r.URL.Path)
+		assert.Equal(t, rangePath, r.URL.EscapedPath())
 		user, pass, ok := r.BasicAuth()
 		assert.True(t, ok)
 		assert.Equal(t, "metrics-user", user)
 		assert.Equal(t, "fixture", pass)
 		params := r.URL.Query()
+		assert.Len(t, params, 4)
 		assert.Equal(t, "100", params.Get("start"))
 		assert.Equal(t, "120", params.Get("end"))
 		assert.Equal(t, "10", params.Get("step"))
@@ -45,7 +47,7 @@ func TestMetricsQueryRanges(t *testing.T) {
 		}
 	}))
 	defer upstream.Close()
-	endpoint, err := url.Parse(upstream.URL + "/proxy/")
+	endpoint, err := url.Parse(upstream.URL + rangePath)
 	require.NoError(t, err)
 	client := telemetryquery.NewMetricsClient(endpoint, telemetryquery.BasicAuth{Username: "metrics-user", Password: "fixture"})
 	defer client.Close()

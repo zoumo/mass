@@ -10,9 +10,9 @@ core:
   #   endpoint: wss://massd.example.com/jsonrpc
   #   tokenFile: ./secrets/external-massd.token
   # Enable each query independently. Keep any proxy prefix in the endpoint.
-  # For native Prometheus, use its HTTP base URL, for example http://127.0.0.1:9090.
+  # For native Prometheus, use http://127.0.0.1:9090/api/v1/query_range.
   # metricsQuery:
-  #   endpoint: http://127.0.0.1:15080/api/default/prometheus
+  #   endpoint: http://127.0.0.1:15080/api/default/prometheus/api/v1/query_range
   #   credentialFile: ./secrets/openobserve-login.txt
   # traceQuery:
   #   backend: openobserve

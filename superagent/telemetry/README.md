@@ -90,12 +90,18 @@ Tool attempt metrics are independent of trace sampling.
 
 ## Query process and Go runtime metrics
 
-Set `metricsQuery.endpoint` to the base URL of a Prometheus-compatible HTTP
-API. For OpenObserve use `http://127.0.0.1:15080/api/default/prometheus`.
+Set `metricsQuery.endpoint` to the full HTTP or HTTPS range query URL ending in
+`/api/v1/query_range`. For OpenObserve, use
+`http://127.0.0.1:15080/api/default/prometheus/api/v1/query_range`.
 Keep any proxy prefix and replace `default` with your organization.
-Core appends `/api/v1/query_range`. Set the section at the top level for
-[`serve`](../config.example.yaml) and under `core` for
-[`compose`](../compose.example.yaml).
+Core uses the configured path and adds the query parameters. The URL must
+omit credentials, a query string, and a fragment.
+Set the section at the top level for [`serve`](../config.example.yaml) and under
+`core` for [`compose`](../compose.example.yaml).
+
+Core rejects a base URL at startup. If a previous configuration uses a base
+URL for `metricsQuery.endpoint`, remove any trailing slash and append
+`/api/v1/query_range` before starting Core.
 
 In **Metrics**, filter process charts by service and instance. For MCP
 failure rate, group or filter by role, tool, or action. The denominator
@@ -144,8 +150,8 @@ prometheus --config.file=prometheus.yaml --storage.tsdb.path=./prometheus-data \
   --web.listen-address=127.0.0.1:9090 --web.enable-otlp-receiver
 ```
 
-Set `metricsQuery.endpoint: http://127.0.0.1:9090` in the Core YAML. Run
-`superagent serve` or `superagent compose` with these variables.
+Set `metricsQuery.endpoint` to `http://127.0.0.1:9090/api/v1/query_range` in the
+Core YAML. Run `superagent serve` or `superagent compose` with these variables.
 
 ```sh
 export OTEL_METRICS_EXPORTER=otlp
@@ -184,7 +190,7 @@ trace stream. For Compose, indent both sections under `core`.
 
 ```yaml
 metricsQuery:
-  endpoint: http://127.0.0.1:15080/api/default/prometheus
+  endpoint: http://127.0.0.1:15080/api/default/prometheus/api/v1/query_range
   credentialFile: ./secrets/openobserve-login.txt
 traceQuery:
   backend: openobserve
@@ -195,7 +201,7 @@ traceQuery:
 
 | Legacy field | New configuration |
 | --- | --- |
-| `endpoint` | Keep the original URL and any proxy prefix. Append `/api/<organization>` for `traceQuery.endpoint`. Append `/prometheus` to that URL for `metricsQuery.endpoint`. |
+| `endpoint` | Keep the original URL and any proxy prefix. Append `/api/<organization>` for `traceQuery.endpoint`. Append `/prometheus/api/v1/query_range` to that URL for `metricsQuery.endpoint`. |
 | `organization` | Use the organization name in each endpoint. Use `default` if the old field was empty or omitted. |
 | `stream` | Copy a custom stream to `traceQuery.stream`. Omit the field for the `default` stream. |
 | `credentialFile` | Copy the path into each section that needs Basic Auth. Resolve relative paths from the YAML location. Both sections may use the same private regular file with the username and password on separate lines. |
@@ -253,7 +259,7 @@ For Compose, put both sections under `core`.
 
 ```yaml
 metricsQuery:
-  endpoint: http://127.0.0.1:9090
+  endpoint: http://127.0.0.1:9090/api/v1/query_range
 traceQuery:
   backend: tempo
   endpoint: http://127.0.0.1:3200

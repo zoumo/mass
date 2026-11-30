@@ -89,7 +89,7 @@ func TestTelemetryQueriesAcrossProcessEntrypoints(t *testing.T) {
 
 					var queries strings.Builder
 					if tc.metrics {
-						fmt.Fprintf(&queries, "metricsQuery:\n  endpoint: %s/metrics-prefix/api/fixture_org/prometheus/\n  credentialFile: ./%s\n", upstream.URL, metricsFile)
+						fmt.Fprintf(&queries, "metricsQuery:\n  endpoint: %s/metrics-prefix/api/fixture_org/prometheus/api/v1/query_range\n  credentialFile: ./%s\n", upstream.URL, metricsFile)
 					}
 					if tc.trace {
 						fmt.Fprintf(&queries, "traceQuery:\n  backend: openobserve\n  endpoint: %s/trace-prefix/api/fixture_org/\n  credentialFile: ./%s\n", upstream.URL, traceFile)
@@ -144,11 +144,13 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 			}{
 				{"legacy mapping", "openobserve: {endpoint: http://127.0.0.1:1}", "openobserve was replaced by metricsQuery and traceQuery"},
 				{"legacy null", "openobserve:", "openobserve was replaced by metricsQuery and traceQuery"},
-				{"legacy with new keys", "openobserve: {}\nmetricsQuery: {endpoint: http://127.0.0.1:1}\ntraceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default}", "openobserve was replaced by metricsQuery and traceQuery"},
+				{"legacy with new keys", "openobserve: {}\nmetricsQuery: {endpoint: http://127.0.0.1:1/api/v1/query_range}\ntraceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default}", "openobserve was replaced by metricsQuery and traceQuery"},
 				{"empty section", "metricsQuery: {}", "metricsQuery"},
 				{"null section", "traceQuery:", "traceQuery"},
 				{"wrong type", "metricsQuery: {endpoint: 1}", "metricsQuery.endpoint"},
 				{"invalid address", "metricsQuery: {endpoint: ftp://127.0.0.1:1}", "metricsQuery.endpoint"},
+				{"Prometheus base URL", "metricsQuery: {endpoint: http://127.0.0.1:1}", "metricsQuery.endpoint must be the full range query URL ending in /api/v1/query_range"},
+				{"OpenObserve base URL", "metricsQuery: {endpoint: http://127.0.0.1:1/metrics-prefix/api/fixture_org/prometheus}", "metricsQuery.endpoint must be the full range query URL ending in /api/v1/query_range"},
 				{"unknown backend", "traceQuery: {backend: other, endpoint: http://127.0.0.1:1}", "traceQuery.backend"},
 				{"missing backend", "traceQuery: {endpoint: http://127.0.0.1:1/api/default}", "traceQuery.backend"},
 				{"missing organization path", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/proxy}", "traceQuery.endpoint"},
@@ -157,7 +159,7 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 				{"Tempo stream", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, stream: traces}", "traceQuery.stream"},
 				{"Tempo empty stream", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, stream: ''}", "traceQuery.stream"},
 				{"Tempo organization", "traceQuery: {backend: tempo, endpoint: http://127.0.0.1:1, organization: default}", "traceQuery.organization"},
-				{"missing credentials", "metricsQuery: {endpoint: http://127.0.0.1:1, credentialFile: ./missing.txt}", "metricsQuery.credentialFile"},
+				{"missing credentials", "metricsQuery: {endpoint: http://127.0.0.1:1/api/v1/query_range, credentialFile: ./missing.txt}", "metricsQuery.credentialFile"},
 				{"non-private credentials", "traceQuery: {backend: openobserve, endpoint: http://127.0.0.1:1/api/default, credentialFile: ./public.txt}", "traceQuery.credentialFile"},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
