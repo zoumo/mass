@@ -1,0 +1,60 @@
+superagent/pkg/core/internal/ent/schema/topic.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/pkg/core/store.go
+  s_4360e6f94aff40::t_1e751a91dbb569 31,180-184,318
+superagent/pkg/core/schema/0029-report-event-indexes.sql
+  s_4360e6f94aff40::t_1e751a91dbb569 1,3
+superagent/config.example.yaml
+  s_4360e6f94aff40::t_1e751a91dbb569 2
+superagent/pkg/core/issue_session.go
+  s_4360e6f94aff40::t_1e751a91dbb569 232
+superagent/tests/componentintegration/core/topic_list_process_test.go
+  s_4360e6f94aff40::t_1e751a91dbb569 101
+superagent/pkg/core/schema/0029.sql
+  s_4360e6f94aff40::t_1e751a91dbb569 1-113
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_4360e6f94aff40::t_1e751a91dbb569 63
+superagent/pkg/core/internal/ent/schema/scheduled_task.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_4360e6f94aff40::t_1e751a91dbb569 42-44,51,79,230,245-246,263
+  s_4360e6f94aff40::t_010e9edc049127 170-173
+  s_4360e6f94aff40::t_e830eceeb70349 87,89,91,101-137,139,141,144,148-158,174-187
+  s_4360e6f94aff40::t_7e9725d35c97c1 88,90,92-100,138,140,142-143,145-147,159-169
+superagent/pkg/core/internal/ent/schema/internal_event.go
+  s_4360e6f94aff40::t_1e751a91dbb569 10
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_4360e6f94aff40::t_1e751a91dbb569 130,135
+superagent/pkg/core/internal/ent/schema/thread.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/pkg/core/schema_test.go
+  s_4360e6f94aff40::t_1e751a91dbb569 40
+superagent/pkg/core/internal/ent/schema/issue.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/pkg/core/internal/ent/schema/outbox.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/pkg/core/internal/ent/schema/trigger_message.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+superagent/pkg/core/schema.go
+  s_4360e6f94aff40::t_1e751a91dbb569 7,21-26,35-36
+superagent/README.md
+  s_4360e6f94aff40::t_1e751a91dbb569 52-63
+superagent/pkg/core/internal/ent/schema/session_binding.go
+  s_4360e6f94aff40::t_1e751a91dbb569 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "18888a710627090fe35f7a3b3cfbe21327610910",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
