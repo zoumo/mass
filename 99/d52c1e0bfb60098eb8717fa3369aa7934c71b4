@@ -1,0 +1,29 @@
+cmd/superagent/subcommand/root.go
+  s_4360e6f94aff40::t_a1d88aca6c6211 102-109,150,152,162-178,184-215
+  s_4360e6f94aff40::t_22f9dcd879fa3d 216-217
+superagent/API.md
+  s_4360e6f94aff40::t_966250d2dd8c89 135,148-152,256-258,294-295,324-328,544-549,635-636,729
+  s_4360e6f94aff40::t_1ee63ebbd7b2bb 730-731
+superagent/docs/acceptance.md
+  s_4360e6f94aff40::t_966250d2dd8c89 145-148
+superagent/README.md
+  s_4360e6f94aff40::t_966250d2dd8c89 371-372
+cmd/superagent/subcommand/observe_test.go
+  s_4360e6f94aff40::t_14d0a4355e04d5 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "99d52c1e0bfb60098eb8717fa3369aa7934c71b4",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
