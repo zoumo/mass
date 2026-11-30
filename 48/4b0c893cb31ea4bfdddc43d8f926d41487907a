@@ -1,0 +1,35 @@
+tools/validate-harness/main.go
+  s_bf8ca2478a4308::t_023850532518f3 1-4,6-19,21-36,38-70,79-85,105-131,133-139,141-143,195
+  s_bf8ca2478a4308::t_38eb90c55d1ceb 132,144-164
+  s_bf8ca2478a4308::t_99fc9569c3cc5b 140,167-184,186-190,192,194
+  s_bf8ca2478a4308::t_c5b5ad6c21380a 37
+  s_bf8ca2478a4308::t_82d02fec3c6c63 5,20,71-78,86-104,165-166,185,191,193
+tools/validate-harness/main_test.go
+  s_bf8ca2478a4308::t_dc71174ac023fb 1-19,21-65,69-82
+  s_bf8ca2478a4308::t_99a42857c22f28 20
+  s_bf8ca2478a4308::t_c5b5ad6c21380a 66-68
+go.mod
+  s_bf8ca2478a4308::t_023850532518f3 24
+docs/development.md
+  s_bf8ca2478a4308::t_023850532518f3 24-31
+mise.toml
+  s_bf8ca2478a4308::t_023850532518f3 127-131,135
+go.sum
+  s_bf8ca2478a4308::t_3fbb8cbeb6b8ff 148-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "484b0c893cb31ea4bfdddc43d8f926d41487907a",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
