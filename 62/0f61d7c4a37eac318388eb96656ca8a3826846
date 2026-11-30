@@ -1,0 +1,37 @@
+AGENTS.md
+  s_bf8ca2478a4308::t_b342b5fd9c75be 3,5,7,9-17
+README.md
+  s_bf8ca2478a4308::t_f9295e19bcc89b 172
+harness/AGENTS.md
+  s_bf8ca2478a4308::t_96ea401354f772 4,19,30,36,38,47-48,60,64,68
+harness/adr/0004-massd-test-layers.md
+  s_bf8ca2478a4308::t_5f38320abd0dfa 14,16,18,20,22,24-30
+harness/adr/0005-superagent-test-layers.md
+  s_bf8ca2478a4308::t_4e0506c5ba852c 17,19,21,25,27,29,31,33,35,41,49,51,53
+harness/index.md
+  s_bf8ca2478a4308::t_43babe11d9cca7 7,9,11-13,15,17-22,26-30,40,42
+harness/log.md
+  s_bf8ca2478a4308::t_8c95221c0043ae 5-6,10,36
+harness/principles/testing.md
+  s_bf8ca2478a4308::t_a8aebef469db49 4,6-9,14,16,18-24,26-32,49-50
+massd/docs/acceptance.md
+  s_bf8ca2478a4308::t_78ee8798c754b3 5,20
+superagent/docs/acceptance.md
+  s_bf8ca2478a4308::t_631819e4451385 19-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "620f61d7c4a37eac318388eb96656ca8a3826846",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
