@@ -37,9 +37,7 @@ Service：RuntimeService / SessionService
        └─ Runtime：RuntimeRegistry → RuntimeDriver
 ```
 
-MetaStore 与 EventStore 是独立模块，分别管理接口、配置、打开、关闭和恢复，不共享提交事务。MetaStore 的唯一权威由配置选择，默认 SQLite；EventStore 始终文件权威，SQL 仅保存可重建的完整事件查询副本。Service 负责业务协调，两个存储模块不相互调用。
-
-Service 分别依赖 MetaStore、EventStore、Events 和 Runtime。Events 核心只依赖事件与共享类型，只管理实时 Handler，不接收运行关联或历史职责；Service 装配需要的状态/业务 Handler，不直接导入 Service 或存储实现。运行时只依赖共享值合同，不接收资源模型、名称目录或分页。JSON-RPC 入口负责协议映射，Service 保持与传输无关。[^direction]
+Service 独占 Runtime 名称到当前运行绑定的映射，并装配每个 Session 的实时 Handler。Events 核心只接收事件，不反向依赖 Service 或存储实现。两个 Store 各自打开、提交和恢复，跨 Store 的操作由 Service 协调。Runtime 接受运行合同和共享值，持久目录与分页只由 Service 和存储解释。[^direction]
 
 ## 外部入口与服务实例
 
@@ -51,50 +49,30 @@ Service 不引用传输对象，JSON-RPC 方法数据不依赖 WebSocket 帧或�
 
 ## 资源与运行的区别
 
-Runtime 是 metadata/spec/status 资源，停止后仍保留。Driver 是按类型和配置构造的执行对象，实际进程或连接可以停止和重建。getRuntime 返回资源快照；获取资源不授予 Driver，不隐式启动 Agent。
+Runtime 资源保存期望 spec 与可观察状态，停止后仍可查询。RuntimeRegistry 校验类型配置，并按类型、实例名与配置构造 Driver。Service 绑定原 Driver、配置快照与在途操作。启动成功后，Service 记录 appliedGeneration。期望配置变化只影响后续运行；版本一致也不能证明健康。
 
-RuntimeRegistry 只按类型校验配置并构造 Driver；create 接收 Runtime 的 name 供 Driver 标识实例，不登记当前运行。Service 独占维护 Runtime 名称到当前运行绑定的映射，绑定原 Driver、运行配置快照和原操作关联；Registry 不提供当前实例的查找或移除，也不解释 Session 的 namespace/name 或资源 generation。Session 全局 sessionId 可以直接寻址，名称引用由Service 模块转换。
-
-Runtime spec 顶层可保存 `features`、`mcpServers` 和 `permissionPreset`，作为 Session 默认值。`features` 和 `mcpServers` 每次打开时重新解析，权限预设在新建时应用并持久保存。详见 [Runtime Session 默认配置](modules/runtime/session-defaults.md)。
-
-Runtime 更新只修改期望配置，已运行 Driver 继续使用类型配置快照。Session 默认值的生效独立于该快照，已打开 Session 不热更新。Driver.start 成功后由 Service 记录 appliedGeneration。版本一致不证明健康。
-
-主 Session 初始 `config.model/effort` 由 Service 持久保存并在 create/resume/load 传入 Driver/SDK；在线单项 setter 只作用于原运行，不写回 spec。职责、接受证据与恢复身份边界见[配置合同](modules/runtime/session-config.md)。Runtime 不增加 model/effort 默认值。
+Session 以全局 sessionId 标识，或按 namespace/name 寻址。它通过 Runtime 名称确定归属。Session 初始值、当前运行的单项变更和打开时解析的默认值各有自己的生效时间。见[配置合同](modules/runtime/session-config.md)与[默认值合同](modules/runtime/session-defaults.md)。
 
 ## 创建与恢复
 
-1. Service 模块校验名称，读取 Runtime 资源并预留实例引用；资源创建与配置更新通过 RuntimeRegistry.validateConfig(type, config) 校验类型配置，并由 Service 校验 Session 默认值的公共结构，不创建运行实例。
-2. 创建或恢复 Session 时按需启动所属 Runtime，无需调用者先 start；与显式 start 共用按名称串行协调的流程，调用 Registry.create 构造 Driver，由 Service 登记本次运行绑定，再调用 start 并保存本次配置快照。已运行时取得原 Driver；停止中或同一进程仍有旧运行责任时不自动重建。冷进程没有当前运行映射时，显式 start/resume 可接管持久 unknown Runtime，这只表示旧本地 owner 不可达。
-3. 在调用 Driver 创建、恢复或 load 原生会话前，Service 读取当前 Runtime spec，解析 Session 默认值并传入完整 DriverSessionSpec。新建 Session 时，Service 将应用的权限预设保存在 Session spec 中。
-4. Driver 创建原生会话并返回 sessionId；Service 模块原子登记全局 ID 索引、名称键和 spec.runtimeRef 名称归属，再公开成功。
-5. 持久化失败时，Service 模块协调 Driver 清理本次运行；未知结果保留原操作责任。
-
-恢复先验证原资源归属与已提交历史，再由 Driver 内部读取和验证恢复材料并连接原会话。Service 使用 Session 保存的初始配置，并重新解析当前 Runtime 的 features 和 mcpServers。不能以新建替代恢复。Session 仅按 Runtime 名称归属，不比较 Runtime uid；原生会话与恢复材料仍由 Driver 验证。查询和历史读取不执行激活。
-
-服务启动时，Service [校正旧运行状态](modules/service/design.md#服务重启与状态校正)，应用入口[登记缺失的默认 Runtime](modules/service/design.md#runtimeconfig-与实例登记)，随后开放业务接口。实际运行由显式 start、创建或恢复 Session 按需取得。查询、历史和订阅均不触发激活。冷进程无对应运行映射时，显式 start/resume 可接管 unknown Runtime，但仍不证明旧 provider 工作或后端资源结束。sendPrompt、answer 和 cancel 不隐式 resume。
+1. Service 在开放业务接口前[校正持久状态并登记默认 Runtime](modules/service/design.md#服务重启与状态校正)。查询资源、历史或订阅只读已有身份。
+2. 创建或恢复 Session 时，Service 预留目标并协调 Runtime 启动，向确定的 Driver 提交本次打开配置。创建时由 Driver 返回原生 ID，Service 原子登记 ID、名称与归属后才公开成功。持久化失败由原操作清理自己的资源，结果未知时继续承担责任。
+3. [恢复](modules/service/session.md#恢复)先验证持久身份、原归属、公共历史与 Driver 私有证据，再连接同一原生会话。[显式 load](modules/service/load.md) 将已知原生会话的历史导入新空目标，调用时 Runtime 须已启动。
 
 ## 事件、历史与名称通道
 
-RuntimeDriver.events() 返回共享 SessionEvent 流，由 Service 独占消费。Service 完成业务路由校验，按 Session 串行处理：持久事件先调用 EventStore.append 完成文件→SQL 提交，再把同一个 SessionEvent 交给 EventBroadcast.publish；临时通知直接发布。文件或 SQL 失败由 Service 保留原 ID 结算，不能称为从未提交。共享读流循环不等待某 Session 的慢持久化或 Handler，Service 的分会话队列有界。
+Service 独占消费 Driver 的共享事件流，核对原运行及 Session 身份，在共享读流循环外按 Session 有界排队并串行处理。对持久事实，Service 等 EventStore 提交成功后向该 Session 的 Broadcast 发布同一事件；临时通知直接发布。历史查询与副本重建不广播。顺序、失败结算及订阅与历史的交接见[会话历史](modules/service/history.md)。
 
-Service 为每个 Session 管理一个实时 Broadcast。sessionId 与 namespace/name 是同一持久身份的两种寻址方式，解析后定位同一对象，不以 Runtime 名称组成 key。Broadcast 直接调用已登记 Handler.handle(event)，统一使用 SessionEvent；不接收来源上下文、持久状态或处理阶段，不访问 EventStore，也不提供重试恢复链。
-
-Broadcast.subscribe 内部创建并加入一个 required=false 的队列 Handler，返回可取消的异步事件流；Service 只解析目标再委托，不组装订阅。每个订阅只有一个有界队列，语言无关的流合同与 Go 映射分别维护。Handler 按加入顺序串行执行，required 失败停止本事件后续调用，普通失败诊断后继续；required 不改变顺序，先前动作不回滚。状态更新 Handler 为 required=false，可自行异步处理，其失败和慢订阅不能阻断健康消费者；状态允许落后，不保证最终追上。业务生命周期必需写入仍由 Service 同步协调，实时事件不是运行控制授权。
-
-Session 和历史业务职责见 [Session](modules/service/session.md)、[历史](modules/service/history.md)；实时分发见 [Events](modules/events/design.md)。实时、历史存取与 Runtime 共用 SessionEvent，保留原 eventId、time、名称和 payload；eventId 不参与排序，历史使用不透明游标。历史查询、SQL 重建和恢复不调用 Broadcast 或 Handler，不补广播。
+每个持久 Session 对应一个 [Broadcast](modules/events/design.md)。它向 Handler 分发实时事件；订阅者读取队列 Handler 接纳的事件。状态 Handler 可以异步更新元数据。Service 按实际运行证据决定操作准入，同步完成生命周期必需的元数据写入。
 
 ## 停止协调
 
-Service 模块封闭新激活、会话创建/恢复、输入和回答，排空会话、在途操作与已接纳事实，再调用原 Driver.stop；确认释放和最终事件结算后，由 Service 移除原运行绑定。组装层只负责依赖注入，完整停止流程由 Service 内部的同一停止操作拥有。Driver 对未结算执行仍执行保护检查；结果未知时不能更新为已停止或自动重新接纳。
+[Session close](modules/service/session.md#session-close) 只关闭一个 Session。[停止 Runtime](modules/service/design.md#停止-runtime-的协调职责) 由 Service 封闭实例准入、排空操作与事实、协调原 Driver.stop 并移除原绑定。未知结果保留栅栏与原操作责任。Session 的 Broadcast、健康 Handler 及订阅跨 close 和 Runtime 停止保留。
 
-Session close 与 Runtime 停止由 Service 结算对应运行的业务操作、历史提交和已接纳的实时 publish 调用；Driver 停止期间继续读流，最终上游排空后再确认 Service 的待办已处理，不能过早封闭发布。Session 空闲自动 close 使用同一 close 路径，只回收 idle Session，不停止 Runtime。保留 Session 的 Broadcast、健康 Handler 与订阅，恢复沿用原关系；停止 A 不关闭 B 的 Broadcast。应用 shutdown 才在全部应接纳事件交付完成后关闭各 Broadcast，关闭其 Handler（关闭不等于异步动作全部完成），订阅随队列 Handler 结束。失败和超时如实报告；存储连接由组装层在 Handler 不再使用后关闭。
+应用 shutdown 才关闭各 Broadcast。Service 先结算最终事件和已接纳发布，Events 再关闭 Handler 和订阅，组装层在 Handler 不再使用存储后关闭存储连接。关闭失败或超时须如实报告。
 
-停止后保留 Runtime 配置、Session 身份和历史。不同实例独立；单会话错误不停止健康共享运行。远程 Driver 只能释放自己拥有的连接与任务。
+## 合同入口
 
-## 合同与实现状态
+[TypeSpec 入口](typespec/README.md)维护接口版本与声明导航。[JSON-RPC](bindings/jsonrpc.md)、[WebSocket](bindings/websocket.md)、[Go](bindings/go-jsonrpc.md) 和[存储绑定](bindings/storage.md)规定各自接口可见的保证。待决行为在所属模块和绑定中标记。
 
-[接口版本与校验入口](typespec/README.md)统一管理 Service 与 Runtime 的 TypeSpec。JSON-RPC、WebSocket、语言和存储映射在 bindings；资源 CRUD、目录分页不进入运行时接口。Runtime 列表不分页，Session 和历史列表可分页。
-
-资源状态、开放配置与能力、消息、事件、分页和订阅均已有 TypeSpec 声明；unknown 仅用于有意开放的动态值。各语言实现需要遵守相同的名称归属、接受证据、恢复、历史提交及释放规则；尚未确定的文件提交和编码等规则在对应合同中列明。此设计不声明实现已经完成。
-
-[^direction]: 当前讨论确定 Service 依赖 Store 持久化资源、依赖 Runtime 执行运行操作；通信入口只做协议映射，具体接口由负责人定义。
+[^direction]: Service 负责业务编排，Runtime 执行原生操作，Store 负责持久化，协议入口负责传输映射。
