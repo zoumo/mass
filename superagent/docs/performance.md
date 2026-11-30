@@ -1,9 +1,9 @@
 # Measure Trigger admission and dispatch
 
-From the repository root, prepare the pinned tools and offline dependency
-caches. Build a candidate with `mise run superagent:build`, or pass the absolute
-path to an existing `-trimpath` build without the race detector or the
-`coretest` tag. See the [development guide](../../docs/development.md).
+Run commands from the repository root after completing setup in the
+[development guide](../../docs/development.md). Build a candidate with
+`mise run superagent:build`, or pass the absolute path to an existing
+`-trimpath` build without the race detector or the `coretest` tag.
 
 ```sh
 mise run superagent:test:perf -- -core "$PWD/bin/superagent" \

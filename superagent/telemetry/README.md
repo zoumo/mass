@@ -99,9 +99,7 @@ omit credentials, a query string, and a fragment.
 Set the section at the top level for [`serve`](../config.example.yaml) and under
 `core` for [`compose`](../compose.example.yaml).
 
-Core rejects a base URL at startup. If a previous configuration uses a base
-URL for `metricsQuery.endpoint`, remove any trailing slash and append
-`/api/v1/query_range` before starting Core.
+Core rejects a base URL at startup; always supply the full `/api/v1/query_range` URL.
 
 In **Metrics**, filter process charts by service and instance. For MCP
 failure rate, group or filter by role, tool, or action. The denominator
@@ -179,46 +177,9 @@ deployment uses a different naming convention, use collector transforms or
 recording rules to expose these metric and label names.
 See the [Prometheus OTLP receiver guide](https://prometheus.io/docs/guides/opentelemetry/).
 
-### Migrate OpenObserve query configuration
+## Migrate OpenObserve query configuration
 
-Replace the legacy `openobserve` section before starting the new binary.
-Core rejects the legacy key even when its value is empty or the new sections
-are present.
-
-The following example keeps the original OpenObserve backend and a custom
-trace stream. For Compose, indent both sections under `core`.
-
-```yaml
-metricsQuery:
-  endpoint: http://127.0.0.1:15080/api/default/prometheus/api/v1/query_range
-  credentialFile: ./secrets/openobserve-login.txt
-traceQuery:
-  backend: openobserve
-  endpoint: http://127.0.0.1:15080/api/default
-  stream: mass_traces
-  credentialFile: ./secrets/openobserve-login.txt
-```
-
-| Legacy field | New configuration |
-| --- | --- |
-| `endpoint` | Keep the original URL and any proxy prefix. Append `/api/<organization>` for `traceQuery.endpoint`. Append `/prometheus/api/v1/query_range` to that URL for `metricsQuery.endpoint`. |
-| `organization` | Use the organization name in each endpoint. Use `default` if the old field was empty or omitted. |
-| `stream` | Copy a custom stream to `traceQuery.stream`. Omit the field for the `default` stream. |
-| `credentialFile` | Copy the path into each section that needs Basic Auth. Resolve relative paths from the YAML location. Both sections may use the same private regular file with the username and password on separate lines. |
-
-1. Save the old binary and YAML as a pair. Prepare a separate copy of the
-   YAML with the new sections. Include either section independently if you
-   only need one query. Query configuration is independent of OTLP export.
-2. Start the new binary with the new YAML and an isolated data directory.
-   Read a known Trace ID and a Metrics window with samples through the
-   [Core telemetry API](../API.md#telemetry-and-resource-associations).
-   A valid request to an omitted query returns `409`.
-3. Deploy the new binary and YAML together. Read both configured queries
-   again. If validation fails, restore the old binary and old YAML together.
-
-With the same OpenObserve endpoints and stream, existing spans and metrics
-remain available from their original backend. A different backend can only
-return data that it has received.
+The legacy `openobserve` section was replaced by `metricsQuery` and `traceQuery`, and Core rejects the legacy key at startup. See [Migrate OpenObserve query configuration](../../docs/upgrading.md#migrate-openobserve-query-configuration) for field mappings, Compose placement, and rollout steps.
 
 ## Enable Superagent Web telemetry
 
@@ -228,12 +189,10 @@ Core filters browser telemetry, sets `service.name=superagent-web`, and uses
 its configured HTTP or gRPC exporter destination and credentials to forward
 each signal.
 
-When upgrading an existing deployment, remove `VITE_SUPERAGENT_WEB_TELEMETRY`
-from the build and `SUPERAGENT_WEB_OTLP_ENDPOINT` from the runtime environment.
-Use the standard OTLP settings above for both server and browser telemetry.
 The example Collector accepts HTTP on local port 14318 and gRPC on 14317.
-If you previously configured a dedicated browser receiver, remove it and its
-pipelines after Core begins forwarding to the shared receiver.
+Upgrading from legacy `VITE_SUPERAGENT_WEB_TELEMETRY` or
+`SUPERAGENT_WEB_OTLP_ENDPOINT` settings? See
+[Upgrading MASS](../../docs/upgrading.md#migrate-superagent-web-telemetry-environment-variables).
 
 Open a Superagent Web view and search **Traces** for `service_name = superagent-web`.
 An `observer.http` client span and its Core server span share a trace ID. Web

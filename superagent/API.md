@@ -14,7 +14,7 @@ One Core process owns `dataDir` at a time. A successful start returns
 `status: ready` and `endpoint`. Embedded mode also reports `massdEndpoint`.
 Accepted records survive process exit. For a lost intake response, use the
 Message's original identity.
-See [data directory requirements](README.md#reuse-an-existing-core-data-directory).
+See [data directory requirements](README.md#restart-core).
 
 ## Submit Message
 

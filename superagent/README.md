@@ -10,8 +10,8 @@ MASS. The DWS and GitHub Triggers collect Messages. Superagent Web reads Core st
    `<dataDir>/credentials/admin.token` for Operators and embedded MASS, and
    `<dataDir>/credentials/triggers.token` for Triggers. Core reuses these files
    on restart.
-2. Prepare the pinned tools and Web dependency cache. Then build and start Core
-   from the repository root. [Development guide](../docs/development.md)
+2. After completing tool and cache setup in the [development guide](../docs/development.md),
+   build and start Core from the repository root:
 
    ```sh
    mise run superagent:build
@@ -49,23 +49,12 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 29 in an empty `dataDir`. To upgrade schema 28, stop
-the Core that owns the directory and back up the entire directory, including
-any SQLite sidecar files. Start the new Core with the same `dataDir`. Startup
-removes the global Reports view, installs the Report event indexes and commits
-the new version in one transaction. Existing Issue Reports and their retry
-keys remain available. If the transaction fails, correct the startup error
-and retry with the same directory.
-
-For rollback, stop Core and run the previous binary against the saved schema
-28 directory. Changes committed after the backup stay in the upgraded
-directory. For stores older than schema 28, keep the original binary and
-directory together and use a separate, empty directory for the new Core.
-
-To restart the new instance, stop its current owner and start Core with the
-same `dataDir`. After `/readyz` succeeds, read a previously accepted receipt
-by `sourceMessageId` with the original Source and Account ID. If two Core
-installations share `massd`, give them distinct `sessions.namespace` values.
+Core creates schema 29 in an empty `dataDir`. To restart an existing instance,
+stop its current owner and start Core with the same `dataDir`. After `/readyz`
+succeeds, read a previously accepted receipt by `sourceMessageId` with the
+original Source and Account ID. If two Core installations share `massd`, give
+them distinct `sessions.namespace` values. For schema 28 upgrades and earlier
+releases, see [Upgrading MASS](../docs/upgrading.md#upgrade-core-sqlite-schema-from-28-to-29).
 
 For a fresh Trigger database or a restart, follow the
 [Trigger data path instructions](triggers/README.md#replace-deployed-triggers).
@@ -179,31 +168,9 @@ MCP at `/apis/mcp/cua` for Topic and Issue. Call `list_computers` in a Topic or
 Issue Session and confirm the target ID appears. Router, Topic, and Issue
 request local tool restrictions while CUA is enabled. Codex keeps the
 `apply_patch` exception when the native model exposes the tool.
-See the [CUA tool reference](../extensions/cua/README.md).
-
-#### Migrate existing SessionBindings
-
-1. Forward the Core MCP paths through the Core proxy. If the existing Core
-   uses CUA, replace `remoteComputer.cua.command` and
-   `remoteComputer.cua.configFile` with the static configuration above.
-2. Restart Core with the same data directories and Session namespace. Core
-   updates a saved binding's MCP spec before it creates the first Session.
-3. If a binding already has a Session and the MCP URL, CUA transport, or local
-   tool restriction differs, Core blocks further input with
-   `remote_computer_configuration_changed`. Inspect each affected Router,
-   Topic, and Issue binding. Reconcile uncertain input and verify release of
-   the prior Session through the `replace` workflow.
-   [Operator reconciliation](API.md#operator-reconciliation)
-
-The executable `bin/cua-mcp` and the `make build-cua-mcp` target are retired.
-`cua-mcp` remains the name of the HTTP MCP in Core-managed Topic and Issue
-Sessions. If you upgrade standalone MASS, remove obsolete `cua-mcp` entries
-from Runtime defaults and from the configuration you use to create or load
-Sessions. A saved Session with an explicit stdio entry still uses that entry
-on resume. Move CUA work to a Core-managed Topic or Issue Session to get the
-required SessionBinding. If you need standalone stdio CUA, keep using the
-earlier release's artifacts.
-[MASS Runtime and Session MCP configuration](../harness/modules/runtime/session-defaults.md#mcpservers)
+See the [CUA tool reference](../extensions/cua/README.md). Upgrading from
+`remoteComputer.cua.command` or retiring `bin/cua-mcp`? See
+[Migrate CUA and existing SessionBindings](../docs/upgrading.md#migrate-cua-and-existing-sessionbindings).
 
 ## Scheduled tasks
 
@@ -335,10 +302,10 @@ rewrite it to the upstream Core origin and retain `Sec-Fetch-Site`. Keep
 Operator clients on a direct trusted Core connection. Set `externalURL` to
 the origin role Sessions use for MCP.
 
-If you used `observerAllowedHosts`, use `readAllowedHosts` for additional
-direct Core resource read hosts. Replace `openobserve` with `metricsQuery` and
-`traceQuery` when upgrading an existing configuration. In Compose, put both
-sections under `core`. Follow the [query migration steps](telemetry/README.md#migrate-openobserve-query-configuration).
+Use `readAllowedHosts` for additional direct Core resource read hosts, and
+configure `metricsQuery` and `traceQuery` (under `core` in Compose) for
+telemetry queries. For migrating legacy `observerAllowedHosts` or `openobserve`
+configs, see [Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
 ### Develop the Web locally
 
@@ -360,10 +327,11 @@ npm run dev
 Vite proxies API and probe requests to
 `SUPERAGENT_CORE_ORIGIN`, which defaults to `http://127.0.0.1:24370`.
 
-## Cut over the HTTP API
+## Upgrading
 
-Use the [direct cutover and rollback guide](docs/migrate-single-service.md)
-when deploying this release with standalone Triggers.
+For version-to-version upgrades, single-service HTTP API cutover and rollback,
+schema migrations, and legacy config changes, see
+[Upgrading MASS](../docs/upgrading.md#superagent-core-upgrades).
 
 ## Inspect delivery and recover input
 
@@ -403,3 +371,8 @@ For real external interfaces and release candidates, follow the
 
 Use the [Trigger dispatch performance guide](docs/performance.md) to measure
 an offline Core candidate under steady load, pressure, and recovery.
+
+## Architecture decisions
+
+- [ADR 0001: Use one MASS RPC boundary in both deployment modes](docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified MASS RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](#running-mass-inside-core) and [Accessing embedded MASS with massctl](#accessing-embedded-mass-with-massctl)).
+- [ADR 0002: Settle Session input with acceptance evidence](docs/adr/0002-settle-session-input-with-evidence.md) — Why Core marks Internal Event delivery `sent` only after acceptance evidence and requires operator reconciliation for uncertain dispatches or Session replacement.

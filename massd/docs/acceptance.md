@@ -1,6 +1,6 @@
 # Verify massd behavior
 
-Run commands from the repository root. Install mise 2026.5.3 or newer. Review the [mise configuration](../../mise.toml), then run `mise trust` and `mise install`. Prepare the Go module cache with `mise exec -- go mod download`.
+Run commands from the repository root after completing tool and cache setup in the [development guide](../../docs/development.md).
 
 Choose a test by its main assertion and the boundary it exercises. The [testing principles](../../harness/principles/testing.md) define the five levels. The [massd decision](../../harness/adr/0004-massd-test-layers.md) describes the system boundary, replay evidence, and candidate checks. Use the first three levels for the offline PR gate. Run `mise run massd:test` locally to execute the package, integration, and replay tasks in order. Run `mise run massd:check` to add lint, builds, and format checks. The offline suite tasks disable inherited real-recording and Codex diagnostic switches.
 

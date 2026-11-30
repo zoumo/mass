@@ -210,42 +210,48 @@ See the [massd performance guide](../massd/docs/performance.md) and the
 [Superagent performance guide](../superagent/docs/performance.md) for
 workload settings and evidence.
 
-## Migrate Make commands
+## Task reference
 
-Use the corresponding mise task when updating a script or a local command.
+Run all tasks from the repository root with `mise run <task>`.
 
-| Previous Make command | mise task |
+| Task | Purpose |
 | --- | --- |
-| `make fmt` | `mise run fmt` |
-| `make lint` | `mise run lint` |
-| `make test` | `mise run test` |
-| `make build` | `mise run build` |
-| `make check` | `mise run check` |
-| `make fmt-go` | `mise run massd:fmt` |
-| `make lint-go` | `mise run massd:lint` |
-| `make test-unit-go` | `mise run massd:test:package` |
-| `make test-integration-go` | `mise run massd:test:integration` |
-| `make test-simulation-go` | `mise run massd:test:replay` |
-| `make test-e2e-go` | `mise run massd:record` |
-| `make test-go` | `mise run massd:test` |
-| `make build-massctl` | `mise run massd:build:massctl` |
-| `make build-cua-mcp` | Retired. `mise run superagent:build` builds Core with its embedded CUA MCP. |
-| `make build-go` | `mise run massd:build` |
-| `make check-go` | `mise run massd:check` |
-| `make recording-gate-go` | `mise run massd:test:replay` |
-| `make fmt-massctl` | `mise run massd:fmt` |
-| `make lint-massctl` | `mise run massd:lint` |
-| `make test-massctl` | `mise run massd:test` |
-| `make check-massctl` | `mise run massd:check` |
-| `make prototype-go` | `mise run massd:test:entrypoints` |
-| `make acceptance-sdk-go` | `mise run massd:test:sdk` |
-| `make fmt-superagent` | `mise run superagent:fmt` |
-| `make lint-superagent` | `mise run superagent:lint` |
-| `make test-superagent` | `mise run superagent:test` |
-| `make vet-superagent` | `mise run superagent:vet` |
-| `make build-superagent-web` | `mise run superagent:web:build` |
-| `make build-superagent` | `mise run superagent:build` |
-| `make check-superagent-web` | `mise run superagent:web:check` |
-| `make openapi-superagent` | `mise run superagent:openapi` |
-| `make check-superagent-openapi` | `mise run superagent:openapi:check` |
-| `make check-superagent` | `mise run superagent:check` |
+| `mise run fmt` | Format `massd` and `superagent` Go code |
+| `mise run lint` | Lint `massd` and `superagent` Go code |
+| `mise run build` | Build `bin/massd`, `bin/massctl`, `bin/superagent` (with embedded Web and CUA MCP), and `superagent/web/dist` |
+| `mise run test` | Run the offline Go race suites and the Superagent Web browser suite |
+| `mise run check` | Run all offline checks: build, `test:offline`, `validate-harness`, lint, vet, formatting, and OpenAPI check |
+| `mise run validate-harness` | Check that local links and `sources[].resource` entries in `harness/` stay inside `harness/` |
+| `mise run check:static` | Run `validate-harness`, lint, vet, formatting, and release build + OpenAPI diff with prepared Web assets |
+| `mise run test:prepare` | Build one shared offline test bundle in an empty directory |
+| `mise run test:component` | Run offline Component Testing against a bundle |
+| `mise run test:component-integration` | Run offline Component Integration Testing against a bundle |
+| `mise run test:system` | Run offline System Testing with locked Chromium against a bundle |
+| `mise run test:report` | Rebuild ISTQB summaries (`summary.md`, `timings.json`) from a saved report directory |
+| `mise run test:performance` | Run the scheduled offline EventStore, `massd`, and Superagent performance suite |
+| `mise run test:system-integration` | Run an on-demand system integration scenario (`--help` lists scenarios) |
+| `mise run test:acceptance` | Run an on-demand release acceptance scenario (`--help` lists scenarios) |
+| `mise run massd:fmt` | Format `massd`, its commands, and CUA Go packages |
+| `mise run massd:lint` | Lint `massd`, its commands, and CUA Go packages |
+| `mise run massd:build` | Build `bin/massctl` and `bin/massd` |
+| `mise run massd:build:massctl` | Build `bin/massctl` only |
+| `mise run massd:test` | Run offline `massd` package, integration, and strict replay suites |
+| `mise run massd:test:package` | Run `massd` package-level offline race tests |
+| `mise run massd:test:integration` | Run `massd` integration scenarios and direct SDK probes offline |
+| `mise run massd:test:replay` | Run strict fixed replays and recording audits offline |
+| `mise run massd:test:entrypoints` | Run the isolated synthetic public daemon and CLI demonstration |
+| `mise run massd:test:sdk` | Run the offline cross-capability SDK acceptance suite (`TestTicket08*`) |
+| `mise run massd:test:perf` | Run `massd` steady or stress performance workloads against a release binary |
+| `mise run massd:record` | Explicitly capture real Agent recordings with operator-provided settings |
+| `mise run massd:check` | Run `massd` lint, offline tests, builds, and formatting check |
+| `mise run superagent:fmt` | Format Superagent Go code |
+| `mise run superagent:lint` | Lint regular and `coretest` Superagent packages |
+| `mise run superagent:vet` | Vet regular and `coretest` Superagent packages offline |
+| `mise run superagent:test` | Run offline Superagent Go race tests with isolated Core binaries |
+| `mise run superagent:test:perf` | Run offline Superagent Trigger dispatch performance workload |
+| `mise run superagent:web:build` | Install locked Web dependencies from cache and build `superagent/web/dist` |
+| `mise run superagent:build` | Build `bin/superagent` with embedded Web assets |
+| `mise run superagent:web:check` | Build Web assets and run the Playwright browser suite |
+| `mise run superagent:openapi` | Print the generated Superagent OpenAPI specification to stdout |
+| `mise run superagent:openapi:check` | Diff generated OpenAPI against `superagent/openapi.json` |
+| `mise run superagent:check` | Run Superagent lint, Go tests, vet, Web build/Playwright, OpenAPI check, and formatting check |

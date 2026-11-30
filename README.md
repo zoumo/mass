@@ -151,32 +151,36 @@ Superagent is experimental.
 
 | Command | Purpose |
 |---|---|
-| `mise run fmt` | Format Go code |
-| `mise run lint` | Run Go lint |
+| `mise run build` | Build `bin/massd`, `bin/massctl`, `bin/superagent`, and Superagent Web assets |
 | `mise run test` | Run offline Go tests with the race detector and run Superagent Web browser tests |
-| `mise run massd:test:package` | Run package-local tests only |
-| `mise run massd:test:integration` | Run constructed multi-module scenarios and SDK probes |
-| `mise run massd:test:replay` | Replay recorded Agent traffic through the SDK Replay library |
-| `mise run massd:record` | Capture selected native recordings with real Codex or Claude |
-| `mise run build` | Build the daemon, CLI, and Superagent Core and Superagent Web |
-| `mise run check` | Check the Go module and Superagent Web with lint, tests, builds, and formatting checks |
+| `mise run check` | Run full offline lint, vet, tests, release builds, formatting, OpenAPI, and harness link checks |
 | `mise run massd:test:entrypoints` | Run the isolated synthetic end-to-end demonstration |
+
+See [Build and check MASS](docs/development.md) for tool setup, offline caches, and the complete `mise` task reference.
 
 ## Documentation
 
 | Guide | Read it for |
 |---|---|
-| [Build and check MASS](docs/development.md) | Tool setup, task reference, and migration commands |
+| [Build and check MASS](docs/development.md) | Tool setup, offline caches, and the complete `mise` task reference |
+| [Upgrading MASS](docs/upgrading.md) | Historical version upgrade, schema, endpoint, and configuration migration guides |
 | 📘 [Go implementation](massd/README.md) | Configuration, commands, and implementation limits |
 | [Glossary](GLOSSARY.md) | MASS resource, lifecycle, and event terminology |
 | 🧭 [MASS harness](harness/index.md) | Session service design, contracts, and repository development principles |
 | 🌐 [massd JSON-RPC contract](harness/bindings/jsonrpc.md) | JSON-RPC 2.0 methods, subscription events, and transport rules |
 | [Superagent Core HTTP API](superagent/API.md) · [OpenAPI](superagent/openapi.json) | Core business operations, methods, schemas, and credentials |
 | [Superagent guide](superagent/README.md) | Configuration, execution, and Superagent Web |
+| [Documentation governance](docs/AGENTS.md) | Non-harness documentation ownership, language rules, and component ADR index |
+
+Component architecture decisions live next to their components:
+
+- `massd`: [ADR 0001: Give SQLite metadata authority its own layout](massd/docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md)
+- `superagent`: [ADR 0001: Use one MASS RPC boundary in both deployment modes](superagent/docs/adr/0001-use-one-mass-rpc-boundary.md) — The in-process unified RPC boundary decision remains active; embedded MASS is now mounted by default using the generated `admin.token` (see [Running MASS inside Core](superagent/README.md#running-mass-inside-core)).
+- `superagent`: [ADR 0002: Settle Session input with acceptance evidence](superagent/docs/adr/0002-settle-session-input-with-evidence.md)
 
 `massd` exposes `/jsonrpc`, `/livez`, and `/readyz`. The retired `/rpc` and
-`/apis/v1` routes return `404` for authenticated requests. See the
-[WebSocket endpoint upgrade steps](massd/README.md#upgrade-the-websocket-endpoint).
+`/apis/v1` routes return `404` for authenticated requests. See
+[Upgrading MASS](docs/upgrading.md#upgrade-the-massd-websocket-endpoint-rpc-to-jsonrpc).
 
 ## License
 
