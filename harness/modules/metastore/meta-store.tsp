@@ -40,7 +40,7 @@ alias RuntimeMetaStore = MetaStore<Runtime, RuntimeQuery, Runtime[]>;
 /** Session namespace 必须非空，列表允许跨 namespace 并保留分页。 */
 alias SessionMetaStore = MetaStore<Session, SessionMetaQuery, Page<Session>>;
 
-/** 除既有筛选外，允许 Service 按全局 sessionId 查询持久资源。 */
+/** 支持按全局 sessionId 筛选。省略 archive 等同 all，覆盖两种归档标记。 */
 model SessionMetaQuery extends SessionQuery {
   sessionId?: string;
 }

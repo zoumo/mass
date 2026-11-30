@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-11-30
+
+- **v0.3.8** 增加 [MASS Session 归档与取消归档](modules/service/design.md#session-归档)。独立布尔标记控制默认列表可见性，归档范围可与运行状态和资源范围组合筛选。列表按 namespace 和 name 分页，旧格式游标失效。同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)、[massctl](modules/massctl/design.md#能力清单与命令) 和 [SQLite 权威格式 2](bindings/storage.md#元数据提交与读取)。
+
 ## 2026-11-28
 
 - 起草 [ADR-0005](adr/0005-superagent-test-layers.md)，为 Superagent 采用 ISTQB 五层，记录离线门禁、真实接点联调和候选产物验收的边界。

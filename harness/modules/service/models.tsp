@@ -198,12 +198,23 @@ model SessionLoadAccepted {
   loadId: string;
 }
 
+/** Session 归档范围与运行状态分别筛选。 */
+union SessionArchiveFilter {
+  "exclude",
+  "only",
+  "all",
+}
+
 model SessionQuery {
   /** 省略时查询全部 namespace。 */
   `namespace`?: NamespaceName;
 
   runtimeRef?: string;
   state?: SessionState;
+
+  /** Service 省略时使用 exclude，MetaStore 省略时查询全部。 */
+  archive?: SessionArchiveFilter;
+
   page?: PageRequest;
 }
 
@@ -211,6 +222,10 @@ model Session {
   metadata: ObjectMetadata;
   spec: SessionSpec;
   status: SessionStatus;
+
+  /** MASS 实例内共享的归档标记。新建为 false，由归档与取消归档操作维护。 */
+  @visibility(Lifecycle.Read)
+  archived: boolean;
 }
 
 model SessionStatus {

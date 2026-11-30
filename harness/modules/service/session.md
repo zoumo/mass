@@ -44,13 +44,13 @@ SessionService 通过Service 模块维护的运行绑定取得运行时模块提
 
 停止 Runtime 时，由 Service 内部的同一停止操作结算目标实例下全部会话及打开预留，并协调原 Driver 的释放和最终事件结算；不要求组装层在 RuntimeService 与 SessionService 之间驱动多步协议。单会话操作不自行停止共享资源。完成条件与未知结果规则由 [Service 停止协调](design.md#停止-runtime-的协调职责)统一维护，内部调用结构由 Implementation 决定。
 
-## 全量查询与目标解析
+## 列表查询与目标解析
 
-`listSessions()` 以应用服务模块管理的完整持久会话目录为范围，包含不同 Runtime 下的在线与离线会话。按 Runtime 筛选是可选条件；state、分页与排序规则见[Service 查询与订阅](design.md#查询与订阅)。查询不要求连接各 Agent，也不激活已停止的 Runtime。只能证明的当前状态才可返回，其他状态保持未知。
+`listSessions()` 以 MASS 管理的持久会话目录为范围，默认返回未归档的在线与离线会话。可按归档范围、namespace、Runtime 与运行状态筛选。查询无需连接 Agent。排序和分页规则见 [Service 查询与订阅](design.md#查询与订阅)。
 
-已有会话的查询、输入、交互、取消、close 和恢复都通过统一 Session 入口。sessionManager 解析 Session 引用、读取持久归属，再在内部定位 Runtime 实例。SessionRef 可以只提供全局唯一的 sessionId，或提供 namespace/name；两种形式必须解析到同一份持久记录，不接受混用字段。
+已有会话的查询、输入、交互、取消、close、归档和恢复都通过统一 Session 入口。Service 解析 Session 引用并读取持久归属。SessionRef 可提供全局唯一的 sessionId，或提供 namespace/name。两种形式解析到同一份持久记录，包括已归档记录。
 
-全量查询指本应用服务模块管理的会话集合，不承诺自动发现或导入 Agent 侧尚未纳管的会话。运行资源失联不删除持久会话；目录本身读取失败时明确失败，不能将不完整结果伪装成全量结果。
+`archive=all` 查询 MASS 已登记的全部会话。目录读取失败时返回错误。归档标记属于 MASS 实例，标准操作见 [Session 归档](design.md#session-归档)。
 
 ## 事件路由
 
@@ -131,7 +131,7 @@ daemon 的空闲回收使用与人工 close 相同的入口。配置、计时条
 
 Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Driver 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
 
-Session 采用 metadata/spec/status：metadata 直接共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation；spec 保存 runtimeRef 字符串形式的 Runtime 名称、cwd、systemPrompt、additionalDirs、初始 config（含新建时应用的预设）、会话功能请求 features 与显式 MCP 覆盖 mcpServers；status 保存 Agent 返回的 sessionId、统一的 SessionState、运行能力与本次运行实际生效的 effectiveFeatures。sessionId 即使离线也必须持久保留。
+Session 的 metadata 共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation 和 resourceVersion。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、功能请求 features 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的 effectiveFeatures。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
 
 Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后记录这两个版本、协商能力和实际生效功能；确认 close 后清除当前运行版本、协商能力和 effectiveFeatures，保留身份与历史；结果未知时保留最后确认事实并表达 `closing` 或 `unknown`。features 先继承当前 Runtime 默认值；Runtime 和 Session 都省略时各字段使用 schema 默认值。请求开启但 Driver 不支持时 effectiveFeatures 对应值为 false，请求本身不被拒绝。
 

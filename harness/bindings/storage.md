@@ -23,13 +23,17 @@ sources:
 
 MetaStoreConfig.backend 在启动时选择 sqlite 或 file，默认 sqlite；同一次打开不双写两种权威。配置错误或所选后端不可用时明确失败，不静默回退。切换配置不迁移、合并或导入数据；已有数据必须先显式迁移和核验，迁移工具不在本轮范围。
 
-MetaStore 保存 Runtime、Session 完整 metadata/spec/status、uid、createdAt、generation、resourceVersion 和 sessionId。Session.spec.runtimeRef 保存 Runtime 名称，不使用或比较 Runtime uid 作为跨资源归属。SQLite 后端以事务维护 CRUD、版本和唯一性，不要求权威资源文件；文件后端独立保证同样的公共语义。
+MetaStore 保存 Runtime 和 Session 的完整资源。Session 额外保存布尔字段 `archived`，用于列表可见性。Session.spec.runtimeRef 保存 Runtime 名称，不使用或比较 Runtime uid 作为跨资源归属。SQLite 后端以事务维护 CRUD、版本和唯一性，不要求权威资源文件；文件后端独立保证同样的公共语义。
 
 Runtime.spec 顶层保存 Session 默认值 `features`、`mcpServers` 和 `permissionPreset`。Session.spec 保存显式 features、MCP server 覆盖值及初始配置。新建 Session 时应用的权限预设保存在 Session.spec.config 中，供恢复使用。Service 每次打开 Session 时读取当前 Runtime spec，解析出的 features 和 MCP server 用于本次操作。Runtime 更新无需改写 Session。Session.status.effectiveFeatures 记录本次运行的实际值。
 
 ## 元数据提交与读取
 
 业务校验 → 所选权威后端条件提交 → 返回成功。查询读取同一后端，不等待事件 SQL，不从 EventStore 推导完整资源。元数据 SQLite 必须按权威数据备份和恢复；不能从事件文件重建，也不能因事件 SQL 损坏而清空。文件后端所需的跨文件提交协议由该后端承担。
+
+SQLite 权威库使用格式 2。`session` 表在同一事务中保存完整资源 payload 和独立的 `archived` 布尔列。数据表为归档筛选提供 `(archived, namespace, name)` 索引，为全部记录的列表提供 `(namespace, name)` 唯一索引。Session 列表按 `(namespace, name)` 升序返回匹配页。Runtime 列表按 type 和 state 筛选并按名称排序。精确查询按资源唯一键读单行。
+
+打开 SQLite 时核对权威标记和数据库格式，并校验索引列与资源 payload 一致。格式 1 或其他不受支持的格式明确拒绝打开。使用格式 2 时选择新数据目录，原数据库文件原样保留。Session 列表的旧格式游标失效，客户端从第一页重新查询。
 
 ## 事件提交与读取
 
@@ -49,7 +53,7 @@ RuntimeDriver 自行保存私有原生恢复材料，不进入公共事件 SQL�
 
 Session 解析、事件归属校验和跨模块操作顺序由 Service 负责；Events 仅负责实时 Handler 分发与关闭，历史提交由 Service 直接协调 EventStore。Agent 状态观察异步投影 MetaStore，失败不阻塞广播；这不改变生命周期必需元数据提交。Session 删除后的事件保留/清理与部分失败策略尚待明确，不能把元数据删除与日志清理假定为共同事务；close 仍保留身份、历史与恢复材料，同名重建不得串历史。事件 SQL 重建不改变元数据版本或资源身份。
 
-SQLite 和文件 MetaStore 在打开时拒绝包含 `archived` Session 的数据。其他未识别的持久状态交由 Service 在开放业务接口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。新写入和查询筛选只接受当前公共状态。
+SQLite 和文件 MetaStore 在打开时拒绝 `status.state` 为 `archived` 的 Session。独立布尔字段 `archived` 的两种值均可持久化。其他未识别的持久运行状态交由 Service 在开放业务接口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。state 筛选接受当前公共运行状态。
 
 编码失败明确报错，不静默丢字段。启动状态校正之外，存储层不执行自动数据迁移。编码不引入额外容量限制或隐式格式转换。SQL 提交只确认持久化结果。实时订阅的交付与确认遵循订阅合同。
 

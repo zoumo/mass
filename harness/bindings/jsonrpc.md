@@ -94,6 +94,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session.create` | `{input: SessionCreate}` | SessionCreated |
 | `session.get` | `{session: SessionRef}` | Session |
 | `session.list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
+| `session.archive` | `{session: SessionRef}` | Session |
+| `session.unarchive` | `{session: SessionRef}` | Session |
 | `session.resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
 | `session.close` | `{session: SessionRef}` | Session |
 | `session.inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
@@ -115,6 +117,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 不提供 nameOrID 字段，不按 UUID 外形猜测、不尝试另一种引用作为回退。ID 和 interaction 都作为原始 JSON 字符串传输，无 URL escape 或 base64url。继续保留 Service 已有的合法性限制，包括 sessionId 不得为 `.` 或 `..`；是否删除旧限制是独立的业务合同决定。
 
 `session.answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 SessionQuery.page、HistoryQuery.after/limit/types 的原始嵌套，不复制 HTTP query 的平铺规则。
+
+`session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/design.md#session-归档)。
 
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 
@@ -262,6 +266,8 @@ Service 的业务输入输出和 SessionEvent 不依赖 JSON-RPC 或 WebSocket�
 ## 验收
 
 通过公开协议验证 initialize、完整方法映射、两种 SessionRef、null answer、初始输入、异步 load 和只读历史；验证错误 code/reason 保留、未知结果不重试、非法通知无副作用及标准响应关联。
+
+验证归档和取消归档接受两种 SessionRef，重复调用安全，列表支持三种归档范围，并能查询已归档会话和历史。
 
 订阅验证响应先于首事件、跨连接事件与输入回执不承诺先后、取消后无新事件、异常终止保留原因、close/Runtime 停止不误销毁健康观察、历史与实时不伪装连续。传输隔离、认证和代理链路场景见 WebSocket 绑定。
 
