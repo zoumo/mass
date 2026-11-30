@@ -118,4 +118,6 @@ In the trace backend, filter on `service.name=massd` and the RPC span name. For 
 
 ## Verify the implementation
 
+[Go JSON-RPC adapter notes](docs/go-jsonrpc.md) describe request dispatch, connection cleanup, and protocol checks.
+
 Use the [acceptance guide](docs/acceptance.md) to select an offline test or a real Agent check. Use the [recording guide](docs/recording.md) to capture consumer material or diagnose recording failures.

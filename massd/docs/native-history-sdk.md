@@ -52,3 +52,7 @@ are not normalized by its exact native-path check).
 Real complex tool/compaction/subagent histories and MASS runtime integration
 remain unverified. See the sibling SDK's docs/specs/async-history-validation.md
 for the precise source, environment, initial probe failures and accepted scope.
+
+## Native configuration used for open and resume
+
+See the [MASS Session configuration contract](../../harness/modules/runtime/session-config.md) for initial values, admission, and receipts. The SDK maps Codex model, effort and permissions to native model, model_reasoning_effort and approval/sandbox settings. Claude uses --model, --effort and native permission/sandbox settings. Online updates use the Codex model or thinking setters and thread settings updates, or Claude set_model and get_settings/apply_flag_settings. Claude resume requires the supported CLI 2.1.258 behavior.

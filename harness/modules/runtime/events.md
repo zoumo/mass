@@ -15,13 +15,13 @@ sources:
 
 准确声明见 [session-events.tsp](session-events.tsp)。实时发布、EventStore 存储与历史读取共用 SessionEvent，不另设 SessionNotification 或 HistoryRecord。事件直接保留 namespace、sessionName 和 sessionId，消费者无需补查 MetaStore 才能显示会话名称。[^direction]
 
-类别和 payload 形状曾参考旧事件示例，现行合同以本页和 TypeSpec 为准；可直接阅读本目录生成的 [事件示例](event-examples.json)。旧示例及其版本、完成标志和 payload 内扩展位置不作为开发依据。
+字段及各事件的 payload 分支由本地 TypeSpec 定义。[事件示例](event-examples.json)给出具体值。
 
 ## 职责归属
 
-Runtime 拥有 SessionEvent 信封。SDK Provider/Session 产生的实时事实以 SDK `agent.Event` 为唯一真相源。SDK Provider/Session 产生的实时事件先交给每个 Session 唯一的 MASS relay；relay 原样保留 SDK 的 eventId、sessionId、time、itemId、type、payload 与 `_meta`，只补 namespace、sessionName 和 MASS Source。Service 在 openSession/resumeSession 时传入 DriverSessionAddress，adapter 固定名称与原运行的绑定。Driver.events() 只交付名称与身份完整的 SessionEvent；Service 核对已有绑定后协调持久提交与发布，不补写或猜测缺失名称，也不另建半完整事件模型。Runtime 不查询 MetaStore，不导入 Service 资源 DTO。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 DriverSessionAddress 补充 namespace、sessionName 和 MASS Source。Driver.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
-由 SDK 交付的实时 SessionEvent 保留原始 eventId、time、itemId 和 type。同一事件的发布、持久保存与失败重试使用原 UUID。`session.history_replay` 由 MASS 在显式 load 生命周期中生成，同一事件保持一次 UUID。
+同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 在显式 load 时生成 `session.history_replay` 控制事件，每个控制事件分配自己的 UUID。
 
 URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受时，Runtime 保持交互待决。原生完成观察能关联到原流程时，Runtime 发布独立的 `session.interaction_closed`，使用新 UUID 和支持该结算的 SDK 观察时间。Runtime 在内部消费已用于结算的 SDK 未映射诊断、URL 接受回复的关闭通知，以及同一已完成交互随后到达的 SDK 关闭通知。原生 Session 确认释放时，仍待完成的流程用独立事件报告 `expired`。其余 SDK 事件按原样交付。详见 [交互结算合同](interactions.md#请求与结束)。
 
@@ -105,15 +105,15 @@ SessionEvent 是按 type 判别的联合，每个分支固定 type 与对应 pay
 | session.interaction_requested | InteractionRequestedEventPayload：interaction、request、blocking | 否 |
 | session.interaction_closed | InteractionClosedEventPayload：interaction、outcome，可选 reason | 否 |
 
-TypeSpec 检查 type/payload 配对、相应必填字段和普通条目事件的 itemId。它不证明业务事实真实、ID 属于原运行或工具已执行，也不自动验证全部业务不变量；这些仍由 SDK、relay、Service、Store 各自校验。SDK 已取消 `agent.plan`，MASS live 联合不再产生或接受该类型。
+TypeSpec 检查 type/payload 配对、相应必填字段和普通条目事件的 itemId。它不证明业务事实真实、ID 属于原运行或工具已执行，也不自动验证全部业务不变量；这些仍由 SDK、relay、Service、Store 各自校验。MASS 的实时事件联合不含 `agent.plan`。
 
 条目相关的消息与工具事件提供 itemId。预览与完整事实使用相同 itemId；工具调用和结果共享 itemId，但具有不同 eventId，不能按 itemId 覆盖历史。会话更新无需虚构 itemId。统一模型不代表全部事件都进入历史；EventStore 只接收表中五种持久类型，并校验 eventId、sessionId 与名称归属。
 
 ## 内容与工具语义
 
-消息、思考、工具结果及其增量内容统一直接使用 SDK 的 `agent.ContentBlock[]`；MASS 通过类型别名复用，不维护第二套解析器或工具专属的 type=content/content 包装。数组顺序保持 SDK 内容顺序，不先包装再要求消费者解包。具体结构见 [ContentBlock](../../shared/content-blocks.md)：采用 ACP 的 text/image/audio/resource/resource_link 五种类型，不增加 json 或公共 Base。message 与 thinking 在数据结构和处理规则上相同，只由事件 type 区分消息与思考的含义。二者都由 itemId/messageId 定位条目，chunk 与完整消息沿用相同身份；同一条目内部可以包含多个独立 ContentBlock，均按数组与事件交付顺序处理，不为 thinking 单独引入块坐标、通道或合并规则。
+消息、思考、工具结果及其增量使用同一 ContentBlock 数组。relay 保留原生内容和数组顺序，工具结果也直接交付这些内容块。具体结构见 [ContentBlock](../../shared/content-blocks.md)：采用 ACP 的 text/image/audio/resource/resource_link 五种类型，不增加 json 或公共 Base。message 与 thinking 在数据结构和处理规则上相同，只由事件 type 区分消息与思考的含义。二者都由 itemId/messageId 定位条目，chunk 与完整消息沿用相同身份；同一条目内部可以包含多个独立 ContentBlock，均按数组与事件交付顺序处理，不为 thinking 单独引入块坐标、通道或合并规则。
 
-工具的 `toolName/provider/kind` 是 SDK 必填身份，旧 MASS `name` 字段不再兼容；provider 为 agent、dynamic、mcp 或 `mcp:<server>`，kind 使用 SDK 的十种动作分类。rawInput/rawOutput 是工具自身的动态业务值，TypeSpec 以 unknown 表达；不是额外的原生协议封装或恢复证据。工具 content 与消息 content 使用同一内容块数组，工具字段仍允许缺省以表达未提供内容。ToolEventFields 的 output 表达 availability、completeness 和可选 truncation；没有观察到的输出不伪造成空输出，显式 null、空字符串和字段缺失保持区别。JSON 预览采用直接内容块。
+工具的 `toolName/provider/kind` 是 SDK 必填身份，旧 MASS `name` 字段不再兼容；provider 为 agent、dynamic、mcp 或 `mcp:<server>`，kind 的允许值见 [ToolKind](session-events.tsp)。rawInput/rawOutput 是工具自身的动态业务值，TypeSpec 以 unknown 表达；不是额外的原生协议封装或恢复证据。工具 content 与消息 content 使用同一内容块数组，工具字段仍允许缺省以表达未提供内容。ToolEventFields 的 output 表达 availability、completeness 和可选 truncation；没有观察到的输出不伪造成空输出，显式 null、空字符串和字段缺失保持区别。JSON 预览采用直接内容块。
 
 调用参数完整不证明工具已经开始执行。completed、failed、declined 需要实际结果证据，否则使用 unknown。未提供输出时 availability=unavailable、completeness=unknown，不补 rawOutput/content；明确提供的空字符串仍是 provided。truncated 必须有已知截断证据并提供 retainedBytes，omittedBytes 只有确知时提供。retained 不承诺无限输出归档。
 
@@ -127,7 +127,7 @@ MASS 不跨事件积累 delta，不在内存重建完整消息，也不把 delta
 
 ## 状态投影
 
-参考 agentrun 的工作开始/结束驱动与终态保护，继续使用已经确认的 SessionState。共享枚举位于 shared/states.tsp，Runtime 不依赖 Service 资源模型。SDK Provider 将原生工作开始、结束和需要行动的事实统一为 session.state_update；relay 原样保留该 payload。state/previousState 只取 idle、running、requires_action 或 null（未知），不直接报告 Service 拥有的 opening 或 closing。
+Session 状态取值见[共享状态](../../shared/states.tsp)。Runtime 不依赖 Service 资源模型。SDK Provider 将原生工作开始、结束和需要行动的事实统一为 session.state_update；relay 原样保留该 payload。state/previousState 只取 idle、running、requires_action 或 null（未知），不直接报告 Service 拥有的 opening 或 closing。
 
 | 事实 | 状态投影与生命周期限制 |
 |---|---|
@@ -149,11 +149,6 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 ## JSON 实例预览
 
 可直接阅读 [event-examples.json](event-examples.json)，包含全部 17 种事件各一例。示例值维护在 [event-examples.tsp](event-examples.tsp) 的 @example 中，工具先编译检查其类型，再导出 JSON；JSON 文件为生成产物，不直接手改。
-
-```sh
-rtk proxy npm run examples --prefix harness/typespec
-rtk proxy npm run examples:check --prefix harness/typespec
-```
 
 示例 UUID、时间和内容固定，仅供预览，不代表 adapter 实际输出。普通编译检查覆盖类型赋值，不自动校验本页所有跨字段业务规则。JSON 的 contentBlocks 部分覆盖五种类型和两种内嵌资源分支，按共享 ContentBlock 声明编译检查。当前工具导出实际实例，不是 JSON Schema；顶层扩展 map 的任意值合同不因这些可 JSON 编码的例子而收窄。
 
@@ -190,3 +185,20 @@ rtk proxy npm run examples:check --prefix harness/typespec
 ## 显式回放来源
 
 显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。session.history_replay 是本次恢复及回放的控制事件；started 确认原生身份和同一会话恢复，native_completed 确认上游穷尽并携带保留的恢复会话及真实当前观察，failed/canceled 明确结束原因。终止标记排在本 load 内容之后；Service 结算提交与 publish 后才保存本地完成并开放同一会话输入。成功保留执行连接，失败/取消释放本次恢复资源；没有终止标记的断流是失败。
+
+### Claude 条目身份与主会话历史映射（草案）
+
+Claude 将一个 response 中的可见文本、思考和工具分别作为条目交付。MASS 保留原生观察给出的不透明 `itemId`；消息的 `payload.messageId` 与条目 ID 一致。主会话文本和思考使用 `<responseId>:<blockIndex>`，子 Agent 的实时条目使用 `<parentToolUseId>:<responseId>:<blockIndex>`。原生 response ID、block index、子 Agent 的 parentToolUseId 在 `_meta.claude` 中可作诊断。Claude 省略 `payload.phase`。
+
+同一条目的完整内容结束自己的预览，允许没有先行 chunk。迟到的 chunk 不能重新打开已完成条目。只有预览时，停止帧、idle、EOF、断线或 aborted 帧均不能补全内容。工具调用、参数片段与结果沿用同一个 tool_use.id，各事件仍有独立 eventId。MASS 不解析或重算 SDK 实时事件的条目身份。
+
+显式导入只覆盖保留的主会话记录，按原生 record 及内容数组的顺序交付：
+
+| 主会话历史内容 | MASS 事件与条目身份 |
+| --- | --- |
+| assistant 的文本或思考 | 分别交付 `agent.message` 或 `agent.thinking`。原生 message.id 和 apiBlockIndex 都存在时与实时条目身份相同。多个 block 共用起始 apiBlockIndex 时按数组位置递增。空文本、隐藏或 redacted thinking 占用原位置但不产生条目；仅含空白的非空文本也产生条目。 |
+| 缺少 assistant 坐标 | 只有能证明同一 response 内的原生顺序时才推导索引；缺少 response ID 或无法证明坐标时使用 `<record.uuid>:<contentOrdinal>`。contentOrdinal 从零起，仅标识该次观察，无法据此关联实时条目。 |
+| tool_use 或 tool_result | 调用使用 tool_use.id，结果使用 tool_use_id。只有工具结果的 user record 只生成工具结果。历史记录同时包含文本与结果时分别交付。 |
+| user 的文本 | `user.message` 使用 `<record.uuid>:<contentOrdinal>`。 |
+
+同一 record 中的可见 block 分别交付；`replay.nativeRecordId` 保留 record.uuid，`replay.nativeParentId` 保留 parentUuid。两者描述 transcript 记录链。草案只适用于新观察和新导入，旧事件日志无需迁移、回填或双写。
