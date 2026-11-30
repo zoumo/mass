@@ -1,0 +1,55 @@
+superagent/web/src/observe/IssueView.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 9,23,49,62,66,96-97,113,135,162
+  s_4360e6f94aff40::t_44d009d39f4bc2 159
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 3,247-252
+superagent/web/src/observe/observer.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 41-48
+superagent/web/src/observe/TopicView.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 9,76-78,109,145
+superagent/web/src/observe/TopicConversation.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 8,369,394
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_4360e6f94aff40::t_b7cc1d04f59342 5,123-125,132-134,145,150-151,155,159,184-185,253
+  s_4360e6f94aff40::t_4fbaf14b412490 183
+superagent/web/tests/topic-conversation.spec.ts
+  s_4360e6f94aff40::t_713cdeefd16437 205
+superagent/web/src/observe/diagnostics/records.ts
+  s_4360e6f94aff40::t_3d4804074980c4 17,89,93
+superagent/web/tests/readonly.spec.ts
+  s_4360e6f94aff40::t_713cdeefd16437 33
+superagent/web/src/observe/diagnostics/SessionEvidence.tsx
+  s_4360e6f94aff40::t_3d4804074980c4 138
+superagent/web/tests/topic-activity.spec.ts
+  s_4360e6f94aff40::t_713cdeefd16437 4,144
+superagent/web/tests/work.spec.ts
+  s_4360e6f94aff40::t_713cdeefd16437 43,64-70,86-91,194,197,201,204,210,213-214
+  s_4360e6f94aff40::t_8c53256ecdaca1 104-131
+  s_c46a422f895de0::t_f870457e0a91cb 215-223
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_c46a422f895de0::t_aa35abf3eeb98b 251-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c0c7a9e0a4db2f3567d0e780d9f0531da341da83",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_c46a422f895de0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b79-de5c-74c1-a962-f7ec45ee5d63",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
