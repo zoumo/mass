@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
+	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -18,11 +20,14 @@ import (
 type loadCleanupSession struct {
 	agent.Session
 	id                     string
+	source                 agent.HistorySource
 	eventsErr, closeErr    error
 	eventCalls, closeCalls int
 }
 
 func (s *loadCleanupSession) ID() string { return s.id }
+
+func (s *loadCleanupSession) ReplaySource() agent.HistorySource { return s.source }
 
 func (*loadCleanupSession) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
@@ -56,24 +61,15 @@ func (*loadCleanupProvider) Start(context.Context) (agent.Capabilities, error) {
 
 func (*loadCleanupProvider) Stop(context.Context) error { return nil }
 
-type loadCleanupHistory struct {
-	agent.HistoryReader
-	id string
-}
-
-func (h loadCleanupHistory) Source() agent.HistorySource {
-	return agent.HistorySource{SessionID: h.id, Scope: agent.HistoryMainSession}
-}
-
-func (p *loadCleanupProvider) ResumeWithReplay(_ context.Context, options agent.ResumeOptions) (agent.Session, agent.HistoryReader, error) {
+func (p *loadCleanupProvider) ResumeWithReplay(_ context.Context, options agent.ResumeOptions) (agent.ReplaySession, error) {
 	p.resumes++
 	if options.SessionID != p.native.id {
-		return nil, nil, errors.New("unexpected resume identity")
+		return nil, errors.New("unexpected resume identity")
 	}
 	if p.onResume != nil {
 		p.onResume()
 	}
-	return p.native, loadCleanupHistory{id: p.native.id}, nil
+	return p.native, nil
 }
 
 func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
@@ -95,7 +91,13 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			// The controlled SDK session owns no process or goroutine. Always
 			// release the Driver lifetime, including when the panic regression fails.
 			t.Cleanup(func() { driver.cancel(); driver.pipe.End(nil) })
-			native := &loadCleanupSession{id: id, eventsErr: errors.New("synthetic Events refusal")}
+			evidence, err := json.Marshal(agentclaude.HistorySource{ID: id, Cwd: cwd, ConfigDir: config, Path: filepath.Join(config, id+".jsonl")})
+			require.NoError(t, err)
+			native := &loadCleanupSession{
+				id:        id,
+				source:    agent.HistorySource{SessionID: id, Scope: agent.HistoryMainSession, Native: evidence},
+				eventsErr: errors.New("synthetic Events refusal"),
+			}
 			closeFailure := errors.New("synthetic native close uncertainty")
 			if phase == "relay-claim-close-failure" {
 				native.closeErr = &agent.Error{Code: agent.ErrorOutcomeUnknown, Reason: "close_outcome_unknown", Cause: closeFailure}

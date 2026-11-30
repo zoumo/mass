@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T00:43:31+08:00"
+  at: "2026-12-01T02:00:01+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -25,10 +25,9 @@ Runtime Session 默认值的显式覆盖。Service 在调用 Driver 前读取当
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
 进 Session spec 或恢复材料。
 
-Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 先校验来源，再返回同一
-原生会话和绑定本次恢复的一次性历史读取句柄。Driver 从返回时负责关闭该会话，保存
-原格式的私有恢复材料，并在读取历史前建立唯一的实时消费者。SessionLoad.config 的
-输入与恢复身份验证见初始配置合同。
+Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 校验来源并返回同一原生会话。
+Driver 从返回时负责关闭该会话。Driver 核对 SDK 返回的来源证据，保存私有恢复材料，
+再使用该会话唯一的 Events 流。SessionLoad.config 的输入与恢复身份验证见初始配置合同。
 [SDK 历史恢复](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史) ·
 [初始配置合同](../runtime/session-config.md#初始配置与恢复)
 
@@ -53,14 +52,14 @@ Service 在调用 Driver 前固定原 Driver、Runtime 类型配置快照、load
 
 ## 单一事件管线
 
-SDK 分别交付历史事实和当前实时事件。Driver 将历史的统一内容 payload 加入 MASS
-事件信封，保留原生证据、原生记录和父记录 ID、条目 ID、时间及分页证据。缺少原生时间
-时使用导入观察时间，并保留时间来源。历史统一事件携带 replay.loadId 及可证明的
-记录和父记录身份。
-历史来源不授予当前执行或旧交互控制能力；当前控制权仅来自成功恢复的原运行绑定。
+SDK 在同一条 Events 流中先交付历史内容，再交付 `session.replay_completed`，最后交付实时事件。
+SDK 有界暂存提前到达的实时事件。SDK 读取失败时，流以错误结束，并保留已交付的历史前缀。
+Driver 保留历史的 SDK eventId、条目 ID、时间、时间来源及原生证据，并补齐 MASS 事件寻址和
+`replay.loadId`。历史来源不授予当前执行或旧交互控制能力。
 
-历史内容和内部加载信号共用唯一 RuntimeDriver.events()。Service 在同一 Session 的队列内按序校验 load 绑定。历史事实先追加到 EventStore，再发布到原 Session 的 Broadcast。Service 自行结算开始与终止信号，公共订阅仅收到历史内容及实时事件。过滤须明确识别
-合法 load 来源，未知旧运行仍不能改绑到当前运行。
+Driver 使用唯一的 `RuntimeDriver.events()` 交付历史内容、内部加载信号和实时事件。Service
+在同一 Session 的队列内按序校验 load 绑定。历史先追加到 EventStore，再发布到该 Session 的
+Broadcast。Service 在队列内结算开始与终止信号。公共订阅只收到历史内容和实时事件。
 
 完整性覆盖 SDK 确定范围内的全部保留主历史。Codex 在恢复响应提供上界游标时验证
 读取到达该边界。Claude 读取保留的主会话链并重新核对读取期间的变化。压缩摘要保留，
@@ -76,10 +75,11 @@ SDK 分别交付历史事实和当前实时事件。Driver 将历史的统一内
 
 ## 接纳、原生结束与可继续输入
 
-Driver 在来源校验及同一原生会话恢复成功后发送 started，之后依次交付历史，最后
-发送唯一原生读取终止标记 native_completed、failed 或 canceled。started 确认
-nativeVerified/nativeResumed；早期失败允许直接 failed。终止标记排在全部已接纳
-历史之后，Driver 共享流 EOF 不替代它。标记不是持久对话内容或当前 Agent 状态。
+Driver 在来源校验及同一原生会话恢复成功后发送 `started`，然后依次交付历史。
+收到 SDK 的完成事件后，Driver 在交付实时事件前发送内部 `native_completed`。Driver 在
+会话绑定已登记且仍健康时才能发送该标记。读取失败或取消时，Driver 发送 `failed` 或
+`canceled`。终止标记排在全部已接纳历史之后。`started` 确认 `nativeVerified` 和
+`nativeResumed`，早期失败允许直接发送 `failed`。
 
 native_completed 证明上游回放穷尽，并携带同一恢复会话的身份和能力；成功时保留该恢复连接，不释放它。Service 仍须确认所有前序持久追加及 required publish
 调用已成功，恢复绑定未失败，再保存 completed/deliveryCompleted、应用版本及能力，
@@ -134,7 +134,8 @@ Runtime stop 封闭新 load，覆盖尚在验证/落盘的预留和接收绑定�
 和清理。实时订阅只观察订阅之后的同一 Broadcast；晚订阅者查询已提交历史，不承诺响应
 与订阅就绪无缝衔接，不提供第二条历史补发总线。
 
-验收覆盖同一 ID 恢复后再回放、全部保留主链多页/首条/顺序/工具关系、损坏与身份错误、
+验收覆盖同一 ID 恢复后再回放、提前到达的实时事件排在历史及完成标记之后、
+全部保留主链多页/首条/顺序/工具关系、损坏与身份错误、
 两会话隔离、有界慢消费、分页/启动取消、晚期读取错误、本地追加/required 发布失败、
 原生结束领先本地完成、清理未知、重复/冲突、重启未结算、旧状态和交互不复活；还须
 验证完成前输入拒绝、完成后无需 resume 即继续同一原生会话、回放上下文结束不关闭

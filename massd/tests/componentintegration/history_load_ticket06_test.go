@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -241,6 +243,94 @@ func TestTicket06CodexResumeCursorBoundsHistory(t *testing.T) {
 			}
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCodexLoadOrdersEarlyNativeLiveAfterReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		want       []string
+	}{
+		{name: "success", mode: "cursor-early-live", want: []string{"first", "last", "early-live"}},
+		{name: "native-read-failure", mode: "cursor-early-live-failure", want: []string{"first"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gate := filepath.Join(t.TempDir(), "release-history")
+			svc, cwd := ticket06Service(t, tc.mode, map[string]string{"LOAD_HISTORY_GATE": gate})
+			ctx := fixture.Context(t)
+			var once sync.Once
+			release := func() { once.Do(func() { assert.NoError(t, os.WriteFile(gate, nil, 0o600)) }) }
+			t.Cleanup(release)
+			ref := resource.SessionRef{SessionID: "native-thread"}
+			accepted, err := svc.LoadSession(ctx, resource.SessionLoad{
+				Metadata: resource.Metadata{Namespace: "one", Name: "ordered"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
+			})
+			require.NoError(t, err)
+			public, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			defer public.Close()
+			require.Eventually(t, func() bool {
+				_, err := os.Stat(gate + ".ready")
+				return err == nil
+			}, 5*time.Second, time.Millisecond, "the peer must send live before releasing any history response")
+			prompt := runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}
+			_, err = svc.SendPrompt(ctx, ref, prompt)
+			require.Error(t, err, "input remains gated during the native read")
+			release()
+
+			published := make([]events.SessionEvent, 0, len(tc.want))
+			for len(published) < len(tc.want) {
+				event, err := nextSubscription(public, ctx)
+				require.NoError(t, err)
+				require.True(t, events.ValidType(event.Type()))
+				if len(published) == 0 {
+					require.NotNil(t, event.Replay, "no live notification may overtake history")
+				}
+				if event.Persistent() {
+					published = append(published, event)
+				}
+			}
+			if tc.name == "success" {
+				loaded, err := svc.GetSession(ref)
+				require.NoError(t, err)
+				require.True(t, loaded.Status.HistoryLoad.DeliveryCompleted, "live publication follows durable load completion")
+			} else {
+				require.Eventually(t, func() bool {
+					loaded, err := svc.GetSession(ref)
+					return err == nil && loaded.Status.HistoryLoad.Phase == "failed" && loaded.Status.HistoryLoad.CleanupCompleted
+				}, 5*time.Second, time.Millisecond)
+				loaded, err := svc.GetSession(ref)
+				require.NoError(t, err)
+				require.False(t, loaded.Status.HistoryLoad.NativeCompleted)
+				require.False(t, loaded.Status.HistoryLoad.DeliveryCompleted)
+				_, err = svc.SendPrompt(ctx, ref, prompt)
+				require.Error(t, err, "a failed history read cannot open input")
+				select {
+				case event := <-public.Events():
+					t.Fatalf("unexpected event after failed replay: %s %s", event.Type(), event.ItemID)
+				default:
+				}
+			}
+			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, page.Events, len(tc.want))
+			for i, item := range tc.want {
+				require.Equal(t, item, published[i].ItemID)
+				require.Equal(t, item, page.Events[i].ItemID)
+				require.Equal(t, published[i].EventID, page.Events[i].EventID)
+				if item == "early-live" {
+					require.Nil(t, published[i].Replay)
+					require.True(t, time.UnixMilli(23).Equal(published[i].Time))
+				} else {
+					require.NotNil(t, published[i].Replay)
+					require.Equal(t, accepted.LoadID, published[i].Replay.LoadID)
+				}
+			}
+			if tc.name == "success" {
+				_, err := svc.SendPrompt(ctx, ref, prompt)
+				require.NoError(t, err, "ending the load context must preserve the resumed Session")
+			}
 		})
 	}
 }

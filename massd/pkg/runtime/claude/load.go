@@ -2,11 +2,13 @@ package claude
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"sync"
 
 	"github.com/zoumo/agent-sdk-go/agent"
+	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -90,7 +92,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	openOptions := sessionOpenOptions(spec, effective, mcpConfig.servers)
 	openOptions.ProcessEnv = mcpConfig.processEnv
 	openOptions.Cwd = cwd
-	native, history, err := replay.ResumeWithReplay(read, agent.ResumeOptions{
+	native, err := replay.ResumeWithReplay(read, agent.ResumeOptions{
 		SessionID:   id,
 		OpenOptions: openOptions,
 	})
@@ -122,14 +124,14 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	h.s = s
 	d.mu.Unlock()
 	h.unknown = false
-	if history == nil {
-		return errors.New("missing Claude history reader")
-	}
-	source := history.Source()
-	if source.SessionID != id || source.Scope != agent.HistoryMainSession {
+	source := native.ReplaySource()
+	var evidence agentclaude.HistorySource
+	if source.SessionID != id || source.Scope != agent.HistoryMainSession || json.Unmarshal(source.Native, &evidence) != nil ||
+		evidence.ID != id || !runtime.EqualNativePath(evidence.Cwd, cwd) || !runtime.EqualNativePath(evidence.ConfigDir, config) || !filepath.IsAbs(evidence.Path) {
 		return errors.New("missing or mismatched Claude history source")
 	}
-	if err := d.vault.Save(id, address, spec, map[string]string{"id": id, "cwd": cwd}); err != nil {
+	// Open and load share the same recovery record for this Session.
+	if err := d.vault.Save(id, address, spec, map[string]string{"id": evidence.ID, "cwd": cwd}); err != nil {
 		return err
 	}
 
@@ -142,7 +144,23 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if err := d.sendLoadControl(read, h, id, "started", resumed); err != nil {
 		return err
 	}
-	if err := d.startRelay(s); err != nil {
+	if err := d.startRelay(s, &agentrelay.ReplayConfig{
+		Context:       read,
+		LoadID:        loadID,
+		KeepNativeRaw: true,
+		Complete: func(ctx context.Context) error {
+			d.mu.Lock()
+			bound := d.sessions[id] == s && !d.stopping && !d.stopped
+			d.mu.Unlock()
+			s.mu.Lock()
+			healthy := s.err == nil && !s.closing
+			s.mu.Unlock()
+			if !bound || !healthy || native.Err() != nil {
+				return errors.New("resumed binding became unsettled")
+			}
+			return d.sendLoadControl(ctx, h, id, "native_completed", resumed)
+		},
+	}); err != nil {
 		if cleanup := s.arcClose(); cleanup != nil {
 			return errors.Join(err, cleanup)
 		}
@@ -156,16 +174,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		return err
 	}
 
-	if err := agentrelay.ReadHistory(read, d.pipe.Send, h.route(id), loadID, history, true); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	healthy := s.err == nil && !s.closing && native.Err() == nil && s.relay.Err() == nil
-	s.mu.Unlock()
-	if !healthy {
-		return errors.New("resumed binding became unsettled")
-	}
-	return d.sendLoadControl(read, h, id, "native_completed", resumed)
+	return s.relay.WaitReplay()
 }
 
 func (h *nativeLoad) route(id string) events.StreamRoute {

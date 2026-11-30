@@ -49,9 +49,9 @@ type canceledReplayProvider struct {
 	cancel context.CancelFunc
 }
 
-func (p canceledReplayProvider) ResumeWithReplay(context.Context, agent.ResumeOptions) (agent.Session, agent.HistoryReader, error) {
+func (p canceledReplayProvider) ResumeWithReplay(context.Context, agent.ResumeOptions) (agent.ReplaySession, error) {
 	p.cancel()
-	return nil, nil, &agent.Error{
+	return nil, &agent.Error{
 		Code:   agent.ErrorOutcomeUnknown,
 		Reason: "resume_outcome_unknown",
 		Cause:  context.Canceled,

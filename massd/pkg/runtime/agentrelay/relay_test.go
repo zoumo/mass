@@ -117,6 +117,29 @@ func TestMapEventNormalizesRawJSONWithoutLosingValues(t *testing.T) {
 	require.Contains(t, string(encoded), `"nested":{"array":[null,true,"kept"]}`)
 }
 
+func TestMapReplayEventPreservesSDKIdentityAndEvidence(t *testing.T) {
+	record := testEvent(t)
+	record.Replay = &agent.ReplaySource{
+		NativeRecordID: "native-record", NativeParentID: "native-parent",
+		Native: json.RawMessage(`{ "integer": 9007199254740993 }`),
+	}
+	record.Meta = map[string]any{"timeSource": "observedAt"}
+	source := events.NewSource()
+	mapped, err := mapEvent(runtime.Address{Namespace: "one", SessionName: "loaded"}, source, record,
+		&ReplayConfig{LoadID: "load", KeepNativeRaw: true})
+	require.NoError(t, err)
+	require.Equal(t, record.EventID, mapped.EventID)
+	require.Equal(t, record.Time, mapped.Time)
+	require.Equal(t, record.ItemID, mapped.ItemID)
+	require.Equal(t, record.Payload, mapped.Payload())
+	require.Equal(t, &events.ReplaySource{LoadID: "load", NativeRecordID: "native-record", NativeParentID: "native-parent"}, mapped.Replay)
+	require.Equal(t, "observedAt", mapped.Meta["timeSource"])
+	require.Equal(t, map[string]any{"integer": json.Number("9007199254740993")}, mapped.Meta["native"])
+	require.Equal(t, string(record.Replay.Native), mapped.Meta["nativeRaw"])
+	require.Equal(t, source, mapped.Source())
+	require.Len(t, record.Meta, 1)
+}
+
 func TestNormalizeJSONCoversRawContainersAndRejectsInvalidValues(t *testing.T) {
 	for name, tc := range map[string]struct {
 		input any

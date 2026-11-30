@@ -118,7 +118,7 @@ func (*eofSession) ID() string { return "eof-native" }
 func TestBoundSessionReportsUnexpectedEOF(t *testing.T) {
 	driver := newDriver(recovery.Vault{}, options{}, &lifecycleProvider{}, nil)
 	driver.life = t.Context()
-	s, err := driver.bindSession(&eofSession{&closeResultSession{}}, runtime.Address{Namespace: "one", SessionName: "eof"}, events.NewSource())
+	s, err := driver.bindSession(&eofSession{&closeResultSession{}}, runtime.Address{Namespace: "one", SessionName: "eof"}, events.NewSource(), nil)
 	require.NoError(t, err)
 	<-s.relay.Done()
 	var operation *runtime.OperationError

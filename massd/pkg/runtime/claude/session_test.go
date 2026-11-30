@@ -138,7 +138,7 @@ func TestDriverRelayFailureIsIsolatedToSession(t *testing.T) {
 	failed := &session{native: &endedSession{cause: errors.New("synthetic transport failure")}, address: runtime.Address{Namespace: "one", SessionName: "failed"}, source: events.NewSource()}
 	healthyNative := &relaySession{events: make(chan agent.Event, 1)}
 	healthy := &session{native: healthyNative, address: runtime.Address{Namespace: "one", SessionName: "healthy"}, source: events.NewSource()}
-	require.NoError(t, driver.startRelay(healthy))
+	require.NoError(t, driver.startRelay(healthy, nil))
 	t.Cleanup(func() {
 		healthy.relay.Close()
 		select {
@@ -147,7 +147,7 @@ func TestDriverRelayFailureIsIsolatedToSession(t *testing.T) {
 			t.Error("healthy relay cleanup did not finish")
 		}
 	})
-	require.NoError(t, driver.startRelay(failed))
+	require.NoError(t, driver.startRelay(failed, nil))
 	t.Cleanup(func() {
 		failed.relay.Close()
 		select {

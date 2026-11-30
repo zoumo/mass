@@ -271,6 +271,7 @@ func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 	}
 	h.mu.Lock()
 	completed := false
+	var observation runtime.SessionObservation
 	err := p.Validate()
 	if err == nil && (p.LoadID != h.id || h.nativeTerminal) {
 		err = runtime.FailedPrecondition("history marker order or load identity mismatch")
@@ -307,6 +308,10 @@ func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 					err = runtime.FailedPrecondition("recovered binding unhealthy")
 					break
 				}
+				observation, err = loadSessionObservation(run.driver, p.SessionID)
+				if err != nil {
+					break
+				}
 				h.status.Phase = "completed"
 				h.status.DeliveryCompleted = true
 			}
@@ -336,16 +341,34 @@ func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 	failed := h.status.Error != nil
 	h.mu.Unlock()
 	if completed {
-		if observer, ok := run.driver.(interface {
-			SessionObservation(string) runtime.SessionObservation
-		}); ok {
-			s.watchObservation(run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observer.SessionObservation(p.SessionID)})
-		}
+		s.watchObservation(run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observation})
 	}
 	if err != nil {
 		s.failLoad(run, l, "failed", err)
 	} else if failed {
 		s.failLoad(run, l, "failed", errors.New("native history failed"))
+	}
+}
+
+func loadSessionObservation(driver runtime.Driver, id string) (runtime.SessionObservation, error) {
+	observer, ok := driver.(interface {
+		SessionObservation(string) runtime.SessionObservation
+	})
+	if !ok {
+		return nil, nil
+	}
+	observation := observer.SessionObservation(id)
+	if observation == nil {
+		return nil, runtime.FailedPrecondition("recovered session observation unavailable")
+	}
+	if err := observation.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case <-observation.Done():
+		return nil, runtime.FailedPrecondition("recovered session observation ended")
+	default:
+		return observation, nil
 	}
 }
 
