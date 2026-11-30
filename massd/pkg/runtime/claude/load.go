@@ -4,13 +4,9 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"sync"
-	"time"
 
-	"github.com/google/uuid"
 	"github.com/zoumo/agent-sdk-go/agent"
-	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -24,20 +20,8 @@ type nativeLoad struct {
 	cleanup sync.Mutex
 	s       *session
 	unknown bool
-	read    context.Context
 	source  events.Source
 	address runtime.Address
-
-	config, project string
-	coverage        nativeclaude.SessionMessagesCoverage
-	queries         int
-}
-
-type loadEventIdentity struct {
-	sessionID      string
-	itemID         string
-	nativeRecordID string
-	nativeParentID string
 }
 
 func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) (result error) {
@@ -48,11 +32,8 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		id:      loadID,
 		cancel:  cancel,
 		done:    make(chan struct{}),
-		read:    read,
 		source:  events.NewSource(),
 		address: address,
-		config:  config,
-		project: cwd,
 	}
 	d.mu.Lock()
 	if !d.started || d.stopped || d.stopping || d.sessions[id] != nil || d.loads[id] != nil || len(d.sessions)+d.opening >= 128 {
@@ -96,29 +77,9 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if err := d.vault.Check(); err != nil {
 		return err
 	}
-	scope := nativeclaude.SessionQueryScope{ConfigDir: config, ProjectDir: cwd, MaxEntries: 10000}
-	metadata, err := nativeclaude.GetSessionInfo(read, id, nativeclaude.SessionInfoOptions{
-		Scope:       scope,
-		MaxBytes:    16 << 20,
-		MaxLines:    10000,
-		SampleBytes: 64 << 10,
-	})
-	if err != nil {
-		return err
-	}
-	if metadata.Coverage.Status != "complete" ||
-		metadata.Coverage.ConfigDir != config ||
-		metadata.Coverage.ProjectDir != cwd ||
-		metadata.Info == nil ||
-		metadata.Info.SessionID != id ||
-		metadata.Info.Cwd == nil ||
-		!runtime.EqualNativePath(*metadata.Info.Cwd, cwd) {
-		return errors.New("native session metadata identity or project mismatch")
-	}
-
-	before, err := readClaudeHistory(read, h, id, 0, 10000)
-	if err != nil {
-		return err
+	replay, ok := d.provider.(agent.ReplayCore)
+	if !ok {
+		return runtime.Unsupported()
 	}
 	effective := runtime.ResolveSessionFeatures(spec.Features, supportedSessionFeatures)
 	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
@@ -129,13 +90,16 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	openOptions := sessionOpenOptions(spec, effective, mcpConfig.servers)
 	openOptions.ProcessEnv = mcpConfig.processEnv
 	openOptions.Cwd = cwd
-	native, err := d.provider.Resume(read, agent.ResumeOptions{
+	native, history, err := replay.ResumeWithReplay(read, agent.ResumeOptions{
 		SessionID:   id,
 		OpenOptions: openOptions,
 	})
 	if err != nil {
 		h.unknown = failedNativeCleanup(err)
 		return mapClaudeError(err)
+	}
+	if native == nil {
+		return errors.New("resume returned no native session")
 	}
 	if native.ID() != id {
 		cleanup := native.Close(context.Background())
@@ -158,6 +122,13 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	h.s = s
 	d.mu.Unlock()
 	h.unknown = false
+	if history == nil {
+		return errors.New("missing Claude history reader")
+	}
+	source := history.Source()
+	if source.SessionID != id || source.Scope != agent.HistoryMainSession {
+		return errors.New("missing or mismatched Claude history source")
+	}
 	if err := d.vault.Save(id, address, spec, map[string]string{"id": id, "cwd": cwd}); err != nil {
 		return err
 	}
@@ -185,52 +156,8 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		return err
 	}
 
-	baseline, err := readClaudeHistory(read, h, id, 0, 10000)
-	if err != nil {
+	if err := agentrelay.ReadHistory(read, d.pipe.Send, h.route(id), loadID, history, true); err != nil {
 		return err
-	}
-	if !reflect.DeepEqual(before.Messages, baseline.Messages) {
-		return errors.New("native retained history changed during resume")
-	}
-	tools := map[string]retainedTool{}
-	// Each offset query scans the full bounded source. Ordered raw+UUID comparison
-	// detects observed drift; separate calls have no atomic snapshot guarantee.
-	for offset := 0; ; offset += 100 {
-		page, err := readClaudeHistory(read, h, id, offset, 100)
-		if err != nil {
-			return err
-		}
-		end := min(offset+100, len(baseline.Messages))
-		if offset > len(baseline.Messages) ||
-			!sameClaudeCoverage(baseline.Coverage, page.Coverage) ||
-			!reflect.DeepEqual(page.Messages, baseline.Messages[offset:end]) {
-			return errors.New("native ordered history changed across offset reads")
-		}
-		for _, message := range page.Messages {
-			if err := d.loadMessage(h, id, message, tools, offset); err != nil {
-				return err
-			}
-		}
-		if len(page.Messages) < 100 {
-			break
-		}
-		if offset+100 >= 10000 {
-			tail, err := readClaudeHistory(read, h, id, offset+100, 1)
-			if err != nil {
-				return err
-			}
-			if len(tail.Messages) != 0 || !sameClaudeCoverage(baseline.Coverage, tail.Coverage) {
-				return errors.New("native history exceeds materialization bound or changed")
-			}
-			break
-		}
-	}
-	final, err := readClaudeHistory(read, h, id, 0, 10000)
-	if err != nil {
-		return err
-	}
-	if !sameClaudeCoverage(baseline.Coverage, final.Coverage) || !reflect.DeepEqual(baseline.Messages, final.Messages) {
-		return errors.New("native ordered history changed during delivery")
 	}
 	s.mu.Lock()
 	healthy := s.err == nil && !s.closing && native.Err() == nil && s.relay.Err() == nil
@@ -241,111 +168,15 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	return d.sendLoadControl(read, h, id, "native_completed", resumed)
 }
 
-func readClaudeHistory(ctx context.Context, h *nativeLoad, id string, offset, limit int) (nativeclaude.SessionMessagesPage, error) {
-	page, err := nativeclaude.GetSessionMessages(ctx, id, nativeclaude.SessionMessagesOptions{
-		Scope:        nativeclaude.SessionQueryScope{ConfigDir: h.config, ProjectDir: h.project, MaxEntries: 10000},
-		Offset:       offset,
-		Limit:        limit,
-		MaxMessages:  10000,
-		MaxBytes:     64 << 20,
-		MaxLines:     100000,
-		MaxRecords:   100000,
-		MaxLineBytes: 8 << 20,
-	})
-	h.coverage = page.Coverage
-	h.queries++
-	if err != nil {
-		return page, err
-	}
-	if page.Coverage.Status != "complete" ||
-		page.Coverage.Atomic ||
-		page.Coverage.SessionID != id ||
-		page.Coverage.ConfigDir != h.config ||
-		page.Coverage.ProjectDir != h.project {
-		return page, errors.New("native source coverage unverified")
-	}
-	for _, message := range page.Messages {
-		if message.SessionID != id || message.UUID == "" {
-			return page, errors.New("native record identity mismatch")
-		}
-		value, err := decode(message.Raw)
-		if err != nil {
-			return page, err
-		}
-		raw, ok := value.(map[string]any)
-		if !ok {
-			return page, errors.New("native record invalid")
-		}
-		if cwd, present := raw["cwd"]; present {
-			value, ok := cwd.(string)
-			if !ok || !runtime.EqualNativePath(value, h.project) {
-				return page, errors.New("native record project mismatch")
-			}
-		}
-	}
-	return page, nil
-}
-
-// Keep partial scan facts without leaking SDK error Raw, Path or OS diagnostics.
-func claudeReadEvidence(h *nativeLoad) map[string]any {
-	coverage := h.coverage
-	return map[string]any{
-		"atomic":  false,
-		"scan":    "full_file_per_call",
-		"queries": h.queries,
-		"coverage": map[string]any{
-			"status":  coverage.Status,
-			"bytes":   coverage.Bytes,
-			"lines":   coverage.Lines,
-			"records": coverage.Records,
-			"entries": coverage.Entries,
-		},
-	}
-}
-
-func sameClaudeCoverage(left, right nativeclaude.SessionMessagesCoverage) bool {
-	left.Limits = nativeclaude.SessionMessagesOptions{}
-	right.Limits = nativeclaude.SessionMessagesOptions{}
-	return reflect.DeepEqual(left, right)
+func (h *nativeLoad) route(id string) events.StreamRoute {
+	return events.StreamRoute{Namespace: h.address.Namespace, SessionName: h.address.SessionName, SessionID: id, Source: h.source}
 }
 
 func (d *Driver) sendLoadControl(ctx context.Context, h *nativeLoad, id, phase string, resumed *events.ResumedSession) error {
 	return d.pipe.SendLoadControl(ctx, events.LoadControl{
-		StreamRoute: events.StreamRoute{Namespace: h.address.Namespace, SessionName: h.address.SessionName, SessionID: id, Source: h.source},
+		StreamRoute: h.route(id),
 		LoadID:      h.id, Phase: phase, ResumedSession: resumed,
 	})
-}
-
-func (d *Driver) loadEmit(h *nativeLoad, identity loadEventIdentity, meta map[string]any, payload events.Payload) error {
-	if meta == nil {
-		meta = map[string]any{}
-	}
-	base := events.EventBase{
-		EventID:     uuid.NewString(),
-		Namespace:   h.address.Namespace,
-		SessionName: h.address.SessionName,
-		SessionID:   identity.sessionID,
-		ItemID:      identity.itemID,
-		Time:        time.Now().UTC(),
-		Meta:        meta,
-		Replay: &events.ReplaySource{
-			LoadID:         h.id,
-			NativeRecordID: identity.nativeRecordID,
-			NativeParentID: identity.nativeParentID,
-		},
-	}
-	if nativeTime, ok := meta["nativeTime"].(string); ok {
-		at, err := time.Parse(time.RFC3339Nano, nativeTime)
-		if err != nil {
-			return err
-		}
-		base.Time = at
-	}
-	event, err := events.NewEvent(base, payload, h.source)
-	if err != nil {
-		return err
-	}
-	return d.pipe.Send(h.read, event)
 }
 
 func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error {

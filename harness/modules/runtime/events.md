@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T00:10:21+08:00"
+  at: "2026-12-01T00:43:31+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -114,17 +114,8 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 
 显式 [load](../service/load.md)的历史事实保留 replay 来源；不包装 SessionEvent 或另建事件流。回放只投递原生可证明的完整持久内容，历史工作状态、权限和旧交互不成为当前通知。客户端通过 `session.get` 的 `status.historyLoad` 查询加载进度。内部开始和终止信号的顺序、输入门禁与资源归属见[加载合同](../service/load.md#接纳原生结束与可继续输入)。
 
-### Claude 条目身份与主会话历史映射（草案）
-
-实时转发保留 SDK 交付的不透明 `itemId`。Claude 如何为消息、思考和工具关联原生条目，由 [SDK 实时条目身份](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/item-identity.md)定义。
-
-显式导入只覆盖保留的主会话记录，按原生 record 及内容数组的顺序交付：
-
-| 主会话历史内容 | MASS 事件与条目身份 |
-| --- | --- |
-| assistant 的文本或思考 | 分别交付 `agent.message` 或 `agent.thinking`。原生 message.id 和 apiBlockIndex 都存在时与实时条目身份相同。多个 block 共用起始 apiBlockIndex 时按数组位置递增。空文本、隐藏或 redacted thinking 占用原位置但不产生条目；仅含空白的非空文本也产生条目。 |
-| 缺少 assistant 坐标 | 只有能证明同一 response 内的原生顺序时才推导索引；缺少 response ID 或无法证明坐标时使用 `<record.uuid>:<contentOrdinal>`。contentOrdinal 从零起，仅标识该次观察，无法据此关联实时条目。 |
-| tool_use 或 tool_result | 调用使用 tool_use.id，结果使用 tool_use_id。只有工具结果的 user record 只生成工具结果。历史记录同时包含文本与结果时分别交付。 |
-| user 的文本 | `user.message` 使用 `<record.uuid>:<contentOrdinal>`。 |
-
-同一 record 中的可见 block 分别交付；`replay.nativeRecordId` 保留 record.uuid，`replay.nativeParentId` 保留 parentUuid。两者描述 transcript 记录链。草案只适用于新观察和新导入，旧事件日志无需迁移、回填或双写。
+SDK 定义原生记录到统一完整内容的映射。MASS 沿用 SDK 的 itemId，并在
+`replay.nativeRecordId` 和 `replay.nativeParentId` 中保存原生记录身份。同一原生记录
+可以产生多条事实，每条事实使用独立的 MASS eventId。原生记录保存在 `_meta.native`，
+Claude 的原始 JSONL 行同时保存在 `_meta.nativeRaw`。旧事件日志按原格式读取。
+[SDK 历史回放](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史)

@@ -2,11 +2,9 @@ package claude
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 	"time"
 
@@ -58,15 +56,24 @@ func (*loadCleanupProvider) Start(context.Context) (agent.Capabilities, error) {
 
 func (*loadCleanupProvider) Stop(context.Context) error { return nil }
 
-func (p *loadCleanupProvider) Resume(_ context.Context, options agent.ResumeOptions) (agent.Session, error) {
+type loadCleanupHistory struct {
+	agent.HistoryReader
+	id string
+}
+
+func (h loadCleanupHistory) Source() agent.HistorySource {
+	return agent.HistorySource{SessionID: h.id, Scope: agent.HistoryMainSession}
+}
+
+func (p *loadCleanupProvider) ResumeWithReplay(_ context.Context, options agent.ResumeOptions) (agent.Session, agent.HistoryReader, error) {
 	p.resumes++
 	if options.SessionID != p.native.id {
-		return nil, errors.New("unexpected resume identity")
+		return nil, nil, errors.New("unexpected resume identity")
 	}
 	if p.onResume != nil {
 		p.onResume()
 	}
-	return p.native, nil
+	return p.native, loadCleanupHistory{id: p.native.id}, nil
 }
 
 func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
@@ -76,15 +83,6 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			require.NoError(t, err)
 			config, recoveryDir := t.TempDir(), filepath.Join(t.TempDir(), "recovery")
 			const id = "11111111-1111-4111-8111-111111111111"
-			project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(cwd, "-"))
-			require.NoError(t, os.MkdirAll(project, 0o700))
-			// Constructed native history is read through the actual SDK query API.
-			row, err := json.Marshal(map[string]any{
-				"type": "user", "uuid": "retained", "parentUuid": nil, "sessionId": id, "cwd": cwd,
-				"message": map[string]any{"role": "user", "content": "retained prompt"},
-			})
-			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(project, id+".jsonl"), append(row, '\n'), 0o600))
 			if phase == "recovery-save" {
 				require.NoError(t, os.WriteFile(recoveryDir, []byte("blocks recovery directory creation"), 0o600))
 			}

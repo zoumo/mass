@@ -2,6 +2,7 @@ package componentintegration_test
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"path/filepath"
 	"testing"
@@ -154,6 +155,13 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	require.Equal(t, "truncated", results["truncated-output"].Output.Completeness)
 	require.Equal(t, "partial", *results["truncated-output"].RawOutput)
 	require.Contains(t, results, "mcp")
+	require.Equal(t, json.Number("9007199254740993"), calls["mcp"].RawInput.(map[string]any)["number"])
+	for _, event := range page.Events {
+		if event.ItemID == "mcp" {
+			native := event.Meta["native"].(map[string]any)["item"].(map[string]any)
+			require.Equal(t, json.Number("9007199254740993"), native["arguments"].(map[string]any)["number"])
+		}
+	}
 	require.Contains(t, results, "dynamic")
 	require.Equal(t, events.Text("retained thought"), page.Events[2].Payload().(events.AgentThinking).Content[0])
 	require.Equal(t, []any{"separate summary"}, page.Events[2].Meta["native"].(map[string]any)["item"].(map[string]any)["summary"])
@@ -163,7 +171,7 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 	for _, tc := range []struct {
 		mode     string
 		retained int
-	}{{"identity", 0}, {"resume-drift", 0}, {"summary", 0}, {"valid-unsupported", 2}, {"unsupported", 2}, {"parent", 2}, {"drift", 3}, {"omitted", 3}, {"loop", 4}} {
+	}{{"identity", 0}, {"resume-drift", 0}, {"summary", 0}, {"valid-unsupported", 2}, {"unsupported", 2}, {"parent", 2}, {"drift", 3}, {"omitted", 3}, {"loop", 4}, {"cursor-missing-boundary", 1}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			svc, cwd := ticket06Service(t, tc.mode)
 			ref := resource.SessionRef{SessionID: "native-thread"}
@@ -202,4 +210,37 @@ func TestTicket06PreservesRepeatedNativeIDsInSourceOrder(t *testing.T) {
 	require.Equal(t, []string{"first", "answer", "first"}, []string{page.Events[0].ItemID, page.Events[1].ItemID, page.Events[2].ItemID})
 	require.NotEqual(t, page.Events[0].EventID, page.Events[2].EventID)
 	require.Equal(t, "turn-a", page.Events[2].Replay.NativeParentID)
+}
+
+func TestTicket06CodexResumeCursorBoundsHistory(t *testing.T) {
+	for _, mode := range []string{"cursor-bounded", "cursor-empty"} {
+		t.Run(mode, func(t *testing.T) {
+			svc, cwd := ticket06Service(t, mode)
+			ref := resource.SessionRef{SessionID: "native-thread"}
+			receipt, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{
+				Metadata: resource.Metadata{Namespace: "one", Name: mode}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
+			})
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				r, err := svc.GetSession(ref)
+				return err == nil && r.Status.HistoryLoad.DeliveryCompleted
+			}, 5*time.Second, time.Millisecond)
+			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
+			if mode == "cursor-bounded" {
+				require.Len(t, page.Events, 2)
+				require.Equal(t, "first", page.Events[0].ItemID)
+				last := page.Events[1]
+				require.Equal(t, "last", last.ItemID)
+				require.Equal(t, &events.ReplaySource{LoadID: receipt.LoadID, NativeRecordID: "last", NativeParentID: "turn-a"}, last.Replay)
+				require.Equal(t, "resume/+:boundary", last.Meta["pagination"].(map[string]any)["itemsBackwardsCursor"])
+				require.Equal(t, "completedAtMs", last.Meta["timeSource"])
+				require.True(t, time.UnixMilli(17).Equal(last.Time))
+			} else {
+				require.Empty(t, page.Events)
+			}
+			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+			require.NoError(t, err)
+		})
+	}
 }
