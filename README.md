@@ -71,29 +71,28 @@ Runtime and Session are the two main resources.
 
 Subscriptions deliver new events on separate WebSocket connections. History
 queries return committed events. You can end a subscription while work continues.
-See the [interactive massd diagram](docs/assets/mass-v2-architecture.html) and the
-[architecture contract](harness/architecture.md).
+See the [architecture contract](harness/architecture.md).
 
 ![Superagent architecture](docs/assets/superagent-architecture.svg)
 
 Superagent accepts messages from channel adapters. Its Router directs messages
-to Topics, and Topics coordinate Issues and Issue Reports. The independent
-Superagent Web service reads the business state that Superagent persists in its own SQLite
-database. See the [interactive Superagent diagram](docs/assets/superagent-architecture.html).
+to Topics, and Topics coordinate Issues and Issue Reports. Superagent Web is
+embedded in `bin/superagent` at `/console/` to inspect the business state
+persisted in SQLite and support Session chat.
 
 ![Combined MASS and Superagent architecture](docs/assets/mass-superagent-architecture.svg)
 
-When execution is enabled, Superagent uses the public Go client to prepare
-and drive Router Sessions, Topic Sessions, and Issue Sessions in `massd`. Other API clients can
-connect to the same daemon directly. See the
-[interactive combined diagram](docs/assets/mass-superagent-architecture.html).
+Superagent embeds `massd` by default (or connects to an external `massd` when configured)
+and uses the public Go client to prepare and drive Router Sessions, Topic Sessions,
+and Issue Sessions. Other API clients can connect to `massd` directly.
 
 ## Superagent business Core
 
 Superagent is an experimental application for routing messages and coordinating
-agent work. You can run it for message intake with execution disabled. Enable
-execution to run Issue Sessions through `massd`. Open `/console/` on the Core listener
-to inspect message routing and Issue progress.
+agent work. By default, Core starts an embedded `massd` instance under `<dataDir>/massd`
+(or connects to an external `massd` when configured) to run Router, Topic, and Issue
+Sessions. Open `/console/` on the Core listener to use embedded Superagent Web for
+inspecting message routing and Issue progress and running Session chat.
 
 Most of Superagent's design and core concepts were inspired by the
 [DeepSeek Harness `dsh-superagent` prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
@@ -146,7 +145,7 @@ Superagent is experimental.
 | 🧪 Demonstration | Isolated end-to-end runtime scenarios | Uses mock CLIs. Real-agent checks run separately. |
 | 💬 Claude input | Text input, close, and resume | Each input uses one text block. Resume requires an absolute `CLAUDE_CONFIG_DIR`. |
 | 🤝 Permissions & questions | JSON-RPC `session.answer` | Answer through the API. |
-| Superagent | Message routing, Issue Session coordination, and a read-only web workspace | Experimental. Execution requires explicit configuration. |
+| Superagent | Message routing, Issue Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Embeds `massd` by default (external `massd` optional). |
 
 ## Development
 

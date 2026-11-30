@@ -72,9 +72,6 @@ To apply formatting, run `mise exec -- npm run format --prefix tools/typespec`.
 Formatting and regeneration write to the harness and require the
 [usual authorization](../harness/AGENTS.md#harness-写入授权).
 
-See the [historical implementation reviews](implementation-gaps.md) for
-observations tied to specific source revisions and test runs.
-
 ## Run the offline pull request gate
 
 Run `mise run test` for the offline Go race and Playwright suites.

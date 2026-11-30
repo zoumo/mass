@@ -93,8 +93,8 @@ standalone massd and Agent peers. With `superagentweb` enabled, the gated Core
 fallback also embeds Web assets. Each package caches its own direct Go fallback
 builds.
 
-The Issue system test and both browser entry points still run in
-`superagent/pkg/core`. The browser audit and its scenario-specific seeding
-remain beside those entry points. Playwright supplies the Web-enabled Core and
-the browser process-group setting. The independent load test remains at
-`mise run superagent:test:perf`.
+The Issue system test runs in `superagent/tests/system`, and both browser entry
+points run in `superagent/tests/system/browserfixture`. The browser audit and
+its scenario-specific seeding live beside those entry points. Playwright supplies
+the Web-enabled Core and the browser process-group setting. The independent load
+test remains at `mise run superagent:test:perf`.

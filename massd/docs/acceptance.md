@@ -8,7 +8,7 @@ Choose a test by its main assertion and the boundary it exercises. The [testing 
 
 Run `mise run massd:test:package` for package-local rules and module contracts with the race detector. [TestSameNativeCreatedAt](../pkg/runtime/codex/identity_test.go) checks the timestamp comparison used for Codex session identity. In [TestFileSuite](../pkg/eventstore/file/contract_test.go), `TestHistoryIdentityPaginationAndRestart` opens a real temporary EventStore and checks identity, pagination, and history after reopening it. Attribute the evidence to the rule or module under test and to the storage configuration it uses.
 
-[TestEventStoreScaleAcceptance](../pkg/eventstore/file/scale_test.go) exercises the EventStore contract at larger sizes. Run it in its own offline CI job, triggered by relevant changes or on a schedule. Use a fixed environment when comparing time or memory measurements. To run it locally, use the same offline Go settings.
+[TestEventStoreScaleAcceptance](../pkg/eventstore/file/scale_test.go) exercises the EventStore contract at larger sizes. In CI, it runs in the weekly/manual [offline performance workflow](../../.github/workflows/performance.yml) through `mise run test:performance`. Use a fixed environment when comparing time or memory measurements. To run it locally, use the same offline Go settings.
 
 ```sh
 MASS_TEST_EVENTSTORE_SCALE=1 GOWORK=off GOPROXY=off GOSUMDB=off \
@@ -35,7 +35,7 @@ Use `entrypoints` and `sdk` for focused reruns. Include the full integration cov
 
 Use strict replay to check for regressions against a saved protocol trace. The gate checks original material hashes. Each replay checks protocol matching, complete consumption, public results, and a receipt with `nativeLaunched=false`. Check the [replay registry](../../internal/recordingtest/registry.go) for the selected cases and the [recording indexes](../tests/testdata/simulation/) for capture provenance. The result applies to the selected trace and configuration. Use system integration testing for the current native executable and external services.
 
-Keep bounded concurrency, overload, and recovery assertions in the PR gate. Run longer steady and stress workloads with `mise run massd:test:perf` in an independent offline CI job, triggered by relevant changes or on a schedule. Use a release-built daemon, real storage, and a controlled native peer. Read the [performance guide](performance.md) for workload settings, report fields, and recovery criteria. Compare capacity and tail latency under the same workload and environment.
+Keep bounded concurrency, overload, and recovery assertions in the PR gate. Run longer steady and stress workloads locally with `mise run massd:test:perf`; in CI, they run in the weekly/manual [offline performance workflow](../../.github/workflows/performance.yml) through `mise run test:performance`. Use a release-built daemon, real storage, and a controlled native peer. Read the [performance guide](performance.md) for workload settings, report fields, and recovery criteria. Compare capacity and tail latency under the same workload and environment.
 
 ## System integration testing
 

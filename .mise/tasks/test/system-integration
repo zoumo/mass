@@ -7,10 +7,10 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: mise run test:system-integration -- SCENARIO [ARGS...]
-  massd-record              Run a selected real recording case. See massd/docs/recording.md.
-  massd-codex-diagnosis     Run the MASS/SDK diagnostic with an authorized Codex CLI and model.
-  superagent-watchdog-codex Run Watchdog with SUPERAGENT_WATCHDOG_REAL_CODEX and authorized Codex credentials.
-  superagent-trigger        Show the authorized Trigger interface and readback procedure.
+  massd-record               Run a selected real recording case. See massd/docs/recording.md.
+  massd-codex-diagnosis      Run the MASS/SDK diagnostic with an authorized Codex CLI and model.
+  superagent-watchdog-claude Run Watchdog with SUPERAGENT_WATCHDOG_REAL_CLAUDE and authorized Claude credentials.
+  superagent-trigger         Show the authorized Trigger interface and readback procedure.
 USAGE
 }
 
@@ -41,27 +41,27 @@ case ${1:-} in
     shift
     exec mise run massd:diagnose:codex -- "$@"
     ;;
-  superagent-watchdog-codex)
+  superagent-watchdog-claude)
     shift
     if [[ ${1:-} == --help || ${1:-} == -h ]]; then
-      echo 'Set SUPERAGENT_WATCHDOG_REAL_CODEX to the Codex executable and supply authorized Codex credentials.'
-      echo 'Set SUPERAGENT_CORE to reuse a Superagent binary. See superagent/tests/systemintegration/README.md.'
+      echo 'Set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the Claude Code executable and supply authorized Claude credentials.'
+      echo 'Set SUPERAGENT_CORE to reuse a Superagent binary. See superagent/docs/acceptance.md#watchdog-with-real-claude-code.'
       exit 0
     fi
-    if [[ ! ${SUPERAGENT_WATCHDOG_REAL_CODEX:-} =~ [^[:space:]] ]]; then
-      echo 'Set SUPERAGENT_WATCHDOG_REAL_CODEX to the authorized Codex executable.' >&2
+    if [[ ! ${SUPERAGENT_WATCHDOG_REAL_CLAUDE:-} =~ [^[:space:]] ]]; then
+      echo 'Set SUPERAGENT_WATCHDOG_REAL_CLAUDE to the authorized Claude Code executable.' >&2
       exit 2
     fi
     export GOWORK=off GOPROXY=off GOSUMDB=off
     exec go test -race -count=1 -v -timeout=600s ./superagent/tests/systemintegration/watchdog \
-      -run '^TestWatchdogRealCodex$' "$@"
+      -run '^TestWatchdogRealClaude$' "$@"
     ;;
   superagent-trigger)
     if [[ $# -gt 1 && ${2:-} != --help && ${2:-} != -h ]]; then
       usage >&2
       exit 2
     fi
-    echo 'Manual scenario. Open superagent/tests/systemintegration/README.md#real-trigger to select a Trigger and verify its receipts.'
+    echo 'Manual scenario. Open superagent/docs/acceptance.md#system-integration-testing to select a Trigger and verify its receipts.'
     ;;
   *)
     usage >&2
