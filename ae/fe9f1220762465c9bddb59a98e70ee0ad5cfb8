@@ -1,0 +1,67 @@
+harness/log.md
+  s_eb3f2115ec4a8d::t_d28bd96ee359b3 5
+harness/modules/runtime/session-config.md
+  s_eb3f2115ec4a8d::t_5f3e6b7c2cff4f 21
+  s_eb3f2115ec4a8d::t_d22a2685687d7c 8
+harness/modules/runtime/events.md
+  s_eb3f2115ec4a8d::t_5f3e6b7c2cff4f 21,78,107,109
+  s_eb3f2115ec4a8d::t_133bf54d4aec4b 8
+superagent/web/src/observe/session-chat/demo.ts
+  s_eb3f2115ec4a8d::t_8d3abd0922ed7d 1
+massd/pkg/transport/sdk_notifications_test.go
+  s_eb3f2115ec4a8d::t_8d3abd0922ed7d 179
+harness/modules/runtime/session-events.tsp
+  s_eb3f2115ec4a8d::t_f32168118f70ef 1,6-9,11,19-20,22,24-30,36-38,58
+  s_eb3f2115ec4a8d::t_152ba5aeb3e8e5 31-35
+harness/modules/runtime/interactions.md
+  s_eb3f2115ec4a8d::t_5f3e6b7c2cff4f 18,22,24
+  s_eb3f2115ec4a8d::t_49f3ce2d5524a1 6
+harness/modules/runtime/event-examples.tsp
+  s_eb3f2115ec4a8d::t_0be704f8242c7a 7-9,27
+  s_eb3f2115ec4a8d::t_a687a8df48b525 6,34
+  s_eb3f2115ec4a8d::t_25d7cdbf05d812 2,10,12-26,29-31,35
+  s_eb3f2115ec4a8d::t_469679ce044b2b 28
+docs/development.md
+  s_eb3f2115ec4a8d::t_904767867ea3d3 42
+  s_eb3f2115ec4a8d::t_90ece1e63ec0ae 36-38,41,44-52,57-60,62-64
+  s_eb3f2115ec4a8d::t_bd75d447b99bbb 61
+harness/AGENTS.md
+  s_eb3f2115ec4a8d::t_90ece1e63ec0ae 41
+  s_eb3f2115ec4a8d::t_c7659baa2f197e 8
+tools/typespec/export-examples.mjs
+  s_eb3f2115ec4a8d::t_8d3abd0922ed7d 15
+  s_eb3f2115ec4a8d::t_a687a8df48b525 36
+  s_eb3f2115ec4a8d::t_3233a58ec2ba79 3,27
+  s_eb3f2115ec4a8d::t_0be704f8242c7a 8,24-26,28-35,37-59,61-63,65-67
+  s_eb3f2115ec4a8d::t_d51c71f4f216b4 64
+massd/tests/testdata/session-events.json
+  s_eb3f2115ec4a8d::t_a687a8df48b525 1-455
+harness/shared/content-blocks.md
+  s_eb3f2115ec4a8d::t_5f3e6b7c2cff4f 8-10,15,17,19,21,23,25
+  s_eb3f2115ec4a8d::t_bf8f42385cb60e 6
+harness/shared/content-blocks.tsp
+  s_eb3f2115ec4a8d::t_f32168118f70ef 1,3,5-6
+massd/pkg/events/examples_test.go
+  s_eb3f2115ec4a8d::t_8d3abd0922ed7d 15
+harness/typespec/README.md
+  s_eb3f2115ec4a8d::t_5f3e6b7c2cff4f 9,31
+  s_eb3f2115ec4a8d::t_d9efc399c92836 8
+.gitignore
+  s_eb3f2115ec4a8d::t_90ece1e63ec0ae 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aefe9f1220762465c9bddb59a98e70ee0ad5cfb8",
+  "prompts": {},
+  "sessions": {
+    "s_eb3f2115ec4a8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c7f-c16e-7a30-a45e-2f32b62034b4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
