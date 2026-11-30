@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,14 +17,17 @@ import (
 )
 
 type topicEvent struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	At        string `json:"at"`
-	IssueID   string `json:"issueId"`
-	MessageID string `json:"messageId"`
-	Actor     string `json:"actor"`
-	Title     string `json:"title"`
-	Status    string `json:"status"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	At         string `json:"at"`
+	IssueID    string `json:"issueId"`
+	MessageID  string `json:"messageId"`
+	Actor      string `json:"actor"`
+	Title      string `json:"title"`
+	ReportID   string `json:"reportId"`
+	Summary    string `json:"summary"`
+	Historical bool   `json:"historical"`
+	Status     string `json:"status"`
 }
 
 func topicActivityPath(t *testing.T, query string) string {
@@ -161,4 +165,88 @@ func TestObserverTopicActivitySavedActions(t *testing.T) {
 	var actual struct{ Items []topicEvent }
 	require.NoError(t, json.Unmarshal(body, &actual))
 	require.Equal(t, got, actual.Items)
+}
+
+func TestObserverReportNotifications(t *testing.T) {
+	f := corefixture.New(t)
+	p := f.Start()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	exec := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	const topic, issue, at = "mass-t1", "mass-t1-i1", "2025-01-01T00:00:00.000000000Z"
+	exec(`INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES (?,'{}','one',''),(?,'{}','two','')`, at, at)
+	exec(`INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
+ VALUES(?,1,?,'{"title":"Report history","reports":[]}','issue','')`, topic, at)
+	add := func(n int, kind, status, recipient, refIssue, refReport, refKind string, historical bool) {
+		t.Helper()
+		id, event := fmt.Sprintf("%s-r%d", issue, n), fmt.Sprintf("event-%d", n)
+		report := core.Report{
+			ID: id, IssueID: issue, TopicID: topic, SessionBindingID: "binding", Revision: 1,
+			Kind: "progress", Summary: "Summary " + id, Details: "Private details", CreatedAt: at, EventID: event, Historical: historical,
+		}
+		raw, err := json.Marshal(report)
+		require.NoError(t, err)
+		exec(`UPDATE issues SET body=json_insert(body,'$.reports[#]',json(?)) WHERE id=?`, string(raw), issue)
+		if refReport == "" {
+			refReport = id
+		}
+		exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
+ VALUES(?,?,'{"kind":"issue"}',json_object('kind','topic','topic_id',?),json_array(json_object('kind',?,'issue_id',?,'id',?,'goal_revision',1)),?,?)`,
+			event, kind, recipient, refKind, refIssue, refReport, at, status)
+	}
+	add(1, "report_submitted", "pending", topic, issue, "", "report", false)
+	add(2, "context_supplement", "superseded", topic, issue, "", "report", true)
+	add(3, "context_supplement", "sent", topic, issue, "", "issue", true)
+	add(4, "report_submitted", "sent", "mass-t2", issue, "", "report", false)
+	add(5, "report_submitted", "sent", topic, "mass-t1-i2", "", "report", false)
+	add(6, "report_submitted", "sent", topic, issue, issue+"-r1", "report", false)
+	// A second event that references the same Report cannot replace its saved event ID.
+	exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
+ SELECT 'duplicate',kind,sender,recipient,refs,created_at,'sent' FROM internal_events WHERE event_id='event-1'`)
+	activityQuery := "topicId=" + topic + "&filter=issue&limit=1"
+	activity, activityCursor := topicEvents(t, p, activityQuery)
+	require.Len(t, activity, 1)
+	require.Equal(t, issue+"-r2", activity[0].ReportID)
+	require.True(t, activity[0].Historical)
+	require.NotEmpty(t, activityCursor)
+	timeline, timelineCursor := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}, "limit": {"1"}})
+	require.Len(t, timeline, 1)
+	require.Equal(t, "report/"+issue+"-r2", timeline[0].ID)
+	require.NotEmpty(t, timelineCursor)
+	add(7, "report_submitted", "sent", topic, issue, "", "report", false)
+	rest, _ := topicEvents(t, p, activityQuery+"&cursor="+url.QueryEscape(activityCursor))
+	require.Len(t, rest, 1)
+	require.Equal(t, "report_submitted/"+issue+"-r1/"+at, rest[0].ID)
+	require.Equal(t, issue, rest[0].IssueID)
+	require.Equal(t, "Summary "+issue+"-r1", rest[0].Summary)
+	tail, end := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}, "limit": {"1"}, "cursor": {timelineCursor}})
+	require.Empty(t, end)
+	require.Len(t, tail, 1)
+	require.Equal(t, issue+"-r1", tail[0].ReportID)
+	visible, _ := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}})
+	require.Len(t, visible, 3)
+	require.Equal(t, issue+"-r7", visible[0].ReportID)
+	other, _ := conversationPage(t, p, url.Values{"topicId": {"mass-t2"}, "filter": {"report"}})
+	require.Empty(t, other)
+	for _, tc := range []struct{ cursor, path string }{
+		{activityCursor, topicActivityPath(t, activityQuery)},
+		{timelineCursor, topicConversationPath(url.Values{"topicId": {topic}, "filter": {"report"}})},
+	} {
+		raw, err := base64.RawURLEncoding.DecodeString(tc.cursor)
+		require.NoError(t, err)
+		var old map[string]any
+		require.NoError(t, json.Unmarshal(raw, &old))
+		delete(old, "version")
+		old["reports"] = 2
+		raw, err = json.Marshal(old)
+		require.NoError(t, err)
+		status, body := corefixture.Request(t, http.MethodGet, p.Endpoint, tc.path+"&cursor="+base64.RawURLEncoding.EncodeToString(raw), "", nil)
+		require.Equal(t, http.StatusBadRequest, status)
+		require.Contains(t, string(body), "restart from the first page")
+	}
 }

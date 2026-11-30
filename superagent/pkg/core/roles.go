@@ -166,18 +166,10 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return " AND topic_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
 		return " AND owner_type='topic' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
-	case "reports":
-		return " AND issue_id IN (SELECT id FROM issues WHERE topic_id=?)", []any{b.OwnerID}, nil
 	default:
 		return "", nil, problem("forbidden", "Topic cannot query outside its own sources and Topic")
 	}
 }
-
-const reportCurrentSQL = `EXISTS (
- SELECT 1 FROM issues WHERE issues.id=reports.issue_id AND json_extract(reports.body,'$.historical')=0
-  AND json_extract(issues.body,'$.currentSessionBindingId')=reports.session_binding_id
-  AND json_extract(issues.body,'$.goalRevision')=json_extract(reports.body,'$.goalRevision')
-)`
 
 const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind',kind,'createdAt',created_at,'status',status,'sentAt',sent_at,
  'messageId',message_id,'topicId',topic_id,'returnedEventId',returned_event_id,'sender',json(sender),
@@ -229,16 +221,13 @@ func projection(kind string, b *SessionBinding) string {
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN EXISTS (SELECT 1 FROM reports WHERE session_binding_id=session_bindings.id AND ` + reportCurrentSQL + `) THEN 'report_received'
+  WHEN EXISTS (SELECT 1 FROM issues i CROSS JOIN json_each(i.body,'$.reports') r
+   WHERE i.id=session_bindings.owner_id AND i.body->>'$.currentSessionBindingId'=session_bindings.id
+   AND r.value->>'$.sessionBindingId'=session_bindings.id AND r.value->>'$.historical'=0
+   AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision') THEN 'report_received'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
-	case "reports":
-		current := `json_set(reports.body,'$.current',json(CASE WHEN ` + reportCurrentSQL + ` THEN 'true' ELSE 'false' END))`
-		if b != nil {
-			return `json_remove(` + current + `,'$.sessionBindingId')`
-		}
-		return current
 	case "issues":
 		return `json_patch(issues.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("issues", "latestRequirementsEventId") + `,'$.payload','$.content')))`
 	}

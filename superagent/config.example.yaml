@@ -1,5 +1,5 @@
 # Use a separate, empty directory for a fresh rollout.
-# Reuse the instance's schema 28 directory on restart.
+# Before upgrading schema 28, stop Core and back up its dataDir.
 dataDir: ./superagent-core-data
 # Optional. Use an IP address or hostname with a port. Wrap IPv6 in brackets.
 listen: 127.0.0.1:24370

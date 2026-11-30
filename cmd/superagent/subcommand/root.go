@@ -99,20 +99,15 @@ func New() *cobra.Command {
 	var newest bool
 	observe := &cobra.Command{Use: "observe", Short: "Read Core snapshots without write credentials"}
 	observe.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:24370", "Core HTTP endpoint")
-	observe.PersistentFlags().StringVar(&cursor, "cursor", "", "Opaque continuation cursor")
-	observe.PersistentFlags().StringVar(&thread, "thread-id", "", "Filter Trigger Messages or Outbox Messages by exact Thread ID")
-	observe.PersistentFlags().StringVar(&message, "message-id", "", "Filter Issue materials, Outbox Messages, Router Messages or Internal Events by Message ID")
-	observe.PersistentFlags().StringVar(&topic, "topic-id", "", "Filter Issues or Outbox Messages by Topic ID")
-	observe.PersistentFlags().StringVar(&issue, "issue-id", "", "Filter Session Bindings, Reports or Internal Events by Issue ID")
-	observe.PersistentFlags().IntVar(&limit, "limit", 50, "Page size (1–200)")
-	observe.PersistentFlags().BoolVar(&newest, "newest", false, "List newest records first")
-	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "topics", "issues", "reports", "router-messages", "topic-activity", "session-bindings", "status", "outbox-messages"} {
+	observe.Flags().StringVar(&cursor, "cursor", "", "Opaque continuation cursor")
+	observe.Flags().StringVar(&thread, "thread-id", "", "Filter Trigger Messages or Outbox Messages by exact Thread ID")
+	observe.Flags().StringVar(&message, "message-id", "", "Filter Issue materials, Outbox Messages, Router Messages or Internal Events by Message ID")
+	observe.Flags().StringVar(&topic, "topic-id", "", "Filter Issues or Outbox Messages by Topic ID")
+	observe.Flags().StringVar(&issue, "issue-id", "", "Filter Session Bindings or Internal Events by Issue ID")
+	observe.Flags().IntVar(&limit, "limit", 50, "Page size (1–200)")
+	observe.Flags().BoolVar(&newest, "newest", false, "List newest records first")
+	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "topics", "issues", "router-messages", "topic-activity", "session-bindings", "status", "outbox-messages"} {
 		cmd := &cobra.Command{Use: kind + " [id]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-			u, err := httpaddress.ParseOrigin(endpoint)
-			if err != nil {
-				return &core.Error{Code: "invalid_argument", Message: "endpoint " + err.Error()}
-			}
-
 			path := core.APIPrefix + "/" + kind
 			q := url.Values{}
 			switch kind {
@@ -152,33 +147,9 @@ func New() *cobra.Command {
 			if issue != "" {
 				q.Set("issueId", issue)
 			}
-			target := u.String() + path
-			if len(q) != 0 {
-				target += "?" + q.Encode()
-			}
-			request, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, target, http.NoBody)
-			if err != nil {
-				return err
-			}
-			client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
-			response, err := client.Do(request)
-			if err != nil {
-				return &core.Error{Code: "unavailable", Message: "Core query failed", Retryable: true}
-			}
-			defer func() { _ = response.Body.Close() }()
-			if response.StatusCode != http.StatusOK {
-				var body struct {
-					Error core.Error `json:"error"`
-				}
-				if json.NewDecoder(response.Body).Decode(&body) == nil && body.Error.Code != "" {
-					return &body.Error
-				}
-				return &core.Error{Code: "unavailable", Message: fmt.Sprintf("query failed: HTTP %d", response.StatusCode), Retryable: true}
-			}
-
-			_, err = io.Copy(cmd.OutOrStdout(), response.Body)
-			return err
+			return readSnapshot(cmd, endpoint, path, q)
 		}}
+		cmd.Flags().AddFlagSet(observe.Flags())
 		switch kind {
 		case "topic-activity":
 			cmd.Use, cmd.Args = kind+" TOPIC_ID", cobra.ExactArgs(1)
@@ -188,9 +159,60 @@ func New() *cobra.Command {
 		}
 		observe.AddCommand(cmd)
 	}
+	var reportIssueID string
+	reports := &cobra.Command{
+		Use:   "reports REPORT_ID --issue-id ISSUE_ID",
+		Short: "Read a Report from its Issue",
+		Long:  "Read a Report from its Issue. Use observe issues ISSUE_ID to read the Report history.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(reportIssueID) == "" {
+				return errors.New("REPORT_ID and --issue-id must be nonempty")
+			}
+			path := core.APIPrefix + "/issues/" + url.PathEscape(reportIssueID) + "/reports/" + url.PathEscape(args[0])
+			return readSnapshot(cmd, endpoint, path, nil)
+		},
+	}
+	reports.Flags().StringVar(&reportIssueID, "issue-id", "", "Issue that owns the Report")
+	_ = reports.MarkFlagRequired("issue-id")
+	observe.AddCommand(reports)
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog())
 	return root
+}
+
+func readSnapshot(cmd *cobra.Command, endpoint, path string, q url.Values) error {
+	u, err := httpaddress.ParseOrigin(endpoint)
+	if err != nil {
+		return &core.Error{Code: "invalid_argument", Message: "endpoint " + err.Error()}
+	}
+
+	target := u.String() + path
+	if len(q) != 0 {
+		target += "?" + q.Encode()
+	}
+	request, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, target, http.NoBody)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return &core.Error{Code: "unavailable", Message: "Core query failed", Retryable: true}
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		var body struct {
+			Error core.Error `json:"error"`
+		}
+		if json.NewDecoder(response.Body).Decode(&body) == nil && body.Error.Code != "" {
+			return &body.Error
+		}
+		return &core.Error{Code: "unavailable", Message: fmt.Sprintf("query failed: HTTP %d", response.StatusCode), Retryable: true}
+	}
+
+	_, err = io.Copy(cmd.OutOrStdout(), response.Body)
+	return err
 }
 
 func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (result error) {

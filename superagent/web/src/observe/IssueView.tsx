@@ -6,7 +6,7 @@ import { formatTime, eventStatusLabel, stateLabel, type WorkbenchRow } from '../
 import ExecutionProfileFields from './ExecutionProfileFields'
 import ObjectWorkspace from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { observerHome, reportHref, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { ObjectAvatar } from './ConversationCard'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -20,6 +20,7 @@ type Report = {
 type InternalEvent = { traceAssociations?: TraceAssociation[]; event_id: string; createdAt: string; status: string; kind?: string; revision?: number; goalUpdate?: boolean; recipient?: { kind?: string; session_binding_id?: string } }
 type Issue = WorkbenchRow & {
   id: string; title: string; topicId: string; createdAt: string
+  reports?: Report[]
   lifecycleTraces?: Record<string, TraceAssociation[]>
   latestRequirementsNotification?: InternalEvent
   resolvedBlockers?: { id: string; reason: string; resolution?: { at: string; reason: string; messageId?: string } }[]
@@ -45,7 +46,7 @@ function sessionLabel(issue: Issue, sessionBindingId: string) {
   return sessionBindingId === issue.currentSessionBindingId ? '当前会话' : '历史会话'
 }
 
-function collectEvents(issue: Issue, sessionBindings: SessionBinding[], reports: Report[], internalEvents: InternalEvent[]): Event[] {
+function collectEvents(issue: Issue, sessionBindings: SessionBinding[], internalEvents: InternalEvent[]): Event[] {
   const events: Event[] = [{ id: 'created', at: issue.createdAt, title: 'Topic 创建 Issue', traces: issue.traceAssociations }]
   for (const binding of sessionBindings) {
     events.push({ id: binding.id, at: binding.createdAt, traces: binding.traceAssociations, title: '启动 Issue Session', detail: <>
@@ -58,11 +59,11 @@ function collectEvents(issue: Issue, sessionBindings: SessionBinding[], reports:
       <a href={recordLink('session-bindings', binding.id)}>查看 SessionBinding</a>
     </> })
   }
-  for (const report of reports) {
+  for (const report of issue.reports || []) {
     events.push({ id: report.id, at: report.createdAt, traces: report.traceAssociations, title: 'Issue Session 提交报告 · ' + report.summary, detail: <>
       <p>{report.current ? '当前报告' : '历史报告'}{report.goalRevision ? ' · 目标版本 ' + report.goalRevision : ''}</p>
       {report.details && <p>{report.details}</p>}<Evidence items={report.evidence}/><Evidence items={report.questions}/>
-      <a href={recordLink('reports', report.id)}>查看报告记录</a>
+      <a href={reportHref(issue.id, report.id)}>查看报告记录</a>
       <a href={recordLink('session-bindings', report.sessionBindingId)}>查看提交报告的会话</a>
     </> })
   }
@@ -92,7 +93,8 @@ function collectEvents(issue: Issue, sessionBindings: SessionBinding[], reports:
   return events.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id))
 }
 
-function IssueFlow({ issue, topicTitle, sessionBindings, reports }: { issue: Issue; topicTitle?: string; sessionBindings: SessionBinding[]; reports: Report[] }) {
+function IssueFlow({ issue, topicTitle, sessionBindings }: { issue: Issue; topicTitle?: string; sessionBindings: SessionBinding[] }) {
+  const reports = issue.reports || []
   const current: FlowNode = { kind: 'issue', label: issue.title || issue.id }
   const topic: FlowNode = { kind: 'topic', label: topicTitle || issue.topicId, href: viewHref('topic', issue.topicId) }
   const lanes: FlowLane[] = [{
@@ -108,7 +110,7 @@ function IssueFlow({ issue, topicTitle, sessionBindings, reports }: { issue: Iss
     }
   }
   for (const report of reports) {
-    lanes.push({ id: report.id, nodes: [current, sessionNode(report.sessionBindingId), { kind: 'report', label: report.summary, href: recordLink('reports', report.id) }],
+    lanes.push({ id: report.id, nodes: [current, sessionNode(report.sessionBindingId), { kind: 'report', label: report.summary, href: reportHref(issue.id, report.id) }],
       edges: ['启动', 'Issue Session 提交'], detail: <p>{formatTime(report.createdAt)} · {report.details || report.summary}</p> })
   }
   if (issue.completion) lanes.splice(1, 0, { id: 'accepted', nodes: [topic, current], edges: ['业务验收'],
@@ -127,11 +129,10 @@ function IssueDetail({ id, scope }: { id: string; scope: string }) {
   const topic = useRecord<WorkbenchRow>(issue?.topicId ? 'topics/' + encodeURIComponent(issue.topicId) : '')
   const params = new URLSearchParams({ issueId: id, order: 'newest', limit: '20', trace: 'true' })
   const sessionBindings = usePages<SessionBinding>('session-bindings?' + params + '&preview=true')
-  const reports = usePages<Report>('reports?' + params)
   const internalEvents = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ issueId: id, order: 'newest', preview: 'true', limit: '20', trace: 'true' }))
   const [expanded, setExpanded] = useState('')
   if (!issue) return <p className="panel empty" role={record.error ? 'alert' : 'status'}>{record.error || '正在读取 Issue…'}</p>
-  const events = collectEvents(issue, sessionBindings.data || [], reports.data || [], internalEvents.data || [])
+  const events = collectEvents(issue, sessionBindings.data || [], internalEvents.data || [])
   const latest = events[0]
   return <article aria-label="当前 Issue" className="issue-detail">
     {record.error && <p role="alert" className="read-error">{record.error} · 快照已过时</p>}
@@ -155,11 +156,10 @@ function IssueDetail({ id, scope }: { id: string; scope: string }) {
       <div className="panel-heading"><h2 id="issue-profile">执行配置</h2></div>
       <dl><ExecutionProfileFields profile={issue.executionProfile}/></dl>
     </section>}
-    <IssueFlow issue={issue} topicTitle={topic.data?.title} sessionBindings={sessionBindings.data || []} reports={reports.data || []}/>
+    <IssueFlow issue={issue} topicTitle={topic.data?.title} sessionBindings={sessionBindings.data || []}/>
     <section className="panel"><div className="panel-heading"><h2>进展记录</h2><span>目标版本 {issue.goalRevision ?? '未记录'}</span></div>
       {sessionBindings.error && <p role="alert" className="read-error">会话记录读取失败 · {sessionBindings.error}</p>}
-      {reports.error && <p role="alert" className="read-error">报告读取失败 · {reports.error}</p>}
-      {(!sessionBindings.data && !sessionBindings.error || !reports.data && !reports.error) && <p className="empty">正在读取进展…</p>}
+      {!sessionBindings.data && !sessionBindings.error && <p className="empty">正在读取进展…</p>}
       <ol className="issue-events">{events.map(e => <li key={e.id}>
         <time dateTime={e.at} title={e.at}>{formatTime(e.at)}</time>
         {e.detail ? <><button type="button" aria-expanded={expanded === e.id} onClick={() => setExpanded(expanded === e.id ? '' : e.id)}>
@@ -169,7 +169,6 @@ function IssueDetail({ id, scope }: { id: string; scope: string }) {
       {internalEvents.error && <p role="alert" className="read-error">指令投递记录读取失败 · {internalEvents.error}</p>}
       {internalEvents.next && <Button variant="ghost" onClick={internalEvents.more} disabled={internalEvents.loading}>加载更早事件</Button>}
       {sessionBindings.next && <Button variant="ghost" onClick={sessionBindings.more} disabled={sessionBindings.loading}>加载更早会话</Button>}
-      {reports.next && <Button variant="ghost" onClick={reports.more} disabled={reports.loading}>加载更早报告</Button>}
     </section>
     <section className="panel issue-sources"><details><summary>来源材料（{issue.materials?.length || 0}）</summary>
       {issue.materials?.length ? <ul>{issue.materials.map((m, i) => <li key={i}>{m.messageId ? <a href={viewHref('message', m.messageId)}>{m.label || '查看来源 Message'}</a> : [m.label, m.uri].filter(Boolean).join(' · ')}</li>)}</ul> : <p>未记录来源材料</p>}</details>

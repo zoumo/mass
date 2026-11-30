@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	schemaVersion       = 28
+	schemaVersion       = 29
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -177,6 +177,11 @@ func OpenStore(c Config, options TelemetryOptions) (_ *Store, retErr error) {
 		if err := checkDatabaseIdentity(version, app); err != nil {
 			return nil, err
 		}
+		if version == 28 {
+			if _, err := tx.ExecContext(ctx, "DROP VIEW reports; PRAGMA user_version=29;"); err != nil {
+				return nil, storageError()
+			}
+		}
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -310,7 +315,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != schemaVersion {
+	if version != 28 && version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
@@ -536,7 +541,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case q.IssueID != "" && q.TopicID == "" && kind == "session-bindings" && binding == nil && source == nil:
 		parentColumn, parent = "owner_id", q.IssueID
 		relatedFilter = "role='issue' AND owner_id=?"
-	case q.IssueID != "" && q.TopicID == "" && (kind == "reports" || kind == "pull-requests"):
+	case q.IssueID != "" && q.TopicID == "" && kind == "pull-requests":
 		parentColumn, parent = "issue_id", q.IssueID
 	case q.TopicID != "" || q.IssueID != "":
 		return p, problem("invalid_argument", "unsupported topicId or issueId filter; use only one parent")
@@ -575,7 +580,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "session_bindings", "created_at", "id"
 	case "outbox":
 		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM outbox) AS outbox", "printf('%020d',outbox.seq)", "id"
-	case "topics", "issues", "reports":
+	case "topics", "issues":
 		table, timeCol, idCol = kind, "created_at", "id"
 	case "scheduled-tasks":
 		// Keep the shared snapshot and cursor semantics for collection reads.
@@ -629,6 +634,9 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, storageError()
 	}
 	projection := projection(kind, binding)
+	if kind == "issues" {
+		projection = "json_remove(" + projection + ",'$.reports')"
+	}
 	if kind == "internal-events" && q.MessageID != "" {
 		projection = routingEventProjection
 	}
@@ -776,7 +784,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		table, idCol = "routing_events", "event_id"
 	case "session-bindings":
 		table = "session_bindings"
-	case "threads", "topics", "issues", "reports", "outbox":
+	case "threads", "topics", "issues", "outbox":
 	case "scheduled-tasks":
 		table = "scheduled_tasks"
 		scope += " AND deleted_at IS NULL"
@@ -812,12 +820,16 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		scope += channelOutboxScope
 		args = append(args, source.Source, source.AccountID)
 	}
-	if observerTrace && s.hasTraceAssociations && binding == nil && source == nil {
+	includeTrace := observerTrace && s.hasTraceAssociations && binding == nil && source == nil
+	if includeTrace {
+		project = observerTraceProjection(kind, table+"."+idCol, project)
 		if kind == "issues" {
-			project = observerIssueActivityTraces(observerTraceProjection(kind, "issues.id", project), "issues.id")
-		} else {
-			project = observerTraceProjection(kind, idCol, project)
+			project = observerIssueActivityTraces(project, "issues.id")
 		}
+	}
+	if kind == "issues" {
+		report := issueReportProjection(binding, includeTrace)
+		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(issues.body,'$.reports') report))"
 	}
 	err = tx.QueryRowContext(ctx, "SELECT "+project+" FROM "+table+" WHERE "+idCol+"=?"+scope, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {

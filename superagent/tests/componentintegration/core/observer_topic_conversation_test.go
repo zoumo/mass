@@ -246,7 +246,7 @@ func TestObserverTopicConversationReport(t *testing.T) {
 	require.Equal(t, report, corefixture.RoleWork[core.Report](t, p, f.IssueToken, "submit_report", f.Report))
 	notification := corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+report.EventID)
 	require.Equal(t, "report_submitted", notification.Kind)
-	require.Equal(t, report, corefixture.ReadRecord[core.Report](t, p, "reports/"+report.ID))
+	require.Equal(t, report, corefixture.ReadRecord[core.Report](t, p, "issues/"+report.IssueID+"/reports/"+report.ID))
 
 	older, next := conversationPage(t, p, url.Values{"limit": {"1"}, "cursor": {sidebarCursor}})
 	require.Empty(t, next)

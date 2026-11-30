@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"sort"
 	"strings"
@@ -56,64 +55,99 @@ type watchdogEvidence struct {
 	TopicActivity []watchdogActivity `json:"recentTopicActivity"`
 }
 
-func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*watchdogEvidence, error) {
-	query := QueryRequest{Collection: "reports", Limit: 50, preview: true}
-	var candidates []watchdogCandidate
-	seen := make(map[string]bool)
-	for {
-		reports, err := s.store.listScoped(ctx, query, nil, nil)
+// Scan delivery references only. SQLite's date function provides a coarse
+// cutoff for RFC3339 timestamps with variable fractional precision. Use the
+// parsed instant for the exact age and priority before consulting any Issue.
+const watchdogNoticesSQL = `SELECT event_id,recipient->>'$.topic_id',refs->>'$[0].issue_id',
+ refs->>'$[0].id',refs->>'$[0].goal_revision',sent_at FROM internal_events
+ WHERE kind='report_submitted' AND status='sent' AND recipient->>'$.kind'='topic'
+ AND refs->>'$[0].kind'='report' AND julianday(sent_at)<=julianday(?)
+ AND recipient->>'$.topic_id'<>'' AND refs->>'$[0].issue_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
+
+func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
+	rows, err := s.db.QueryContext(ctx, watchdogNoticesSQL, cutoff.UTC().Format(utcTimestamp))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var deliveries []WatchdogDelivery
+	for rows.Next() {
+		var d WatchdogDelivery
+		var at string
+		if err := rows.Scan(&d.EventID, &d.TopicID, &d.IssueID, &d.ReportID, &d.GoalRevision, &at); err != nil {
+			return nil, err
+		}
+		d.SentAt, err = time.Parse(time.RFC3339Nano, at)
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range reports.Items {
-			var report watchdogReport
-			if err := json.Unmarshal(item, &report); err != nil {
-				return nil, err
-			}
-			if !report.eligible() {
-				continue
-			}
-			notification, err := s.watchdogNotification(ctx, report, observed)
-			if err != nil {
-				return nil, err
-			}
-			if notification == nil {
-				continue
-			}
-			delivery := WatchdogDelivery{
-				IssueID: report.IssueID, TopicID: report.TopicID, GoalRevision: report.Revision,
-				ReportID: report.ID, EventID: notification.ID, SentAt: notification.SentAt.UTC(),
-			}
-			candidates = append(candidates, watchdogCandidate{delivery: delivery, notification: *notification})
+		if !d.SentAt.After(cutoff) {
+			d.SentAt = d.SentAt.UTC()
+			deliveries = append(deliveries, d)
 		}
-		if reports.NextCursor == "" {
-			break
-		}
-		if seen[reports.NextCursor] {
-			return nil, errors.New("reports page repeated a cursor")
-		}
-		seen[reports.NextCursor] = true
-		query.Cursor = reports.NextCursor
 	}
-	sort.Slice(candidates, func(i, j int) bool { return earlier(candidates[i].delivery, candidates[j].delivery) })
-	for _, candidate := range candidates {
-		selected, err := s.collectWatchdogCandidate(ctx, observed, candidate)
-		if selected != nil || err != nil {
-			return selected, err
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.Slice(deliveries, func(i, j int) bool { return earlier(deliveries[i], deliveries[j]) })
+	return deliveries, nil
+}
+
+// Multiple notices can refer to one long-lived Issue. Read its history once
+// on demand and retain only verified candidate event IDs until the check ends.
+const watchdogReadyEventsSQL = `SELECT d.event_id FROM issues i ` + reportEventJoin + `
+ WHERE i.id=? AND i.body->>'$.status'='active' AND i.body->>'$.completion' IS NULL
+ AND coalesce(json_array_length(i.body,'$.blockers'),0)=0
+ AND r.value->>'$.kind'='ready' AND r.value->>'$.historical'=0
+ AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision'
+ AND r.value->>'$.sessionBindingId'=i.body->>'$.currentSessionBindingId'
+ AND d.kind='report_submitted' AND d.status='sent' AND d.recipient->>'$.kind'='topic' AND d.refs->>'$[0].kind'='report'`
+
+func (s *Store) watchdogReadyEvents(ctx context.Context, issueID string, ready map[string]bool) error {
+	rows, err := s.db.QueryContext(ctx, watchdogReadyEventsSQL, issueID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var eventID string
+		if err := rows.Scan(&eventID); err != nil {
+			return err
+		}
+		ready[eventID] = true
+	}
+	return rows.Err()
+}
+
+func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*watchdogEvidence, error) {
+	deliveries, err := s.store.watchdogDeliveries(ctx, observed.Add(-watchdogReportAge))
+	if err != nil {
+		return nil, err
+	}
+	checked, ready := make(map[string]bool), make(map[string]bool)
+	for _, delivery := range deliveries {
+		if !checked[delivery.IssueID] {
+			if err := s.store.watchdogReadyEvents(ctx, delivery.IssueID, ready); err != nil {
+				return nil, err
+			}
+			checked[delivery.IssueID] = true
+		}
+		if ready[delivery.EventID] {
+			selected, err := s.collectWatchdogCandidate(ctx, observed, delivery)
+			if selected != nil || err != nil {
+				return selected, err
+			}
 		}
 	}
 	return nil, nil
 }
 
-type watchdogCandidate struct {
-	delivery     WatchdogDelivery
-	notification watchdogEvent
-}
-
-func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Time, candidate watchdogCandidate) (*watchdogEvidence, error) {
-	delivery := candidate.delivery
+func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Time, delivery WatchdogDelivery) (*watchdogEvidence, error) {
 	var report watchdogReport
-	raw, err := s.coreRecord(ctx, "reports", delivery.ReportID, false, false)
+	raw, err := s.store.getIssueReport(ctx, delivery.IssueID, delivery.ReportID, nil, false)
+	if errorCode(err) == "not_found" {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +174,10 @@ func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Tim
 		}
 		recent = append(recent, entry)
 	}
+	notification, err := s.watchdogNotification(ctx, report, observed)
+	if err != nil || notification == nil || !notification.SentAt.Equal(delivery.SentAt) {
+		return nil, err
+	}
 	// Read acceptance and goal facts again after the activity fetch.
 	issue, err = s.watchdogIssue(ctx, delivery.IssueID)
 	if err != nil || !issueMatches(issue, report) {
@@ -147,7 +185,7 @@ func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Tim
 	}
 	selected := &watchdogEvidence{
 		Delivery: delivery, ObservedAt: observed, Issue: issue, Report: report.Report,
-		Notification: candidate.notification, TopicActivity: recent,
+		Notification: *notification, TopicActivity: recent,
 	}
 	selected.boundText()
 	return selected, nil
@@ -156,6 +194,9 @@ func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Tim
 func (s *Server) watchdogIssue(ctx context.Context, id string) (IssueSummary, error) {
 	var issue IssueSummary
 	raw, err := s.store.issueSummary(ctx, id)
+	if errorCode(err) == "not_found" {
+		return issue, nil
+	}
 	if err != nil {
 		return issue, err
 	}
@@ -166,6 +207,9 @@ func (s *Server) watchdogIssue(ctx context.Context, id string) (IssueSummary, er
 func (s *Server) watchdogNotification(ctx context.Context, report watchdogReport, observed time.Time) (*watchdogEvent, error) {
 	var event watchdogEvent
 	raw, err := s.coreRecord(ctx, "internal-events", report.EventID, false, false)
+	if errorCode(err) == "not_found" {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

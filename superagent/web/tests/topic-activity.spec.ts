@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { routing as endpoint } from './endpoints.mjs'
 
-type Event = { id: string; kind: string; issueId?: string; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
+type Event = { id: string; kind: string; issueId?: string; reportId?: string; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
 
 test('Topic activity opens source facts, pages both categories and restores the filter', async ({ page, request }, info) => {
   const topics = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
@@ -141,6 +141,7 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     await graph.getByRole('button',{name:/再看/}).click()
     await expect(lane(report).locator('.flow-session')).toHaveAttribute('href', `/console/?view=session-bindings&id=${report.sessionBindingId}`)
     await expect(lane(report).locator('.flow-report')).toContainText(report.summary!)
+    await expect(lane(report).locator('.flow-report')).toHaveAttribute('href', `/console/?view=reports&id=${report.reportId}&issueId=${report.issueId}`)
     await expect(lane(report).locator('.flow-issue')).toHaveAttribute('href',new RegExp(report.issueId!))
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await graph.screenshot({path:info.outputPath('topic-graph-' + screen + '.png'),animations:'disabled'})

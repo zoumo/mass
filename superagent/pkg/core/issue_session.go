@@ -19,7 +19,6 @@ type Report struct {
 	IssueID          string   `json:"issueId"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Revision         int      `json:"goalRevision,omitempty"`
-	Sequence         int64    `json:"sequence"`
 	Kind             string   `json:"kind"`
 	Summary          string   `json:"summary"`
 	Details          string   `json:"details,omitempty"`
@@ -29,6 +28,27 @@ type Report struct {
 	EventID          string   `json:"eventId"`
 	Historical       bool     `json:"historical"`
 	Current          bool     `json:"-"`
+}
+
+func (i Issue) findReport(id string) (Report, bool) {
+	for _, r := range i.Reports {
+		if r.ID == id && r.IssueID == i.ID && r.TopicID == i.TopicID {
+			return r, true
+		}
+	}
+	return Report{}, false
+}
+
+func (r Report) reference() eventReference {
+	return eventReference{Kind: "report", ID: r.ID, IssueID: r.IssueID, GoalRevision: r.Revision}
+}
+
+func (r Report) matchesEvent(d internalEvent) bool {
+	return (d.Kind == reportSubmittedKind || d.Kind == contextSupplement) &&
+		d.ID == r.EventID &&
+		d.Sender == (eventIdentity{Kind: "issue", SessionBindingID: r.SessionBindingID}) &&
+		d.Recipient == (eventIdentity{Kind: "topic", TopicID: r.TopicID}) &&
+		len(d.Refs) == 1 && d.Refs[0] == r.reference()
 }
 
 func reportIsCurrent(report Report, issue Issue) bool {
@@ -188,9 +208,17 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 			return nil, err
 		}
 		if id != "" {
-			var report Report
-			err := readJSON(ctx, tx, "SELECT body FROM reports WHERE id=?", &report, id)
-			return report, err
+			report, ok := issue.findReport(id)
+			if !ok || report.SessionBindingID != stored.ID || report.Revision != r.GoalRevision {
+				return nil, storageError()
+			}
+			var event internalEvent
+			var at string
+			row := tx.QueryRowContext(ctx, "SELECT "+internalEventColumns+" FROM internal_events WHERE event_id=?", report.EventID)
+			if err := scanInternalEvent(row, &event, &at); err != nil || !report.matchesEvent(event) {
+				return nil, storageError()
+			}
+			return report, nil
 		}
 		upper := issue.RequirementsRevision
 		if historical {
@@ -199,13 +227,9 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 		if r.GoalRevision < stored.StartGoalRevision || r.GoalRevision > upper {
 			return nil, problem("invalid_argument", "goalRevision is outside the SessionBinding's goal revisions")
 		}
-		var seq int64
-		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0)+1 FROM reports").Scan(&seq); err != nil {
-			return nil, storageError()
-		}
 		report := Report{
 			ID: issue.ID + "-r" + strconv.Itoa(len(issue.Reports)+1), TopicID: issue.TopicID, IssueID: issue.ID, SessionBindingID: stored.ID,
-			Revision: r.GoalRevision, Sequence: seq, Kind: r.Kind, Summary: r.Summary, Details: r.Details,
+			Revision: r.GoalRevision, Kind: r.Kind, Summary: r.Summary, Details: r.Details,
 			Evidence: r.Evidence, Questions: r.Questions, CreatedAt: now(), EventID: newID("evt"), Historical: historical,
 		}
 		issue.Reports = append(issue.Reports, report)
@@ -228,7 +252,7 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 			ID: report.EventID, Kind: kind,
 			Sender:    eventIdentity{Kind: "issue", SessionBindingID: stored.ID},
 			Recipient: eventIdentity{Kind: "topic", TopicID: issue.TopicID},
-			Refs:      []eventReference{{Kind: "report", ID: report.ID, IssueID: issue.ID, GoalRevision: r.GoalRevision}},
+			Refs:      []eventReference{report.reference()},
 		})
 		return report, err
 	})

@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Issue maps issues in core/schema/0028.sql.
+// Issue maps issues in core/schema/0029.sql.
 type Issue struct{ ent.Schema }
 
 func (Issue) Fields() []ent.Field {

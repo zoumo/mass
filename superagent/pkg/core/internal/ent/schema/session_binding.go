@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SessionBinding maps session_bindings in core/schema/0028.sql.
+// SessionBinding maps session_bindings in core/schema/0029.sql.
 type SessionBinding struct{ ent.Schema }
 
 func (SessionBinding) Fields() []ent.Field {

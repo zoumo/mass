@@ -36,18 +36,23 @@ type internalEventBatch struct {
 	links              []trace.Link
 }
 
-// businessEventCurrent is evaluated in both the selection and final admission
-// transactions. Extend it with kind-specific checks against the referenced facts
-// when moving a producer whose events can expire (for example by Goal revision).
-func businessEventCurrent(ctx context.Context, tx *sql.Tx, d internalEvent) (bool, error) {
+// prepareEvent checks the referenced facts in both the selection and admission
+// transactions, and loads any eligible inline Report into the dispatch view.
+func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
+	if d.Kind == reportSubmittedKind || d.Kind == contextSupplement && slices.ContainsFunc(d.Refs, func(r eventReference) bool { return r.Kind == "report" }) {
+		valid, err := d.resolveReport(ctx, tx, b)
+		if err != nil || !valid {
+			return false, err
+		}
+	}
 	if d.Recipient.Kind == "issue" {
-		return workEventCurrent(ctx, tx, d)
+		return workEventCurrent(ctx, tx, *d)
 	}
 	if d.Recipient.Kind != "topic" || d.Kind == contextSupplement {
 		return true, nil
 	}
 	if d.Kind == routedMessageKind {
-		return scheduledTaskDeliveryCurrent(ctx, tx, d)
+		return scheduledTaskDeliveryCurrent(ctx, tx, *d)
 	}
 	topic, err := readTopic(ctx, tx, d.Recipient.TopicID)
 	if err != nil {
@@ -102,7 +107,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	batchSize := len(`{"events":[]}`)
 	at, full := time.Now(), false
 	for _, q := range queue {
-		current, err := businessEventCurrent(ctx, tx, q.item)
+		view := q.item
+		current, err := prepareEvent(ctx, tx, b, &view)
 		if err != nil {
 			return batch, err
 		}
@@ -123,10 +129,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			break
 		}
 		var raw json.RawMessage
-		view := q.item
-		raw, err = view.MarshalAgentPromptJSON()
+		raw, err = q.item.MarshalAgentPromptJSON()
 		if err == nil && len(raw) > previewBytes {
 			view.truncated = true
+			view.issue, view.report = nil, nil
 			raw, err = view.MarshalAgentPromptJSON()
 		}
 		inlineTopic := b.Role == "topic" && view.Kind == routedMessageKind
@@ -146,21 +152,17 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		if err == nil && !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
 			view.Refs[0].Kind == messageRefKind && (inlineTopic || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
-		} else if err == nil && !view.truncated {
-			switch {
-			case b.Role == "topic" && view.Kind == reportSubmittedKind:
-				err = view.loadInlineReport(ctx, tx, b)
-			case b.Role == "issue" && (view.Kind == issueSessionStarted || view.Kind == issueSessionUpdateKind || view.Kind == contextSupplement):
-				if boundIssue == nil {
-					issue, _, readErr := currentBoundIssue(ctx, tx, b)
-					if readErr != nil {
-						return batch, readErr
-					}
-					boundIssue = &issue
+		} else if err == nil && !view.truncated && b.Role == "issue" &&
+			(view.Kind == issueSessionStarted || view.Kind == issueSessionUpdateKind || view.Kind == contextSupplement) {
+			if boundIssue == nil {
+				issue, _, readErr := currentBoundIssue(ctx, tx, b)
+				if readErr != nil {
+					return batch, readErr
 				}
-				err = view.loadInlineIssueContext(ctx, tx, boundIssue, maxViewBytes)
-				issueContext = view.issue != nil || len(view.messageContent) != 0
+				boundIssue = &issue
 			}
+			err = view.loadInlineIssueContext(ctx, tx, boundIssue, maxViewBytes)
+			issueContext = view.issue != nil || len(view.messageContent) != 0
 		}
 		var contents []eventMessageContent
 		var contentSize int
@@ -182,11 +184,19 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			}
 			if err == nil && len(enriched)+contentSize <= maxViewBytes {
 				raw = enriched
+				if view.report != nil {
+					q.item.reportIssueRevision = view.issue.Revision
+				}
 				contents = view.messageContent
 				if issueContext {
 					batch.boundIssueRevision = boundIssue.Revision
 				}
 			} else {
+				if err == nil && view.report != nil {
+					minimal := q.item
+					minimal.truncated = true
+					raw, err = minimal.MarshalAgentPromptJSON()
+				}
 				contentSize = 0
 			}
 		}
@@ -327,28 +337,30 @@ func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b Ses
 	return true, nil
 }
 
-func (d *internalEvent) loadInlineReport(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
-	if len(d.Refs) != 1 || d.Refs[0].Kind != "report" {
-		return nil
+// resolveReport validates the durable reference, including for historical notices
+// that only carry IDs. Only a still-current submission supplies inline facts.
+func (d *internalEvent) resolveReport(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
+	if b.Role != "topic" || d.Recipient != (eventIdentity{Kind: "topic", TopicID: b.OwnerID}) ||
+		len(d.Refs) != 1 || d.Refs[0].IssueID == "" {
+		return false, nil
 	}
-	var report Report
-	err := readJSON(ctx, tx, `SELECT r.body FROM reports r
- JOIN issues i ON i.id=r.issue_id WHERE r.id=? AND i.topic_id=?`, &report, d.Refs[0].ID, b.OwnerID)
+	ref := d.Refs[0]
+	issue, err := topicIssue(ctx, tx, b, ref.IssueID)
 	if errorCode(err) == "not_found" {
-		return nil
+		return false, nil
 	}
-	if err != nil || report.Historical {
-		return err
-	}
-	issue, err := topicIssue(ctx, tx, b, report.IssueID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	report.Current = reportIsCurrent(report, issue)
-	if report.Current {
+	report, ok := issue.findReport(ref.ID)
+	if !ok || !report.matchesEvent(*d) {
+		return false, nil
+	}
+	if d.Kind == reportSubmittedKind && reportIsCurrent(report, issue) {
+		report.Current = true
 		d.issue, d.report = &issue, &report
 	}
-	return nil
+	return true, nil
 }
 
 func (d *internalEvent) loadInlineIssueContext(ctx context.Context, tx *sql.Tx, issue *Issue, maxBytes int) error {
@@ -463,9 +475,12 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		}
 	}
 	for _, item := range batch.items {
-		current, err := businessEventCurrent(ctx, tx, item)
+		current, err := prepareEvent(ctx, tx, b, &item)
 		if err != nil {
 			return false, err
+		}
+		if item.reportIssueRevision != 0 && (item.issue == nil || item.reportIssueRevision != item.issue.Revision) {
+			return false, problem("conflict", "Issue changed before Report delivery")
 		}
 		if !current {
 			return false, problem("stale_binding", "internal event is no longer current")

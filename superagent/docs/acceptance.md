@@ -142,9 +142,10 @@ with the accepted result.
 - [ ] **Business result.** Run `superagent observe outbox-messages --message-id
   MESSAGE_ID` and read the matching Outbox item. Require exactly one reply to
   the test input with the check ID and `42`. If running the Issue flow, use
-  `observe issues --message-id MESSAGE_ID`, then `observe reports --issue-id
-  ISSUE_ID`. Verify the ready Report's goal revision and SessionBinding,
-  and confirm the completed Issue cites that Report.
+  `observe issues --message-id MESSAGE_ID` to find the Issue. Read its Report
+  history with `observe issues ISSUE_ID`. Use the full ID of the cited ready
+  Report in `observe reports REPORT_ID --issue-id ISSUE_ID`. Verify its goal
+  revision and SessionBinding against the completed Issue.
 - [ ] **Channel confirmation.** Require `sent` on that Outbox item with no
   uncertain receipt. Match any native task ID to the DWS send result. For
   stopped test-owned Triggers, `superagent triggers dws inspect-evidence

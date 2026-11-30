@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { stateLabel, eventStatusLabel } from '../../workbench'
-import { observerHome, navigate, observerView, usePages, useRecord, useRefresh, viewHref } from '../observer'
+import { observerHome, navigate, observerView, reportPath, usePages, useRecord, useRefresh, viewHref } from '../observer'
 import RecordDetail from './RecordDetail'
 import { TraceLinks } from '../TraceLinks'
 import {
@@ -68,11 +68,6 @@ function columns(kind: Kind): Column[] {
         ['原因', (r) => r.lastError],
         ['所属记录', (r) => r.ownerId],
       ]
-    case 'reports':
-      return [
-        ['报告类型', (r) => stateLabel(r.kind)],
-        ['报告状态', (r) => (r.current ? '当前报告' : '历史报告')],
-      ]
     case 'internal-events':
       return [['Session 投递', (r) => eventStatusLabel(r.status)], internalEventTrace]
     default:
@@ -125,41 +120,43 @@ function Overview({ stack }: { stack: StackStatus }) {
 }
 export default function Diagnostics({ query }: { query: URLSearchParams }) {
   const { online } = useRefresh()
-  const kind = kinds.find((k) => k === query.get('view')) || 'messages'
+  const report = query.get('view') === 'reports'
+  const kind: Kind = report ? 'reports' : kinds.find(k => k === query.get('view')) || 'messages'
+  const issueId = query.get('issueId') || ''
   const id = query.get('id') || ''
   const scope = (['threadId', 'topicId', 'messageId', 'issueId'] as const).find((key) => query.has(key))
   const filter = scope ? query.get(scope) || '' : ''
   const params = new URLSearchParams({ limit: '50', preview: 'true' })
   if (scope && filter) params.set(scope, filter)
   if (kind === 'internal-events') params.set('trace', 'true')
-  const list = usePages<DiagnosticRow>(kind + '?' + params)
-  const detail = useRecord<DiagnosticRow>(id ? kind + '/' + encodeURIComponent(id) + '?trace=true' : '')
+  const list = usePages<DiagnosticRow>(report ? '' : kind + '?' + params)
+  const recordPath = report ? issueId && id && reportPath(issueId, id) : id && kind + '/' + encodeURIComponent(id)
+  const detail = useRecord<DiagnosticRow>(recordPath ? recordPath + '?trace=true' : '')
   const status = useRecord<StackStatus>('status')
   const [draft, setDraft] = useState(filter)
   useEffect(() => setDraft(scope === 'threadId' ? filter : ''), [scope, filter])
   const rows = list.data || []
   const cols = columns(kind)
   const open: OpenCollection = (view, filterId, key, selected) => {
-    if (!key && view === 'reports') key = 'issueId'
     navigate(href(view, filterId, key, selected))
   }
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    if (id && dialog.current) {
+    if (recordPath && dialog.current) {
       if (!dialog.current.open) dialog.current.showModal()
       dialog.current.scrollTop = 0
       dialog.current.querySelector<HTMLButtonElement>('.diag-dialog-header button')?.focus({ preventScroll: true })
     }
-    if (!id && dialog.current?.open) dialog.current.close()
-  }, [kind, id])
+    if (!recordPath && dialog.current?.open) dialog.current.close()
+  }, [recordPath])
   function close() {
     const previous = history.state?.observerPrevious
     const fromWorkspace = previous && observerView(new URL(previous, location.origin)) !== 'diagnostics'
-    if (previous === href(kind, filter, scope) || fromWorkspace) {
+    if (previous === href(kind, filter, scope) || fromWorkspace || (report && previous)) {
       history.back()
       return
     }
-    history.replaceState(history.state, '', href(kind, filter, scope))
+    history.replaceState(history.state, '', report ? viewHref('issue', issueId) : href(kind, filter, scope))
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
   return (
@@ -183,7 +180,9 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
           </Button>
         ))}
       </nav>
-      <section className="panel diag-table-panel">
+      {report ? <section className="panel empty">
+        <p>请从所属 Issue 查看报告历史。 <a href={viewHref('issue', issueId)}>{issueId ? '打开 Issue' : '前往 Issue 列表'}</a></p>
+      </section> : <section className="panel diag-table-panel">
         <div className="panel-heading">
           <h2>{viewLabel(kind)}</h2>
           {filter && <button onClick={() => open(kind)}>清除筛选</button>}
@@ -251,7 +250,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
             </Button>
           )}
         </footer>
-      </section>
+      </section>}
       <dialog
         ref={dialog}
         className="diag-dialog"

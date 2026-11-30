@@ -7,7 +7,7 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// InternalEvent maps internal_events in core/schema/0028.sql.
+// InternalEvent maps internal_events in core/schema/0029.sql.
 type InternalEvent struct{ ent.Schema }
 
 func (InternalEvent) Fields() []ent.Field {
