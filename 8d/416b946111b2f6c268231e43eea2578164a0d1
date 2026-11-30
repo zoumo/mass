@@ -1,0 +1,42 @@
+AGENTS.md
+  h_23989114018fcb 3,29-36
+README.md
+  h_23989114018fcb 154,156,159-160,165-166,173-179,182-183
+docs/AGENTS.md
+  h_23989114018fcb 1-46
+docs/development.md
+  h_23989114018fcb 213,215,217,219-257
+docs/quick-start.md
+  h_23989114018fcb 51-52
+docs/upgrading.md
+  h_23989114018fcb 1,3-5,7-88,91-94,98-102,104-124,127-231
+massd/README.md
+  h_23989114018fcb 9,13,35,65,107-118
+massd/docs/acceptance.md
+  h_23989114018fcb 3
+massd/docs/performance.md
+  h_23989114018fcb 3
+massd/pkg/client/README.md
+  h_23989114018fcb 15
+superagent/API.md
+  h_23989114018fcb 17
+superagent/README.md
+  h_23989114018fcb 13-14,52-57,171-173,305-308,330,332-334,374-378
+superagent/docs/performance.md
+  h_23989114018fcb 3-6
+superagent/telemetry/README.md
+  h_23989114018fcb 102,180,182,193-195
+superagent/triggers/README.md
+  h_23989114018fcb 140-143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d416b946111b2f6c268231e43eea2578164a0d1",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
