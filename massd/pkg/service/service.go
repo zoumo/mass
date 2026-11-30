@@ -60,6 +60,8 @@ type SessionService interface {
 	CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error)
 	GetSession(resource.SessionRef) (resource.Session, error)
 	ListSessions(resource.SessionQuery) (resource.SessionPage, error)
+	ArchiveSession(resource.SessionRef) (resource.Session, error)
+	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
 	ResumeSession(context.Context, resource.SessionRef) (resource.Session, error)
 	ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error)
@@ -421,6 +423,9 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	}
 	if err := validateMetadata(r.Metadata, true); err != nil {
 		return resource.SessionCreated{Session: r}, err
+	}
+	if r.Archived {
+		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
 	if r.Status.SessionID != "" || r.Status.State != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveFeatures != nil {
 		return resource.SessionCreated{}, runtime.InvalidArgument("system status is read-only")

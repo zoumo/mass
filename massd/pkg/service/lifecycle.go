@@ -29,17 +29,42 @@ func (s *Service) runtimeStatus(name string, change func(*resource.RuntimeStatus
 }
 
 func (s *Service) sessionStatus(ref resource.SessionRef, change func(*resource.Session)) (resource.Session, error) {
+	return s.updateSession(ref, func(r *resource.Session) bool {
+		change(r)
+		return true
+	})
+}
+
+func (s *Service) updateSession(ref resource.SessionRef, change func(*resource.Session) bool) (resource.Session, error) {
 	for {
 		r, err := s.GetSession(ref)
-		if err != nil {
+		if err != nil || !change(&r) {
 			return r, err
 		}
-		change(&r)
+		ref = resource.SessionRef{SessionID: r.Status.SessionID}
 		r, err = s.meta.UpdateSession(r)
 		if !errors.Is(err, store.ErrConflict) {
 			return r, err
 		}
 	}
+}
+
+func (s *Service) ArchiveSession(ref resource.SessionRef) (resource.Session, error) {
+	return s.setSessionArchived(ref, true)
+}
+
+func (s *Service) UnarchiveSession(ref resource.SessionRef) (resource.Session, error) {
+	return s.setSessionArchived(ref, false)
+}
+
+func (s *Service) setSessionArchived(ref resource.SessionRef, archived bool) (resource.Session, error) {
+	return s.updateSession(ref, func(r *resource.Session) bool {
+		if r.Archived == archived {
+			return false
+		}
+		r.Archived = archived
+		return true
+	})
 }
 
 func (s *Service) ListSessions(q resource.SessionQuery) (resource.SessionPage, error) {
@@ -48,6 +73,12 @@ func (s *Service) ListSessions(q resource.SessionQuery) (resource.SessionPage, e
 	}
 	if err := resource.ValidateSessionState(q.State); err != nil {
 		return resource.SessionPage{}, err
+	}
+	if err := resource.ValidateSessionArchiveFilter(q.Archive); err != nil {
+		return resource.SessionPage{}, err
+	}
+	if q.Archive == "" {
+		q.Archive = resource.SessionArchiveExclude
 	}
 	if q.SessionID != "" {
 		if err := resource.ValidateSessionID(q.SessionID); err != nil {
@@ -75,7 +106,7 @@ func (s *Service) DeleteRuntime(name string) error {
 	if s.runs[name] != nil {
 		return runtime.FailedPrecondition("runtime still owns running or unsettled resources")
 	}
-	page, err := s.meta.ListSessions(resource.SessionQuery{RuntimeRef: name, Limit: 1})
+	page, err := s.meta.ListSessions(resource.SessionQuery{RuntimeRef: name, Archive: resource.SessionArchiveAll, Limit: 1})
 	if err != nil {
 		return err
 	}

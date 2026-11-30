@@ -97,6 +97,20 @@ func (_u *SessionUpdate) SetNillableState(v *string) *SessionUpdate {
 	return _u
 }
 
+// SetArchived sets the "archived" field.
+func (_u *SessionUpdate) SetArchived(v bool) *SessionUpdate {
+	_u.mutation.SetArchived(v)
+	return _u
+}
+
+// SetNillableArchived sets the "archived" field if the given value is not nil.
+func (_u *SessionUpdate) SetNillableArchived(v *bool) *SessionUpdate {
+	if v != nil {
+		_u.SetArchived(*v)
+	}
+	return _u
+}
+
 // SetPayload sets the "payload" field.
 func (_u *SessionUpdate) SetPayload(v []byte) *SessionUpdate {
 	_u.mutation.SetPayload(v)
@@ -158,6 +172,9 @@ func (_u *SessionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(session.FieldState, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Archived(); ok {
+		_spec.SetField(session.FieldArchived, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)
@@ -248,6 +265,20 @@ func (_u *SessionUpdateOne) SetState(v string) *SessionUpdateOne {
 func (_u *SessionUpdateOne) SetNillableState(v *string) *SessionUpdateOne {
 	if v != nil {
 		_u.SetState(*v)
+	}
+	return _u
+}
+
+// SetArchived sets the "archived" field.
+func (_u *SessionUpdateOne) SetArchived(v bool) *SessionUpdateOne {
+	_u.mutation.SetArchived(v)
+	return _u
+}
+
+// SetNillableArchived sets the "archived" field if the given value is not nil.
+func (_u *SessionUpdateOne) SetNillableArchived(v *bool) *SessionUpdateOne {
+	if v != nil {
+		_u.SetArchived(*v)
 	}
 	return _u
 }
@@ -343,6 +374,9 @@ func (_u *SessionUpdateOne) sqlSave(ctx context.Context) (_node *Session, err er
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(session.FieldState, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Archived(); ok {
+		_spec.SetField(session.FieldArchived, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)

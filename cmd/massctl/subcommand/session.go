@@ -22,19 +22,24 @@ import (
 
 func (o *options) sessionCommands() *cobra.Command {
 	root := group("session", "Manage Sessions and observe future events")
-	for _, action := range []string{"create", "load", "set-config", "get", "list", "close", "resume", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
+	for _, action := range []string{"create", "load", "set-config", "get", "list", "archive", "unarchive", "close", "resume", "cancel", "cancel-load", "inject", "prompt", "history", "watch"} {
 		cmd := &cobra.Command{Use: action + " NAME_OR_ID", Short: action + " Session", Args: cobra.ExactArgs(1)}
 		cmd.Long = "Use NAME -n NAMESPACE or a raw global Session ID without namespace. No default namespace or lookup fallback."
 		cmd.Example = "  massctl session " + action + " review -n demo\n  massctl session " + action + " SESSION_ID"
 		var namespace, runtimeRef, cwd, systemPrompt, systemFile, text, after, inputFile string
 		var nativeSessionID, loadID, configID, configValue string
+		var state, archive string
 		var dirs []string
 		var limit int
 		if action == "list" {
-			cmd.Long = "List one page across all namespaces and Runtimes. --after accepts the previous next cursor."
-			cmd.Example = "  massctl session list --limit 100"
+			cmd.Long = "List one page of Sessions. By default, include only unarchived Sessions. --after accepts the previous next cursor."
+			cmd.Example = "  massctl session list --namespace demo --state offline\n  massctl session list --archive only"
 			cmd.Use = "list"
 			cmd.Args = cobra.NoArgs
+			cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "Filter by Session namespace")
+			cmd.Flags().StringVar(&runtimeRef, "runtime", "", "Filter by Runtime name")
+			cmd.Flags().StringVar(&state, "state", "", "Filter by exact Session state")
+			cmd.Flags().StringVar(&archive, "archive", "", "Archive filter (exclude, only, all). Defaults to exclude")
 		} else {
 			cmd.Flags().StringVarP(&namespace, "namespace", "n", "", "Session namespace; omit to address by ID")
 		}
@@ -216,8 +221,16 @@ func (o *options) sessionCommands() *cobra.Command {
 					call = func(ctx context.Context, out any) error { return o.client.CreateSession(ctx, v, out) }
 				}
 			case "list":
+				filter := resource.SessionArchiveFilter(archive)
+				if cmd.Flags().Changed("archive") && (filter == "" || resource.ValidateSessionArchiveFilter(filter) != nil) {
+					return invalid("Archive filter must be exclude, only, or all")
+				}
+				query := resource.SessionQuery{
+					Namespace: namespace, RuntimeRef: runtimeRef, State: events.SessionState(state),
+					Archive: filter, Limit: limit, After: after,
+				}
 				call = func(ctx context.Context, out any) error {
-					return o.client.ListSessions(ctx, resource.SessionQuery{Limit: limit, After: after}, out)
+					return o.client.ListSessions(ctx, query, out)
 				}
 			case "history":
 				call = func(ctx context.Context, out any) error {
@@ -231,6 +244,10 @@ func (o *options) sessionCommands() *cobra.Command {
 				}
 			case "get":
 				call = func(ctx context.Context, out any) error { return o.client.GetSession(ctx, ref, out) }
+			case "archive":
+				call = func(ctx context.Context, out any) error { return o.client.ArchiveSession(ctx, ref, out) }
+			case "unarchive":
+				call = func(ctx context.Context, out any) error { return o.client.UnarchiveSession(ctx, ref, out) }
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "resume":

@@ -87,6 +87,11 @@ func State(v string) predicate.Session {
 	return predicate.Session(sql.FieldEQ(FieldState, v))
 }
 
+// Archived applies equality check predicate on the "archived" field. It's identical to ArchivedEQ.
+func Archived(v bool) predicate.Session {
+	return predicate.Session(sql.FieldEQ(FieldArchived, v))
+}
+
 // Payload applies equality check predicate on the "payload" field. It's identical to PayloadEQ.
 func Payload(v []byte) predicate.Session {
 	return predicate.Session(sql.FieldEQ(FieldPayload, v))
@@ -415,6 +420,16 @@ func StateEqualFold(v string) predicate.Session {
 // StateContainsFold applies the ContainsFold predicate on the "state" field.
 func StateContainsFold(v string) predicate.Session {
 	return predicate.Session(sql.FieldContainsFold(FieldState, v))
+}
+
+// ArchivedEQ applies the EQ predicate on the "archived" field.
+func ArchivedEQ(v bool) predicate.Session {
+	return predicate.Session(sql.FieldEQ(FieldArchived, v))
+}
+
+// ArchivedNEQ applies the NEQ predicate on the "archived" field.
+func ArchivedNEQ(v bool) predicate.Session {
+	return predicate.Session(sql.FieldNEQ(FieldArchived, v))
 }
 
 // PayloadEQ applies the EQ predicate on the "payload" field.

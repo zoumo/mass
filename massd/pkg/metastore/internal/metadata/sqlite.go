@@ -228,7 +228,8 @@ func (s *Store) readSQL(tx *sql.Tx) error {
 			return err
 		}
 		if row.Namespace != r.Metadata.Namespace || row.Name != r.Metadata.Name ||
-			row.RuntimeRef != r.Spec.RuntimeRef || row.State != string(r.Status.State) || row.SessionID != r.Status.SessionID {
+			row.RuntimeRef != r.Spec.RuntimeRef || row.State != string(r.Status.State) ||
+			row.SessionID != r.Status.SessionID || row.Archived != r.Archived {
 			return errors.New("session query columns do not match payload")
 		}
 		data.Sessions[row.ID] = r
@@ -339,6 +340,7 @@ func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 			SetName(r.Metadata.Name).
 			SetRuntimeRef(r.Spec.RuntimeRef).
 			SetState(string(r.Status.State)).
+			SetArchived(r.Archived).
 			SetPayload(b).
 			OnConflictColumns(entsession.FieldID).
 			UpdateNewValues().
