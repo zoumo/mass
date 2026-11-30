@@ -20,7 +20,7 @@ sources:
 
 # ContentBlock
 
-准确声明见 [content-blocks.tsp](content-blocks.tsp)。消息输入、消息输出、思考、工具结果及增量统一使用 ContentBlock[]，不设置 ContentBlockBase，也不增加工具内容包装。五种类型只共享一个可选 annotations 字段，直接在各类型声明即可。[^direction]
+实时事件采用 [SDK 内容块](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/values.tsp)。[MASS 内容块声明](content-blocks.tsp)描述输入、传输及持久化共用的结构。消息输入、消息输出、思考、工具结果及增量统一使用 ContentBlock[]，不设置 ContentBlockBase，也不增加工具内容包装。五种类型只共享一个可选 annotations 字段，直接在各类型声明即可。[^direction]
 
 ## 类型与字段
 

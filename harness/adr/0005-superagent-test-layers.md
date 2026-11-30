@@ -4,7 +4,7 @@ title: Superagent 的测试分层与验收边界
 description: 定义 Superagent 的测试归属、离线门禁和真实依赖验收所需的证据。
 status: draft
 generated:
-  by: codex
+  by: "process:codex"
   at: 2026-11-28T22:34:54+08:00
 sources:
   - id: istqb-test-levels

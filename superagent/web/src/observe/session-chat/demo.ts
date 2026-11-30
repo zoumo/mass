@@ -50,6 +50,8 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   function publish() {
     const run = crypto.randomUUID().slice(0, 8)
     for (const sample of examples.events) {
+      // The diagnostic below includes the active binding and this run’s revision.
+      if (sample.type === 'session.unsupported_native_event') continue
       const payload = { ...sample.payload }
       for (const key of ['id', 'messageId', 'interaction', 'loadId'] as const) {
         if (key in payload && typeof payload[key] === 'string') Object.assign(payload, { [key]: `${run}-${payload[key]}` })

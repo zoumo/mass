@@ -1,5 +1,8 @@
 ---
-okf_version: "0.2"
+okf_version: "0.3"
+title: MASS Harness
+description: 查阅 MASS 的架构、模块职责、接口合同及开发原则。
+license: Apache-2.0
 ---
 
 # MASS Harness
@@ -16,7 +19,7 @@ okf_version: "0.2"
 
 - [总体架构](architecture.md)说明模块依赖、资源所有权和端到端协作。
 - [Service](modules/service/design.md)负责 Runtime 协调、启动校正和查询。专门合同包括 [Session 生命周期与归档](modules/service/session.md)、[原生历史导入](modules/service/load.md)和[历史提交与发布](modules/service/history.md)。
-- [Runtime](modules/runtime/design.md)规定 Registry 与 Driver 的职责。参见 [SessionEvent 与 Claude 条目身份](modules/runtime/events.md)、[Session 初始配置与瞬态更新](modules/runtime/session-config.md)和[默认值合并](modules/runtime/session-defaults.md)。
+- [Runtime](modules/runtime/design.md)规定 Registry 与 Driver 的职责。实时事件源自 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。参见 [MASS 事件转发与历史映射](modules/runtime/events.md)、[Session 初始配置与瞬态更新](modules/runtime/session-config.md)和[默认值合并](modules/runtime/session-defaults.md)。
 - [Events](modules/events/design.md)规定实时分发、订阅及 Handler 失败的处理。
 - [MetaStore](modules/metastore/design.md)管理资源和并发版本。[EventStore](modules/eventstore/design.md)管理事件追加、查询及查询副本的同步。
 - [massctl](modules/massctl/design.md)规定客户端的命令、寻址、输出和请求等待。该页标明已确认的命令和待决的交互行为。

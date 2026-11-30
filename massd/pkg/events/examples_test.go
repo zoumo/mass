@@ -18,7 +18,7 @@ func TestHarnessEventExamplesRoundTrip(t *testing.T) {
 		Events []json.RawMessage `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(data, &examples))
-	require.Len(t, examples.Events, 17)
+	require.Len(t, examples.Events, 18)
 	for _, raw := range examples.Events {
 		var label struct {
 			Type string `json:"type"`

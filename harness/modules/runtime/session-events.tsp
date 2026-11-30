@@ -17,6 +17,7 @@ enum SessionEventType {
   agentToolCallChunk: "agent.tool_call_chunk",
   sessionStateUpdate: "session.state_update",
   sessionError: "session.error",
+  unsupportedNativeEvent: "session.unsupported_native_event",
   sessionInfoUpdate: "session.info_update",
   sessionConfigOptionUpdate: "session.config_option_update",
   sessionAvailableCommandsUpdate: "session.available_commands_update",
@@ -47,13 +48,16 @@ model SessionEventBase<Type extends SessionEventType = SessionEventType> {
   @minLength(1)
   sessionName: string;
 
+  @minLength(1)
   sessionId: string;
+
   type: Type;
 
   /** SDK 实时事件保留原时间。MASS 控制事件使用对应的观察或生命周期时间。Service/Store 保留该时间。 */
   time: utcDateTime;
 
   /** 条目事件提供；预览与完整事实相同，工具调用与结果共享条目身份。 */
+  @minLength(1)
   itemId?: string;
 
   /** 扩展 map：字符串键、任意类型值，对应 Go map[string]any。
@@ -72,6 +76,7 @@ model ItemSessionEventOf<
   Type extends SessionEventType,
   Payload extends {}
 > extends SessionEventOf<Type, Payload> {
+  @minLength(1)
   itemId: string;
 }
 
@@ -120,6 +125,10 @@ union SessionEvent {
     SessionEventType.sessionError,
     SessionErrorEventPayload
   >,
+  unsupportedNativeEvent: SessionEventOf<
+    SessionEventType.unsupportedNativeEvent,
+    UnsupportedNativeEventPayload
+  >,
   sessionInfoUpdate: SessionEventOf<
     SessionEventType.sessionInfoUpdate,
     SessionInfoEventPayload
@@ -167,8 +176,12 @@ model HistoryReplayPayload {
  * messageId/itemId 定位条目；内部多个独立 ContentBlock 按同一规则保序处理。
  * chunk 的 content 只表示本次追加；MASS 不跨事件保存或拼接 delta。 */
 model MessageEventPayload {
+  @minLength(1)
   messageId: string;
+
+  @minItems(1)
   content: ContentBlock[];
+
   phase?: string;
 }
 
@@ -195,7 +208,9 @@ alias ToolKind =
 
 /** 调用与结果共有的可选描述和实际输出；不包装 ContentBlock。 */
 model ToolEventFields {
+  @minLength(1)
   id: string;
+
   kind: ToolKind;
 
   /** SDK 工具身份；不使用旧 MASS name 字段。 */
@@ -203,13 +218,13 @@ model ToolEventFields {
   toolName: string;
 
   /** agent、dynamic、mcp 或非空 mcp:<server>。 */
-  @minLength(1)
+  @pattern("^(agent|dynamic|mcp|mcp:[\\s\\S]+)$")
   provider: string;
 
   title?: string;
   phase?: string;
   inputRepresentation?: string;
-  rawOutput?: unknown;
+  rawOutput?: EventJsonValue;
   content?: ContentBlock[];
   exitCode?: integer;
 
@@ -230,18 +245,21 @@ model ToolEventFields {
 }
 
 model ToolCallEventPayload extends ToolEventFields {
-  rawInput: unknown;
+  rawInput: EventJsonValue;
   status?: ToolStatus;
 }
 
 model ToolResultEventPayload extends ToolEventFields {
   status: ToolStatus;
-  rawInput?: unknown;
+  rawInput?: EventJsonValue;
 }
 
 /** 参数片段或工具输出片段均为追加内容；参数片段不要求已是合法 JSON。 */
 model ToolChunkEventPayload {
+  @minLength(1)
   id: string;
+
+  @minItems(1)
   content: ContentBlock[];
 }
 
@@ -263,8 +281,27 @@ model SessionStateEventPayload {
   };
 }
 
+/** SDK 原生诊断保留完整 JSON 对象，包括显式 null 和未知字段。 */
+model UnsupportedNativeEventPayload {
+  @minLength(1)
+  agentType: string;
+
+  raw: Record<EventJsonValue>;
+}
+
+union EventJsonValue {
+  null,
+  boolean,
+  numeric,
+  string,
+  EventJsonValue[],
+  Record<EventJsonValue>,
+}
+
 model SessionErrorEventPayload {
+  @minLength(1)
   message: string;
+
   reason?: string;
 }
 
@@ -287,8 +324,10 @@ model SessionConfigEventPayload {
 
 model SessionCommandsEventPayload {
   availableCommands: {
+    @minLength(1)
     name: string;
-    description?: string;
+
+    description: string;
   }[];
 }
 

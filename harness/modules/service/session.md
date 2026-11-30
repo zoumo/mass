@@ -4,8 +4,8 @@ title: 应用服务模块内的 Session 管理
 description: 展开 sessionManager 对全量会话目录、实例归属、路由和生命周期的管理职责。
 status: stable
 generated:
-  by: codex/gpt-6
-  at: 2026-10-19T20:37:16+08:00
+  by: "codex/gpt-6"
+  at: "2026-11-30T13:42:20+00:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -73,9 +73,9 @@ adapter 在获得真实 sessionId 前暂存原生早期通知，补齐名称和�
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec、持久资源或恢复材料，resume/load/restart 绝不重放。
 
-显式输入由原 create 所有者提交一次，不在创建成功后重新寻址调用 sendPrompt。adapter 在 Submit 前登记工作；Claude 在等待真实 init 前提交调用者输入，Codex 在真实 thread 打开后提交。早到事实在有界缓冲中保持原来源和顺序；init 不重置已完成工作。没有真实身份时的权限请求不能静默跳过或用假 ID 回答；不支持的顺序明确失败并结算自有资源。未知归属不能结算当前工作。
+SDK 打开 Session 后，原 create 所有者在提交前登记工作，并在同一 Session 上提交一次调用者的显式输入。早到事实在有界缓冲中保持原来源和顺序。未知归属的观察不能结算当前工作，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
 
-创建成功返回 SessionCreated：既有 Session 字段和显式输入的 initialInputReceipt。回执 result 原样映射 SDK 四态：Claude 成功仅为 `applied_best_effort`，Codex 新提交为 `applied_new_work`；不得把 best-effort 升级为已纳入当前工作。Claude sent 仅证明本地写入，不声称 nativeAccepted；Codex nativeAccepted 来自原生 turn/start 响应，两者均不推断 nativeRecorded 或完成。回执不是持久资源字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。已提交事实通过既有历史查询读取，实时订阅不补历史。
+创建成功返回 SessionCreated：既有 Session 字段和显式输入的 initialInputReceipt。MASS 原样映射 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)，保留 result 和每阶段可证明的接受证据。回执不是持久资源字段。持久身份提交先于历史与实时订阅发布；资源和事件存储不是跨存储事务，创建成功不保证早到历史已全部落盘。已提交事实通过既有历史查询读取，实时订阅不补历史。
 
 输入可能在资源提交前已产生业务副作用。提交失败、调用者断开和 Stop 只结算原所有者的资源与事实，不撤销业务副作用、不盲目重发、不停止健康共享 Runtime。未知结果保留预留与责任；查询持久身份和历史仅提供已有证据，不提供 create 幂等重试保证。名称预留、持久记录和运行资源必须始终能归属于具体操作。
 
@@ -169,11 +169,11 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 恢复可显式提供仅本次操作使用的 SessionResume.initialInput，使用既有 SessionInput；省略仍零输入，显式空输入和不支持的内容或可选恢复输入能力在原生恢复、提交及运行激活副作用前拒绝。输入快照由原恢复所有者提交一次，不持久为 spec、status 或恢复材料；后续 resume/load/restart 不重放。
 
-显式输入恢复的排序区分目标验证与实际身份观察：先校验保存的恢复身份、cwd 与归属，再定向恢复原生原会话。Claude 使用原 ID 的 --resume 启动，在等待 system/init 前登记工作并提交本次新输入；不能以等待 init 作为提交前置条件。Codex 先恢复并验证原 thread，再提交。只有实际观察到与保存身份、cwd 一致的原生会话后，才可启用运行、公开成功和回执，或向历史/实时订阅 发布本次早到事实；请求中的 ID、初始化 ACK 或本地发送回执都不代替此身份门。
+先校验保存的目标身份、cwd 与归属，再通过 SDK 恢复原生会话。恢复得到的 Session 与目标匹配后，原操作所有者登记工作并提交本次显式输入。公开成功、回执和早到事实前，Service 还须核对本次运行并完成本地身份提交。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
 
-成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。result 原样映射 SDK 四态，`applied_best_effort` 不代表输入已并入当前工作，`not_applied` 也不能伪装成成功。Claude sent 仅表示本地写入，Codex nativeAccepted 来自原生 turn/start 响应，不表示记录或完成。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
+成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。result 和接受证据沿用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
 
-输入在身份观察或本次绑定提交前可能已经产生不可回滚的业务效果。此后的身份/cwd 不符、提交失败、取消或资源释放确认均不能声称 NotSent 或撤销效果；失败不返回成功回执，不替换持久身份，不发布未经验证的事实，只清理原恢复操作的资源。资源释放与业务执行结果分别表达，不确定执行返回 outcome_unknown 且不自动重发；清理未知保留责任并阻止冲突恢复。调用者放弃等待不撤销原所有者；Stop/Shutdown 继续拥有取消、迟到结算与已接纳事实排空责任。
+输入在本次绑定提交前可能已经产生不可回滚的业务效果。此后的身份/cwd 不符、提交失败、取消或资源释放确认均不能声称 NotSent 或撤销效果；失败不返回成功回执，不替换持久身份，不发布未经验证的事实，只清理原恢复操作的资源。资源释放与业务执行结果分别表达，不确定执行返回 outcome_unknown 且不自动重发；清理未知保留责任并阻止冲突恢复。调用者放弃等待不撤销原所有者；Stop/Shutdown 继续拥有取消、迟到结算与已接纳事实排空责任。
 
 不支持恢复的类型应在修尾和激活前明确失败。Runtime 按 spec.runtimeRef 名称定位，不比较其 uid；Driver 必须验证原生恢复材料，远端原生会话归属不能仅凭相同 URL 推定。
 

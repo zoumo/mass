@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-10-19 20:37:16+08:00
+  at: "2026-10-19T20:37:16+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明

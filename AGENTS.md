@@ -1,6 +1,6 @@
 # Agent 入口
 
-[harness 入口](harness/index.md)是 MASS 设计与合同的唯一真相源。[根词汇表](GLOSSARY.md)解释领域术语。开始工作前，先读 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试与验收原则](harness/principles/testing.md)，再按任务查阅架构、模块与 API 合同。
+[harness 入口](harness/index.md)定义 MASS 的设计与合同。透传的实时事件遵循 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。[根词汇表](GLOSSARY.md)解释领域术语。开始工作前，先读 [harness 工作规则](harness/AGENTS.md)、[编码原则](harness/principles/code-principles.md)和[测试与验收原则](harness/principles/testing.md)，再按任务查阅架构、模块与 API 合同。
 
 agent 写入 harness 须有人类明确授权，包括工具生成的改动。授权范围和变更时的处理见 [harness 写入授权](harness/AGENTS.md#harness-写入授权)。
 

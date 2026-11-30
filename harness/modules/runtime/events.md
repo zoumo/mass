@@ -3,6 +3,9 @@ type: Contract
 title: SessionEvent
 description: 实时、存储与历史读取共用的事件信封、按 type 绑定的 payload 与顶层扩展 map。
 status: stable
+generated:
+  by: "codex/gpt-6"
+  at: "2026-11-30T13:42:20+00:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -13,9 +16,9 @@ sources:
 
 ## 权威声明与范围
 
-准确声明见 [session-events.tsp](session-events.tsp)。实时发布、EventStore 存储与历史读取共用 SessionEvent，不另设 SessionNotification 或 HistoryRecord。事件直接保留 namespace、sessionName 和 sessionId，消费者无需补查 MetaStore 才能显示会话名称。[^direction]
+SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，并为历史导入和交互结算产生自己的事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-字段及各事件的 payload 分支由本地 TypeSpec 定义。[事件示例](event-examples.json)给出具体值。
+实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。其中的 SDK 分支用于描述 MASS 对外传输的完整结构和校验[事件示例](event-examples.json)。SDK 分支的语义以上游合同为准。[^direction]
 
 ## 职责归属
 
@@ -65,65 +68,18 @@ EventStore 按成功持久追加顺序读取，同一批按输入顺序追加。
 
 EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 syncedEventId，尚无历史时为 null。ID 不可比较大小，不能计算差值或据此推断已追平；需要判断某个目标是否同步时必须核对该事件是否存在。分页游标独立于 eventId，不能互相代用。
 
-## 公共 Base
+## MASS 信封与持久化
 
-| 字段 | 规则 |
-|---|---|
-| namespace | Session 的 namespace，直接保存 |
-| sessionName | Session 的 metadata.name，直接保存 |
-| sessionId | 全局唯一的原生会话身份 |
-| eventId | SDK 实时事件保留原 UUID。MASS 控制事件使用独立 UUID |
-| type | Base 内统一声明的 SessionEventType |
-| time | SDK 实时事件保留原时间。MASS 控制事件使用对应的观察或生命周期时间 |
-| itemId | 条目事件提供的不透明身份；不解析成原生坐标 |
-| replay | 显式 load 的历史来源，loadId 及可证明原生记录/parent ID；不是当前运行控制上下文 |
-| _meta | 顶层可选扩展 map，键为 string，值可以是任意类型，即 Record<unknown>，对应 Go map[string]any |
-| payload | 由 type 唯一决定的业务结构 |
+| 字段 | MASS 的责任 |
+| --- | --- |
+| `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
+| `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
+| `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的控制或结算事件使用独立 UUID 和对应的观察时间。 |
+| `_meta` | 转发时保留 SDK 的 JSON 对象。MASS 接口允许的额外扩展值遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
-_meta 与 payload 同级，所有事件都可以携带，不在 payload 中重复定义；不再定义消息完成标志。完整消息与增量由事件 type 区分，不依赖扩展字段判断完成。这里的 unknown 是明确允许的任意值，不是待决占位，也不限定为字符串值或 JsonValue。
+EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。所有其他类型只参与实时交付或内部结算，包括 `session.unsupported_native_event` 和 `session.history_replay`。历史保存与发布时保留完整原始 payload 和条目身份，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
 
-_meta 是统一事件的一部分，Store 不把它移到独立表或要求消费者额外查询。具体传输或文件编码对扩展值的承载方式仍需定义，不能把编码失败解释为可以静默丢字段；也不能因此把本合同的 value 类型改成另一种受限类型。扩展 map 不授权输出凭据或 Runtime 私有恢复材料。
-
-SessionEvent 是按 type 判别的联合，每个分支固定 type 与对应 payload，公共信封继续复用 SessionEventBase。消息与思考始终共用 MessageEventPayload，但工具调用、工具结果、工具增量及各类会话通知分别约束必填字段。不再提供可任意组合 type 与 payload 的宽松 SessionEvent<Payload>。
-
-## 事件类型与 payload
-
-| type | payload | 持久化 |
-|---|---|---|
-| session.history_replay | HistoryReplayPayload：loadId、原生读取阶段及保留范围，可选错误 | 否 |
-| user.message / agent.message / agent.thinking | MessageEventPayload：messageId、完整 content，可选 phase | 是 |
-| agent.message_chunk / agent.thinking_chunk | MessageEventPayload：messageId、本次追加 content | 否 |
-| agent.tool_call | ToolCallEventPayload：id、SDK toolName/provider/kind、完整 rawInput 与可选描述 | 是 |
-| agent.tool_result | ToolResultEventPayload：id、SDK toolName/provider/kind、status 与可选实际输出 | 是 |
-| agent.tool_call_chunk | ToolChunkEventPayload：id、本次追加 content | 否 |
-| session.state_update | SessionStateEventPayload：previousState、state，可选 stopReason/error | 否 |
-| session.error | SessionErrorEventPayload：message，可选 reason | 否 |
-| session.info_update | SessionInfoEventPayload：title 或 updatedAt 至少一个 | 否 |
-| session.config_option_update | SessionConfigEventPayload：完整 configOptions 列表 | 否 |
-| session.available_commands_update | SessionCommandsEventPayload：availableCommands | 否 |
-| session.usage_update | SessionUsageEventPayload：used、size，可选 cost | 否 |
-| session.interaction_requested | InteractionRequestedEventPayload：interaction、request、blocking | 否 |
-| session.interaction_closed | InteractionClosedEventPayload：interaction、outcome，可选 reason | 否 |
-
-TypeSpec 检查 type/payload 配对、相应必填字段和普通条目事件的 itemId。它不证明业务事实真实、ID 属于原运行或工具已执行，也不自动验证全部业务不变量；这些仍由 SDK、relay、Service、Store 各自校验。MASS 的实时事件联合不含 `agent.plan`。
-
-条目相关的消息与工具事件提供 itemId。预览与完整事实使用相同 itemId；工具调用和结果共享 itemId，但具有不同 eventId，不能按 itemId 覆盖历史。会话更新无需虚构 itemId。统一模型不代表全部事件都进入历史；EventStore 只接收表中五种持久类型，并校验 eventId、sessionId 与名称归属。
-
-## 内容与工具语义
-
-消息、思考、工具结果及其增量使用同一 ContentBlock 数组。relay 保留原生内容和数组顺序，工具结果也直接交付这些内容块。具体结构见 [ContentBlock](../../shared/content-blocks.md)：采用 ACP 的 text/image/audio/resource/resource_link 五种类型，不增加 json 或公共 Base。message 与 thinking 在数据结构和处理规则上相同，只由事件 type 区分消息与思考的含义。二者都由 itemId/messageId 定位条目，chunk 与完整消息沿用相同身份；同一条目内部可以包含多个独立 ContentBlock，均按数组与事件交付顺序处理，不为 thinking 单独引入块坐标、通道或合并规则。
-
-工具的 `toolName/provider/kind` 是 SDK 必填身份，旧 MASS `name` 字段不再兼容；provider 为 agent、dynamic、mcp 或 `mcp:<server>`，kind 的允许值见 [ToolKind](session-events.tsp)。rawInput/rawOutput 是工具自身的动态业务值，TypeSpec 以 unknown 表达；不是额外的原生协议封装或恢复证据。工具 content 与消息 content 使用同一内容块数组，工具字段仍允许缺省以表达未提供内容。ToolEventFields 的 output 表达 availability、completeness 和可选 truncation；没有观察到的输出不伪造成空输出，显式 null、空字符串和字段缺失保持区别。JSON 预览采用直接内容块。
-
-调用参数完整不证明工具已经开始执行。completed、failed、declined 需要实际结果证据，否则使用 unknown。未提供输出时 availability=unavailable、completeness=unknown，不补 rawOutput/content；明确提供的空字符串仍是 provided。truncated 必须有已知截断证据并提供 retainedBytes，omittedBytes 只有确知时提供。retained 不承诺无限输出归档。
-
-## 增量与内存
-
-所有 *_chunk 都是追加事件，不是累计快照或替换操作；同一条目的片段按源交付顺序消费。文本片段追加到该条目的展示内容，工具参数片段可使用 text ContentBlock，不要求每个片段已是合法 JSON。非文本 ContentBlock 作为独立块按顺序追加，不拼接 Base64 或重写已交付内容。
-
-MASS 不跨事件积累 delta，不在内存重建完整消息，也不把 delta 同步到历史；只允许交付所需的有界队列。显示端若需要累积展示，由显示端自行负责。完整事件只来自原生完整观察，仍按原完整内容保存；只有 delta 而无完整事实的 adapter 本轮只提供实时预览，不靠消息结束、取消或断线拼出完整历史。这样不承诺仅流式输出的 Agent 一定有完整消息历史。
-
-完整消息与预览是同一条目的两种观察；完整消息到达时，显示端可用完整观察结束预览，但 MASS 不生成替换型 chunk。可用命令和配置列表是独立通知，各自遵守自身快照语义；“增量追加”不表示把这些列表持续拼接。
+relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收到完整事实才写入历史。显示端可自行累积预览。工具身份、输出可用性、截断和诊断原始数据的解释见 [SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。
 
 ## 状态投影
 
@@ -146,41 +102,13 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 
 会话更新只提供对应 type 的字段，不通过一个更新清空其他观察值。配置选项按 [ACP 风格模型](session-config.md) 支持 select、分组 select 与 boolean；configOptions 是完整列表快照，空数组表示清空。交互使用[独立请求与关闭事件](interactions.md)，通过原 InteractionRef 回答；不以 requires_action 字符串代替请求内容。事件类型存在不代表具体 Driver 已支持全部原生能力。
 
+断线后查询待决交互的合同仍待确认。持久格式版本和兼容边界见[存储绑定](../../bindings/storage.md)。
+
 ## JSON 实例预览
 
-可直接阅读 [event-examples.json](event-examples.json)，包含全部 17 种事件各一例。示例值维护在 [event-examples.tsp](event-examples.tsp) 的 @example 中，工具先编译检查其类型，再导出 JSON；JSON 文件为生成产物，不直接手改。
+[事件和内容块示例](event-examples.json)每个事件类型各有一例。修改 [TypeSpec 示例](event-examples.tsp) 后重新导出 JSON。示例校验覆盖分支、字段与值类型，行为验收需另外验证运行归属、发布和持久提交。
 
-示例 UUID、时间和内容固定，仅供预览，不代表 adapter 实际输出。普通编译检查覆盖类型赋值，不自动校验本页所有跨字段业务规则。JSON 的 contentBlocks 部分覆盖五种类型和两种内嵌资源分支，按共享 ContentBlock 声明编译检查。当前工具导出实际实例，不是 JSON Schema；顶层扩展 map 的任意值合同不因这些可 JSON 编码的例子而收窄。
-
-## 示例
-
-```json
-{
-  "namespace": "default",
-  "sessionName": "demo",
-  "sessionId": "s1",
-  "itemId": "msg_1",
-  "eventId": "c89c43a2-5f95-48da-b992-40515585c1b7",
-  "type": "agent.message",
-  "time": "2026-10-20T00:00:00Z",
-  "payload": {
-    "messageId": "msg_1",
-    "content": [{"type": "text", "text": "README 已检查。"}]
-  },
-  "_meta": {
-    "displayHint": "final",
-    "labels": ["review"]
-  }
-}
-```
-
-发布、持久保存和历史读取使用同一个事件结构，不为查询删除名称或重组 payload。历史同步仍保留 adapter 提供的 eventId/time，具体提交与恢复规则见[会话历史](../service/history.md)。
-
-## 剩余待决
-
-当前不增加思考块坐标，不在内存保存累计 delta，按 type 绑定 payload、独立交互和 ACP 风格配置选项均已有声明。动态业务值与扩展值的 JSON 编码见 [JSON-RPC 承载](../../bindings/jsonrpc.md#基础规则)；持久化编码、持久格式版本承载，以及断线后待决交互查询仍需单独定义。接口版本继续集中记录在 [TypeSpec 入口](../../typespec/README.md)，不从旧示例复制逐事件版本字段。
-
-[^direction]: 当前确认 type 位于公共信封、每种 type 绑定 payload，顶层 _meta 对应 map[string]any；删除消息完成标志。
+[^direction]: 项目负责人确认实时与历史共用事件信封，事件名称及元数据随事件保存。
 
 ## 显式回放来源
 
@@ -188,9 +116,7 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 
 ### Claude 条目身份与主会话历史映射（草案）
 
-Claude 将一个 response 中的可见文本、思考和工具分别作为条目交付。MASS 保留原生观察给出的不透明 `itemId`；消息的 `payload.messageId` 与条目 ID 一致。主会话文本和思考使用 `<responseId>:<blockIndex>`，子 Agent 的实时条目使用 `<parentToolUseId>:<responseId>:<blockIndex>`。原生 response ID、block index、子 Agent 的 parentToolUseId 在 `_meta.claude` 中可作诊断。Claude 省略 `payload.phase`。
-
-同一条目的完整内容结束自己的预览，允许没有先行 chunk。迟到的 chunk 不能重新打开已完成条目。只有预览时，停止帧、idle、EOF、断线或 aborted 帧均不能补全内容。工具调用、参数片段与结果沿用同一个 tool_use.id，各事件仍有独立 eventId。MASS 不解析或重算 SDK 实时事件的条目身份。
+实时转发保留 SDK 交付的不透明 `itemId`。Claude 如何为消息、思考和工具关联原生条目，由 [SDK 实时条目身份](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/item-identity.md)定义。
 
 显式导入只覆盖保留的主会话记录，按原生 record 及内容数组的顺序交付：
 

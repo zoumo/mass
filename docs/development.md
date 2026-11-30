@@ -26,7 +26,9 @@ the CUA MCP.
 Run `mise run validate-harness` to check that local Markdown links, images,
 reference definitions, and frontmatter `sources[].resource` links stay inside
 `harness/`. Relative paths start at the directory containing the Markdown
-file. External links are allowed. The check runs offline as part of
+file. A leading slash starts at the harness root. The check includes tracked
+Markdown and untracked Markdown visible to Git. Git-ignored files and directories
+are skipped. External links are allowed. The check runs offline as part of
 `check:static`; target existence and heading validity are outside its scope.
 
 ## Check the TypeSpec contracts

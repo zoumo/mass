@@ -84,7 +84,7 @@ interface CreationDriver {
 interface ResumptionDriver {
   validateInitialInput(input: SessionInput): void | OperationError;
 
-  /** 验证保存身份/cwd 后定向原会话；Claude 提交新输入后等待 init。
+  /** 按 SDK 合同恢复并核对原会话身份，在原绑定提交显式输入。
    * 实际观察原 ID/cwd 之前不返回成功或发布事实；失败清理不撤销业务效果。 */
   resumeSessionWithInput(
     sessionId: string,

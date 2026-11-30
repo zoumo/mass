@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -24,7 +25,11 @@ func TestHarnessBoundaries(t *testing.T) {
 		{"inline HTML", "a/page.md", "See <a href='../../outside.md'>guide</a>.", "../../outside.md"},
 		{"block HTML", "a/page.md", "<div>\n<img src=\"../../image.png\" />\n</div>", "../../image.png"},
 		{"source", "a/page.md", "---\r\nsources:\r\n  - resource: ../../outside.md\r\n---\r\n", "../../outside.md"},
+		{"single source", "a/page.md", "---\nsources: {resource: ../../outside.md}\n---", "../../outside.md"},
 		{"mixed source shapes", "root.md", "---\nsources: [42, {}, {resource: ../outside.md}]\n---", "../outside.md"},
+		{"bundle-root relative", "a/b/page.md", "[x](/other/page.md)", ""},
+		{"bundle-root escape", "a/b/page.md", "[x](/../outside.md)", "/../outside.md"},
+		{"absolute file URL", "root.md", "[x](file:///outside.md)", "file:///outside.md"},
 		{"local file URL", "root.md", "[guide](file:../guide.md)", "file:../guide.md"},
 		{"allowed links", "a/b/page.md", `---
 sources:
@@ -43,11 +48,11 @@ unrelated: ../../../not-a-source
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := newHarness(t)
 			source := filepath.Join(root, tc.source)
 			require.NoError(t, os.MkdirAll(filepath.Dir(source), 0o755))
 			require.NoError(t, os.WriteFile(source, []byte(tc.markdown), 0o600))
-			err := checkHarness(root)
+			err := checkHarness(t.Context(), root)
 			if tc.outside == "" {
 				require.NoError(t, err)
 				return
@@ -59,24 +64,50 @@ unrelated: ../../../not-a-source
 }
 
 func TestOnlyMarkdownFiles(t *testing.T) {
-	root := t.TempDir()
+	root := newHarness(t)
 	for _, ext := range []string{".tsp", ".html", ".svg", ".json", ".go", ".markdown"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "source"+ext), []byte("[example](../outside)"), 0o600))
 	}
 	outside := filepath.Join(t.TempDir(), "outside.md")
 	require.NoError(t, os.WriteFile(outside, []byte("[guide](../outside)"), 0o600))
 	require.NoError(t, os.Symlink(outside, filepath.Join(root, "alias.md")))
-	require.NoError(t, checkHarness(root))
+	require.NoError(t, checkHarness(t.Context(), root))
 }
 
 func TestSymlinkTargets(t *testing.T) {
-	root := t.TempDir()
+	root := newHarness(t)
 	require.NoError(t, os.Mkdir(filepath.Join(root, "nested"), 0o755))
 	require.NoError(t, os.Symlink("nested", filepath.Join(root, "inside")))
+	require.ErrorContains(t, checkHarness(t.Context(), filepath.Join(root, "inside")), "must be the harness directory")
 	require.NoError(t, os.Symlink("../absent", filepath.Join(root, "outside")))
 	source := filepath.Join(root, "page.md")
 	require.NoError(t, os.WriteFile(source, []byte("[x](inside/missing.md)"), 0o600))
-	require.NoError(t, checkHarness(root))
+	require.NoError(t, checkHarness(t.Context(), root))
 	require.NoError(t, os.WriteFile(source, []byte("[x](outside/missing.md)"), 0o600))
-	require.ErrorContains(t, checkHarness(root), "outside/missing.md")
+	require.ErrorContains(t, checkHarness(t.Context(), root), "outside/missing.md")
+}
+
+func newHarness(t *testing.T) string {
+	t.Helper()
+	repo := t.TempDir()
+	require.NoError(t, exec.CommandContext(t.Context(), "git", "init", "-q", repo).Run())
+	root := filepath.Join(repo, "harness")
+	require.NoError(t, os.Mkdir(root, 0o755))
+	return root
+}
+
+func TestHarnessGitIgnores(t *testing.T) {
+	root := newHarness(t)
+	page := []byte("[guide](../outside.md)")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "tracked.md"), page, 0o600))
+	require.NoError(t, exec.CommandContext(t.Context(), "git", "-C", root, "add", "--", "tracked.md").Run())
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".gitignore"), []byte("*.md\nnode_modules/\n!keep.md\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "ignored.md"), page, 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(root, "node_modules"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "node_modules", "keep.md"), []byte("[guide](../../outside.md)"), 0o600))
+	require.ErrorContains(t, checkHarness(t.Context(), root), "tracked.md")
+	require.NoError(t, os.Remove(filepath.Join(root, "tracked.md")))
+	require.NoError(t, checkHarness(t.Context(), root))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "keep.md"), page, 0o600))
+	require.ErrorContains(t, checkHarness(t.Context(), root), "keep.md")
 }

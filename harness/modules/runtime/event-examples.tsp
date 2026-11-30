@@ -172,6 +172,18 @@ namespace MASS.Design.Examples;
     #{
       sessionName: "demo",
       sessionId: "s1",
+      type: SessionEventType.unsupportedNativeEvent,
+      time: utcDateTime.fromISO("2026-10-16T10:00:00Z"),
+      payload: #{
+        agentType: "codex",
+        raw: #{ method: "hook/completed", params: #{ future: null } },
+      },
+      `namespace`: "default",
+      eventId: "c89c43a2-5f95-48da-b992-40515585c113",
+    },
+    #{
+      sessionName: "demo",
+      sessionId: "s1",
       type: SessionEventType.sessionInfoUpdate,
       time: utcDateTime.fromISO("2026-10-16T10:00:00Z"),
       payload: #{

@@ -3,7 +3,10 @@ type: Contract
 title: TypeSpec 合同入口
 description: MASS 的当前接口版本、模块声明、共享数据类型与绑定。
 status: stable
-interface_version: v0.3.8
+generated:
+  by: "codex/gpt-6"
+  at: "2026-11-30T13:42:20+00:00"
+interface_version: v0.3.9
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -25,4 +28,4 @@ sources:
 
 共享值包括[状态](../shared/states.tsp)、[配置与接受证据](../shared/types.tsp)、[输入与错误](../shared/models.tsp)、[历史分页](../shared/history-models.tsp)和[内容块](../shared/content-blocks.tsp)。
 
-[SessionEvent](../modules/runtime/session-events.tsp) 声明事件信封及各类 payload。[示例值](../modules/runtime/event-examples.tsp)与 [JSON 预览](../modules/runtime/event-examples.json) 展示事件和内容块。
+[SessionEvent](../modules/runtime/session-events.tsp) 声明 MASS 应用信封、历史控制事件与传输分支。透传的事件及 payload 由 [SDK 事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)定义。[示例值](../modules/runtime/event-examples.tsp)与 [JSON 预览](../modules/runtime/event-examples.json) 展示事件和内容块。

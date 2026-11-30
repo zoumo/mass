@@ -5,7 +5,7 @@ description: MASS 整体逻辑架构：外部入口、模块职责与依赖、�
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-10-19 20:10:29+08:00
+  at: "2026-10-19T20:10:29+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
