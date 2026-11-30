@@ -59,7 +59,7 @@ func OpenFile(dir string, readOnly bool) (*Store, error) {
 		}
 	}
 	// Check authority selection under writer ownership before creating file resources.
-	for _, name := range []string{".metadata-sqlite.json", "metadata-authority.sqlite"} {
+	for _, name := range []string{authorityMarker, authorityFile} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			return nil, errors.Join(s.Close(), errors.New("SQLite authority exists: explicit migration is required before selecting file"))
 		}
@@ -97,17 +97,13 @@ func (d snapshot) validate() error {
 	}
 	ids := map[string]resource.Session{}
 	for k, r := range d.Runtimes {
-		if k != r.Metadata.Name || r.Metadata.Namespace != "" || r.Metadata.UID == "" || r.Metadata.ResourceVersion == "" || r.Metadata.Generation == 0 || r.Metadata.CreatedAt.IsZero() {
-			return errors.New("invalid runtime record")
+		if err := validateRuntimeRecord(k, r); err != nil {
+			return err
 		}
 	}
 	for k, r := range d.Sessions {
-		if k != key(r.Metadata.Namespace, r.Metadata.Name) || !fileio.SafeComponent(r.Metadata.Namespace) || !fileio.SafeComponent(r.Metadata.Name) || r.Metadata.UID == "" || r.Metadata.ResourceVersion == "" || r.Metadata.Generation == 0 || r.Metadata.CreatedAt.IsZero() || resource.ValidateSessionID(r.Status.SessionID) != nil {
-			return errors.New("invalid session record")
-		}
-		// Service.Prepare fences unfamiliar states before opening admission.
-		if r.Status.State == "archived" {
-			return errors.New("invalid stored Session state: archived is unsupported")
+		if err := validateSessionRecord(k, r); err != nil {
+			return err
 		}
 		if _, ok := ids[r.Status.SessionID]; ok {
 			return errors.New("duplicate native session identity")
@@ -117,6 +113,30 @@ func (d snapshot) validate() error {
 	return nil
 }
 
+func validateRuntimeRecord(name string, r resource.Runtime) error {
+	m := r.Metadata
+	if name != m.Name || m.Namespace != "" || m.UID == "" || m.ResourceVersion == "" || m.Generation == 0 || m.CreatedAt.IsZero() {
+		return errors.New("invalid runtime record")
+	}
+	return nil
+}
+
+func validateSessionRecord(k string, r resource.Session) error {
+	m := r.Metadata
+	if k != key(m.Namespace, m.Name) || !validSessionIdentity(r) || m.UID == "" || m.ResourceVersion == "" || m.Generation == 0 || m.CreatedAt.IsZero() {
+		return errors.New("invalid session record")
+	}
+	// Service.Prepare fences unfamiliar states before opening admission.
+	if r.Status.State == "archived" {
+		return errors.New("invalid stored Session state: archived is unsupported")
+	}
+	return nil
+}
+
+func validSessionIdentity(r resource.Session) bool {
+	return fileio.SafeComponent(r.Metadata.Namespace) && fileio.SafeComponent(r.Metadata.Name) && resource.ValidateSessionID(r.Status.SessionID) == nil
+}
+
 func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -124,12 +144,12 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
-	replicaErr := s.sql.close()
+	sqlErr := s.sql.close()
 	if s.lock != nil {
 		err := syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
-		return errors.Join(replicaErr, err, s.lock.Close())
+		return errors.Join(sqlErr, err, s.lock.Close())
 	}
-	return replicaErr
+	return sqlErr
 }
 
 func (s *Store) usable(write bool) error {
@@ -140,7 +160,7 @@ func (s *Store) usable(write bool) error {
 		return store.ErrReadOnly
 	}
 	if s.uncertain {
-		return errors.New("outcome_unknown: reopen Store to reconcile file commit")
+		return errors.New("outcome_unknown: reopen Store to reconcile metadata commit")
 	}
 	return nil
 }
@@ -149,13 +169,7 @@ func (s *Store) next() (snapshot, error) {
 	if err := s.usable(true); err != nil {
 		return snapshot{}, err
 	}
-	if s.sql != nil {
-		if err := s.beginSQL(); err != nil {
-			return snapshot{}, err
-		}
-	}
-	// Mutations replace resources. commit detaches their dynamic values;
-	// history bodies are never part of a metadata candidate.
+	// File mutations replace resources. commit detaches their dynamic values.
 	next := s.data
 	next.Runtimes = maps.Clone(s.data.Runtimes)
 	next.Sessions = maps.Clone(s.data.Sessions)
@@ -197,7 +211,9 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.createRuntimeSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err
@@ -205,10 +221,7 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	if _, ok := n.Runtimes[r.Metadata.Name]; ok {
 		return r, store.ErrConflict
 	}
-	if r.Metadata.Namespace != "" || r.Metadata.Name == "" {
-		return r, runtime.InvalidArgument("invalid runtime key")
-	}
-	r.Metadata, err = initial(r.Metadata)
+	r.Metadata, err = initialRuntime(r.Metadata)
 	if err != nil {
 		return r, err
 	}
@@ -218,6 +231,13 @@ func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 		return resource.Runtime{}, err
 	}
 	return fileio.CopyValue(r)
+}
+
+func initialRuntime(m resource.Metadata) (resource.Metadata, error) {
+	if m.Namespace != "" || m.Name == "" {
+		return m, runtime.InvalidArgument("invalid runtime key")
+	}
+	return initial(m)
 }
 
 func (s *Store) GetRuntime(name string) (resource.Runtime, error) {
@@ -244,7 +264,9 @@ func (s *Store) UpdateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.updateRuntimeSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err
@@ -270,7 +292,9 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.createSessionSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err
@@ -284,10 +308,7 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 			return r, store.ErrConflict
 		}
 	}
-	if !fileio.SafeComponent(r.Metadata.Namespace) || !fileio.SafeComponent(r.Metadata.Name) || resource.ValidateSessionID(r.Status.SessionID) != nil {
-		return r, runtime.InvalidArgument("invalid session identity")
-	}
-	r.Metadata, err = initial(r.Metadata)
+	r.Metadata, err = initialSession(r)
 	if err != nil {
 		return r, err
 	}
@@ -296,6 +317,13 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 		return resource.Session{}, err
 	}
 	return fileio.CopyValue(r)
+}
+
+func initialSession(r resource.Session) (resource.Metadata, error) {
+	if !validSessionIdentity(r) {
+		return r.Metadata, runtime.InvalidArgument("invalid session identity")
+	}
+	return initial(r.Metadata)
 }
 
 func validateSessionRef(ref resource.SessionRef) error {
@@ -355,7 +383,9 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.updateSessionSQL(r)
+	}
 	n, err := s.next()
 	if err != nil {
 		return r, err
@@ -365,10 +395,7 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 	if !ok {
 		return r, store.ErrNotFound
 	}
-	if old.Status.SessionID != r.Status.SessionID {
-		return r, errors.New("native identity is immutable")
-	}
-	r.Metadata, err = updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), !fileio.Equal(old, r))
+	r.Metadata, _, err = updatedSession(old, r)
 	if err != nil {
 		return r, err
 	}
@@ -377,6 +404,15 @@ func (s *Store) UpdateSession(r resource.Session) (resource.Session, error) {
 		return resource.Session{}, err
 	}
 	return fileio.CopyValue(r)
+}
+
+func updatedSession(old, r resource.Session) (resource.Metadata, bool, error) {
+	if old.Status.SessionID != r.Status.SessionID {
+		return r.Metadata, false, errors.New("native identity is immutable")
+	}
+	changed := !fileio.Equal(old, r)
+	metadata, err := updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), changed)
+	return metadata, changed, err
 }
 
 // Reconcile reloads only this module's metadata under its original writer lock.

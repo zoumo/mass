@@ -54,6 +54,13 @@ func compareSessionPosition(a, b sessionPosition) int {
 	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 }
 
+func (s *Store) sessionCursorKey() string {
+	if s.sql != nil {
+		return s.sql.cursorKey
+	}
+	return s.data.CursorKey
+}
+
 func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, error) {
 	if err := resource.ValidateSessionState(q.State); err != nil {
 		return resource.SessionPage{}, err
@@ -79,10 +86,11 @@ func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, err
 	}
 	after := q.After
 	q.After, q.Limit = "", 0
+	cursorKey := s.sessionCursorKey()
 	var position sessionPosition
 	if after != "" {
 		var err error
-		position, err = decodeSessionCursor(s.data.CursorKey, after, q)
+		position, err = decodeSessionCursor(cursorKey, after, q)
 		if err != nil {
 			return empty, err
 		}
@@ -100,7 +108,7 @@ func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, err
 	}
 	page := resource.SessionPage{Items: items}
 	if more {
-		page.Next, err = encodeSessionCursor(s.data.CursorKey, q, sessionOrder(items[len(items)-1]))
+		page.Next, err = encodeSessionCursor(cursorKey, q, sessionOrder(items[len(items)-1]))
 		if err != nil {
 			return empty, err
 		}
@@ -161,7 +169,9 @@ func (s *Store) listFileSessions(q resource.SessionQuery, after sessionPosition,
 func (s *Store) DeleteRuntime(name, version string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.deleteRuntimeSQL(name, version)
+	}
 	n, err := s.next()
 	if err != nil {
 		return err
@@ -180,7 +190,9 @@ func (s *Store) DeleteRuntime(name, version string) error {
 func (s *Store) DeleteSession(ref resource.SessionRef, version string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	defer s.rollbackSQL()
+	if s.sql != nil {
+		return s.deleteSessionSQL(ref, version)
+	}
 	n, err := s.next()
 	if err != nil {
 		return err

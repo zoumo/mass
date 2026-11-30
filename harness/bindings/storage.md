@@ -21,7 +21,7 @@ sources:
 | MetaStore，配置 file | 完整资源文件 | 不要求维护元数据 SQL 副本 |
 | EventStore | 完整事件文件及恢复材料 | 完整事件查询副本，可从事件文件重建 |
 
-MetaStoreConfig.backend 在启动时选择 sqlite 或 file，默认 sqlite；同一次打开不双写两种权威。配置错误或所选后端不可用时明确失败，不静默回退。切换配置不迁移、合并或导入数据；已有数据必须先显式迁移和核验，迁移工具不在本轮范围。
+MetaStoreConfig.backend 在启动时选择 sqlite 或 file，默认 sqlite。每次打开只使用所选权威。配置错误或所选后端不可用时明确失败。切换后端前须单独迁移和核验已有数据。
 
 MetaStore 保存 Runtime 和 Session 的完整资源。Session 额外保存布尔字段 `archived`，用于列表可见性。Session.spec.runtimeRef 保存 Runtime 名称，不使用或比较 Runtime uid 作为跨资源归属。SQLite 后端以事务维护 CRUD、版本和唯一性，不要求权威资源文件；文件后端独立保证同样的公共语义。
 
@@ -31,9 +31,15 @@ Runtime.spec 顶层保存 Session 默认值 `features`、`mcpServers` 和 `permi
 
 业务校验 → 所选权威后端条件提交 → 返回成功。查询读取同一后端，不等待事件 SQL，不从 EventStore 推导完整资源。元数据 SQLite 必须按权威数据备份和恢复；不能从事件文件重建，也不能因事件 SQL 损坏而清空。文件后端所需的跨文件提交协议由该后端承担。
 
-SQLite 权威库使用格式 2。`session` 表在同一事务中保存完整资源 payload 和独立的 `archived` 布尔列。数据表为归档筛选提供 `(archived, namespace, name)` 索引，为全部记录的列表提供 `(namespace, name)` 唯一索引。Session 列表按 `(namespace, name)` 升序返回匹配页。Runtime 列表按 type 和 state 筛选并按名称排序。精确查询按资源唯一键读单行。
+SQLite 权威库使用格式 3。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表保留独立的 `archived` 布尔列、用于归档筛选的 `(archived, namespace, name)` 索引和用于全部列表的 `(namespace, name)` 唯一索引。Session 列表按 `(namespace, name)` 升序返回匹配页。Runtime 列表按 type 和 state 筛选并按名称排序。精确查询按资源唯一键读单行。
 
-打开 SQLite 时核对权威标记和数据库格式，并校验索引列与资源 payload 一致。格式 1 或其他不受支持的格式明确拒绝打开。使用格式 2 时选择新数据目录，原数据库文件原样保留。Session 列表的旧格式游标失效，客户端从第一页重新查询。
+SQLite 创建资源时直接插入一行，由唯一约束检查名称和 Session 原生 ID 冲突。更新和删除在同一事务中读取并校验目标行，再按唯一键和预期版本写入。目标行的版本、查询列与 payload 不一致时拒绝写入。常规写入只校验触及的行。提交结果未知时，当前 Store 拒绝后续读写，调用方须关闭并重新打开。
+
+新目录初始化为格式 3。正常打开要求权威标记与数据库均为格式 3，并校验全部资源的版本列、查询列和 payload 一致。
+
+格式 2 的权威库须在持有数据目录单写者锁时显式离线升级。升级校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，格式 2 下有效的 Session 列表游标可继续使用。
+
+升级接受数据库与标记均为格式 2、数据库为格式 3 且标记为格式 2，以及数据库与标记均为格式 3。升级重试时先校验格式 3 的权威，再完成标记更新。其他组合明确拒绝。操作见 [升级 SQLite MetaStore](../../massd/README.md#upgrade-a-sqlite-metastore)。
 
 ## 事件提交与读取
 
