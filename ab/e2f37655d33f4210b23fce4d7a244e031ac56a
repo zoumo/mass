@@ -1,0 +1,40 @@
+harness/bindings/go-events.md
+  s_bf8ca2478a4308::t_6385700ea65107 14,31,39
+harness/modules/runtime/session-defaults.md
+  s_bf8ca2478a4308::t_6385700ea65107 20
+harness/shared/content-blocks.md
+  s_bf8ca2478a4308::t_6385700ea65107 27,47
+harness/bindings/jsonrpc.md
+  s_bf8ca2478a4308::t_6385700ea65107 42,121
+harness/modules/runtime/events.md
+  s_bf8ca2478a4308::t_6385700ea65107 18,22,24,108,114,116,130,188-198,200-204
+  s_bf8ca2478a4308::t_14fd1fb71bcc74 199
+massd/docs/go-jsonrpc.md
+  s_bf8ca2478a4308::t_14fd1fb71bcc74 1-13
+massd/docs/native-history-sdk.md
+  s_bf8ca2478a4308::t_14fd1fb71bcc74 55-58
+harness/modules/runtime/session-config.md
+  s_bf8ca2478a4308::t_6385700ea65107 18,44,69,71-77,79,81,83
+massd/README.md
+  s_bf8ca2478a4308::t_14fd1fb71bcc74 121-122
+harness/bindings/go-jsonrpc.md
+  s_bf8ca2478a4308::t_14fd1fb71bcc74 4,10,12,14,16,18,20,22,24
+harness/modules/runtime/design.md
+  s_bf8ca2478a4308::t_6385700ea65107 83,87,95,105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "abe2f37655d33f4210b23fce4d7a244e031ac56a",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
