@@ -1,0 +1,32 @@
+.mise/tasks/test/acceptance
+  h_23989114018fcb 34,36
+.mise/tasks/test/system-integration
+  h_23989114018fcb 10-13,44,47-48,51-52,57,64
+README.md
+  h_23989114018fcb 74,79-81,85-87,92-95,148
+docs/assets/mass-superagent-architecture.svg
+  h_23989114018fcb 943,981-982,991-992,1070,1072
+docs/assets/superagent-architecture.svg
+  h_23989114018fcb 943,979-980,989-990,1066,1068
+massd/docs/acceptance.md
+  h_23989114018fcb 11,38
+massd/examples/sdkprobe/README.md
+  h_23989114018fcb 11
+superagent/docs/acceptance.md
+  h_23989114018fcb 31,40-60
+superagent/docs/core-component-integration.md
+  h_23989114018fcb 96-100
+superagent/triggers/README.md
+  h_23989114018fcb 65-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60440767a35b04ca3bb6a52479950f4944270293",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
