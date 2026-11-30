@@ -1,0 +1,49 @@
+superagent/pkg/core/roles.go
+  s_4360e6f94aff40::t_d8fd20b14b515b 224-227
+superagent/pkg/core/watchdog_evidence_test.go
+  s_4360e6f94aff40::t_57b62c2c58ac10 1-3,6,8-10,20,31
+  s_4360e6f94aff40::t_002bcf75218e8e 4-5,7,11-19,21-30
+superagent/pkg/core/watchdog_evidence.go
+  s_4360e6f94aff40::t_57b62c2c58ac10 177-180
+  s_4360e6f94aff40::t_002db004c8e193 58-67,94-105,120,122,145,188
+  s_4360e6f94aff40::t_f18e1ad675ac12 68-80,84-86,88-93,106-115,117-119,123-133,135-139,148-150,197-199,210-212
+  s_4360e6f94aff40::t_3b5b213d723ee3 121
+superagent/pkg/core/schema/0029-report-event-indexes.sql
+  s_4360e6f94aff40::t_002db004c8e193 1-4
+superagent/pkg/core/observer_topic_activity.go
+  s_4360e6f94aff40::t_d8fd20b14b515b 22,52-56,102,109,117,139,148
+  s_4360e6f94aff40::t_f18e1ad675ac12 110-111
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_4360e6f94aff40::t_7b452087304a72 53
+superagent/tests/componentintegration/core/observer_topic_activity_test.go
+  s_4360e6f94aff40::t_5d44e88f42f8a4 169-170,199,210
+  s_4360e6f94aff40::t_002bcf75218e8e 5,20-30,171-187,192-198,200-209,211-251
+  s_4360e6f94aff40::t_232a14e89a7a46 188-191
+  s_4360e6f94aff40::t_2b3772cde17ba7 252
+superagent/internal/watchdogfixture/watchdog.go
+  s_4360e6f94aff40::t_f18e1ad675ac12 108,110,114-115,122-127,130-132
+  s_4360e6f94aff40::t_f40bd76a1b880d 107,109
+  s_4360e6f94aff40::t_7b452087304a72 74,85
+superagent/pkg/core/observer_report_events.go
+  s_4360e6f94aff40::t_d8fd20b14b515b 1-27
+  s_4360e6f94aff40::t_232a14e89a7a46 28-31
+superagent/pkg/core/observer_topic_conversation.go
+  s_4360e6f94aff40::t_d8fd20b14b515b 48-52,54,57,77,101,136,143,150,156
+  s_4360e6f94aff40::t_f18e1ad675ac12 144-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b37c613f8941fcf8f1c2a0e169de09500a48ca30",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
