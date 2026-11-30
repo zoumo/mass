@@ -130,7 +130,8 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		evidence.ID != id || !runtime.EqualNativePath(evidence.Cwd, cwd) || !runtime.EqualNativePath(evidence.ConfigDir, config) || !filepath.IsAbs(evidence.Path) {
 		return errors.New("missing or mismatched Claude history source")
 	}
-	if err := d.vault.Save(id, address, spec, source.Native); err != nil {
+	// Open and load share the same recovery record for this Session.
+	if err := d.vault.Save(id, address, spec, map[string]string{"id": evidence.ID, "cwd": cwd}); err != nil {
 		return err
 	}
 
