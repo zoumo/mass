@@ -33,8 +33,9 @@ type Config struct {
 	ExternalURL      string                `mapstructure:"externalURL"`
 	ReadAllowedHosts []string              `mapstructure:"readAllowedHosts"`
 	// StorageMaxPages optionally bounds SQLite main database growth (4096-byte pages).
-	StorageMaxPages int                `mapstructure:"storageMaxPages"`
-	OpenObserve     *OpenObserveConfig `mapstructure:"openobserve"`
+	StorageMaxPages int                 `mapstructure:"storageMaxPages"`
+	MetricsQuery    *MetricsQueryConfig `mapstructure:"-"`
+	TraceQuery      *TraceQueryConfig   `mapstructure:"-"`
 	// ComposeTriggerStatus reads Trigger observations from the local supervisor.
 	ComposeTriggerStatus func(context.Context) TriggerStatuses `mapstructure:"-"`
 	WatchdogInterval     time.Duration                         `mapstructure:"-"`
@@ -69,6 +70,22 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err := yaml.NewDecoder(section).Decode(&fields); err != nil {
 		return c, problem("invalid_argument", "cannot read YAML configuration")
 	}
+	base, err := filepath.Abs(filepath.Dir(path))
+	if err != nil {
+		return c, err
+	}
+	resolve := func(p string) string {
+		if p != "" && !filepath.IsAbs(p) {
+			return filepath.Join(base, p)
+		}
+		if p != "" {
+			return filepath.Clean(p)
+		}
+		return p
+	}
+	if err := takeTelemetryQueryConfig(&c, fields, resolve); err != nil {
+		return c, err
+	}
 	// Viper normalizes keys in place. Validate this section against the original
 	// YAML fields so a case-insensitive duplicate cannot hide an invalid value.
 	remoteComputer, err := decodeRemoteComputer(fields)
@@ -101,28 +118,12 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err := decoder.Decode(fields); err != nil {
 		return c, problem("invalid_argument", "configuration contains unknown or invalid fields")
 	}
-	base, err := filepath.Abs(filepath.Dir(path))
-	if err != nil {
-		return c, err
-	}
-	resolve := func(p string) string {
-		if p != "" && !filepath.IsAbs(p) {
-			return filepath.Join(base, p)
-		}
-		if p != "" {
-			return filepath.Clean(p)
-		}
-		return p
-	}
 	c.DataDir = resolve(c.DataDir)
 	c.RemoteComputer = remoteComputer
 	if c.RemoteComputer != nil {
 		if err := c.RemoteComputer.resolvePaths(resolve); err != nil {
 			return c, err
 		}
-	}
-	if c.OpenObserve != nil {
-		c.OpenObserve.CredentialFile = resolve(c.OpenObserve.CredentialFile)
 	}
 	strict := func(d *mapstructure.DecoderConfig) {
 		d.ErrorUnused = true

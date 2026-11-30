@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/extensions/cua"
 	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/superagent/internal/telemetryquery"
 )
 
 type Server struct {
@@ -34,7 +35,8 @@ type Server struct {
 	observerCancel               context.CancelFunc
 	observerLife                 context.Context
 	observerTelemetry            *observerTelemetryGateway
-	observerTraces               *observerTraceReader
+	metricsQuery                 *telemetryquery.MetricsClient
+	traceQuery                   *telemetryquery.TraceClient
 	embeddedMassd                *massd.Instance
 	massdHTTP                    http.Handler
 	watchdogMu                   sync.RWMutex
@@ -53,6 +55,24 @@ const MassdMountPath = "/apis/massd"
 
 // StartWithContext starts Core and uses ctx for startup operations.
 func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (_ *Server, result error) {
+	metrics, err := openMetricsQuery(c.MetricsQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if result != nil {
+			metrics.Close()
+		}
+	}()
+	traces, err := openTraceQuery(c.TraceQuery)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if result != nil {
+			traces.Close()
+		}
+	}()
 	if c.Massd != nil {
 		if c.WatchdogInterval > 0 {
 			return nil, problem("invalid_argument", "Watchdog requires Core embedded MASS")
@@ -83,10 +103,6 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			gateway.close()
 		}
 	}()
-	traces, err := newObserverTraceReader(c.OpenObserve)
-	if err != nil {
-		return nil, err
-	}
 	store, err := OpenStore(c, options)
 	if err != nil {
 		return nil, err
@@ -126,7 +142,10 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}()
 	host, _, _ := net.SplitHostPort(c.Listen)
 	_, port, _ := net.SplitHostPort(l.Addr().String())
-	s := &Server{store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials, observerTelemetry: gateway, observerTraces: traces}
+	s := &Server{
+		store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials,
+		observerTelemetry: gateway, metricsQuery: metrics, traceQuery: traces,
+	}
 	if host != "" && net.ParseIP(host) == nil {
 		s.listenAuthority = net.JoinHostPort(host, port)
 	}
@@ -179,9 +198,8 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 			}
 		}()
 	}
-	if s.observerTraces != nil {
-		defer s.observerTraces.client.CloseIdleConnections()
-	}
+	defer s.metricsQuery.Close()
+	defer s.traceQuery.Close()
 	defer s.observerTelemetry.close()
 	// Shutdown closes admission before waiting for active requests. A timeout never
 	// closes SQLite underneath an active transaction; the process exits without a false receipt.
