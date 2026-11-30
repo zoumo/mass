@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -327,12 +329,26 @@ func TestReportReminderReportAndCancellationFences(t *testing.T) {
 			req := core.ReportRequest{OperationID: "report", Kind: "ready", Summary: "Work was completed before a reminder was needed.", GoalRevision: work.SessionBinding.StartGoalRevision}
 			token := corefixture.RoleToken(t, f, b)
 			if scenario == "report-first" {
-				submitConcurrentReport(t, p, token, req, gate, release, first, sub)
+				report := submitConcurrentReport(t, p, token, req, gate, release, first, sub)
 				deliverReminderTestReport(t, p, peer, topicBinding)
 				ended := waitIssueObservation(t, p, work.SessionBinding, "ended")
 				require.False(t, ended.ReminderScheduled)
 				require.Equal(t, "report_received", ended.ReminderEligibility)
 				require.Empty(t, corefixture.WorkEvents(t, p, reportReminder))
+				done := mcpWork[core.WorkReceipt](t, topic, "issue_complete", core.CompleteIssueRequest{
+					IssueID: work.Issue.ID, CompleteRequest: acceptance("accept", work.Issue.Revision, report.ID),
+				})
+				require.Equal(t, "completed", done.Issue.Status)
+				stop := corefixture.WaitObservedStop(t, p, "session-bindings", b.ID)
+				require.Equal(t, "noActiveWork", stop.Receipt.Result)
+				require.Equal(t, "already_ended", stop.WorkState)
+				require.Empty(t, stop.ObservationGap)
+				code, body := corefixture.Request(t, http.MethodGet, p.Endpoint, "/status", "", nil)
+				require.Equal(t, http.StatusOK, code)
+				var status struct{ Core core.CoreStatus }
+				require.NoError(t, json.Unmarshal(body, &status))
+				require.Zero(t, status.Core.UnknownStops)
+				require.Nil(t, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).Close)
 				return
 			}
 			require.NoError(t, os.Remove(release))
@@ -361,7 +377,7 @@ func TestReportReminderReportAndCancellationFences(t *testing.T) {
 	}
 }
 
-func submitConcurrentReport(t *testing.T, p *corefixture.Process, token string, req core.ReportRequest, gate, release string, first nativeSubmitCall, sub *client.Subscription) {
+func submitConcurrentReport(t *testing.T, p *corefixture.Process, token string, req core.ReportRequest, gate, release string, first nativeSubmitCall, sub *client.Subscription) core.Report {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
@@ -374,6 +390,7 @@ func submitConcurrentReport(t *testing.T, p *corefixture.Process, token string, 
 	nextNativeMethod(t, sub, "turn/completed")
 	corefixture.WriteFile(t, release, "")
 	require.NoError(t, <-response)
+	return corefixture.RoleWork[core.Report](t, p, token, "submit_report", req)
 }
 
 func deliverReminderTestReport(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, topic core.SessionBinding) {

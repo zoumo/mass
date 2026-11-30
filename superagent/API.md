@@ -672,10 +672,12 @@ show `stop.status` (`requested`, `dispatching`, `observed`, `blocked` or
 and any gap. Stop control is scheduled ahead of the binding's next input and
 does not wait for the input aggregation window. An interrupted in-flight stop
 remains unknown across restart. The stop observer records Session state
-separately from the Issue Session's input observation. Cancel acknowledgment,
-no-active-work, idle and EOF leave `stop.workState` unknown. A verified resource release
-appears as `close` on the retired SessionBinding. Its method,
-time and massd resource version are available separately from the turn outcome.
+separately from the Issue Session's input observation. If Core observed the
+Issue Session's latest work end before the stop request and cancel returns
+`noActiveWork`, `stop.workState` is `already_ended`. Other cancel acknowledgments,
+idle events, and EOF leave the work state unknown. A verified resource release
+appears as `close` on the retired SessionBinding with its method, time, and
+massd resource version.
 
 Reopening preserves historical acceptance and blocker records. An Issue moves
 to pending or stays blocked by open blockers. A later explicit start creates

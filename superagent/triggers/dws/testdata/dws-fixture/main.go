@@ -300,14 +300,27 @@ func reaction(dir string, args []string) {
 			os.Exit(2)
 		}
 	}
+	_, displayNamesErr := os.Stat(filepath.Join(dir, "reaction-display-names-"+message))
 	if read != "" {
+		rows := make([]map[string]any, 0, len(emotions))
+		for _, emotion := range emotions {
+			users := make([]any, 0, len(emotion.Users))
+			for _, user := range emotion.Users {
+				if displayNamesErr == nil {
+					users = append(users, "DingTalk Display Name")
+				} else {
+					users = append(users, map[string]string{"openDingTalkId": user})
+				}
+			}
+			rows = append(rows, map[string]any{"emoji": emotion.Emoji, "replyUsers": users})
+		}
 		writeResult(map[string]any{"success": true, "result": map[string]any{
-			"messages": []map[string]any{{"openMessageId": message, "emotionReplyList": emotions}},
+			"messages": []map[string]any{{"openMessageId": message, "emotionReplyList": rows}},
 		}})
 		return
 	}
 	emoji, remove := flag(args, "--emoji"), args[0] == "+messages-remove-emoji"
-	if (emoji != "思考" && emoji != "OK") || flag(args, "--conversation-id") == "" || !slices.Contains(args, "--yes") {
+	if (emoji != "思考" && emoji != "Done") || flag(args, "--conversation-id") == "" || !slices.Contains(args, "--yes") {
 		os.Exit(2)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "block-reaction-"+message)); err == nil {
@@ -336,6 +349,10 @@ func reaction(dir string, args []string) {
 	}
 	if err := os.Rename(path+".next", path); err != nil {
 		os.Exit(2)
+	}
+	if displayNamesErr == nil {
+		writeResult(map[string]any{"success": true, "result": map[string]any{"retryable": false}})
+		return
 	}
 	// The write applied, but the CLI acknowledgement was lost.
 	os.Exit(1)
