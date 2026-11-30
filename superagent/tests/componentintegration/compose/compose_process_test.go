@@ -586,13 +586,13 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 				http.Error(w, "unexpected OpenObserve request", http.StatusBadRequest)
 				return
 			}
-			_, _ = fmt.Fprintf(w, `{"hits":[{"trace_id":%q,"span_id":"5b147a1058d5e09f","operation_name":"fixture-span","start_time":1795196579345675000,"duration":1000}]}`, traceID)
+			_, _ = fmt.Fprintf(w, `{"hits":[{"trace_id":%q,"span_id":"5b147a1058d5e09f","operation_name":"fixture-span","start_time":%d,"duration":1000}]}`, traceID, time.Now().Add(-time.Second).UnixNano())
 		}))
 		t.Cleanup(upstream.Close)
-		config := composeFixtureConfig("127.0.0.1:0", false, false) + fmt.Sprintf(`  openobserve:
+		config := composeFixtureConfig("127.0.0.1:0", false, false) + fmt.Sprintf(`  traceQuery:
+    backend: openobserve
     endpoint: %q
-    organization: fixture_org
-`, upstream.URL+"/observability/")
+`, upstream.URL+"/observability/api/fixture_org")
 		first := startComposeProcess(t, binary, dir, config, "PATH="+dir)
 		startup := first.startup(t)
 		trace := composeHTTPBody(t, startup.Endpoint+"/apis/core/v1/telemetry/traces/"+traceID)

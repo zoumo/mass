@@ -328,10 +328,9 @@ Operator clients on a direct trusted Core connection. Set `externalURL` to
 the origin role Sessions use for MCP.
 
 If you used `observerAllowedHosts`, use `readAllowedHosts` for additional
-direct Core resource read hosts. Rename `telemetryQuery` or `observerTrace` to
-`openobserve` in existing Core configurations. In Compose, use
-`core.openobserve`. Keep the credential file on the Core host. See the
-[OpenObserve setup](telemetry/README.md#query-process-and-go-runtime-metrics).
+direct Core resource read hosts. Replace `openobserve` with `metricsQuery` and
+`traceQuery` when upgrading an existing configuration. In Compose, put both
+sections under `core`. Follow the [query migration steps](telemetry/README.md#migrate-openobserve-query-configuration).
 
 ### Develop the Web locally
 

@@ -90,10 +90,13 @@ Tool attempt metrics are independent of trace sampling.
 
 ## Query process and Go runtime metrics
 
-To query OpenObserve from Superagent Web, set `openobserve` in the
-[Core configuration](../config.example.yaml) or `core.openobserve` in the
-[Compose configuration](../compose.example.yaml). Set `endpoint` to the
-OpenObserve HTTP or HTTPS base URL. Include the path prefix if a proxy uses one.
+Set `metricsQuery.endpoint` to the base URL of a Prometheus-compatible HTTP
+API. For OpenObserve use `http://127.0.0.1:15080/api/default/prometheus`.
+Keep any proxy prefix and replace `default` with your organization.
+Core appends `/api/v1/query_range`. Set the section at the top level for
+[`serve`](../config.example.yaml) and under `core` for
+[`compose`](../compose.example.yaml).
+
 In **Metrics**, filter process charts by service and instance. For MCP
 failure rate, group or filter by role, tool, or action. The denominator
 includes all outcomes.
@@ -117,6 +120,99 @@ go_goroutine_count{service_name=~"massd|superagent-core"}
 A missing OS sample produces a gap. Use the [process collectors](../../massd/pkg/processmetrics/)
 for instrument names and units. Use deployment monitoring for host, container,
 and Agent subprocess measurements.
+
+### Send Core metrics directly to Prometheus
+
+Save the following in `prometheus.yaml`. This configuration was tested with
+Prometheus 3.16.0. The translation strategy keeps the metric names used by the
+Core charts. The promoted attributes supply the chart labels `service_name`
+and `service_instance_id`.
+
+```yaml
+otlp:
+  translation_strategy: UnderscoreEscapingWithoutSuffixes
+  promote_resource_attributes:
+    - service.name
+    - service.instance.id
+  convert_histograms_to_nhcb: false
+```
+
+Start Prometheus on the loopback interface with its OTLP receiver enabled.
+
+```sh
+prometheus --config.file=prometheus.yaml --storage.tsdb.path=./prometheus-data \
+  --web.listen-address=127.0.0.1:9090 --web.enable-otlp-receiver
+```
+
+Set `metricsQuery.endpoint: http://127.0.0.1:9090` in the Core YAML. Run
+`superagent serve` or `superagent compose` with these variables.
+
+```sh
+export OTEL_METRICS_EXPORTER=otlp
+export OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://127.0.0.1:9090/api/v1/otlp/v1/metrics
+```
+
+The Core charts query these metric names and units. Keep the histogram in
+classic `_count` and `_bucket` form and export cumulative data.
+
+| Chart | Prometheus metric | Chart unit |
+| --- | --- | --- |
+| CPU | `process_cpu_time` | CPU seconds per second |
+| RSS | `process_memory_usage` | Bytes |
+| Goroutines | `go_goroutine_count` | Goroutines |
+| File descriptors | `process_unix_file_descriptor_count` | Open file descriptors |
+| MCP call rate | `superagent_mcp_tool_duration_count` | Calls per second |
+| MCP failure rate | `superagent_mcp_tool_duration_count` | Fraction from 0 to 1 |
+| MCP P95 | `superagent_mcp_tool_duration_bucket` | Seconds |
+
+Process charts use `service_name` and `service_instance_id`. MCP charts
+select `service_name="superagent-core"` and use `superagent_role`,
+`superagent_tool`, `superagent_action`, and `superagent_outcome`. If your
+deployment uses a different naming convention, use collector transforms or
+recording rules to expose these metric and label names.
+See the [Prometheus OTLP receiver guide](https://prometheus.io/docs/guides/opentelemetry/).
+
+### Migrate OpenObserve query configuration
+
+Replace the legacy `openobserve` section before starting the new binary.
+Core rejects the legacy key even when its value is empty or the new sections
+are present.
+
+The following example keeps the original OpenObserve backend and a custom
+trace stream. For Compose, indent both sections under `core`.
+
+```yaml
+metricsQuery:
+  endpoint: http://127.0.0.1:15080/api/default/prometheus
+  credentialFile: ./secrets/openobserve-login.txt
+traceQuery:
+  backend: openobserve
+  endpoint: http://127.0.0.1:15080/api/default
+  stream: mass_traces
+  credentialFile: ./secrets/openobserve-login.txt
+```
+
+| Legacy field | New configuration |
+| --- | --- |
+| `endpoint` | Keep the original URL and any proxy prefix. Append `/api/<organization>` for `traceQuery.endpoint`. Append `/prometheus` to that URL for `metricsQuery.endpoint`. |
+| `organization` | Use the organization name in each endpoint. Use `default` if the old field was empty or omitted. |
+| `stream` | Copy a custom stream to `traceQuery.stream`. Omit the field for the `default` stream. |
+| `credentialFile` | Copy the path into each section that needs Basic Auth. Resolve relative paths from the YAML location. Both sections may use the same private regular file with the username and password on separate lines. |
+
+1. Save the old binary and YAML as a pair. Prepare a separate copy of the
+   YAML with the new sections. Include either section independently if you
+   only need one query. Query configuration is independent of OTLP export.
+2. Start the new binary with the new YAML and an isolated data directory.
+   Read a known Trace ID and a Metrics window with samples through the
+   [Core telemetry API](../API.md#telemetry-and-resource-associations).
+   A valid request to an omitted query returns `409`.
+3. Deploy the new binary and YAML together. Read both configured queries
+   again. If validation fails, restore the old binary and old YAML together.
+
+With the same OpenObserve endpoints and stream, existing spans and metrics
+remain available from their original backend. A different backend can only
+return data that it has received.
 
 ## Enable Superagent Web telemetry
 
@@ -146,9 +242,14 @@ sum by (superagent_observer_view) (superagent_observer_view_duration_count{servi
 
 ## Find a trace from a Core record
 
+For OpenObserve, set `traceQuery.backend: openobserve` and use the HTTP or
+HTTPS organization URL for `traceQuery.endpoint`. Keep any proxy prefix.
+Set `traceQuery.stream` if the spans are stored in a stream other than
+`default`.
+
 Open a Message, Internal Event, Scheduled Task, SessionBinding, or Outbox record
 in Superagent Web Diagnostics. Select its Trace ID to open the waterfall
-when `openobserve` is configured.
+when `traceQuery` is configured.
 Core saves the trace association with its business record when tracing is
 enabled and reads saved associations after export is disabled. A singleton
 dispatch continues its source trace. A batch links the source traces, so search

@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"reflect"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -35,7 +34,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 		Path: telemetryTracePath + "/{traceId}", OperationID: "getTelemetryTrace", Summary: "Read a Trace",
 		Tags: []string{"Telemetry"}, Responses: traceResponses,
 	}, func(ctx context.Context, in *telemetryTraceInput, _ bool) (telemetryTrace, error) {
-		return s.observerTraces.read(ctx, in.TraceID, url.Values{"at": {in.At}})
+		return s.readTrace(ctx, in.TraceID, in.At)
 	})
 
 	performanceResponses := api.readResponses(api.schema(reflect.TypeFor[telemetryPerformance]()), false)
@@ -58,7 +57,7 @@ func (s *Server) registerTelemetryResources(api *httpAPI) {
 		},
 	}
 	readPerformance := s.observeResourceHTTP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		result, err := s.observerTraces.performance(r.Context(), r.URL.Query())
+		result, err := s.performance(r.Context(), r.URL.Query())
 		if err != nil {
 			s.fail(w, err)
 			return
