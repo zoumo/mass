@@ -368,6 +368,8 @@ bin/superagent observe trigger-messages --thread-id 'dws:example'
 bin/superagent observe router-messages --message-id mass-m1
 bin/superagent observe outbox-messages --message-id mass-m1
 bin/superagent observe topic-activity mass-t1 --filter message
+bin/superagent observe issues mass-t1-i1
+bin/superagent observe reports mass-t1-i1-r1 --issue-id mass-t1-i1
 ```
 
 See [the Core API](API.md) for the resource contract.

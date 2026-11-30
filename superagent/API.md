@@ -132,7 +132,7 @@ Brackets indicate an optional detail path.
 | Topic activity and conversation | `/apis/core/v1/topics/{topicId}/activity` |
 | Issues | `/apis/core/v1/issues[/{issueId}]` |
 | Current Issue facts | `/apis/core/v1/issues/{issueId}?view=summary` |
-| Reports | `/apis/core/v1/reports[/{reportId}]` |
+| Issue Report | `/apis/core/v1/issues/{issueId}/reports/{reportId}` |
 | Internal Events | `/apis/core/v1/internal-events[/{eventId}]` |
 | Session Bindings | `/apis/core/v1/session-bindings[/{bindingId}]` |
 | Stored Session history | `/apis/core/v1/session-bindings/{bindingId}/history` |
@@ -144,6 +144,11 @@ Brackets indicate an optional detail path.
 Percent-encode the Thread ID as one path segment. Topic and Issue details
 contain PR links. Thread details contain subscriptions. Trigger Message
 details contain routing relations.
+
+Issue details return `reports` in submission order across Session Bindings. Issue lists omit Report bodies. To read one Report,
+supply its Issue ID and full Report ID in the detail path. A missing Issue or
+a Report outside that Issue returns `not_found`. The former top-level Reports
+collection and detail paths return HTTP 404.
 
 The Issue summary includes the current goal, its revision, and the current
 Session Binding ID. It exposes blockers and completion as `blocked` and
@@ -248,8 +253,9 @@ event, its Issue and the recipient `sessionBindingId`. Their
 `dispatchKind` identifies startup, continuation, goal notification or context
 supplement. Read the internal event for its full content and references.
 Report rows identify the saved Report, Issue, SessionBinding and notification
-event. Read the Report for its complete body and the Issue for recorded
-acceptance. A notification retry keeps the same Report row.
+event. Use the row's `issueId` and `reportId` to read the complete Report.
+Read the Issue for recorded acceptance. A notification retry keeps the
+same Report row.
 An exact `eventId` within a Topic returns a single row in the standard page
 envelope. `limit` defaults to 20 and accepts 1–200. Continuation cursors bind the
 query scope and first-page watermarks.
@@ -285,8 +291,8 @@ and the Session acceptance timestamp.
 
 Lists return `{"items":[...],"nextCursor":"opaque"}`. Default limit 50,
 valid range 1–200. Trigger Messages and Outbox history accept an exact
-`threadId`. Issues and Outbox history accept `topicId`. Reports,
-Session Bindings, and Internal Events accept `issueId`. Internal Events and
+`threadId`. Issues and Outbox history accept `topicId`. Session Bindings
+and Internal Events accept `issueId`. Internal Events and
 Outbox history accept `messageId`. Issues accept `messageId` to select Issues
 with matching materials across Topics. Supply one parent filter at a time.
 Message-filtered Issue and Internal Event previews include available Topic
@@ -315,9 +321,11 @@ state. Malformed or scope-mismatched cursors fail. Set `order=newest` on
 supported collections for descending time and ID order. Follow a continuation
 cursor with the same order.
 
-Run `superagent observe --help` for CLI collections, and request the chosen
-collection's `--help` for filters. The CLI accepts an HTTP or HTTPS origin
-and uses the same read API without loading the Trigger configuration or tokens.
+Run `superagent observe --help` for available commands. To read a single
+Report, use `superagent observe reports REPORT_ID --issue-id ISSUE_ID`. To
+read that Issue's Report history, use `superagent observe issues ISSUE_ID`.
+The CLI accepts an HTTP or HTTPS origin and uses the same read API without
+loading the Trigger configuration or tokens.
 
 `Host` must match the connection's local endpoint or the hostname configured in
 `listen` with the listener's actual port. `readAllowedHosts` adds exact `Host`
@@ -533,6 +541,12 @@ mutation.
 
 ### Topic tools
 
+Call `get_report` with both `issueId` and `reportId` to read a Report. The
+Topic must own the Issue, and the Report must belong to that Issue. An
+unmatched pair or an Issue outside the Topic returns `not_found`. To read
+the Issue's Report history in submission order, call `get_issue` with
+`issueId` and `include: ["reports"]`.
+
 For tool arguments, use [role MCP discovery](#role-mcp-and-source-scope). A
 new Topic uses `create.goal` or falls back to the description or title.
 An Issue inherits the Topic workspace unless the request supplies an existing
@@ -618,8 +632,8 @@ reference to the Issue and Report. A Report is current when its binding and
 goal revision match the current Issue and it was submitted before the binding
 retired. A Report from a retired binding uses its saved goal revision bounds
 and is marked `historical`. Both historical Reports and Reports for a prior
-goal revision send `context_supplement`. Topic `get_report`, the Agent report
-view and the Core Reports collection compute `current` at read time.
+goal revision send `context_supplement`. Core computes `current` at read time
+for single Reports and for Reports in an Issue's history.
 Topic owns acceptance.
 
 ### Issue Session observation and report reminder
@@ -712,7 +726,9 @@ For a Topic `routed_message`, Core may inline short content, matched quoted
 answers, and associated Issue context. Use `get_message` to read a referenced
 Message, its source facts, and any available quote association. When handling
 `report_submitted`, check whether the Report is current and verify its evidence
-against the current Issue goal. Use `get_report` and `get_issue` for readback.
+against the current Issue goal. Pass the Report reference's `issue_id` as
+`issueId` and its `id` as `reportId` to `get_report`. Compare the reference's
+`goal_revision` with the current goal revision from `get_issue`.
 
 Issue Session startup and update events can include the current Issue
 snapshot, with goal, `goalRevision`, blockers, and material references.
