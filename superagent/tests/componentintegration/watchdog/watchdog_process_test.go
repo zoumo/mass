@@ -50,7 +50,7 @@ func TestWatchdogProcess(t *testing.T) {
 		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 		require.Equal(t, "finding", result.Status, "%+v", result)
 		require.Equal(t, "suspected_missed_acceptance", result.Reason)
-		require.Equal(t, "mass-t1-i9-r1", result.ReportID, "the oldest eligible notification is on the second page")
+		require.Equal(t, "mass-t1-i9-r1", result.ReportID, "over 50 earlier notifications are ineligible")
 		require.Equal(t, "mass-t1-i9", result.IssueID)
 		require.Equal(t, "mass-t1", result.TopicID)
 		require.Equal(t, 1, result.GoalRevision)

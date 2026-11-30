@@ -45,19 +45,16 @@ const conversationEvents = `
   AND json_extract(d.recipient,'$.kind')='issue' AND json_extract(d.refs,'$[0].kind')='issue'
   AND d.rowid<=:internalEvents AND i.seq<=:issues AND (:topic='' OR i.topic_id=:topic)
  UNION ALL
- SELECT i.topic_id,'report',r.created_at,r.id,
- json_object('actor','issue','recipient','topic','reportId',r.id,'issueId',i.id,
-  'sessionBindingId',r.session_binding_id,'historical',json(r.body->'$.historical'),
-  'title',json_extract(i.body,'$.title'),'reportKind',json_extract(r.body,'$.kind'),
-  'summary',substr(json_extract(r.body,'$.summary'),1,240),'eventId',json_extract(r.body,'$.eventId'))
- FROM issues i JOIN reports r ON r.issue_id=i.id
- WHERE r.seq<=:reports AND i.seq<=:issues
-  AND (:topic='' OR i.topic_id=:topic)`
+ SELECT topic_id,'report',report->>'$.createdAt',report->>'$.id',
+ json_object('actor','issue','recipient','topic','reportId',report->>'$.id','issueId',issue_id,
+  'sessionBindingId',report->>'$.sessionBindingId','historical',json(report->'$.historical'),
+  'title',title,'reportKind',report->>'$.kind','summary',substr(report->>'$.summary',1,240),
+  'eventId',report->>'$.eventId') FROM report_facts`
 
-const conversationFacts = `WITH events(topic_id,kind,at,ref,detail) AS (` + conversationEvents + `),
+const conversationFacts = `events(topic_id,kind,at,ref,detail) AS (` + conversationEvents + `),
  facts AS (SELECT *,kind||'/'||ref AS event_id FROM events)`
 
-const conversationPage = conversationFacts + `
+const conversationPage = scopedReportFacts + conversationFacts + `
  , page AS (SELECT * FROM facts WHERE (:filter='all' OR kind=:filter) AND (:event='' OR event_id=:event)
   AND (:afterAt='' OR (at,event_id)<(:afterAt,:afterID))
  ORDER BY at DESC,event_id DESC LIMIT :limit)`
@@ -77,7 +74,7 @@ var (
  FROM page ORDER BY at DESC,event_id DESC`
 )
 
-const conversationTopics = conversationFacts + `,
+const conversationTopics = allReportFacts + conversationFacts + `,
  recent AS (SELECT topic_id,max(at) AS last_message_at FROM facts WHERE kind<>'issue_created' GROUP BY topic_id),
  ranked AS (
   SELECT t.id,t.body,t.created_at,r.last_message_at,
@@ -101,7 +98,7 @@ type conversationCursor struct {
 	Topics         int64  `json:"topics"`
 	Issues         int64  `json:"issues"`
 	InternalEvents int64  `json:"internalEvents"`
-	Reports        int64  `json:"reports"`
+	Version        int    `json:"version"`
 	At             string `json:"at"`
 	ID             string `json:"id"`
 }
@@ -136,25 +133,27 @@ func (s *Store) topicConversation(ctx context.Context, q url.Values) (Page, erro
 		return p, storageError()
 	}
 	defer func() { _ = tx.Rollback() }()
-	c := conversationCursor{conversationScope: scope}
+	c := conversationCursor{Version: reportTimelineVersion, conversationScope: scope}
 	if cursorToken != "" {
 		var next conversationCursor
 		data, err := base64.RawURLEncoding.DecodeString(cursorToken)
 		if err != nil || json.Unmarshal(data, &next) != nil || next.conversationScope != scope || next.At == "" || next.ID == "" {
 			return p, problem("invalid_argument", "invalid or mismatched Topic conversation cursor")
 		}
+		if next.Version != reportTimelineVersion {
+			return p, problem("invalid_argument", "Topic conversation cursor expired; restart from the first page")
+		}
 		c = next
 	} else if err := tx.QueryRowContext(ctx, `SELECT
  (SELECT coalesce(max(seq),0) FROM topics),
  (SELECT coalesce(max(seq),0) FROM issues),
- (SELECT coalesce(max(rowid),0) FROM internal_events),
- (SELECT coalesce(max(seq),0) FROM reports)`).Scan(&c.Topics, &c.Issues, &c.InternalEvents, &c.Reports); err != nil {
+ (SELECT coalesce(max(rowid),0) FROM internal_events)`).Scan(&c.Topics, &c.Issues, &c.InternalEvents); err != nil {
 		return p, storageError()
 	}
 	query := conversationTopics
 	args := []any{
 		sql.Named("topic", scope.Topic), sql.Named("issues", c.Issues), sql.Named("internalEvents", c.InternalEvents),
-		sql.Named("reports", c.Reports), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1),
+		sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1),
 	}
 	if scope.Topic == "" {
 		args = append(args, sql.Named("topics", c.Topics), sql.Named("search", scope.Search))

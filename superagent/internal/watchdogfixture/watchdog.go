@@ -71,7 +71,7 @@ func SeedReports(t *testing.T, db *sql.DB) {
 	_, err = tx.ExecContext(ctx, `INSERT INTO topics(created_at,body,creation_key,creation_digest)
  VALUES(?1,'{"title":"Fixture Topic","status":"active"}','fixture','')`, at.Format(time.RFC3339Nano))
 	require.NoError(t, err)
-	for n := 1; n <= 9; n++ {
+	for n := 1; n <= 10; n++ {
 		id := fmt.Sprintf("mass-t1-i%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
 		issue := core.Issue{
@@ -82,7 +82,7 @@ func SeedReports(t *testing.T, db *sql.DB) {
 				ID: id + "-r1", TopicID: "mass-t1", IssueID: id, SessionBindingID: binding,
 				Revision: 1, Kind: "ready", Summary: "Fixture output checked.",
 				Details:   "The fixture's results are ready for acceptance.",
-				CreatedAt: at.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano), Sequence: int64(n), EventID: event,
+				CreatedAt: at.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano), EventID: event,
 			}},
 		}
 		sent, status, recipient := at, "sent", "mass-t1"
@@ -104,26 +104,32 @@ func SeedReports(t *testing.T, db *sql.DB) {
 			recipient = "unrelated-topic"
 		case 8:
 			sent = at.Add(90 * time.Minute)
-			for seq := 10; seq < 60; seq++ {
-				issue.Reports = append(issue.Reports, core.Report{
-					ID: fmt.Sprintf("%s-extra-%d", id, seq), Sequence: int64(seq), Kind: "progress",
-					CreatedAt: at.Add(8 * time.Second).Format(time.RFC3339Nano),
-				})
+			for number := 2; number <= 60; number++ {
+				progress := issue.Reports[0]
+				progress.ID, progress.EventID, progress.Kind = fmt.Sprintf("%s-r%d", id, number), fmt.Sprintf("progress-%d", number), "progress"
+				issue.Reports = append(issue.Reports, progress)
 			}
 		case 9:
 			sent = at.Add(time.Hour)
-			issue.Reports[0].Sequence = 60
+		case 10:
+			issue.CurrentSessionBindingID = "replacement-binding"
 		}
 		body, err := json.Marshal(issue)
 		require.NoError(t, err)
 		_, err = tx.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-t1',?1,?2,?3,?4,'')`, n, issue.CreatedAt, string(body), id)
 		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
+		for _, report := range issue.Reports {
+			sentAt := sent
+			if report.Kind == "progress" {
+				sentAt = at
+			}
+			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
  VALUES(?1,'report_submitted',json_object('kind','issue','session_binding_id',?2),json_object('kind','topic','topic_id',?3),
  json_array(json_object('kind','report','id',?4,'issue_id',?5,'goal_revision',1)),?6,?7,?8)`,
-			event, binding, recipient, issue.Reports[0].ID, id, issue.CreatedAt, status, sent.Format(time.RFC3339Nano))
-		require.NoError(t, err)
+				report.EventID, binding, recipient, report.ID, id, issue.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
+			require.NoError(t, err)
+		}
 	}
 	require.NoError(t, tx.Commit())
 }

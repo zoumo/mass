@@ -19,7 +19,7 @@ type topicActivityCursor struct {
 	Issues          int64  `json:"issues"`
 	SessionBindings int64  `json:"sessionBindings"`
 	InternalEvents  int64  `json:"internalEvents"`
-	Reports         int64  `json:"reports"`
+	Version         int    `json:"version"`
 	At              string `json:"at"`
 	ID              string `json:"id"`
 }
@@ -49,12 +49,11 @@ const topicIssueEvents = `
  WHERE d.rowid<=:internalEvents AND d.kind IN ('issue_session_update','context_supplement')
   AND json_extract(d.refs,'$[0].kind')='issue' AND json_extract(d.recipient,'$.kind')='issue'
  UNION ALL
- SELECT 'report_submitted', json_extract(r.value,'$.createdAt'),json_extract(r.value,'$.id'),i.id,'issue',
- json_object('reportId',json_extract(r.value,'$.id'),'sessionBindingId',json_extract(r.value,'$.sessionBindingId'),
-  'historical',json(r.value->'$.historical'),'goalRevision',json_extract(r.value,'$.goalRevision'),
-  'eventId',json_extract(r.value,'$.eventId'),
-  'summary',substr(json_extract(r.value,'$.summary'),1,160))
- FROM owned i,json_each(i.body,'$.reports') r WHERE json_extract(r.value,'$.sequence')<=:reports
+ SELECT 'report_submitted',report->>'$.createdAt',report->>'$.id',issue_id,'issue',
+ json_object('reportId',report->>'$.id','sessionBindingId',report->>'$.sessionBindingId',
+  'historical',json(report->'$.historical'),'goalRevision',report->>'$.goalRevision',
+  'eventId',report->>'$.eventId','summary',substr(report->>'$.summary',1,160))
+ FROM report_facts
  UNION ALL
  SELECT 'blocker_resolved',json_extract(b.value,'$.resolution.at'),json_extract(b.value,'$.id'),i.id,'topic',
  json_object('blockerId',json_extract(b.value,'$.id'))
@@ -100,20 +99,22 @@ func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
 	if !exists {
 		return p, problem("not_found", "Topic not found")
 	}
-	c := topicActivityCursor{Topic: topic, Filter: filter, Cutoff: now()}
+	c := topicActivityCursor{Version: reportTimelineVersion, Topic: topic, Filter: filter, Cutoff: now()}
 	if raw := q.Get("cursor"); raw != "" {
 		data, err := base64.RawURLEncoding.DecodeString(raw)
 		var read topicActivityCursor
 		if err != nil || json.Unmarshal(data, &read) != nil || read.Topic != topic || read.Filter != filter || read.At == "" || read.ID == "" || read.Cutoff == "" {
 			return p, problem("invalid_argument", "invalid or mismatched Topic activity cursor")
 		}
+		if read.Version != reportTimelineVersion {
+			return p, problem("invalid_argument", "Topic activity cursor expired; restart from the first page")
+		}
 		c = read
 	} else {
 		err = tx.QueryRowContext(ctx, `SELECT
  (SELECT coalesce(max(seq),0) FROM issues WHERE topic_id=?1),
  (SELECT coalesce(max(seq),0) FROM session_bindings),
- (SELECT coalesce(max(rowid),0) FROM internal_events),
- (SELECT coalesce(max(json_extract(r.value,'$.sequence')),0) FROM issues i,json_each(i.body,'$.reports') r WHERE i.topic_id=?1)`, topic).Scan(&c.Issues, &c.SessionBindings, &c.InternalEvents, &c.Reports)
+ (SELECT coalesce(max(rowid),0) FROM internal_events)`, topic).Scan(&c.Issues, &c.SessionBindings, &c.InternalEvents)
 		if err != nil {
 			return p, storageError()
 		}
@@ -135,7 +136,7 @@ func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
  WHEN kind IN ('completion','cancellation','reopening') THEN ` + issueLifecycleTraces("page.issue_id", "page.at") + `
  ELSE ` + observerTraceList("internal-events", "json_extract(page.extra,'$.eventId')") + ` END))`
 	}
-	query := `WITH owned AS (SELECT id,body,created_at FROM issues WHERE topic_id=:topic AND seq<=:issues),
+	query := scopedReportFacts + `owned AS (SELECT id,body,created_at FROM issues WHERE topic_id=:topic AND seq<=:issues),
  events(kind,at,ref,issue_id,actor,extra) AS (` + events + `),
  activity AS (SELECT *,kind||'/'||ref||'/'||at AS event_id FROM events),
  page AS (SELECT activity.*,json_extract(i.body,'$.title') AS title FROM activity LEFT JOIN owned i ON i.id=activity.issue_id
@@ -144,7 +145,7 @@ func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
  SELECT event_id,at,` + projection + ` FROM page ORDER BY at DESC,event_id DESC`
 	args := []any{sql.Named("topic", topic), sql.Named("issues", c.Issues), sql.Named("cutoff", c.Cutoff), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1), sql.Named("internalEvents", c.InternalEvents)}
 	if filter != "message" {
-		args = append(args, sql.Named("sessionBindings", c.SessionBindings), sql.Named("reports", c.Reports))
+		args = append(args, sql.Named("sessionBindings", c.SessionBindings))
 	}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {

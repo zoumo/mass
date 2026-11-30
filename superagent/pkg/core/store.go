@@ -577,11 +577,6 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM outbox) AS outbox", "printf('%020d',outbox.seq)", "id"
 	case "topics", "issues":
 		table, timeCol, idCol = kind, "created_at", "id"
-	case "reports":
-		if !q.watchdogReports {
-			return p, problem("not_found", "unknown collection")
-		}
-		table, timeCol, idCol = kind, "created_at", "id"
 	case "scheduled-tasks":
 		// Keep the shared snapshot and cursor semantics for collection reads.
 		table, timeCol, idCol = "scheduled_tasks", "created_at", "id"
