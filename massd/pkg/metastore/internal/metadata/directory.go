@@ -58,6 +58,12 @@ func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, err
 	if err := resource.ValidateSessionState(q.State); err != nil {
 		return resource.SessionPage{}, err
 	}
+	if err := resource.ValidateSessionArchiveFilter(q.Archive); err != nil {
+		return resource.SessionPage{}, err
+	}
+	if q.Archive == resource.SessionArchiveAll {
+		q.Archive = ""
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	empty := resource.SessionPage{}
@@ -136,6 +142,7 @@ func (s *Store) listFileSessions(q resource.SessionQuery, after sessionPosition,
 			(q.RuntimeRef == "" || q.RuntimeRef == r.Spec.RuntimeRef) &&
 			(q.State == "" || q.State == r.Status.State) &&
 			(q.SessionID == "" || q.SessionID == r.Status.SessionID) &&
+			(q.Archive == "" || r.Archived == (q.Archive == resource.SessionArchiveOnly)) &&
 			compareSessionPosition(sessionOrder(r), after) > 0 {
 			items = append(items, r)
 		}

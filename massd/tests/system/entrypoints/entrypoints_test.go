@@ -69,7 +69,7 @@ func (s *entrypointSuite) SetupTest() {
 func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 	s.T().Helper()
 	// RPC-only capabilities stay covered without exposing CLI compatibility flags.
-	if op == "session.answer" || len(p.History.Types) > 0 || p.SessionQuery.Namespace != "" || p.SessionQuery.RuntimeRef != "" || p.SessionQuery.State != "" {
+	if op == "session.answer" || len(p.History.Types) > 0 {
 		s.Require().NoError(workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), op, p, out))
 		return
 	}
@@ -131,11 +131,24 @@ func (s *entrypointSuite) call(op string, p workflowParams, out any) {
 			args = append(args, "--after", p.History.After)
 		}
 	case "session.list":
-		if p.SessionQuery.Limit > 0 {
-			args = append(args, "--limit", strconv.Itoa(p.SessionQuery.Limit))
+		q := p.SessionQuery
+		if q.Namespace != "" {
+			args = append(args, "--namespace", q.Namespace)
 		}
-		if p.SessionQuery.After != "" {
-			args = append(args, "--after", p.SessionQuery.After)
+		if q.RuntimeRef != "" {
+			args = append(args, "--runtime", q.RuntimeRef)
+		}
+		if q.State != "" {
+			args = append(args, "--state", string(q.State))
+		}
+		if q.Archive != "" {
+			args = append(args, "--archive", string(q.Archive))
+		}
+		if q.Limit > 0 {
+			args = append(args, "--limit", strconv.Itoa(q.Limit))
+		}
+		if q.After != "" {
+			args = append(args, "--after", q.After)
 		}
 	}
 	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, args...)

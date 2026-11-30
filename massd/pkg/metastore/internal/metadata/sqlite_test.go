@@ -169,6 +169,23 @@ func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
 			position: sessionPosition{Namespace: "one", Name: "a"},
 			plan:     "SEARCH session USING INDEX session_name (namespace=? AND name>?)",
 		},
+		{
+			name:   "first unarchived page",
+			filter: resource.SessionQuery{Archive: resource.SessionArchiveExclude},
+			plan:   "SEARCH session USING INDEX session_archive_name (archived=?)",
+		},
+		{
+			name:     "cross-namespace archived continuation",
+			filter:   resource.SessionQuery{Archive: resource.SessionArchiveOnly, RuntimeRef: "codex", State: "offline"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_archive_name (archived=? AND (namespace,name)>(?,?))",
+		},
+		{
+			name:     "namespace unarchived continuation",
+			filter:   resource.SessionQuery{Archive: resource.SessionArchiveExclude, Namespace: "one"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_archive_name (archived=? AND namespace=? AND name>?)",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			query, args := sessionPageSQL(test.filter, test.position, 10)
@@ -188,6 +205,29 @@ func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
 			require.NotContains(t, plan, "TEMP B-TREE")
 		})
 	}
+}
+
+func TestSQLiteRejectsArchiveColumnMismatchOnWriteAndOpen(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenSQLite(dir, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	saved, err := s.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
+		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+	})
+	require.NoError(t, err)
+	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 2")
+	require.ErrorContains(t, err, "session_archived_bool")
+	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 1")
+	require.NoError(t, err)
+
+	saved.Archived = true
+	_, err = s.UpdateSession(saved)
+	require.ErrorContains(t, err, "session query columns do not match payload")
+	require.NoError(t, s.Close())
+	_, err = OpenSQLite(dir, true)
+	require.ErrorContains(t, err, "session query columns do not match payload")
 }
 
 func TestSQLiteRejectsOldAuthorityWithoutChangingIt(t *testing.T) {

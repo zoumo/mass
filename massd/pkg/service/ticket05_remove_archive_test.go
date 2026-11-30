@@ -12,7 +12,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/service"
 )
 
-func TestTicket05ArchivedIsNotAPublicSessionFilter(t *testing.T) {
+func TestArchivedIsNotASessionState(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })

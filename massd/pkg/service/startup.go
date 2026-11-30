@@ -38,7 +38,7 @@ func (s *Service) Prepare(ctx context.Context) error {
 		}
 	}
 
-	query := resource.SessionQuery{Limit: queueCapacity}
+	query := resource.SessionQuery{Archive: resource.SessionArchiveAll, Limit: queueCapacity}
 	for {
 		page, err := s.meta.ListSessions(query)
 		if err != nil {

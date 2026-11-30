@@ -41,10 +41,11 @@ type sessionListParams struct {
 	Query *sessionQuery `json:"query,omitempty"`
 }
 type sessionQuery struct {
-	Namespace  string       `json:"namespace,omitempty"`
-	RuntimeRef string       `json:"runtimeRef,omitempty"`
-	State      string       `json:"state,omitempty"`
-	Page       *sessionPage `json:"page,omitempty"`
+	Namespace  string                        `json:"namespace,omitempty"`
+	RuntimeRef string                        `json:"runtimeRef,omitempty"`
+	State      string                        `json:"state,omitempty"`
+	Archive    resource.SessionArchiveFilter `json:"archive,omitempty"`
+	Page       *sessionPage                  `json:"page,omitempty"`
 }
 type sessionPage struct {
 	After string `json:"after,omitempty"`
@@ -93,7 +94,7 @@ type historyQuery struct {
 
 // CreateSession creates a Session without sending an initial input.
 func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any) error {
-	if err := v.Spec.Config.Validate(); err != nil {
+	if v.Archived || v.Spec.Config.Validate() != nil {
 		return invalid()
 	}
 	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
@@ -132,11 +133,11 @@ func (c *Client) GetSession(ctx context.Context, ref resource.SessionRef, out an
 
 // ListSessions uses the nested page object and returns the same page shape as Service.
 func (c *Client) ListSessions(ctx context.Context, q resource.SessionQuery, out any) error {
-	if q.Limit < 0 || q.SessionID != "" {
+	if q.Limit < 0 || q.SessionID != "" || resource.ValidateSessionArchiveFilter(q.Archive) != nil {
 		return invalid()
 	}
 	params := sessionListParams{}
-	query := sessionQuery{Namespace: q.Namespace, RuntimeRef: q.RuntimeRef, State: string(q.State)}
+	query := sessionQuery{Namespace: q.Namespace, RuntimeRef: q.RuntimeRef, State: string(q.State), Archive: q.Archive}
 	if q.After != "" || q.Limit != 0 {
 		query.Page = &sessionPage{After: q.After, Limit: q.Limit}
 	}
@@ -144,6 +145,22 @@ func (c *Client) ListSessions(ctx context.Context, q resource.SessionQuery, out 
 		params.Query = &query
 	}
 	return c.call(ctx, "session.list", params, out)
+}
+
+// ArchiveSession hides a Session from the default list.
+func (c *Client) ArchiveSession(ctx context.Context, ref resource.SessionRef, out any) error {
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	return c.callWork(ctx, "session.archive", sessionRefParams{Session: ref}, out)
+}
+
+// UnarchiveSession restores a Session to the default list.
+func (c *Client) UnarchiveSession(ctx context.Context, ref resource.SessionRef, out any) error {
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	return c.callWork(ctx, "session.unarchive", sessionRefParams{Session: ref}, out)
 }
 
 // ResumeSession resumes a Session without sending a new input.

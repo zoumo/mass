@@ -259,6 +259,70 @@ func TestMetaStoreContract(t *testing.T) {
 	}
 }
 
+func (metaSuite *MetaStoreSuite) TestSessionArchivePagesAndPersistence() {
+	t := metaSuite.T()
+	s, dir := open(t, metaSuite.backend)
+	firstInput := session("one", "a", "unarchived")
+	firstInput.Status.State = "offline"
+	first, err := s.CreateSession(firstInput)
+	require.NoError(t, err)
+	require.False(t, first.Archived)
+
+	var archived []resource.Session
+	for _, ns := range []string{"one", "two"} {
+		input := session(ns, "z", ns+"-archived")
+		input.Status.State = "offline"
+		created, err := s.CreateSession(input)
+		require.NoError(t, err)
+		updated := created
+		updated.Archived = true
+		updated, err = s.UpdateSession(updated)
+		require.NoError(t, err)
+		require.True(t, updated.Archived)
+		require.Equal(t, created.Metadata.Generation, updated.Metadata.Generation)
+		require.NotEqual(t, created.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
+		_, err = s.UpdateSession(created)
+		require.ErrorIs(t, err, store.ErrConflict)
+		archived = append(archived, updated)
+	}
+
+	query := resource.SessionQuery{RuntimeRef: "codex", State: "offline", Archive: resource.SessionArchiveOnly, Limit: 1}
+	page, err := s.ListSessions(query)
+	require.NoError(t, err)
+	require.Equal(t, archived[:1], page.Items)
+	require.NotEmpty(t, page.Next)
+	query.After = page.Next
+	query.Archive = resource.SessionArchiveAll
+	_, err = s.ListSessions(query)
+	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+	query.Archive = resource.SessionArchiveOnly
+	query.Limit = 5
+	page, err = s.ListSessions(query)
+	require.NoError(t, err)
+	require.Equal(t, archived[1:], page.Items)
+	require.Empty(t, page.Next)
+
+	require.NoError(t, s.Close())
+	reader, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	for _, mode := range []resource.SessionArchiveFilter{"", resource.SessionArchiveAll, resource.SessionArchiveExclude, resource.SessionArchiveOnly} {
+		page, err := reader.ListSessions(resource.SessionQuery{Namespace: "one", Archive: mode})
+		require.NoError(t, err)
+		switch mode {
+		case resource.SessionArchiveOnly:
+			require.Equal(t, archived[:1], page.Items)
+		case resource.SessionArchiveExclude:
+			require.Equal(t, []resource.Session{first}, page.Items)
+		default:
+			require.Equal(t, []resource.Session{first, archived[0]}, page.Items)
+		}
+		require.Empty(t, page.Next)
+	}
+	_, err = reader.ListSessions(resource.SessionQuery{Archive: "invalid"})
+	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+}
+
 func TestRejectIllegalPersistentSessionIDs(t *testing.T) {
 	for _, name := range []string{"sqlite", "file"} {
 		t.Run(name, func(t *testing.T) {
@@ -307,6 +371,9 @@ func TestStartupCorrectsUnfamiliarStoredSessionState(t *testing.T) {
 			s, dir := open(t, name)
 			created, err := s.CreateSession(session("default", "saved", "native"))
 			require.NoError(t, err)
+			created.Archived = true
+			created, err = s.UpdateSession(created)
+			require.NoError(t, err)
 			require.NoError(t, s.Close())
 
 			prior := created
@@ -330,6 +397,7 @@ func TestStartupCorrectsUnfamiliarStoredSessionState(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, events.Unknown, saved.Status.State)
 			require.Equal(t, "state_unconfirmed_after_restart", saved.Status.Reason)
+			require.True(t, saved.Archived)
 			require.Equal(t, created.Spec, saved.Spec)
 			require.Equal(t, created.Metadata.UID, saved.Metadata.UID)
 			require.Equal(t, created.Metadata.Generation, saved.Metadata.Generation)

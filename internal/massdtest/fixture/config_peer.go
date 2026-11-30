@@ -25,6 +25,7 @@ type ConfigNativeCall struct {
 	Method     string
 	Params     map[string]any
 	Respond    func(any)
+	Notify     func(method string, params any)
 	Reject     func()
 	RejectCode func(int)
 	Disconnect func()
@@ -207,7 +208,9 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				continue
 			}
 			select {
-			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Reject: reject, RejectCode: func(code int) {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Notify: func(method string, params any) {
+				send(map[string]any{"method": method, "params": params})
+			}, Reject: reject, RejectCode: func(code int) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
 			}, Disconnect: disconnect}:
 			case <-p.done:

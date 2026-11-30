@@ -68,6 +68,11 @@ func sessionPageSQL(q resource.SessionQuery, after sessionPosition, limit int) (
 		query += " AND session_id = ?"
 		args = append(args, q.SessionID)
 	}
+	switch q.Archive {
+	case resource.SessionArchiveExclude, resource.SessionArchiveOnly:
+		query += " AND archived = ?"
+		args = append(args, q.Archive == resource.SessionArchiveOnly)
+	}
 	if after != (sessionPosition{}) {
 		if q.Namespace != "" {
 			query += " AND name > ?"
