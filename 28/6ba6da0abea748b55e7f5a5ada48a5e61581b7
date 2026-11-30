@@ -1,0 +1,92 @@
+internal/massdtest/fixture/config_peer.go
+  s_57b5e6786cb076::t_ec6ff76046e84b 28,211-213
+cmd/massctl/subcommand/session.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 25,31,35-36,39-41,228-229,231,233,247-250
+  s_57b5e6786cb076::t_6c9e28d4e4e570 226-227
+  s_57b5e6786cb076::t_192d7a32b66776 224-225,230
+  s_57b5e6786cb076::t_21c6c4c66c0430 42
+massd/tests/system/entrypoints/session_archive_test.go
+  s_57b5e6786cb076::t_ec6ff76046e84b 14-20,23,25-33,64-81
+  s_57b5e6786cb076::t_1abf1e8d6402a3 1-13,21-22,34-35,37-63,82-87,93,96-104
+  s_57b5e6786cb076::t_b26ff7fd0d60b1 36,91-92
+  s_57b5e6786cb076::t_d7008a81e34917 24,88-90,94-95
+massd/pkg/transport/session_rpc.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 59,138-147,502-505,508
+massd/pkg/transport/telemetry.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 50
+massd/pkg/metastore/internal/metadata/sqlite_directory.go
+  s_57b5e6786cb076::t_6551c3dfcdc1db 71-75
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_57b5e6786cb076::t_1abf1e8d6402a3 134-135,138,141,144,147-151
+  s_57b5e6786cb076::t_e9932e8d1984c4 72,136,139-140,142-143,145-146
+massd/pkg/resource/models.go
+  s_57b5e6786cb076::t_6551c3dfcdc1db 125-126
+  s_57b5e6786cb076::t_2c82567e1d0a77 88,124,127-143,145-151
+massd/pkg/service/lifecycle.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 32-38,41,44,52-69,77-82,109
+massd/pkg/metastore/internal/metadata/ent/schema/session.go
+  s_57b5e6786cb076::t_6551c3dfcdc1db 16-18,29,37
+massd/pkg/client/websocket_session_test.go
+  s_57b5e6786cb076::t_e9932e8d1984c4 215-235
+cmd/massctl/subcommand/output.go
+  s_57b5e6786cb076::t_6c9e28d4e4e570 97,109
+cmd/massctl/subcommand/command_test.go
+  s_57b5e6786cb076::t_6c9e28d4e4e570 272-273
+massd/pkg/metastore/internal/metadata/directory.go
+  s_57b5e6786cb076::t_6551c3dfcdc1db 61-66,145
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_57b5e6786cb076::t_064d9125c6b401 172-188,210-230
+  s_57b5e6786cb076::t_4ba51e368bd065 231-232
+massd/pkg/service/ticket05_remove_archive_test.go
+  s_57b5e6786cb076::t_192d7a32b66776 15
+massd/pkg/transport/rpc_session_test.go
+  s_57b5e6786cb076::t_e9932e8d1984c4 309-318,331-335,367,380-384
+massd/pkg/service/service.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 63-64
+  s_57b5e6786cb076::t_6c9e28d4e4e570 427-429
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_57b5e6786cb076::t_6551c3dfcdc1db 231-232,343
+massd/pkg/service/startup.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 41
+massd/pkg/client/websocket_session.go
+  s_57b5e6786cb076::t_2c82567e1d0a77 44-48,136,140,150-164
+  s_57b5e6786cb076::t_6c9e28d4e4e570 97
+  s_57b5e6786cb076::t_aae96f911bd3c3 165
+massd/pkg/metastore/contract_test.go
+  s_57b5e6786cb076::t_064d9125c6b401 262-264,268-325,374-376,400
+  s_57b5e6786cb076::t_d595b0debecd61 265-267
+massd/pkg/metastore/internal/metadata/migrations/002_authority.sql
+  s_57b5e6786cb076::t_6551c3dfcdc1db 3,5
+cmd/massctl/subcommand/session_archive_test.go
+  s_57b5e6786cb076::t_192d7a32b66776 5-6,14-18,20-25
+massd/pkg/metastore/internal/metadata/ent/mutation.go
+  s_57b5e6786cb076::t_a98a0b8d417374 482,774-809,880,896-898,920-921,943-944,991-997,1069-1071
+massd/pkg/metastore/internal/metadata/ent/runtime.go
+  s_57b5e6786cb076::t_6b9a2095655bc2 5-9,14-19
+massd/pkg/metastore/internal/metadata/ent/session.go
+  s_57b5e6786cb076::t_c9d58c4d18d51d 29-30,43-44,98-103,161-163
+massd/pkg/metastore/internal/metadata/ent/session/session.go
+  s_57b5e6786cb076::t_d9b78fa02927a2 24-25,40,54-58,91-95
+massd/pkg/metastore/internal/metadata/ent/session/where.go
+  s_57b5e6786cb076::t_783f1118528ccb 90-94,425-434
+massd/pkg/metastore/internal/metadata/ent/session_create.go
+  s_57b5e6786cb076::t_9a2d1c5dc67049 55-68,88,114-121,139-141,201-204,321-332,463-476,548,776-789
+massd/pkg/metastore/internal/metadata/ent/session_update.go
+  s_57b5e6786cb076::t_5cc0d2fc6f12d8 100-113,176-178,272-285,378-380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "286ba6da0abea748b55e7f5a5ada48a5e61581b7",
+  "prompts": {},
+  "sessions": {
+    "s_57b5e6786cb076": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228cd-3b23-76d1-a076-4e388d4fd13c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
