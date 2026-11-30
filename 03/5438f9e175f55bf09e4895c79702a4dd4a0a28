@@ -1,0 +1,65 @@
+harness/log.md
+  s_57b5e6786cb076::t_8cc3608c1ca70d 3-6
+harness/modules/service/session-service.tsp
+  s_57b5e6786cb076::t_e0b03813a8b471 43,47-48,52-56
+  s_57b5e6786cb076::t_4fadb37a3177ef 57
+harness/bindings/storage.md
+  s_57b5e6786cb076::t_c0f4687f4175e9 26,35-37,56
+  s_57b5e6786cb076::t_f96e7dc9e23d9c 34
+harness/modules/massctl/design.md
+  s_57b5e6786cb076::t_8cc3608c1ca70d 82-85,97-99,130,173-175,192,198
+harness/typespec/README.md
+  s_57b5e6786cb076::t_8cc3608c1ca70d 6,15
+  s_616bd539a6a532::t_d58f60d9ec9f34 16
+harness/bindings/jsonrpc.tsp
+  s_57b5e6786cb076::t_e0b03813a8b471 86-87
+harness/modules/metastore/design.md
+  s_57b5e6786cb076::t_c0f4687f4175e9 27,31-32,69
+  s_88bfd79f9f8cea::t_33e2240d24c1cf 70
+harness/modules/metastore/meta-store.tsp
+  s_57b5e6786cb076::t_e0b03813a8b471 43
+harness/modules/service/design.md
+  s_57b5e6786cb076::t_f96e7dc9e23d9c 78,152
+  s_57b5e6786cb076::t_ef1e39cc151955 70,76,86,148-151,198,202,260-262,273
+  s_57b5e6786cb076::t_e5d5e6b2300488 77
+  s_57b5e6786cb076::t_17938b3d6ee869 153
+harness/modules/service/models.tsp
+  s_57b5e6786cb076::t_e0b03813a8b471 201-207,214-217,225-228
+harness/modules/service/session.md
+  s_57b5e6786cb076::t_ef1e39cc151955 47,49,51,53,134
+harness/bindings/jsonrpc.md
+  s_57b5e6786cb076::t_c0f4687f4175e9 97-98,121-122,270
+  s_88bfd79f9f8cea::t_1119262eb2f1e8 271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "035438f9e175f55bf09e4895c79702a4dd4a0a28",
+  "prompts": {},
+  "sessions": {
+    "s_57b5e6786cb076": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228cd-3b23-76d1-a076-4e388d4fd13c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_616bd539a6a532": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b22-4f4f-7301-93b6-49ea3aef2c98",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_88bfd79f9f8cea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20966-1882-7e42-b1fe-b1d2cea094e7",
+        "model": "auto/deepseek-v4.1-flash-1017"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
