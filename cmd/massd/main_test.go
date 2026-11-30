@@ -38,6 +38,21 @@ func (s *commandSuite) TestParsing() {
 	}
 }
 
+func (s *commandSuite) TestMigrateMetaStoreRequiresExplicitAbsoluteData() {
+	for _, test := range []struct {
+		args    []string
+		message string
+	}{
+		{nil, `required flag(s) "data" not set`},
+		{[]string{"--data", "relative"}, "absolute data directory required"},
+		{[]string{"--data", s.T().TempDir()}, "migration requires an existing SQLite MetaStore authority"},
+	} {
+		cmd := newCommand()
+		cmd.SetArgs(append([]string{"migrate-metastore"}, test.args...))
+		s.Require().ErrorContains(cmd.ExecuteContext(s.T().Context()), test.message)
+	}
+}
+
 func (s *commandSuite) TestConfiguration() {
 	home := s.T().TempDir()
 	s.T().Setenv("HOME", home)

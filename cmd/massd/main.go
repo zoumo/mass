@@ -18,9 +18,11 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/zoumo/mass/cmd/massd/subcommand"
 	"github.com/zoumo/mass/massd"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/metastore/backend"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -73,6 +75,7 @@ func newCommand() *cobra.Command {
 	f.StringSliceVar(&o.AllowedOrigins, "allowed-origin", nil, "allowed WebSocket Origin (repeatable)")
 	f.DurationVar(&o.SessionIdleTimeout, "session-idle-timeout", service.DefaultSessionIdleTimeout, "idle Session close timeout (0 disables)")
 	f.DurationVar(&o.WriteTimeout, "write-timeout", massd.DefaultWriteTimeout, "WebSocket write deadline")
+	cmd.AddCommand(subcommand.MigrateMetaStore())
 	return cmd
 }
 
@@ -181,10 +184,13 @@ func run(parent context.Context, o options) (result error) {
 }
 
 func main() {
-	if err := newCommand().Execute(); err != nil {
-		if errors.Is(err, errConflictingDataFields) {
+	if cmd, err := newCommand().ExecuteC(); err != nil {
+		switch formatErr, isFormatError := errors.AsType[*backend.SQLiteFormatError](err); {
+		case cmd != nil && cmd.Name() == subcommand.MigrateMetaStoreName, errors.Is(err, errConflictingDataFields):
 			fmt.Fprintln(os.Stderr, err)
-		} else {
+		case isFormatError:
+			fmt.Fprintln(os.Stderr, formatErr)
+		default:
 			fmt.Fprintln(os.Stderr, transport.PublicError(err))
 		}
 		os.Exit(1)
