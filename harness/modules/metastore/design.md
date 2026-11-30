@@ -44,15 +44,7 @@ MetaStore 提供 create、get、list、update 和 delete。update 接收完整�
 | resourceVersion | 乐观并发版本 | MetaStore 生成的不透明字符串，调用方不解析、不排序、不递增 |
 | generation | spec 修订号 | 创建为 1，仅 spec 变化时递增 |
 
-操作轮廓如下；资源类型由泛型 MetaStore 确定，RuntimeMetaStore 与 SessionMetaStore 分别绑定资源、查询和列表返回类型：
-
-```text
-create(resource) → resource
-get(namespace, name) → resource
-list(query) → resource list
-update(resource) → resource
-delete(namespace, name, resourceVersion) → void
-```
+RuntimeMetaStore 与 SessionMetaStore 分别绑定资源、查询和列表类型。
 
 create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本。delete 显式携带预期版本。Session 删除支持以 namespace/name 或 sessionId 定位目标。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
 
@@ -66,9 +58,9 @@ get/list 与写入结果返回资源快照。修改返回对象不会直接改�
 
 Service 校验业务请求后调用 MetaStore；MetaStore 在所选权威后端完成持久提交后返回资源快照，查询读取同一后端。SQLite 权威时流程是条件校验、SQL 事务提交、返回；文件权威时由文件协议完成提交，不再要求等待 EventStore SQL。
 
-SQLite 按资源唯一键查询单个 Session 或 Runtime。SQLite 对列表执行筛选和排序，Session 列表也在 SQL 中应用游标和页大小。常规查询只读取匹配的资源。SQLite 写入以行作为事务操作的单位，更新和删除只读取并校验目标行。SQLite 在打开时校验完整目录。文件后端提供同样的查询语义。索引、格式和离线升级见 [存储合同](../../bindings/storage.md#元数据提交与读取)。
+SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精确查询按唯一键读单行；列表在 SQL 中筛选、排序，并对 Session 列表应用游标和页大小。创建直接插入一行，由唯一约束检查名称和 Session 原生 ID。更新和删除在事务中读取并校验目标行，再按唯一键和预期版本写入；版本、查询列与 payload 不一致时拒绝写入。常规写入只校验触及的行。文件后端遵循相同的公共查询和并发语义。格式、索引与离线升级见[存储合同](../../bindings/storage.md#元数据提交与读取)。
 
-失败只依据本模块的提交证据结算；提交结果未知时不假定没有写入，不通过另一个后端猜测成功。不得因 EventStore 副本缺失或重建而重建、清空或覆盖元数据数据库。
+提交结果未知时不能假定未写入，也不能从另一个后端猜测成功。SQLite 提交结果未知后，当前 Store 拒绝后续读写，调用方须关闭并重新打开。EventStore 副本缺失或重建不会改变元数据权威。
 
 ## Service 与 EventStore 的边界
 

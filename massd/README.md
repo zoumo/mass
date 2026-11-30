@@ -8,6 +8,8 @@ Run `mise run massd:build` from the repository root. Run `bin/massd --help` for 
 
 `massd` reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
 
+Set `sessionIdleTimeout` in YAML or pass `--session-idle-timeout` to control idle Session close. The default is `10m`. Use `0` to disable automatic close. See the [idle eligibility and retry rules](../harness/modules/service/session.md#session-空闲自动-close).
+
 For an authenticated loopback instance, put these settings in a YAML file and pass that file to `bin/massd --config`.
 
 ```yaml
@@ -49,7 +51,7 @@ Upgrade `massd`, `massctl`, Go clients, and Superagent Core together. Change exp
 
 ## Operate a Session
 
-Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `NAME -n NAMESPACE` or a raw `SESSION_ID` without `-n` to address an existing Session.
+Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover operations. Use `bin/massctl session get review -n demo` to read a Session by name, or `bin/massctl session get "$SESSION_ID"` to read it by its raw native ID.
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
