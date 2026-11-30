@@ -1,3 +1,5 @@
+import "@zoumo/agent-sdk-typespec";
+
 namespace MASS.Design;
 
 /** 不透明引用；只在原 Session 与原运行上下文内使用，不解析其内容。 */
@@ -20,14 +22,7 @@ alias CapabilitySet = Record<boolean>;
  * unknown 是有意开放，接收方仍须按原交互校验。 */
 alias InteractionAnswer = unknown;
 
-/** 仅返回实际观察的接受证据；缺失表示未知，false 表示明确未达到该阶段。
- * sent 不得仅依据本地入队，须有向原生端交付的实际证据。
- * 原生接受或记录不证明执行完成、MASS 历史提交或资源释放。 */
-model AcceptanceEvidence {
-  sent?: boolean;
-  nativeAccepted?: boolean;
-  nativeRecorded?: boolean;
-}
+alias AcceptanceEvidence = AgentSDK.Acceptance;
 
 /** 与输入接受使用相同的证据语义，目标由 InteractionRef 固定。 */
 alias InteractionEvidence = AcceptanceEvidence;

@@ -5,7 +5,7 @@ description: 统一 Runtime、实例、Session、事实与消费的含义。
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-10-19T20:10:53+08:00
+  at: "2026-11-30T15:19:28Z"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -82,7 +82,7 @@ _Avoid_: 将前台空闲等同于后台活动全部结束，或与单次输入�
 
 ## 事实与历史
 
-**SessionEvent**：实时、持久存储和历史查询共用的事件；直接保存 namespace、sessionName、sessionId，type 位于 Base，每种 type 固定对应的 payload。eventId 由 adapter 创建事件时生成 UUID，同一事件重试不变，不参与排序，暂不提供原生事件去重。顶层 _meta 为字符串键、任意值的扩展 map。
+**SessionEvent**：MASS 对外发布的会话事件。进入历史的事件沿用同一信封。字段和历史控制事件见 [MASS 事件合同](harness/modules/runtime/events.md#mass-信封与持久化)。
 
 **思考（thinking）**：与消息（message）采用相同身份、内容块结构、增量和完整事实规则的内容，仅以事件类型区分其思考含义；内部多个独立内容块也按消息规则处理。
 

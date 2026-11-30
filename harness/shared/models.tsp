@@ -1,3 +1,4 @@
+import "@zoumo/agent-sdk-typespec";
 import "./types.tsp";
 import "./states.tsp";
 import "./content-blocks.tsp";
@@ -12,18 +13,8 @@ model SessionInput {
   content: ContentBlock[];
 }
 
-/** SDK StartOrSteer 的四态结果；不把 best-effort 升级为已纳入当前工作或已完成。 */
-alias InputResult =
-  | "applied_current_work"
-  | "applied_new_work"
-  | "applied_best_effort"
-  | "not_applied";
-
-model InputReceipt {
-  submission: SubmissionRef;
-  result: InputResult;
-  acceptance: AcceptanceEvidence;
-}
+alias InputResult = AgentSDK.InputResult;
+alias InputReceipt = AgentSDK.InputReceipt;
 
 /** Context acceptance only; no submission/work identity, consumption timing or persistence guarantee. */
 model InjectReceipt {

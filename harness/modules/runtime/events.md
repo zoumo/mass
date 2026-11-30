@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T14:11:56+00:00"
+  at: "2026-11-30T15:19:28Z"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -83,7 +83,7 @@ relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收
 
 ## 状态投影
 
-Session 状态取值见[共享状态](../../shared/states.tsp)。Runtime 不依赖 Service 资源模型。SDK Provider 将原生工作开始、结束和需要行动的事实统一为 session.state_update；relay 原样保留该 payload。state/previousState 只取 idle、running、requires_action 或 null（未知），不直接报告 Service 拥有的 opening 或 closing。
+Runtime 原样转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)的 payload。Service 将原生观察与打开、关闭等操作结合，投影为 [MASS Session 状态](../../shared/states.tsp)。
 
 | 事实 | 状态投影与生命周期限制 |
 |---|---|
