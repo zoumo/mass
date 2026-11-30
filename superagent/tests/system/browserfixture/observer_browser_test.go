@@ -248,7 +248,8 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
 	boundary.Driver.Mu.Unlock()
 	f, operatorFile := corefixture.EventFixture(t, boundary.URL)
-	p := f.Start()
+	receiver, _ := corefixture.OTLPReceiver(t, "")
+	p := f.Start(corefixture.TraceTestEnv(receiver.URL)...)
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("reuse-issue-session", "reuse-issue-session"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("reuse-issue-session", []string{message.MessageID}, f.Dir))

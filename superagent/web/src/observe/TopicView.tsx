@@ -6,7 +6,7 @@ import { formatTime, eventStatusLabel, messageBody, sourceLabel, stateLabel, typ
 import ObjectWorkspace from './ObjectWorkspace'
 import { ObjectAvatar } from './ConversationCard'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { observerHome, reportPath, reportHref, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './topic.css'
@@ -73,8 +73,9 @@ function MessageFacts({ row }: { row: Event }) {
 function IssueFacts({ row }: { row: Event }) {
   const notification = ['goal_notification','issue_session_update','context_supplement'].includes(row.kind)
   const collection = row.reportId ? 'reports' : row.kind === 'issue_session_started' ? 'session-bindings' : notification ? 'internal-events' : 'issues'
-  const id = row.reportId || (row.kind === 'issue_session_started' ? row.sessionBindingId : notification ? row.eventId : row.issueId)
-  const detail = useRecord<Detail>(collection + '/' + encodeURIComponent(id!))
+  const id = row.kind === 'issue_session_started' ? row.sessionBindingId : notification ? row.eventId : row.issueId
+  const path = row.reportId ? row.issueId && reportPath(row.issueId, row.reportId) : id && collection + '/' + encodeURIComponent(id)
+  const detail = useRecord<Detail>(path || '')
   const data = detail.data
   const currentReport = data?.current ?? (row.historical ? false : undefined)
   const change = row.kind === 'completion' ? data?.completion : row.kind === 'cancellation' ? data?.cancellation : row.kind === 'reopening' ? data?.reopening : undefined
@@ -105,7 +106,7 @@ function IssueFacts({ row }: { row: Event }) {
     </dl>
     <div className="topic-links">
       <a href={viewHref('issue',row.issueId)}>查看此 Issue →</a>
-      {row.reportId && <a href={recordHref('reports',{ id: row.reportId })}>查看报告 →</a>}
+      {row.reportId && row.issueId && <a href={reportHref(row.issueId, row.reportId)}>查看报告 →</a>}
       {row.sessionBindingId && <a href={recordHref('session-bindings',{ id: row.sessionBindingId })}>查看 SessionBinding →</a>}
       {row.eventId && <a href={recordHref('internal-events',{ id: row.eventId })}>查看事件 →</a>}
       {blocker?.resolution?.messageId && <a href={viewHref('message',blocker.resolution.messageId)}>解除依据消息 →</a>}
@@ -141,7 +142,7 @@ function topicLane(row: Event, topic: FlowNode): FlowLane {
     href:row.sessionBindingId ? recordHref('session-bindings',{ id:row.sessionBindingId }) : undefined }
   const actor: FlowNode = row.actor === 'topic' ? topic : { kind:'state', label:actors[row.actor || ''] || '主体未记录' }
   if (row.kind === 'report_submitted') {
-    const report: FlowNode = { kind:'report', label:row.summary || '报告', href:row.reportId ? recordHref('reports',{ id:row.reportId }) : undefined }
+    const report: FlowNode = { kind:'report', label:row.summary || '报告', href:row.reportId && row.issueId ? reportHref(row.issueId, row.reportId) : undefined }
     return lane([session,report,issue], ['提交报告','报告所属 Issue'])
   }
   if (row.kind === 'issue_snapshot') {

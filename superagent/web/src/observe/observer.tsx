@@ -38,6 +38,14 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   return observerHome + view + (query.size ? '?' + query : '')
 }
 
+export function reportPath(issueId: string, reportId: string) {
+  return 'issues/' + encodeURIComponent(issueId) + '/reports/' + encodeURIComponent(reportId)
+}
+
+export function reportHref(issueId: string, reportId: string) {
+  return observerHome + '?' + new URLSearchParams({ view: 'reports', id: reportId, issueId })
+}
+
 export function navigate(href: string) {
   const current = location.pathname + location.search
   if (href === current) return

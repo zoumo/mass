@@ -5,7 +5,7 @@ import { formatTime, eventStatusLabel, messageBody, sourceLabel, stateLabel, typ
 import CopyLink from './CopyLink'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { ObjectAvatar, ConversationCard, type Participant } from './ConversationCard'
-import { observerHome, navigate, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { observerHome, navigate, reportPath, reportHref, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './conversation.css'
 
@@ -366,7 +366,7 @@ function DispatchDetails({ event }: { event: IssueSessionDispatch }) {
 }
 
 function ReportDetails({ event }: { event: IssueReport }) {
-  const report = useRecord<Report>('reports/' + encodeURIComponent(event.reportId))
+  const report = useRecord<Report>(reportPath(event.issueId, event.reportId))
   const issue = useRecord<Issue>('issues/' + encodeURIComponent(event.issueId))
   const binding = useRecord<SessionBinding>('session-bindings/' + encodeURIComponent(event.sessionBindingId))
   const current = report.data?.current ?? (event.historical ? false : undefined)
@@ -391,7 +391,7 @@ function ReportDetails({ event }: { event: IssueReport }) {
       <div className="conversation-links">
         <a href={viewHref('issue', event.issueId)}>查看 Issue →</a>
         <a href={recordHref('session-bindings', event.sessionBindingId)}>查看 SessionBinding →</a>
-        <a href={recordHref('reports', event.reportId)}>查看 Report →</a>
+        <a href={reportHref(event.issueId, event.reportId)}>查看 Report →</a>
         <a href={recordHref('internal-events', event.eventId)}>查看通知事件 →</a>
         {binding.data?.startEventId && <a href={recordHref('internal-events', binding.data.startEventId)}>查看启动事件 →</a>}
       </div>

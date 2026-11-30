@@ -135,7 +135,7 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
         </button>
       )}
       {isIssueBinding && detail.issueId && (
-        <button onClick={() => navigate('reports', String(detail.issueId), 'issueId')} type="button">
+        <button onClick={() => showRecord('issues', String(detail.issueId))} type="button">
           此 Issue 的报告历史
         </button>
       )}
