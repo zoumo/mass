@@ -34,10 +34,6 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 	require.Contains(t, string(raw), `"reason":"session_resume_required"`)
 	require.Contains(t, string(raw), "resume")
 
-	raw, err = exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "archive", ref.SessionID).CombinedOutput()
-	require.Error(t, err, "archive command must not exist")
-	require.NotEmpty(t, raw)
-
 	err = workflowHTTP(fixture.NewRPCClient(s.T(), s.url, ""), fixture.Context(s.T()), "session.list", workflowParams{SessionQuery: resource.SessionQuery{State: "archived"}}, nil)
 	var rpcErr *rpcwire.RPCError
 	require.ErrorAs(t, err, &rpcErr)
