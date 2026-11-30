@@ -85,6 +85,7 @@ type Session struct {
 	Metadata Metadata      `json:"metadata"`
 	Spec     SessionSpec   `json:"spec"`
 	Status   SessionStatus `json:"status"`
+	Archived bool          `json:"archived"`
 }
 
 // SessionCreateInput is transient operation data, not a persistent Session.
@@ -120,13 +121,34 @@ type RuntimeQuery struct {
 	Type  string `json:"type,omitempty"`
 	State string `json:"state,omitempty"`
 }
+
+// SessionArchiveFilter selects Sessions by archive visibility.
+// An omitted filter means exclude at Service and all at MetaStore.
+type SessionArchiveFilter string
+
+const (
+	SessionArchiveExclude SessionArchiveFilter = "exclude"
+	SessionArchiveOnly    SessionArchiveFilter = "only"
+	SessionArchiveAll     SessionArchiveFilter = "all"
+)
+
+func ValidateSessionArchiveFilter(filter SessionArchiveFilter) error {
+	switch filter {
+	case "", SessionArchiveExclude, SessionArchiveOnly, SessionArchiveAll:
+		return nil
+	default:
+		return runtime.InvalidArgument("invalid Session archive filter")
+	}
+}
+
 type SessionQuery struct {
-	Namespace  string              `json:"namespace,omitempty"`
-	RuntimeRef string              `json:"runtimeRef,omitempty"`
-	State      events.SessionState `json:"state,omitempty"`
-	SessionID  string              `json:"sessionId,omitempty"`
-	After      string              `json:"after,omitempty"`
-	Limit      int                 `json:"limit,omitempty"`
+	Namespace  string               `json:"namespace,omitempty"`
+	RuntimeRef string               `json:"runtimeRef,omitempty"`
+	State      events.SessionState  `json:"state,omitempty"`
+	SessionID  string               `json:"sessionId,omitempty"`
+	Archive    SessionArchiveFilter `json:"archive,omitempty"`
+	After      string               `json:"after,omitempty"`
+	Limit      int                  `json:"limit,omitempty"`
 }
 type SessionPage struct {
 	Items []Session `json:"items"`

@@ -108,7 +108,7 @@ func (s *Store) load(write bool) error {
 		if intent.Format != 1 || intent.Created == nil {
 			return errors.New("invalid metadata intent")
 		}
-		if err := (&Store{data: intent.Next}).validate(); err != nil {
+		if err := intent.Next.validate(); err != nil {
 			return err
 		}
 		for key := range intent.Created {
@@ -183,7 +183,7 @@ func (s *Store) load(write bool) error {
 	}); err != nil {
 		return err
 	}
-	if err := (&Store{data: next}).validate(); err != nil {
+	if err := next.validate(); err != nil {
 		return err
 	}
 	s.data = next

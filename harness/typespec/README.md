@@ -3,7 +3,7 @@ type: Contract
 title: TypeSpec 合同入口
 description: Service、Runtime 与 Store 的接口版本与统一校验工具。
 status: stable
-interface_version: v0.3.7
+interface_version: v0.3.8
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -11,6 +11,8 @@ sources:
 ---
 
 # TypeSpec 合同入口
+
+v0.3.8 新增 Session 归档标记、归档和取消归档操作。Session 列表默认返回未归档记录，按 namespace 和 name 分页。见 [Session 查询](../modules/service/design.md#查询与订阅)和 [归档合同](../modules/service/design.md#session-归档)。
 
 v0.3.7 增加 Session 功能 `restrictLocalTools`，默认关闭。Codex 允许保留 `apply_patch`。见[本地工具限制合同](../modules/runtime/session-defaults.md#restrictlocaltools)。
 

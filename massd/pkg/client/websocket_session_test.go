@@ -212,6 +212,27 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Len(t, secondPage.Items, 1)
 	require.NotEqual(t, firstPage.Items[0].Status.SessionID, secondPage.Items[0].Status.SessionID)
 
+	nameRef := resource.SessionRef{Namespace: "demo", Name: "one"}
+	idRef := resource.SessionRef{SessionID: created.Status.SessionID}
+	var archived resource.Session
+	require.NoError(t, wsClient.ArchiveSession(t.Context(), nameRef, &archived))
+	require.True(t, archived.Archived)
+	var again resource.Session
+	require.NoError(t, wsClient.ArchiveSession(t.Context(), idRef, &again))
+	require.Equal(t, archived, again)
+	var archivePage resource.SessionPage
+	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{Archive: resource.SessionArchiveOnly}, &archivePage))
+	require.Equal(t, []resource.Session{archived}, archivePage.Items)
+	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{Archive: resource.SessionArchiveAll}, &archivePage))
+	require.Equal(t, []resource.Session{archived, second}, archivePage.Items)
+	require.NoError(t, wsClient.ListSessions(t.Context(), resource.SessionQuery{}, &archivePage))
+	require.Equal(t, []resource.Session{second}, archivePage.Items)
+	var unarchived resource.Session
+	require.NoError(t, wsClient.UnarchiveSession(t.Context(), idRef, &unarchived))
+	require.False(t, unarchived.Archived)
+	require.NoError(t, wsClient.UnarchiveSession(t.Context(), nameRef, &again))
+	require.Equal(t, unarchived, again)
+
 	var closed resource.Session
 	require.NoError(t, wsClient.CloseSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: "one"}, &closed))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)

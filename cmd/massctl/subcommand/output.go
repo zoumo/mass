@@ -94,7 +94,7 @@ func resourceTable(w io.Writer, items []any, runtimeResource bool) error {
 		}
 		return t.Flush()
 	}
-	if _, err := fmt.Fprintln(t, "NAME\tNAMESPACE\tID\tRUNTIME/TYPE\tSTATE"); err != nil {
+	if _, err := fmt.Fprintln(t, "NAME\tNAMESPACE\tID\tRUNTIME/TYPE\tSTATE\tARCHIVED"); err != nil {
 		return err
 	}
 	for _, item := range items {
@@ -106,7 +106,7 @@ func resourceTable(w io.Writer, items []any, runtimeResource bool) error {
 		if ref == "-" {
 			ref = field(spec, "type")
 		}
-		if _, err := fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\n", field(m, "name"), field(m, "namespace"), field(s, "sessionId"), ref, field(s, "state")); err != nil {
+		if _, err := fmt.Fprintf(t, "%v\t%v\t%v\t%v\t%v\t%v\n", field(m, "name"), field(m, "namespace"), field(s, "sessionId"), ref, field(s, "state"), field(v, "archived")); err != nil {
 			return err
 		}
 	}

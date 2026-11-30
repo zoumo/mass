@@ -52,9 +52,17 @@ func (_c *SessionCreate) SetState(v string) *SessionCreate {
 	return _c
 }
 
-// SetSortKey sets the "sort_key" field.
-func (_c *SessionCreate) SetSortKey(v string) *SessionCreate {
-	_c.mutation.SetSortKey(v)
+// SetArchived sets the "archived" field.
+func (_c *SessionCreate) SetArchived(v bool) *SessionCreate {
+	_c.mutation.SetArchived(v)
+	return _c
+}
+
+// SetNillableArchived sets the "archived" field if the given value is not nil.
+func (_c *SessionCreate) SetNillableArchived(v *bool) *SessionCreate {
+	if v != nil {
+		_c.SetArchived(*v)
+	}
 	return _c
 }
 
@@ -77,6 +85,7 @@ func (_c *SessionCreate) Mutation() *SessionMutation {
 
 // Save creates the Session in the database.
 func (_c *SessionCreate) Save(ctx context.Context) (*Session, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -102,6 +111,14 @@ func (_c *SessionCreate) ExecX(ctx context.Context) {
 	}
 }
 
+// defaults sets the default values of the builder before save.
+func (_c *SessionCreate) defaults() {
+	if _, ok := _c.mutation.Archived(); !ok {
+		v := session.DefaultArchived
+		_c.mutation.SetArchived(v)
+	}
+}
+
 // check runs all checks and user-defined validators on the builder.
 func (_c *SessionCreate) check() error {
 	if _, ok := _c.mutation.SessionID(); !ok {
@@ -119,8 +136,8 @@ func (_c *SessionCreate) check() error {
 	if _, ok := _c.mutation.State(); !ok {
 		return &ValidationError{Name: "state", err: errors.New(`ent: missing required field "Session.state"`)}
 	}
-	if _, ok := _c.mutation.SortKey(); !ok {
-		return &ValidationError{Name: "sort_key", err: errors.New(`ent: missing required field "Session.sort_key"`)}
+	if _, ok := _c.mutation.Archived(); !ok {
+		return &ValidationError{Name: "archived", err: errors.New(`ent: missing required field "Session.archived"`)}
 	}
 	if _, ok := _c.mutation.Payload(); !ok {
 		return &ValidationError{Name: "payload", err: errors.New(`ent: missing required field "Session.payload"`)}
@@ -181,9 +198,9 @@ func (_c *SessionCreate) createSpec() (*Session, *sqlgraph.CreateSpec) {
 		_spec.SetField(session.FieldState, field.TypeString, value)
 		_node.State = value
 	}
-	if value, ok := _c.mutation.SortKey(); ok {
-		_spec.SetField(session.FieldSortKey, field.TypeString, value)
-		_node.SortKey = value
+	if value, ok := _c.mutation.Archived(); ok {
+		_spec.SetField(session.FieldArchived, field.TypeBool, value)
+		_node.Archived = value
 	}
 	if value, ok := _c.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)
@@ -301,15 +318,15 @@ func (u *SessionUpsert) UpdateState() *SessionUpsert {
 	return u
 }
 
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsert) SetSortKey(v string) *SessionUpsert {
-	u.Set(session.FieldSortKey, v)
+// SetArchived sets the "archived" field.
+func (u *SessionUpsert) SetArchived(v bool) *SessionUpsert {
+	u.Set(session.FieldArchived, v)
 	return u
 }
 
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsert) UpdateSortKey() *SessionUpsert {
-	u.SetExcluded(session.FieldSortKey)
+// UpdateArchived sets the "archived" field to the value that was provided on create.
+func (u *SessionUpsert) UpdateArchived() *SessionUpsert {
+	u.SetExcluded(session.FieldArchived)
 	return u
 }
 
@@ -443,17 +460,17 @@ func (u *SessionUpsertOne) UpdateState() *SessionUpsertOne {
 	})
 }
 
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsertOne) SetSortKey(v string) *SessionUpsertOne {
+// SetArchived sets the "archived" field.
+func (u *SessionUpsertOne) SetArchived(v bool) *SessionUpsertOne {
 	return u.Update(func(s *SessionUpsert) {
-		s.SetSortKey(v)
+		s.SetArchived(v)
 	})
 }
 
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsertOne) UpdateSortKey() *SessionUpsertOne {
+// UpdateArchived sets the "archived" field to the value that was provided on create.
+func (u *SessionUpsertOne) UpdateArchived() *SessionUpsertOne {
 	return u.Update(func(s *SessionUpsert) {
-		s.UpdateSortKey()
+		s.UpdateArchived()
 	})
 }
 
@@ -528,6 +545,7 @@ func (_c *SessionCreateBulk) Save(ctx context.Context) ([]*Session, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*SessionMutation)
 				if !ok {
@@ -755,17 +773,17 @@ func (u *SessionUpsertBulk) UpdateState() *SessionUpsertBulk {
 	})
 }
 
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsertBulk) SetSortKey(v string) *SessionUpsertBulk {
+// SetArchived sets the "archived" field.
+func (u *SessionUpsertBulk) SetArchived(v bool) *SessionUpsertBulk {
 	return u.Update(func(s *SessionUpsert) {
-		s.SetSortKey(v)
+		s.SetArchived(v)
 	})
 }
 
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsertBulk) UpdateSortKey() *SessionUpsertBulk {
+// UpdateArchived sets the "archived" field to the value that was provided on create.
+func (u *SessionUpsertBulk) UpdateArchived() *SessionUpsertBulk {
 	return u.Update(func(s *SessionUpsert) {
-		s.UpdateSortKey()
+		s.UpdateArchived()
 	})
 }
 

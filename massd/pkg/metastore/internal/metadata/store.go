@@ -91,8 +91,7 @@ func acquireWriter(dir string) (*os.File, error) {
 	return f, nil
 }
 
-func (s *Store) validate() error {
-	d := s.data
+func (d snapshot) validate() error {
 	if d.Format != 2 || d.CursorKey == "" || d.Runtimes == nil || d.Sessions == nil {
 		return errors.New("invalid snapshot format")
 	}
@@ -142,9 +141,6 @@ func (s *Store) usable(write bool) error {
 	}
 	if s.uncertain {
 		return errors.New("outcome_unknown: reopen Store to reconcile file commit")
-	}
-	if !write && s.sql != nil {
-		return s.refreshSQL()
 	}
 	return nil
 }
@@ -230,6 +226,9 @@ func (s *Store) GetRuntime(name string) (resource.Runtime, error) {
 	if err := s.usable(false); err != nil {
 		return resource.Runtime{}, err
 	}
+	if s.sql != nil {
+		return querySQLResource[resource.Runtime](s.sql.conn, "SELECT payload FROM runtime WHERE name = ?", name)
+	}
 	r, ok := s.data.Runtimes[name]
 	if !ok {
 		return resource.Runtime{}, store.ErrNotFound
@@ -299,22 +298,31 @@ func (s *Store) CreateSession(r resource.Session) (resource.Session, error) {
 	return fileio.CopyValue(r)
 }
 
-func resolve(d snapshot, ref resource.SessionRef) (resource.Session, error) {
+func validateSessionRef(ref resource.SessionRef) error {
 	if ref.SessionID != "" {
 		if ref.Namespace != "" || ref.Name != "" {
-			return resource.Session{}, runtime.InvalidArgument("session reference forms are mutually exclusive")
+			return runtime.InvalidArgument("session reference forms are mutually exclusive")
 		}
+	} else if ref.Namespace == "" || ref.Name == "" {
+		return runtime.InvalidArgument("invalid session reference")
+	}
+	return nil
+}
+
+func resolve(d snapshot, ref resource.SessionRef) (resource.Session, error) {
+	if err := validateSessionRef(ref); err != nil {
+		return resource.Session{}, err
+	}
+	if ref.SessionID != "" {
 		for _, r := range d.Sessions {
 			if r.Status.SessionID == ref.SessionID {
 				return r, nil
 			}
 		}
-	} else if ref.Namespace != "" && ref.Name != "" {
+	} else {
 		if r, ok := d.Sessions[key(ref.Namespace, ref.Name)]; ok {
 			return r, nil
 		}
-	} else {
-		return resource.Session{}, runtime.InvalidArgument("invalid session reference")
 	}
 	return resource.Session{}, store.ErrNotFound
 }
@@ -324,6 +332,15 @@ func (s *Store) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	defer s.mu.Unlock()
 	if err := s.usable(false); err != nil {
 		return resource.Session{}, err
+	}
+	if s.sql != nil {
+		if err := validateSessionRef(ref); err != nil {
+			return resource.Session{}, err
+		}
+		if ref.SessionID != "" {
+			return querySQLResource[resource.Session](s.sql.conn, "SELECT payload FROM session WHERE session_id = ?", ref.SessionID)
+		}
+		return querySQLResource[resource.Session](s.sql.conn, "SELECT payload FROM session WHERE namespace = ? AND name = ?", ref.Namespace, ref.Name)
 	}
 	r, err := resolve(s.data, ref)
 	if err != nil {

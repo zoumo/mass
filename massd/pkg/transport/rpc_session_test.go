@@ -306,6 +306,16 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	_, err = fixture.store.Events.Append(created.Status.SessionID, []events.SessionEvent{event})
 	require.NoError(t, err)
 
+	sendCall(t, conn, "archive", "session.archive", `{"session":{"namespace":"demo","name":"one"}}`)
+	archiveResponse := readRPC(t, conn)
+	require.Nil(t, archiveResponse.Error)
+	var archived resource.Session
+	require.NoError(t, json.Unmarshal(archiveResponse.Result, &archived))
+	require.True(t, archived.Archived)
+	require.Equal(t, resumed.Status, archived.Status)
+	require.Equal(t, resumed.Metadata.Generation, archived.Metadata.Generation)
+	require.NotEqual(t, resumed.Metadata.ResourceVersion, archived.Metadata.ResourceVersion)
+
 	sendCall(t, conn, "history", "session.history", fmt.Sprintf(`{
 		"session":{"sessionId":%q},
 		"query":{"types":["agent.message"],"limit":1}
@@ -317,6 +327,11 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	require.Len(t, history.Events, 1)
 	require.NotNil(t, history.SyncedEventID)
 	require.Contains(t, string(historyResponse.Result), `"large":9007199254740993`)
+
+	sendCall(t, conn, "unarchive", "session.unarchive", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
+	unarchiveResponse := readRPC(t, conn)
+	require.Nil(t, unarchiveResponse.Error)
+	require.Contains(t, string(unarchiveResponse.Result), `"archived":false`)
 
 	sendCall(t, conn, "close-id", "session.close", fmt.Sprintf(`{"session":{"sessionId":%q}}`, created.Status.SessionID))
 	require.Nil(t, readRPC(t, conn).Error)
@@ -349,6 +364,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "create missing name", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
 		{name: "create readonly metadata", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
 		{name: "create readonly status", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
+		{name: "create readonly archive", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
 		{name: "create null spec", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
 		{name: "create null initial input", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":null}}`},
 		{name: "get missing session", method: "session.get", params: `{}`},
@@ -361,6 +377,11 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "list readonly session id", method: "session.list", params: `{"query":{"sessionId":"native"}}`},
 		{name: "list unknown query field", method: "session.list", params: `{"query":{"kind":"one"}}`},
 		{name: "list null query", method: "session.list", params: `{"query":null}`},
+		{name: "list invalid archive filter", method: "session.list", params: `{"query":{"archive":"archived"}}`},
+		{name: "list null archive filter", method: "session.list", params: `{"query":{"archive":null}}`},
+		{name: "list invalid state filter", method: "session.list", params: `{"query":{"state":"archived"}}`},
+		{name: "archive missing reference", method: "session.archive", params: `{}`},
+		{name: "unarchive mixed reference", method: "session.unarchive", params: `{"session":{"sessionId":"native","namespace":"demo","name":"one"}}`},
 		{name: "list unknown page field", method: "session.list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session.list", params: `{"query":{"page":{"limit":0}}}`},
 		{name: "resume null input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":null}`},

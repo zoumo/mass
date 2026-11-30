@@ -2,8 +2,19 @@
 
 package ent
 
+import (
+	"github.com/zoumo/mass/massd/pkg/metastore/internal/metadata/ent/schema"
+	"github.com/zoumo/mass/massd/pkg/metastore/internal/metadata/ent/session"
+)
+
 // The init function reads all schema descriptors with runtime code
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	sessionFields := schema.Session{}.Fields()
+	_ = sessionFields
+	// sessionDescArchived is the schema descriptor for archived field.
+	sessionDescArchived := sessionFields[6].Descriptor()
+	// session.DefaultArchived holds the default value on creation for the archived field.
+	session.DefaultArchived = sessionDescArchived.Default.(bool)
 }

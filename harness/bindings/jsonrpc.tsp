@@ -83,6 +83,8 @@ interface Methods {
   `session.create`(input: SessionCreate): SessionCreated;
   `session.get`(session: SessionRef): Session;
   `session.list`(query?: SessionQuery): Page<Session>;
+  `session.archive`(session: SessionRef): Session;
+  `session.unarchive`(session: SessionRef): Session;
   `session.resume`(session: SessionRef, input?: SessionResume): SessionResumed;
   `session.close`(session: SessionRef): Session;
   `session.inject`(session: SessionRef, input: SessionInput): InjectReceipt;

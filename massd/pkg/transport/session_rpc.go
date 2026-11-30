@@ -56,6 +56,7 @@ type sessionQueryRPC struct {
 	Namespace  json.RawMessage `json:"namespace"`
 	RuntimeRef json.RawMessage `json:"runtimeRef"`
 	State      json.RawMessage `json:"state"`
+	Archive    json.RawMessage `json:"archive"`
 	Page       json.RawMessage `json:"page"`
 }
 type pageRPC struct {
@@ -133,6 +134,16 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.ListSessions(query) }, true, nil
+
+	case "session.archive", "session.unarchive":
+		ref, err := decodeSessionRefParams(raw)
+		if err != nil {
+			return nil, true, err
+		}
+		if method == "session.archive" {
+			return func(context.Context) (any, error) { return c.api.ArchiveSession(ref) }, true, nil
+		}
+		return func(context.Context) (any, error) { return c.api.UnarchiveSession(ref) }, true, nil
 
 	case "session.resume":
 		ref, input, err := decodeSessionResume(raw)
@@ -488,8 +499,13 @@ func decodeSessionQuery(raw *json.RawMessage) (resource.SessionQuery, error) {
 	if err != nil || state != nil && resource.ValidateSessionState(*state) != nil {
 		return resource.SessionQuery{}, errInvalidRPCParams
 	}
+	archive, err := decodeOptionalString(wire.Archive, false)
+	if err != nil || resource.ValidateSessionArchiveFilter(resource.SessionArchiveFilter(archive)) != nil {
+		return resource.SessionQuery{}, errInvalidRPCParams
+	}
 	query.Namespace = namespace
 	query.RuntimeRef = runtimeRef
+	query.Archive = resource.SessionArchiveFilter(archive)
 	if state != nil {
 		query.State = *state
 	}

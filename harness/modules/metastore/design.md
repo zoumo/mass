@@ -24,11 +24,12 @@ MetaStore 是独立模块，由 Service 注入和调用，保存 Runtime、Sessi
 
 ## MetaStore 的操作与资源保证
 
-MetaStore 采用常规资源操作：create、get、list、update、delete。update 接收完整资源；当前不提供 JSON Patch，MetaStore 不接收 patch 文档。操作轮廓及并发规则如下，TypeSpec 见 [meta-store.tsp](meta-store.tsp)，查询分页与错误分类仍有待决。业务操作许可与 Runtime 配置校验属于 Service；持久化和资源一致性规则由 MetaStore 内置。
+MetaStore 提供 create、get、list、update 和 delete。update 接收完整资源。操作签名见 [MetaStore TypeSpec](meta-store.tsp)。业务准入和 Runtime 配置校验属于 Service，MetaStore 维护持久化和资源一致性。
 
 - 保存 Runtime、Session 完整资源及 Runtime 名称归属；支持按名称和 sessionId 定位同一 Session。
 - 原子保证 Runtime 名称、Session namespace/name 与全局 sessionId 唯一，不能覆盖其他操作的记录。
-- 提供筛选查询：Runtime 列表不分页，Session 列表可分页。排序和游标语义待设计。
+- Runtime 列表按 type 和 state 筛选，按名称升序返回全部匹配项。Session 列表按 namespace、runtimeRef、state、sessionId 和归档范围筛选，再按 namespace 和 name 分页。分页游标遵循 [Service 查询合同](../service/design.md#查询与订阅)。
+- MetaStore 省略归档范围时查询全部 Session。Service 为公共列表应用未归档默认值，为启动校正和 Runtime 引用检查选择全部记录。
 - create 初始化 generation 为 1；update 中 spec 真正变化时递增，相同 spec 保持原值。只修改 status 或其他非 spec 字段不递增。
 - spec 比较、generation 分配与资源写入原子完成，返回本次写入后的资源快照；Service 不计算或传入新的 generation。
 - 状态更新不能覆盖并发 spec 修改。spec 的准确相等比较与规范化规则仍待定义，不在存储层擅自增加类型专属默认值。
@@ -64,6 +65,8 @@ get/list 与写入结果返回资源快照；修改返回对象不会直接改�
 ## 写入、查询与失败
 
 Service 校验业务请求后调用 MetaStore；MetaStore 在所选权威后端完成持久提交后返回资源快照，查询读取同一后端。SQLite 权威时流程是条件校验、SQL 事务提交、返回；文件权威时由文件协议完成提交，不再要求等待 EventStore SQL。
+
+SQLite 按资源唯一键查询单个 Session 或 Runtime。SQLite 对列表执行筛选和排序，Session 列表也在 SQL 中应用游标和页大小。常规查询只读取匹配的资源，打开时校验完整目录。文件后端提供同样的查询语义。索引与格式见 [存储合同](../../bindings/storage.md#元数据提交与读取)。
 
 失败只依据本模块的提交证据结算；提交结果未知时不假定没有写入，不通过另一个后端猜测成功。不得因 EventStore 副本缺失或重建而重建、清空或覆盖元数据数据库。
 

@@ -24,8 +24,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-//go:embed migrations/001_authority.sql
-var authorityV1DDL string
+const authorityFormat = 2
+
+//go:embed migrations/002_authority.sql
+var authorityDDL string
 
 // This database is the resource authority, never a disposable projection.
 type database struct {
@@ -103,8 +105,11 @@ func (s *Store) openSQL() error {
 		var identity struct {
 			Format int `json:"format"`
 		}
-		if err := fileio.ReadJSON(marker, &identity); err != nil || identity.Format != 1 {
+		if err := fileio.ReadJSON(marker, &identity); err != nil || identity.Format == 0 {
 			return errors.New("missing or invalid SQLite authority identity; explicit verification required")
+		}
+		if identity.Format != authorityFormat {
+			return fmt.Errorf("unsupported SQLite authority identity format %d; use a new data directory", identity.Format)
 		}
 	}
 	if fresh {
@@ -134,7 +139,7 @@ func (s *Store) openSQL() error {
 		}
 		if err := fileio.AtomicFile(marker, struct {
 			Format int `json:"format"`
-		}{1}); err != nil {
+		}{authorityFormat}); err != nil {
 			return err
 		}
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
@@ -171,10 +176,10 @@ func (s *Store) openSQL() error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err = tx.ExecContext(context.Background(), authorityV1DDL); err != nil {
+		if _, err = tx.ExecContext(context.Background(), authorityDDL); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(context.Background(), "INSERT INTO authority VALUES(1,?)", uuid.NewString()); err != nil {
+		if _, err = tx.ExecContext(context.Background(), "INSERT INTO authority VALUES(?,?)", authorityFormat, uuid.NewString()); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -190,16 +195,16 @@ func (s *Store) openSQL() error {
 func (s *Store) readSQL(tx *sql.Tx) error {
 	ctx := context.Background()
 	var format int
-	s.data = snapshot{Format: 2, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
-	if err := tx.QueryRowContext(ctx, "SELECT format,cursor_key FROM authority").Scan(&format, &s.data.CursorKey); err != nil {
+	data := snapshot{Format: 2, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
+	if err := tx.QueryRowContext(ctx, "SELECT format,cursor_key FROM authority").Scan(&format, &data.CursorKey); err != nil {
 		return fmt.Errorf("invalid metadata authority (not a rebuildable cache): %w", err)
 	}
-	if format != 1 {
-		return errors.New("unsupported metadata authority format")
+	if format != authorityFormat {
+		return fmt.Errorf("unsupported metadata authority format %d; use a new data directory", format)
 	}
-	// The full resource payload is the source for snapshot validation.
+	// Indexed query columns must agree with the full resource payloads.
 	client := metadataClient(tx)
-	runtimes, err := client.RuntimeRecord.Query().Select(runtimerecord.FieldPayload).All(ctx)
+	runtimes, err := client.RuntimeRecord.Query().All(ctx)
 	if err != nil {
 		return err
 	}
@@ -208,9 +213,12 @@ func (s *Store) readSQL(tx *sql.Tx) error {
 		if err := fileio.Decode(row.Payload, &r); err != nil {
 			return err
 		}
-		s.data.Runtimes[r.Metadata.Name] = r
+		if row.Type != r.Spec.Type || row.State != r.Status.State {
+			return errors.New("runtime query columns do not match payload")
+		}
+		data.Runtimes[row.ID] = r
 	}
-	sessions, err := client.Session.Query().Select(entsession.FieldPayload).All(ctx)
+	sessions, err := client.Session.Query().All(ctx)
 	if err != nil {
 		return err
 	}
@@ -219,9 +227,18 @@ func (s *Store) readSQL(tx *sql.Tx) error {
 		if err := fileio.Decode(row.Payload, &r); err != nil {
 			return err
 		}
-		s.data.Sessions[key(r.Metadata.Namespace, r.Metadata.Name)] = r
+		if row.Namespace != r.Metadata.Namespace || row.Name != r.Metadata.Name ||
+			row.RuntimeRef != r.Spec.RuntimeRef || row.State != string(r.Status.State) ||
+			row.SessionID != r.Status.SessionID || row.Archived != r.Archived {
+			return errors.New("session query columns do not match payload")
+		}
+		data.Sessions[row.ID] = r
 	}
-	return s.validate()
+	if err := data.validate(); err != nil {
+		return err
+	}
+	s.data = data
+	return nil
 }
 
 func (s *Store) refreshSQL() error {
@@ -323,7 +340,7 @@ func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 			SetName(r.Metadata.Name).
 			SetRuntimeRef(r.Spec.RuntimeRef).
 			SetState(string(r.Status.State)).
-			SetSortKey(sessionOrder(r)).
+			SetArchived(r.Archived).
 			SetPayload(b).
 			OnConflictColumns(entsession.FieldID).
 			UpdateNewValues().

@@ -67,13 +67,15 @@ Driver 的私有恢复材料仍由 Runtime 内部管理，不变成 Service 与 
 
 ## 对外保证与 seam
 
-RuntimeService 返回 Runtime 资源快照；getRuntime、listRuntimes 不返回 Driver，也不启动 Agent。listRuntimes 返回全部匹配资源的数组，不分页。SessionService 返回 Session 或操作结果，listSessions 默认跨全部 Runtime 与 namespace，包含离线记录；Session 列表和历史查询保留分页。
+RuntimeService 返回 Runtime 资源快照。getRuntime 和 listRuntimes 不启动 Agent。listRuntimes 按 type 和 state 取交集，按名称升序返回全部匹配资源。Session 列表和历史查询分别分页。
 
 按名称或 ID 解析目标属于Service 模块。SessionRef 支持互斥的 {namespace, name} 与 {sessionId}；两者解析到同一持久身份和通道。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
 
 ## 查询与订阅
 
-Session 列表使用 PageRequest.after/limit 和 Page<Session>.items/next；默认 limit=100，正整数，不设合同级最大值，实现超出自身容量时明确报错。按 namespace、name、uid 的字符串字典序升序返回，游标为排他位置并绑定除 limit 外的全部过滤条件。翻页不持有跨页快照；并发状态变化可能使资源进入或离开过滤集合，新增且排在已读位置之前的资源需要重新查询才能看到。无效、过滤条件不符或已失效游标明确报错。游标不依赖 SQLite 临时行号，不能解析或代替历史游标。
+Session 列表默认跨全部 namespace 和 Runtime 返回未归档记录，包含未归档的离线记录。用 `archive=exclude` 查询未归档记录，用 `archive=only` 查询已归档记录，用 `archive=all` 查询两者。归档范围与 namespace、runtimeRef 和 state 筛选取交集。state 按单个运行状态精确匹配。省略这三个条件中的任意一个时，该条件不限制结果。getSession 按 SessionRef 查询目标，包含已归档记录。
+
+Session 列表使用 PageRequest.after/limit 和 Page<Session>.items/next。limit 为正整数，默认 100。合同不设最大值，超出实现容量时明确报错。先筛选，再按 namespace、name 的字符串字典序升序分页。游标是排他位置，绑定有效筛选条件，允许调整 limit。翻页使用各页读取时的目录，因此归档或运行状态变化可能影响后续页。无效、条件不符或旧格式游标返回参数错误，调用者可从第一页重新查询。Session 列表和历史使用各自的游标。
 
 历史查询使用共享 HistoryQuery 与 HistoryPage，types 精确匹配并按 OR 组合，after 使用 HistoryCursor，limit 默认 100。Service 解析 Session 身份后转交 Store，不丢弃过滤、next 或 syncedEventId；具体语义见[会话历史](history.md)。
 
@@ -81,7 +83,7 @@ Service 按 sessionId 管理唯一 EventBroadcast，按名称和 ID 定位同一
 
 ## 统一资源结构
 
-Runtime 与 Session 都采用 metadata/spec/status。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 features、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
+Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 features、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
 
 两类资源复用 ObjectMetadata；uid、createdAt、generation、resourceVersion 由系统生成。创建输入仅接受 namespace/name 与 spec；名称创建后不变，uid 区分同名重建。名称采用 DNS subdomain 规则，namespace 采用 DNS label 规则，准确约束见 models.tsp。namespace 不自动代表权限隔离。
 
@@ -143,6 +145,12 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)，替换原�
 
 `archived` 不是 SessionState 或 SessionQuery.state 的合法值。新请求使用该值时在查询或写入前返回参数错误，不能当作空结果或兼容别名。
 
+### Session 归档
+
+Session 的 `archived` 标记在 MASS 实例内共享。新建 Session 的标记为 `false`。archiveSession 和 unarchiveSession 使用相同的 SessionRef，从任意运行状态接纳，分别将标记设为 `true` 和 `false`。成功时返回持久 Session 快照。标记已达到目标值时直接返回当前快照。标记发生变化时更新 resourceVersion，并沿用已有 generation。
+
+归档只改变列表可见性。Service 仅提交 MASS 元数据，保留运行绑定、运行状态、Session 身份、历史与恢复材料。运行准入、精确查询和历史查询沿用原规则。启动校正与 Runtime 删除前的引用检查包含已归档记录。
+
 ### Session close
 
 SessionService.closeSession 从任意状态接纳，包括 `opening`、`idle`、`running`、`requires_action`、`closing`、`offline` 和 `unknown`。接纳后立即建立关闭栅栏：新的 prompt、answer、cancel、setSessionConfig 和 resume 被拒绝，get、list、history、watch 等只读操作继续可用。关闭与已接纳业务操作、resume 和其他 close 使用同一 Session 操作序列；先被接纳的一方保留其目标，close 随后接管清理。close 不撤销已经产生的外部副作用，也不声称此前工作成功完成。[^idle-session-close]
@@ -187,11 +195,11 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 
 服务启动打开持久目录、校验数据、校正旧运行状态并登记缺失的默认 Runtime。Runtime 和 Session 的运行仍由调用者按需启动或恢复。重启前保存的 idle 不能直接作为重启后的可用状态。
 
-Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 get/list 的读取副作用触发，也不由 MetaStore 自行推断运行状态。校正只更新 status 及其 resourceVersion，保留 metadata 身份、createdAt、spec、generation、sessionId、历史 eventId 和同步位置。更新失败时不开放带有旧在线状态的业务接口；中断后再次启动可重复校正，不自动进行原生操作。
+Service 在开放业务接口前，通过 MetaStore 完成状态校正；不由 get/list 的读取副作用触发，也不由 MetaStore 自行推断运行状态。校正涵盖已归档和未归档记录，只更新 status 及其 resourceVersion，保留归档标记、metadata 身份、createdAt、spec、generation、sessionId、历史 eventId 和同步位置。更新失败时不开放带有旧在线状态的业务接口；中断后再次启动可重复校正，不自动进行原生操作。
 
 | 重启前的事实 | 重启后的 Session 状态 |
 |---|---|
-| 持久状态为 `archived` | MetaStore 拒绝打开，服务启动失败 |
+| 持久运行状态 `status.state` 为 `archived` | MetaStore 拒绝打开，服务启动失败 |
 | 其他未识别的持久状态 | `unknown`，通过 reason 说明旧运行未确认 |
 | 原本为 offline 且无未结算责任 | offline |
 | 保存为 opening、idle、running、requires_action 或 closing，但跨重启缺少释放或结算证明 | unknown，通过 reason 说明旧运行未确认 |
@@ -249,6 +257,9 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 ## 验收场景
 
 - 已停止实例仍可查询，列表不启动 Agent；Runtime 列表无分页，Session 目录可分页。
+- 运行中的 Session 可归档和取消归档，当前工作及历史继续可读。默认列表隐藏已归档记录，按 ID 或名称可查到同一 Session。
+- 归档范围可与 namespace、Runtime 和状态组合筛选。列表按 namespace 和 name 分页。游标错误或条件改变时明确失败。
+- 归档标记跨重启保留。已归档 Session 参加启动校正，并继续约束所属 Runtime 的删除。
 - 并发启动只有一个运行所有者；更新与启动并发不会误报 appliedGeneration。
 - 停止状态下直接创建或恢复 Session，自动启动所属 Runtime；并发请求共用一次启动，其他 Runtime 和 Session 不被自动激活。
 - 启动失败不调用原生 open/resume；同一进程停止中、已有运行绑定或未结算资源时不绕过栅栏、不自动重试。冷进程无当前运行映射的 unknown Runtime 只由显式 start/resume 接管。
@@ -259,7 +270,7 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - close 在 opening/open/resume/load 尚未产生句柄时保持 closing 并接管原结果；有句柄后再调用 SDK，不能新建 open/resume。
 - 空闲 Session 到期使用同一条 close 路径；查询、历史、watch 不重置计时，失败不自动重试。
 - sessionIdleTimeout 默认 10m、0 禁用、负数或无效值启动失败、约 5s 可显式配置。
-- 服务重启不启动 Runtime 或 Session。持久状态为 `archived` 时启动失败。其他未识别的状态和缺少结算证明的旧在线状态校正为 `unknown`。冷进程无当前运行映射的 `unknown` Runtime 可由显式 start/resume 建立新 Driver，`unknown` Session 随即可恢复。resume 失败时保持 `unknown`。已有运行绑定或未结算责任时仍拒绝。
+- 服务重启不启动 Runtime 或 Session。持久运行状态 `status.state` 为 `archived` 时启动失败。其他未识别的状态和缺少结算证明的旧在线状态校正为 `unknown`。冷进程无当前运行映射的 `unknown` Runtime 可由显式 start/resume 建立新 Driver，`unknown` Session 随即可恢复。resume 失败时保持 `unknown`。已有运行绑定或未结算责任时仍拒绝。
 - SessionQuery.state=archived 被拒绝，不返回空页或兼容别名。
 - 启动校正和默认 Runtime 登记完成后开放业务接口。启动登记补齐缺项，保留同名资源的身份、spec 和 generation。
 - 运行中更新不替换 Driver；停止使用原 Driver 并保留未确定责任。

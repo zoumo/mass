@@ -21,8 +21,8 @@ const (
 	FieldRuntimeRef = "runtime_ref"
 	// FieldState holds the string denoting the state field in the database.
 	FieldState = "state"
-	// FieldSortKey holds the string denoting the sort_key field in the database.
-	FieldSortKey = "sort_key"
+	// FieldArchived holds the string denoting the archived field in the database.
+	FieldArchived = "archived"
 	// FieldPayload holds the string denoting the payload field in the database.
 	FieldPayload = "payload"
 	// Table holds the table name of the session in the database.
@@ -37,7 +37,7 @@ var Columns = []string{
 	FieldName,
 	FieldRuntimeRef,
 	FieldState,
-	FieldSortKey,
+	FieldArchived,
 	FieldPayload,
 }
 
@@ -50,6 +50,11 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// DefaultArchived holds the default value on creation for the "archived" field.
+	DefaultArchived bool
+)
 
 // OrderOption defines the ordering options for the Session queries.
 type OrderOption func(*sql.Selector)
@@ -84,7 +89,7 @@ func ByState(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldState, opts...).ToFunc()
 }
 
-// BySortKey orders the results by the sort_key field.
-func BySortKey(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSortKey, opts...).ToFunc()
+// ByArchived orders the results by the archived field.
+func ByArchived(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldArchived, opts...).ToFunc()
 }

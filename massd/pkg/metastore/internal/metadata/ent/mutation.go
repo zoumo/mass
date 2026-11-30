@@ -479,7 +479,7 @@ type SessionMutation struct {
 	name          *string
 	runtime_ref   *string
 	state         *string
-	sort_key      *string
+	archived      *bool
 	payload       *[]byte
 	clearedFields map[string]struct{}
 	done          bool
@@ -771,40 +771,40 @@ func (m *SessionMutation) ResetState() {
 	m.state = nil
 }
 
-// SetSortKey sets the "sort_key" field.
-func (m *SessionMutation) SetSortKey(s string) {
-	m.sort_key = &s
+// SetArchived sets the "archived" field.
+func (m *SessionMutation) SetArchived(b bool) {
+	m.archived = &b
 }
 
-// SortKey returns the value of the "sort_key" field in the mutation.
-func (m *SessionMutation) SortKey() (r string, exists bool) {
-	v := m.sort_key
+// Archived returns the value of the "archived" field in the mutation.
+func (m *SessionMutation) Archived() (r bool, exists bool) {
+	v := m.archived
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSortKey returns the old "sort_key" field's value of the Session entity.
+// OldArchived returns the old "archived" field's value of the Session entity.
 // If the Session object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SessionMutation) OldSortKey(ctx context.Context) (v string, err error) {
+func (m *SessionMutation) OldArchived(ctx context.Context) (v bool, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSortKey is only allowed on UpdateOne operations")
+		return v, errors.New("OldArchived is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSortKey requires an ID field in the mutation")
+		return v, errors.New("OldArchived requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSortKey: %w", err)
+		return v, fmt.Errorf("querying old value for OldArchived: %w", err)
 	}
-	return oldValue.SortKey, nil
+	return oldValue.Archived, nil
 }
 
-// ResetSortKey resets all changes to the "sort_key" field.
-func (m *SessionMutation) ResetSortKey() {
-	m.sort_key = nil
+// ResetArchived resets all changes to the "archived" field.
+func (m *SessionMutation) ResetArchived() {
+	m.archived = nil
 }
 
 // SetPayload sets the "payload" field.
@@ -893,8 +893,8 @@ func (m *SessionMutation) Fields() []string {
 	if m.state != nil {
 		fields = append(fields, session.FieldState)
 	}
-	if m.sort_key != nil {
-		fields = append(fields, session.FieldSortKey)
+	if m.archived != nil {
+		fields = append(fields, session.FieldArchived)
 	}
 	if m.payload != nil {
 		fields = append(fields, session.FieldPayload)
@@ -917,8 +917,8 @@ func (m *SessionMutation) Field(name string) (ent.Value, bool) {
 		return m.RuntimeRef()
 	case session.FieldState:
 		return m.State()
-	case session.FieldSortKey:
-		return m.SortKey()
+	case session.FieldArchived:
+		return m.Archived()
 	case session.FieldPayload:
 		return m.Payload()
 	}
@@ -940,8 +940,8 @@ func (m *SessionMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldRuntimeRef(ctx)
 	case session.FieldState:
 		return m.OldState(ctx)
-	case session.FieldSortKey:
-		return m.OldSortKey(ctx)
+	case session.FieldArchived:
+		return m.OldArchived(ctx)
 	case session.FieldPayload:
 		return m.OldPayload(ctx)
 	}
@@ -988,12 +988,12 @@ func (m *SessionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetState(v)
 		return nil
-	case session.FieldSortKey:
-		v, ok := value.(string)
+	case session.FieldArchived:
+		v, ok := value.(bool)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSortKey(v)
+		m.SetArchived(v)
 		return nil
 	case session.FieldPayload:
 		v, ok := value.([]byte)
@@ -1066,8 +1066,8 @@ func (m *SessionMutation) ResetField(name string) error {
 	case session.FieldState:
 		m.ResetState()
 		return nil
-	case session.FieldSortKey:
-		m.ResetSortKey()
+	case session.FieldArchived:
+		m.ResetArchived()
 		return nil
 	case session.FieldPayload:
 		m.ResetPayload()

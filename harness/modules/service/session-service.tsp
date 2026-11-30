@@ -40,14 +40,20 @@ interface SessionService {
   @parameterVisibility(Lifecycle.Create)
   createSession(input: SessionCreate): SessionCreated | OperationError;
 
-  /** 统一查询入口；根据持久归属解析 Runtime，不隐式恢复或启动。 */
+  /** 以 SessionRef 查询会话，包含已归档记录。查询不隐式恢复或启动。 */
   getSession(session: SessionRef): Session | OperationError;
 
   /**
-   * 默认覆盖所有 namespace 和已纳管 Runtime 的持久会话，包括离线会话。
-   * 按 Runtime 筛选是可选条件；查询不连接各 Agent，不导入未纳管会话。
+   * 默认覆盖所有 namespace 和已纳管 Runtime 的未归档会话，包括离线会话。
+   * 可按归档范围、namespace、Runtime 和运行状态取交集。查询不连接 Agent。
    */
   listSessions(query?: SessionQuery): Page<Session> | OperationError;
+
+  /** 将 MASS 归档标记设为 true，返回 Session 快照。任意运行状态均可重复调用。 */
+  archiveSession(session: SessionRef): Session | OperationError;
+
+  /** 将 MASS 归档标记设为 false，返回 Session 快照。任意运行状态均可重复调用。 */
+  unarchiveSession(session: SessionRef): Session | OperationError;
 
   /** 从 offline 或重启后的 unknown 接纳；校验后按需启动所属 Runtime，读取当前 Session 默认值
    * 并与持久 Session 显式值合并，再恢复原会话，

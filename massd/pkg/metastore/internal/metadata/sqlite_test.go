@@ -1,12 +1,20 @@
 package metadata
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
@@ -35,8 +43,7 @@ func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	changed.Spec.Type = "codex"
 	_, err = writer.UpdateRuntime(changed)
 	require.ErrorContains(t, err, "outcome_unknown: metadata authority commit:")
-	_, err = writer.GetRuntime("saved")
-	require.ErrorContains(t, err, "outcome_unknown: reopen Store")
+	requireMetadataReadsFail(t, writer, "outcome_unknown: reopen Store")
 	require.ErrorContains(t, writer.Reconcile(), "SQLite authority requires reopen")
 	require.NoError(t, tx.Rollback())
 	require.NoError(t, writer.Close())
@@ -51,4 +58,230 @@ func TestSQLiteCommitUnknownRequiresReopen(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 2, saved.Metadata.Generation)
 	require.NotEqual(t, original.Metadata.ResourceVersion, saved.Metadata.ResourceVersion)
+}
+
+func requireMetadataReadsFail(t *testing.T, s *Store, message string) {
+	t.Helper()
+	_, err := s.GetRuntime("saved")
+	require.ErrorContains(t, err, message)
+	_, err = s.ListRuntimes(resource.RuntimeQuery{})
+	require.ErrorContains(t, err, message)
+	_, err = s.GetSession(resource.SessionRef{Namespace: "one", Name: "a"})
+	require.ErrorContains(t, err, message)
+	_, err = s.ListSessions(resource.SessionQuery{})
+	require.ErrorContains(t, err, message)
+}
+
+func TestSQLiteReadsDecodeOnlyRequestedResources(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenSQLite(dir, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	for _, name := range []string{"other", "saved"} {
+		_, err := s.CreateRuntime(resource.Runtime{
+			Metadata: resource.Metadata{Name: name},
+			Spec:     resource.RuntimeSpec{Type: name},
+			Status:   resource.RuntimeStatus{State: "stopped"},
+		})
+		require.NoError(t, err)
+	}
+	for _, name := range []string{"a", "b", "c"} {
+		ref := "saved"
+		if name == "b" {
+			ref = "other"
+		}
+		_, err := s.CreateSession(resource.Session{
+			Metadata: resource.Metadata{Namespace: "one", Name: name},
+			Spec:     resource.SessionSpec{RuntimeRef: ref},
+			Status:   resource.SessionStatus{SessionID: "native/" + name, State: "offline"},
+		})
+		require.NoError(t, err)
+	}
+	// Damage an unrelated Runtime, a filtered-out Session, and the lookahead
+	// Session. Reads can skip them. Writes and reopening still check all rows.
+	_, err = s.sql.conn.ExecContext(t.Context(), `
+		UPDATE runtime SET payload = 'invalid payload' WHERE name = 'other';
+		UPDATE session SET payload = 'invalid payload' WHERE name IN ('b', 'c');
+	`)
+	require.NoError(t, err)
+
+	r, err := s.GetRuntime("saved")
+	require.NoError(t, err)
+	require.Equal(t, "saved", r.Metadata.Name)
+	runtimes, err := s.ListRuntimes(resource.RuntimeQuery{Type: "saved", State: "stopped"})
+	require.NoError(t, err)
+	require.Equal(t, []resource.Runtime{r}, runtimes)
+	_, err = s.GetRuntime("missing")
+	require.ErrorIs(t, err, store.ErrNotFound)
+	_, err = s.GetRuntime("other")
+	require.ErrorContains(t, err, "invalid character")
+
+	saved, err := s.GetSession(resource.SessionRef{SessionID: "native/a"})
+	require.NoError(t, err)
+	byName, err := s.GetSession(resource.SessionRef{Namespace: "one", Name: "a"})
+	require.NoError(t, err)
+	require.Equal(t, saved, byName)
+	_, err = s.GetSession(resource.SessionRef{SessionID: "native/missing"})
+	require.ErrorIs(t, err, store.ErrNotFound)
+	_, err = s.GetSession(resource.SessionRef{SessionID: "native/a", Namespace: "one"})
+	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+
+	query := resource.SessionQuery{Namespace: "one", RuntimeRef: "saved", State: "offline", Limit: 1}
+	page, err := s.ListSessions(query)
+	require.NoError(t, err)
+	require.Equal(t, []resource.Session{saved}, page.Items)
+	require.NotEmpty(t, page.Next)
+	query.After = page.Next
+	_, err = s.ListSessions(query)
+	require.ErrorContains(t, err, "invalid character")
+
+	_, err = s.UpdateRuntime(r)
+	require.ErrorContains(t, err, "invalid character")
+	require.NoError(t, s.Close())
+	requireMetadataReadsFail(t, s, "store closed")
+
+	_, err = OpenSQLite(dir, true)
+	require.ErrorContains(t, err, "invalid character")
+}
+
+func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
+	s, err := OpenSQLite(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+
+	for _, test := range []struct {
+		name     string
+		filter   resource.SessionQuery
+		position sessionPosition
+		plan     string
+	}{
+		{name: "first page", plan: "SCAN session USING INDEX session_name"},
+		{
+			name:     "cross-namespace continuation with filters",
+			filter:   resource.SessionQuery{RuntimeRef: "codex", State: "offline"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_name ((namespace,name)>(?,?))",
+		},
+		{
+			name:     "namespace continuation",
+			filter:   resource.SessionQuery{Namespace: "one"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_name (namespace=? AND name>?)",
+		},
+		{
+			name:   "first unarchived page",
+			filter: resource.SessionQuery{Archive: resource.SessionArchiveExclude},
+			plan:   "SEARCH session USING INDEX session_archive_name (archived=?)",
+		},
+		{
+			name:     "cross-namespace archived continuation",
+			filter:   resource.SessionQuery{Archive: resource.SessionArchiveOnly, RuntimeRef: "codex", State: "offline"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_archive_name (archived=? AND (namespace,name)>(?,?))",
+		},
+		{
+			name:     "namespace unarchived continuation",
+			filter:   resource.SessionQuery{Archive: resource.SessionArchiveExclude, Namespace: "one"},
+			position: sessionPosition{Namespace: "one", Name: "a"},
+			plan:     "SEARCH session USING INDEX session_archive_name (archived=? AND namespace=? AND name>?)",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			query, args := sessionPageSQL(test.filter, test.position, 10)
+			rows, err := s.sql.conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, rows.Close()) }()
+			var details []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+				details = append(details, detail)
+			}
+			require.NoError(t, rows.Err())
+			plan := strings.Join(details, "\n")
+			require.Contains(t, plan, test.plan)
+			require.NotContains(t, plan, "TEMP B-TREE")
+		})
+	}
+}
+
+func TestSQLiteRejectsArchiveColumnMismatchOnWriteAndOpen(t *testing.T) {
+	dir := t.TempDir()
+	s, err := OpenSQLite(dir, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	saved, err := s.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "one"},
+		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+	})
+	require.NoError(t, err)
+	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 2")
+	require.ErrorContains(t, err, "session_archived_bool")
+	_, err = s.sql.conn.ExecContext(t.Context(), "UPDATE session SET archived = 1")
+	require.NoError(t, err)
+
+	saved.Archived = true
+	_, err = s.UpdateSession(saved)
+	require.ErrorContains(t, err, "session query columns do not match payload")
+	require.NoError(t, s.Close())
+	_, err = OpenSQLite(dir, true)
+	require.ErrorContains(t, err, "session query columns do not match payload")
+}
+
+func TestSQLiteRejectsOldAuthorityWithoutChangingIt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "metadata-authority.sqlite")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), `
+		CREATE TABLE authority (format INTEGER NOT NULL, cursor_key TEXT NOT NULL);
+		INSERT INTO authority VALUES (1, 'old-cursor-key');
+		CREATE TABLE runtime (name TEXT PRIMARY KEY, type TEXT NOT NULL, state TEXT NOT NULL, payload BLOB NOT NULL);
+		CREATE TABLE session (key TEXT PRIMARY KEY, session_id TEXT UNIQUE NOT NULL, namespace TEXT NOT NULL,
+			name TEXT NOT NULL, runtime_ref TEXT NOT NULL, state TEXT NOT NULL, sort_key TEXT NOT NULL, payload BLOB NOT NULL);
+		CREATE UNIQUE INDEX session_name ON session(namespace, name);
+	`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	original, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	marker := filepath.Join(dir, ".metadata-sqlite.json")
+	for _, metadata := range []struct{ marker, message string }{
+		{`{"format":1}`, "unsupported SQLite authority identity format 1"},
+		{`{"format":2}`, "unsupported metadata authority format 1"},
+	} {
+		require.NoError(t, os.WriteFile(marker, []byte(metadata.marker), 0o600))
+		for _, readOnly := range []bool{true, false} {
+			_, err := OpenSQLite(dir, readOnly)
+			require.ErrorContains(t, err, metadata.message)
+			require.ErrorContains(t, err, "use a new data directory")
+			dbBytes, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, original, dbBytes)
+			markerBytes, err := os.ReadFile(marker)
+			require.NoError(t, err)
+			require.Equal(t, metadata.marker, string(markerBytes))
+		}
+	}
+}
+
+func TestSessionDirectoryRejectsOldCursor(t *testing.T) {
+	for name, open := range map[string]func(string, bool) (*Store, error){"sqlite": OpenSQLite, "file": OpenFile} {
+		t.Run(name, func(t *testing.T) {
+			s, err := open(t.TempDir(), false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, s.Close()) })
+			legacy := []byte(`{"kind":"sessions","query":{},"position":"one\u0000a\u0000uid"}`)
+			mac := hmac.New(sha256.New, []byte(s.data.CursorKey))
+			mac.Write(legacy)
+			after := base64.RawURLEncoding.EncodeToString(append(mac.Sum(nil), legacy...))
+			_, err = s.ListSessions(resource.SessionQuery{After: after})
+			require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+			require.ErrorContains(t, err, "cursor does not match resource query")
+		})
+	}
 }
