@@ -1,0 +1,76 @@
+harness/adr/0005-superagent-test-layers.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 7
+massd/pkg/events/examples_test.go
+  s_eb3f2115ec4a8d::t_db65eb13233c33 21
+harness/modules/runtime/session-config.md
+  s_eb3f2115ec4a8d::t_8de7683ed86be3 6-8
+  s_eb3f2115ec4a8d::t_6767b14da55129 86
+massd/docs/native-history-sdk.md
+  s_eb3f2115ec4a8d::t_4abb5d93e69368 53-54,58
+harness/modules/runtime/runtime-driver.tsp
+  s_eb3f2115ec4a8d::t_6767b14da55129 87
+massd/pkg/transport/sdk_notifications_test.go
+  s_eb3f2115ec4a8d::t_db65eb13233c33 224
+harness/modules/runtime/events.md
+  s_eb3f2115ec4a8d::t_f8b60523b904a0 105
+  s_eb3f2115ec4a8d::t_8de7683ed86be3 6-8
+  s_eb3f2115ec4a8d::t_6767b14da55129 19,21,71,73-78,80,82,109,111,119
+  s_eb3f2115ec4a8d::t_f8eefffd539d25 107
+harness/AGENTS.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 6-8,14-15,41,61,63-65,79
+harness/log.md
+  s_eb3f2115ec4a8d::t_4abb5d93e69368 5
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 6
+harness/index.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 2-5,22
+docs/development.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 29-31
+harness/modules/runtime/event-examples.json
+  s_eb3f2115ec4a8d::t_db65eb13233c33 223-236
+  s_eb3f2115ec4a8d::t_2246a4600461a9 220-222
+harness/architecture.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 8
+harness/modules/service/design.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 8
+harness/modules/runtime/event-examples.tsp
+  s_eb3f2115ec4a8d::t_db65eb13233c33 175-186
+harness/modules/runtime/session-events.tsp
+  s_eb3f2115ec4a8d::t_db65eb13233c33 20,51,60,79,128-131,179,182,211,221,227,248,254,259,262,284-300,302,327,330
+  s_eb3f2115ec4a8d::t_f8b60523b904a0 53,181,184,213,261,304,329
+harness/shared/content-blocks.md
+  s_eb3f2115ec4a8d::t_db65eb13233c33 23
+harness/modules/service/session.md
+  s_eb3f2115ec4a8d::t_6767b14da55129 76,172,176
+  s_eb3f2115ec4a8d::t_8de7683ed86be3 7-8
+  s_eb3f2115ec4a8d::t_f8b60523b904a0 78,174
+AGENTS.md
+  s_eb3f2115ec4a8d::t_a778b5dbf1f35b 3
+harness/typespec/README.md
+  s_eb3f2115ec4a8d::t_8de7683ed86be3 6-8
+  s_eb3f2115ec4a8d::t_db65eb13233c33 9,31
+superagent/web/src/observe/session-chat/demo.ts
+  s_eb3f2115ec4a8d::t_ea7ac0fae1089d 53-54
+harness/modules/runtime/design.md
+  s_eb3f2115ec4a8d::t_6767b14da55129 64
+  s_eb3f2115ec4a8d::t_8de7683ed86be3 6-8
+tools/validate-harness/main.go
+  s_eb3f2115ec4a8d::t_4b34d9e3a234aa 6-7,11,26,32,37-54,56-65,68-71,75-76,78-80,82-86,88-115,117,119-120,156,159-162,164,174,188,206-209
+tools/validate-harness/main_test.go
+  s_eb3f2115ec4a8d::t_5b582ba6bebc2a 5,28,30-32,51,55,67,74,78,81,85,87-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6dea68f0cc2a1037b65a4bab1d53608886b00c0",
+  "prompts": {},
+  "sessions": {
+    "s_eb3f2115ec4a8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c7f-c16e-7a30-a45e-2f32b62034b4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
