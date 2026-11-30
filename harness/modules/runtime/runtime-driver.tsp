@@ -4,6 +4,17 @@ import "./event-stream.tsp";
 
 namespace MASS.Design.Execution;
 
+/** 同一 Driver 有序交付的内部加载进度，仅由 Service 结算。 */
+model LoadControl {
+  ...DriverSessionAddress;
+  sessionId: string;
+  loadId: string;
+  phase: "started" | "native_completed" | "failed" | "canceled";
+
+  /** started 与 native_completed 携带已核验的同一会话。 */
+  resumedSession?: DriverSession;
+}
+
 /** 绑定具体运行资源。内部维护恢复材料、运行代际及事件来源；不读写资源目录。
  * sessionId 由Service 模块从名称解析得到。命令接纳时固定原运行，旧操作不转向新运行。
  * 每个 Driver 一条事件流，由 Service 独占消费并按 sessionId 路由。 */
@@ -27,7 +38,7 @@ interface RuntimeDriver {
    * 重复取得报错，不创建第二条流或原生连接；流终止后不能重新订阅补历史。
    * 保证同一 Session 内已接纳事件的顺序，不承诺跨 Session 的业务顺序。
    * 有界背压、隔离、停止排空及错误终止见 events.md。 */
-  events(): EventStream<SessionEvent> | OperationError;
+  events(): EventStream<SessionEvent | LoadControl> | OperationError;
 
   /** 取得本类型的运行资源；重复启动不创建第二个所有者。 */
   start(): CapabilitySet | OperationError;

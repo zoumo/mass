@@ -72,7 +72,8 @@ func (d *questionDriver) openQuestion(t *testing.T, name string) (sessionID, ref
 	_, err = d.SendPrompt(ctx, s.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	for {
-		e, err := d.stream.Next(ctx)
+		item, err := d.stream.Next(ctx)
+		e := item.Event
 		require.NoError(t, err)
 		if request, ok := e.Payload().(events.InteractionRequested); ok {
 			require.Equal(t, s.SessionID, e.SessionID)

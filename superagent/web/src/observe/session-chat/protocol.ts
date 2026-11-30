@@ -6,7 +6,7 @@ export type SessionEvent = {
   type: string
   time: string
   itemId?: string
-  replay?: { loadId: string }
+  replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
   payload: Record<string, unknown>
 }
 
@@ -37,7 +37,6 @@ export const eventLabels: Record<string, string> = {
   'session.config_option_update': '配置快照',
   'session.available_commands_update': '可用命令',
   'session.usage_update': '用量',
-  'session.history_replay': '历史回放',
   'session.interaction_requested': '交互请求',
   'session.interaction_closed': '交互结算',
 }

@@ -180,7 +180,7 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 		address: runtime.Address{Namespace: "one", SessionName: "pending"},
 		done:    make(chan struct{}),
 		native:  runtime.DriverSession{SessionID: ref.SessionID, Source: source},
-		events:  []events.SessionEvent{event},
+		events:  []events.StreamItem{{Event: event}},
 	}
 	svc.mu.Lock()
 	svc.runs["agent"].pending[addressKey(op.address)] = op

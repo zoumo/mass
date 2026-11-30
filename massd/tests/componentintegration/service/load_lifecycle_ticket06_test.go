@@ -90,7 +90,7 @@ func (d *ticket06FaultDriver) emit(ctx context.Context, b *ticket06FaultBinding,
 }
 
 func (d *ticket06FaultDriver) marker(ctx context.Context, b *ticket06FaultBinding, phase string) error {
-	p := events.HistoryReplay{LoadID: b.loadID, Phase: phase, RetainedScope: "all_retained_main_history"}
+	p := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: b.address.Namespace, SessionName: b.address.SessionName, SessionID: b.id, Source: b.source}, LoadID: b.loadID, Phase: phase}
 	if phase == "started" || phase == "native_completed" {
 		p.ResumedSession = &events.ResumedSession{SessionID: b.id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: true}}
 	}
@@ -100,7 +100,7 @@ func (d *ticket06FaultDriver) marker(ctx context.Context, b *ticket06FaultBindin
 		b.readDone = true
 		d.mu.Unlock()
 	}
-	if err := d.emit(ctx, b, "", p, true); err != nil {
+	if err := d.pipe.SendLoadControl(ctx, p); err != nil {
 		return err
 	}
 	if phase == "native_completed" {
@@ -365,11 +365,17 @@ func TestTicket06FreshServiceRetainsUnresolvedLoadFence(t *testing.T) {
 
 func ticket06FaultLoad(t *testing.T, svc *service.Service, d *ticket06FaultDriver) (resource.SessionLoadAccepted, *ticket06FaultBinding) {
 	t.Helper()
+	receipt, b := acceptFaultLoad(t, svc, d)
+	require.NoError(t, d.marker(ticket06FaultContext(t), b, "started"))
+	return receipt, b
+}
+
+func acceptFaultLoad(t *testing.T, svc *service.Service, d *ticket06FaultDriver) (resource.SessionLoadAccepted, *ticket06FaultBinding) {
+	t.Helper()
 	receipt, err := svc.LoadSession(ticket06FaultContext(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: "/remote", SessionID: "native-import"})
 	require.NoError(t, err)
 	select {
 	case b := <-d.loading:
-		require.NoError(t, d.marker(ticket06FaultContext(t), b, "started"))
 		return receipt, b
 	case <-ticket06FaultContext(t).Done():
 		t.Fatal("accepted load did not reach native paging seam")
@@ -510,7 +516,10 @@ func TestTicket06CancelDuringLocalDrainPreservesAdmittedHistory(t *testing.T) {
 			require.NoError(t, d.pipe.Flush(ticket06FaultContext(t)), "native read terminal has reached Service, not local completion")
 			r, err := svc.GetSession(ref)
 			require.NoError(t, err)
+			require.True(t, r.Status.HistoryLoad.NativeCompleted)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
+			_, err = svc.SendPrompt(ticket06FaultContext(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("await local delivery")}})
+			require.Error(t, err)
 			_, err = svc.CancelHistoryLoad(ticket06FaultContext(t), ref, receipt.LoadID)
 			require.NoError(t, err, "cancel remains valid after native completion but before local settlement")
 			_, err = svc.SendPrompt(ticket06FaultContext(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must remain fenced")}})

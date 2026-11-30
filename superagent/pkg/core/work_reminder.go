@@ -175,9 +175,6 @@ func (w *issueWatch) consume(ctx context.Context, b SessionBinding) {
 			return
 		case event.Replay != nil:
 			continue
-		case event.Type() == "session.history_replay":
-			o.loseContinuity("session_history_reload")
-			return
 		case !inIssueDispatchWindow(event.Time, w.dispatchedAt):
 			continue
 		}

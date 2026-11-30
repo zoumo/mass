@@ -166,7 +166,8 @@ func TestDriverRelayFailureIsIsolatedToSession(t *testing.T) {
 	healthyNative.events <- agent.Event{EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: "healthy", Time: time.Now(), Payload: agent.StateUpdatePayload{State: new(agent.StateIdle)}}
 	read, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	event, err := driver.pipe.Next(read)
+	item, err := driver.pipe.Next(read)
+	event := item.Event
 	require.NoError(t, err, "one relay failure must not end the Driver pipe")
 	require.Equal(t, "healthy", event.SessionID)
 	select {

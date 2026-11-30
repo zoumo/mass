@@ -168,7 +168,8 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 		s.mu.Unlock()
 		for i, e := range batch {
 			s.mu.Lock()
-			valid := l.source.SameRun(e.Source()) || run.retired[e.Source().WithWork("")] == l
+			source := e.Route().Source
+			valid := l.source.SameRun(source) || run.retired[source.WithWork("")] == l
 			var entry delivery
 			if valid {
 				entry = s.admitDeliveryLocked(l, e)
@@ -208,8 +209,9 @@ func (s *Service) settleFailedRestore(ctx context.Context, run *runBinding, op *
 			return nil
 		}
 		e := op.events[0]
-		original := run.retired[e.Source().WithWork("")]
-		rejected := op.native.SessionID != "" && op.native.SessionID != op.requested.Status.SessionID && op.native.Source.SameRun(e.Source()) && e.SessionID == op.native.SessionID
+		route := e.Route()
+		original := run.retired[route.Source.WithWork("")]
+		rejected := op.native.SessionID != "" && op.native.SessionID != op.requested.Status.SessionID && op.native.Source.SameRun(route.Source) && route.SessionID == op.native.SessionID
 		if original == nil && !rejected {
 			s.mu.Unlock()
 			return &runtime.OperationError{Code: "outcome_unknown", Reason: "restore_facts_unsettled", Message: "Unpublished restore facts remain with the original operation"}
@@ -217,7 +219,7 @@ func (s *Service) settleFailedRestore(ctx context.Context, run *runBinding, op *
 		s.mu.Unlock()
 		if original != nil {
 			select {
-			case original.queue <- delivery{event: e}:
+			case original.queue <- delivery{item: e}:
 			case <-ctx.Done():
 				return fmtUnknown(ctx.Err())
 			}

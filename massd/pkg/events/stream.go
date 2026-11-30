@@ -4,17 +4,71 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"sync"
 	"sync/atomic"
 )
 
-// Stream delivers ordered events to a single consumer.
+// LoadControl travels only on the Driver stream, in order with that load's facts.
+type LoadControl struct {
+	StreamRoute
+	LoadID, Phase  string
+	ResumedSession *ResumedSession
+}
+
+type ResumedSession struct {
+	SessionID         string
+	Capabilities      map[string]bool
+	EffectiveFeatures ResumedSessionFeatures
+}
+
+type ResumedSessionFeatures struct {
+	AgentQuestions, RestrictLocalTools bool
+}
+
+func (c LoadControl) Validate() error {
+	if c.Namespace == "" || c.SessionName == "" || c.SessionID == "" || c.LoadID == "" || c.Source.run == "" || c.Source.Work() != "" {
+		return errors.New("invalid history load source")
+	}
+	switch c.Phase {
+	case "started", "native_completed":
+		if c.ResumedSession == nil || c.ResumedSession.SessionID != c.SessionID || c.ResumedSession.Capabilities == nil {
+			return errors.New("missing or mismatched resumed session")
+		}
+	case "failed", "canceled":
+	default:
+		return errors.New("invalid history load phase")
+	}
+	return nil
+}
+
+// StreamItem carries either a Session event or an internal load transition.
+type StreamItem struct {
+	Event   SessionEvent
+	Control *LoadControl
+}
+
+// StreamRoute identifies the original Session and execution that own an item.
+type StreamRoute struct {
+	Namespace, SessionName, SessionID string
+	Source                            Source
+}
+
+func (i StreamItem) Route() StreamRoute {
+	if i.Control != nil {
+		return i.Control.StreamRoute
+	}
+	e := i.Event
+	return StreamRoute{Namespace: e.Namespace, SessionName: e.SessionName, SessionID: e.SessionID, Source: e.Source()}
+}
+
+// Stream delivers ordered Driver items to a single consumer.
 type Stream interface {
-	Next(context.Context) (SessionEvent, error)
+	Next(context.Context) (StreamItem, error)
 }
 
 type streamEntry struct {
-	event    SessionEvent
+	item     StreamItem
 	sequence uint64
 }
 
@@ -54,6 +108,22 @@ func (p *EventPipe) Send(ctx context.Context, e SessionEvent) error {
 	if err != nil {
 		return err
 	}
+	return p.enqueue(ctx, e.SessionID, StreamItem{Event: cloned})
+}
+
+func (p *EventPipe) SendLoadControl(ctx context.Context, control LoadControl) error {
+	if err := control.Validate(); err != nil {
+		return err
+	}
+	if control.ResumedSession != nil {
+		resumed := *control.ResumedSession
+		resumed.Capabilities = maps.Clone(resumed.Capabilities)
+		control.ResumedSession = &resumed
+	}
+	return p.enqueue(ctx, control.SessionID, StreamItem{Control: &control})
+}
+
+func (p *EventPipe) enqueue(ctx context.Context, sessionID string, item StreamItem) error {
 	for {
 		p.mu.Lock()
 		if err := ctx.Err(); err != nil {
@@ -64,13 +134,13 @@ func (p *EventPipe) Send(ctx context.Context, e SessionEvent) error {
 			p.mu.Unlock()
 			return errors.New("event stream ended")
 		}
-		queue := p.queues[e.SessionID]
+		queue := p.queues[sessionID]
 		if p.count < p.capacity && len(queue) < p.perSession {
 			p.sequence++
 			if len(queue) == 0 {
-				p.ready = append(p.ready, e.SessionID)
+				p.ready = append(p.ready, sessionID)
 			}
-			p.queues[e.SessionID] = append(queue, streamEntry{event: cloned, sequence: p.sequence})
+			p.queues[sessionID] = append(queue, streamEntry{item: item, sequence: p.sequence})
 			p.count++
 			p.signal()
 			p.mu.Unlock()
@@ -96,9 +166,9 @@ func (p *EventPipe) End(err error) {
 	}
 }
 
-func (p *EventPipe) Next(ctx context.Context) (SessionEvent, error) {
+func (p *EventPipe) Next(ctx context.Context) (StreamItem, error) {
 	if !p.reading.CompareAndSwap(false, true) {
-		return SessionEvent{}, errors.New("concurrent stream Next")
+		return StreamItem{}, errors.New("concurrent stream Next")
 	}
 	defer p.reading.Store(false)
 	// A new Next is the sole consumer's acknowledgement that the last returned
@@ -126,7 +196,7 @@ func (p *EventPipe) Next(ctx context.Context) (SessionEvent, error) {
 			p.inFlight = entry.sequence
 			p.signal()
 			p.mu.Unlock()
-			return entry.event, nil
+			return entry.item, nil
 		}
 		if p.ended {
 			err := p.err
@@ -134,14 +204,14 @@ func (p *EventPipe) Next(ctx context.Context) (SessionEvent, error) {
 				err = io.EOF
 			}
 			p.mu.Unlock()
-			return SessionEvent{}, err
+			return StreamItem{}, err
 		}
 		changed := p.changed
 		p.mu.Unlock()
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return SessionEvent{}, ctx.Err()
+			return StreamItem{}, ctx.Err()
 		}
 	}
 }

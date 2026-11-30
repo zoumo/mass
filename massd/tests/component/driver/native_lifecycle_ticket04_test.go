@@ -75,7 +75,7 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 	for {
 		e, err := stream.Next(fixture.Context(t))
 		require.NoError(t, err)
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Running {
+		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Running {
 			break
 		}
 	}
@@ -105,11 +105,11 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 			if err != nil {
 				return
 			}
-			if _, ok := e.Payload().(events.AgentMessage); ok {
+			if _, ok := e.Event.Payload().(events.AgentMessage); ok {
 				count++
 				drained.Store(int32(count))
 			}
-			if _, ok := e.Payload().(events.InteractionRequested); ok {
+			if _, ok := e.Event.Payload().(events.InteractionRequested); ok {
 				reopened.Add(1)
 			}
 			if count == 160 && !notified {
@@ -246,13 +246,13 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 			if nextErr != nil {
 				return
 			}
-			if native, ok := event.Payload().(events.UnsupportedNativeEvent); ok {
+			if native, ok := event.Event.Payload().(events.UnsupportedNativeEvent); ok {
 				select {
 				case fallback <- native:
 				default:
 				}
 			}
-			if event.Source().WorkTerminal() {
+			if event.Event.Source().WorkTerminal() {
 				select {
 				case completed <- struct{}{}:
 				default:
@@ -307,7 +307,7 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					for {
 						e, err := stream.Next(fixture.Context(t))
 						require.NoError(t, err)
-						if _, ok := e.Payload().(events.AgentMessage); ok {
+						if _, ok := e.Event.Payload().(events.AgentMessage); ok {
 							break
 						}
 					}
@@ -324,7 +324,7 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					for {
 						e, err := stream.Next(fixture.Context(t))
 						require.NoError(t, err)
-						if _, ok := e.Payload().(events.AgentMessage); ok {
+						if _, ok := e.Event.Payload().(events.AgentMessage); ok {
 							break
 						}
 					}
@@ -381,7 +381,7 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	for {
 		e, err := stream.Next(fixture.Context(t))
 		require.NoError(t, err)
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
 			break
 		}
 	}
@@ -405,7 +405,7 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	for count < 160 {
 		e, nextErr := stream.Next(fixture.Context(t))
 		require.NoError(t, nextErr)
-		if _, ok := e.Payload().(events.AgentMessage); ok {
+		if _, ok := e.Event.Payload().(events.AgentMessage); ok {
 			count++
 		}
 	}

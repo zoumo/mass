@@ -14,7 +14,6 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -157,8 +156,8 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			require.ErrorIs(t, cleanupErr, context.DeadlineExceeded, "the admitted failure marker must still be routed")
 			marker, err := stream.Next(ctx)
 			require.NoError(t, err)
-			replay, ok := marker.Payload().(events.HistoryReplay)
-			require.True(t, ok)
+			replay := marker.Control
+			require.NotNil(t, replay)
 			require.Equal(t, "load", replay.LoadID)
 			require.Contains(t, []string{"failed", "canceled"}, replay.Phase)
 			// Advancing Next acknowledges routing of the previous marker.

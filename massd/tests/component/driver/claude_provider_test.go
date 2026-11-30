@@ -44,7 +44,7 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 				return
 			}
 			select {
-			case observed <- e:
+			case observed <- e.Event:
 			case <-read.Done():
 				return
 			}

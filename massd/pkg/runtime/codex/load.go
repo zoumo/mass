@@ -61,7 +61,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 			if errors.Is(result, context.Canceled) {
 				phase = "canceled"
 			}
-			_ = d.loadEmit(h, id, "", "", nil, events.HistoryReplay{LoadID: loadID, Phase: phase, RetainedScope: "all_retained_main_history", Error: map[string]any{"code": "unavailable", "reason": "native_history_failed", "message": "Native history read did not complete"}})
+			_ = d.sendLoadControl(d.life, h, id, phase, nil)
 		}
 		d.mu.Lock()
 		h.terminal = true
@@ -152,7 +152,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 		Capabilities:      agentrelay.MapCapabilities(native.Capabilities()),
 		EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: features.AgentQuestions, RestrictLocalTools: features.RestrictLocalTools},
 	}
-	if err := d.loadEmit(h, id, "", "", nil, events.HistoryReplay{LoadID: loadID, Phase: "started", RetainedScope: "all_retained_main_history", ResumedSession: resumed}); err != nil {
+	if err := d.sendLoadControl(readCtx, h, id, "started", resumed); err != nil {
 		return err
 	}
 
@@ -189,7 +189,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 		return errors.New("resumed binding became unsettled")
 	}
 	// Verification detects observed drift; it is not a cross-page atomic snapshot.
-	return d.loadEmit(h, id, "", "", map[string]any{"atomic": false, "verification": "ordered_second_read"}, events.HistoryReplay{LoadID: loadID, Phase: "native_completed", RetainedScope: "all_retained_main_history", ResumedSession: resumed})
+	return d.sendLoadControl(readCtx, h, id, "native_completed", resumed)
 }
 
 func resumeOutcomeUnknown(err error) bool {
@@ -247,6 +247,13 @@ func sameLoadResumeThread(a, b ct.Thread) bool {
 	return sameLoadThread(a, b)
 }
 
+func (d *Driver) sendLoadControl(ctx context.Context, h *nativeLoad, id, phase string, resumed *events.ResumedSession) error {
+	return d.pipe.SendLoadControl(ctx, events.LoadControl{
+		StreamRoute: events.StreamRoute{Namespace: h.address.Namespace, SessionName: h.address.SessionName, SessionID: id, Source: h.source},
+		LoadID:      h.id, Phase: phase, ResumedSession: resumed,
+	})
+}
+
 func (d *Driver) loadEmit(h *nativeLoad, id, item, parent string, meta map[string]any, p events.Payload) error {
 	if meta == nil {
 		meta = map[string]any{}
@@ -281,11 +288,7 @@ func (d *Driver) loadEmit(h *nativeLoad, id, item, parent string, meta map[strin
 	if err != nil {
 		return err
 	}
-	ctx := h.read
-	if marker, ok := p.(events.HistoryReplay); ok && (marker.Phase == "failed" || marker.Phase == "canceled") {
-		ctx = d.life
-	}
-	return d.pipe.Send(ctx, e)
+	return d.pipe.Send(h.read, e)
 }
 
 // Bounds cover the entire enumeration (not merely a page). Cursors are opaque;

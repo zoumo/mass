@@ -50,7 +50,7 @@ type forwardingNotificationStream struct {
 	release <-chan struct{}
 }
 
-func (s forwardingNotificationStream) Next(ctx context.Context) (events.SessionEvent, error) {
+func (s forwardingNotificationStream) Next(ctx context.Context) (events.StreamItem, error) {
 	event, err := s.Stream.Next(ctx)
 	if err != nil {
 		return event, err
@@ -59,7 +59,7 @@ func (s forwardingNotificationStream) Next(ctx context.Context) (events.SessionE
 	case <-s.release:
 		return event, nil
 	case <-ctx.Done():
-		return events.SessionEvent{}, ctx.Err()
+		return events.StreamItem{}, ctx.Err()
 	}
 }
 
