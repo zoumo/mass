@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
 func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	id := "db64663e60fb444b8a93ea9c06c24413"
+	emptyID := "ffffffffffffffffffffffffffffffff"
 	spanID, childID := "5b147a1058d5e09f", "6a147a1058d5e09f"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.String() != "/api/default/_search?type=traces" {
@@ -22,33 +24,50 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		var request struct{ Query struct{ SQL string } }
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Query.SQL != fmt.Sprintf(`SELECT * FROM "default" WHERE trace_id = '%s' ORDER BY start_time,span_id`, id) {
+		var request struct {
+			Query struct {
+				SQL     string
+				EndTime int64 `json:"end_time"`
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error("unexpected trace search query")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		const query = `SELECT * FROM "default" WHERE trace_id = '%s' ORDER BY start_time,span_id`
+		if request.Query.SQL == fmt.Sprintf(query, emptyID) {
+			_, _ = fmt.Fprint(w, `{"hits":[]}`)
+			return
+		}
+		if request.Query.SQL != fmt.Sprintf(query, id) {
+			t.Error("unexpected trace search query")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		start := time.UnixMicro(request.Query.EndTime).Add(-time.Second).UnixNano()
 		_, _ = fmt.Fprintf(w, `{"hits":[
- {"trace_id":%q,"span_id":%q,"operation_name":"request","start_time":1795196579345675000,"duration":1000},
- {"trace_id":%q,"span_id":%q,"reference_parent_span_id":%q,"operation_name":"update_issue","start_time":1795196579345812000,"duration":42,"superagent_role":"issue","private_input":"secret"},
- {"trace_id":"ffffffffffffffffffffffffffffffff","span_id":%q,"start_time":1795196579345812000,"duration":10}
- ]}`, id, spanID, id, childID, spanID, childID)
+ {"trace_id":%q,"span_id":%q,"operation_name":"request","start_time":%d,"duration":1000},
+ {"trace_id":%q,"span_id":%q,"reference_parent_span_id":%q,"operation_name":"update_issue","start_time":%d,"duration":42,"status_code":2,"service_name":"superagent-core","superagent_role":"issue","superagent_tool":"update_issue","superagent_action":"edit","superagent_outcome":"error","superagent_caller_id":"fixture-caller","superagent_event_id":"fixture-event","private_input":"secret"},
+ {"trace_id":"ffffffffffffffffffffffffffffffff","span_id":%q,"start_time":%d,"duration":10}
+ ]}`, id, spanID, start, id, childID, spanID, start+137000, childID, start+137000)
 	}))
 	t.Cleanup(server.Close)
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "core.yaml")
-	data := fmt.Sprintf(`openobserve:
+	data := fmt.Sprintf(`traceQuery:
+  backend: openobserve
   endpoint: %q
-`, server.URL)
+`, server.URL+"/api/default")
 	require.NoError(t, os.WriteFile(configPath, []byte(data), 0o600))
 	config, err := LoadConfig(configPath)
 	require.NoError(t, err)
-	reader, err := newObserverTraceReader(config.OpenObserve)
+	reader, err := openTraceQuery(config.TraceQuery)
 	require.NoError(t, err)
 	require.NotNil(t, reader)
-	t.Cleanup(reader.client.CloseIdleConnections)
+	t.Cleanup(reader.Close)
 	s, httpServer := startCoreResourceFixture(t)
-	s.observerTraces = reader
+	s.traceQuery = reader
 	path := telemetryTracePath + "/" + id
 	status, _, body := resourceRequest(t, httpServer.URL, http.MethodGet, path)
 	require.Equal(t, http.StatusOK, status, "%s", body)
@@ -57,7 +76,11 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	require.Len(t, result.Spans, 2)
 	require.Equal(t, spanID, result.Spans[1].ParentID)
 	require.InDelta(t, 137, result.Spans[1].OffsetUS, 0)
-	require.EqualValues(t, 42, result.Spans[1].DurationUS)
+	require.Equal(t, telemetrySpan{
+		ID: childID, ParentID: spanID, Name: "update_issue", Service: "superagent-core",
+		OffsetUS: 137, DurationUS: 42, Status: 2, Role: "issue", Tool: "update_issue",
+		Action: "edit", Outcome: "error", CallerID: "fixture-caller", EventID: "fixture-event",
+	}, result.Spans[1])
 	require.NotContains(t, string(body), "secret")
 	status, _, body = resourceRequest(t, httpServer.URL, http.MethodHead, path)
 	require.Equal(t, http.StatusOK, status)
@@ -65,6 +88,9 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	status, _, body = resourceRequest(t, httpServer.URL, http.MethodGet, path+"?at=invalid")
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Contains(t, string(body), "invalid Trace time anchor")
+	status, _, body = resourceRequest(t, httpServer.URL, http.MethodGet, telemetryTracePath+"/"+emptyID)
+	require.Equal(t, http.StatusNotFound, status)
+	require.Contains(t, string(body), "Trace has no spans in the search window")
 }
 
 func TestObserverIssueTracePreservesReports(t *testing.T) {

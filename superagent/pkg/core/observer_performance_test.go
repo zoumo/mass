@@ -56,16 +56,16 @@ func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {
 	t.Cleanup(upstream.Close)
 	credentials := filepath.Join(t.TempDir(), "login.txt")
 	require.NoError(t, os.WriteFile(credentials, []byte("observer\nfixture\n"), 0o600))
-	reader, err := newObserverTraceReader(&OpenObserveConfig{
-		Endpoint: upstream.URL, Organization: "review", CredentialFile: credentials,
+	reader, err := openMetricsQuery(&MetricsQueryConfig{
+		Endpoint: upstream.URL + "/api/review/prometheus/api/v1/query_range", CredentialFile: credentials,
 	})
 	require.NoError(t, err)
-	t.Cleanup(reader.client.CloseIdleConnections)
+	t.Cleanup(reader.Close)
 
 	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
-	server := &Server{observerTraces: reader, store: store}
+	server := &Server{metricsQuery: reader, store: store}
 	response := httptest.NewRecorder()
 	api := server.newHTTPAPI()
 	api.router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, telemetryPerformancePath+"?window=15m", http.NoBody))
@@ -88,9 +88,9 @@ func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {
 	require.Empty(t, result.Metrics[2].Series)
 	require.False(t, result.Metrics[2].Unavailable)
 	require.True(t, result.Metrics[3].Unavailable)
-	_, err = reader.performance(t.Context(), url.Values{"window": {"unbounded"}})
+	_, err = server.performance(t.Context(), url.Values{"window": {"unbounded"}})
 	require.ErrorContains(t, err, "invalid performance window")
-	_, err = (*observerTraceReader)(nil).performance(t.Context(), nil)
+	_, err = (&Server{}).performance(t.Context(), nil)
 	require.ErrorContains(t, err, "Performance query source is not configured")
 }
 
@@ -123,10 +123,10 @@ func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
 ]}}`, start)
 			}))
 			t.Cleanup(upstream.Close)
-			reader, err := newObserverTraceReader(&OpenObserveConfig{Endpoint: upstream.URL})
+			reader, err := openMetricsQuery(&MetricsQueryConfig{Endpoint: upstream.URL + "/api/v1/query_range"})
 			require.NoError(t, err)
-			t.Cleanup(reader.client.CloseIdleConnections)
-			server := &Server{observerTraces: reader, store: store}
+			t.Cleanup(reader.Close)
+			server := &Server{metricsQuery: reader, store: store}
 			response := httptest.NewRecorder()
 			server.newHTTPAPI().router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, telemetryPerformancePath+"?"+test.query, http.NoBody))
 			require.Equal(t, http.StatusOK, response.Code, response.Body.String())

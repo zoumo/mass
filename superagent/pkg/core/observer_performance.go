@@ -2,16 +2,15 @@ package core
 
 import (
 	"context"
-	"encoding/json"
-	"io"
+	"errors"
 	"math"
-	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/zoumo/mass/superagent/internal/telemetryquery"
 )
 
 type telemetryPerformance struct {
@@ -32,7 +31,7 @@ type performanceSeries struct {
 	Points     [][2]float64      `json:"points"`
 }
 
-func (r *observerTraceReader) performance(ctx context.Context, q url.Values) (telemetryPerformance, error) {
+func (s *Server) performance(ctx context.Context, q url.Values) (telemetryPerformance, error) {
 	var result telemetryPerformance
 	var seconds, step int64
 	switch q.Get("window") {
@@ -53,83 +52,48 @@ func (r *observerTraceReader) performance(ctx context.Context, q url.Values) (te
 	if err != nil {
 		return result, err
 	}
-	if r == nil {
+	if s.metricsQuery == nil {
 		return result, problem("failed_precondition", "Performance query source is not configured")
 	}
-	select {
-	case r.metricsInFlight <- struct{}{}:
-		defer func() { <-r.metricsInFlight }()
-	default:
+	until := time.Now().Unix() / step * step
+	from := until - seconds
+	expressions := make([]string, len(queries))
+	for i, query := range queries {
+		expressions[i] = query.expression
+	}
+	ranges, err := s.metricsQuery.QueryRanges(ctx, expressions, from, until, step)
+	if errors.Is(err, telemetryquery.ErrBusy) {
 		return result, problem("unavailable", "Performance query source is busy")
 	}
-	until := time.Now().Unix() / step * step
-	result = telemetryPerformance{From: until - seconds, Until: until, StepSeconds: step}
-	result.Metrics = make([]performanceMetric, len(queries))
-	var pending sync.WaitGroup
-	for i, query := range queries {
-		pending.Go(func() {
-			series, ok := r.performanceRange(ctx, until-seconds, until, step, query)
-			result.Metrics[i] = performanceMetric{ID: query.id, Series: series, Unavailable: !ok}
-		})
+	if err != nil {
+		return result, problem("unavailable", err.Error())
 	}
-	pending.Wait()
+	result = telemetryPerformance{From: from, Until: until, StepSeconds: step, Metrics: make([]performanceMetric, len(queries))}
+	for i, query := range queries {
+		result.Metrics[i] = performanceMetric{
+			ID: query.id, Series: projectPerformanceSeries(ranges[i].Series, query.labels, from, until, step),
+			Unavailable: ranges[i].Err != nil,
+		}
+	}
 	return result, nil
 }
 
-func (r *observerTraceReader) performanceRange(ctx context.Context, from, until, step int64, query metricRangeQuery) ([]performanceSeries, bool) {
+func projectPerformanceSeries(upstream []telemetryquery.Series, labels []string, from, until, step int64) []performanceSeries {
 	series := []performanceSeries{}
-	params := url.Values{
-		"query": {query.expression}, "start": {strconv.FormatInt(from, 10)},
-		"end": {strconv.FormatInt(until, 10)}, "step": {strconv.FormatInt(step, 10)},
-	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.metricsURL+"?"+params.Encode(), http.NoBody)
-	if err != nil {
-		return series, false
-	}
-	if r.user != "" {
-		request.SetBasicAuth(r.user, r.password)
-	}
-	response, err := r.client.Do(request)
-	if err != nil {
-		return series, false
-	}
-	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return series, false
-	}
-
-	const maxBytes = 2 << 20
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
-	var page struct {
-		Status string
-		Data   struct {
-			ResultType string
-			Result     []struct {
-				Metric map[string]string
-				Values [][2]json.RawMessage
-			}
-		}
-	}
-	if err != nil || len(body) > maxBytes || json.Unmarshal(body, &page) != nil ||
-		page.Status != "success" || page.Data.ResultType != "matrix" || page.Data.Result == nil {
-		return series, false
-	}
-	for _, result := range page.Data.Result {
-		dimensions, ok := observerMetricDimensions(result.Metric, query.labels)
+	for _, result := range upstream {
+		dimensions, ok := observerMetricDimensions(result.Labels, labels)
 		if !ok {
 			continue
 		}
 		previous := from - step
 		line := performanceSeries{Dimensions: dimensions}
-		for _, sample := range result.Values {
-			var at int64
-			var raw string
-			if json.Unmarshal(sample[0], &at) != nil || json.Unmarshal(sample[1], &raw) != nil ||
-				at < from || at > until || at <= previous || (at-from)%step != 0 {
+		for _, sample := range result.Samples {
+			at := int64(sample.UnixSeconds)
+			if float64(at) != sample.UnixSeconds || at < from || at > until || at <= previous || (at-from)%step != 0 {
 				continue
 			}
-			value, err := strconv.ParseFloat(raw, 64)
-			if err != nil || value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+			value := sample.Value
+			if value < 0 || math.IsNaN(value) || math.IsInf(value, 0) {
 				continue
 			}
 			line.Points = append(line.Points, [2]float64{float64(at), value})
@@ -139,8 +103,8 @@ func (r *observerTraceReader) performanceRange(ctx context.Context, from, until,
 			series = append(series, line)
 		}
 	}
-	dimensionKeys := make([]string, len(query.labels))
-	for i, label := range query.labels {
+	dimensionKeys := make([]string, len(labels))
+	for i, label := range labels {
 		dimensionKeys[i] = observerMetricDimensionKey(label)
 	}
 	slices.SortFunc(series, func(a, b performanceSeries) int {
@@ -151,7 +115,7 @@ func (r *observerTraceReader) performanceRange(ctx context.Context, from, until,
 		}
 		return 0
 	})
-	return series, true
+	return series
 }
 
 func observerMetricDimensions(raw map[string]string, labels []string) (map[string]string, bool) {
