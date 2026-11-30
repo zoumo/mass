@@ -1,0 +1,37 @@
+superagent/internal/watchdogfixture/watchdog.go
+  s_4360e6f94aff40::t_02e69f9dd8e3f7 74,85,107-110,114-115,122-127,130-132
+superagent/pkg/core/observer_report_events.go
+  s_4360e6f94aff40::t_cbd2111a531f93 1-31
+superagent/pkg/core/observer_topic_activity.go
+  s_4360e6f94aff40::t_0ff2d4be1635a5 22,52-56,102,109-111,117,139,148
+superagent/pkg/core/observer_topic_conversation.go
+  s_4360e6f94aff40::t_2ebff8f654fb6f 48-52,54,57,77,101,136,143-145,150,156
+superagent/pkg/core/roles.go
+  s_4360e6f94aff40::t_6df2e948021c72 224-227
+superagent/pkg/core/schema/0029-report-event-indexes.sql
+  s_4360e6f94aff40::t_8fbc305d5dd4e7 1-4
+superagent/pkg/core/watchdog_evidence.go
+  s_4360e6f94aff40::t_4b99046f5af3c5 58-80,84-86,88-115,117-133,135-139,145,148-150,177-180,188,197-199,210-212
+superagent/pkg/core/watchdog_evidence_test.go
+  s_4360e6f94aff40::t_e402ea93e15735 1-31
+superagent/tests/componentintegration/core/observer_topic_activity_test.go
+  s_4360e6f94aff40::t_8b1a78c2843ea6 5,20-30,169-252
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_4360e6f94aff40::t_8e580d67fc0544 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c7d6c14600bae44f18d73718f2200f7b3f2524e",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
