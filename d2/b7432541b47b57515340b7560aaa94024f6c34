@@ -1,0 +1,108 @@
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 687,689,691
+harness/modules/runtime/events.md
+  s_0f0c45d096e58d::t_f85721baedd394 8,19,21,27,33,35,77-78,80,109,115
+tools/typespec/export-examples.mjs
+  s_0f0c45d096e58d::t_f85721baedd394 63-66,70-71
+massd/pkg/runtime/codex/load.go
+  s_0f0c45d096e58d::t_f85721baedd394 64,155,192,250-256,291
+massd/pkg/runtime/claude/session_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 169-170
+massd/pkg/events/stream.go
+  s_0f0c45d096e58d::t_f85721baedd394 7,12-65,67,71,111-126,137,141,143,169,171,199,207,214
+harness/modules/runtime/event-examples.tsp
+  s_0f0c45d096e58d::t_f85721baedd394 13,15,20
+massd/pkg/service/close_pending_internal_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 183
+massd/pkg/service/idle.go
+  s_0f0c45d096e58d::t_f85721baedd394 63,65-67
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 74,76,78,80,83
+massd/pkg/service/load.go
+  s_0f0c45d096e58d::t_f85721baedd394 267,270,273-275,277-278,325-327,342,353-355,358,362,365
+massd/tests/componentintegration/service/load_lifecycle_ticket06_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 93,103,367-373,519,521-522
+massd/pkg/service/service.go
+  s_0f0c45d096e58d::t_f85721baedd394 95,102,117,609,769,771,784-785,789,809,811-813,817,831-833,835,864,906-913,1208-1210,1212,1221
+superagent/web/src/observe/session-chat/demo.ts
+  s_0f0c45d096e58d::t_f85721baedd394 56,60-61
+GLOSSARY.md
+  s_0f0c45d096e58d::t_f85721baedd394 85
+superagent/web/src/observe/session-chat/protocol.ts
+  s_0f0c45d096e58d::t_f85721baedd394 9
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 78,108,112,249,255,310,327,384,408
+harness/modules/runtime/session-events.tsp
+  s_0f0c45d096e58d::t_f85721baedd394 19,22
+massd/pkg/events/notifications.go
+  s_0f0c45d096e58d::t_f85721baedd394 68
+massd/pkg/events/examples_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 21,38-42
+massd/pkg/service/opening.go
+  s_0f0c45d096e58d::t_f85721baedd394 171-172,212-214,222
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 183
+massd/pkg/transport/sdk_notifications_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 189
+massd/tests/component/driver/claude_observation_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 162-163,281-282
+harness/typespec/README.md
+  s_0f0c45d096e58d::t_f85721baedd394 8-9,33
+massd/pkg/runtime/claude/load.go
+  s_0f0c45d096e58d::t_f85721baedd394 76,171,241,312-318,348
+massd/tests/component/driver/claude_provider_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 47
+massd/pkg/service/close.go
+  s_0f0c45d096e58d::t_f85721baedd394 250-251,261
+massd/tests/component/driver/driver_interactions_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 75-76
+massd/tests/componentintegration/claude_forwarding_coverage_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 53,62
+massd/tests/componentintegration/codex_observation_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 56,61-62,68
+harness/log.md
+  s_0f0c45d096e58d::t_f85721baedd394 3-6
+massd/pkg/events/stream_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 41,64,104
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 930-933,935-952
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 40-43,45-46
+harness/modules/runtime/runtime-driver.tsp
+  s_0f0c45d096e58d::t_f85721baedd394 7-17,41
+docs/development.md
+  s_0f0c45d096e58d::t_f85721baedd394 59-60
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 40-43,45-54
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 159-160
+massd/tests/testdata/session-events.json
+  s_0f0c45d096e58d::t_f85721baedd394 8-9
+massd/pkg/events/events.go
+  s_0f0c45d096e58d::t_f85721baedd394 35-36,53,92,106,212
+harness/modules/service/load.md
+  s_0f0c45d096e58d::t_f85721baedd394 6-8,57,66,77-78,126-127
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_0f0c45d096e58d::t_f85721baedd394 4,259
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 117,119
+massd/tests/componentintegration/service/load_integrity_ticket06_test.go
+  s_0f0c45d096e58d::t_f85721baedd394 40-101,119-124,232-261
+  s_0f0c45d096e58d::t_1c47b320f2c533 262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2b7432541b47b57515340b7560aaa94024f6c34",
+  "prompts": {},
+  "sessions": {
+    "s_0f0c45d096e58d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d09-a1a3-7210-95aa-dc73948b52b0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
