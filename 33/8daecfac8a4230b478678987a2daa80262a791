@@ -1,0 +1,66 @@
+superagent/pkg/core/store.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 539,578-583,637-639,787
+  s_4360e6f94aff40::t_016f9f8bf9700d 825,827,830,832-833
+  s_4360e6f94aff40::t_e78f7fbff43606 823-824,831
+superagent/pkg/core/work.go
+  s_4360e6f94aff40::t_e40a126f021f22 229-232,234-237,239
+  s_4360e6f94aff40::t_f40995729a0e22 233,238
+superagent/tests/system/issue_test.go
+  s_4360e6f94aff40::t_e40a126f021f22 122
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 231
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_4360e6f94aff40::t_e40a126f021f22 357
+superagent/pkg/core/mcp_tools.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 107
+superagent/pkg/core/roles.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 119
+superagent/pkg/core/issue_session.go
+  s_4360e6f94aff40::t_e40a126f021f22 22
+superagent/pkg/core/mcp_query.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 121,140,146-149,151
+  s_4360e6f94aff40::t_016f9f8bf9700d 123-124
+superagent/tests/componentintegration/core/observer_topic_conversation_test.go
+  s_4360e6f94aff40::t_e40a126f021f22 249
+superagent/pkg/core/http_core_read.go
+  s_4360e6f94aff40::t_016f9f8bf9700d 6,119-120
+  s_4360e6f94aff40::t_20b2ccd382ba67 29,70,157-162,198
+  s_4360e6f94aff40::t_f40995729a0e22 31-32
+  s_4360e6f94aff40::t_5bf72d82ab1cd7 30,71-72
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_4360e6f94aff40::t_e40a126f021f22 152
+superagent/pkg/core/observer_observability_test.go
+  s_4360e6f94aff40::t_f40995729a0e22 86-89
+  s_4360e6f94aff40::t_e94dcd62955cba 69-81,83-84,90-102,104-129
+superagent/pkg/core/observer_queries.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 113-121,123-142,145,147-149
+  s_4360e6f94aff40::t_016f9f8bf9700d 122,143-144,146
+superagent/openapi.json
+  s_4360e6f94aff40::t_6b48e251b0cd57 1265-1273,2061,2067-2069,2119,2121,5977-5982,6305,6313,6331,6333,6341,6343,6351,6353,6361,6363,6371,6390,6398,6411,6414,6417,6420
+  s_4360e6f94aff40::t_872f13a208b9b1 1227,5983-5985,6294-6304,6306-6312,6314-6330,6332,6334-6340,6342,6344-6350,6352,6354-6360,6362,6364-6370,6372-6389,6391-6397,6399-6410,6412-6413,6415-6416,6418-6419,6421-6430
+superagent/pkg/core/http_core_projections.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 31
+  s_4360e6f94aff40::t_6b48e251b0cd57 30,54-55
+superagent/pkg/core/trace_associations.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 123
+superagent/pkg/core/watchdog_evidence.go
+  s_4360e6f94aff40::t_20b2ccd382ba67 60,116
+superagent/tests/componentintegration/core/work_process_test.go
+  s_4360e6f94aff40::t_e40a126f021f22 335,341,346-347,352-363,457-458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "338daecfac8a4230b478678987a2daa80262a791",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
