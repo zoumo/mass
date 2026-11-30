@@ -21,6 +21,43 @@ Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/superagent`,
 and `superagent/web/dist`. The Superagent binary includes the Web assets and
 the CUA MCP.
 
+## Check the TypeSpec contracts
+
+Run these commands from the repository root. The lockfile in
+`tools/typespec` pins the compiler and its dependencies. The commands use
+the repository's Node.js version.
+
+```sh
+mise exec -- npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
+mise exec -- npm run check --prefix tools/typespec
+mise exec -- npm run format:check --prefix tools/typespec
+```
+
+The check compiles Runtime, Service, MetaStore, EventStore, Events, and
+the JSON-RPC binding separately. Warnings fail the check. It also validates
+example coverage, event UUIDs, and the generated JSON against the
+[TypeSpec examples](../harness/modules/runtime/event-examples.tsp). The
+format check covers all TypeSpec files under `harness/`. Runtime behavior,
+cross-field business rules, and media payload validity need separate tests. See the
+[contract index](../harness/typespec/README.md) for the interface version
+and declarations.
+
+After editing the examples, regenerate the
+[JSON preview](../harness/modules/runtime/event-examples.json) and check it.
+The Go event and transport tests and the Superagent Web demo read that file.
+
+```sh
+mise exec -- npm run examples --prefix tools/typespec
+mise exec -- npm run examples:check --prefix tools/typespec
+```
+
+To apply formatting, run `mise exec -- npm run format --prefix tools/typespec`.
+Formatting and regeneration write to the harness and require the
+[usual authorization](../harness/AGENTS.md#harness-写入授权).
+
+See the [historical implementation reviews](implementation-gaps.md) for
+observations tied to specific source revisions and test runs.
+
 ## Run the offline pull request gate
 
 Run `mise run test` for the offline Go race and Playwright suites.

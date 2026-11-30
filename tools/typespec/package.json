@@ -1,0 +1,19 @@
+{
+  "name": "mass-design-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Language-independent resource and runtime module contracts",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "check": "tsp compile ../../harness/modules/runtime/main.tsp --no-emit --warn-as-error && tsp compile ../../harness/modules/service/main.tsp --no-emit --warn-as-error && tsp compile ../../harness/modules/metastore/main.tsp --no-emit --warn-as-error && tsp compile ../../harness/modules/eventstore/main.tsp --no-emit --warn-as-error && tsp compile ../../harness/modules/events/main.tsp --no-emit --warn-as-error && tsp compile ../../harness/bindings/jsonrpc.tsp --no-emit --warn-as-error && npm run examples:check",
+    "format": "tsp format \"../../harness/**/*.tsp\"",
+    "format:check": "tsp format --check \"../../harness/**/*.tsp\"",
+    "examples": "node export-examples.mjs",
+    "examples:check": "node export-examples.mjs --check"
+  },
+  "devDependencies": {
+    "@typespec/compiler": "1.17.0"
+  }
+}

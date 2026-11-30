@@ -9,8 +9,8 @@ import {
 } from "@typespec/compiler";
 
 const check = process.argv.includes("--check");
-const input = fileURLToPath(new URL("../modules/runtime/event-examples.tsp", import.meta.url));
-const output = new URL("../modules/runtime/event-examples.json", import.meta.url);
+const input = fileURLToPath(new URL("../../harness/modules/runtime/event-examples.tsp", import.meta.url));
+const output = new URL("../../harness/modules/runtime/event-examples.json", import.meta.url);
 const program = await compile(NodeHost, input, { noEmit: true, warningAsError: true });
 if (program.diagnostics.length > 0) {
   for (const diagnostic of program.diagnostics) {
@@ -47,7 +47,7 @@ if (contentTypes.size > 0) throw new Error(`Missing content examples: ${[...cont
 const serialized = `${JSON.stringify(preview, null, 2)}\n`;
 if (check) {
   if (await readFile(output, "utf8") !== serialized) {
-    throw new Error("JSON preview is stale. Run npm run examples --prefix harness/typespec.");
+    throw new Error("JSON preview is stale. Run npm run examples --prefix tools/typespec.");
   }
 } else {
   await writeFile(output, serialized);
