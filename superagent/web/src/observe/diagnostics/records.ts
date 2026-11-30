@@ -14,6 +14,7 @@ export type DiagnosticRow = WorkbenchRow & {
     reason: string
     resolution?: { reason: string; at: string; messageId?: string }
   }[]
+  reports?: { id: string; summary: string; current: boolean }[]
   latestRequirementsNotification?: DiagnosticRow
   workObservation?: {
     state: string
@@ -80,17 +81,16 @@ export type DiagnosticRow = WorkbenchRow & {
   event_id?: string
   ownerId?: string
 }
-const workKinds = ['issues', 'reports'] as const
 export const kinds = [
   'messages',
   'threads',
   'outbox',
   'topics',
-  ...workKinds,
+  'issues',
   'session-bindings',
   'internal-events',
 ] as const
-export type Kind = (typeof kinds)[number]
+export type Kind = (typeof kinds)[number] | 'reports'
 const collectionLabels: Record<Kind, string> = {
   messages: '消息',
   threads: '线程',

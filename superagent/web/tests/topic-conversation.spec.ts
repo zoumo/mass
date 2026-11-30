@@ -202,7 +202,7 @@ test('defaults to Topic conversations and refreshes Report order while preservin
   await expect(details.getByText('待 Topic 验收')).toBeVisible()
   await expect(details.getByRole('link', { name: '查看 Issue →' })).toHaveAttribute('href', /\/console\/issue\?id=/)
   await expect(details.getByRole('link', { name: '查看 SessionBinding →' })).toHaveAttribute('href', /view=session-bindings&id=/)
-  await expect(details.getByRole('link', { name: '查看 Report →' })).toHaveAttribute('href', /view=reports&id=/)
+  await expect(details.getByRole('link', { name: '查看 Report →' })).toHaveAttribute('href', /view=reports&id=[^&]+&issueId=[^&]+/)
   await expect(details.getByRole('link', { name: '查看启动事件 →' })).toHaveAttribute('href', /view=internal-events&id=/)
   await reading.reload()
   await expect(details.getByText('artifacts/conversation.log')).toBeVisible()

@@ -40,6 +40,7 @@ test('Issue requirements, reports, input evidence and business acceptance are re
  page.on('pageerror', error => errors.push(error.message))
  page.on('request', r => {
   if (r.url().includes('/v1/')) {
+   expect(new URL(r.url()).pathname).not.toMatch(/\/v1\/reports(?:\/|$)/)
    methods.push(r.method())
    expect(r.headers()['authorization']).toBeUndefined()
   }
@@ -60,9 +61,13 @@ test('Issue requirements, reports, input evidence and business acceptance are re
  await expect(dialog.getByText('artifacts/build.log', { exact: true })).toBeVisible()
  await expect(dialog).toHaveCSS('transform', /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
  await page.screenshot({ path: testInfo.outputPath('issue-acceptance.png'), fullPage: true, animations: 'disabled' })
- await dialog.getByRole('button', { name: '报告历史', exact: true }).click()
- await expect(page).toHaveURL(/view=reports&issueId=/)
- await page.getByRole('button', { name: 'Sample build verified', exact: true }).click()
+ const issueId = new URL(page.url()).searchParams.get('id')!
+ const historyLink = dialog.getByRole('link', { name: 'Sample build verified', exact: true })
+ const reportURL = new URL((await historyLink.getAttribute('href'))!, page.url())
+ const reportId = reportURL.searchParams.get('id')!
+ expect(reportURL.searchParams.get('issueId')).toBe(issueId)
+ await historyLink.click()
+ await expect(page).toHaveURL(reportURL.href)
  await expect(dialog.getByText('Build exited with code 0.', { exact: true })).toBeVisible()
  expect(await dialog.locator('pre.body-text').textContent()).toBe('Build exited with code 0.')
  await expect(dialog.getByText('artifacts/build.log', { exact: true })).toBeVisible()
@@ -78,9 +83,12 @@ test('Issue requirements, reports, input evidence and business acceptance are re
  await page.screenshot({ path: testInfo.outputPath('session-binding-evidence.png'), fullPage: true, animations: 'disabled' })
  await expect(dialog.getByRole('button', { name: /^(启动|完成|停止|提交报告|取消|重开)$/ })).toHaveCount(0)
  await dialog.getByRole('button', { name: '此 Issue 的报告历史', exact: true }).click()
- await expect(page).toHaveURL(/view=reports&issueId=/)
- await expect(page.getByRole('button', { name: 'Sample build verified', exact: true })).toBeVisible()
- for (const collection of ['issues', 'session-bindings', 'reports']) {
+ await expect(historyLink).toBeVisible()
+ expect(new URL(page.url()).searchParams.get('id')).toBe(issueId)
+ for (const path of ['reports', 'reports?issueId=' + issueId, 'reports/' + reportId, 'issues/' + issueId + '/reports']) {
+  expect((await request.get('/apis/core/v1/' + path)).status()).toBe(404)
+ }
+ for (const collection of ['issues', 'session-bindings']) {
   expect((await request.get(`/apis/core/v1/${collection}`)).status()).toBe(200)
   expect((await request.head(`/apis/core/v1/${collection}`)).status()).toBe(200)
   expect((await request.post(`/apis/core/v1/${collection}`, { data: {} })).status()).toBe(405)
@@ -91,6 +99,34 @@ test('Issue requirements, reports, input evidence and business acceptance are re
  expect(errors).toEqual([])
  expect(methods.length).toBeGreaterThan(0)
  expect(methods.every(method => method === 'GET')).toBeTruthy()
+})
+
+test('Report bookmarks require their owning Issue and never search for a Report', async ({ page, request }) => {
+ const issues = (await (await request.get('/apis/core/v1/issues')).json()).items as { id: string; title: string }[]
+ const owner = issues.find(issue => issue.title === 'Verify sample build')!
+ const other = issues.find(issue => issue.title === 'Review blocked build')!
+ const { reports } = await (await request.get('/apis/core/v1/issues/' + owner.id)).json()
+ const report = reports[0]
+ const reads: string[] = []
+ page.on('request', req => {
+  const url = new URL(req.url())
+  if (/\/v1\/(issues|reports)(\/|$)/.test(url.pathname)) reads.push(url.pathname + url.search)
+ })
+
+ await page.goto('/console/?view=reports&id=' + report.id)
+ await expect(page.getByRole('link', { name: '前往 Issue 列表' })).toBeVisible()
+ await expect(page.getByRole('navigation', { name: '诊断列表' }).getByRole('button', { name: '报告' })).toHaveCount(0)
+ const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/status')
+ await page.getByRole('button', { name: '刷新', exact: true }).click()
+ await refreshed
+ expect(reads).toEqual([])
+
+ const bookmark = '/console/?' + new URLSearchParams({ view: 'reports', id: report.id, issueId: other.id })
+ await page.goto(bookmark)
+ const dialog = page.getByRole('dialog', { name: '报告详情' })
+ await expect(dialog.getByRole('alert')).toHaveText('记录缺失（404）')
+ await expect(dialog.getByText(report.summary, { exact: true })).toHaveCount(0)
+ expect(new Set(reads)).toEqual(new Set([`/apis/core/v1/issues/${other.id}/reports/${report.id}?trace=true`]))
 })
 
 test('Blocked Issue shows separate Issue Session observation, dependency and requirements delivery', async ({ page }, testInfo) => {
@@ -155,25 +191,36 @@ test('A reopened Issue links each report to its own binding and retains shared M
  expect(seed.ok()).toBeTruthy()
  const fixture = await seed.json()
  const { endpoint, issueId, originalSessionBindingId, currentSessionBindingId, originalReportId, currentReportId, retainedHistory } = fixture
- const [original, current, reports] = await Promise.all([
+ const [original, current, savedIssue] = await Promise.all([
   request.get(`${endpoint}/apis/core/v1/session-bindings/${originalSessionBindingId}`),
   request.get(`${endpoint}/apis/core/v1/session-bindings/${currentSessionBindingId}`),
-  request.get(`${endpoint}/apis/core/v1/reports?issueId=${issueId}`),
+  request.get(`${endpoint}/apis/core/v1/issues/${issueId}?trace=true`),
  ].map(async response => (await response).json()))
  expect(original).toMatchObject({ id: originalSessionBindingId, state: 'revoked' })
  expect(current).toMatchObject({ id: currentSessionBindingId, state: 'ready', sessionId: original.sessionId, sessionUid: original.sessionUid })
- expect(reports.items).toEqual(expect.arrayContaining([
+ expect(savedIssue.reports).toEqual([
   expect.objectContaining({ id: originalReportId, current: false, sessionBindingId: originalSessionBindingId }),
   expect.objectContaining({ id: currentReportId, current: true, sessionBindingId: currentSessionBindingId }),
- ]))
+ ])
  await page.goto(`${endpoint}/console/issue?id=${issueId}`)
  const issue = page.getByRole('article', { name: '当前 Issue' })
  const currentSession = issue.getByRole('link', { name: '查看当前会话 →' })
  await expect(currentSession).toHaveAttribute('href', `/console/?view=session-bindings&id=${currentSessionBindingId}&mode=records`)
  await issue.getByRole('button', { name: /Report after Session reuse/ }).click()
+ await expect(issue.getByRole('link', { name: '查看报告记录' })).toHaveAttribute('href', `/console/?view=reports&id=${currentReportId}&issueId=${issueId}`)
  await expect(issue.getByText(/^当前报告 · 目标版本/)).toBeVisible()
  await expect(issue.getByRole('link', { name: '查看提交报告的会话' })).toHaveAttribute('href', `/console/?view=session-bindings&id=${currentSessionBindingId}&mode=records`)
- await issue.getByRole('button', { name: /Report before Session reuse/ }).click()
+ const originalEvent = issue.locator('.issue-events li').filter({ hasText: 'Report before Session reuse' })
+ await originalEvent.getByRole('button').click()
+ const submission = savedIssue.reports[0]
+ const traceId = submission.traceAssociations.find((trace: { phase: string }) => trace.phase === 'enqueue').traceId
+ await expect(originalEvent.getByRole('link', { name: '查看 Trace ' + traceId })).toHaveAttribute('href', '/console/trace?' + new URLSearchParams({ id: traceId, at: submission.createdAt }))
+ const originalLink = issue.getByRole('link', { name: '查看报告记录' })
+ await expect(originalLink).toHaveAttribute('href', `/console/?view=reports&id=${originalReportId}&issueId=${issueId}`)
+ await originalLink.click()
+ await expect(page.getByRole('dialog').getByRole('link', { name: '查看 Trace ' + traceId }).first()).toBeVisible()
+ await page.getByRole('dialog').getByRole('button', { name: '关闭' }).click()
+ await originalEvent.getByRole('button').click()
  await expect(issue.getByText(/^历史报告 · 目标版本/)).toBeVisible()
  await issue.getByRole('link', { name: '查看提交报告的会话' }).click()
  await expect(page).toHaveURL(new RegExp(`view=session-bindings&id=${originalSessionBindingId}(?:&|$)`))

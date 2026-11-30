@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/button'
+import { reportHref } from '../observer'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
 import StructuredContent from '../StructuredContent'
@@ -243,9 +244,12 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           <button onClick={() => navigate('session-bindings', identity(detail), 'issueId')} type="button">
             会话绑定历史
           </button>
-          <button onClick={() => navigate('reports', identity(detail))} type="button">
-            报告历史
-          </button>
+          <h2>报告历史</h2>
+          {detail.reports?.length ? <ol>
+            {detail.reports.map(report => <li key={report.id}>
+              <a href={reportHref(identity(detail), report.id)}>{report.summary}</a> · {report.current ? '当前报告' : '历史报告'}
+            </li>)}
+          </ol> : <p>暂无报告。</p>}
         </>
       )}
       <SessionEvidence kind={kind} detail={detail} navigate={navigate} />
