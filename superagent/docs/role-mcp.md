@@ -1,0 +1,448 @@
+# Superagent Role MCP and Orchestration
+
+This reference covers Core's Session preparation, Role MCP (`/apis/mcp/core_tools`),
+CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Issue orchestration,
+Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
+
+- HTTP intake, trusted resource reads, telemetry queries, Operator reconciliation,
+  and scheduled task HTTP endpoints: [Core v1 API](../API.md) and [OpenAPI](../openapi.json)
+- Startup, default role runtimes, CUA Relay/target deployment, and CLI commands:
+  [Superagent deployment guide](../README.md)
+- CUA MCP tool parameters and desktop/PTY workflows: [CUA tool reference](../../extensions/cua/README.md)
+- MASS Runtime and Session operations: [MASS JSON-RPC contract](../../harness/bindings/jsonrpc.md)
+
+## Session configuration and preparation
+
+See [the Core configuration example](../config.example.yaml) for Session profiles
+and Issue templates, [Start Core](../README.md#start-core) for default role
+runtimes and Router workspace creation, [Running MASS inside Core](../README.md#running-mass-inside-core)
+for data ownership, and the [WebSocket binding](../../harness/bindings/websocket.md)
+for the optional host mount and token boundary.
+
+Core validates Runtime availability when it prepares a Session. Topic selects an
+Issue template by its unique `name` in `sessions.issue.templates`. Each template
+specifies a `runtimeRef` and can specify `model`, `effort`, and `description`.
+Core sends the configured execution values to MASS; an omitted `model` or
+`effort` leaves that setting to the Agent.
+
+New and replacement Router, Topic, and Issue Sessions use
+`config.permissionPreset: fullAccess` and `features.agentQuestions: false`,
+overriding the Runtime default for native questions. An existing Session keeps
+its saved spec when resumed or reused. Router and Topic use the Outbox to
+request clarification and receive answers through incoming Messages; Issue
+Sessions submit a `blocked` Report when they need user input, and Topic follows
+up through the Outbox.
+
+`sessions.namespace` is a DNS label of at most 24 bytes. The Router is unique
+per Core store in `<namespace>-router/router-g1`. Each Topic uses a stable
+namespace derived from its ID with Session `topic-g1`, and each Issue Session
+uses its Topic namespace with `issue-<issueId>-g<generation>`. Configure distinct
+execution namespaces for Core stores that share one `massd`. Each binding stores
+its selected Runtime, model, optional effort, workspace, and preparation
+parameters. Core reads custom templates and descriptions from the startup YAML.
+On restart, compatible execution configuration preserves binding identities; a
+changed Router profile fails startup with `failed_precondition`. Existing Topic
+generation specs stay fixed, while newly created Topic bindings use the current
+Topic profile.
+
+Core prepares a binding before submitting business input: it queries MASS by
+fixed namespace and name, creates the Session without initial business input if
+needed, and resolves the same name again if a create response is lost. Core
+compares the saved Session spec, resource UID, and native Session identity
+before reuse. Conflicts block the existing binding. Offline matches resume
+without business input. On restart, Core reconciles existing bindings before
+resuming dispatch.
+
+## Role MCP and source scope
+
+The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
+Topic, and Issue bindings send JSON-RPC 2.0 messages via `POST` with
+`Authorization: Bearer TOKEN`. Core authenticates each request against its
+binding: `tools/list` advertises that binding's tools and `tools/call` enforces
+its permissions. A revoked Issue SessionBinding can still discover and call
+`submit_report` for historical work. A revoked Router or Topic cannot discover
+or call its former tools. Channel tokens cannot authenticate as role bindings.
+
+Clients send `Content-Type: application/json` and
+`Accept: application/json, text/event-stream` (up to 1 MiB). Start with
+`initialize`, send `notifications/initialized`, then use `tools/list`,
+`tools/call`, or `ping`. Send the negotiated version in `MCP-Protocol-Version`
+after initialization. Core recognizes `2024-11-05`, `2025-03-26`, `2025-06-18`,
+and `2025-11-25` (unknown versions negotiate `2025-11-25`). Core returns one
+JSON response per request and an empty HTTP 202 for accepted notifications.
+`GET /apis/mcp/core_tools` returns HTTP 405. The business MCP is stateless.
+
+Successful tool results contain `structuredContent` and a text block with the
+same JSON. Tool validation and business failures set `result.isError: true` and
+include the Core error under `result.structuredContent.error`. JSON-RPC errors
+cover malformed requests and capability violations. Unauthenticated requests
+return HTTP 401.
+
+`initialize` returns binding metadata under `_meta["mass.dev/session-binding"]`
+with `id`, `role`, `ownerId`, `generation`, and the applicable `topicId` and
+`issueId`. Topic and Issue Agents use `get_topic` and `get_issue` for scoped
+business state. External Message text, metadata, tool arguments, and
+native-subagent suggestions cannot select permissions.
+
+MASS-managed role Sessions connect to the applicable MCP endpoints. `externalURL`
+optionally sets the Core origin for native Session clients (MASS requires HTTPS
+for endpoints on another host). If a reverse proxy terminates TLS, forward both
+MCP paths to Core and set the upstream `Host` to the local address receiving the
+request. Core writes a private file containing the scoped bearer under
+`dataDir/mcp-files` and passes its absolute path in
+`headers[].valueFrom.fileKeyRef`. Run Core and `massd` on the same host under
+the same OS account; for separate processes, set `massd.endpoint` to the
+reachable RPC address. Without an explicit `externalURL`, use a fixed Core
+listen port (a wildcard listener maps to `127.0.0.1` or `::1`). Keep persisted
+MCP URLs and credential paths stable across restarts.
+
+Call `tools/list` with the same bearer used to call tools. The server advertises
+role-specific input schemas from [`roleTools`](../pkg/core/mcp_tools.go). Core
+assembles role instructions from [`bindingSystemPrompt`](../pkg/core/execution.go).
+
+Router can read source Messages and routing rounds. Topic reads follow its
+routing associations even when several Topics subscribe to the Thread. Issue
+Sessions can read Messages listed in their Issue materials. In-scope callers can
+read Internal Events addressed to their binding. Cursor scope includes the role
+and filters, and an unavailable scoped record returns `not_found`.
+
+### CUA MCP
+
+When CUA is enabled, Topic and Issue bindings use the stateful `/apis/mcp/cua`
+endpoint. `POST initialize` returns a `Mcp-Session-Id`; include it and the same
+binding `Authorization` on subsequent `POST`, `GET` (event stream), and `DELETE`
+(session close) requests. Core also closes sessions after 30 minutes without MCP
+`POST` traffic, when the binding is revoked, or on orderly Core shutdown.
+Initialize a new MCP session after expiration.
+
+Router, revoked bindings, and credentials for a different binding cannot use the
+CUA MCP session. `list_computers` reads the Relay's current connected-machine
+directory and returns `structuredContent.computers` (`[]` when empty); Relay
+failure or rejected administrator authentication returns a tool error. For CUA
+tool usage (`space_bash`, desktop tools, PTY tools), see the
+[CUA tool reference](../../extensions/cua/README.md). For Relay, target, and
+Core setup, see [Enable a remote computer](../README.md#enable-a-remote-computer).
+
+## Atomic RouteDecision
+
+```json
+{
+  "operationId": "router-decision-17",
+  "messageIds": ["mass-m1", "mass-m2"],
+  "rounds": {"mass-m1": 1, "mass-m2": 2},
+  "kind": "route",
+  "reason": "Two explicit independent requests",
+  "targets": [
+    {"create": {"title": "First request", "workspace": "/absolute/existing/workspace"}, "messageIds": ["mass-m1"]},
+    {"topicId": "mass-t42", "messageIds": ["mass-m2"]}
+  ]
+}
+```
+
+Each target requires exactly one `topicId` or `create` and a nonempty subset of
+the requested Messages. The Router can select multiple Topics per Message. Core
+checks the current routing round, which is derived from return requests; a new
+selection requires pending routing. An identical active Message/Topic pair reuses
+its `routed_message` event. New Topic creation, preparation, Thread subscription,
+Message routing state, and event registration commit in one transaction. Success
+returns the resolved Topic IDs and each target's `eventIds` map keyed by Message
+ID. Reuse `operationId` when retrying an identical route, including Topic creation.
+
+`kind: ignore` requires a reason and no targets. Core sets `routing_state` to
+`ignored` when no target is active, or `routed` if an active target remains.
+
+## Declining messages and terminal Topics
+
+A Topic that declines a Message calls `decline_message` with `{event_id,reason}`,
+identifying one `routed_message` addressed to that Topic. Core atomically records
+a `route_request` to Router with the Message reference, original event reference,
+and reason. An unconfirmed original becomes `superseded`; a confirmed original
+retains `sent` and the return is visible through its request. Retrying with the
+same event ID returns the original request. Other targets and Thread
+subscriptions continue to apply, and Router may explicitly select the same Topic
+again.
+
+Router can include `routing` on `get_message` for routing state and relations.
+The Internal Events resource exposes saved routing deliveries.
+
+Subscription selection includes completed and canceled Topics. Receiving,
+preparing, or waking a Topic preserves its business status. Use `update_topic`
+with the `complete` transition to record acceptance. Routing keeps Issue
+ownership within its original Topic.
+
+## Issue, SessionBinding, Report and acceptance
+
+Core resource IDs stay fixed after creation, including when an Issue or Topic
+reopens. Treat SessionBinding IDs as opaque. A Report has its own ID and
+references its Topic notification with `eventId`.
+
+All mutations require an `operationId`. Creation tools (`create_issue`,
+`create_scheduled_task`, etc.) scope it to the authenticated SessionBinding to
+return the same resource on an identical retry; reusing a creation key with
+different parameters returns `conflict`.
+
+Revision-guarded writes check the current revision and business state on every
+attempt. A stale `expectedRevision` returns `conflict`, even when `operationId`
+matches an earlier successful request; reusing `operationId` with the current
+revision can apply another change. After a lost response, read the current
+resource and any associated Internal Event before submitting another mutation.
+
+### Topic tools
+
+Call `get_report` with both `issueId` and `reportId` to read a Report. The Topic
+must own the Issue and the Report must belong to that Issue; an unmatched pair or
+external Issue returns `not_found`. To read an Issue's Report history in
+submission order, call `get_issue` with `issueId` and `include: ["reports"]`.
+
+For tool arguments, use [Role MCP discovery](#role-mcp-and-source-scope). A new
+Topic uses `create.goal` or falls back to the description or title. An Issue
+inherits the Topic workspace unless the request supplies an existing absolute
+path. Message materials must belong to the Topic's reception history. A stale
+`expectedRevision` returns `conflict` with `resource` and `currentRevision`.
+
+Topic Session instructions and `get_topic(include: ["executionTemplates"])` list
+each template's `name` and `description` (omitted descriptions appear as `""`).
+`create_issue` requires a template name in `template`, even when `default` is
+the only template; a missing, blank, or unlisted name returns `invalid_argument`.
+
+Core saves the template name and execution profile on the Issue. `start_issue`
+can select a different template by name before creating a new SessionBinding;
+omitting `template` reuses the saved profile even if the template changed or was
+removed. Issue reads include `template` and
+`executionProfile: {runtimeRef, model, effort?}`. An identical create retry
+returns the original Issue identity and, for `start: true`, its initial
+SessionBinding.
+
+`start: true` uses the same scheduling transaction as `start_issue`: Core saves
+the Issue's profile and `currentSessionBindingId`, creates the SessionBinding,
+and registers an `issue_session_started` event atomically (`start_issue` also
+resolves any supplied blockers in that transaction). Starting an Issue that
+already has a current SessionBinding returns `conflict`. Each SessionBinding
+retains its starting goal revision, Runtime, model, and effort, and its detail
+includes the `startup` event state.
+
+Topic verifies results and records acceptance with a reason and evidence; Core
+saves the author and timestamp. Topic completion requires all Issues to be
+terminal. Topic cancellation requests stops for its Sessions and cancels its
+nonterminal Issues. A reopened Issue requires an explicit start.
+
+### Goal, blockers and Issue Session inputs
+
+`expectedRevision` compares with `issue.revision`. `goalRevision` starts at 1
+and advances only when the goal text changes, whereas `issue.revision` also
+tracks blockers, materials, and lifecycle changes.
+
+An `add` entry is `{kind:"human",reason}` or
+`{kind:"dependency",reason,dependencyIssueId}` (targets must exist in the same
+Topic and remain acyclic). Each `resolve` entry is
+`{blockerId,reason,messageId?}`. Core validates the current Issue and open
+blocker IDs and retains the basis in `resolvedBlockers`; an associated Message
+becomes Issue material. Any remaining blocker keeps the Issue blocked. On the
+final resolution, Topic chooses `pending` (retires the current SessionBinding
+for a later start) or `active` (requires a current SessionBinding). To continue
+the active Issue in the same Session, pass `sessionInput` in the same operation
+or a later update.
+
+Use `mode: "context_supplement"` with structured `content` or a material to send
+background to the current Issue Session via `session.inject`. Use
+`mode: "continue"` on an active Issue with all blockers resolved to send
+`issue_session_update` via StartOrSteer (including inside a goal or blocker edit).
+Core rechecks the target SessionBinding, goal revision, and blockers before
+admitting the update. `notificationEventId` holds the stable Internal Event ID.
+
+When an Issue completes, cancels, or reopens, Core can register an
+`issue.dependency_changed` fact in a `context_supplement` for its Topic. Issue
+detail includes `latestRequirementsNotification` (event status and goal version)
+and, when a current SessionBinding exists, a read-only MASS `issueSession`
+observation with observation time or an unknown-state reason.
+
+### Issue Session tools
+
+Call `tools/list` for the Issue Session tool schemas. `get_issue` resolves the
+bound Issue; `get_message` returns the complete `content` array for a Message in
+the Issue's materials; `submit_report` takes the `goalRevision` used during work.
+
+Report kinds are `progress`, `ready`, `blocked`, and `failed`. Core records the
+authenticated `sessionBindingId` as the source and appends the Report to
+`issue.reports` atomically with its Topic notification. Current Reports (matching
+binding and goal revision, submitted before binding retirement) register
+`report_submitted` referencing the Issue and Report. A Report from a retired
+binding uses its saved goal revision bounds and is marked `historical`. Both
+historical Reports and Reports for a prior goal revision send
+`context_supplement`. Core computes `current` at read time. Topic owns acceptance.
+
+### Issue Session observation and report reminder
+
+Core opens a live Session subscription before dispatching an Issue Session
+StartOrSteer. Both Codex and Claude emit the unified `session.state_update`
+event. A transition to `idle` after activity in the dispatch window qualifies
+once the input receipt confirms delivery (steering receipts can use that work's
+subsequent `idle` transition). Events arriving before the receipt stay buffered;
+replay and initial/stale `idle` observations do not qualify, and a newer admitted
+prompt supersedes the prior observation.
+
+Core settles the input as `sent` from the receipt. Without a live subscription,
+`workObservation` records `delivered` and an observation gap. An interruption
+during live observation changes state to `unknown`, and Core restart marks
+unfinished observation as `core_observation_interrupted`; a newly accepted input
+establishes fresh observation.
+
+When the current goal has no Report from the current SessionBinding, the
+observed `idle` and one `report_reminder` commit together, targeting the same
+SessionBinding and requesting a Report (the Issue Session can reuse the event ID
+as its Report `operationId`). The marker persists across delivery, supersession,
+and replay. A current Report supersedes an unconfirmed reminder atomically. Core
+rechecks SessionBinding and eligibility before dispatch, and retries preserve the
+event ID.
+
+SessionBinding details project `workObservation` (identities, attempt ID,
+optional diagnostic work reference, continuity, observed `end` or gap) along with
+`reminderScheduled`, `reminderEligibility`, and `reminder`.
+
+### Retirement and stop observation
+
+Issue completion and cancellation supersede pending Issue Session input and
+revoke the current SessionBinding in the business transaction. Cancellation also
+persists a stop request on the retired binding; completion requests a stop when
+admitted input is found. A late acceptance leaves an already-superseded internal
+delivery in that state. Topic cancellation applies these changes to each
+unfinished Issue, retires the Topic binding, and requests a stop for it.
+Acceptance evidence, Reports, workspaces, and Session history remain accessible;
+cancellation does not undo external effects.
+
+Core serializes stop with the binding's current dispatch, verifies the original
+MASS Session identity, and invokes `session.cancel`. SessionBinding details show
+`stop.status` (`requested`, `dispatching`, `observed`, `blocked`, or `unknown`),
+timestamps, receipt/error, Session observation, and any gap. Stop control runs
+ahead of the binding's next input without waiting for the aggregation window. An
+interrupted in-flight stop remains `unknown` across restart. The stop observer
+tracks Session state separately from input observation: if Core observed the
+latest work end before the stop request and cancel returns `noActiveWork`,
+`stop.workState` is `already_ended`; other cancel acknowledgments, `idle` events,
+and EOF leave work state unknown. A verified resource release appears as `close`
+on the retired SessionBinding with its method, time, and `massd` resource version.
+
+Reopening preserves historical acceptance and blocker records and moves an Issue
+to `pending` (or keeps it blocked by open blockers). A later explicit start
+creates a fresh SessionBinding and credential after Core verifies that prior
+preparation never began or the original native owner was released. When a
+previous Session was verified reusable, Core reuses it only with the same
+workspace, Runtime, model, effort, and namespace. A canceled Topic still accepts
+new Messages through its subscriptions; Messages wait durably until settlement
+prepares the next Topic generation with the same IDs, and the Topic stays
+canceled until explicitly reopened via `update_topic`.
+
+## Scheduled tasks (Topic MCP)
+
+For schedule syntax, state transitions, and the Operator HTTP API, see
+[Scheduled tasks](../API.md#scheduled-tasks).
+
+Topic Sessions manage their own tasks through `create_scheduled_task`,
+`get_scheduled_task`, `update_scheduled_task`, and `delete_scheduled_task` (call
+`tools/list` for schemas) and list them via
+`get_topic(include: ["scheduledTasks"])`.
+
+Core derives `owner: {type:"topic",id}` from the Topic binding and scopes reads
+and mutations to that owner. Updates and deletion require `expectedRevision`.
+Pause or resume by updating `status` to `paused` or `active`; changing only
+`content` keeps the existing schedule. An active lifecycle can delete its Topic's
+task from an earlier lifecycle.
+
+An active Topic receives its task's Message via `routed_message` and
+StartOrSteer (use `get_message` for content blocks when referenced). Closing the
+Topic settles its tasks and supersedes unconfirmed delivery events for that
+lifecycle.
+
+## Internal event dispatch
+
+Core sends the ordered `events` JSON as the first text block of Session
+`Input.Content`. Read `kind` to select the action and deduplicate by `event_id`.
+An event's `messageContent` lists `messageId` and `blockCount` for each attached
+Message; subsequent blocks follow event order and then `messageContent` order,
+retaining Prompt content types. Messages exceeding the inline budget keep their
+reference and can be read in full via `get_message`.
+
+For a Router `route_request`, use the Message ID from `refs` and pass the current
+round in `route_messages.rounds`. After a stale round error or when only a
+reference is present, call `get_message(include: ["routing"])`.
+
+```json
+{"events":[{"event_id":"evt_router","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}],"messageContent":[{"messageId":"mass-m1","blockCount":2}],"threadId":"opaque/42","routing":{"round":1,"state":"pending"}}]}
+```
+
+For a Topic `routed_message`, Core may inline short content, matched quoted
+answers, and associated Issue context; call `get_message` for full content,
+source facts, and quote associations. For `report_submitted`, pass the reference's
+`issue_id` as `issueId` and `id` as `reportId` to `get_report`, and compare
+`goal_revision` against `get_issue`.
+
+Issue Session startup and update events may inline the Issue snapshot (goal,
+`goalRevision`, blockers, material references); `context_supplement` attaches
+only material Messages linked to that event. If `truncated` is true, call
+`get_internal_event` with `event_id` for the complete Agent view. See
+[role instructions](../pkg/core/execution.go) for per-kind actions, and pass
+`event_id` as `triggerEventId` on supported mutations responding to an event.
+
+Batches of `context_supplement` use `session.inject`; batches containing any
+other kind use `session.prompt`. Core marks delivery `sent` only after confirming
+input acceptance and may redeliver unsettled events with the original ID. Input
+acceptance is recorded separately from work completion; see
+[ADR 0002](adr/0002-settle-session-input-with-evidence.md) and
+[Operator reconciliation](../API.md#operator-reconciliation).
+
+## Trigger Outbox
+
+For reply creation (`send_reply`) and quoted answer semantics, see
+[Message replies](../API.md#message-replies).
+
+Core resolves the Source, Account ID, and reply target from the original Message
+and queues the reply. Run one active sender per Source and Account pair, and stop
+the sender before starting a replacement.
+
+Delivery reads and result writes require the shared Trigger token,
+`X-Superagent-Source`, and `X-Superagent-Account-Id`. An item ID outside the
+declared Source and Account returns `not_found`.
+
+| Method and path | Result |
+| --- | --- |
+| `GET /apis/core/v1/outbox-messages?view=delivery` | Read-only page of eligible replies ordered by insertion (`limit` default 50, max 200; optional `cursor`). |
+| `GET /apis/core/v1/outbox-messages/{outboxId}?view=delivery` | One reply in the account, including terminal states. |
+| `PATCH /apis/core/v1/outbox-messages/{outboxId}` | Update one reply and return its committed `{id, status, receipt?}`. |
+
+Delivery reads include `source`, `accountId`, and the original Message's
+`replyTarget`, returning pending replies (with or without known tasks) and failed
+replies whose `receipt.retryAt` has elapsed.
+
+Result writes send JSON with `expected: {status, receipt?}` from the read and
+`outcome`:
+
+| Outcome | Additional fields and behavior |
+| --- | --- |
+| `pending` | Save `taskId` before querying so subsequent pulls can poll the same native task. |
+| `sent` | Preserve the current `taskId` when present; adapters keep native delivery IDs in their own state. |
+| `retryable_failure` | Save `errorCode` and schedule retry after 60 seconds. |
+| `permanent_failure` | Save `errorCode` and notify the author through Core event dispatch. |
+| `unknown` | Save `errorCode`, mark the receipt `uncertain`, and schedule retry after 60 seconds when the send result is unknown and its task cannot be queried. |
+
+Final results for a recorded pending task include that `taskId`. Temporary query
+failures leave the task pending. Retry the identical result write until Core
+acknowledges it: Core applies updates only against the expected state, replays
+the saved result for identical writes, and returns `conflict` on stale differing
+updates. `uncertain` may persist across retries when a prior send could have
+succeeded. After process loss before any task or success was saved, a replacement
+may resend the Outbox row using the same channel idempotency key.
+
+### Reply history
+
+The default Outbox history view (`GET /apis/core/v1/outbox-messages`) shows
+pending, failed, and sent replies by `messageId` or `threadId`. Authors can also
+read reply history for one Message via `get_message(include: ["replies"])`.
+Details expose the original Message, any `blockerRef`, and available channel
+receipt.
+
+## DWS outbound echoes
+
+The DWS adapter records native send evidence and matches native echoes and quotes
+before admission. Inspect and reconcile that evidence with the
+[DWS Trigger commands](../triggers/README.md#recover-dws-intake-and-replies).
+Core records the adapter's `inReplyToOutboxId` for an admitted quoted answer.

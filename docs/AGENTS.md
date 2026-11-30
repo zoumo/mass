@@ -24,7 +24,7 @@ sources:
 | [`harness/`](../harness/index.md) | 会话服务架构、模块设计、协议与存储合同、TypeSpec、编码与测试原则 | 唯一权威设计来源；任何写入均须人类明确授权 |
 | `docs/` | 仓库级非 harness 指南：[快速上手](quick-start.md)、[开发指南](development.md)、[升级指南](upgrading.md) 与本文件 | `docs/development.md` 是工具前置准备与完整 `mise` 任务清单的唯一来源；`docs/upgrading.md` 集中维护历史版本升级与迁移步骤 |
 | [`massd/`](../massd/README.md) | `massd` 运维配置、[Go 客户端](../massd/pkg/client/README.md)、[验收](../massd/docs/acceptance.md)、[录制](../massd/docs/recording.md)、[性能](../massd/docs/performance.md) 与组件级 ADR | 描述当前版本运维与验证方式；合同细节直接链接 `harness/` |
-| [`superagent/`](../superagent/README.md) | Core 部署与 Compose 运维、[Core HTTP API](../superagent/API.md)、[OpenAPI](../superagent/openapi.json)、[Telemetry](../superagent/telemetry/README.md)、[Triggers](../superagent/triggers/README.md)、[验收](../superagent/docs/acceptance.md)、[性能](../superagent/docs/performance.md) 与组件级 ADR | 描述当前版本接口、部署与排障方式；避免与 OpenAPI 或部署指南大段重复 |
+| [`superagent/`](../superagent/README.md) | Core 部署与 Compose 运维、[Core HTTP API](../superagent/API.md)、[Role MCP 与编排](../superagent/docs/role-mcp.md)、[OpenAPI](../superagent/openapi.json)、[Telemetry](../superagent/telemetry/README.md)、[Triggers](../superagent/triggers/README.md)、[验收](../superagent/docs/acceptance.md)、[性能](../superagent/docs/performance.md) 与组件级 ADR | 描述当前版本接口、部署与排障方式；避免与 OpenAPI 或部署指南大段重复 |
 | [`extensions/cua/`](../extensions/cua/README.md) | CUA MCP 工具参考 | 仅维护工具调用合同，部署与迁移链接回 `superagent/` 与 `docs/upgrading.md` |
 | [`GLOSSARY.md`](../GLOSSARY.md) | 领域术语与 `_Avoid_` 边界 | 保持简洁定义并链接 `harness/` 合同，不复制模块内部实现细节 |
 | [`README.md`](../README.md) / [`AGENTS.md`](../AGENTS.md) | 仓库总览、高频命令子集与总导航 | 仅保留高频入口命令与文档导航，不复制完整任务表或历史升级步骤 |
