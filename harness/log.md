@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- **v0.3.11** 的[输入回执](shared/models.tsp)直接引用 SDK 的提交结果与证据，随上游校验提交引用。[状态投影](modules/runtime/events.md#状态投影)保留 MASS 生命周期规则。
+
 - MASS 的 TypeSpec 和示例导出器通过 SDK 包名导入上游合同与示例。
 
 - [文档维护规则](AGENTS.md)与[索引](index.md)采用 OKF 0.3。**v0.3.10** 的 [Runtime 事件合同](modules/runtime/events.md)直接导入 SDK 主干事件类型和实时示例，涵盖未映射的原生诊断，说明 MASS 的转发、控制事件与历史行为。

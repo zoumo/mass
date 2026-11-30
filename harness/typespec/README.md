@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T14:11:56+00:00"
-interface_version: v0.3.10
+  at: "2026-11-30T15:19:28Z"
+interface_version: v0.3.11
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -27,5 +27,7 @@ sources:
 | JSON-RPC | [消息与方法](../bindings/jsonrpc.tsp)、[协议语义](../bindings/jsonrpc.md)、[WebSocket 承载](../bindings/websocket.md)、[Go 适配](../bindings/go-jsonrpc.md) |
 
 共享值包括[状态](../shared/states.tsp)、[配置与接受证据](../shared/types.tsp)、[输入与错误](../shared/models.tsp)、[历史分页](../shared/history-models.tsp)和[内容块](../shared/content-blocks.tsp)。
+
+[输入回执](../shared/models.tsp)采用 [SDK InputReceipt](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)，保留 SDK 对提交身份和结果组合的约束。
 
 [SessionEvent](../modules/runtime/session-events.tsp) 将 MASS 的寻址字段加到 [SDK 事件联合](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)并添加历史控制分支。参见 [SDK 实时示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)和 [MASS 历史控制示例](../modules/runtime/event-examples.tsp)。
