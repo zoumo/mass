@@ -3,13 +3,16 @@ type: Agent Instructions
 title: harness 工作与文档维护规则
 description: 规定设计合同的权威、harness 写入授权与 OKF 文档维护规则。
 status: stable
+generated:
+  by: "codex/gpt-6"
+  at: "2026-11-30T14:11:56+00:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 明确的 harness 定位与写入授权规则
     title: 唯一真相源与人类授权
   - id: okf
-    resource: https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md
-    title: Open Knowledge Format v0.2
+    resource: https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md
+    title: Open Knowledge Format v0.3
 ---
 
 # harness 工作与文档维护规则
@@ -35,7 +38,7 @@ agent 写入 harness 之前，必须满足以下条件之一：
 
 变更直接更新对应合同。模块正文、专题页与 TypeSpec 注释写明职责、所有权、接口、不变量、生命周期、失败规则和可观察的验收条件。待决事项标出需要负责人确认的合同及影响。实现缺口不能充当设计待决事项。中间方案和被替代接口的演变由 Git 与设计更新记录保存。
 
-实现差距、源码位置、构建命令、SDK 版本、测试结果与发布操作归仓库开发文档。实现核对记录注明检查日期、源码版本、相关工作区变更和证据，并标明未验证场景。模块正文、来源和脚注均不收录这些记录、它们的导航或任务执行范围。来源可以说明设计依据，行为与数据格式须在本包写全。
+实现差距、源码位置、构建命令、SDK 版本、测试结果与发布操作归仓库开发文档。实现核对记录注明检查日期、源码版本、相关工作区变更和证据，并标明未验证场景。模块正文、来源和脚注均不收录这些记录、它们的导航或任务执行范围。MASS 正文写全本项目对外提供的行为与数据格式。对于 SDK 定义的实时事件、条目身份和原生能力，直接链接 [SDK 主干设计](https://github.com/zoumo/agent-sdk-go/blob/main/harness/index.md)中的对应合同。MASS 说明采用哪些能力、增加哪些字段、如何转换或处理例外。上游文档链接随 SDK 的 main 分支更新。MASS 的 TypeSpec 直接导入 SDK 事件合同，示例复用 SDK 提供的实时事件与内容块。MASS 维护应用信封、历史回放等本地扩展。
 
 ## 文档组织
 
@@ -55,9 +58,11 @@ agent 写入 harness 之前，必须满足以下条件之一：
 
 ## OKF 规则
 
-本目录是 OKF v0.2 knowledge bundle，按目录层级和普通相对 Markdown 链接组织。每个非保留 Markdown 文件具有可解析 YAML frontmatter 和非空 `type`；concept 文件还须提供 `title`、`description` 和显式 `status`。根 index.md 只使用规范允许的 `okf_version` frontmatter，子目录 index.md 不带 frontmatter；log.md 按日期记录更新。[^okf]
+本目录遵循 [OKF 0.3](https://github.com/open-knowledge-format/open-knowledge-format/blob/main/SPEC.md)。概念页使用 UTF-8 Markdown 和 YAML 映射，键名唯一。MASS 的概念页填写 `type`、`title`、`description` 和 `status`。根 `index.md` 用引号标记格式版本，并保存知识包标题、简介和许可。子目录索引和 `log.md` 省略 frontmatter。日志按 `YYYY-MM-DD` 分组，最新日期在前。[^okf]
 
-`sources` 记录派生材料；逐条归因使用与 `sources[].id` 对应的 Markdown 脚注。`generated` 记录编写者及时间，`verified` 只记录实际核实，时间带明确 UTC 偏移。可用外部链接注明出处。[^okf] MASS 要求正文和 `sources[].resource` 中的本地链接指向 harness 内部。
+正文链接和元数据路径共用解析规则。相对路径从本文件目录起算，以单个 `/` 开头的路径从 harness 根起算。本地目标须位于 harness 内。外部来源及上游合同使用 URL。`sources` 记录来源，逐条归因使用对应来源 ID 的脚注。[^okf]
+
+`generated` 记录最后一次实质修改的作者与时间。`verified` 只记录实际核实的范围、执行者与时间。日期时间使用带 UTC 偏移的 RFC 3339 格式。只有时间不早于最后实质修改的核实记录计入当前信任等级。[^okf]
 
 MASS 按人类确认范围维护状态：未确认设计为 `draft`，已确认原则、设计和合同为 `stable`，被替代内容为 `deprecated` 并链接替代文档。stable 页中的待决事项仍需另行确认。改名、格式检查、类型引用、占位声明或编译通过均不代表设计批准，也不自动改变状态；实现与运行验收结果另行记录。
 
@@ -71,4 +76,4 @@ OKF 消费者应容忍断链。内部断链属于文档质量问题。[^okf] 不
 
 未决结构须显式标记，合同明确允许的开放值不算占位。事件 `_meta`、工具 `rawInput`/`rawOutput` 见 [SessionEvent](modules/runtime/events.md)，RuntimeConfig、InteractionAnswer 见[共享类型](shared/types.tsp)，ContentBlock 见[内容块](shared/content-blocks.md)。JSON 不可承载的语言值须按 [JSON-RPC 编码](bindings/jsonrpc.md#基础规则)转换或报错，持久化编码遵循[存储合同](bindings/storage.md)。
 
-[^okf]: 官方 SPEC.md 的 concept、来源、生命周期、索引和符合性规则；采用 v0.2。
+[^okf]: 官方 SPEC.md 的 concept、来源、生命周期、索引和符合性规则；采用 v0.3。

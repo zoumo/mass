@@ -3,6 +3,9 @@ type: Module Design
 title: Runtime 模块设计
 description: 按类型校验配置，构造 Driver 并管理实际运行资源。
 status: stable
+generated:
+  by: "codex/gpt-6"
+  at: "2026-11-30T13:42:20+00:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -58,7 +61,7 @@ Driver 内部持久保存和读取恢复材料，不能仅依赖内存。恢复�
 
 DriverSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、features 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。功能的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#features)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 的完整有效列表，nil 时保留 provider ambient。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并规则](session-defaults.md#mcpservers)排除 ambient MCP server 后配置原生会话。除 feature 降级规则外，不支持的选项明确失败。
 
-创建和恢复不隐式发送输入。openSession/resumeSession 另接收 DriverSessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。可选 CreationDriver 与 ResumptionDriver 接收独立于 spec 的显式 SessionInput，校验先于副作用，同一打开或恢复所有者登记工作后提交；不支持的内容拒绝，不丢字段或转换为隐藏 prompt。普通恢复、load 和重启不重放旧输入。DriverSession 返回 sessionId、实际能力、实际功能值与仅本次显式输入的 initialInputReceipt，配置 generation 由Service 模块的运行绑定记录。显式恢复的提交、真实身份门、早到事实与不可回滚失败语义见 [Service 恢复合同](../service/session.md#恢复)；Claude 定向原 ID 后先提交新输入再等 init，不得将保存身份冒充实际观察。
+创建和恢复不隐式发送输入。openSession/resumeSession 另接收 DriverSessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。可选 CreationDriver 与 ResumptionDriver 接收独立于 spec 的显式 SessionInput，校验先于副作用，同一打开或恢复所有者登记工作后提交；不支持的内容拒绝，不丢字段或转换为隐藏 prompt。普通恢复、load 和重启不重放旧输入。DriverSession 返回 sessionId、实际能力、实际功能值与仅本次显式输入的 initialInputReceipt，配置 generation 由Service 模块的运行绑定记录。显式恢复的提交、真实身份门、早到事实与不可回滚失败语义见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
 
 ## 远端安全要求
 

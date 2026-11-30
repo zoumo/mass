@@ -3,10 +3,12 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
-	"io/fs"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -21,65 +23,101 @@ import (
 )
 
 func main() {
-	if err := checkHarness("harness"); err != nil {
+	if err := checkHarness(context.Background(), "harness"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func checkHarness(dir string) error {
+func checkHarness(ctx context.Context, dir string) error {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return err
 	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s must be the harness directory", root)
+	}
+	// Let Git apply the same nested ignore rules and exceptions as git status.
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md")
+	list, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("list harness Markdown in %s: %w", root, err)
+	}
+	files, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
 	md := goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
-	return filepath.WalkDir(root, func(source string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() || filepath.Ext(source) != ".md" {
-			return err
+	for raw := range bytes.SplitSeq(list, []byte{0}) {
+		name := string(raw)
+		if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+			continue
 		}
-		data, err := os.ReadFile(source)
+		entry, err := files.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) { // Tracked file deleted from the worktree.
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		body, sources := splitFrontmatter(data)
-		for _, raw := range sources {
-			if err := checkTarget(root, source, raw, raw); err != nil {
-				return err
-			}
+		if !entry.Mode().IsRegular() {
+			continue
 		}
+		data, err := files.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if err := checkMarkdown(md, root, filepath.Join(root, name), data); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
-		// Goldmark preserves the source spelling of Markdown destinations.
-		check := func(raw []byte) error {
-			return checkTarget(root, source, string(raw), string(util.URLEscape(raw, true)))
+func checkMarkdown(md parser.Parser, root, source string, data []byte) error {
+	body, sources := splitFrontmatter(data)
+	for _, raw := range sources {
+		if err := checkTarget(root, source, raw, raw); err != nil {
+			return err
 		}
-		ctx := parser.NewContext()
-		doc := md.Parse(text.NewReader(body), parser.WithContext(ctx))
-		for _, ref := range ctx.References() {
-			if err := check(ref.Destination()); err != nil {
-				return err
-			}
+	}
+
+	// Goldmark preserves the source spelling of Markdown destinations.
+	check := func(raw []byte) error {
+		return checkTarget(root, source, string(raw), string(util.URLEscape(raw, true)))
+	}
+	ctx := parser.NewContext()
+	doc := md.Parse(text.NewReader(body), parser.WithContext(ctx))
+	for _, ref := range ctx.References() {
+		if err := check(ref.Destination()); err != nil {
+			return err
 		}
-		return ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
-			if entering {
-				switch n := node.(type) {
-				case *ast.Link:
-					return ast.WalkContinue, check(n.Destination)
-				case *ast.Image:
-					return ast.WalkContinue, check(n.Destination)
-				case *ast.AutoLink:
-					return ast.WalkContinue, check(n.URL(body))
-				case *ast.RawHTML:
-					return ast.WalkContinue, checkHTML(root, source, n.Segments.Value(body))
-				case *ast.HTMLBlock:
-					raw := n.Lines().Value(body)
-					if n.HasClosure() {
-						raw = append(raw, n.ClosureLine.Value(body)...)
-					}
-					return ast.WalkContinue, checkHTML(root, source, raw)
+	}
+	return ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if entering {
+			switch n := node.(type) {
+			case *ast.Link:
+				return ast.WalkContinue, check(n.Destination)
+			case *ast.Image:
+				return ast.WalkContinue, check(n.Destination)
+			case *ast.AutoLink:
+				return ast.WalkContinue, check(n.URL(body))
+			case *ast.RawHTML:
+				return ast.WalkContinue, checkHTML(root, source, n.Segments.Value(body))
+			case *ast.HTMLBlock:
+				raw := n.Lines().Value(body)
+				if n.HasClosure() {
+					raw = append(raw, n.ClosureLine.Value(body)...)
 				}
+				return ast.WalkContinue, checkHTML(root, source, raw)
 			}
-			return ast.WalkContinue, nil
-		})
+		}
+		return ast.WalkContinue, nil
 	})
 }
 
@@ -115,11 +153,15 @@ func splitFrontmatter(data []byte) ([]byte, []string) {
 
 	// Other fields and source shapes have no bearing on the directory boundary.
 	var metadata struct {
-		Sources []any
+		Sources any
 	}
 	_ = yaml.Unmarshal([]byte(header), &metadata)
+	sources, list := metadata.Sources.([]any)
+	if !list {
+		sources = []any{metadata.Sources} // OKF also accepts a single source.
+	}
 	var refs []string
-	for _, item := range metadata.Sources {
+	for _, item := range sources {
 		fields, _ := item.(map[string]any)
 		if resource, ok := fields["resource"].(string); ok {
 			refs = append(refs, resource)
@@ -129,7 +171,7 @@ func splitFrontmatter(data []byte) ([]byte, []string) {
 }
 
 func checkTarget(root, source, raw, destination string) error {
-	target := localPath(destination)
+	target := localPath(root, destination)
 	if target == "" {
 		return nil
 	}
@@ -143,7 +185,7 @@ func checkTarget(root, source, raw, destination string) error {
 	return nil
 }
 
-func localPath(destination string) string {
+func localPath(root, destination string) string {
 	u, err := url.Parse(strings.TrimSpace(destination))
 	if err != nil {
 		return ""
@@ -160,6 +202,10 @@ func localPath(destination string) string {
 	}
 	if u.Scheme != "" || u.Host != "" {
 		return ""
+	}
+	if strings.HasPrefix(u.Path, "/") {
+		// OKF resolves a leading slash from the bundle root.
+		return filepath.Join(root, filepath.FromSlash(u.Path))
 	}
 	return u.Path
 }

@@ -12,13 +12,13 @@ import (
 )
 
 func TestHarnessEventExamplesRoundTrip(t *testing.T) {
-	data, err := os.ReadFile("../../../harness/modules/runtime/event-examples.json")
+	data, err := os.ReadFile("../../tests/testdata/session-events.json")
 	require.NoError(t, err)
 	var examples struct {
 		Events []json.RawMessage `json:"events"`
 	}
 	require.NoError(t, json.Unmarshal(data, &examples))
-	require.Len(t, examples.Events, 17)
+	require.Len(t, examples.Events, 18)
 	for _, raw := range examples.Events {
 		var label struct {
 			Type string `json:"type"`

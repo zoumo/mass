@@ -28,6 +28,7 @@
       }
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "user_1",
@@ -42,7 +43,6 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c101",
       "_meta": {
         "labels": [
@@ -54,6 +54,7 @@
       }
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "msg_1",
@@ -68,10 +69,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c102"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "thought_1",
@@ -86,10 +87,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c103"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "tool_1",
@@ -106,10 +107,10 @@
           "path": "README.md"
         }
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c104"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "tool_1",
@@ -136,10 +137,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c105"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "msg_1",
@@ -154,10 +155,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c106"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "thought_1",
@@ -172,10 +173,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c107"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "itemId": "tool_1",
@@ -190,10 +191,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c108"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.state_update",
@@ -203,10 +204,10 @@
         "state": "idle",
         "stopReason": "end_turn"
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10a"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.error",
@@ -214,10 +215,27 @@
       "payload": {
         "message": "Agent process exited unexpectedly"
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10b"
     },
     {
+      "namespace": "default",
+      "sessionName": "demo",
+      "sessionId": "s1",
+      "type": "session.unsupported_native_event",
+      "time": "2026-10-16T10:00:00Z",
+      "payload": {
+        "agentType": "codex",
+        "raw": {
+          "method": "hook/completed",
+          "params": {
+            "future": null
+          }
+        }
+      },
+      "eventId": "c89c43a2-5f95-48da-b992-40515585c113"
+    },
+    {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.info_update",
@@ -226,10 +244,10 @@
         "title": "检查 README",
         "updatedAt": "2026-10-16T10:00:00Z"
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10c"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.config_option_update",
@@ -279,10 +297,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10d"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.available_commands_update",
@@ -295,10 +313,10 @@
           }
         ]
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10e"
     },
     {
+      "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
       "type": "session.usage_update",
@@ -311,7 +329,6 @@
           "currency": "USD"
         }
       },
-      "namespace": "default",
       "eventId": "c89c43a2-5f95-48da-b992-40515585c10f"
     },
     {
@@ -392,7 +409,7 @@
       "type": "image",
       "mimeType": "image/png",
       "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXioAAAAASUVORK5CYII=",
-      "uri": "urn:mass:example:image"
+      "uri": "urn:example:image"
     },
     {
       "type": "audio",
@@ -402,7 +419,7 @@
     {
       "type": "resource",
       "resource": {
-        "uri": "urn:mass:example:result",
+        "uri": "urn:example:result",
         "mimeType": "application/json",
         "text": "{\"passed\":12,\"failed\":0}"
       }
@@ -410,14 +427,14 @@
     {
       "type": "resource",
       "resource": {
-        "uri": "urn:mass:example:binary",
+        "uri": "urn:example:binary",
         "mimeType": "application/octet-stream",
         "blob": "AAEC"
       }
     },
     {
       "type": "resource_link",
-      "uri": "urn:mass:example:readme",
+      "uri": "urn:example:readme",
       "name": "README.md",
       "mimeType": "text/markdown",
       "title": "项目说明",
