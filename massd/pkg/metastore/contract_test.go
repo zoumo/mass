@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -178,6 +179,78 @@ func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() 
 	require.Len(t, runtimes, 1)
 	require.ErrorIs(t, reopened.DeleteRuntime("offline", "stale"), store.ErrConflict)
 	require.NoError(t, reopened.DeleteRuntime("offline", runtimeRecord.Metadata.ResourceVersion))
+}
+
+func (metaSuite *MetaStoreSuite) TestSessionKeysetFiltersAndPageSize() {
+	t := metaSuite.T()
+	s, _ := open(t, metaSuite.backend)
+	for _, row := range []struct{ ns, name, id, runtimeName, state string }{
+		{"two", "a", "two-a", "codex", "offline"},
+		{"one", "a", "one-a", "codex", "offline"},
+		{"one", "b", "one-b", "claude", "offline"},
+		{"one", "ab", "one-ab", "codex", "running"},
+		{"two", "b", "two-b", "codex", "offline"},
+	} {
+		record := session(row.ns, row.name, row.id)
+		record.Spec.RuntimeRef = row.runtimeName
+		record.Status.State = events.SessionState(row.state)
+		_, err := s.CreateSession(record)
+		require.NoError(t, err)
+	}
+
+	query := resource.SessionQuery{RuntimeRef: "codex", State: "offline", Limit: 1}
+	first, err := s.ListSessions(query)
+	require.NoError(t, err)
+	require.Len(t, first.Items, 1)
+	require.Equal(t, "one-a", first.Items[0].Status.SessionID)
+	require.NotEmpty(t, first.Next)
+
+	for _, invalid := range []resource.SessionQuery{
+		{RuntimeRef: "codex", State: "running"},
+		{RuntimeRef: "claude", State: "offline"},
+		{RuntimeRef: "codex", State: "offline", SessionID: "two-a"},
+	} {
+		invalid.After = first.Next
+		_, err := s.ListSessions(invalid)
+		require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+	}
+
+	query.After = first.Next
+	query.Limit = math.MaxInt
+	last, err := s.ListSessions(query)
+	require.NoError(t, err)
+	require.Len(t, last.Items, 2)
+	require.Equal(t, "two-a", last.Items[0].Status.SessionID)
+	require.Equal(t, "two-b", last.Items[1].Status.SessionID)
+	require.Empty(t, last.Next)
+
+	byID, err := s.ListSessions(resource.SessionQuery{Namespace: "two", SessionID: "two-b", RuntimeRef: "codex", State: "offline"})
+	require.NoError(t, err)
+	require.Equal(t, last.Items[1:], byID.Items)
+	require.Empty(t, byID.Next)
+}
+
+func (metaSuite *MetaStoreSuite) TestRuntimeListFiltersAndOrder() {
+	t := metaSuite.T()
+	s, _ := open(t, metaSuite.backend)
+	for _, row := range []struct{ name, driverType, state string }{
+		{"z", "codex", "stopped"},
+		{"c", "claude", "stopped"},
+		{"b", "codex", "running"},
+		{"a", "codex", "stopped"},
+	} {
+		_, err := s.CreateRuntime(resource.Runtime{
+			Metadata: resource.Metadata{Name: row.name},
+			Spec:     resource.RuntimeSpec{Type: row.driverType},
+			Status:   resource.RuntimeStatus{State: row.state},
+		})
+		require.NoError(t, err)
+	}
+	items, err := s.ListRuntimes(resource.RuntimeQuery{Type: "codex", State: "stopped"})
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	require.Equal(t, "a", items[0].Metadata.Name)
+	require.Equal(t, "z", items[1].Metadata.Name)
 }
 
 func TestMetaStoreContract(t *testing.T) {

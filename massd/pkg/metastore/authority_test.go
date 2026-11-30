@@ -40,7 +40,7 @@ func TestSQLiteAuthorityRejectsInvalidMarker(t *testing.T) {
 	require.ErrorContains(t, err, "missing or invalid SQLite authority identity")
 	require.NoFileExists(t, path)
 
-	invalid := []byte(`{"format":2}`)
+	invalid := []byte(`{}`)
 	require.NoError(t, os.WriteFile(path, invalid, 0o600))
 	_, err = backend.Open(dir, metastore.Config{}, true)
 	require.ErrorContains(t, err, "missing or invalid SQLite authority identity")

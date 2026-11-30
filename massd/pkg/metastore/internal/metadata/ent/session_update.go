@@ -97,20 +97,6 @@ func (_u *SessionUpdate) SetNillableState(v *string) *SessionUpdate {
 	return _u
 }
 
-// SetSortKey sets the "sort_key" field.
-func (_u *SessionUpdate) SetSortKey(v string) *SessionUpdate {
-	_u.mutation.SetSortKey(v)
-	return _u
-}
-
-// SetNillableSortKey sets the "sort_key" field if the given value is not nil.
-func (_u *SessionUpdate) SetNillableSortKey(v *string) *SessionUpdate {
-	if v != nil {
-		_u.SetSortKey(*v)
-	}
-	return _u
-}
-
 // SetPayload sets the "payload" field.
 func (_u *SessionUpdate) SetPayload(v []byte) *SessionUpdate {
 	_u.mutation.SetPayload(v)
@@ -172,9 +158,6 @@ func (_u *SessionUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(session.FieldState, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.SortKey(); ok {
-		_spec.SetField(session.FieldSortKey, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)
@@ -265,20 +248,6 @@ func (_u *SessionUpdateOne) SetState(v string) *SessionUpdateOne {
 func (_u *SessionUpdateOne) SetNillableState(v *string) *SessionUpdateOne {
 	if v != nil {
 		_u.SetState(*v)
-	}
-	return _u
-}
-
-// SetSortKey sets the "sort_key" field.
-func (_u *SessionUpdateOne) SetSortKey(v string) *SessionUpdateOne {
-	_u.mutation.SetSortKey(v)
-	return _u
-}
-
-// SetNillableSortKey sets the "sort_key" field if the given value is not nil.
-func (_u *SessionUpdateOne) SetNillableSortKey(v *string) *SessionUpdateOne {
-	if v != nil {
-		_u.SetSortKey(*v)
 	}
 	return _u
 }
@@ -374,9 +343,6 @@ func (_u *SessionUpdateOne) sqlSave(ctx context.Context) (_node *Session, err er
 	}
 	if value, ok := _u.mutation.State(); ok {
 		_spec.SetField(session.FieldState, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.SortKey(); ok {
-		_spec.SetField(session.FieldSortKey, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)
