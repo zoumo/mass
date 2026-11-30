@@ -1,0 +1,47 @@
+cmd/massd/main.go
+  s_57b5e6786cb076::t_13b0f2b01f857a 21,25,78,187-189,191-193
+cmd/massd/main_test.go
+  s_57b5e6786cb076::t_2baf64330512f3 41-55
+cmd/massd/subcommand/migrate_metastore.go
+  s_57b5e6786cb076::t_e963483a64c4ea 1-35
+harness/bindings/storage.md
+  s_57b5e6786cb076::t_1fc38bb3be6555 24,34,36-40
+harness/log.md
+  s_57b5e6786cb076::t_7bb622d38f0b9c 5-6
+harness/modules/metastore/design.md
+  s_57b5e6786cb076::t_609745bf865034 59,69
+massd/README.md
+  s_57b5e6786cb076::t_e2d6d7aca0e48f 29,35-45
+massd/pkg/metastore/backend/open.go
+  s_57b5e6786cb076::t_c7902db55f436e 5,17-24
+massd/pkg/metastore/internal/metadata/migrations/003_authority.sql
+  s_57b5e6786cb076::t_9469751d6d79af 1-5
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_57b5e6786cb076::t_cbc34dda448a4b 21-26,28,31-32,35-37,40,42-46,90,96-97,100,123,133-146,148-162,165,171-172,176-177,181-182,185-186,190-191,194-195,197,200,203-205,210-213,220-221,226,257,267,279-283,296-303
+massd/pkg/metastore/internal/metadata/sqlite_migrate.go
+  s_57b5e6786cb076::t_5c3e71c54594e6 1-140
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_57b5e6786cb076::t_385bd0d190bea4 1-173
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_57b5e6786cb076::t_e53fd9372b72b7 1-126
+massd/pkg/metastore/internal/metadata/store.go
+  s_57b5e6786cb076::t_f83d1ab06a84b5 62
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_57b5e6786cb076::t_08ca991367911c 1-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "975785bfd2c47a7e24f359fb75bbac399988e8af",
+  "prompts": {},
+  "sessions": {
+    "s_57b5e6786cb076": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228cd-3b23-76d1-a076-4e388d4fd13c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
