@@ -59,15 +59,16 @@ type internalEvent struct {
 	Body      json.RawMessage    `json:"body,omitempty"`
 	Refs      []eventReference   `json:"refs,omitempty"`
 	// Optional facts on the copy used for dispatch.
-	truncated        bool
-	threadID         string
-	routing          json.RawMessage
-	quotedReply      json.RawMessage
-	topic            *Topic
-	issue            *Issue
-	report           *Report
-	messageContent   []eventMessageContent
-	replyInstruction string
+	truncated           bool
+	threadID            string
+	routing             json.RawMessage
+	quotedReply         json.RawMessage
+	topic               *Topic
+	issue               *Issue
+	report              *Report
+	reportIssueRevision int
+	messageContent      []eventMessageContent
+	replyInstruction    string
 }
 
 type messageContentReference struct {
@@ -107,7 +108,9 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	if refKind != "" {
 		var refs []eventReference
 		for _, ref := range d.Refs {
-			if ref.Kind == refKind || d.Kind == routeRequestKind && ref.Kind == returnedRefKind {
+			if ref.Kind == "report" && refKind == "report" {
+				refs = append(refs, ref)
+			} else if ref.Kind == refKind || d.Kind == routeRequestKind && ref.Kind == returnedRefKind {
 				refs = append(refs, eventReference{Kind: ref.Kind, ID: ref.ID})
 			}
 		}

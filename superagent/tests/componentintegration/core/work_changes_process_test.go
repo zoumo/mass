@@ -347,18 +347,10 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	staleEvent := decodeInternalBatch(t, staleNotice, staleReport.EventID)[0]
 	require.Equal(t, "context_supplement", staleEvent.Kind)
 	require.Empty(t, staleEvent.Report)
+	require.Empty(t, staleEvent.Issue)
+	readNotifiedReport(t, topic, staleEvent, staleReport, false)
 	staleNotice.accept()
 	corefixture.WaitWorkEvent(t, p, staleReport.EventID, "sent")
-	var readback struct {
-		SessionBindingID string `json:"sessionBindingId"`
-		Current          *bool  `json:"current"`
-		GoalRevision     int    `json:"goalRevision"`
-	}
-	require.NoError(t, json.Unmarshal(mcpWork[json.RawMessage](t, topic, "get_report", map[string]string{"issueId": a.ID, "reportId": staleReport.ID}), &readback))
-	require.NotNil(t, readback.Current)
-	require.False(t, *readback.Current)
-	require.Equal(t, staleReport.Revision, readback.GoalRevision)
-	require.Empty(t, readback.SessionBindingID)
 	reportReq := core.ReportRequest{OperationID: "report", Kind: "progress", Summary: "Applied updated requirements", GoalRevision: a.Revision}
 	mcpWorkError(t, issue, "submit_report", "invalid_argument", reportReq)
 	reportReq.GoalRevision = a.RequirementsRevision
@@ -368,7 +360,8 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	reportEvent := decodeInternalBatch(t, reportInput, report.EventID)[0]
 	require.Empty(t, reportEvent.Report)
 	require.Empty(t, reportEvent.Issue)
-	require.JSONEq(t, `{"kind":"report","id":"`+report.ID+`"}`, string(reportEvent.Refs[0]))
+	require.True(t, reportEvent.Truncated)
+	readNotifiedReport(t, topic, reportEvent, report, true)
 	reportInput.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
 

@@ -161,6 +161,74 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	t.Log("Serialized count- and byte-limited batches through Inject and submitted mixed items with StartOrSteer. Full UTF-8 content remained available through MCP.")
 }
 
+func TestIssueReportBatchBudgetOnReplay(t *testing.T) {
+	peer := newNativeSubmitPeer(t)
+	endpoint, _ := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	topic, target := startReminderTopic(t, f, p, peer)
+	work, binding, start := startReminderWorker(t, f, p, peer, topic)
+	start.accept()
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+	recipient := corefixture.EventParty{Kind: "topic", TopicID: target.OwnerID}
+	var fillers []corefixture.InternalEvent
+	var ids []string
+	for i := range 8 {
+		event := corefixture.NewInternalEvent("budget-"+strconv.Itoa(i), "context_supplement", recipient)
+		content := corefixture.MarkdownReply(strings.Repeat("x", 7850))
+		event.Content = &content
+		fillers = append(fillers, event)
+		ids = append(ids, event.ID)
+	}
+	corefixture.QueueInternal(t, p, fillers...)
+	call := peer.next(t, "thread/inject_items")
+	decodeInternalBatch(t, call, ids...)
+	call.accept()
+	corefixture.WaitWorkEvent(t, p, ids[len(ids)-1], "sent")
+
+	request := core.ReportRequest{OperationID: "budget", Kind: "ready", Summary: "Verified", Details: strings.Repeat("x", 4096), GoalRevision: binding.StartGoalRevision}
+	saved := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, binding), "submit_report", request)
+	notice := peer.next(t, "turn/start")
+	full := decodeInternalBatch(t, notice, saved.EventID)[0]
+	require.NotEmpty(t, full.Report)
+	require.NotEmpty(t, full.Issue)
+	notice.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitWorkEvent(t, p, saved.EventID, "sent")
+	p.Stop(t, false)
+
+	// Recreate an unsettled batch in one dispatch window, using the original
+	// event rows. Test timing does not determine which events fit in the batch.
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	require.NoError(t, err)
+	res, err := db.ExecContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL,
+ created_at=(SELECT created_at FROM internal_events WHERE event_id=?1)
+ WHERE event_id LIKE 'budget-%' OR event_id=?1`, saved.EventID)
+	require.NoError(t, err)
+	changed, err := res.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, len(ids)+1, changed)
+	require.NoError(t, db.Close())
+
+	p = f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
+	replay := peer.next(t, "turn/start")
+	require.Equal(t, target.SessionID, replay.session)
+	batch := decodeInternalBatch(t, replay, append(ids, saved.EventID)...)
+	last := batch[len(batch)-1]
+	require.True(t, last.Truncated)
+	require.Empty(t, last.Issue)
+	require.Empty(t, last.Report)
+	readNotifiedReport(t, topic, last, saved, true)
+	replay.answer <- nativeSubmitAnswer{complete: true}
+	corefixture.WaitWorkEvent(t, p, saved.EventID, "sent")
+
+	// A second event pointing at the same Report is not its notification.
+	forged := corefixture.NewInternalEvent("duplicate-report-ref", "context_supplement", recipient)
+	forged.Sender = corefixture.EventParty{Kind: "issue", SessionBindingID: binding.ID}
+	forged.Refs = last.Refs
+	corefixture.QueueInternal(t, p, forged)
+	corefixture.WaitWorkEvent(t, p, forged.ID, "superseded")
+}
+
 func TestInternalEventRestartAfterLostReceipt(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)

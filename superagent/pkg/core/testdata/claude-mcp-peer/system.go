@@ -92,11 +92,17 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 }
 
 type systemEvent struct {
-	ID      string `json:"event_id"`
-	Kind    string
-	Refs    []struct{ Kind, ID string }
-	Routing struct{ Round int }
-	Issue   core.Issue
+	ID   string `json:"event_id"`
+	Kind string
+	Refs []struct {
+		Kind, ID     string
+		IssueID      string `json:"issue_id"`
+		GoalRevision int    `json:"goal_revision"`
+	}
+	Routing   struct{ Round int }
+	Issue     core.Issue
+	Report    *core.Report
+	Truncated bool
 }
 
 func (e systemEvent) ref(kind string) string {
@@ -187,6 +193,10 @@ func (s *systemScript) report(e systemEvent, kind, summary string, questions, ev
 		},
 		TriggerEventID: e.ID,
 	}
+	if kind == "ready" {
+		// Exercise ref-only delivery to this peer's Topic.
+		request.Details = strings.Repeat("Verified the region.\n", 500)
+	}
 	return toolResult[core.Report](s.mcp, "submit_report", request)
 }
 
@@ -225,15 +235,19 @@ func (s *systemScript) topicIssue(id string) core.Issue {
 }
 
 func (s *systemScript) onTopicReport(e systemEvent) string {
+	id := e.ref("report")
+	ref := e.Refs[0]
 	report := toolResult[struct {
 		core.Report
 		Current bool
-	}](s.mcp, "get_report", map[string]string{"issueId": e.Issue.ID, "reportId": e.ref("report")})
-	issue := s.topicIssue(report.IssueID)
+	}](s.mcp, "get_report", map[string]string{"issueId": ref.IssueID, "reportId": id})
+	expect(report.ID == id && report.IssueID == ref.IssueID && report.Revision == ref.GoalRevision, "Report does not match event %s", e.ID)
+	issue := s.topicIssue(ref.IssueID)
 	expect(report.Current && report.Revision == issue.RequirementsRevision, "Report %s is not current", report.ID)
 	args := map[string]any{"operationId": e.ID, "triggerEventId": e.ID, "issueId": issue.ID, "expectedRevision": issue.Revision}
 	switch report.Kind {
 	case "blocked":
+		expect(!e.Truncated && e.Report != nil && e.Report.ID == id && e.Issue.ID == ref.IssueID, "blocked Report was not inlined")
 		expect(len(report.Questions) == 1, "blocked Report %s lacks a single question", report.ID)
 		question := report.Questions[0]
 		args["blockers"] = map[string]any{"add": []core.BlockerInput{{Kind: "human", Reason: question}}}
@@ -242,6 +256,7 @@ func (s *systemScript) onTopicReport(e systemEvent) string {
 		s.question = s.sendReply(e.ID, question, &core.BlockerRef{IssueID: issue.ID, BlockerID: work.Issue.Blockers[0].ID})
 		return "ask_channel"
 	case "ready":
+		expect(e.Truncated && e.Issue.ID == "" && e.Report == nil && len(report.Details) > 8192, "ready Report did not exercise ref-only delivery")
 		expect(len(report.Evidence) == 1 && len(issue.ResolvedBlockers) == 1 && issue.ResolvedBlockers[0].Resolution != nil &&
 			issue.ResolvedBlockers[0].Resolution.MessageID == report.Evidence[0], "Report %s lacks the channel reply as evidence", report.ID)
 		args["transition"] = map[string]any{"action": "complete", "reason": "Verified the channel answer", "evidence": []string{report.ID}}
