@@ -1,0 +1,30 @@
+docs/development.md
+  s_bf8ca2478a4308::t_02cfe367413920 24-39,42-60
+  s_bf8ca2478a4308::t_17372093196964 40-41
+docs/implementation-gaps.md
+  s_bf8ca2478a4308::t_02cfe367413920 1-4,6-92,94-146
+  s_bf8ca2478a4308::t_17372093196964 5
+  s_bf8ca2478a4308::t_497c7575f3d781 93
+harness/typespec/README.md
+  s_bf8ca2478a4308::t_02cfe367413920 4,15,17-24,26,28
+tools/typespec/export-examples.mjs
+  s_bf8ca2478a4308::t_02cfe367413920 1-55
+tools/typespec/package.json
+  s_bf8ca2478a4308::t_02cfe367413920 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5fb01f4aff56c4af480639cfb19fc468fb6c70f4",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
