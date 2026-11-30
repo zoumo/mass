@@ -1,0 +1,48 @@
+harness/log.md
+  s_57b5e6786cb076::t_d6943a6ece9c81 6
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_57b5e6786cb076::t_c92f431646d3b2 57,140-144
+massd/pkg/metastore/internal/metadata/directory.go
+  s_57b5e6786cb076::t_a0a2e6f992b80d 57-63,89
+  s_57b5e6786cb076::t_a69a8ae495f0f9 93,111,193-195
+massd/pkg/metastore/internal/metadata/store.go
+  s_57b5e6786cb076::t_a69a8ae495f0f9 105-106,124-139,147,150,152,163,172,295-297,311,322-328,386-388,398,409-416
+  s_57b5e6786cb076::t_7d80101977e21c 417
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_57b5e6786cb076::t_00fb7ee1bad64d 32,35,39,41,43,45-49
+massd/pkg/metastore/contract_test.go
+  s_57b5e6786cb076::t_c10c37aa831538 142-146,148-207,209-210,255-261
+  s_57b5e6786cb076::t_92ed8d6649759e 147,208
+harness/modules/metastore/design.md
+  s_57b5e6786cb076::t_d6943a6ece9c81 57,61,69
+massd/pkg/metastore/internal/metadata/sqlite_session.go
+  s_57b5e6786cb076::t_00fb7ee1bad64d 1,5-7,9-10,13-19,21-41,44-46,48,50,52-80,83-89,91-102,105-113,115-116,118,120-121,123
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_57b5e6786cb076::t_00fb7ee1bad64d 45-47,140,149,204,211,215,218
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_57b5e6786cb076::t_00fb7ee1bad64d 103
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_57b5e6786cb076::t_a0a2e6f992b80d 382
+  s_57b5e6786cb076::t_92ed8d6649759e 52,55-58,60
+  s_57b5e6786cb076::t_c10c37aa831538 116,169-186,286,291,298,300-333
+harness/bindings/storage.md
+  s_57b5e6786cb076::t_d6943a6ece9c81 36-37
+harness/modules/metastore/meta-store.tsp
+  s_57b5e6786cb076::t_d6943a6ece9c81 8,22,24,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a28d49b37197147cad789aafd7bd8977cf9bd68c",
+  "prompts": {},
+  "sessions": {
+    "s_57b5e6786cb076": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228cd-3b23-76d1-a076-4e388d4fd13c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
