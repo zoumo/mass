@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T13:42:20+00:00"
+  at: "2026-11-30T14:11:56+00:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -18,7 +18,7 @@ sources:
 
 SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，并为历史导入和交互结算产生自己的事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。其中的 SDK 分支用于描述 MASS 对外传输的完整结构和校验[事件示例](event-examples.json)。SDK 分支的语义以上游合同为准。[^direction]
+实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。该联合直接使用 SDK 的事件类型，在每个分支平铺原运行的 namespace、sessionName 及可选历史来源。MASS 另加历史控制分支。[^direction]
 
 ## 职责归属
 
@@ -75,7 +75,7 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
 | `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
 | `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的控制或结算事件使用独立 UUID 和对应的观察时间。 |
-| `_meta` | 转发时保留 SDK 的 JSON 对象。MASS 接口允许的额外扩展值遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
+| `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。MASS 历史控制分支的宿主扩展允许任意值，编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
 EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。所有其他类型只参与实时交付或内部结算，包括 `session.unsupported_native_event` 和 `session.history_replay`。历史保存与发布时保留完整原始 payload 和条目身份，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
 
@@ -104,9 +104,9 @@ Service 在交付前完成上游来源与业务路由校验；实时 Broadcast �
 
 断线后查询待决交互的合同仍待确认。持久格式版本和兼容边界见[存储绑定](../../bindings/storage.md)。
 
-## JSON 实例预览
+## 事件示例
 
-[事件和内容块示例](event-examples.json)每个事件类型各有一例。修改 [TypeSpec 示例](event-examples.tsp) 后重新导出 JSON。示例校验覆盖分支、字段与值类型，行为验收需另外验证运行归属、发布和持久提交。
+[SDK 示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)覆盖实时类型与内容块。[MASS 示例](event-examples.tsp)给出 `session.history_replay` 的 load 来源和阶段。
 
 [^direction]: 项目负责人确认实时与历史共用事件信封，事件名称及元数据随事件保存。
 

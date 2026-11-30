@@ -1,16 +1,18 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { exampleSerialization } from "./agent-sdk/scripts/typespec/example-serialization.mjs";
 import {
   compile,
   formatDiagnostic,
   getExamples,
+  getProperty,
   NodeHost,
   serializeValueAsJson,
 } from "@typespec/compiler";
 
 const check = process.argv.includes("--check");
 const input = fileURLToPath(new URL("../../harness/modules/runtime/event-examples.tsp", import.meta.url));
-const output = new URL("../../harness/modules/runtime/event-examples.json", import.meta.url);
+const output = new URL("../../massd/tests/testdata/session-events.json", import.meta.url);
 const program = await compile(NodeHost, input, { noEmit: true, warningAsError: true });
 if (program.diagnostics.length > 0) {
   for (const diagnostic of program.diagnostics) {
@@ -19,16 +21,52 @@ if (program.diagnostics.length > 0) {
   process.exit(1);
 }
 
-const domain = program.getGlobalNamespaceType().namespaces.get("MASS").namespaces.get("Design");
-const model = domain.namespaces.get("Examples").models.get("SessionEventExamples");
-const examples = getExamples(program, model);
-if (examples.length !== 1) throw new Error("Expected one SessionEventExamples example.");
-const preview = serializeValueAsJson(program, examples[0].value, model);
+function example(model) {
+  const examples = getExamples(program, model);
+  if (examples.length !== 1) throw new Error(`Expected one ${model.name} example.`);
+  return serializeValueAsJson(program, examples[0].value, model, undefined, exampleSerialization);
+}
 
-const expected = new Set([...domain.enums.get("SessionEventType").members.values()].map((member) => member.value));
+function* branchTypes(union) {
+  for (const { type } of union.variants.values()) {
+    if (type.kind === "Union") {
+      yield* branchTypes(type);
+    } else {
+      const tag = getProperty(type, "type")?.type;
+      if (typeof tag?.value !== "string") throw new Error(`Expected a string discriminator in ${union.name}.`);
+      yield tag.value;
+    }
+  }
+}
+
+function checkCoverage(union, examples, allowRepeatedTypes = false) {
+  const missing = new Set(branchTypes(union));
+  const seen = new Set();
+  for (const { type } of examples) {
+    if (!missing.delete(type) && !(allowRepeatedTypes && seen.has(type))) {
+      throw new Error(`Unexpected or duplicate ${union.name} example: ${type}`);
+    }
+    seen.add(type);
+  }
+  if (missing.size > 0) throw new Error(`Missing ${union.name} examples: ${[...missing].join(", ")}`);
+}
+
+const root = program.getGlobalNamespaceType();
+const domain = root.namespaces.get("MASS").namespaces.get("Design");
+const sdkModel = root.namespaces.get("AgentSDK").namespaces.get("Examples").models.get("EventExamples");
+const sdk = example(sdkModel);
+checkCoverage(getProperty(sdkModel, "events").type.indexer.value, sdk.events);
+checkCoverage(getProperty(sdkModel, "contentBlocks").type.indexer.value, sdk.contentBlocks, true);
+
+const mass = example(domain.namespaces.get("Examples").models.get("SessionEventExamples"));
+const preview = {
+  events: [mass.historyReplay, ...sdk.events.map((event) => ({ ...mass.address, ...event }))],
+  interactionRequests: sdk.interactionRequests,
+  contentBlocks: sdk.contentBlocks,
+};
+checkCoverage(domain.unions.get("SessionEvent"), preview.events);
 const ids = new Set();
 for (const event of preview.events) {
-  if (!expected.delete(event.type)) throw new Error(`Unexpected or duplicate sample type: ${event.type}`);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(event.eventId)) {
     throw new Error(`Invalid sample UUID: ${event.eventId}`);
   }
@@ -38,12 +76,6 @@ for (const event of preview.events) {
     throw new Error(`Obsolete sample field: ${event.type}`);
   }
 }
-if (expected.size > 0) throw new Error(`Missing sample types: ${[...expected].join(", ")}`);
-
-const contentTypes = new Set(["text", "image", "audio", "resource", "resource_link"]);
-for (const block of preview.contentBlocks) contentTypes.delete(block.type);
-if (contentTypes.size > 0) throw new Error(`Missing content examples: ${[...contentTypes].join(", ")}`);
-
 const serialized = `${JSON.stringify(preview, null, 2)}\n`;
 if (check) {
   if (await readFile(output, "utf8") !== serialized) {

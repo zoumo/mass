@@ -1,4 +1,4 @@
-import examples from '../../../../../harness/modules/runtime/event-examples.json'
+import examples from '../../../../../massd/tests/testdata/session-events.json'
 import type { Binding, SessionEvent } from './protocol'
 
 export const demoBindings: Binding[] = [

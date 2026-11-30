@@ -2,7 +2,7 @@
 
 ## 2026-11-30
 
-- [文档维护规则](AGENTS.md)与[索引](index.md)采用 OKF 0.3。**v0.3.9** 的 [Runtime 事件合同](modules/runtime/events.md)补入未映射的原生诊断，直接引用 SDK 主干定义，说明 MASS 的转发、控制事件与历史行为。
+- [文档维护规则](AGENTS.md)与[索引](index.md)采用 OKF 0.3。**v0.3.10** 的 [Runtime 事件合同](modules/runtime/events.md)直接导入 SDK 主干事件类型和实时示例，涵盖未映射的原生诊断，说明 MASS 的转发、控制事件与历史行为。
 
 - 将五层测试的共同定义集中到[测试与验收原则](principles/testing.md)。两份测试 ADR 保留各自的系统边界与待确认的决策。将模块维护规则并入 [harness 工作规则](AGENTS.md)，从入口直接导航两份原则。
 

@@ -3,6 +3,7 @@ type: Contract
 title: Session 交互事件
 description: 权限、结构化信息与外部流程的请求、回答和失效语义。
 status: stable
+generated: { by: "codex/gpt-6", at: "2026-11-30T14:11:56+00:00" }
 sources:
 - id: permission
   resource: https://agentclientprotocol.com/protocol/v1/tool-calls
@@ -14,25 +15,13 @@ sources:
 
 # Session 交互事件
 
-准确声明见 [interactions.tsp](interactions.tsp)。这是 MASS 对 ACP 交互语义的适配，不要求公共调用者实现 ACP JSON-RPC，也不把 ACP 请求 ID 当作跨运行有效的交互凭据。
+SDK 定义请求类型、选项、回答格式和原生回答权。MASS 将交互绑定到公开 Session 的当前运行，协调外部 URL 流程并向订阅者发布结算结果。[SDK 交互类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/values.tsp) · [交互与回答权限](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#交互与回答权限)
 
 ## 请求与结束
 
-adapter 在收到原生交互时创建 InteractionRef，将它绑定到原运行、原生请求及相关工作，通过 session.interaction_requested 交付。事件信封已有完整 Session 身份；payload 携带 interaction、request、blocking，不再复制 sessionId。InteractionRef 在全部未结算请求中不冲突，不因恢复重用旧引用指向新请求。
+Runtime 保留 SDK 分配的 InteractionRef 和原请求。Service 按 Session 身份和当前运行路由回答；恢复后的运行不能使用旧请求的引用。agentQuestions 控制模型发起的问答，MCP 的 form 和 URL 请求由原生 MCP 能力决定。
 
-request 有三种形态：
-
-| kind | 内容 | 回答示例 |
-|---|---|---|
-| permission | 原生 options，以及可选的 toolCallId、title 和 content | {"outcome":"selected","optionId":"allow-once"} 或 {"outcome":"cancelled"} |
-| form | message 与开放的 requestedSchema | {"action":"accept","content":{"strategy":"balanced"}}、{"action":"decline"} 或 {"action":"cancel"} |
-| url | message 与 url，表示外部流程 | {"action":"accept"}、{"action":"decline"} 或 {"action":"cancel"} |
-
-每个权限选项包含 optionId、name 和 kind。allow 和 reject 带 scope，取值为 once、turn、session 或 always。cancel 省略 scope。调用者使用原请求给出的 optionId 提交选择。独立的 MCP 工具审批和沙箱授权请求可能没有 toolCallId。历史录制保留原有的 allow_once、allow_always、reject_once 和 reject_always 值。
-
-拒绝选择原生 reject 选项。原生提供 cancel 选项时，调用者可选择该选项。适配器按原生请求支持的方式处理 cancelled 回答。agentQuestions 控制模型发起的问答，MCP 的 form 和 URL 请求由原生 MCP 能力决定。
-
-InteractionAnswer 继续保持动态值，以上为对应 kind 的标准约定；adapter 按同一运行中的原请求确定答案类型，并验证答案结构与选项范围。form 的 schema 由具体交互校验，不宣称实现了任意 JSON Schema。真实 ACP adapter 还须满足 ACP 自身的 schema 和能力协商要求。
+MASS 的 InteractionAnswer 接受动态值。adapter 按同一运行中的原请求确定答案类型，并验证答案结构与选项范围。form 的 schema 由具体交互校验，不宣称实现了任意 JSON Schema。真实 ACP adapter 还须满足 ACP 自身的 schema 和能力协商要求。
 
 URL 事件只提供外部流程入口，不自动打开地址。accept 只表示同意进入外部流程，不证明授权完成；后续必须由原生端的完成事实结算，凭据不通过事件或回答回传。仅支持 permission 的 Driver 不得宣称支持 form/url。
 

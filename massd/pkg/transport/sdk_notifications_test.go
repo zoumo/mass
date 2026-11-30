@@ -176,7 +176,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.NoError(t, err)
 	defer observer.Close()
 
-	raw, err := os.ReadFile("../../../harness/modules/runtime/event-examples.json")
+	raw, err := os.ReadFile("../../tests/testdata/session-events.json")
 	require.NoError(t, err)
 	var examples struct {
 		Events []map[string]json.RawMessage `json:"events"`

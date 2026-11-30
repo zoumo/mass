@@ -33,28 +33,35 @@ are skipped. External links are allowed. The check runs offline as part of
 
 ## Check the TypeSpec contracts
 
-Run these commands from the repository root. The lockfile in
-`tools/typespec` pins the compiler and its dependencies. The commands use
-the repository's Node.js version.
+MASS compiles against the event types and example values in the SDK's
+[`main` branch](https://github.com/zoumo/agent-sdk-go/tree/main/harness/modules/agent).
+From the MASS repository root, prepare the SDK source once:
 
 ```sh
+git clone --depth 1 --filter=blob:none --sparse --branch main https://github.com/zoumo/agent-sdk-go.git tools/typespec/agent-sdk
+git -C tools/typespec/agent-sdk sparse-checkout set harness scripts/typespec
 mise exec -- npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
+```
+
+For cross-repository development, you can symlink an existing SDK checkout
+at `tools/typespec/agent-sdk` before installing the compiler. Git ignores that
+path. To refresh a clone of SDK main, run
+`git -C tools/typespec/agent-sdk pull --ff-only origin main`.
+After preparation, the compiler and example checks run offline.
+
+```sh
 mise exec -- npm run check --prefix tools/typespec
 mise exec -- npm run format:check --prefix tools/typespec
 ```
 
-The check compiles Runtime, Service, MetaStore, EventStore, Events, and
-the JSON-RPC binding separately. Warnings fail the check. It also validates
-example coverage, event UUIDs, and the generated JSON against the
-[TypeSpec examples](../harness/modules/runtime/event-examples.tsp). The
-format check covers all TypeSpec files under `harness/`. Runtime behavior,
-cross-field business rules, and media payload validity need separate tests. See the
-[contract index](../harness/typespec/README.md) for the interface version
-and declarations.
+The check compiles the Runtime, Service, MetaStore, EventStore, Events, and
+JSON-RPC entry points with warnings treated as errors. The SDK owns the live
+event and content-block samples. MASS owns the history replay sample and adds
+application addressing to the SDK samples. The export produces the
+[wire example fixture](../massd/tests/testdata/session-events.json) used by
+the offline Go tests and Superagent Web demo.
 
-After editing the examples, regenerate the
-[JSON preview](../harness/modules/runtime/event-examples.json) and check it.
-The Go event and transport tests and the Superagent Web demo read that file.
+After changing either set of samples, regenerate the fixture and verify it:
 
 ```sh
 mise exec -- npm run examples --prefix tools/typespec
