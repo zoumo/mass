@@ -17,7 +17,7 @@ Session spec 与历史 load 输入都可以携带 `features` 和 `mcpServers` �
 
 ## permissionPreset
 
-创建新 Session 时，包括带初始输入的创建，如果 `config.permissionPreset` 省略或为空字符串，Service 应用当前 Runtime spec 的非空 `permissionPreset`。支持 `manualReview`、`autoReview`、`fullAccess`。Session 的非空预设优先，创建成功后，Session spec 持久保存应用的预设。Runtime 也省略预设时，SDK 使用自身默认权限。
+创建新 Session 时，包括带初始输入的创建，如果 `config.permissionPreset` 省略或为空字符串，Service 应用当前 Runtime spec 的非空 `permissionPreset`。支持 `manualReview`、`autoReview`、`fullAccess`。Session 的非空预设优先，创建成功后，Session spec 持久保存应用的预设。Runtime 也省略预设时，创建时将预设留空，由原生打开操作应用 `fullAccess`。
 
 恢复使用 Session 已保存的初始配置。历史 load 使用本次显式配置。修改 Runtime 的预设只影响后续创建，先前省略预设的 Session 也沿用原初始配置。通过 RuntimeService 或 JSON-RPC 更新时，省略预设或传空字符串会清除 Runtime 默认值。`massctl runtime update` 在传入 `--permission-preset` 时更新该字段，空值清除。
 

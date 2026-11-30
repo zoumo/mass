@@ -15,7 +15,7 @@ sources:
 `features` 与 `mcpServers` 默认值；后者的归属和合并规则见
 [Runtime Session 默认配置](session-defaults.md)。
 
-准确声明见 [session-config.tsp](session-config.tsp)。采用 ACP 当前的 select 和 boolean，不自行假设 ACP 已支持任意输入控件。id、name 必填，description、category 可选；category 是开放展示分类，例如 mode/model/model_config/thought_level，不参与执行正确性。
+准确声明见 [session-config.tsp](session-config.tsp)。MASS 接受 select 和 boolean 两类控件。id、name 必填，description、category 可选；category 是开放展示分类，例如 mode/model/model_config/thought_level，不参与执行正确性。
 
 select 的 currentValue 为字符串选项 ID，options 为平铺 ConfigOptionValue[] 或分组 ConfigOptionGroup[]，同一数组不混用两种形态。每个值包含 value、name、可选 description；每组包含 group、name、options。boolean 的 currentValue 为布尔值，不提供 options。具体 adapter 验证 ID 唯一、currentValue 对应可用选项、分组一致性等业务约束；TypeSpec 不负责全部跨字段校验。
 
@@ -41,8 +41,7 @@ ID、cwd、账号、数据归属及原生恢复材料验证仍然必需。旧 sp
 
 ## 运行时单项更新
 
-SessionService.setSessionConfig 通过可选 SessionConfigDriver 定位原 SDK Session，断言
-SDK ConfigController 后直接调用 SetConfig。ConfigChange 为 `{id: "model" | "effort", value: string}`，
+SessionService.setSessionConfig 通过可选 SessionConfigDriver 把请求交给原 Session 的配置接口。ConfigChange 为 `{id: "model" | "effort", value: string}`，
 value 必须非空、UTF-8 有效且不含 NUL；`default` 仅是普通原生字面值。每次只设置一项，
 重复值仍派发。未实现接口返回 unsupported；SDK Capabilities map 没有配置项，不虚构能力。
 接口存在不保证每次原生更新可用；Codex experimental API 限制及 Claude effort 处理由 SDK 负责。
@@ -67,22 +66,18 @@ active/running/requires_action 无需 idle。close/stop 封闭新更新；已接
 ConfigReceipt 包含原请求 change 与 AcceptanceEvidence，保留缺失/false/true。
 未发出 sent=false；明确原生拒绝 sent=true/nativeAccepted=false；派发未知 sent=true 且
 nativeAccepted 缺失。SDK 证据较弱时 MASS 不补强，不按本地入队填 sent。
-Go 保留 receipt+error；HTTP 失败只返回既有 code/reason/message，不增加 receipt envelope。
+Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模型](../../bindings/jsonrpc.md#错误模型)。
 
-参数无效 invalid_argument/400；不支持 unsupported/422；无有效运行或栅栏 conflict/409。
-SDK 明确拒绝保留 native_rejected code/reason，HTTP 为 422；确定未写入的 deadline_exceeded
-为 504，派发后未知为 outcome_unknown/500。ErrorClosed/FailedPrecondition 沿用 conflict；
-未知错误不得包装为可重试 unavailable。远端未收到可验证响应按未知处理，不重发。
+| 观察到的结果 | 业务错误 |
+| --- | --- |
+| 参数无效、能力不支持 | 分别为 `invalid_argument`、`unsupported` |
+| 无有效运行、关闭栅栏或原生前置条件失败 | `conflict` |
+| 原生明确拒绝 | 保留 `native_rejected` 及其原因 |
+| 已确定未写入且等待超时 | `deadline_exceeded` |
+| 已派发但结果未知 | `outcome_unknown` |
 
-## SDK 原生映射
+远端没有收到可验证响应时保留未知结果，不自动重发或将其归为可重试的 unavailable。
 
-| 配置 | Codex | Claude |
-|---|---|---|
-| 初始 model | SDK Open/Resume 的 Config → 原生 model | SDK Open/Resume 的 Config → --model |
-| 初始 effort | SDK → model_reasoning_effort | SDK → --effort |
-| 初始 permissionPreset | SDK → 原生审批与沙箱 | SDK → 原生权限模式与沙箱 |
-| 在线 model | SDK SetConfig → SetModel/thread settings update | SDK SetConfig → set_model |
-| 在线 effort | SDK SetConfig → SetThinking/thread settings update | SDK SetConfig → get_settings 预检与 apply_flag_settings |
+## 原生能力
 
-这些原生转换由 SDK 负责；MASS 不复制协议、effort 转换或 ultracode 规则。Claude resume
-遵守 SDK 的 CLI 2.1.258 准入，不因其他 CLI 可启动而宣称恢复可用。
+Driver 把初始 model、effort 和权限预设交给原生打开或恢复操作。在线更新按请求项派发给对应原生能力。Claude 恢复沿用 CLI 2.1.258 的准入条件。
