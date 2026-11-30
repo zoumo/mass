@@ -86,8 +86,6 @@ func observerListProjection(kind, full string) string {
 		return `json_remove(` + full + `,'$.startup.payload','$.startup.receipt','$.startup.content','$.reminder.payload','$.reminder.receipt','$.reminder.content')`
 	case "internal-events":
 		return `json_set(json_remove(` + full + `,'$.body','$.content'),'$.goalUpdate',json(CASE WHEN kind='issue_session_update' AND event_id GLOB 'goal-update_*' THEN 'true' ELSE 'false' END))`
-	case "reports":
-		return `json_remove(` + full + `,'$.details','$.evidence','$.questions')`
 	default:
 		return full
 	}
