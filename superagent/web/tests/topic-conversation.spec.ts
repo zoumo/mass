@@ -100,7 +100,8 @@ test('reads Issue creation and Issue Session dispatch separately, with real grou
 test('opens Topic and Worker Session chat and returns to the corresponding perspective', async ({ page }) => {
   await page.goto(observer)
   const timeline = page.getByRole('region', { name: '群聊时间线' })
-  await timeline.getByRole('link', { name: 'Router 路由入群' }).click()
+  const filters = timeline.getByRole('navigation', { name: '按消息类型筛选' })
+  await filters.getByRole('link', { name: 'Router 路由入群', exact: true }).click()
   const router = timeline.getByRole('article').filter({ hasText: routed })
   await router.getByRole('group', { name: '收件方' }).getByRole('link', { name: /与 Topic Session 对话/ }).click()
   await expect(page).toHaveURL(/\/\?chat=topic&id=mass-t1$/)
