@@ -1,0 +1,89 @@
+superagent/internal/telemetryquery/openobserve_test.go
+  s_b41e18c4edd2d6::t_613f40416e6081 92
+  s_b41e18c4edd2d6::t_ea26f9d630067b 1-91,93-130
+superagent/pkg/core/server.go
+  s_b41e18c4edd2d6::t_570b60635dd1c8 21,38-39,58-75,145-148,201-202
+superagent/pkg/core/config.go
+  s_b41e18c4edd2d6::t_570b60635dd1c8 36-38,73-85,87-88
+  s_b41e18c4edd2d6::t_613f40416e6081 86
+superagent/compose.example.yaml
+  s_b41e18c4edd2d6::t_22523f4f70a1c5 12-15,17-24
+superagent/telemetry/README.md
+  s_b41e18c4edd2d6::t_32fa2ffd5c9f47 126-129
+  s_b41e18c4edd2d6::t_dbbdd0facc211f 245-249
+  s_b41e18c4edd2d6::t_22523f4f70a1c5 93-99,124-125,130-215,252
+  s_57b5e6786cb076::t_2b7313b6d23ab0 216
+superagent/pkg/core/observer_traces.go
+  s_b41e18c4edd2d6::t_c57906fe82ffc2 66,88
+  s_b41e18c4edd2d6::t_11084ebd56f7dd 5,10,41,46,51-52,62-65,67-70,72,76-77,79-81,83,85-87
+  s_b41e18c4edd2d6::t_613f40416e6081 73-74
+  s_b41e18c4edd2d6::t_ae99aed427b06e 84
+superagent/internal/telemetryquery/metrics_test.go
+  s_b41e18c4edd2d6::t_ea26f9d630067b 1-67
+superagent/pkg/core/telemetry_query_config.go
+  s_b41e18c4edd2d6::t_613f40416e6081 30
+  s_b41e18c4edd2d6::t_bbc11eec337f0b 1-29,31-155
+superagent/internal/telemetryquery/trace.go
+  s_b41e18c4edd2d6::t_613f40416e6081 13-16
+  s_b41e18c4edd2d6::t_ae99aed427b06e 29-32
+  s_b41e18c4edd2d6::t_e0a98b7e1bcfa9 1-6,8-12,17-28,33-42,44-94
+  s_b41e18c4edd2d6::t_bbc11eec337f0b 7,43
+superagent/pkg/core/observer_observability_test.go
+  s_b41e18c4edd2d6::t_70de8caa54d5d1 19,33-43,91-93
+  s_b41e18c4edd2d6::t_6fb8981a08d96a 12,27-28,30-32,48,50-53,58-59,61,65,68,70,79-83
+  s_b41e18c4edd2d6::t_4cd64aca53b0aa 29
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_b41e18c4edd2d6::t_6fb8981a08d96a 589,592-593,595
+superagent/internal/telemetryquery/openobserve.go
+  s_b41e18c4edd2d6::t_dbbdd0facc211f 103-104
+  s_b41e18c4edd2d6::t_e0a98b7e1bcfa9 1-15,20-31,34-35,38-84,86-102,105-109,111-112,114-125
+  s_b41e18c4edd2d6::t_c961afe68f1f4e 16-19
+  s_b41e18c4edd2d6::t_613f40416e6081 85
+  s_b41e18c4edd2d6::t_bbc11eec337f0b 32-33,36-37,110,113
+superagent/internal/telemetryquery/metrics.go
+  s_b41e18c4edd2d6::t_613f40416e6081 89
+  s_b41e18c4edd2d6::t_c57906fe82ffc2 57-59
+  s_b41e18c4edd2d6::t_e0a98b7e1bcfa9 1-56,60-88,90-124
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_b41e18c4edd2d6::t_1040cb2801e6ed 1-28,30-209
+  s_b41e18c4edd2d6::t_4cd64aca53b0aa 29
+superagent/config.example.yaml
+  s_b41e18c4edd2d6::t_22523f4f70a1c5 18-30
+superagent/API.md
+  s_b41e18c4edd2d6::t_22523f4f70a1c5 194-195,200-203
+superagent/README.md
+  s_b41e18c4edd2d6::t_22523f4f70a1c5 331-333
+superagent/pkg/core/observer_performance.go
+  s_b41e18c4edd2d6::t_11084ebd56f7dd 12-13,34,55,59-60,62,64,71-75,78-84,90-92,95-96,106-107,118
+  s_b41e18c4edd2d6::t_c57906fe82ffc2 5,65-66,69
+superagent/internal/telemetryquery/http.go
+  s_b41e18c4edd2d6::t_e0a98b7e1bcfa9 1-61
+superagent/pkg/core/http_telemetry.go
+  s_b41e18c4edd2d6::t_570b60635dd1c8 37,60
+superagent/pkg/core/observer_performance_test.go
+  s_b41e18c4edd2d6::t_6fb8981a08d96a 59-60,63,68,91,93,126,128-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7827f4dea8dc8201942fd9bdf4b1f704de3e2e3",
+  "prompts": {},
+  "sessions": {
+    "s_57b5e6786cb076": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a228cd-3b23-76d1-a076-4e388d4fd13c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_b41e18c4edd2d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22931-7819-7a72-9745-c8085410f6ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
