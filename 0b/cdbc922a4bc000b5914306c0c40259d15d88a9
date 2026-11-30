@@ -1,0 +1,59 @@
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 589,592-593,595
+superagent/pkg/core/telemetry_query_config.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-155
+superagent/pkg/core/observer_observability_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 12,19,27-43,48,50-53,58-59,61,65,68,70,79-83,91-93
+superagent/pkg/core/config.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 36-38,73-88
+superagent/internal/telemetryquery/openobserve.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-125
+superagent/pkg/core/observer_traces.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 5,10,41,46,51-52,62-70,72-74,76-77,79-81,83-88
+superagent/compose.example.yaml
+  s_b41e18c4edd2d6::t_005ca6ced2456a 12-15,17-24
+superagent/config.example.yaml
+  s_b41e18c4edd2d6::t_005ca6ced2456a 18-30
+superagent/pkg/core/http_telemetry.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 37,60
+superagent/README.md
+  s_b41e18c4edd2d6::t_005ca6ced2456a 331-333
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-209
+superagent/internal/telemetryquery/http.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-61
+superagent/pkg/core/observer_performance.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 5,12-13,34,55,59-60,62,64-66,69,71-75,78-84,90-92,95-96,106-107,118
+superagent/internal/telemetryquery/metrics_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-67
+superagent/API.md
+  s_b41e18c4edd2d6::t_005ca6ced2456a 194-195,200-203
+superagent/telemetry/README.md
+  s_b41e18c4edd2d6::t_005ca6ced2456a 93-99,124-216,245-249,252
+superagent/internal/telemetryquery/metrics.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-124
+superagent/pkg/core/observer_performance_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 59-60,63,68,91,93,126,128-129
+superagent/internal/telemetryquery/trace.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-94
+superagent/internal/telemetryquery/openobserve_test.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 1-130
+superagent/pkg/core/server.go
+  s_b41e18c4edd2d6::t_005ca6ced2456a 21,38-39,58-75,145-148,201-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0bcdbc922a4bc000b5914306c0c40259d15d88a9",
+  "prompts": {},
+  "sessions": {
+    "s_b41e18c4edd2d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22931-7819-7a72-9745-c8085410f6ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
