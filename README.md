@@ -169,6 +169,7 @@ Superagent is experimental.
 |---|---|
 | [Build and check MASS](docs/development.md) | Tool setup, task reference, and migration commands |
 | 📘 [Go implementation](massd/README.md) | Configuration, commands, and implementation limits |
+| [Glossary](GLOSSARY.md) | MASS resource, lifecycle, and event terminology |
 | 🧭 [Project harness](harness/index.md) | Authoritative design, principles, and API contracts |
 | 🌐 [API contract](harness/bindings/jsonrpc.md) | JSON-RPC 2.0 methods, subscription events, and transport rules |
 | [Superagent guide](superagent/README.md) | Configuration, execution, and Superagent Web |

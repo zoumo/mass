@@ -2,7 +2,7 @@
 
 Run commands from the repository root. Install mise 2026.5.3 or newer. Review the [mise configuration](../../mise.toml), then run `mise trust` and `mise install`. Prepare the Go module cache with `mise exec -- go mod download`.
 
-Choose a test by its main assertion and the boundary it exercises. The [massd test layers decision](../../harness/adr/0004-massd-test-layers.md) defines the evidence for each ISTQB level. Use the first three levels for the offline PR gate. Run `mise run massd:test` locally to execute the package, integration, and replay tasks in order. Run `mise run massd:check` to add lint, builds, and format checks. The offline suite tasks disable inherited real-recording and Codex diagnostic switches.
+Choose a test by its main assertion and the boundary it exercises. The [testing principles](../../harness/principles/testing.md) define the five levels. The [massd decision](../../harness/adr/0004-massd-test-layers.md) describes the system boundary, replay evidence, and candidate checks. Use the first three levels for the offline PR gate. Run `mise run massd:test` locally to execute the package, integration, and replay tasks in order. Run `mise run massd:check` to add lint, builds, and format checks. The offline suite tasks disable inherited real-recording and Codex diagnostic switches.
 
 ## Component testing
 
@@ -17,7 +17,7 @@ MASS_TEST_EVENTSTORE_SCALE=1 GOWORK=off GOPROXY=off GOSUMDB=off \
 
 ## Component integration testing
 
-In [TestSQLReplicaFailureNeverPublishesUncoordinatedFact](../pkg/service/replica_publication_test.go), real Service, EventStore, MetaStore, and Events work together with a controlled Driver. A SQLite trigger interrupts the projection transaction after the file append. The test checks that public history reports an error and the pending event stays unpublished while projection is incomplete. After reconciliation, the original event ID appears in the subscription and history. This handoff test runs through `mise run massd:test:package`.
+In [TestSQLReplicaFailureNeverPublishesUncoordinatedFact](../tests/componentintegration/service/replica_publication_test.go), real Service, EventStore, MetaStore, and Events work together with a controlled Driver. A SQLite trigger interrupts the projection transaction after the file append. The test checks that public history reports an error and the pending event stays unpublished while projection is incomplete. After reconciliation, the original event ID appears in the subscription and history. This handoff test runs through `mise run massd:test:package`.
 
 For [TestTicket08ContinuousInputWithApproval](../tests/componentintegration/integrated_continuity_ticket08_test.go), the in-process Service, transport, and production Drivers handle three inputs around an approval from a controlled peer. Run `mise run massd:test:sdk` to select integration cases named `TestTicket08*` with the race detector. The selector spans component integration and system scenarios, including [load through the daemon and CLI](../tests/system/entrypoints/integrated_load_ticket08_test.go). The full integration task already selects these cases. It also runs the [direct SDK protocol probes](../examples/sdkprobe/README.md), which exercise the SDK and authored protocol peers without starting massd.
 

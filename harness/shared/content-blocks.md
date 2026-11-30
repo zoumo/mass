@@ -24,15 +24,7 @@ sources:
 
 ## 类型与字段
 
-| type | 必填 | 可选 |
-|---|---|---|
-| text | text | annotations |
-| image | data、mimeType | uri、annotations |
-| audio | data、mimeType | annotations |
-| resource | resource | annotations |
-| resource_link | uri、name | mimeType、title、description、size、icons、annotations |
-
-字段形状采用 ACP 的五种标准内容块。text 是原样文本，可含 Markdown。image/audio 的 data 是必填 Base64 字符串，不含 data URI 前缀；图片的可选 uri 仅标识来源，不替代 data。resource 内嵌完整内容，resource_link 仅保留引用。[^acp-content]
+五种内容块为 text、image、audio、resource 和 resource_link；必填与可选字段见 [ContentBlock 声明](content-blocks.tsp)。text 是原样文本，可含 Markdown。image/audio 的 data 是必填 Base64 字符串，不含 data URI 前缀；图片的可选 uri 仅标识来源，不替代 data。resource 内嵌完整内容，resource_link 仅保留引用。[^acp-content]
 
 resource 必须包含 uri，并在 text 与 blob 中选择一个；mimeType 可选。text 是文本正文，blob 是 Base64 二进制正文，二者不能同时提供。JSON 作为 mimeType=application/json 的文本资源承载，不增加独立 json 类型，也不把 JSON 对象直接填入 text。[^acp-schema]
 
@@ -52,7 +44,7 @@ annotations 描述内容的展示与使用提示：audience 是 user/assistant �
 
 ## 预览与剩余事项
 
-[event-examples.json](../modules/runtime/event-examples.json) 的 contentBlocks 包含五种类型，以及内嵌文本、二进制资源两种分支；示例源见 [event-examples.tsp](../modules/runtime/event-examples.tsp)。重新生成与校验命令见 [TypeSpec 入口](../typespec/README.md)。
+[event-examples.json](../modules/runtime/event-examples.json) 的 contentBlocks 包含五种类型，以及内嵌文本、二进制资源两种分支；示例源见 [event-examples.tsp](../modules/runtime/event-examples.tsp)。
 
 message 与 thinking 共用消息模型、itemId/messageId 定位和内容块处理规则；内部多个独立内容块均按原顺序保留，只以事件 type 区分消息与思考的含义。chunk 中的内容按交付顺序追加；非文本块按独立块追加，不拼接 Base64。MASS 不跨事件保存或累积 delta，不将未观察内容伪造成完整文本。脱敏或不支持内容的精确信息承载仍需在具体 adapter 中定义。媒体大小限制、资源访问和持久文件编码仍需在对应合同确定；内容类型定义不宣称具体 Agent 已实现多模态支持。
 

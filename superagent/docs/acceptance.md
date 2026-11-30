@@ -16,6 +16,10 @@ scopes. Supply credentials through the deployment configuration and keep them
 out of the evidence. Mark a case **Not run** if a required input or authorization
 is missing.
 
+## Offline checks before candidate validation
+
+Run `mise run test` for the repository's daily suites or `mise run check` for the full checks. For focused Superagent runs, use `mise run superagent:test` for Go tests, `mise run superagent:web:check` for the browser suite, or `mise run superagent:check` for the component's full checks. The [Core integration inventory](core-component-integration.md) lists dispatch, restart, and Outbox cases. See the [system scenarios](../tests/system) for the controlled Agent and browser flows, and the [API](../API.md) for the public readbacks. The [development guide](../../docs/development.md) covers prerequisites and task selection.
+
 ## System integration testing
 
 Exercise the changed interface with the real external dependency. Select the

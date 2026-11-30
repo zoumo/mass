@@ -10,6 +10,9 @@ sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
     title: Service 对 Store 和 Runtime 的依赖
+  - id: idle-session-close
+    resource: 项目负责人在 2026-11-06 确认的空闲 Session close 与按需启动范围
+    title: close/offline、idle 自动 close、按需启动与重启校正
 ---
 
 # 应用服务模块内的 Session 管理
@@ -36,27 +39,23 @@ sessionId 的完整原始值不得等于 `.` 或 `..`。这是身份合法性规
 
 查询身份、历史、能力和当前状态不激活 Runtime。未知的当前状态保持未知，不能填为空闲。准确字段见 [Runtime 与会话操作](design.md)。
 
-应用服务模块 封装持久记录和运行连接的协作，使调用者无需自行补偿半完成创建或管理迟到资源。通用生命周期逻辑通过内部 seam 使用 adapter，不依赖某个 Agent 的原生对象做判断。
+应用服务模块封装持久记录和运行连接的协作，使调用者无需自行补偿半完成创建或管理迟到资源。通用生命周期逻辑通过内部 seam 使用 adapter，不依赖某个 Agent 的原生对象做判断。
 
 ## 对 RuntimeService 的内部依赖
 
-SessionService 通过Service 模块维护的运行绑定取得运行时模块提供的 RuntimeDriver；公共 getRuntime 只返回信息。名称引用先解析为 sessionId，再调用 Driver。运行绑定、使用责任及恢复材料由运行时模块的 Driver 内部管理；关闭与事实排空确认完成后，Service 模块结算在途操作。
+SessionService 通过 Service 模块维护的运行绑定取得运行时模块提供的 RuntimeDriver；公共 getRuntime 只返回信息。名称引用先解析为 sessionId，再调用 Driver。Service 持有当前运行绑定，Driver 管理原生句柄、运行来源及私有恢复材料；关闭与事实排空确认完成后，Service 模块结算在途操作。
 
 停止 Runtime 时，由 Service 内部的同一停止操作结算目标实例下全部会话及打开预留，并协调原 Driver 的释放和最终事件结算；不要求组装层在 RuntimeService 与 SessionService 之间驱动多步协议。单会话操作不自行停止共享资源。完成条件与未知结果规则由 [Service 停止协调](design.md#停止-runtime-的协调职责)统一维护，内部调用结构由 Implementation 决定。
 
 ## 列表查询与目标解析
 
-`listSessions()` 以 MASS 管理的持久会话目录为范围，默认返回未归档的在线与离线会话。可按归档范围、namespace、Runtime 与运行状态筛选。查询无需连接 Agent。排序和分页规则见 [Service 查询与订阅](design.md#查询与订阅)。
-
-已有会话的查询、输入、交互、取消、close、归档和恢复都通过统一 Session 入口。Service 解析 Session 引用并读取持久归属。SessionRef 可提供全局唯一的 sessionId，或提供 namespace/name。两种形式解析到同一份持久记录，包括已归档记录。
-
-`archive=all` 查询 MASS 已登记的全部会话。目录读取失败时返回错误。归档标记属于 MASS 实例，标准操作见 [Session 归档](design.md#session-归档)。
+SessionService 按持久 SessionRef 解析已有会话，包括已归档记录。列表范围、筛选、排序和分页见 [Service 查询与订阅](design.md#查询与订阅)。
 
 ## 事件路由
 
 每个 Driver 的全部 Session 共用 RuntimeDriver.events() 返回的一条事件流，Service 是唯一消费者；Service 在 open/resume 时传入 DriverSessionAddress，adapter 按原运行绑定补齐 namespace/name；接收循环按 sessionId 定位已有会话绑定，核对名称后投递到对应会话的历史提交逻辑和观察通道，不要求每条事件查询 MetaStore。Driver 不负责按名称选通道，也不维护完整资源目录。
 
-按 sessionId 或 namespace/name 订阅时，SessionService 都先解析到同一个持久 Session 身份，因此定位同一个 EventBroadcast。Service 维护 sessionId → Broadcast 映射，恢复不新建竞争对象；subscribeEvents 只委托 Broadcast.subscribe，由 Broadcast 内部创建队列 Handler、按加入顺序登记后返回异步 Subscription。Service 直接调用 EventStore 完成持久事实提交，再调用 Broadcast.publish(event)；Broadcast 只管实时 Handler 分发，不管理历史或运行关联。预览不冒充已提交历史。
+Service 按持久 sessionId 定位唯一 Broadcast；恢复沿用同一对象。事实的提交与发布按[会话历史](history.md#提交与发布)结算。
 
 事件路由还验证内部固定的 Runtime 名称、原 Driver 与运行来源。sessionId 只标识持久会话，不能证明事件来自本次运行；恢复后的旧事件在 Service 交付前由原操作核验和结算；这不形成 Broadcast 的逐事件运行上下文。Driver 的共享流内部事件关联保留原运行来源，不能收到事件后读取“当前运行”并重新归属。
 
@@ -68,8 +67,8 @@ adapter 在获得真实 sessionId 前暂存原生早期通知，补齐名称和�
 
 1. 校验名称（包括下述禁止 UUID 形式的规则）、实例、会话参数和已知能力；预留 namespace/name 唯一键及实例引用，固定 Runtime 名称、原 Driver 与配置。
 2. 在产生副作用前分配本次操作关联。此时尚无 sessionId，也不伪造一个。所属 Runtime 尚未启动时，由 Service 按名称串行协调并按需启动；并发创建、恢复与显式 start 共用同一次启动，不要求调用者预先启动。
-3. 启动成功后通过Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入，再由 RuntimeDriver 接收 namespace/name 并请求 adapter 打开会话。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
-4. 收到真实 sessionId 和能力后，先校验 [Session ID 合法性](#session-id-合法性)，再从Service 侧运行绑定取得生效配置修订，原子检查并登记 sessionId 全局唯一索引，与 namespace/name、spec.runtimeRef 和会话配置一起持久保存。保存不能覆盖其他操作或实例的记录；冲突时不公开成功，并只清理本次取得的运行资源。
+3. 启动成功后通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入，再由 RuntimeDriver 接收 namespace/name 并请求 adapter 打开会话。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
+4. 收到真实 sessionId 和能力后，先校验 [Session ID 合法性](#session-id-合法性)，再从 Service 侧运行绑定取得生效配置修订，原子检查并登记 sessionId 全局唯一索引，与 namespace/name、spec.runtimeRef 和会话配置一起持久保存。保存不能覆盖其他操作或实例的记录；冲突时不公开成功，并只清理本次取得的运行资源。
 5. 保存成功后安装连接、接受消费者并公开会话成功。原生连接建立不等于已经完成这一步。
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec、持久资源或恢复材料，resume/load/restart 绝不重放。
@@ -89,26 +88,79 @@ adapter 在获得真实 sessionId 前暂存原生早期通知，补齐名称和�
 
 调用者断开不撤销已经接纳的创建。结果未知期间，同名新请求不能覆盖原操作，也不能导致重复创建。内部操作关联本身不提供客户端幂等保证；当前三字段 OperationError 不公开操作关联，外部查询机制仍待定义。
 
-## Close 与空闲回收
+## Session 运行状态
 
-closeSession 从任意状态接纳。sessionManager 先在 Session 操作序列中建立关闭栅栏，拒绝新的 prompt、answer、cancel 和 resume；已经接纳的操作、原运行和迟到事实仍由原所有者结算。close 与 prompt、resume 竞争时，由同一序列确定先后：业务操作先被接纳的，close 随后接管其清理；close 先被接纳的，业务操作看到 `closing` 并在派发前失败。get、list、history 和 watch 不受关闭栅栏影响。
+SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuery.state 按同一枚举筛选。
 
-有当前 SDK Session 句柄时，包括 close 接管尚未完成的 open 或 resume，sessionManager 调用 Driver.closeSession；Driver 必须把 active/sending 状态交给底层 SDK，而不是提前判定工作未结算。open、resume 或 load 尚未产生句柄时，close 保持 `closing` 并接管原操作结果，不新建 open/resume；原操作产生句柄后再调用 SDK close，明确证明没有产生原生资源时才可完成内部清理到 `offline`，失败或未知继续保持 `closing`。没有当前句柄的 `unknown` Session 只完成 MASS 内部清理：结算已接纳交付与发布，终结未完成 open、resume 或 load 的本地责任并保留其部分事实和真实错误，无法结算时保持 `closing`；这里的 `offline` 不声称外部 provider 工作或旧资源已经停止。对 `offline` 再次 close 直接成功；对 `closing` 再次 close 是显式重试，已确认 SDK close 成功或本次 close 已证明无需 SDK 目标时继续 MASS 结算，已有 native close 结果未确认且无句柄时返回错误并保持 `closing`。
+| 值 | 含义 |
+|---|---|
+| `offline` | 持久身份存在，MASS 当前无运行绑定且已结算其接纳的责任，可以恢复；不声称无法观测的 provider 工作已经停止 |
+| `opening` | 正在创建或恢复运行连接 |
+| `idle` | 连接可用，已确认当前没有执行中的工作 |
+| `running` | 正在执行工作 |
+| `requires_action` | 当前工作需要用户采取行动后才能继续，例如回答问题或确认权限 |
+| `closing` | close 已接纳但尚未成功；本次尝试失败时也保持此值，并通过 reason 说明 |
+| `unknown` | 无法确认当前运行或工作状态；用于重启或旧运行状态缺少证明，不表示普通 close 失败 |
 
-对需要调用 SDK 的 close 尝试，SDK close 成功是唯一 native 成功条件。成功后清除运行版本、能力和实际功能，结算已接纳的 delivery、history commit 与实时发布责任，将状态写入 `offline`，并保留持久身份、已提交历史、Broadcast、健康 Handler、订阅和恢复材料。SDK close 已成功但 MASS 内部结算失败或未知时保持 `closing` 并返回错误，后续显式 close 继续结算，不能先公开 `offline`。close 不取消已经发生的外部副作用，不关闭共享 Driver，不停止 Runtime，也不会因这是最后一个 Session 而回收 Runtime。
+断线后不能证明工作已停止时进入 `unknown`，不能推断为 `offline` 或 `idle`。取消被接受后仍保持 `running` 或 `requires_action`，直到有工作终止证据才进入 `idle`；若连接同时失效，则按实际证据确定状态，不能强制为空闲。
 
-SDK close 失败或结果无法确认时保持 `closing`，记录可公开且脱敏的原因并返回错误；不会自动回到可输入状态，也不会自动重试。关闭期间及失败后，Session 的关闭栅栏持续存在；只有再次显式 close 才能推进。单 Session close 的调用者放弃等待只结束其等待，原 close 责任不因此消失。完整状态顺序与结算规则见[Service 的 Session close 合同](design.md#session-close)。
+`archived` 不是 SessionState 或 SessionQuery.state 的合法值。新请求使用该值时在查询或写入前返回参数错误，不能当作空结果或兼容别名。
 
-daemon 的空闲回收使用与人工 close 相同的入口。配置、计时条件、活动重置、到期重新校验和失败行为见 [Service 的空闲自动 close](design.md#session-空闲自动-close)；查询、历史和 watch 不延长生命周期，自动失败同样保持 `closing` 且不自动重试。
+## Session 归档
+
+Session 的 `archived` 标记在 MASS 实例内共享。新建 Session 的标记为 `false`。archiveSession 和 unarchiveSession 使用相同的 SessionRef，从任意运行状态接纳，分别将标记设为 `true` 和 `false`。成功时返回持久 Session 快照。标记已达到目标值时直接返回当前快照。标记发生变化时更新 resourceVersion，并沿用已有 generation。
+
+归档只改变列表可见性。Service 仅提交 MASS 元数据，保留运行绑定、运行状态、Session 身份、历史与恢复材料。运行准入、精确查询和历史查询沿用原规则。启动校正与 Runtime 删除前的引用检查包含已归档记录。
+
+## Session close
+
+closeSession 从任意 SessionState 接纳，和已接纳操作、resume 及其他 close 在同一 Session 序列中确定先后。先接纳的业务操作保留原运行及目标，close 接管清理。关闭栅栏拒绝新的 prompt、answer、cancel、setSessionConfig 和 resume；get、list、history 和 watch 继续可用。调用者放弃等待只结束此次等待。已发生的外部副作用保持原结果。[^idle-session-close]
+
+| close 接纳或显式重试时的证据 | Service 的处理 |
+|---|---|
+| 已经 `offline` | 直接返回成功。 |
+| 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Driver 将 close 交给底层 SDK。SDK close 返回成功才确认 native close；失败或结果未知时保留关闭栅栏和 `closing`，返回脱敏的原因。显式重试时对仍可调用的句柄幂等调用 SDK close。 |
+| open、resume 或 load 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
+| 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open、resume 和 load 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。 |
+| 已确认 SDK close 成功，或已证明无需 SDK 目标 | 继续未完成的 MASS 清理，即使句柄已释放也可重试。 |
+| 已有 native close 尝试，结果未确认且没有可调用句柄 | 返回错误并保持 `closing`。 |
+
+MASS 清理须结算已接纳业务操作、delivery、history commit 和实时发布，清除当前运行版本、能力和实际功能，然后写入 `offline`。内部结算失败或未知时返回错误，保持 `closing` 与原责任。失败只由再次显式 close 推进；并发或重复 close 的结果不得相互矛盾。身份、历史、恢复材料、Broadcast、健康 Handler 与订阅继续保留。关闭最后一个 Session 后，所属 Runtime 仍然运行。
+
+SDK close 成功表示 MASS 接受该原生结果。Codex provider 仍可能继续处理 thread，Claude SDK 自行管理进程结束。MASS 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康；`offline` 只表示当前 MASS 无运行绑定且已结算自己的责任。
+
+## Session 空闲自动 close
+
+daemon 对所有 Session 使用单一 `sessionIdleTimeout` 配置，默认 `10m`。`0` 禁用自动 close；负数或无效 duration 在 daemon 启动时拒绝。配置遵循 daemon 的现有优先级和严格字段校验。实现不得设置阻止约 `5s` 值使用的最小值。首版不提供 per-Session 或 per-Runtime 覆盖。[^idle-session-close]
+
+只有当前运行绑定能够证明 Session 为 `idle`，且没有在途 open、resume 或 close，没有等待交互，也没有已知子 Agent 或工具工作时，才启动空闲计时。任何该 Session 已接纳的业务活动或已知运行事件都会重置计时；get、list、history 和 watch 本身不重置。计时器触发时必须基于当前状态、当前运行绑定和待办重新校验，不能依据可能落后的持久状态关闭已经活跃的 Session。
+
+Prompt 接受证据能关联到具体工作时，必须观察到该工作已结算并确认当前会话空闲，才能重新计时。单独的会话级 idle 不能证明该工作已经结算。原生 Prompt 派发结果未知时，该绑定由显式生命周期操作结算。调用者提前结束等待时，仍由原派发的实际结果决定计时资格。Inject 的计时规则见[上下文注入](#context-injection)。
+
+到期后调用与人工 close 相同的 closeSession 路径，并采用相同的成功、失败和重试规则。自动 close 失败保持 `closing`，不自动重试。计时器只存在于当前应用进程，不持久化；服务重启后不为旧 Session 建立自动启动或回收责任。
+
+已知后台活动可以延长 Session 生命周期；无法观测的静默后台工作不承诺获得保活。`idle` 只表示当前已观察到没有前台工作或已知待办，不证明所有不可观测的后台任务已经结束。空闲调度不修改 Runtime 配置 generation，也不写入 Session generation。
+
+## 显式恢复与输入准入
+
+sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入不能只看持久状态字符串，必须同时核对当前运行绑定及其状态观察：
+
+- 没有当前 live Session 绑定，或当前绑定已经处理过任一状态观察且最新观察为 `unknown` 时，拒绝输入；失败发生在任何派发副作用前，错误包含当前状态并要求显式 resume。
+- 绑定刚由成功的显式 createSession 或 resumeSession 建立，且 Service 尚未处理该运行的首个状态观察时，允许后续 sendPrompt。该例外只证明显式建立的原生连接可由当前 Driver 接受输入，不启动 Runtime、不重新 resume，也不把持久 `unknown` 解释为可恢复成功。首个观察一旦被处理为 `unknown`，后续输入重新要求显式 resume。
+- `offline`、`opening`、`closing` 仍严格拒绝；`idle`、`running` 和 `requires_action` 按当前有效绑定准入。
+
+上述拒绝均在产生任何派发副作用前完成。answer 和 cancel 对无有效运行的 Session 同样在派发前失败，返回当前状态并要求先显式 resume，不存在隐含恢复路径。
+
+状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 使用 SessionState 中 idle/running/requires_action 或 null 表达工作观察；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。查询状态允许落后，不保证最终追上；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
 
 ## 恢复
 
-恢复在同一 Session 内与 close 和其他打开操作串行协调；已有有效运行控制者、`closing` 或仍有打开结算的会话不能建立替代运行连接。
+resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当前观察进入 `idle`、`running` 或 `requires_action`。恢复在同一 Session 内与 close 和其他打开操作串行协调；已有有效运行控制者、`closing` 或仍有打开结算的会话不能建立替代运行连接。
 
 1. 读取并校验未被替换的持久元信息、Runtime 名称归属及配置绑定。
 2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
 3. 由 adapter 校验公共记录所需的私有事实证据；验证通过后才处理未提交尾部。
-4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 features 按字段、mcpServers 按名称与 Session 显式值合并，连同原会话的 namespace/name 调用 resumeSession；Driver 在内部验证稳定恢复材料，再连接原会话。恢复材料验证失败不得连接或新建会话。
+4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 features 按字段、mcpServers 按名称与 Session 显式值合并，连同原会话的 namespace/name 调用 resumeSession；Driver 在内部验证稳定恢复材料，再连接原会话。恢复材料验证失败不得连接或新建会话。
 5. 验证返回的 sessionId 合法且与保存身份相同，再启用本次会话运行，保留历史顺序与已存事件的 UUID，同步位置从完整文件恢复。
 
 失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
@@ -133,11 +185,11 @@ Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；
 
 Session 的 metadata 共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation 和 resourceVersion。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、功能请求 features 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的 effectiveFeatures。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
 
-Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后记录这两个版本、协商能力和实际生效功能；确认 close 后清除当前运行版本、协商能力和 effectiveFeatures，保留身份与历史；结果未知时保留最后确认事实并表达 `closing` 或 `unknown`。features 先继承当前 Runtime 默认值；Runtime 和 Session 都省略时各字段使用 schema 默认值。请求开启但 Driver 不支持时 effectiveFeatures 对应值为 false，请求本身不被拒绝。
+Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后记录这两个版本、协商能力和实际生效功能；关闭与未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。features 先继承当前 Runtime 默认值；Runtime 和 Session 都省略时各字段使用 schema 默认值。请求开启但 Driver 不支持时 effectiveFeatures 对应值为 false，请求本身不被拒绝。
 
 当前未增加 updateSession。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 features/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
 
-Session spec 的字段参考 agentrun 后按本项目职责筛选；bundleDir 保留内部管理，_meta 不作为透传入口。systemPrompt 只用于会话配置，创建与恢复不隐式发送用户 prompt。详见[字段合同](design.md#session-spec-与-agentrun-的参考关系)。
+路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 和私有恢复材料由 Driver 管理；公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和瞬态更新见[配置合同](../runtime/session-config.md)。
 
 ## 创建名称校验
 
@@ -181,17 +233,15 @@ Session spec 的字段参考 agentrun 后按本项目职责筛选；bundleDir �
 
 ## 待决事项
 
-未知操作的公开查询、跨重启保留与客户端幂等键见[Service 合同](design.md)。本轮未新增会话删除功能。
+未知操作的公开查询、跨重启保留与客户端幂等键见[Service 合同](design.md)。SessionService 不提供删除操作。
 
 [^direction]: 当前讨论确定 Service 依赖 Store 持久化资源、依赖 Runtime 执行运行操作；通信入口只做协议映射，具体接口由负责人定义。
 
+[^idle-session-close]: 负责人在 2026-11-06 确认 close/offline、空闲自动 close、按需启动和重启状态校正的终态范围。
+
 ## 从原生会话加载历史
 
-SessionService.loadSession 使用新的 namespace/name、Runtime、绝对 cwd 和已知原生 ID，遵守 [异步 load](load.md)。持久预留的 ID 在 nativeVerified 前是待验证主张，不能公开宣称原生已存在。建立 load 接收绑定后才启动生产；原生验证、完整回放及本地完成异步记录在 status.historyLoad。加载期间为 opening 并封闭业务输入；部分失败不激活。原生恢复、全部回放及本地结算成功后保留同一运行，直接接受后续输入，无需额外 resume；当前状态只依据真实当前证据，普通恢复不导入历史。
-
-load 输入还可在顶层携带可选的 `features` 与 `mcpServers` 显式覆盖。它们作为新 Session 的显式 spec 值持久保存；Service 在调用 Driver 前读取当前 Runtime 默认值并合并，合并结果只用于本次原生恢复，不复制进 Session spec 或恢复材料。空 MCP 列表不删除 Runtime 默认项。
-
-主 Session 的初始 `config.model/effort`、瞬态 setter、原运行在途责任及错误以[配置合同](../runtime/session-config.md)为准。初始值保存在 Session spec，create/resume/load 传给 SDK；setter 不持久，close/resume 重新请求初始值。可变配置不参与恢复身份验证。
+[显式 load](load.md) 将已知原生身份导入新的空目标。load 的预留、验真、部分失败和可继续输入的条件由该合同定义。
 
 ## Context injection
 

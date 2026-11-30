@@ -2,10 +2,12 @@
 
 ## 2026-11-30
 
+- 将五层测试的共同定义集中到[测试与验收原则](principles/testing.md)。两份测试 ADR 保留各自的系统边界与待确认的决策。将模块维护规则并入 [harness 工作规则](AGENTS.md)，从入口直接导航两份原则。
+
 - [SQLite MetaStore 权威格式 3](bindings/storage.md#元数据提交与读取) 为 Runtime 和 Session 增加独立版本列。离线升级保留资源与已有列表游标。数据库先提交，标记更新中断时可重跑升级。
 - [MetaStore](modules/metastore/design.md#写入查询与失败) 的 SQLite 后端按行执行 Runtime 和 Session 写入。更新和删除在事务中校验目标行及预期版本。打开时校验完整目录。
 
-- **v0.3.8** 增加 [MASS Session 归档与取消归档](modules/service/design.md#session-归档)。独立布尔标记控制默认列表可见性，归档范围可与运行状态和资源范围组合筛选。列表按 namespace 和 name 分页，旧格式游标失效。同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)、[massctl](modules/massctl/design.md#能力清单与命令) 和 [SQLite 权威格式 2](bindings/storage.md#元数据提交与读取)。
+- **v0.3.8** 增加 [MASS Session 归档与取消归档](modules/service/session.md#session-归档)。独立布尔标记控制默认列表可见性，归档范围可与运行状态和资源范围组合筛选。列表按 namespace 和 name 分页，旧格式游标失效。同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)、[massctl](modules/massctl/design.md#能力清单与命令) 和 [SQLite 权威格式 2](bindings/storage.md#元数据提交与读取)。
 
 ## 2026-11-28
 
@@ -31,7 +33,7 @@
 
 ## 2026-11-22
 
-- 更新 [Go 应用目录规范](principles/golang/application-directory-structure.md)，统一模块根 `cmd/`，按组件组织业务包，并明确进程内装配与共用私有代码的归属。
+- 更新当时的 Go 应用目录规范，统一模块根 `cmd/`，按组件组织业务包，并明确进程内装配与共用私有代码的归属。
 - 增加 Core 的可选 [`/massd/` 挂载](bindings/websocket.md)，沿用 MASS handler 的认证、探针、订阅和退出流程。
 - 明确 [MASS 内嵌部署](architecture.md) 的数据目录所有权和 [进程内 JSON-RPC 连接](bindings/jsonrpc.md) 的行为。
 - 独立 massd 的 [WebSocket 业务入口](bindings/websocket.md)改为 `/jsonrpc`。客户端可用源地址、挂载前缀或完整业务地址连接同一个实例。

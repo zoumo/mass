@@ -39,7 +39,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 - 服务端仅发响应和已定义的通知；v1 没有服务端发起、要求客户端回复的业务请求。
 - 畸形信封使用标准协议错误。正常运行中，合法但未知的方法返回 Method not found，不映射为业务 unsupported。
 
-本页基于 JSON-RPC 2.0，明确采用单消息、命名参数和上述 ID 范围的应用约束；不宣称 batch、null/负数/小数 ID 或任意 JSON-RPC 客户端的完整兼容。客户端业务方法必须请求回执，通知形式不接纳业务副作用；服务端事件使用标准 notification。Go 库边界见 [Go JSON-RPC 绑定](go-jsonrpc.md)。[^jsonrpc]
+本页基于 JSON-RPC 2.0，明确采用单消息、命名参数和上述 ID 范围的应用约束；不宣称 batch、null/负数/小数 ID 或任意 JSON-RPC 客户端的完整兼容。客户端业务方法必须请求回执，通知形式不接纳业务副作用；服务端事件使用标准 notification。Go 调用与错误处理见 [Go JSON-RPC 绑定](go-jsonrpc.md)。[^jsonrpc]
 
 ## 初始化与版本
 
@@ -118,7 +118,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 `session.answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 SessionQuery.page、HistoryQuery.after/limit/types 的原始嵌套，不复制 HTTP query 的平铺规则。
 
-`session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/design.md#session-归档)。
+`session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
 
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 

@@ -4,9 +4,6 @@ title: 异步加载原生历史
 description: 导入已知原生会话，沿既有校验、提交和分发链异步回放。
 status: draft
 sources:
-  - id: sdk-evidence
-    resource: ../../../massd/docs/native-history-sdk.md
-    title: 原生 SDK 加载接口与离线验证边界
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
     title: load 异步接纳，不等待全部历史处理完成
@@ -26,8 +23,7 @@ Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用�
 进 Session spec 或恢复材料。
 
 原生加载句柄须具有异步历史接收、结束原因、取消以及恢复后继续输入的能力。恢复、
-回放和正常运行复用原生 SDK 的既有 resume 和消息接口。SDK 接口及实现证据只在
-sources 的 sdk-evidence 中记录；不为通用合同规定具体语言的并发容器。
+回放和正常运行复用原生 SDK 的既有 resume 和消息接口。SessionLoad.config 的输入与恢复身份验证见[初始配置合同](../runtime/session-config.md#初始配置与恢复)。
 
 ## 接纳、身份与恢复
 
@@ -95,12 +91,7 @@ cleanupCompleted 表示失败/取消时己方资源与待办已清理，成功 l
 仅凭状态字符串推断。后续普通 sendPrompt 仍由 Driver 核验连接与原操作证据，断线或
 不确定工作不授权继续输入。
 
-close 只有在已证明无需 SDK 目标时，才按 [Session close](design.md#session-close)
-的 MASS 清理例外终结该 load 的本地责任：当前状态为 `unknown` 且没有句柄，或原操作
-明确证明没有产生原生资源。保留已提交部分与真实错误，不标记 completed、不重放历史
-或开放输入；仍有待结算追加、发布或取消责任时保持 `closing`，再次 close 继续这条
-清理而不要求 SDK 句柄。仅有句柄暂时缺失不构成清理依据；仍在执行的 open、resume 或
-load 保持 `closing` 并接管原结果，结果未确认时不得进入 `offline`。
+close 接管仍在进行的 load。按 [Session close](session.md#session-close) 结算句柄和内部责任，保留部分历史、原始错误与待办；close 清理不得将失败的导入标记为 completed 或开放输入。
 
 ## 失败、取消与所有权
 
@@ -144,5 +135,3 @@ Session.get 的 historyLoad 区分接纳、来源验证、原生恢复、原生�
 成功会话，普通 resume 不自动回放，以及 load 的 features/mcpServers 显式覆盖与当前
 Runtime 默认值合并后建立连接。合成合同、原生协议探测与真实模型历史验收分开报告；
 SDK 或 TypeSpec 通过不证明 MASS 整链已接通。
-
-主 Session 的初始 `config.model/effort`、瞬态 setter、原运行在途责任及错误以[配置合同](../runtime/session-config.md)为准。初始值保存在 Session spec，create/resume/load 传给 SDK；setter 不持久，close/resume 重新请求初始值。可变配置不参与恢复身份验证。

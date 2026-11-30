@@ -29,9 +29,7 @@ Service 按全局 sessionId 或 namespace/name 解析 Session，两种引用定�
 
 Broadcast 不查询资源目录，不定位 Driver，不验证运行来源，不调用 Runtime，也不负责运行控制。Service 在调用 publish 之前完成业务准入和上游事件路由校验；这些内部业务信息不传给 Broadcast 或 Handler。Handler 只得到 SessionEvent，不能据此取得某个原运行的控制权限。
 
-历史追加、查询、SQL 重建和事实恢复均归 EventStore 与 Service。Broadcast 不访问 EventStore，没有内建持久化 Handler，不接收“历史已提交”状态，不以发布结果证明历史提交。Service 保留持久事实先经 EventStore.append 成功、再 publish 的既有业务次序；Broadcast 本身只看传入的实时事件，无需知道 Service 是否执行过持久化。历史查询/重建不调用 publish 或 Handler。
-
-Service 在共享 Driver 读取循环之外按 Session 有界排队，串行完成自己的持久化及 publish；不在公共读流循环里等待慢会话。历史失败时由 Service 保留原事件与原 ID 并结算，不向 Broadcast 注入恢复阶段。Broadcast 不另建用于持久重试的输入队列。
+持久事件进入 Broadcast 之前由 Service 按[会话历史](../service/history.md#提交与发布)结算。Broadcast 只看传入的实时事件，没有持久化 Handler 或持久重试队列。历史查询、SQL 重建和恢复均不触发实时分发。
 
 ## Handler 加入顺序与 required
 
@@ -76,4 +74,4 @@ Session close、断线或 Runtime 停止不销毁 Broadcast、健康 Handler 和
 
 ## 显式 load 的分发
 
-[load](../service/load.md)将新导入事实经 Service 校验、EventStore 提交后，调用同一个 publish；历史来源仅是 SessionEvent.replay 字段，不增加运行上下文或第二条总线。Broadcast 不执行原生历史读取或自动补历史；只读历史查询/SQL 重建仍不发布。晚订阅不保证收到 load 开始，调用者查询已提交历史和 Session.status.historyLoad；publish 成功不证明订阅者读完或异步动作完成。
+[显式 load](../service/load.md) 使用同一个 publish，SessionEvent.replay 保留历史来源。晚订阅者可读取已提交历史及 Session.status.historyLoad；订阅不补发 load 开始事件。
