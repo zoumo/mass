@@ -54,11 +54,11 @@ update(resource) → resource
 delete(namespace, name, resourceVersion) → void
 ```
 
-create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本；delete 显式携带预期版本。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
+create 不接受调用方指定的 resourceVersion，由 MetaStore 分配初始值。update 使用输入资源 metadata.resourceVersion 作为预期版本。delete 显式携带预期版本。Session 删除支持以 namespace/name 或 sessionId 定位目标。MetaStore 原子比较当前版本并完成写入或删除，不匹配则返回冲突且不修改资源。Service 重新读取后决定如何处理，不能盲目覆盖并发修改。
 
 spec 或 status 等持久内容发生变化时生成新的 resourceVersion。只有 spec 变化才递增 generation。预期版本有效且持久内容完全相同的更新，返回原快照和原 resourceVersion。resourceVersion 由 MetaStore 独立生成。Service 继续协调跨资源引用检查。
 
-get/list 与写入结果返回资源快照；修改返回对象不会直接改变持久数据。Service 读取资源快照、应用完整 spec 替换并完成业务校验，再以该快照的 resourceVersion 调用 update。发生冲突后由 Service 重新读取并重新判断操作；当前不提供 JSON Patch。删除不存在资源的行为及准确错误模型仍待定义。
+get/list 与写入结果返回资源快照。修改返回对象不会直接改变持久数据。Service 读取资源快照、应用完整 spec 替换并完成业务校验，再以该快照的 resourceVersion 调用 update。发生冲突后由 Service 重新读取并重新判断操作。update 和 delete 在目标不存在时返回未找到。
 
 引用检查与在途预留仍需要避免“检查后又登记新引用”的竞态；这些保证如何落到 CRUD 的条件更新或其他并发约束，需要后续明确，不能只用普通先查再写代替。
 
@@ -66,7 +66,7 @@ get/list 与写入结果返回资源快照；修改返回对象不会直接改�
 
 Service 校验业务请求后调用 MetaStore；MetaStore 在所选权威后端完成持久提交后返回资源快照，查询读取同一后端。SQLite 权威时流程是条件校验、SQL 事务提交、返回；文件权威时由文件协议完成提交，不再要求等待 EventStore SQL。
 
-SQLite 按资源唯一键查询单个 Session 或 Runtime。SQLite 对列表执行筛选和排序，Session 列表也在 SQL 中应用游标和页大小。常规查询只读取匹配的资源，打开时校验完整目录。文件后端提供同样的查询语义。索引、格式和离线升级见 [存储合同](../../bindings/storage.md#元数据提交与读取)。
+SQLite 按资源唯一键查询单个 Session 或 Runtime。SQLite 对列表执行筛选和排序，Session 列表也在 SQL 中应用游标和页大小。常规查询只读取匹配的资源。SQLite 写入以行作为事务操作的单位，更新和删除只读取并校验目标行。SQLite 在打开时校验完整目录。文件后端提供同样的查询语义。索引、格式和离线升级见 [存储合同](../../bindings/storage.md#元数据提交与读取)。
 
 失败只依据本模块的提交证据结算；提交结果未知时不假定没有写入，不通过另一个后端猜测成功。不得因 EventStore 副本缺失或重建而重建、清空或覆盖元数据数据库。
 

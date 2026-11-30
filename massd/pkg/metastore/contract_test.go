@@ -139,6 +139,75 @@ func (metaSuite *MetaStoreSuite) TestResourceVersionsSnapshotsAndEncoding() {
 	require.Equal(t, next, saved)
 }
 
+func (metaSuite *MetaStoreSuite) TestSessionVersionsAndSnapshots() {
+	t := metaSuite.T()
+	s, _ := open(t, metaSuite.backend)
+	input := session("one", "demo", "native")
+	input.Spec.Config = &runtime.InitialSessionConfig{Model: "initial"}
+	input.Status.RuntimeGeneration = 9007199254740993
+	saved, err := s.CreateSession(input)
+	require.NoError(t, err)
+	input.Spec.Config.Model = "local"
+	require.Equal(t, "initial", saved.Spec.Config.Model)
+	require.EqualValues(t, 1, saved.Metadata.Generation)
+	require.NotEmpty(t, saved.Metadata.ResourceVersion)
+
+	ref := resource.SessionRef{Namespace: "one", Name: "demo"}
+	var winners atomic.Int32
+	var wg sync.WaitGroup
+	for range 12 {
+		wg.Go(func() {
+			next := saved
+			next.Status.State = "offline"
+			_, err := s.UpdateSession(next)
+			if err == nil {
+				winners.Add(1)
+			} else if !errors.Is(err, store.ErrConflict) {
+				t.Errorf("unexpected update error: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	require.EqualValues(t, 1, winners.Load())
+	current, err := s.GetSession(ref)
+	require.NoError(t, err)
+	require.EqualValues(t, "offline", current.Status.State)
+	require.Equal(t, saved.Metadata.Generation, current.Metadata.Generation)
+	require.NotEqual(t, saved.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
+	stale := current
+	stale.Metadata.ResourceVersion = saved.Metadata.ResourceVersion
+	_, err = s.UpdateSession(stale)
+	require.ErrorIs(t, err, store.ErrConflict, "the version is required even if the content is unchanged")
+
+	for _, mutate := range []func(*resource.Session){
+		func(r *resource.Session) { r.Metadata.UID = "other" },
+		func(r *resource.Session) { r.Metadata.CreatedAt = r.Metadata.CreatedAt.AddDate(0, 0, 1) },
+		func(r *resource.Session) { r.Metadata.Generation++ },
+		func(r *resource.Session) { r.Status.SessionID = "other" },
+	} {
+		invalid := current
+		mutate(&invalid)
+		_, err := s.UpdateSession(invalid)
+		require.ErrorContains(t, err, "immutable")
+	}
+	current.Spec.Config.Model = "updated"
+	updated, err := s.UpdateSession(current)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, updated.Metadata.Generation)
+	require.Equal(t, saved.Metadata.UID, updated.Metadata.UID)
+	require.Equal(t, saved.Metadata.CreatedAt, updated.Metadata.CreatedAt)
+	require.NotEqual(t, current.Metadata.ResourceVersion, updated.Metadata.ResourceVersion)
+	same, err := s.UpdateSession(updated)
+	require.NoError(t, err)
+	require.Equal(t, updated, same)
+	same.Spec.Config.Model = "local"
+	require.Equal(t, "updated", updated.Spec.Config.Model)
+	acrossRefs, err := s.GetSession(resource.SessionRef{SessionID: "native"})
+	require.NoError(t, err)
+	require.Equal(t, updated, acrossRefs)
+	require.Equal(t, input.Status.RuntimeGeneration, acrossRefs.Status.RuntimeGeneration)
+}
+
 func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() {
 	t := metaSuite.T()
 	s, dir := open(t, metaSuite.backend)
@@ -183,6 +252,13 @@ func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() 
 	require.NoError(t, reopened.DeleteSession(resource.SessionRef{SessionID: r.Status.SessionID}, r.Metadata.ResourceVersion))
 	_, err = reopened.GetSession(resource.SessionRef{SessionID: r.Status.SessionID})
 	require.ErrorIs(t, err, store.ErrNotFound)
+	named := resource.SessionRef{Namespace: "a", Name: "z"}
+	require.ErrorIs(t, reopened.DeleteSession(named, "stale"), store.ErrConflict)
+	both := named
+	both.SessionID = last.Items[0].Status.SessionID
+	require.ErrorIs(t, reopened.DeleteSession(both, last.Items[0].Metadata.ResourceVersion), runtime.ErrInvalidArgument)
+	require.NoError(t, reopened.DeleteSession(named, last.Items[0].Metadata.ResourceVersion))
+	require.ErrorIs(t, reopened.DeleteSession(named, last.Items[0].Metadata.ResourceVersion), store.ErrNotFound)
 	runtimeRecord, err := reopened.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "offline"}, Spec: resource.RuntimeSpec{Type: "codex"}, Status: resource.RuntimeStatus{State: "stopped"}})
 	require.NoError(t, err)
 	runtimes, err := reopened.ListRuntimes(resource.RuntimeQuery{Type: "codex", State: "stopped"})

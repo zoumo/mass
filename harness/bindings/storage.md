@@ -33,6 +33,8 @@ Runtime.spec 顶层保存 Session 默认值 `features`、`mcpServers` 和 `permi
 
 SQLite 权威库使用格式 3。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表保留独立的 `archived` 布尔列、用于归档筛选的 `(archived, namespace, name)` 索引和用于全部列表的 `(namespace, name)` 唯一索引。Session 列表按 `(namespace, name)` 升序返回匹配页。Runtime 列表按 type 和 state 筛选并按名称排序。精确查询按资源唯一键读单行。
 
+SQLite 创建资源时直接插入一行，由唯一约束检查名称和 Session 原生 ID 冲突。更新和删除在同一事务中读取并校验目标行，再按唯一键和预期版本写入。目标行的版本、查询列与 payload 不一致时拒绝写入。常规写入只校验触及的行。提交结果未知时，当前 Store 拒绝后续读写，调用方须关闭并重新打开。
+
 新目录初始化为格式 3。正常打开要求权威标记与数据库均为格式 3，并校验全部资源的版本列、查询列和 payload 一致。
 
 格式 2 的权威库须在持有数据目录单写者锁时显式离线升级。升级校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，格式 2 下有效的 Session 列表游标可继续使用。

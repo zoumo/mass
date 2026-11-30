@@ -100,7 +100,7 @@ func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
 	s, err := OpenSQLite(dir, false)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, s.Close()) }()
-	require.Equal(t, "known-cursor-key", s.data.CursorKey)
+	require.Equal(t, "known-cursor-key", s.sql.cursorKey)
 	r, err := s.GetRuntime("saved")
 	require.NoError(t, err)
 	require.Equal(t, "runtime-version", r.Metadata.ResourceVersion)

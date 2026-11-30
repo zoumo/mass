@@ -299,9 +299,6 @@ func (s *Store) commit(next snapshot) error {
 	if err != nil {
 		return err
 	}
-	if s.sql != nil {
-		return s.commitSQL(canonical)
-	}
 	lock, err := s.layoutLock(true)
 	if err != nil {
 		return err
