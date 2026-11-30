@@ -170,7 +170,7 @@ func TestObserverTopicActivitySavedActions(t *testing.T) {
 func TestObserverReportNotifications(t *testing.T) {
 	f := corefixture.New(t)
 	p := f.Start()
-	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	exec := func(query string, args ...any) {
