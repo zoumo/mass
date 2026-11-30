@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { exampleSerialization } from "./agent-sdk/scripts/typespec/example-serialization.mjs";
+import { exampleSerialization } from "@zoumo/agent-sdk-typespec/examples";
 import {
   compile,
   formatDiagnostic,

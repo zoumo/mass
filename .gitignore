@@ -47,7 +47,6 @@ Thumbs.db
 
 # ── Dependencies / Runtime ──
 node_modules/
-/tools/typespec/agent-sdk
 .next/
 dist/
 build/

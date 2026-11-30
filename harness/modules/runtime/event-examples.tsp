@@ -1,5 +1,5 @@
 import "./session-events.tsp";
-import "../../../tools/typespec/agent-sdk/harness/modules/agent/event-examples.tsp";
+import "@zoumo/agent-sdk-typespec/examples";
 
 namespace MASS.Design.Examples;
 

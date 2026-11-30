@@ -35,18 +35,18 @@ are skipped. External links are allowed. The check runs offline as part of
 
 MASS compiles against the event types and example values in the SDK's
 [`main` branch](https://github.com/zoumo/agent-sdk-go/tree/main/harness/modules/agent).
-From the MASS repository root, prepare the SDK source once:
+From the MASS repository root, install the SDK contract package and the compiler:
 
 ```sh
-git clone --depth 1 --filter=blob:none --sparse --branch main https://github.com/zoumo/agent-sdk-go.git tools/typespec/agent-sdk
-git -C tools/typespec/agent-sdk sparse-checkout set harness scripts/typespec
+mise exec -- npm install --prefix . --no-save --package-lock=false --ignore-scripts --no-audit --no-fund github:zoumo/agent-sdk-go#main
 mise exec -- npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
 ```
 
-For cross-repository development, you can symlink an existing SDK checkout
-at `tools/typespec/agent-sdk` before installing the compiler. Git ignores that
-path. To refresh a clone of SDK main, run
-`git -C tools/typespec/agent-sdk pull --ff-only origin main`.
+The first command can be rerun to refresh the SDK from GitHub. It installs
+`@zoumo/agent-sdk-typespec` in the root `node_modules`, which is visible to
+both the harness and the example exporter. To test coordinated changes before
+merging, use the SDK feature branch in place of `main`, or supply the absolute
+path to an SDK checkout in place of the GitHub dependency.
 After preparation, the compiler and example checks run offline.
 
 ```sh

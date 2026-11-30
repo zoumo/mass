@@ -1,4 +1,4 @@
-import "../../../tools/typespec/agent-sdk/harness/modules/agent/events.tsp";
+import "@zoumo/agent-sdk-typespec";
 import "./models.tsp";
 
 namespace MASS.Design;
