@@ -59,7 +59,7 @@ func OpenFile(dir string, readOnly bool) (*Store, error) {
 		}
 	}
 	// Check authority selection under writer ownership before creating file resources.
-	for _, name := range []string{".metadata-sqlite.json", "metadata-authority.sqlite"} {
+	for _, name := range []string{authorityMarker, authorityFile} {
 		if _, err := os.Lstat(filepath.Join(dir, name)); !os.IsNotExist(err) {
 			return nil, errors.Join(s.Close(), errors.New("SQLite authority exists: explicit migration is required before selecting file"))
 		}

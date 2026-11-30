@@ -13,44 +13,37 @@ import (
 	_ "embed"
 	_ "modernc.org/sqlite"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
-	"github.com/zoumo/mass/massd/pkg/metastore/internal/metadata/ent"
-	"github.com/zoumo/mass/massd/pkg/metastore/internal/metadata/ent/runtimerecord"
-	entsession "github.com/zoumo/mass/massd/pkg/metastore/internal/metadata/ent/session"
-	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-const authorityFormat = 2
+const (
+	previousAuthorityFormat = 2
+	authorityFormat         = 3
+	authorityFile           = "metadata-authority.sqlite"
+	authorityMarker         = ".metadata-sqlite.json"
+)
 
-//go:embed migrations/002_authority.sql
+//go:embed migrations/003_authority.sql
 var authorityDDL string
+
+type authorityIdentity struct {
+	Format int `json:"format"`
+}
+
+// SQLiteFormatError is a format diagnostic that is safe to report at startup.
+type SQLiteFormatError struct {
+	message string
+}
+
+func (e *SQLiteFormatError) Error() string { return e.message }
 
 // This database is the resource authority, never a disposable projection.
 type database struct {
 	db   *sql.DB
 	conn *sql.Conn
 	tx   *sql.Tx
-}
-
-// The Store owns commit, rollback and connection lifetime, including when Ent
-// requests a transaction for an entity write.
-type transactionDriver struct {
-	entsql.Conn
-}
-
-func (d transactionDriver) Tx(context.Context) (dialect.Tx, error) {
-	return dialect.NopTx(d), nil
-}
-
-func (transactionDriver) Dialect() string { return dialect.SQLite }
-func (transactionDriver) Close() error    { return nil }
-
-func metadataClient(tx *sql.Tx) *ent.Client {
-	return ent.NewClient(ent.Driver(transactionDriver{Conn: entsql.Conn{ExecQuerier: tx}}))
 }
 
 func (d *database) close() error {
@@ -94,27 +87,17 @@ func OpenSQLite(dir string, readOnly bool) (*Store, error) {
 }
 
 func (s *Store) openSQL() error {
-	path := filepath.Join(s.dir, "metadata-authority.sqlite")
+	path := filepath.Join(s.dir, authorityFile)
 	err := fileio.CheckPath(path, false)
 	fresh := os.IsNotExist(err)
 	if err != nil && !fresh {
 		return err
 	}
-	marker := filepath.Join(s.dir, ".metadata-sqlite.json")
-	if !fresh {
-		var identity struct {
-			Format int `json:"format"`
-		}
-		if err := fileio.ReadJSON(marker, &identity); err != nil || identity.Format == 0 {
-			return errors.New("missing or invalid SQLite authority identity; explicit verification required")
-		}
-		if identity.Format != authorityFormat {
-			return fmt.Errorf("unsupported SQLite authority identity format %d; use a new data directory", identity.Format)
-		}
-	}
+	ctx := context.Background()
+	marker := filepath.Join(s.dir, authorityMarker)
 	if fresh {
 		if _, err := os.Lstat(marker); !os.IsNotExist(err) {
-			return errors.New("SQLite authority is missing; restore authoritative backup, do not rebuild")
+			return &SQLiteFormatError{"SQLite authority is missing; restore authoritative backup, do not rebuild"}
 		}
 		if s.readOnly {
 			return os.ErrNotExist
@@ -137,9 +120,7 @@ func (s *Store) openSQL() error {
 		}); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if err := fileio.AtomicFile(marker, struct {
-			Format int `json:"format"`
-		}{authorityFormat}); err != nil {
+		if err := fileio.AtomicFile(marker, authorityIdentity{Format: authorityFormat}); err != nil {
 			return err
 		}
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
@@ -149,117 +130,100 @@ func (s *Store) openSQL() error {
 		if err := f.Close(); err != nil {
 			return err
 		}
+		if err := s.sql.connect(ctx, path, false); err != nil {
+			return err
+		}
+		if err := s.initializeSQL(ctx); err != nil {
+			return err
+		}
+		return s.refreshSQL(authorityFormat)
 	}
+	format, err := readAuthorityMarker(marker)
+	if err != nil {
+		return err
+	}
+	if err := s.sql.connect(ctx, path, s.readOnly); err != nil {
+		return err
+	}
+	return s.refreshSQL(format)
+}
+
+func readAuthorityMarker(path string) (int, error) {
+	var identity authorityIdentity
+	if err := fileio.ReadJSON(path, &identity); err != nil || identity.Format == 0 {
+		return 0, &SQLiteFormatError{"missing or invalid SQLite authority identity; explicit verification required"}
+	}
+	if identity.Format != previousAuthorityFormat && identity.Format != authorityFormat {
+		return 0, &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority identity format %d; use a new data directory", identity.Format)}
+	}
+	return identity.Format, nil
+}
+
+func (d *database) connect(ctx context.Context, path string, readOnly bool) error {
 	u := url.URL{Scheme: "file", Path: path}
 	q := u.Query()
-	if s.readOnly {
+	if readOnly {
 		q.Set("mode", "ro")
 	} else {
 		q.Set("mode", "rw")
 	}
 	u.RawQuery = q.Encode()
-	s.sql.db, err = sql.Open("sqlite", u.String())
+	var err error
+	d.db, err = sql.Open("sqlite", u.String())
 	if err != nil {
 		return err
 	}
-	s.sql.db.SetMaxOpenConns(1)
-	s.sql.conn, err = s.sql.db.Conn(context.Background())
+	d.db.SetMaxOpenConns(1)
+	d.conn, err = d.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err = s.sql.conn.ExecContext(context.Background(), `PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; PRAGMA cache_size=-2048; PRAGMA temp_store=FILE;`); err != nil {
-		return err
-	}
-	if fresh {
-		tx, err := s.sql.conn.BeginTx(context.Background(), nil)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = tx.Rollback() }()
-		if _, err = tx.ExecContext(context.Background(), authorityDDL); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(context.Background(), "INSERT INTO authority VALUES(?,?)", authorityFormat, uuid.NewString()); err != nil {
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		if err := fileio.SyncDirectory(s.dir); err != nil {
-			return err
-		}
-	}
-	return s.refreshSQL()
+	_, err = d.conn.ExecContext(ctx, `PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; PRAGMA cache_size=-2048; PRAGMA temp_store=FILE;`)
+	return err
 }
 
-func (s *Store) readSQL(tx *sql.Tx) error {
-	ctx := context.Background()
-	var format int
-	data := snapshot{Format: 2, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
-	if err := tx.QueryRowContext(ctx, "SELECT format,cursor_key FROM authority").Scan(&format, &data.CursorKey); err != nil {
-		return fmt.Errorf("invalid metadata authority (not a rebuildable cache): %w", err)
-	}
-	if format != authorityFormat {
-		return fmt.Errorf("unsupported metadata authority format %d; use a new data directory", format)
-	}
-	// Indexed query columns must agree with the full resource payloads.
-	client := metadataClient(tx)
-	runtimes, err := client.RuntimeRecord.Query().All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range runtimes {
-		var r resource.Runtime
-		if err := fileio.Decode(row.Payload, &r); err != nil {
-			return err
-		}
-		if row.Type != r.Spec.Type || row.State != r.Status.State {
-			return errors.New("runtime query columns do not match payload")
-		}
-		data.Runtimes[row.ID] = r
-	}
-	sessions, err := client.Session.Query().All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range sessions {
-		var r resource.Session
-		if err := fileio.Decode(row.Payload, &r); err != nil {
-			return err
-		}
-		if row.Namespace != r.Metadata.Namespace || row.Name != r.Metadata.Name ||
-			row.RuntimeRef != r.Spec.RuntimeRef || row.State != string(r.Status.State) ||
-			row.SessionID != r.Status.SessionID || row.Archived != r.Archived {
-			return errors.New("session query columns do not match payload")
-		}
-		data.Sessions[row.ID] = r
-	}
-	if err := data.validate(); err != nil {
-		return err
-	}
-	s.data = data
-	return nil
-}
-
-func (s *Store) refreshSQL() error {
-	tx, err := s.sql.conn.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
+func (s *Store) initializeSQL(ctx context.Context) error {
+	tx, err := s.sql.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := s.readSQL(tx); err != nil {
+	if _, err = tx.ExecContext(ctx, authorityDDL); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO authority VALUES(?,?)", authorityFormat, uuid.NewString()); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return fileio.SyncDirectory(s.dir)
+}
+
+func (s *Store) refreshSQL(markerFormat int) error {
+	ctx := context.Background()
+	tx, err := s.sql.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := s.readSQL(ctx, tx, markerFormat); err != nil {
+		return err
+	}
+	if err := checkSQLVersionColumns(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
 func (s *Store) beginSQL() error {
-	tx, err := s.sql.conn.BeginTx(context.Background(), nil)
+	ctx := context.Background()
+	tx, err := s.sql.conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	s.sql.tx = tx
-	return s.readSQL(tx)
+	return s.readSQL(ctx, tx, authorityFormat)
 }
 
 func (s *Store) rollbackSQL() {
@@ -287,11 +251,10 @@ func (s *Store) commitSQL(next snapshot) error {
 
 func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 	ctx := context.Background()
-	client := metadataClient(tx)
 	// Replace only changed resource rows.
 	for name := range previous.Runtimes {
 		if _, exists := next.Runtimes[name]; !exists {
-			if _, err := client.RuntimeRecord.Delete().Where(runtimerecord.IDEQ(name)).Exec(ctx); err != nil {
+			if _, err := tx.ExecContext(ctx, "DELETE FROM runtime WHERE name = ?", name); err != nil {
 				return err
 			}
 		}
@@ -301,7 +264,7 @@ func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 		if exists && current.Status.SessionID == old.Status.SessionID {
 			continue
 		}
-		if _, err := client.Session.Delete().Where(entsession.IDEQ(k)).Exec(ctx); err != nil {
+		if _, err := tx.ExecContext(ctx, "DELETE FROM session WHERE key = ?", k); err != nil {
 			return err
 		}
 	}
@@ -313,14 +276,11 @@ func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 		if err != nil {
 			return err
 		}
-		err = client.RuntimeRecord.Create().
-			SetID(r.Metadata.Name).
-			SetType(r.Spec.Type).
-			SetState(r.Status.State).
-			SetPayload(b).
-			OnConflictColumns(runtimerecord.FieldID).
-			UpdateNewValues().
-			Exec(ctx)
+		_, err = tx.ExecContext(ctx, `INSERT INTO runtime (name, type, state, payload, resource_version)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(name) DO UPDATE SET type = excluded.type, state = excluded.state,
+				payload = excluded.payload, resource_version = excluded.resource_version`,
+			name, r.Spec.Type, r.Status.State, b, r.Metadata.ResourceVersion)
 		if err != nil {
 			return err
 		}
@@ -333,18 +293,14 @@ func (s *Store) syncMetadata(tx *sql.Tx, next, previous snapshot) error {
 		if err != nil {
 			return err
 		}
-		err = client.Session.Create().
-			SetID(k).
-			SetSessionID(r.Status.SessionID).
-			SetNamespace(r.Metadata.Namespace).
-			SetName(r.Metadata.Name).
-			SetRuntimeRef(r.Spec.RuntimeRef).
-			SetState(string(r.Status.State)).
-			SetArchived(r.Archived).
-			SetPayload(b).
-			OnConflictColumns(entsession.FieldID).
-			UpdateNewValues().
-			Exec(ctx)
+		_, err = tx.ExecContext(ctx, `INSERT INTO session
+			(key, session_id, namespace, name, runtime_ref, state, archived, payload, resource_version)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET session_id = excluded.session_id, namespace = excluded.namespace,
+				name = excluded.name, runtime_ref = excluded.runtime_ref, state = excluded.state,
+				archived = excluded.archived, payload = excluded.payload, resource_version = excluded.resource_version`,
+			k, r.Status.SessionID, r.Metadata.Namespace, r.Metadata.Name, r.Spec.RuntimeRef, string(r.Status.State),
+			r.Archived, b, r.Metadata.ResourceVersion)
 		if err != nil {
 			return err
 		}

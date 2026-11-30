@@ -26,11 +26,22 @@ For a fresh rollout with independent state, set `dataDir` to a separate, empty d
 
 Before reusing a directory from an older release, check whether it contains Sessions stored as `archived`. The daemon rejects such a directory at startup with either MetaStore backend. To keep access to those Sessions, retain the previous binary and data directory. To reuse the directory with this version, first run a release that converts `archived` to `offline` and verify the Sessions before switching binaries.
 
-To initialize SQLite authority, use a separate, empty directory. If the directory contains a legacy `metadata.sqlite` projection, migrate the metadata before reusing that directory.
+To initialize SQLite authority for a new instance, use an empty directory. If the directory contains a legacy `metadata.sqlite` projection, arrange a separate migration before reusing it.
 
 For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Keep Driver recovery records under `private/` with the data directory.
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
+
+### Upgrade a SQLite MetaStore
+
+When startup reports that SQLite authority needs an upgrade, use the new `massd` binary to upgrade the format 2 directory in place.
+
+1. Stop the daemon or embedding process that writes to the directory.
+2. Back up the entire stopped data directory as described above.
+3. Run `bin/massd migrate-metastore --data /absolute/path/to/data`. The command requires an explicit absolute path and rejects a directory with an active writer.
+4. Start the new daemon with the same data directory. Check `/readyz` and read back the existing Runtimes, Sessions, and Session history. A Session list cursor issued for format 2 remains valid for the same query.
+
+If the upgrade stops after the database commits, rerun the same command while the writer is stopped. It verifies the format 3 database and finishes the marker update. Running the command on a completed upgrade verifies the directory again.
 
 ### Upgrade the WebSocket endpoint
 

@@ -1,0 +1,173 @@
+package metadata
+
+import (
+	"database/sql"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	_ "embed"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/resource"
+)
+
+//go:embed migrations/002_authority.sql
+var oldAuthorityDDL string
+
+func newV2Authority(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	created := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	r := resource.Runtime{Metadata: resource.Metadata{
+		Name: "saved", UID: "runtime-uid", ResourceVersion: "runtime-version", Generation: 3, CreatedAt: created,
+	}}
+	session := resource.Session{
+		Metadata: resource.Metadata{
+			Namespace: "demo", Name: "saved", UID: "session-uid", ResourceVersion: "session-version", Generation: 2, CreatedAt: created,
+		},
+		Spec:     resource.SessionSpec{RuntimeRef: "saved"},
+		Status:   resource.SessionStatus{SessionID: "native", State: "offline"},
+		Archived: true,
+	}
+	db, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	_, err = db.ExecContext(t.Context(), oldAuthorityDDL)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), "INSERT INTO authority VALUES(2, 'known-cursor-key')")
+	require.NoError(t, err)
+	payload, err := json.Marshal(r)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), "INSERT INTO runtime VALUES('saved', '', '', ?)", payload)
+	require.NoError(t, err)
+	payload, err = json.Marshal(session)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), "INSERT INTO session VALUES('demo/saved', 'native', 'demo', 'saved', 'saved', 'offline', 1, ?)", payload)
+	require.NoError(t, err)
+	require.NoError(t, fileio.AtomicFile(filepath.Join(dir, authorityMarker), authorityIdentity{Format: 2}))
+	return dir
+}
+
+func TestSQLiteMigrationRollsBackOnInvalidRowsOrStatementFailure(t *testing.T) {
+	for _, test := range []struct{ name, setup, diagnostic string }{
+		{"validation fails", "UPDATE session SET archived = 0", "session query columns do not match payload"},
+		{
+			"write fails after adding and backfilling columns",
+			"CREATE TRIGGER block_migration BEFORE UPDATE ON authority BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END",
+			"injected migration failure",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := newV2Authority(t)
+			path := filepath.Join(dir, authorityFile)
+			db, err := sql.Open("sqlite", path)
+			require.NoError(t, err)
+			_, err = db.ExecContext(t.Context(), test.setup)
+			require.NoError(t, err)
+			require.NoError(t, db.Close())
+			before, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			require.ErrorContains(t, MigrateSQLite(t.Context(), dir), test.diagnostic)
+			requireAuthorityMarker(t, dir, 2)
+			after, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, before, after, "the v2 authority must survive a rolled-back attempt")
+		})
+	}
+}
+
+func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
+	dir := newV2Authority(t)
+	db := &database{}
+	require.NoError(t, db.connect(t.Context(), filepath.Join(dir, authorityFile), false))
+	require.NoError(t, migrateSQL(t.Context(), db.conn, 2))
+	require.NoError(t, db.close())
+	requireAuthorityMarker(t, dir, 2)
+
+	for _, readOnly := range []bool{false, true} {
+		_, err := OpenSQLite(dir, readOnly)
+		require.ErrorContains(t, err, "massd migrate-metastore --data ABSOLUTE_DIR")
+	}
+	require.NoError(t, MigrateSQLite(t.Context(), dir))
+	requireAuthorityMarker(t, dir, 3)
+	require.NoError(t, MigrateSQLite(t.Context(), dir))
+	s, err := OpenSQLite(dir, false)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, s.Close()) }()
+	require.Equal(t, "known-cursor-key", s.data.CursorKey)
+	r, err := s.GetRuntime("saved")
+	require.NoError(t, err)
+	require.Equal(t, "runtime-version", r.Metadata.ResourceVersion)
+	session, err := s.GetSession(resource.SessionRef{SessionID: "native"})
+	require.NoError(t, err)
+	require.Equal(t, "session-version", session.Metadata.ResourceVersion)
+	require.True(t, session.Archived)
+}
+
+func TestSQLiteMigrationRejectsInvalidFormatCombinations(t *testing.T) {
+	for _, test := range []struct {
+		marker, db int
+		message    string
+	}{
+		{1, 2, "unsupported SQLite authority identity format 1"},
+		{2, 1, "unsupported SQLite authority format combination: marker is 2, database is 1"},
+		{3, 2, "unsupported SQLite authority format combination: marker is 3, database is 2"},
+		{3, 4, "unsupported SQLite authority format combination: marker is 3, database is 4"},
+	} {
+		t.Run(test.message, func(t *testing.T) {
+			dir := newV2Authority(t)
+			marker := filepath.Join(dir, authorityMarker)
+			require.NoError(t, fileio.AtomicFile(marker, authorityIdentity{Format: test.marker}))
+			path := filepath.Join(dir, authorityFile)
+			db, err := sql.Open("sqlite", path)
+			require.NoError(t, err)
+			_, err = db.ExecContext(t.Context(), "UPDATE authority SET format = ?", test.db)
+			require.NoError(t, err)
+			require.NoError(t, db.Close())
+			before, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			require.ErrorContains(t, MigrateSQLite(t.Context(), dir), test.message)
+			requireAuthorityMarker(t, dir, test.marker)
+			after, err := os.ReadFile(path)
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+		})
+	}
+}
+
+func TestSQLiteChecksBothVersionColumnsBeforeOpeningOrCompletingMigration(t *testing.T) {
+	for _, table := range []string{"runtime", "session"} {
+		t.Run(table, func(t *testing.T) {
+			dir := newV2Authority(t)
+			require.NoError(t, MigrateSQLite(t.Context(), dir))
+			db, err := sql.Open("sqlite", filepath.Join(dir, authorityFile))
+			require.NoError(t, err)
+			_, err = db.ExecContext(t.Context(), "UPDATE "+table+" SET resource_version = NULL")
+			require.ErrorContains(t, err, "NOT NULL constraint failed")
+			_, err = db.ExecContext(t.Context(), "UPDATE "+table+" SET resource_version = 'different-version'")
+			require.NoError(t, err)
+			require.NoError(t, db.Close())
+
+			message := table + " resource_version does not match payload"
+			_, err = OpenSQLite(dir, true)
+			require.ErrorContains(t, err, message)
+			require.NoError(t, fileio.AtomicFile(filepath.Join(dir, authorityMarker), authorityIdentity{Format: 2}))
+			require.ErrorContains(t, MigrateSQLite(t.Context(), dir), message)
+			requireAuthorityMarker(t, dir, 2)
+		})
+	}
+}
+
+func requireAuthorityMarker(t *testing.T, dir string, want int) {
+	t.Helper()
+	var marker authorityIdentity
+	require.NoError(t, fileio.ReadJSON(filepath.Join(dir, authorityMarker), &marker))
+	require.Equal(t, want, marker.Format)
+}

@@ -2,6 +2,8 @@
 
 ## 2026-11-30
 
+- [SQLite MetaStore 权威格式 3](bindings/storage.md#元数据提交与读取) 为 Runtime 和 Session 增加独立版本列。离线升级保留资源与已有列表游标。数据库先提交，标记更新中断时可重跑升级。
+
 - **v0.3.8** 增加 [MASS Session 归档与取消归档](modules/service/design.md#session-归档)。独立布尔标记控制默认列表可见性，归档范围可与运行状态和资源范围组合筛选。列表按 namespace 和 name 分页，旧格式游标失效。同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)、[massctl](modules/massctl/design.md#能力清单与命令) 和 [SQLite 权威格式 2](bindings/storage.md#元数据提交与读取)。
 
 ## 2026-11-28
