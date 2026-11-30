@@ -1,0 +1,33 @@
+superagent/pkg/core/execution.go
+  s_4360e6f94aff40::t_919a1f8c8fe3e2 180
+superagent/pkg/core/internal_event_dispatch.go
+  s_4360e6f94aff40::t_89e00d7dedea5c 39-47,49,55,110-111,132,135,155-160,162,164-165,187-189,195-199,340-348,350,353,355-360,363,478,482-484
+superagent/pkg/core/internal_event_store.go
+  s_4360e6f94aff40::t_e2e7335ac75cb6 62-71,111-113
+superagent/pkg/core/issue_session.go
+  s_4360e6f94aff40::t_93cd6efb5810b5 34-54,212-222,260
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_4360e6f94aff40::t_03ad75e398412b 95-105,196-199,238-239,243-245,250,259
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_4360e6f94aff40::t_c35a094c648696 164-231
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_4360e6f94aff40::t_872204d9b970f8 350-351,363-364
+superagent/tests/componentintegration/core/work_process_test.go
+  s_4360e6f94aff40::t_70681b3bda6cef 38-61,351,448-449,554-555,560-562
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1008fd02beb2f4b33461099612400377e8b187a9",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
