@@ -1,0 +1,27 @@
+cmd/superagent/subcommand/observe_test.go
+  s_c46a422f895de0::t_1e4f5561d749b3 1-65
+cmd/superagent/subcommand/root.go
+  s_c46a422f895de0::t_1d9850ce61c194 102-109,150,152,162-178,184-217
+superagent/API.md
+  s_c46a422f895de0::t_524083695f41c8 135,148-152,256-258,294-295,324-328,544-549,635-636,729-731
+superagent/README.md
+  s_c46a422f895de0::t_1c49fe54dfa3c1 371-372
+superagent/docs/acceptance.md
+  s_c46a422f895de0::t_28b55556248d9a 145-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de7bbd83ccecb009df70f6f06e2dd9801b7458b5",
+  "prompts": {},
+  "sessions": {
+    "s_c46a422f895de0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b79-de5c-74c1-a962-f7ec45ee5d63",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
