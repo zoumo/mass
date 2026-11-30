@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T00:10:21+08:00"
+  at: "2026-12-01T00:43:31+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -25,8 +25,12 @@ Runtime Session 默认值的显式覆盖。Service 在调用 Driver 前读取当
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
 进 Session spec 或恢复材料。
 
-原生加载句柄须具有异步历史接收、结束原因、取消以及恢复后继续输入的能力。恢复、
-回放和正常运行复用原生 SDK 的既有 resume 和消息接口。SessionLoad.config 的输入与恢复身份验证见[初始配置合同](../runtime/session-config.md#初始配置与恢复)。
+Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 先校验来源，再返回同一
+原生会话和绑定本次恢复的一次性历史读取句柄。Driver 从返回时负责关闭该会话，保存
+原格式的私有恢复材料，并在读取历史前建立唯一的实时消费者。SessionLoad.config 的
+输入与恢复身份验证见初始配置合同。
+[SDK 历史恢复](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史) ·
+[初始配置合同](../runtime/session-config.md#初始配置与恢复)
 
 ## 接纳、身份与恢复
 
@@ -37,8 +41,8 @@ Runtime 指向同一数据源也不得重复导入同一 ID。名称、ID 与原
 
 Service 在调用 Driver 前固定原 Driver、Runtime 类型配置快照、loadId、名称和预期
 原生 ID，读取当前 Runtime Session 默认值并与本次显式覆盖合并为 DriverSessionSpec，
-建立有界接收绑定，确保唯一 Driver 流的接收循环已运行。Driver 校验原生身份、cwd、
-账号及数据来源，并使用普通原生 resume 恢复该 ID，然后才交付历史。不存在、不支持、
+建立有界接收绑定，确保唯一 Driver 流的接收循环已运行。SDK 校验原生身份、cwd 和数据
+来源，并恢复该 ID。Driver 核对返回的身份及历史范围，然后才交付历史。不存在、不支持、
 身份不符或恢复失败明确失败，不以新建或更换原生 ID 替代。原生只报告请求 ID 而未
 报告实际观察 ID 时，必须保留证据区别，不能把请求值伪造为原生观察。
 
@@ -49,15 +53,18 @@ Service 在调用 Driver 前固定原 Driver、Runtime 类型配置快照、load
 
 ## 单一事件管线
 
-先建立接收再生产。adapter 沿正常内容转换处理原生完整消息、思考及工具事实，保留
-raw、原生 ID、parent、时间及分页证据，不另建 MASS 历史格式，不将历史快照伪装为
-原生 live 通知。历史统一事件携带 replay.loadId 及可证明的记录/parent 身份。
+SDK 分别交付历史事实和当前实时事件。Driver 将历史的统一内容 payload 加入 MASS
+事件信封，保留原生证据、原生记录和父记录 ID、条目 ID、时间及分页证据。缺少原生时间
+时使用导入观察时间，并保留时间来源。历史统一事件携带 replay.loadId 及可证明的
+记录和父记录身份。
 历史来源不授予当前执行或旧交互控制能力；当前控制权仅来自成功恢复的原运行绑定。
 
 历史内容和内部加载信号共用唯一 RuntimeDriver.events()。Service 在同一 Session 的队列内按序校验 load 绑定。历史事实先追加到 EventStore，再发布到原 Session 的 Broadcast。Service 自行结算开始与终止信号，公共订阅仅收到历史内容及实时事件。过滤须明确识别
 合法 load 来源，未知旧运行仍不能改绑到当前运行。
 
-完整性只指声明范围内全部保留主历史。压缩摘要保留，原生已删除的正文、旧分支、
+完整性覆盖 SDK 确定范围内的全部保留主历史。Codex 在恢复响应提供上界游标时验证
+读取到达该边界。Claude 读取保留的主会话链并重新核对读取期间的变化。压缩摘要保留，
+原生已删除的正文、旧分支、
 不支持的独立子代理文件或未保存 token 不得伪造。工具调用与结果保持原生关联，缺失
 结果不补成 completed；输出保留缺失、空值及截断区别。损坏、缺 parent、未知不可转换
 内容或分页未穷尽明确失败，保留部分事实，不静默跳过后称完整。

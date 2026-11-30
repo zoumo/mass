@@ -31,13 +31,11 @@ func parse(c runtime.Config) (options, error) {
 	return runtime.ParseProcessConfig(c)
 }
 
-// codexReadClient is the read-only subset MASS uses for recovery and history.
+// codexReadClient is the read-only subset MASS uses for recovery and reconciliation.
 // The concrete SDK client remains owned by the provider.
 type codexReadClient interface {
-	ServerInfo() ct.InitializeResponse
 	ReadThread(context.Context, ct.ThreadReadParams) (ct.ThreadReadResponse, error)
 	ListThreadTurns(context.Context, ct.ThreadTurnsListParams) (ct.ThreadTurnsListResponse, error)
-	ListThreadItems(context.Context, ct.ThreadItemsListParams) (ct.ThreadItemsListResponse, error)
 }
 
 type Factory struct {

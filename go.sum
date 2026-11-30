@@ -153,8 +153,8 @@ github.com/zclconf/go-cty v1.14.4 h1:uXXczd9QDGsgu0i/QFR/hzI5NYCHLf6NQw/atrbnhq8
 github.com/zclconf/go-cty v1.14.4/go.mod h1:VvMs5i0vgZdhYawQNq5kePSpLAoz8u1xvZgrPIxfnZE=
 github.com/zclconf/go-cty-yaml v1.1.0 h1:nP+jp0qPHv2IhUVqmQSzjvqAWcObN0KBkUl2rWBdig0=
 github.com/zclconf/go-cty-yaml v1.1.0/go.mod h1:9YLUH4g7lOhVWqUbctnVlZ5KLpg7JAprQNgxSZ1Gyxs=
-github.com/zoumo/agent-sdk-go v0.2.0 h1:DZYPA+WsT3I0eoSso/BXTUdb+TS7q0Ft53+fEjYhRxk=
-github.com/zoumo/agent-sdk-go v0.2.0/go.mod h1:5QtdD/hPxp+hlewNy5FKmwZZaorksu8O312D30nUaF8=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261130163645-c4ef80df066a h1:rnd/X2ux/qqordtnCypYH1WTeeW3rJ0QxNqr3Sssc9s=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261130163645-c4ef80df066a/go.mod h1:jf1CsiBm49ns7nDV9R6ct2vN2a5ppm0wzqJe8r+noC8=
 github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a h1:Hyb0V2EaZhrmAh/kEl4Cxi1p3uAmSXAI2ZCL9xLbUWY=
 github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a/go.mod h1:bBk2oZ4wN9zgq+9H2bObmGW7vVEetcJV1M/AvieZUN0=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
