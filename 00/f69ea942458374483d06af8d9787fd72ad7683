@@ -1,0 +1,34 @@
+superagent/pkg/core/observer_performance_test.go
+  s_b41e18c4edd2d6::t_b95843f19c0301 60,126
+superagent/config.example.yaml
+  s_b41e18c4edd2d6::t_b95843f19c0301 19,21
+superagent/compose.example.yaml
+  s_b41e18c4edd2d6::t_b95843f19c0301 13,15
+superagent/internal/telemetryquery/metrics_test.go
+  s_b41e18c4edd2d6::t_b95843f19c0301 20,23,29,50
+superagent/pkg/core/telemetry_query_config.go
+  s_b41e18c4edd2d6::t_b95843f19c0301 16,103-104
+  s_b41e18c4edd2d6::t_f4970698131a3e 105
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_b41e18c4edd2d6::t_b95843f19c0301 92,147,152-153,162
+superagent/telemetry/README.md
+  s_b41e18c4edd2d6::t_b95843f19c0301 93-95,97-104,153-154,193,204,262
+superagent/internal/telemetryquery/metrics.go
+  s_b41e18c4edd2d6::t_b95843f19c0301 20,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "00f69ea942458374483d06af8d9787fd72ad7683",
+  "prompts": {},
+  "sessions": {
+    "s_b41e18c4edd2d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22931-7819-7a72-9745-c8085410f6ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
