@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"sync"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -25,14 +26,25 @@ type Config struct {
 	Source       events.Source
 	Sink         Sink
 	Interactions *Interactions
+	Replay       *ReplayConfig
 	// ExpectedEOF identifies a transport EOF requested by the Driver owner.
 	// A nil predicate treats EOF as a normal end of observation.
 	ExpectedEOF func() bool
 }
 
+// ReplayConfig binds the prefix to a load. Complete enqueues the internal
+// marker before the relay forwards any live event.
+type ReplayConfig struct {
+	Context       context.Context
+	LoadID        string
+	KeepNativeRaw bool
+	Complete      func(context.Context) error
+}
+
 type Relay struct {
-	cancel context.CancelFunc
-	done   chan struct{}
+	cancel         context.CancelFunc
+	done           chan struct{}
+	replayComplete chan struct{}
 
 	mu  sync.Mutex
 	err error
@@ -47,6 +59,9 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 		config.Sink == nil {
 		return nil, runtime.InvalidArgument("invalid agent relay configuration")
 	}
+	if replay := config.Replay; replay != nil && (replay.Context == nil || replay.LoadID == "" || replay.Complete == nil) {
+		return nil, runtime.InvalidArgument("invalid agent replay configuration")
+	}
 	stream, err := config.Session.Events()
 	if err != nil {
 		return nil, MapError(err)
@@ -56,6 +71,9 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 	}
 	relayCtx, cancel := context.WithCancel(ctx)
 	relay := &Relay{cancel: cancel, done: make(chan struct{})}
+	if config.Replay != nil {
+		relay.replayComplete = make(chan struct{})
+	}
 	go relay.consume(relayCtx, config, stream)
 	return relay, nil
 }
@@ -63,6 +81,13 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventStream) {
 	defer close(r.done)
 	defer r.cancel()
+	if config.Replay != nil {
+		if err := consumeReplay(ctx, config, stream); err != nil {
+			r.setErr(err)
+			return
+		}
+		close(r.replayComplete)
+	}
 	for {
 		event, err := stream.Next(ctx)
 		if err != nil {
@@ -99,12 +124,71 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 			}
 		}
 		if err := config.Sink(ctx, mapped); err != nil {
-			if ctx.Err() != nil {
-				return
+			if ctx.Err() == nil {
+				r.setErr(err)
 			}
-			r.setErr(err)
 			return
 		}
+	}
+}
+
+// Only the prefix uses the load context. The same consumer switches back to
+// the relay lifetime as soon as it has enqueued the internal completion.
+func consumeReplay(life context.Context, config Config, stream agent.EventStream) error {
+	replay := config.Replay
+	ctx, cancel := context.WithCancel(replay.Context)
+	defer cancel()
+	stop := context.AfterFunc(life, cancel)
+	defer stop()
+	for {
+		event, err := stream.Next(ctx)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, io.EOF) {
+			return runtime.FailedPrecondition("agent event stream ended before replay completion")
+		}
+		if err != nil {
+			return MapError(err)
+		}
+		if event.SessionID != config.Session.ID() {
+			return runtime.FailedPrecondition("agent event session identity mismatch")
+		}
+		if event.Type() == agent.EventReplayCompleted {
+			if err := event.Validate(); err != nil {
+				return MapError(err)
+			}
+			return replay.Complete(ctx)
+		}
+		if event.Replay == nil {
+			return runtime.FailedPrecondition("agent live event arrived before replay completion")
+		}
+		mapped, err := mapEvent(config.Address, config.Source, event, replay)
+		if err != nil {
+			return err
+		}
+		if err := config.Sink(ctx, mapped); err != nil {
+			return err
+		}
+	}
+}
+
+// WaitReplay settles the load when its marker is enqueued or the relay ends.
+// Once the marker is sent, cancellation of the load context cannot stop live delivery.
+func (r *Relay) WaitReplay() error {
+	select {
+	case <-r.replayComplete:
+		return nil
+	case <-r.done:
+	}
+	select {
+	case <-r.replayComplete:
+		return nil
+	default:
+		if err := r.Err(); err != nil {
+			return err
+		}
+		return runtime.FailedPrecondition("agent replay did not complete")
 	}
 }
 
@@ -130,26 +214,47 @@ func (r *Relay) setErr(err error) {
 
 // MapEvent adds the MASS address and source to an SDK event.
 func MapEvent(address runtime.Address, source events.Source, event agent.Event) (events.SessionEvent, error) {
+	return mapEvent(address, source, event, nil)
+}
+
+func mapEvent(address runtime.Address, source events.Source, event agent.Event, replay *ReplayConfig) (events.SessionEvent, error) {
 	if err := event.Validate(); err != nil {
 		return events.SessionEvent{}, MapError(err)
 	}
-	var meta map[string]any
-	if event.Meta != nil {
-		normalized, err := normalizeJSON(event.Meta)
-		if err != nil {
-			return events.SessionEvent{}, runtime.InvalidArgument("agent event metadata is not valid JSON")
-		}
-		meta = normalized.(map[string]any)
-	}
-	mapped, err := events.NewEvent(events.EventBase{
+	base := events.EventBase{
 		EventID:     event.EventID,
 		Namespace:   address.Namespace,
 		SessionName: address.SessionName,
 		SessionID:   event.SessionID,
 		Time:        event.Time,
 		ItemID:      event.ItemID,
-		Meta:        meta,
-	}, event.Payload, source)
+	}
+	meta := event.Meta
+	if native := event.Replay; native != nil {
+		if replay == nil {
+			return events.SessionEvent{}, runtime.FailedPrecondition("agent history lacks a load binding")
+		}
+		base.Replay = &events.ReplaySource{
+			LoadID:         replay.LoadID,
+			NativeRecordID: native.NativeRecordID,
+			NativeParentID: native.NativeParentID,
+		}
+		meta = make(map[string]any, len(event.Meta)+2)
+		maps.Copy(meta, event.Meta)
+		meta["native"] = native.Native
+		if replay.KeepNativeRaw {
+			// Preserve the original Claude JSONL alongside decoded evidence.
+			meta["nativeRaw"] = string(native.Native)
+		}
+	}
+	if meta != nil {
+		normalized, err := normalizeJSON(meta)
+		if err != nil {
+			return events.SessionEvent{}, runtime.InvalidArgument("agent event metadata is not valid JSON")
+		}
+		base.Meta = normalized.(map[string]any)
+	}
+	mapped, err := events.NewEvent(base, event.Payload, source)
 	if err != nil {
 		return events.SessionEvent{}, runtime.InvalidArgument(err.Error())
 	}

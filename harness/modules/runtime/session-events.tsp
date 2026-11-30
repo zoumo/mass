@@ -16,9 +16,10 @@ model SessionEventAddress {
   };
 }
 
+/** 公共事件类型采用 SDK 的普通事件集合。 */
 alias SessionEventType = AgentSDK.EventType;
 
-/** 实时、持久化与查询使用相同的扁平信封。 */
+/** 实时、持久化与查询使用相同的扁平信封。SDK 回放标记由 Driver 内部结算。 */
 alias SessionEvent = AgentSDK.Event<SessionEventAddress>;
 
 /** Service 将原生工作状态投影为会话状态，缺少当前观察时为 null。 */

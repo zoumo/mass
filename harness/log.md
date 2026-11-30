@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- **v0.3.13** [原生历史加载](modules/service/load.md)从同一 SDK 流接收历史、完成标记和实时事件。Driver 将完成标记转换为内部信号，Service 在提交并发布历史后开放输入。
+
 - [原生历史加载](modules/service/load.md)通过 SDK 的可选恢复能力导入 Codex 和 Claude 的历史。MASS 保存恢复材料并按原交付顺序结算。
 
 - **v0.3.12** 从[公共 SessionEvent](modules/runtime/events.md)移除 `session.history_replay`。订阅者通过 `session.get` 的 `status.historyLoad` 查询进度，历史事实保留 `replay` 来源。[加载合同](modules/service/load.md)定义内部信号与历史事实的交付顺序。

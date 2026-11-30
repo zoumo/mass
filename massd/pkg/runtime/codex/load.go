@@ -93,7 +93,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 	h.resumeUnknown = true
 	openOptions.Cwd = cwd
 	openOptions.MCPServers = mcpServers
-	native, history, err := replay.ResumeWithReplay(readCtx, agent.ResumeOptions{
+	native, err := replay.ResumeWithReplay(readCtx, agent.ResumeOptions{
 		SessionID:   id,
 		OpenOptions: openOptions,
 	})
@@ -110,10 +110,10 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 	h.native = native
 	h.resumeUnknown = false
 
-	if native.ID() != id || history == nil {
+	if native.ID() != id {
 		return errors.New("missing or mismatched resumed history binding")
 	}
-	source := history.Source()
+	source := native.ReplaySource()
 	var evidence agentcodex.HistorySource
 	if source.SessionID != id || source.Scope != agent.HistoryMainSession || json.Unmarshal(source.Native, &evidence) != nil {
 		return errors.New("missing or mismatched Codex history source")
@@ -134,21 +134,25 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 		return err
 	}
 
-	s, err := d.bindSession(native, a, h.source)
+	s, err := d.bindSession(native, a, h.source, &agentrelay.ReplayConfig{
+		Context: readCtx,
+		LoadID:  loadID,
+		Complete: func(ctx context.Context) error {
+			d.mu.Lock()
+			s := d.sessions[id]
+			healthy := s != nil && s.source.SameRun(h.source) && !s.closing.Load() && !d.stopping && !d.stopped
+			d.mu.Unlock()
+			if !healthy || native.Err() != nil {
+				return errors.New("resumed binding became unsettled")
+			}
+			return d.sendLoadControl(ctx, h, id, "native_completed", resumed)
+		},
+	})
 	if err != nil {
 		return err
 	}
 	h.s = s
-	if err := agentrelay.ReadHistory(readCtx, d.pipe.Send, h.route(id), loadID, history, false); err != nil {
-		return err
-	}
-	d.mu.Lock()
-	healthy := d.sessions[id] == s && !d.stopping && !d.stopped && s.ordinaryAvailable()
-	d.mu.Unlock()
-	if !healthy {
-		return errors.New("resumed binding became unsettled")
-	}
-	return d.sendLoadControl(readCtx, h, id, "native_completed", resumed)
+	return s.relay.WaitReplay()
 }
 
 func resumeOutcomeUnknown(err error) bool {

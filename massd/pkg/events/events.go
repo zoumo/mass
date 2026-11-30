@@ -75,7 +75,8 @@ func (e SessionEvent) Validate() error {
 		e.SessionName == "" ||
 		e.SessionID == "" ||
 		e.Time.IsZero() ||
-		e.payload == nil {
+		e.payload == nil ||
+		!ValidType(e.Type()) {
 		return errors.New("invalid event envelope")
 	}
 	if e.Replay != nil && e.Replay.LoadID == "" {

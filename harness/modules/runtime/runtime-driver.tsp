@@ -22,8 +22,8 @@ interface RuntimeDriver {
   /** Service 已固定 loadId/预期身份并建立接收绑定。异步恢复与回放；先验证来源。
    * spec 已包含当前 Runtime 默认值与本次显式覆盖合并后的 cwd、config、features 和 mcpServers。
    * Codex 和 Claude 使用 SDK 的可选历史恢复能力并保存私有恢复材料。
-   * SDK 独立读取历史，Driver 接收实时流。历史和内部标记沿唯一 events 流有序交付。
-   * SDK 确认历史读取结束后，Driver 核对会话仍健康并交付终止标记。成功保留原运行。 */
+   * Driver 从同一 SDK 流接收历史、完成标记和实时事件。Driver 核对会话绑定仍健康，
+   * 将 SDK 完成标记映射为内部 native_completed，再转发实时事件。成功保留原运行。 */
   loadSession(
     sessionId: string,
     address: DriverSessionAddress,
