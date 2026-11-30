@@ -1,0 +1,29 @@
+docs/development.md
+  s_bf8ca2478a4308::t_881793a59c89f3 24-31
+go.mod
+  s_bf8ca2478a4308::t_026059409920c2 24
+go.sum
+  s_bf8ca2478a4308::t_8a3c8366c7064c 148-149
+mise.toml
+  s_bf8ca2478a4308::t_ffcb9cf1c1407f 127-131,135
+tools/validate-harness/main.go
+  s_bf8ca2478a4308::t_aa7f19a5fe07e9 1-195
+tools/validate-harness/main_test.go
+  s_bf8ca2478a4308::t_a1af9157c2f1e1 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1be67ce91caa99200b909794ffc4ada1e5cbe7d5",
+  "prompts": {},
+  "sessions": {
+    "s_bf8ca2478a4308": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b3a-86ea-7902-bc96-0a19b89fdde0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
