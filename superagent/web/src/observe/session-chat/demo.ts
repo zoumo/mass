@@ -53,13 +53,12 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
       // The diagnostic below includes the active binding and this run’s revision.
       if (sample.type === 'session.unsupported_native_event') continue
       const payload = { ...sample.payload }
-      for (const key of ['id', 'messageId', 'interaction', 'loadId'] as const) {
+      for (const key of ['id', 'messageId', 'interaction'] as const) {
         if (key in payload && typeof payload[key] === 'string') Object.assign(payload, { [key]: `${run}-${payload[key]}` })
       }
       const row = event(sample.type, payload, 'itemId' in sample ? `${run}-${sample.itemId}` : undefined)
-      if (sample.type === 'session.history_replay') {
-        row.replay = { loadId: `${run}-load-1` }
-        row.payload = { ...row.payload, resumedSession: { ...sample.payload.resumedSession, sessionId: binding.sessionId } }
+      if (sample.replay) {
+        row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
       }
       emit(row)
     }

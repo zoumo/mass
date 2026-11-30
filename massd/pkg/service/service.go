@@ -92,14 +92,14 @@ type runBinding struct {
 	driverStopped bool
 	streamErr     error
 	drained       bool
-	blocked       *events.SessionEvent
+	blocked       *events.StreamItem
 }
 type opening struct {
 	cancel    context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
 	restoring bool
 	buffering bool
 	address   runtime.Address
-	events    []events.SessionEvent
+	events    []events.StreamItem
 	err       error
 	done      chan struct{}
 	doneOnce  sync.Once
@@ -114,7 +114,7 @@ func (o *opening) finish() {
 }
 
 type delivery struct {
-	event             events.SessionEvent
+	item              events.StreamItem
 	barrier           chan struct{}
 	idleChangeVersion uint64
 }
@@ -606,7 +606,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			l.err = op.err
 			run.lanes[native.SessionID] = l
 			for _, e := range op.events {
-				if !native.Source.SameRun(e.Source()) {
+				if !native.Source.SameRun(e.Route().Source) {
 					l.err = errors.New("creation event source mismatch")
 					break
 				}
@@ -766,8 +766,9 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 			}
 			return
 		}
+		route := e.Route()
 		s.mu.Lock()
-		pending := run.pending[addressKey(runtime.Address{Namespace: e.Namespace, SessionName: e.SessionName})]
+		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
 		if pending != nil && pending.buffering {
 			if len(pending.events) >= queueCapacity {
 				pending.err = errors.New("restore event buffer exhausted; stream responsibility retained")
@@ -780,12 +781,12 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 			s.mu.Unlock()
 			continue
 		}
-		l := run.lanes[e.SessionID]
-		if original := run.retired[e.Source().WithWork("")]; original != nil {
+		l := run.lanes[route.SessionID]
+		if original := run.retired[route.Source.WithWork("")]; original != nil {
 			l = original
 		}
 		if l == nil {
-			op := run.pending[addressKey(runtime.Address{Namespace: e.Namespace, SessionName: e.SessionName})]
+			op := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
 			if op != nil {
 				if len(op.events) == queueCapacity {
 					op.err = errors.New("creation event buffer exhausted; stream responsibility retained")
@@ -805,15 +806,15 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 			s.mu.Unlock()
 			continue
 		}
-		oldSource := run.retired[e.Source().WithWork("")] == l
+		oldSource := run.retired[route.Source.WithWork("")] == l
 		if l.load != nil && !l.load.bound {
-			p, marker := e.Payload().(events.HistoryReplay)
-			if marker && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && e.Source().SameRun(e.Source()) && e.Namespace == l.session.Metadata.Namespace && e.SessionName == l.session.Metadata.Name {
-				l.source = e.Source().WithWork("")
+			p := e.Control
+			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
+				l.source = route.Source.WithWork("")
 				l.load.bound = true
 			}
 		}
-		if !oldSource && !l.source.SameRun(e.Source()) || e.Namespace != l.session.Metadata.Namespace || e.SessionName != l.session.Metadata.Name {
+		if !oldSource && !l.source.SameRun(route.Source) || route.Namespace != l.session.Metadata.Namespace || route.SessionName != l.session.Metadata.Name {
 			// Old run facts cannot mutate or poison the current lane.
 			s.mu.Unlock()
 			continue
@@ -827,11 +828,11 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 			l.closing = true
 			l.err = runtime.Exhausted(sessionDeliveryOverloaded)
 			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
-				EventID: uuid.NewString(), Namespace: e.Namespace, SessionName: e.SessionName,
-				SessionID: e.SessionID, Time: time.Now(),
-			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, e.Source())
+				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
+				SessionID: route.SessionID, Time: time.Now(),
+			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, route.Source)
 			if diagnosticErr == nil {
-				l.queue <- delivery{event: diagnostic}
+				l.queue <- delivery{item: events.StreamItem{Event: diagnostic}}
 			}
 			if l.load != nil && !l.load.complete.Load() {
 				go s.failLoad(run, l, "failed", l.err)
@@ -860,7 +861,7 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 			return
 		}
 		s.mu.Unlock()
-		if marker, ok := e.Payload().(events.HistoryReplay); ok && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && e.Validate() == nil {
+		if marker := e.Control; marker != nil && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && marker.Validate() == nil {
 			// The reader may run ahead of a blocked append or required handler.
 			// Record native exhaustion without granting local delivery authority.
 			h := l.load
@@ -902,14 +903,17 @@ func (s *Service) process(run *runBinding, l *lane) {
 			close(entry.barrier)
 			continue
 		}
-		e := entry.event
+		if control := entry.item.Control; control != nil {
+			s.loadMarker(run, l, *control)
+			s.mu.Lock()
+			s.scheduleIdleLocked(run, l)
+			s.mu.Unlock()
+			continue
+		}
+		e := entry.item.Event
 		if err := e.Validate(); err != nil {
 			s.fail(l, err)
 			s.failLoad(run, l, "failed", err)
-			continue
-		}
-		if e.Replay != nil && (l.load == nil || e.Replay.LoadID != l.load.id || !e.Persistent() && e.Type() != "session.history_replay") {
-			s.failLoad(run, l, "failed", runtime.FailedPrecondition("invalid replay source"))
 			continue
 		}
 		if err := s.validateLoadEvent(l, e); err != nil {
@@ -1016,9 +1020,6 @@ func (s *Service) process(run *runBinding, l *lane) {
 			if statusErr != nil {
 				s.failLoad(run, l, "failed", statusErr)
 			}
-		}
-		if _, marker := e.Payload().(events.HistoryReplay); marker {
-			_ = s.loadMarker(run, l, e)
 		}
 
 		if request, ok := e.Payload().(events.InteractionRequested); ok && s.policy != nil {
@@ -1204,10 +1205,11 @@ func (s *Service) ReconcileDelivery(ctx context.Context, name string) error {
 		s.mu.Unlock()
 		return errors.New("no retained delivery")
 	}
-	l := run.lanes[e.SessionID]
-	if original := run.retired[e.Source().WithWork("")]; original != nil {
+	route := e.Route()
+	l := run.lanes[route.SessionID]
+	if original := run.retired[route.Source.WithWork("")]; original != nil {
 		l = original
-	} else if l != nil && !l.source.SameRun(e.Source()) {
+	} else if l != nil && !l.source.SameRun(route.Source) {
 		l = nil
 	}
 	if l == nil {
@@ -1216,7 +1218,7 @@ func (s *Service) ReconcileDelivery(ctx context.Context, name string) error {
 	}
 	s.mu.Unlock()
 	select {
-	case l.queue <- delivery{event: *e}:
+	case l.queue <- delivery{item: *e}:
 	case <-ctx.Done():
 		return ctx.Err()
 	}

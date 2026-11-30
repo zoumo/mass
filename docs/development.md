@@ -56,8 +56,8 @@ mise exec -- npm run format:check --prefix tools/typespec
 
 The check compiles the Runtime, Service, MetaStore, EventStore, Events, and
 JSON-RPC entry points with warnings treated as errors. The SDK owns the live
-event and content-block samples. MASS owns the history replay sample and adds
-application addressing to the SDK samples. The export produces the
+event and content-block samples. MASS adds application addressing to the SDK samples and replay provenance to the
+retained user message. The export produces the
 [wire example fixture](../massd/tests/testdata/session-events.json) used by
 the offline Go tests and Superagent Web demo.
 

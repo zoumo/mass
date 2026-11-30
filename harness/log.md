@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-01
+
+- **v0.3.12** 从[公共 SessionEvent](modules/runtime/events.md)移除 `session.history_replay`。订阅者通过 `session.get` 的 `status.historyLoad` 查询进度，历史事实保留 `replay` 来源。[加载合同](modules/service/load.md)定义内部信号与历史事实的交付顺序。
+
 ## 2026-11-30
 
 - **v0.3.11** 的[输入回执](shared/models.tsp)直接引用 SDK 的提交结果与证据，随上游校验提交引用。[状态投影](modules/runtime/events.md#状态投影)保留 MASS 生命周期规则。

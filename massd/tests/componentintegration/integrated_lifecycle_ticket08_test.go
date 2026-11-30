@@ -114,9 +114,9 @@ type ticket08Stream struct {
 	requests chan events.InteractionRequested
 }
 
-func (s ticket08Stream) Next(c context.Context) (events.SessionEvent, error) {
+func (s ticket08Stream) Next(c context.Context) (events.StreamItem, error) {
 	e, err := s.Stream.Next(c)
-	if p, ok := e.Payload().(events.InteractionRequested); ok {
+	if p, ok := e.Event.Payload().(events.InteractionRequested); ok {
 		s.requests <- p
 	}
 	return e, err

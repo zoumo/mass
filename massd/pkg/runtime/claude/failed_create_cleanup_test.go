@@ -180,7 +180,7 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 				return
 			}
 			select {
-			case observed <- event:
+			case observed <- event.Event:
 			case <-readCtx.Done():
 				return
 			}

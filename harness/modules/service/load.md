@@ -3,6 +3,9 @@ type: Module Design
 title: 异步加载原生历史
 description: 导入已知原生会话，沿既有校验、提交和分发链异步回放。
 status: draft
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-01T00:10:21+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -51,10 +54,7 @@ raw、原生 ID、parent、时间及分页证据，不另建 MASS 历史格式�
 原生 live 通知。历史统一事件携带 replay.loadId 及可证明的记录/parent 身份。
 历史来源不授予当前执行或旧交互控制能力；当前控制权仅来自成功恢复的原运行绑定。
 
-历史内容和 session.history_replay 标记共用唯一 RuntimeDriver.events()：adapter
-转换 → Service 校验原 load 绑定及顺序 → EventStore 提交持久事实 → 原 Session
-Broadcast.publish。Service 在公共读取循环外按 Session 串行结算。不另建历史总线、
-Driver 公共流、持久化 Handler 或绕过 retired/work 校验的注入入口；过滤须明确识别
+历史内容和内部加载信号共用唯一 RuntimeDriver.events()。Service 在同一 Session 的队列内按序校验 load 绑定。历史事实先追加到 EventStore，再发布到原 Session 的 Broadcast。Service 自行结算开始与终止信号，公共订阅仅收到历史内容及实时事件。过滤须明确识别
 合法 load 来源，未知旧运行仍不能改绑到当前运行。
 
 完整性只指声明范围内全部保留主历史。压缩摘要保留，原生已删除的正文、旧分支、
@@ -63,7 +63,7 @@ Driver 公共流、持久化 Handler 或绕过 retired/work 校验的注入入�
 内容或分页未穷尽明确失败，保留部分事实，不静默跳过后称完整。
 
 历史 idle/running、配置、权限及旧交互不作为当前通知发布，不投影当前工作或待审批，
-不恢复旧 AnswerHandle。首版历史只投递五种既有持久内容类型及回放控制类型，其他
+不恢复旧 AnswerHandle。首版历史只投递五种既有持久内容类型，其他
 记录作原生校验/范围证据。恢复期间的真实当前通知仍属于原恢复绑定，Service 在放开
 业务输入前按来源及顺序结算；不能用历史状态填补当前观察。Handler 不重跑历史动作。
 
@@ -74,9 +74,8 @@ Driver 在来源校验及同一原生会话恢复成功后发送 started，之�
 nativeVerified/nativeResumed；早期失败允许直接 failed。终止标记排在全部已接纳
 历史之后，Driver 共享流 EOF 不替代它。标记不是持久对话内容或当前 Agent 状态。
 
-native_completed 证明上游回放穷尽，并携带同一恢复会话的身份/能力与可证明的当前
-状态；成功时保留该恢复连接，不释放它。Service 仍须确认所有前序持久追加及 publish
-调用已结算，恢复绑定未失败，再保存 completed/deliveryCompleted、应用版本及能力，
+native_completed 证明上游回放穷尽，并携带同一恢复会话的身份和能力；成功时保留该恢复连接，不释放它。Service 仍须确认所有前序持久追加及 required publish
+调用已成功，恢复绑定未失败，再保存 completed/deliveryCompleted、应用版本及能力，
 放开该 Session 的正常输入。无需再次 resume，后续输入和 live 事件继续同一运行。
 
 completed 需要 nativeResumed、nativeCompleted、deliveryCompleted 均为 true。
@@ -124,8 +123,8 @@ Runtime stop 封闭新 load，覆盖尚在验证/落盘的预留和接收绑定�
 
 ## 观察与验收
 
-Session.get 的 historyLoad 区分接纳、来源验证、原生恢复、原生穷尽、本地完成、失败
-和清理。实时订阅 只观察订阅之后的同一 Broadcast；晚订阅者查询已提交历史，不承诺响应
+客户端通过 `session.get` 读取 `status.historyLoad`，区分接纳、来源验证、原生恢复、原生穷尽、本地完成、失败
+和清理。实时订阅只观察订阅之后的同一 Broadcast；晚订阅者查询已提交历史，不承诺响应
 与订阅就绪无缝衔接，不提供第二条历史补发总线。
 
 验收覆盖同一 ID 恢复后再回放、全部保留主链多页/首条/顺序/工具关系、损坏与身份错误、

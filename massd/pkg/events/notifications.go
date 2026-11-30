@@ -65,7 +65,7 @@ func ValidateConfigOption(option ConfigOption) error {
 }
 
 // ValidatePayload validates a live SDK payload using the SDK's closed union.
-func ValidatePayload(payload Payload) error {
+func ValidatePayload(payload any) error {
 	live, ok := payload.(agent.Payload)
 	if !ok {
 		return &agent.Error{

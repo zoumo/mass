@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Markdown from 'react-markdown'
 import {
-  Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, History, Info, ListTree,
+  Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
@@ -13,7 +13,6 @@ const audioTypes = ['audio/wav', 'audio/mpeg', 'audio/ogg', 'audio/mp4', 'audio/
 const stopLabels: Record<string, string> = { end_turn: '本轮结束', completed: '本轮结束', cancelled: '已取消', interrupted: '已中断' }
 const outcomeLabels: Record<string, string> = { answered: '已回答', completed: '已完成', cancelled: '已取消', expired: '已过期', failed: '失败' }
 const toolLabels: Record<string, string> = { pending: '待执行', in_progress: '执行中', completed: '已完成', failed: '失败', declined: '已拒绝' }
-const phaseLabels: Record<string, string> = { started: '已开始', native_completed: '原生回放结束', failed: '失败', canceled: '已取消' }
 
 const eventStyles: Record<string, { icon: LucideIcon; tone: string }> = {
   'user.message': { icon: UserRound, tone: 'user' },
@@ -30,7 +29,6 @@ const eventStyles: Record<string, { icon: LucideIcon; tone: string }> = {
   'session.config_option_update': { icon: SlidersHorizontal, tone: 'config' },
   'session.available_commands_update': { icon: ListTree, tone: 'commands' },
   'session.usage_update': { icon: Gauge, tone: 'usage' },
-  'session.history_replay': { icon: History, tone: 'replay' },
   'session.interaction_requested': { icon: ShieldQuestion, tone: 'interaction' },
   'session.interaction_closed': { icon: Workflow, tone: 'settled' },
 }
@@ -219,14 +217,6 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
             </details>
             break
           }
-          case 'session.history_replay':
-            status = text(payload.phase)
-            body = <>
-              <div className="sc-event-inline"><span className="sc-event-chip">{label(phaseLabels, status)}</span><code>{text(payload.retainedScope)}</code></div>
-              <small>回放 ID <code>{text(payload.loadId)}</code></small>
-              {!!payload.error && <p className="sc-error">{text(record(payload.error).message)}</p>}
-            </>
-            break
           case 'session.usage_update': {
             const used = Number(payload.used)
             const limit = Number(payload.size)
@@ -266,7 +256,7 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
           <span className="sc-event-icon"><Icon size={15} aria-hidden="true"/></span>
           <strong>{eventLabels[type] || type}</strong>
           {type.endsWith('_chunk') && <span className="sc-event-chip">增量</span>}
-          {item.replay && type !== 'session.history_replay' && <span className="sc-event-chip"><Clock3 size={12}/>回放</span>}
+          {item.replay && <span className="sc-event-chip"><Clock3 size={12}/>回放</span>}
           <time dateTime={item.time}>{clock.format(new Date(item.time))}</time>
         </div>
         <div className="sc-event-body">{body}</div>

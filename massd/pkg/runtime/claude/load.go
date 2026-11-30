@@ -73,17 +73,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 			if errors.Is(result, context.Canceled) {
 				phase = "canceled"
 			}
-			meta := claudeReadEvidence(h)
-			var query *nativeclaude.SessionQueryError
-			if errors.As(result, &query) {
-				meta["queryErrorKind"] = query.Kind
-			}
-			_ = d.loadEmit(h, loadEventIdentity{sessionID: id}, meta, events.HistoryReplay{
-				LoadID:        loadID,
-				Phase:         phase,
-				RetainedScope: "all_retained_main_history",
-				Error:         map[string]any{"code": "unavailable", "reason": "native_history_failed", "message": "Native history read did not complete"},
-			})
+			_ = d.sendLoadControl(context.Background(), h, id, phase, nil)
 		}
 		d.mu.Lock()
 		d.opening--
@@ -178,15 +168,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		Capabilities:      agentrelay.MapCapabilities(native.Capabilities()),
 		EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: features.AgentQuestions, RestrictLocalTools: features.RestrictLocalTools},
 	}
-	if err := d.loadEmit(h, loadEventIdentity{sessionID: id}, map[string]any{
-		"requestedSessionId": id,
-		"observedSessionId":  s.native.ID(),
-	}, events.HistoryReplay{
-		LoadID:         loadID,
-		Phase:          "started",
-		RetainedScope:  "all_retained_main_history",
-		ResumedSession: resumed,
-	}); err != nil {
+	if err := d.sendLoadControl(read, h, id, "started", resumed); err != nil {
 		return err
 	}
 	if err := d.startRelay(s); err != nil {
@@ -256,14 +238,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if !healthy {
 		return errors.New("resumed binding became unsettled")
 	}
-	meta := claudeReadEvidence(h)
-	meta["verification"] = "ordered_raw_uuid_revalidation"
-	return d.loadEmit(h, loadEventIdentity{sessionID: id}, meta, events.HistoryReplay{
-		LoadID:         loadID,
-		Phase:          "native_completed",
-		RetainedScope:  "all_retained_main_history",
-		ResumedSession: resumed,
-	})
+	return d.sendLoadControl(read, h, id, "native_completed", resumed)
 }
 
 func readClaudeHistory(ctx context.Context, h *nativeLoad, id string, offset, limit int) (nativeclaude.SessionMessagesPage, error) {
@@ -334,6 +309,13 @@ func sameClaudeCoverage(left, right nativeclaude.SessionMessagesCoverage) bool {
 	return reflect.DeepEqual(left, right)
 }
 
+func (d *Driver) sendLoadControl(ctx context.Context, h *nativeLoad, id, phase string, resumed *events.ResumedSession) error {
+	return d.pipe.SendLoadControl(ctx, events.LoadControl{
+		StreamRoute: events.StreamRoute{Namespace: h.address.Namespace, SessionName: h.address.SessionName, SessionID: id, Source: h.source},
+		LoadID:      h.id, Phase: phase, ResumedSession: resumed,
+	})
+}
+
 func (d *Driver) loadEmit(h *nativeLoad, identity loadEventIdentity, meta map[string]any, payload events.Payload) error {
 	if meta == nil {
 		meta = map[string]any{}
@@ -363,11 +345,7 @@ func (d *Driver) loadEmit(h *nativeLoad, identity loadEventIdentity, meta map[st
 	if err != nil {
 		return err
 	}
-	ctx := h.read
-	if marker, ok := payload.(events.HistoryReplay); ok && (marker.Phase == "failed" || marker.Phase == "canceled") {
-		ctx = context.Background()
-	}
-	return d.pipe.Send(ctx, event)
+	return d.pipe.Send(h.read, event)
 }
 
 func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error {

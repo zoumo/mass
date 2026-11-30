@@ -60,10 +60,11 @@ func stopIdleTimerLocked(l *lane) {
 
 // A queued state or pending-work change can supersede the lane's idle facts
 // before the delivery owner reaches it. All events still reset the deadline.
-func (s *Service) admitDeliveryLocked(l *lane, e events.SessionEvent) delivery {
+func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery {
 	s.invalidateIdleLocked(l)
-	entry := delivery{event: e}
-	if e.Replay != nil || !l.source.SameRun(e.Source()) {
+	entry := delivery{item: item}
+	e := item.Event
+	if item.Control != nil || e.Replay != nil || !l.source.SameRun(e.Source()) {
 		return entry
 	}
 	switch payload := e.Payload().(type) {

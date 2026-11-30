@@ -99,7 +99,6 @@
 .sc-event-card[data-tone=config] { --event-accent: #aab6ff }
 .sc-event-card[data-tone=commands] { --event-accent: #8cdfeb }
 .sc-event-card[data-tone=usage] { --event-accent: #a6df91 }
-.sc-event-card[data-tone=replay] { --event-accent: #c6b6e5; border-inline-start-style: dotted }
 .sc-event-card[data-tone=interaction] { --event-accent: #ffcd78; border-inline-start-color: var(--event-accent) }
 .sc-event-card[data-tone=settled] { --event-accent: #91d9b4; border-inline-start-style: double }
 .sc-event-card:is([data-status=failed], [data-status=declined], [data-status=cancelled], [data-status=expired], [data-status=canceled]) { --event-accent: #f6a4ae }
