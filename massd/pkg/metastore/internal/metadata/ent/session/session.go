@@ -21,8 +21,6 @@ const (
 	FieldRuntimeRef = "runtime_ref"
 	// FieldState holds the string denoting the state field in the database.
 	FieldState = "state"
-	// FieldSortKey holds the string denoting the sort_key field in the database.
-	FieldSortKey = "sort_key"
 	// FieldPayload holds the string denoting the payload field in the database.
 	FieldPayload = "payload"
 	// Table holds the table name of the session in the database.
@@ -37,7 +35,6 @@ var Columns = []string{
 	FieldName,
 	FieldRuntimeRef,
 	FieldState,
-	FieldSortKey,
 	FieldPayload,
 }
 
@@ -82,9 +79,4 @@ func ByRuntimeRef(opts ...sql.OrderTermOption) OrderOption {
 // ByState orders the results by the state field.
 func ByState(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldState, opts...).ToFunc()
-}
-
-// BySortKey orders the results by the sort_key field.
-func BySortKey(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSortKey, opts...).ToFunc()
 }

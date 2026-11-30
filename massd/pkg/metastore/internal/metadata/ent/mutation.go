@@ -479,7 +479,6 @@ type SessionMutation struct {
 	name          *string
 	runtime_ref   *string
 	state         *string
-	sort_key      *string
 	payload       *[]byte
 	clearedFields map[string]struct{}
 	done          bool
@@ -771,42 +770,6 @@ func (m *SessionMutation) ResetState() {
 	m.state = nil
 }
 
-// SetSortKey sets the "sort_key" field.
-func (m *SessionMutation) SetSortKey(s string) {
-	m.sort_key = &s
-}
-
-// SortKey returns the value of the "sort_key" field in the mutation.
-func (m *SessionMutation) SortKey() (r string, exists bool) {
-	v := m.sort_key
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldSortKey returns the old "sort_key" field's value of the Session entity.
-// If the Session object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *SessionMutation) OldSortKey(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSortKey is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSortKey requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSortKey: %w", err)
-	}
-	return oldValue.SortKey, nil
-}
-
-// ResetSortKey resets all changes to the "sort_key" field.
-func (m *SessionMutation) ResetSortKey() {
-	m.sort_key = nil
-}
-
 // SetPayload sets the "payload" field.
 func (m *SessionMutation) SetPayload(b []byte) {
 	m.payload = &b
@@ -877,7 +840,7 @@ func (m *SessionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SessionMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 6)
 	if m.session_id != nil {
 		fields = append(fields, session.FieldSessionID)
 	}
@@ -892,9 +855,6 @@ func (m *SessionMutation) Fields() []string {
 	}
 	if m.state != nil {
 		fields = append(fields, session.FieldState)
-	}
-	if m.sort_key != nil {
-		fields = append(fields, session.FieldSortKey)
 	}
 	if m.payload != nil {
 		fields = append(fields, session.FieldPayload)
@@ -917,8 +877,6 @@ func (m *SessionMutation) Field(name string) (ent.Value, bool) {
 		return m.RuntimeRef()
 	case session.FieldState:
 		return m.State()
-	case session.FieldSortKey:
-		return m.SortKey()
 	case session.FieldPayload:
 		return m.Payload()
 	}
@@ -940,8 +898,6 @@ func (m *SessionMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldRuntimeRef(ctx)
 	case session.FieldState:
 		return m.OldState(ctx)
-	case session.FieldSortKey:
-		return m.OldSortKey(ctx)
 	case session.FieldPayload:
 		return m.OldPayload(ctx)
 	}
@@ -987,13 +943,6 @@ func (m *SessionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetState(v)
-		return nil
-	case session.FieldSortKey:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetSortKey(v)
 		return nil
 	case session.FieldPayload:
 		v, ok := value.([]byte)
@@ -1065,9 +1014,6 @@ func (m *SessionMutation) ResetField(name string) error {
 		return nil
 	case session.FieldState:
 		m.ResetState()
-		return nil
-	case session.FieldSortKey:
-		m.ResetSortKey()
 		return nil
 	case session.FieldPayload:
 		m.ResetPayload()

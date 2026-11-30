@@ -26,8 +26,6 @@ type Session struct {
 	RuntimeRef string `json:"runtime_ref,omitempty"`
 	// State holds the value of the "state" field.
 	State string `json:"state,omitempty"`
-	// SortKey holds the value of the "sort_key" field.
-	SortKey string `json:"sort_key,omitempty"`
 	// Payload holds the value of the "payload" field.
 	Payload      []byte `json:"payload,omitempty"`
 	selectValues sql.SelectValues
@@ -40,7 +38,7 @@ func (*Session) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case session.FieldPayload:
 			values[i] = new([]byte)
-		case session.FieldID, session.FieldSessionID, session.FieldNamespace, session.FieldName, session.FieldRuntimeRef, session.FieldState, session.FieldSortKey:
+		case session.FieldID, session.FieldSessionID, session.FieldNamespace, session.FieldName, session.FieldRuntimeRef, session.FieldState:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -92,12 +90,6 @@ func (_m *Session) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field state", values[i])
 			} else if value.Valid {
 				_m.State = value.String
-			}
-		case session.FieldSortKey:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field sort_key", values[i])
-			} else if value.Valid {
-				_m.SortKey = value.String
 			}
 		case session.FieldPayload:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -155,9 +147,6 @@ func (_m *Session) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("state=")
 	builder.WriteString(_m.State)
-	builder.WriteString(", ")
-	builder.WriteString("sort_key=")
-	builder.WriteString(_m.SortKey)
 	builder.WriteString(", ")
 	builder.WriteString("payload=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Payload))

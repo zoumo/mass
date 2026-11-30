@@ -52,12 +52,6 @@ func (_c *SessionCreate) SetState(v string) *SessionCreate {
 	return _c
 }
 
-// SetSortKey sets the "sort_key" field.
-func (_c *SessionCreate) SetSortKey(v string) *SessionCreate {
-	_c.mutation.SetSortKey(v)
-	return _c
-}
-
 // SetPayload sets the "payload" field.
 func (_c *SessionCreate) SetPayload(v []byte) *SessionCreate {
 	_c.mutation.SetPayload(v)
@@ -119,9 +113,6 @@ func (_c *SessionCreate) check() error {
 	if _, ok := _c.mutation.State(); !ok {
 		return &ValidationError{Name: "state", err: errors.New(`ent: missing required field "Session.state"`)}
 	}
-	if _, ok := _c.mutation.SortKey(); !ok {
-		return &ValidationError{Name: "sort_key", err: errors.New(`ent: missing required field "Session.sort_key"`)}
-	}
 	if _, ok := _c.mutation.Payload(); !ok {
 		return &ValidationError{Name: "payload", err: errors.New(`ent: missing required field "Session.payload"`)}
 	}
@@ -180,10 +171,6 @@ func (_c *SessionCreate) createSpec() (*Session, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.State(); ok {
 		_spec.SetField(session.FieldState, field.TypeString, value)
 		_node.State = value
-	}
-	if value, ok := _c.mutation.SortKey(); ok {
-		_spec.SetField(session.FieldSortKey, field.TypeString, value)
-		_node.SortKey = value
 	}
 	if value, ok := _c.mutation.Payload(); ok {
 		_spec.SetField(session.FieldPayload, field.TypeBytes, value)
@@ -298,18 +285,6 @@ func (u *SessionUpsert) SetState(v string) *SessionUpsert {
 // UpdateState sets the "state" field to the value that was provided on create.
 func (u *SessionUpsert) UpdateState() *SessionUpsert {
 	u.SetExcluded(session.FieldState)
-	return u
-}
-
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsert) SetSortKey(v string) *SessionUpsert {
-	u.Set(session.FieldSortKey, v)
-	return u
-}
-
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsert) UpdateSortKey() *SessionUpsert {
-	u.SetExcluded(session.FieldSortKey)
 	return u
 }
 
@@ -440,20 +415,6 @@ func (u *SessionUpsertOne) SetState(v string) *SessionUpsertOne {
 func (u *SessionUpsertOne) UpdateState() *SessionUpsertOne {
 	return u.Update(func(s *SessionUpsert) {
 		s.UpdateState()
-	})
-}
-
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsertOne) SetSortKey(v string) *SessionUpsertOne {
-	return u.Update(func(s *SessionUpsert) {
-		s.SetSortKey(v)
-	})
-}
-
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsertOne) UpdateSortKey() *SessionUpsertOne {
-	return u.Update(func(s *SessionUpsert) {
-		s.UpdateSortKey()
 	})
 }
 
@@ -752,20 +713,6 @@ func (u *SessionUpsertBulk) SetState(v string) *SessionUpsertBulk {
 func (u *SessionUpsertBulk) UpdateState() *SessionUpsertBulk {
 	return u.Update(func(s *SessionUpsert) {
 		s.UpdateState()
-	})
-}
-
-// SetSortKey sets the "sort_key" field.
-func (u *SessionUpsertBulk) SetSortKey(v string) *SessionUpsertBulk {
-	return u.Update(func(s *SessionUpsert) {
-		s.SetSortKey(v)
-	})
-}
-
-// UpdateSortKey sets the "sort_key" field to the value that was provided on create.
-func (u *SessionUpsertBulk) UpdateSortKey() *SessionUpsertBulk {
-	return u.Update(func(s *SessionUpsert) {
-		s.UpdateSortKey()
 	})
 }
 

@@ -87,11 +87,6 @@ func State(v string) predicate.Session {
 	return predicate.Session(sql.FieldEQ(FieldState, v))
 }
 
-// SortKey applies equality check predicate on the "sort_key" field. It's identical to SortKeyEQ.
-func SortKey(v string) predicate.Session {
-	return predicate.Session(sql.FieldEQ(FieldSortKey, v))
-}
-
 // Payload applies equality check predicate on the "payload" field. It's identical to PayloadEQ.
 func Payload(v []byte) predicate.Session {
 	return predicate.Session(sql.FieldEQ(FieldPayload, v))
@@ -420,71 +415,6 @@ func StateEqualFold(v string) predicate.Session {
 // StateContainsFold applies the ContainsFold predicate on the "state" field.
 func StateContainsFold(v string) predicate.Session {
 	return predicate.Session(sql.FieldContainsFold(FieldState, v))
-}
-
-// SortKeyEQ applies the EQ predicate on the "sort_key" field.
-func SortKeyEQ(v string) predicate.Session {
-	return predicate.Session(sql.FieldEQ(FieldSortKey, v))
-}
-
-// SortKeyNEQ applies the NEQ predicate on the "sort_key" field.
-func SortKeyNEQ(v string) predicate.Session {
-	return predicate.Session(sql.FieldNEQ(FieldSortKey, v))
-}
-
-// SortKeyIn applies the In predicate on the "sort_key" field.
-func SortKeyIn(vs ...string) predicate.Session {
-	return predicate.Session(sql.FieldIn(FieldSortKey, vs...))
-}
-
-// SortKeyNotIn applies the NotIn predicate on the "sort_key" field.
-func SortKeyNotIn(vs ...string) predicate.Session {
-	return predicate.Session(sql.FieldNotIn(FieldSortKey, vs...))
-}
-
-// SortKeyGT applies the GT predicate on the "sort_key" field.
-func SortKeyGT(v string) predicate.Session {
-	return predicate.Session(sql.FieldGT(FieldSortKey, v))
-}
-
-// SortKeyGTE applies the GTE predicate on the "sort_key" field.
-func SortKeyGTE(v string) predicate.Session {
-	return predicate.Session(sql.FieldGTE(FieldSortKey, v))
-}
-
-// SortKeyLT applies the LT predicate on the "sort_key" field.
-func SortKeyLT(v string) predicate.Session {
-	return predicate.Session(sql.FieldLT(FieldSortKey, v))
-}
-
-// SortKeyLTE applies the LTE predicate on the "sort_key" field.
-func SortKeyLTE(v string) predicate.Session {
-	return predicate.Session(sql.FieldLTE(FieldSortKey, v))
-}
-
-// SortKeyContains applies the Contains predicate on the "sort_key" field.
-func SortKeyContains(v string) predicate.Session {
-	return predicate.Session(sql.FieldContains(FieldSortKey, v))
-}
-
-// SortKeyHasPrefix applies the HasPrefix predicate on the "sort_key" field.
-func SortKeyHasPrefix(v string) predicate.Session {
-	return predicate.Session(sql.FieldHasPrefix(FieldSortKey, v))
-}
-
-// SortKeyHasSuffix applies the HasSuffix predicate on the "sort_key" field.
-func SortKeyHasSuffix(v string) predicate.Session {
-	return predicate.Session(sql.FieldHasSuffix(FieldSortKey, v))
-}
-
-// SortKeyEqualFold applies the EqualFold predicate on the "sort_key" field.
-func SortKeyEqualFold(v string) predicate.Session {
-	return predicate.Session(sql.FieldEqualFold(FieldSortKey, v))
-}
-
-// SortKeyContainsFold applies the ContainsFold predicate on the "sort_key" field.
-func SortKeyContainsFold(v string) predicate.Session {
-	return predicate.Session(sql.FieldContainsFold(FieldSortKey, v))
 }
 
 // PayloadEQ applies the EQ predicate on the "payload" field.

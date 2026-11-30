@@ -24,7 +24,6 @@ func (Session) Fields() []ent.Field {
 		field.String("name"),
 		field.String("runtime_ref"),
 		field.String("state"),
-		field.String("sort_key"),
 		field.Bytes("payload"),
 	}
 }
