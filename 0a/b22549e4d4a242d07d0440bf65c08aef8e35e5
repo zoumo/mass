@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/observer_topic_activity_test.go
+  s_4360e6f94aff40::t_ce1b72a05af8f5 173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ab22549e4d4a242d07d0440bf65c08aef8e35e5",
+  "prompts": {},
+  "sessions": {
+    "s_4360e6f94aff40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba8-9cd8-7ca3-afd5-a96876878ae9",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
