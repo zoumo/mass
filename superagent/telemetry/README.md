@@ -247,6 +247,27 @@ HTTPS organization URL for `traceQuery.endpoint`. Keep any proxy prefix.
 Set `traceQuery.stream` if the spans are stored in a stream other than
 `default`.
 
+To query Tempo and Prometheus, use their query API base URLs. For a Tempo
+microservices deployment, use the query frontend URL. Keep any proxy prefix.
+For Compose, put both sections under `core`.
+
+```yaml
+metricsQuery:
+  endpoint: http://127.0.0.1:9090
+traceQuery:
+  backend: tempo
+  endpoint: http://127.0.0.1:3200
+```
+
+Core appends `/api/v2/traces/<traceId>` to the Tempo endpoint. Omit `stream`
+and `organization` from the Tempo configuration. If either query endpoint
+requires Basic Auth, set `credentialFile` in that section to a private regular
+file with the username and password on separate lines. Relative paths start
+at the configuration file's directory. Send spans to Tempo's OTLP receiver
+using the [Core OTLP settings](#enable-core-telemetry). Send metrics using
+the [Prometheus OTLP receiver example](#send-core-metrics-directly-to-prometheus).
+See the [Tempo v2 query API](https://grafana.com/docs/tempo/latest/api_docs/#query-v2).
+
 Open a Message, Internal Event, Scheduled Task, SessionBinding, or Outbox record
 in Superagent Web Diagnostics. Select its Trace ID to open the waterfall
 when `traceQuery` is configured.
