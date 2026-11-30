@@ -1,19 +1,8 @@
----
-type: Implementation Status
-title: 实现差距记录
-description: 集中记录绑定源码版本、检查日期和证据的实现差距，不替代模块合同。
-status: stable
-sources:
-  - id: module-review
-    resource: 项目负责人在 2026-10-22 的 Module 设计审视与 harness 更新授权
-    title: 设计合同与实现进度分开维护
----
+# 历史实现差距记录
 
-# 实现差距记录
+以下条目保留 2026-10-22 至 2026-11-13 的核对结果。每次检查的日期、源码版本、工作区改动和验证范围随条目记录。当前设计见 [harness 入口](../harness/index.md)，设计变更见[更新记录](../harness/log.md)。
 
-本页记录检查时的实现事实，不改变 [Module 合同](index.md#模块)。每次更新须绑定日期、源码版本、相关工作区变更、检查方式与证据；未核对的能力保持未验证。已有证据不能自动证明后续源码仍符合合同。设计变化历史见[更新记录](log.md)。
-
-历史源码路径相对于各条目记录的 Git 版本。要查看本地历史提交中的文件，使用 `git show <提交>:<路径>`。
+项目负责人在 2026-10-22 的 Module 设计审视中确认分开维护设计与实现核对记录。历史源码路径相对于各条目记录的 Git 版本。要查看本地历史提交中的文件，使用 `git show <提交>:<路径>`。
 
 ## 2026-11-13 WebSocket JSON-RPC 实现切换核对
 
@@ -101,7 +90,7 @@ service、transport、client、massctl/subcommand 和 integration 七个包退�
 | Session close | 公共 Service、HTTP 和 massctl 已用 close 替换 archive；close 从任意 Session 状态接纳，调用当前 SDK Session close，成功进入 `offline`，失败保持 `closing`；offline 重复 close 幂等，unknown 无当前句柄时完成内部清理。关闭最后一个 Session 不停止 Runtime。 | close 编排（`mass-go/pkg/service/close.go`）、Service 生命周期（`mass-go/pkg/service/lifecycle.go`）、HTTP/CLI vertical（`mass-go/tests/integration`）、真实 Codex 证据（`mass-go/docs/recovery.md`） |
 | 空闲自动 close | `sessionIdleTimeout` 默认 `10m`、`0` 禁用；仅当前 live 绑定可证明 idle 且无在途/交互/工具工作时计时，触发时重新校验并复用 manual close，失败不自动重试。 | idle 实现（`mass-go/pkg/service/idle.go`）、Ticker 配置（`mass-go/cmd/massd`）、可控时钟测试；真实 Codex 观察到 idle 后 5s 进入 offline，Runtime 保持 running。 |
 | 重启校正与按需启动 | 启动只校正持久状态；archived 迁为 offline，旧在线 Session/Runtime 缺少结算证明时转 unknown，不启动 Driver 或 Session。冷进程无当前运行绑定时，显式 start/resume 可启动持久 unknown Runtime，因而 unknown Session 可继续原身份恢复；同一进程仍有运行绑定时仍拒绝重建。create/resume 复用显式 start 协调；prompt/answer/cancel 不隐式启动或恢复。 | 校正（`mass-go/pkg/service/startup.go`）、启动判断（`mass-go/pkg/service/service.go`）、恢复（`mass-go/pkg/service/lifecycle.go`）、冷重启测试（`mass-go/pkg/service/restart_lazy_ticket03_test.go`） |
-| unknown 输入准入 | prompt 不再按持久字符串一律拒绝 unknown：无 live 绑定或已处理 unknown 观察时，在 Driver open/resume/prompt 派发前失败；显式 create/resume 刚建立、初始观察未到达的 live unknown 可 dispatch。目标测试断言 detached/observed unknown 的 prompt、open、resume 计数不增加。 | 控制判定（`mass-go/pkg/service/lifecycle.go`）、fresh/detached/observed 测试（`mass-go/pkg/service/restart_lazy_ticket03_test.go`）、[Service 合同](modules/service/design.md#显式恢复与输入准入) |
+| unknown 输入准入 | prompt 不再按持久字符串一律拒绝 unknown：无 live 绑定或已处理 unknown 观察时，在 Driver open/resume/prompt 派发前失败；显式 create/resume 刚建立、初始观察未到达的 live unknown 可 dispatch。目标测试断言 detached/observed unknown 的 prompt、open、resume 计数不增加。 | 控制判定（`mass-go/pkg/service/lifecycle.go`）、fresh/detached/observed 测试（`mass-go/pkg/service/restart_lazy_ticket03_test.go`）、[Service 合同](../harness/modules/service/session.md#显式恢复与输入准入) |
 | close 错误结算 | Codex 的 SDK close 失败原样返回，不被观察状态覆盖；Claude 在 SDK close 返回后等待本进程观察结束，观察或原生错误仍阻止释放。Stop 在 Cancel 返回未知后仍尝试 close 并合并错误，避免后续重试把未确认释放误报为成功。 | Claude close（`mass-go/pkg/runtime/claude/driver.go`）、Codex close（`mass-go/pkg/runtime/codex/driver.go`）、Stop 结算（`mass-go/pkg/service/lifecycle.go`）、integration close/disconnect 用例。 |
 | archive 移除与迁移 | `ArchiveSession`、HTTP archive 路径、massctl archive、`archived` 状态与筛选值已移除；旧 archived 记录启动时迁为 offline，保留身份、历史、UUID 和同步位置，不自动恢复。 | 迁移与移除测试（`mass-go/pkg/service/ticket05_remove_archive_test.go`）、CLI/HTTP 回归；完整离线门禁通过，日志 `/tmp/mass-ticket07-final-check.log`。 |
 | 真实 Agent 验收 | Codex 与 Claude 当前 post-merge 源码均完成 5s idle auto-close、offline prompt 拒绝、自动 resume、manual close/resume，Runtime 全程 running。Claude 通过公开的 create-with-`initialInput` 路径验收，发送的是真实用户 prompt；零输入 create 仍是独立未支持/未验证路径。 | Codex 当前可复核证据是日志 `/private/tmp/mass-ticket06-rerun-codex-20261107T185748-74332.log`，端口 55261；临时工作目录 `/private/tmp/mass-ticket06-rerun-codex.zO4vVG` 已清理。Claude 当前证据：`/private/tmp/mass-ticket06-rerun-claude.uxcHyU`，端口 49773，日志 `/private/tmp/mass-ticket06-rerun-claude-20261107T194331-48769.log`；CLI `2.1.258`，Session `64f0ba7a-ab9d-4042-956d-52e280896ae8`，`idle_to_offline=6s`。 |
@@ -135,7 +124,7 @@ Claude CLI `2.1.258` 的 bounded 诊断结果：零输入启动接受 SDK `initi
 | Registry 当前运行映射 | Implementation 仍由 Registry 保存 drivers 并提供 Get/Remove，Service 另有 runs。与当前合同要求 Registry 只校验和构造、Service 独占当前运行映射不符，待实现调整。 | Registry（`mass-go/pkg/runtime/runtime.go`）、Service（`mass-go/pkg/service/service.go`） |
 | EventStore 自动续同步 | Implementation 在 uncertain 时拒绝继续操作并提示 reopen，另有显式 Reconcile。SQL 已保存文件位置及哈希，但不能以存在检查点证明当前合同的失败后自动续同步已实现。待通过公共 Interface 验证后续触发自动续接、原 ID 幂等、位置不提前推进及不补广播。 | 可用性检查及 Reconcile（`mass-go/pkg/eventstore/file/file.go`）、SQL 检查点（`mass-go/pkg/eventstore/file/replica.go`） |
 | Service 停止协调 | 公共 StopRuntime 已在 Service 中实现；本次删除的是设计中的固定组装层多步 Interface。完整最终事件排空、并发与未知责任行为本次未重新验收，不将其列为已全部通过。 | 停止实现（`mass-go/pkg/service/lifecycle.go`） |
-| 显式异步 load | 当前公开 Service 和 Driver Interface 尚无 loadSession/cancelHistoryLoad，与 [load 合同](modules/service/load.md)存在差距；本次未核对 SDK 升级及全部客户端承载。 | Service Interface（`mass-go/pkg/service/service.go`）、Driver Interface（`mass-go/pkg/runtime/runtime.go`） |
+| 显式异步 load | 当前公开 Service 和 Driver Interface 尚无 loadSession/cancelHistoryLoad，与 [load 合同](../harness/modules/service/load.md)存在差距；本次未核对 SDK 升级及全部客户端承载。 | Service Interface（`mass-go/pkg/service/service.go`）、Driver Interface（`mass-go/pkg/runtime/runtime.go`） |
 
 本次未核对按需启动与服务重启校正的完整实现，不沿用旧文档中的进度结论。状态存储和异步状态投影按现有合同保留，已讨论的旧运行投影限制暂时接受，本次不作修订。
 
