@@ -1,0 +1,24 @@
+massd/pkg/eventstore/file/file.go
+  s_a4f4e635d18c99::t_d564f37d100d5f 116-125,128,180
+massd/pkg/eventstore/file/history_page_test.go
+  s_a4f4e635d18c99::t_d83b3fc4733326 1-96
+massd/pkg/eventstore/file/replica.go
+  s_a4f4e635d18c99::t_d83b3fc4733326 297,303,309-310
+  s_a4f4e635d18c99::t_d564f37d100d5f 20,296,298-302,304-308,311-322,325,327-328,337-341,343,346-347,349-351,353-376,378-386,388-389,391
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4636b9ee2df6a4701c436e59fa929a732ce6a5ed",
+  "prompts": {},
+  "sessions": {
+    "s_a4f4e635d18c99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-fb37-7583-b096-d47674bd4f8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
