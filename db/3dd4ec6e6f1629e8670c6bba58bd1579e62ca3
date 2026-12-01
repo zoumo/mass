@@ -1,0 +1,69 @@
+superagent/triggers/github/delivery_test.go
+  s_10231794c669e2::t_fed70891d4a616 33-34
+  s_10231794c669e2::t_62ccf66a72eb33 1-32,35-118
+superagent/triggers/internal/coreclient/client.go
+  s_10231794c669e2::t_fed70891d4a616 97,105-107,109,111-113,117
+  s_10231794c669e2::t_25d82dccf4f833 108,110
+superagent/triggers/README.md
+  s_10231794c669e2::t_40e874bdff0d0c 165-177
+superagent/triggers/github/internal/ent/mutation.go
+  s_8c6ba7d52debbd::t_fd2e3f464a5c4d 36-47,262-297,372,382-384,399-400,416-417,448-454,513-515
+superagent/triggers/github/internal/ent/pending.go
+  s_8c6ba7d52debbd::t_014dbae600ee9a 26-27,63,104-109,159-161
+superagent/triggers/github/internal/ent/pending/pending.go
+  s_8c6ba7d52debbd::t_1cd11d09f5ecfe 21-22,44,57-61,80-84
+superagent/triggers/github/internal/ent/pending/where.go
+  s_8c6ba7d52debbd::t_999130e2664f8e 71-75,246-310
+superagent/triggers/github/internal/ent/pending_create.go
+  s_8c6ba7d52debbd::t_df795d0d5a4353 41-54,79,105-112,124-126,170-173,212
+superagent/triggers/github/internal/ent/pending_update.go
+  s_8c6ba7d52debbd::t_3e3d8cd341e620 65-78,154-156,240-253,359-361
+superagent/triggers/github/internal/ent/runtime.go
+  s_8c6ba7d52debbd::t_43ee4dfac28a09 6,15-20
+superagent/triggers/github/internal/ent/schema/pending.go
+  s_a4f4e635d18c99::t_00279150ce2962 22,36
+superagent/triggers/github/migrations/0005_delivery_rejection.sql
+  s_a4f4e635d18c99::t_ad2033770879eb 1-12
+superagent/triggers/github/run.go
+  s_10231794c669e2::t_25ebe84716b431 189-192,200,206-211,216-221
+superagent/triggers/github/store.go
+  s_10231794c669e2::t_19a13c836e0fd3 18,30-33,56,62,431,453,456-468
+superagent/triggers/github/store_test.go
+  s_10231794c669e2::t_5a24f4ee3bc949 113,133
+superagent/triggers/internal/triggerdb/database.go
+  s_10231794c669e2::t_222abd509b3675 21-22,70,83,100,124,128,135,141,143,147,149,152,154-156,161,164,166,169,172,176-188
+superagent/triggers/internal/triggerdb/database_test.go
+  s_10231794c669e2::t_131b67d4a438a0 54-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db3dd4ec6e6f1629e8670c6bba58bd1579e62ca3",
+  "prompts": {},
+  "sessions": {
+    "s_10231794c669e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-f13f-7f01-ab6b-a1a1effc9f12",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_8c6ba7d52debbd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232a8-cc10-78e3-9115-60d73b622018",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_a4f4e635d18c99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-fb37-7583-b096-d47674bd4f8d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
