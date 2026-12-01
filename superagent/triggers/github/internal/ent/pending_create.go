@@ -38,6 +38,20 @@ func (_c *PendingCreate) SetPayload(v []byte) *PendingCreate {
 	return _c
 }
 
+// SetRejectionCode sets the "rejection_code" field.
+func (_c *PendingCreate) SetRejectionCode(v string) *PendingCreate {
+	_c.mutation.SetRejectionCode(v)
+	return _c
+}
+
+// SetNillableRejectionCode sets the "rejection_code" field if the given value is not nil.
+func (_c *PendingCreate) SetNillableRejectionCode(v *string) *PendingCreate {
+	if v != nil {
+		_c.SetRejectionCode(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *PendingCreate) SetID(v int64) *PendingCreate {
 	_c.mutation.SetID(v)
@@ -62,6 +76,7 @@ func (_c *PendingCreate) Mutation() *PendingMutation {
 
 // Save creates the Pending in the database.
 func (_c *PendingCreate) Save(ctx context.Context) (*Pending, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -87,6 +102,14 @@ func (_c *PendingCreate) ExecX(ctx context.Context) {
 	}
 }
 
+// defaults sets the default values of the builder before save.
+func (_c *PendingCreate) defaults() {
+	if _, ok := _c.mutation.RejectionCode(); !ok {
+		v := pending.DefaultRejectionCode
+		_c.mutation.SetRejectionCode(v)
+	}
+}
+
 // check runs all checks and user-defined validators on the builder.
 func (_c *PendingCreate) check() error {
 	if _, ok := _c.mutation.Repository(); !ok {
@@ -97,6 +120,9 @@ func (_c *PendingCreate) check() error {
 	}
 	if _, ok := _c.mutation.Payload(); !ok {
 		return &ValidationError{Name: "payload", err: errors.New(`ent: missing required field "Pending.payload"`)}
+	}
+	if _, ok := _c.mutation.RejectionCode(); !ok {
+		return &ValidationError{Name: "rejection_code", err: errors.New(`ent: missing required field "Pending.rejection_code"`)}
 	}
 	if len(_c.mutation.OwnerIDs()) == 0 {
 		return &ValidationError{Name: "owner", err: errors.New(`ent: missing required edge "Pending.owner"`)}
@@ -141,6 +167,10 @@ func (_c *PendingCreate) createSpec() (*Pending, *sqlgraph.CreateSpec) {
 		_spec.SetField(pending.FieldPayload, field.TypeBytes, value)
 		_node.Payload = value
 	}
+	if value, ok := _c.mutation.RejectionCode(); ok {
+		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
+		_node.RejectionCode = value
+	}
 	if nodes := _c.mutation.OwnerIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.M2O,
@@ -179,6 +209,7 @@ func (_c *PendingCreateBulk) Save(ctx context.Context) ([]*Pending, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*PendingMutation)
 				if !ok {

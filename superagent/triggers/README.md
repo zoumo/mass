@@ -162,6 +162,19 @@ One notification can yield several changes after the Trigger reads the object
 and discussion. It can recover only the history GitHub exposes. It leaves read
 status and the inbox unchanged.
 
+If Core rejects a submission with a non-retryable `conflict` or
+`invalid_argument`, the Trigger logs `github_message_rejected` and continues
+with the next message from that repository. To inspect retained rejections in
+`trigger-state/github.sqlite`, run:
+
+```sql
+SELECT repository, sequence, message_id, rejection_code FROM github_pending
+WHERE rejection_code <> '' ORDER BY repository, sequence;
+```
+
+The row retains the original payload. The backlog counts messages still awaiting
+delivery. Authentication failures and unknown outcomes retry the same payload.
+
 The GitHub Trigger uses `https://github.com/{owner}/{repo}/pull/{number}` as
 its PR Thread ID. It lowercases the owner and repository. In `pullRequests.add`,
 submit that same URL without a query, fragment, or trailing slash. A PR message

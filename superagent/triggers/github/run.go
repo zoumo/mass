@@ -186,7 +186,10 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // Cancellation ends polling normally.
 		}
-		if result.Code != "" {
+		// Core admits these fixed-identity GitHub submissions by content.
+		// All other failures may affect the endpoint, credentials, or receipt.
+		rejected := !result.Retry && (result.Code == "conflict" || result.Code == "invalid_argument")
+		if result.Code != "" && !rejected {
 			current.LastDeliveryError = result.Code
 			current.DeliveryFailures++
 			base := time.Second
@@ -194,22 +197,28 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 				base = time.Minute
 			}
 			current.NextDeliveryAt = time.Now().UTC().Add(githubBackoff(base, current.DeliveryFailures, 15*time.Minute))
-			if err := t.store.saveDelivery(name, current, 0); err != nil {
+			if err := writeGitHubDelivery(t.store.entities, name, current); err != nil {
 				return errors.New("cannot persist GitHub delivery retry")
 			}
 			trigger.WriteDiagnostic(t.log, map[string]string{"event": "github_delivery_failed", "repository": name, "error": result.Code})
 			return nil
 		}
-		current.Accepted++
-		if result.Receipt.Duplicate || result.Receipt.Status == "duplicate" {
-			current.Duplicates++
+		if !rejected {
+			current.Accepted++
+			if result.Receipt.Duplicate || result.Receipt.Status == "duplicate" {
+				current.Duplicates++
+			}
+			current.LastReceipt = result.Receipt
 		}
-		current.LastReceipt = result.Receipt
 		current.LastDeliveryError = ""
 		current.NextDeliveryAt = time.Time{}
 		current.DeliveryFailures = 0
-		if err := t.store.saveDelivery(name, current, item.sequence); err != nil {
-			return errors.New("cannot acknowledge GitHub pending head")
+		if err := t.store.finishDelivery(name, current, item.sequence, result.Code); err != nil {
+			return errors.New("cannot persist GitHub delivery result")
+		}
+		if rejected {
+			trigger.WriteDiagnostic(t.log, map[string]any{"event": "github_message_rejected", "repository": name, "sequence": item.sequence, "error": result.Code})
+			continue
 		}
 		trigger.WriteDiagnostic(t.log, map[string]string{"event": "github_message_accepted", "repository": name, "messageId": result.Receipt.MessageID, "status": result.Receipt.Status})
 	}

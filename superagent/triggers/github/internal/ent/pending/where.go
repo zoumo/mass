@@ -68,6 +68,11 @@ func Payload(v []byte) predicate.Pending {
 	return predicate.Pending(sql.FieldEQ(FieldPayload, v))
 }
 
+// RejectionCode applies equality check predicate on the "rejection_code" field. It's identical to RejectionCodeEQ.
+func RejectionCode(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEQ(FieldRejectionCode, v))
+}
+
 // RepositoryEQ applies the EQ predicate on the "repository" field.
 func RepositoryEQ(v string) predicate.Pending {
 	return predicate.Pending(sql.FieldEQ(FieldRepository, v))
@@ -236,6 +241,71 @@ func PayloadLT(v []byte) predicate.Pending {
 // PayloadLTE applies the LTE predicate on the "payload" field.
 func PayloadLTE(v []byte) predicate.Pending {
 	return predicate.Pending(sql.FieldLTE(FieldPayload, v))
+}
+
+// RejectionCodeEQ applies the EQ predicate on the "rejection_code" field.
+func RejectionCodeEQ(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEQ(FieldRejectionCode, v))
+}
+
+// RejectionCodeNEQ applies the NEQ predicate on the "rejection_code" field.
+func RejectionCodeNEQ(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldNEQ(FieldRejectionCode, v))
+}
+
+// RejectionCodeIn applies the In predicate on the "rejection_code" field.
+func RejectionCodeIn(vs ...string) predicate.Pending {
+	return predicate.Pending(sql.FieldIn(FieldRejectionCode, vs...))
+}
+
+// RejectionCodeNotIn applies the NotIn predicate on the "rejection_code" field.
+func RejectionCodeNotIn(vs ...string) predicate.Pending {
+	return predicate.Pending(sql.FieldNotIn(FieldRejectionCode, vs...))
+}
+
+// RejectionCodeGT applies the GT predicate on the "rejection_code" field.
+func RejectionCodeGT(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldGT(FieldRejectionCode, v))
+}
+
+// RejectionCodeGTE applies the GTE predicate on the "rejection_code" field.
+func RejectionCodeGTE(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldGTE(FieldRejectionCode, v))
+}
+
+// RejectionCodeLT applies the LT predicate on the "rejection_code" field.
+func RejectionCodeLT(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldLT(FieldRejectionCode, v))
+}
+
+// RejectionCodeLTE applies the LTE predicate on the "rejection_code" field.
+func RejectionCodeLTE(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldLTE(FieldRejectionCode, v))
+}
+
+// RejectionCodeContains applies the Contains predicate on the "rejection_code" field.
+func RejectionCodeContains(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldContains(FieldRejectionCode, v))
+}
+
+// RejectionCodeHasPrefix applies the HasPrefix predicate on the "rejection_code" field.
+func RejectionCodeHasPrefix(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldHasPrefix(FieldRejectionCode, v))
+}
+
+// RejectionCodeHasSuffix applies the HasSuffix predicate on the "rejection_code" field.
+func RejectionCodeHasSuffix(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldHasSuffix(FieldRejectionCode, v))
+}
+
+// RejectionCodeEqualFold applies the EqualFold predicate on the "rejection_code" field.
+func RejectionCodeEqualFold(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldEqualFold(FieldRejectionCode, v))
+}
+
+// RejectionCodeContainsFold applies the ContainsFold predicate on the "rejection_code" field.
+func RejectionCodeContainsFold(v string) predicate.Pending {
+	return predicate.Pending(sql.FieldContainsFold(FieldRejectionCode, v))
 }
 
 // HasOwner applies the HasEdge predicate on the "owner" edge.

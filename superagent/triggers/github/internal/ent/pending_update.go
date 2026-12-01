@@ -62,6 +62,20 @@ func (_u *PendingUpdate) SetPayload(v []byte) *PendingUpdate {
 	return _u
 }
 
+// SetRejectionCode sets the "rejection_code" field.
+func (_u *PendingUpdate) SetRejectionCode(v string) *PendingUpdate {
+	_u.mutation.SetRejectionCode(v)
+	return _u
+}
+
+// SetNillableRejectionCode sets the "rejection_code" field if the given value is not nil.
+func (_u *PendingUpdate) SetNillableRejectionCode(v *string) *PendingUpdate {
+	if v != nil {
+		_u.SetRejectionCode(*v)
+	}
+	return _u
+}
+
 // SetOwnerID sets the "owner" edge to the Repository entity by ID.
 func (_u *PendingUpdate) SetOwnerID(id string) *PendingUpdate {
 	_u.mutation.SetOwnerID(id)
@@ -136,6 +150,9 @@ func (_u *PendingUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(pending.FieldPayload, field.TypeBytes, value)
+	}
+	if value, ok := _u.mutation.RejectionCode(); ok {
+		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
 	}
 	if _u.mutation.OwnerCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -217,6 +234,20 @@ func (_u *PendingUpdateOne) SetNillableMessageID(v *string) *PendingUpdateOne {
 // SetPayload sets the "payload" field.
 func (_u *PendingUpdateOne) SetPayload(v []byte) *PendingUpdateOne {
 	_u.mutation.SetPayload(v)
+	return _u
+}
+
+// SetRejectionCode sets the "rejection_code" field.
+func (_u *PendingUpdateOne) SetRejectionCode(v string) *PendingUpdateOne {
+	_u.mutation.SetRejectionCode(v)
+	return _u
+}
+
+// SetNillableRejectionCode sets the "rejection_code" field if the given value is not nil.
+func (_u *PendingUpdateOne) SetNillableRejectionCode(v *string) *PendingUpdateOne {
+	if v != nil {
+		_u.SetRejectionCode(*v)
+	}
 	return _u
 }
 
@@ -324,6 +355,9 @@ func (_u *PendingUpdateOne) sqlSave(ctx context.Context) (_node *Pending, err er
 	}
 	if value, ok := _u.mutation.Payload(); ok {
 		_spec.SetField(pending.FieldPayload, field.TypeBytes, value)
+	}
+	if value, ok := _u.mutation.RejectionCode(); ok {
+		_spec.SetField(pending.FieldRejectionCode, field.TypeString, value)
 	}
 	if _u.mutation.OwnerCleared() {
 		edge := &sqlgraph.EdgeSpec{

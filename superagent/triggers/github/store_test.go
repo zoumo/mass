@@ -110,7 +110,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	delivery.DeliveryFailures = 1
 	delivery.NextDeliveryAt = now.Add(time.Second)
 	delivery.LastDeliveryError = "core_response_unknown"
-	if err := store.saveDelivery(repo.Repository, delivery, 0); err != nil {
+	if err := writeGitHubDelivery(store.entities, repo.Repository, delivery); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
@@ -130,7 +130,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 		t.Fatalf("delivery backoff changed across restart: %+v, %v", saved, err)
 	}
 	receipt := coreclient.Receipt{Status: "duplicate", MessageID: "mass-fixture"}
-	if err := store.saveDelivery(repo.Repository, githubDeliveryState{Accepted: 1, Duplicates: 1, LastReceipt: receipt}, replayed.sequence); err != nil {
+	if err := store.finishDelivery(repo.Repository, githubDeliveryState{Accepted: 1, Duplicates: 1, LastReceipt: receipt}, replayed.sequence, ""); err != nil {
 		t.Fatal(err)
 	}
 	second, err := store.pendingHead(repo.Repository)
