@@ -271,8 +271,13 @@ token from `<dataDir>/credentials/admin.token`:
 - `GET /apis/core/v1/session-bindings/{bindingId}/runtime-evidence` returns the
   saved binding, stop evidence, and a live identity-checked `massd` snapshot.
 - `POST /apis/core/v1/session-bindings/{bindingId}/recoveries` submits recovery
-  for that binding with `operationId`, `mode`, `reconciliation` note, and
-  optional flags. See [OpenAPI](openapi.json) for request/response schemas and
+  for that binding with required fields `operationId`, `mode`, `reconciliation`
+  note, and `acceptPossibleDuplicate: true` (required for `retry`, `settle`, and
+  `replace`; omitting it or setting `false` returns HTTP 400), plus optional
+  `stopRuntime`. Before confirming `acceptPossibleDuplicate: true` (or
+  `--accept-possible-duplicate` in the `recover-input` CLI), the operator must
+  first verify whether the previous input already took effect. See
+  [OpenAPI](openapi.json) for request/response schemas and
   [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input)
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
@@ -313,9 +318,11 @@ its saved result.
 
 ## Scheduled tasks
 
-A `ScheduledTask` generates a Trigger Message (Source `core:scheduled-task`) on a
-stable Thread per activation using the same `content` blocks as Trigger Message
-submission.
+Each `ScheduledTask` reuses a single stable Thread (and its Thread subscriptions)
+across all activations, with Thread ID derived from the fixed prefix
+`core%3Ascheduled-task:` plus `task.ID`. Each activation creates a new Trigger
+Message (Source `core:scheduled-task`, using the same `content` blocks as Trigger
+Message submission) and an initial Internal Event on that Thread.
 
 ### Schedule and state
 

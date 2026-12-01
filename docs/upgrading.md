@@ -219,8 +219,27 @@ the shared receiver.
 ### Migrate `SUPERAGENT_GITHUB_TOKEN`
 
 To migrate a launch that previously set `SUPERAGENT_GITHUB_TOKEN`, configure
-`auth.tokenEnv: SUPERAGENT_GITHUB_TOKEN` under `auth` (or `triggers.github.auth`
-in Compose), or switch to `auth.tokenFile` or `auth.ghUser`. See
+`tokenEnv: SUPERAGENT_GITHUB_TOKEN` directly under `auth:` (standalone config)
+or under `triggers.github.auth:` (Compose), or switch to `tokenFile` or `ghUser`
+instead of `tokenEnv`.
+
+Standalone config:
+
+```yaml
+auth:
+  tokenEnv: SUPERAGENT_GITHUB_TOKEN
+```
+
+Compose config:
+
+```yaml
+triggers:
+  github:
+    auth:
+      tokenEnv: SUPERAGENT_GITHUB_TOKEN
+```
+
+See
 [Follow GitHub account notifications](../superagent/triggers/README.md#follow-github-account-notifications).
 
 ### Upgrade DWS Trigger state to SQLite schema v5
