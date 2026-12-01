@@ -1,0 +1,33 @@
+superagent/pkg/core/schema.go
+  s_eb2bcc1417b7c6::t_bdd01715576d4c 26-29,40-41
+superagent/pkg/core/schema/outbox-delivery-indexes.sql
+  s_eb2bcc1417b7c6::t_bdd01715576d4c 1-3
+superagent/pkg/core/store.go
+  s_eb2bcc1417b7c6::t_bdd01715576d4c 519-521,537,541,550,597-598,656
+  s_eb2bcc1417b7c6::t_f9a6e2a6f946ec 224
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_eb2bcc1417b7c6::t_334584b29f80b8 1-25,27-32,34-42,44-55,57-60,62-134,136-150,152-153,155-158,160-207
+  s_eb2bcc1417b7c6::t_f68ac13850d0ad 26,33,43,56,61,135,151,154,159
+superagent/pkg/core/outbox_channel.go
+  s_eb2bcc1417b7c6::t_bdd01715576d4c 11,59,61-63,65-115
+  s_eb2bcc1417b7c6::t_f68ac13850d0ad 60,64
+  s_eb2bcc1417b7c6::t_4068ea04ae27b8 116-117
+superagent/pkg/core/outbox_channel_test.go
+  s_eb2bcc1417b7c6::t_ad1c313151ecfd 1-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "67a419d5f393ae8e2b69a0f4446de1f6d89c07a2",
+  "prompts": {},
+  "sessions": {
+    "s_eb2bcc1417b7c6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232ae-510d-7a83-816c-649541e0fd58",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
