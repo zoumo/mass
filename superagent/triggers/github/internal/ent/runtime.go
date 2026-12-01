@@ -3,6 +3,7 @@
 package ent
 
 import (
+	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/schema"
 )
@@ -11,6 +12,12 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	pendingFields := schema.Pending{}.Fields()
+	_ = pendingFields
+	// pendingDescRejectionCode is the schema descriptor for rejection_code field.
+	pendingDescRejectionCode := pendingFields[4].Descriptor()
+	// pending.DefaultRejectionCode holds the default value on creation for the rejection_code field.
+	pending.DefaultRejectionCode = pendingDescRejectionCode.Default.(string)
 	repositoryFields := schema.Repository{}.Fields()
 	_ = repositoryFields
 	// repositoryDescBacklog is the schema descriptor for backlog field.

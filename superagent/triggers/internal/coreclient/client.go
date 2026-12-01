@@ -94,7 +94,7 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 	var failure struct {
 		Error struct {
 			Code      string `json:"code"`
-			Retryable bool   `json:"retryable"`
+			Retryable *bool  `json:"retryable"`
 		} `json:"error"`
 	}
 	if json.Unmarshal(data, &failure) != nil || failure.Error.Code == "" {
@@ -102,9 +102,17 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 	}
 	// Only expose reviewed codes, never upstream text, request bodies or credentials.
 	switch failure.Error.Code {
-	case "invalid_argument", "unauthorized", "forbidden", "not_found", "conflict", "stale_binding", "failed_precondition", "unsupported", "unavailable", "outcome_unknown":
+	case "invalid_argument", "conflict":
+		// These codes can retire a submitted message. Require a complete,
+		// consistent Core response before treating one as definitive.
+		if method == http.MethodPost && path == TriggerMessagesPath && (failure.Error.Retryable == nil ||
+			failure.Error.Code == "invalid_argument" && res.StatusCode != http.StatusBadRequest ||
+			failure.Error.Code == "conflict" && res.StatusCode != http.StatusConflict) {
+			return nil, "core_response_unknown", true
+		}
+	case "unauthorized", "forbidden", "not_found", "stale_binding", "failed_precondition", "unsupported", "unavailable", "outcome_unknown":
 	default:
 		return nil, "core_response_unknown", true
 	}
-	return nil, failure.Error.Code, failure.Error.Retryable || failure.Error.Code == "outcome_unknown"
+	return nil, failure.Error.Code, failure.Error.Retryable != nil && *failure.Error.Retryable || failure.Error.Code == "outcome_unknown"
 }

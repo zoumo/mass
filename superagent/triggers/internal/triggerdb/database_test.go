@@ -51,6 +51,32 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 	}
 }
 
+func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
+	identity := Identity{ApplicationID: 0x47485452, Version: 4, Source: "github", AccountID: "a"}
+	path := filepath.Join(t.TempDir(), "active.sqlite")
+	writer, closeWriter, err := Open(path, identity, queueSchema)
+	require.NoError(t, err)
+	t.Cleanup(closeWriter)
+	_, err = writer.ExecContext(t.Context(), `INSERT INTO pending VALUES ('queued')`)
+	require.NoError(t, err)
+	dest, initial := copyDatabaseAndWAL(t, path)
+
+	identity.Version++
+	identity.UpgradePrevious = "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"
+	require.NoError(t, CheckDestination(dest, identity))
+	assertUnchangedDatabase(t, dest, initial)
+	db, closeDB, err := Open(dest, identity, "")
+	require.NoError(t, err)
+	t.Cleanup(closeDB)
+	var payload, reason string
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT payload, reason FROM pending").Scan(&payload, &reason))
+	require.Equal(t, "queued", payload)
+	require.Empty(t, reason)
+	// The new version is visible to the immutable probe even with the writer open.
+	identity.UpgradePrevious = ""
+	require.NoError(t, CheckDestination(dest, identity))
+}
+
 func TestRejectsDatabaseWithIdentityOnlyInWAL(t *testing.T) {
 	oldPath := filepath.Join(t.TempDir(), "active.sqlite")
 	db, err := sql.Open("sqlite", oldPath)

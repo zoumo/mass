@@ -18,6 +18,8 @@ const (
 	FieldMessageID = "message_id"
 	// FieldPayload holds the string denoting the payload field in the database.
 	FieldPayload = "payload"
+	// FieldRejectionCode holds the string denoting the rejection_code field in the database.
+	FieldRejectionCode = "rejection_code"
 	// EdgeOwner holds the string denoting the owner edge name in mutations.
 	EdgeOwner = "owner"
 	// RepositoryFieldID holds the string denoting the ID field of the Repository.
@@ -39,6 +41,7 @@ var Columns = []string{
 	FieldRepository,
 	FieldMessageID,
 	FieldPayload,
+	FieldRejectionCode,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -50,6 +53,11 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
+
+var (
+	// DefaultRejectionCode holds the default value on creation for the "rejection_code" field.
+	DefaultRejectionCode string
+)
 
 // OrderOption defines the ordering options for the Pending queries.
 type OrderOption func(*sql.Selector)
@@ -67,6 +75,11 @@ func ByRepository(opts ...sql.OrderTermOption) OrderOption {
 // ByMessageID orders the results by the message_id field.
 func ByMessageID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMessageID, opts...).ToFunc()
+}
+
+// ByRejectionCode orders the results by the rejection_code field.
+func ByRejectionCode(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRejectionCode, opts...).ToFunc()
 }
 
 // ByOwnerField orders the results by owner field.

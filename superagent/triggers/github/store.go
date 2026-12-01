@@ -17,6 +17,7 @@ import (
 
 	githubent "github.com/zoumo/mass/superagent/triggers/github/internal/ent"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/pending"
+	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/triggers/github/internal/ent/ratelimit"
 	entrepository "github.com/zoumo/mass/superagent/triggers/github/internal/ent/repository"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
@@ -29,7 +30,10 @@ const (
 )
 
 //go:embed migrations/0004_bootstrap.sql
-var githubDatabaseSchema string
+var githubBootstrapSchema string
+
+//go:embed migrations/0005_delivery_rejection.sql
+var githubDeliveryRejectionSchema string
 
 //go:embed migrations/0004_due_schedule.sql
 var githubDueScheduleSchema string
@@ -55,17 +59,17 @@ type githubPendingItem struct {
 
 func githubDatabaseIdentity(c githubConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: githubDatabaseApplicationID, Version: 4,
+		ApplicationID: githubDatabaseApplicationID, Version: 5, UpgradePrevious: githubDeliveryRejectionSchema,
 		Source: githubSource, AccountID: c.AccountID,
 	}
 }
 
 func openGitHubStore(c githubConfig) (githubStore, func(), error) {
-	db, closeDB, err := triggerdb.Open(c.DatabasePath, githubDatabaseIdentity(c), githubDatabaseSchema)
+	db, closeDB, err := triggerdb.Open(c.DatabasePath, githubDatabaseIdentity(c), githubBootstrapSchema+githubDeliveryRejectionSchema)
 	if err != nil {
 		return githubStore{}, nil, err
 	}
-	// Open has validated the v4 identity and holds the database lock.
+	// Open has validated or upgraded the database and holds its lock.
 	if err := triggerdb.Transaction(db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(context.Background(), githubDueScheduleSchema)
 		return err
@@ -476,7 +480,7 @@ func githubCIStatusFor(stream githubStreamState, pullData, snapshotData []byte) 
 }
 
 func (s githubStore) pendingHead(repository string) (githubPendingItem, error) {
-	row, err := s.entities.Pending.Query().Where(pending.RepositoryEQ(repository)).Order(pending.ByID()).
+	row, err := s.entities.Pending.Query().Where(pending.RepositoryEQ(repository), pending.RejectionCodeEQ("")).Order(pending.ByID()).
 		Select(pending.FieldID, pending.FieldPayload).First(context.Background())
 	if githubent.IsNotFound(err) {
 		return githubPendingItem{}, sql.ErrNoRows
@@ -498,18 +502,22 @@ func writeGitHubDelivery(entities *githubent.Client, name string, delivery githu
 		SetDeliveryFailures(delivery.DeliveryFailures).Exec(context.Background())
 }
 
-func (s githubStore) saveDelivery(repository string, delivery githubDeliveryState, acknowledgedSequence int64) error {
+func (s githubStore) finishDelivery(repository string, delivery githubDeliveryState, sequence int64, rejectionCode string) error {
 	return triggerdb.Transaction(s.db, func(tx *sql.Tx) error {
 		entities := githubTransactionEntities(tx)
-		if acknowledgedSequence != 0 {
-			count, err := entities.Pending.Delete().Where(pending.RepositoryEQ(repository), pending.IDEQ(acknowledgedSequence)).
-				Exec(context.Background())
-			if err != nil {
-				return err
-			}
-			if count != 1 {
-				return errors.New("GitHub pending head changed")
-			}
+		match := []predicate.Pending{pending.RepositoryEQ(repository), pending.IDEQ(sequence), pending.RejectionCodeEQ("")}
+		var count int
+		var err error
+		if rejectionCode == "" {
+			count, err = entities.Pending.Delete().Where(match...).Exec(context.Background())
+		} else {
+			count, err = entities.Pending.Update().Where(match...).SetRejectionCode(rejectionCode).Save(context.Background())
+		}
+		if err != nil {
+			return err
+		}
+		if count != 1 {
+			return errors.New("GitHub pending head changed")
 		}
 		return writeGitHubDelivery(entities, repository, delivery)
 	})

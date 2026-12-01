@@ -23,6 +23,8 @@ type Pending struct {
 	MessageID string `json:"message_id,omitempty"`
 	// Payload holds the value of the "payload" field.
 	Payload []byte `json:"payload,omitempty"`
+	// RejectionCode holds the value of the "rejection_code" field.
+	RejectionCode string `json:"rejection_code,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the PendingQuery when eager-loading is set.
 	Edges        PendingEdges `json:"edges"`
@@ -58,7 +60,7 @@ func (*Pending) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case pending.FieldID:
 			values[i] = new(sql.NullInt64)
-		case pending.FieldRepository, pending.FieldMessageID:
+		case pending.FieldRepository, pending.FieldMessageID, pending.FieldRejectionCode:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -98,6 +100,12 @@ func (_m *Pending) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field payload", values[i])
 			} else if value != nil {
 				_m.Payload = *value
+			}
+		case pending.FieldRejectionCode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field rejection_code", values[i])
+			} else if value.Valid {
+				_m.RejectionCode = value.String
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -148,6 +156,9 @@ func (_m *Pending) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("payload=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Payload))
+	builder.WriteString(", ")
+	builder.WriteString("rejection_code=")
+	builder.WriteString(_m.RejectionCode)
 	builder.WriteByte(')')
 	return builder.String()
 }

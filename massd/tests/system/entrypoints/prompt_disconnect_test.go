@@ -52,7 +52,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	})
 
 	t.Run("claude_write_only", func(t *testing.T) {
-		c, peer, ref := promptDisconnectDaemon(t, "claude", "session_closed")
+		c, peer, ref := promptDisconnectDaemon(t, "claude", "")
 		healthy := openHealthyDaemonSession(t, c)
 		input := runtime.Input{Content: []events.ContentBlock{events.Text("write-only input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
@@ -77,6 +77,9 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		call.Disconnect()
 
 		assertPromptDisconnected(t, c, ref, input)
+		var stopped resource.Runtime
+		require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", &stopped))
+		require.Equal(t, "stopped", stopped.Status.State)
 		assertHealthyDaemonPrompt(t, c, healthy)
 	})
 }

@@ -46,6 +46,9 @@ export const text = (value: unknown) => typeof value === 'string' ? value : ''
 export const record = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 export const list = (value: unknown) => Array.isArray(value) ? value.map(record) : []
 
+const persistentTypes = new Set(['user.message', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result'])
+export const isPersistentEvent = (event: SessionEvent) => persistentTypes.has(event.type)
+
 export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
   return [...new Map([...history, ...live].map(event => [event.eventId, event])).values()]
 }

@@ -92,7 +92,10 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 				Repositories: []githubRepository{{Repository: "demo/kept"}, {Repository: "demo/only-future"}},
 			}
 			ctx := t.Context()
-			db, closeV4, err := triggerdb.Open(c.DatabasePath, githubDatabaseIdentity(c), githubDatabaseSchema)
+			legacyIdentity := githubDatabaseIdentity(c)
+			legacyIdentity.Version = 4
+			legacyIdentity.UpgradePrevious = ""
+			db, closeV4, err := triggerdb.Open(c.DatabasePath, legacyIdentity, githubBootstrapSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeV4)
 			const seed = `INSERT INTO github_streams (repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)

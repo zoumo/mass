@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'topic' ? 'Topic Session' : 'Worker Session'
@@ -100,7 +100,8 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
     try {
       const page = await current.history(cursor)
       if (client.current !== current) return
-      setHistory(previous => cursor ? mergeEvents(previous, page.events) : page.events)
+      // The demo generates a new single-page fixture for each connection.
+      setHistory(previous => demo ? page.events : mergeEvents(previous, page.events))
       setNext(page.next)
       setHistoryLoaded(true)
     } catch (error) {
@@ -114,7 +115,7 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
     setConnection('connecting')
     setReason('')
     setInitialWork('')
-    setLive([])
+    setLive(previous => previous.filter(isPersistentEvent))
     setPending({})
     setAnswered({})
     locks.current.clear()

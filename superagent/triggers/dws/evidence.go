@@ -153,20 +153,20 @@ func (s *sendEvidenceStore) put(a sendEvidence) error {
 	if err := s.checkRef(a); err != nil {
 		return err
 	}
-	if err := writeEvidence(s.path, a.sendKey()+".json", a); err != nil {
+	if err := writeDurableJSON(filepath.Join(s.path, a.sendKey()+".json"), ".pending-*", a); err != nil {
 		return err
 	}
 	s.index(a)
 	return nil
 }
 
-func writeEvidence(path, name string, value any) error {
-	dir, err := os.Open(path)
+func writeDurableJSON(path, tempPattern string, value any) error {
+	dir, err := os.Open(filepath.Dir(path))
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	file, err := os.CreateTemp(path, ".pending-*")
+	file, err := os.CreateTemp(dir.Name(), tempPattern)
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func writeEvidence(path, name string, value any) error {
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(path, name)); err != nil {
+	if err := os.Rename(file.Name(), path); err != nil {
 		return err
 	}
 	return dir.Sync()

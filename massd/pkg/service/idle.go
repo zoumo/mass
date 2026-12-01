@@ -30,6 +30,9 @@ func (systemClock) AfterFunc(delay time.Duration, callback func()) Timer {
 }
 
 type Options struct {
+	// ObserverCapacity bounds sessions with registered external handlers or subscriptions.
+	// A nonpositive value selects the default service budget.
+	ObserverCapacity   int
 	InteractionPolicy  InteractionPolicy
 	SessionIdleTimeout time.Duration
 	Clock              Clock

@@ -145,7 +145,11 @@ func TestOpenWithoutInputObservesNativeExit(t *testing.T) {
 			}
 			require.Error(t, opened.Observation.Err(), "unexpected native exit must not be reported as normal completion")
 			requireProcessReaped(t, dir)
-			require.Error(t, driver.CloseSession(ctx, opened.SessionID), "an exited native process has no successful close proof")
+			closeErr := driver.CloseSession(ctx, opened.SessionID)
+			require.ErrorIs(t, closeErr, runtime.ErrResourcesReleased)
+			var terminal *nativeclaude.Error
+			require.ErrorAs(t, closeErr, &terminal, "preserve the terminal failure after release")
+			require.NoError(t, driver.Stop(ctx))
 		})
 	}
 }
@@ -201,7 +205,7 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := driver.Stop(cleanup); err != nil {
-			t.Logf("owned driver terminal stop result: %v", err)
+			t.Errorf("owned driver terminal stop result: %v", err)
 		}
 		if _, err := os.Stat(filepath.Join(dir, "pid")); err == nil {
 			requireProcessReaped(t, dir)

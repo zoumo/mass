@@ -118,9 +118,19 @@ func normalized(types []string) ([]string, error) {
 }
 
 func (s *Store) ListHistory(id string, q store.HistoryQuery) (store.HistoryPage, error) {
+	snapshot, err := s.readHistory(id, q, maxHistoryRows, maxHistoryBytes)
+	if err != nil {
+		return store.HistoryPage{}, err
+	}
+	return snapshot.decode()
+}
+
+// Copy the selected payloads and their pagination metadata from one committed
+// view. JSON decoding only needs these owned bytes, not the writer mutex.
+func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxBytes int64) (historySnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	empty := store.HistoryPage{}
+	empty := historySnapshot{}
 	if err := s.usable(false); err != nil {
 		return empty, err
 	}
@@ -172,7 +182,7 @@ func (s *Store) ListHistory(id string, q store.HistoryQuery) (store.HistoryPage,
 		return empty, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlHistory(tx, id, types, start, limit)
+	return s.sqlHistory(tx, id, types, start, limit, maxRows, maxBytes)
 }
 
 // GetSyncProgress reads the same committed view as history queries.

@@ -846,11 +846,17 @@ func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string) 
 	defer ticker.Stop()
 	for {
 		receipt, err := run.driver.Cancel(ctx, id)
-		if err != nil && !errors.Is(err, runtime.ErrFailedPrecondition) {
-			return errors.Join(err, run.driver.CloseSession(ctx, id))
-		}
 		if err != nil || receipt.Result == "noActiveWork" {
-			return run.driver.CloseSession(ctx, id)
+			closeErr := run.driver.CloseSession(ctx, id)
+			// A terminal session failure can outlive its resources. The driver
+			// supplies release proof only after draining its accepted events.
+			if errors.Is(closeErr, runtime.ErrResourcesReleased) {
+				return nil
+			}
+			if err != nil && !errors.Is(err, runtime.ErrFailedPrecondition) {
+				return errors.Join(err, closeErr)
+			}
+			return closeErr
 		}
 		select {
 		case <-ctx.Done():
