@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,65 @@ func (s *Server) readOutboxDelivery(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	s.write(w, http.StatusOK, result)
+}
+
+// Each branch applies the account and cursor before taking its first rows.
+// Pin both indexes so SQLite cannot use a rowid range scan to satisfy ORDER BY.
+// The retry index limits the sort to due failures. The page bounds payload
+// projection to the rows returned by the merge.
+const outboxDeliveryPage = `WITH pending AS (
+ SELECT rowid AS seq FROM outbox INDEXED BY outbox_delivery_pending
+ WHERE status='pending' AND rowid>? AND rowid<=?` + channelOutboxScope + `
+ ORDER BY rowid LIMIT ?
+), retry AS (
+ SELECT rowid AS seq FROM outbox INDEXED BY outbox_delivery_retry
+ WHERE status='failed' AND json_extract(receipt,'$.retryAt') IS NOT NULL
+ AND json_extract(receipt,'$.retryAt')<=? AND rowid>? AND rowid<=?` + channelOutboxScope + `
+ ORDER BY rowid LIMIT ?
+), page AS (
+ SELECT seq FROM pending UNION ALL SELECT seq FROM retry ORDER BY seq LIMIT ?
+)
+SELECT ` + channelOutboxProjection + `,printf('%020d',page.seq),outbox.id
+ FROM page CROSS JOIN outbox ON outbox.rowid=page.seq ORDER BY page.seq`
+
+func (s *Store) listOutboxDelivery(ctx context.Context, source Source, token string, limit int) (Page, error) {
+	p := Page{Items: []json.RawMessage{}}
+	c := cursor{
+		Kind: "outbox",
+		Scope: strings.ReplaceAll(url.PathEscape(source.Source), ":", "%3A") + ":" +
+			strings.ReplaceAll(url.PathEscape(source.AccountID), ":", "%3A"),
+	}
+	var after int64
+	if token != "" {
+		if err := c.resume(token); err != nil {
+			return p, err
+		}
+		// Keep the existing cursor format. Compare the stored rowid as an integer.
+		var err error
+		after, err = strconv.ParseInt(c.At, 10, 64)
+		if err != nil || after < 1 || after > c.Upper {
+			return p, problem("invalid_argument", "invalid or mismatched cursor")
+		}
+	}
+
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return p, storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Bind the high-water mark and the first page to the same read snapshot.
+	if token == "" {
+		if err := tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(rowid),0) FROM outbox").Scan(&c.Upper); err != nil {
+			return p, storageError()
+		}
+	}
+
+	args := []any{
+		after, c.Upper, source.Source, source.AccountID, limit + 1,
+		outboxNow().Format(utcTimestamp), after, c.Upper, source.Source, source.AccountID, limit + 1,
+		limit + 1,
+	}
+	return readListPage(ctx, tx, outboxDeliveryPage, args, limit, c)
 }
 
 type outboxWriteReceipt struct {

@@ -221,6 +221,7 @@ func OpenStore(c Config, options TelemetryOptions) (_ *Store, retErr error) {
 		if _, err := tx.ExecContext(ctx, queryIndexSchema); err != nil {
 			return nil, storageError()
 		}
+		commitGate("query_indexes_before_commit")
 	}
 	if ctx.Err() != nil {
 		return nil, storageError()
@@ -515,13 +516,12 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if limit < 1 || limit > 200 {
 		return p, problem("invalid_argument", "limit must be between 1 and 200")
 	}
+	if source != nil {
+		return s.listOutboxDelivery(ctx, *source, token, limit)
+	}
 	scopeID := ""
 	if binding != nil {
 		scopeID = binding.ID
-	}
-	if source != nil {
-		scopeID = strings.ReplaceAll(url.PathEscape(source.Source), ":", "%3A") + ":" +
-			strings.ReplaceAll(url.PathEscape(source.AccountID), ":", "%3A")
 	}
 	var parentColumn, parent string
 	var relatedFilter string
@@ -534,11 +534,11 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case q.TopicID != "" && q.IssueID == "" && binding == nil && kind == "outbox":
 		parentColumn, parent = "related_topic", q.TopicID
 		relatedFilter = "message_id IN (SELECT message_id FROM topic_message_history WHERE topic_id=?)"
-	case q.IssueID != "" && q.TopicID == "" && binding == nil && source == nil && kind == "internal-events":
+	case q.IssueID != "" && q.TopicID == "" && binding == nil && kind == "internal-events":
 		parentColumn, parent = "referenced_issue", q.IssueID
 		relatedFilter = `EXISTS (SELECT 1 FROM json_each(refs) ref
  WHERE CASE json_extract(ref.value,'$.kind') WHEN 'issue' THEN json_extract(ref.value,'$.id') ELSE json_extract(ref.value,'$.issue_id') END=?)`
-	case q.IssueID != "" && q.TopicID == "" && kind == "session-bindings" && binding == nil && source == nil:
+	case q.IssueID != "" && q.TopicID == "" && kind == "session-bindings" && binding == nil:
 		parentColumn, parent = "owner_id", q.IssueID
 		relatedFilter = "role='issue' AND owner_id=?"
 	case q.IssueID != "" && q.TopicID == "" && kind == "pull-requests":
@@ -547,7 +547,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, problem("invalid_argument", "unsupported topicId or issueId filter; use only one parent")
 	}
 	taskHistory := q.Source != "" || q.ScheduledTaskID != ""
-	if taskHistory && (kind != "messages" || binding != nil || source != nil) {
+	if taskHistory && (kind != "messages" || binding != nil) {
 		return p, problem("invalid_argument", "source and scheduledTaskId filter Operator Trigger Message history")
 	}
 	hasOwnerFilter := q.OwnerType != "" || q.OwnerID != ""
@@ -594,8 +594,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, problem("invalid_argument", "threadId filters Messages, subscriptions and Outbox")
 	}
 	if q.MessageID != "" {
-		materialFilter := kind == "issues" && binding == nil && source == nil
-		internalEventFilter := kind == "internal-events" && binding == nil && source == nil
+		materialFilter := kind == "issues" && binding == nil
+		internalEventFilter := kind == "internal-events" && binding == nil
 		if parent != "" || (!materialFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
 			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
@@ -640,9 +640,6 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if kind == "internal-events" && q.MessageID != "" {
 		projection = routingEventProjection
 	}
-	if source != nil {
-		projection = channelOutboxProjection
-	}
 	if q.preview {
 		previewKind := kind
 		if kind == "internal-events" && table == "routing_events" {
@@ -656,7 +653,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if taskHistory {
 		projection = "json_patch(" + projection + ",json_object('scheduledTaskId',scheduled_task_id))"
 	}
-	if q.observerTrace && s.hasTraceAssociations && binding == nil && source == nil {
+	if q.observerTrace && s.hasTraceAssociations && binding == nil {
 		projection = observerTraceProjection(kind, idCol, projection)
 	}
 	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table + " WHERE seq<=?"
@@ -714,11 +711,6 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	}
 	query += scope
 	args = append(args, scopeArgs...)
-	if source != nil {
-		query += channelOutboxScope + ` AND (outbox.status='pending'
- OR (outbox.status='failed' AND json_extract(outbox.receipt,'$.retryAt')<=?))`
-		args = append(args, source.Source, source.AccountID, outboxNow().Format(utcTimestamp))
-	}
 	query += " ORDER BY " + timeCol + order + "," + idCol + order + " LIMIT ?"
 	args = append(args, limit+1)
 	return readListPage(ctx, tx, query, args, limit, c)
