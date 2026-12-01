@@ -1,0 +1,73 @@
+docs/upgrading.md
+  s_e7fe126ef0988f::t_f6db81dbfb4e46 113-123
+superagent/API.md
+  s_e7fe126ef0988f::t_842949d6c5b40d 370-378
+superagent/README.md
+  s_e7fe126ef0988f::t_50f67d834238fe 52-53
+superagent/config.example.yaml
+  s_e7fe126ef0988f::t_ceaf7cd44c5d6e 2
+superagent/docs/role-mcp.md
+  s_e7fe126ef0988f::t_1b4c0b6bf2c1e3 198-202
+superagent/openapi.json
+  s_e7fe126ef0988f::t_e05f72cc9ef91f 1820,4433,10020-10081
+superagent/pkg/core/execution.go
+  s_e7fe126ef0988f::t_c3e81840a9df1d 181,196
+superagent/pkg/core/http_core_read.go
+  s_e7fe126ef0988f::t_0a4df785369093 117-119,131
+superagent/pkg/core/mcp_mutations.go
+  s_e7fe126ef0988f::t_31debdb1234cbf 109,159-160,215-216,259-266
+superagent/pkg/core/mcp_query.go
+  s_e7fe126ef0988f::t_115ccacaad3100 103,113
+superagent/pkg/core/mcp_tools.go
+  s_e7fe126ef0988f::t_4d6a5d5a0ea673 50,103,106
+superagent/pkg/core/pull_request.go
+  s_e7fe126ef0988f::t_ed105f091f50d5 6,12,16,19,21,25-30,33-44,47-50,53-54
+superagent/pkg/core/pull_request_migration.go
+  s_e7fe126ef0988f::t_36fd5636204425 1-173
+superagent/pkg/core/pull_request_migration_test.go
+  s_e7fe126ef0988f::t_1bc0b6557b1eb6 1-90
+superagent/pkg/core/roles.go
+  s_e7fe126ef0988f::t_9fe25a38a984cf 165
+superagent/pkg/core/routing.go
+  s_e7fe126ef0988f::t_4c63fabf156345 13-28
+superagent/pkg/core/store.go
+  s_e7fe126ef0988f::t_97dfaa0819c0af 31,35,148-152,154-161,163,192,197-208,342,552,655-656
+superagent/pkg/core/work.go
+  s_e7fe126ef0988f::t_4b763478dbf011 29-50
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_e7fe126ef0988f::t_7e6ec27dd27f7d 148,156,158,182,230,245
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_e7fe126ef0988f::t_cc68069332e64f 103,130,135,156
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_e7fe126ef0988f::t_d8a827484f66fd 1-92
+superagent/tests/componentintegration/core/pull_request_migration_process_test.go
+  s_e7fe126ef0988f::t_8196a0171b0bd7 1-162
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_e7fe126ef0988f::t_55378834cea696 41,44,59,69,72-92,130,132,135-140,146,155,164,180,182-183,218,222
+superagent/tests/componentintegration/core/topic_list_process_test.go
+  s_e7fe126ef0988f::t_c40807a7c6ab6a 101
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_e7fe126ef0988f::t_59fa6d6244aea1 63
+superagent/web/src/observe/IssueView.tsx
+  s_e7fe126ef0988f::t_421558bfe6d248 175
+superagent/web/src/observe/TopicView.tsx
+  s_e7fe126ef0988f::t_7e8c5901c65c2e 214-217,219
+superagent/web/tests/pull-requests.spec.ts
+  s_e7fe126ef0988f::t_a17f7cdbc12f63 9,24-25,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8fc89f2aa715f4081a3612b457756d7a3a734026",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
