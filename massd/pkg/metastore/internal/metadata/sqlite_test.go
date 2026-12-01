@@ -237,7 +237,7 @@ func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
 			name:     "cross-namespace continuation with filters",
 			filter:   resource.SessionQuery{RuntimeRef: "codex", State: "offline"},
 			position: sessionPosition{Namespace: "one", Name: "a"},
-			plan:     "SEARCH session USING INDEX session_name ((namespace,name)>(?,?))",
+			plan:     "SEARCH session USING INDEX session_runtime_name (runtime_ref=? AND (namespace,name)>(?,?))",
 		},
 		{
 			name:     "namespace continuation",
@@ -264,23 +264,28 @@ func TestSQLiteSessionPageUsesNameIndex(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			query, args := sessionPageSQL(test.filter, test.position, 10)
-			rows, err := s.sql.conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
-			require.NoError(t, err)
-			defer func() { require.NoError(t, rows.Close()) }()
-			var details []string
-			for rows.Next() {
-				var id, parent, unused int
-				var detail string
-				require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
-				details = append(details, detail)
-			}
-			require.NoError(t, rows.Err())
-			plan := strings.Join(details, "\n")
+			plan := explainSessionPage(t, s, test.filter, test.position, 10)
 			require.Contains(t, plan, test.plan)
 			require.NotContains(t, plan, "TEMP B-TREE")
 		})
 	}
+}
+
+func explainSessionPage(t *testing.T, s *Store, filter resource.SessionQuery, after sessionPosition, limit int) string {
+	t.Helper()
+	query, args := sessionPageSQL(filter, after, limit)
+	rows, err := s.sql.conn.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, rows.Close()) }()
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		details = append(details, detail)
+	}
+	require.NoError(t, rows.Err())
+	return strings.Join(details, "\n")
 }
 
 func TestSQLiteRejectsNonBooleanArchiveColumn(t *testing.T) {

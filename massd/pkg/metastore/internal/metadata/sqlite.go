@@ -26,6 +26,8 @@ const (
 	authorityMarker         = ".metadata-sqlite.json"
 )
 
+const sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
+
 //go:embed migrations/003_authority.sql
 var authorityDDL string
 
@@ -137,7 +139,7 @@ func (s *Store) openSQL() error {
 		if err := s.initializeSQL(ctx); err != nil {
 			return err
 		}
-		return s.validateSQL(authorityFormat)
+		return s.validateSQL(ctx, authorityFormat, false)
 	}
 	format, err := readAuthorityMarker(marker)
 	if err != nil {
@@ -146,7 +148,7 @@ func (s *Store) openSQL() error {
 	if err := s.sql.connect(ctx, path, s.readOnly); err != nil {
 		return err
 	}
-	return s.validateSQL(format)
+	return s.validateSQL(ctx, format, !s.readOnly)
 }
 
 func readAuthorityMarker(path string) (int, error) {
@@ -189,7 +191,7 @@ func (s *Store) initializeSQL(ctx context.Context) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err = tx.ExecContext(ctx, authorityDDL); err != nil {
+	if _, err = tx.ExecContext(ctx, authorityDDL+sessionRuntimeNameIndexDDL); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO authority VALUES(?,?)", authorityFormat, uuid.NewString()); err != nil {
@@ -201,9 +203,8 @@ func (s *Store) initializeSQL(ctx context.Context) error {
 	return fileio.SyncDirectory(s.dir)
 }
 
-func (s *Store) validateSQL(markerFormat int) error {
-	ctx := context.Background()
-	tx, err := s.sql.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+func (s *Store) validateSQL(ctx context.Context, markerFormat int, installRuntimeIndex bool) error {
+	tx, err := s.sql.conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: !installRuntimeIndex})
 	if err != nil {
 		return err
 	}
@@ -212,7 +213,15 @@ func (s *Store) validateSQL(markerFormat int) error {
 	if err != nil {
 		return err
 	}
+	if installRuntimeIndex {
+		if _, err := tx.ExecContext(ctx, sessionRuntimeNameIndexDDL); err != nil {
+			return fmt.Errorf("install SQLite Session Runtime index: %w", err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
+		if installRuntimeIndex {
+			return fmt.Errorf("commit SQLite Session Runtime index: %w", err)
+		}
 		return err
 	}
 	s.sql.cursorKey = cursorKey
