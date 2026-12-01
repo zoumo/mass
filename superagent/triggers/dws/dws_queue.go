@@ -59,11 +59,21 @@ func newDWSQueue(db *sql.DB, accountID string) dwsQueue {
 	return dwsQueue{db: db, client: queueent.NewClient(queueent.Driver(driver)), accountID: accountID}
 }
 
+const rejectedSubmission = "failure IS NOT NULL AND failure NOT IN ('outbound_echo','released')"
+
+func (q dwsQueue) rejected(messageID string) (bool, error) {
+	var rejected bool
+	err := q.db.QueryRowContext(context.Background(), `SELECT EXISTS (
+		SELECT 1 FROM dws_submissions WHERE account_id=? AND native_message_id=? AND `+rejectedSubmission+`)`,
+		q.accountID, messageID).Scan(&rejected)
+	return rejected, err
+}
+
 // Read both status counts in one SQLite snapshot.
 func (q dwsQueue) counts() (pending, failed int, err error) {
 	err = q.db.QueryRowContext(context.Background(), `SELECT
 		(SELECT count(*) FROM dws_submissions WHERE failure IS NULL),
-		(SELECT count(*) FROM dws_submissions WHERE failure IS NOT NULL AND failure NOT IN ('outbound_echo','released'))`).
+		(SELECT count(*) FROM dws_submissions WHERE `+rejectedSubmission+`)`).
 		Scan(&pending, &failed)
 	return pending, failed, err
 }
