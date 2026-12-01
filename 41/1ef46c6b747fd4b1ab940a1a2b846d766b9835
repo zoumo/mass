@@ -1,0 +1,29 @@
+massd/pkg/runtime/claude/driver.go
+  s_07a9deeb6eb754::t_310ad067e97e30 91-100,376-380,503,506-511,516,530-537,557-558,561
+  s_07a9deeb6eb754::t_29f43e5c54092c 559-560,562-563,581,727-739,749
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_07a9deeb6eb754::t_310ad067e97e30 12,112-140
+  s_07a9deeb6eb754::t_b06459875a6319 141
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_07a9deeb6eb754::t_fb4e23c68458ac 148-152,208
+massd/pkg/service/lifecycle.go
+  s_07a9deeb6eb754::t_e4ae6553e33a03 850-859
+massd/tests/componentintegration/failure_test.go
+  s_07a9deeb6eb754::t_adf96ed189e684 172-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "411ef46c6b747fd4b1ab940a1a2b846d766b9835",
+  "prompts": {},
+  "sessions": {
+    "s_07a9deeb6eb754": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-ec1b-7741-a312-7ad7702e8682",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
