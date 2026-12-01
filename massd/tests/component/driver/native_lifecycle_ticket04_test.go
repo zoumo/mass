@@ -2,6 +2,8 @@ package drivercontract_test
 
 import (
 	"context"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -401,9 +403,23 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	require.Error(t, err)
 	require.NotErrorIs(t, err, context.Canceled, "caller cancellation must not replace the SDK close result")
 
+	require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
+	require.Error(t, d.Stop(fixture.Context(t)), "backlogged events still belong to this runtime")
+
+	// Keep the stream consumer active through the final routing acknowledgement.
+	drain := fixture.Context(t)
+	stopped := make(chan error, 1)
+	closed := make(chan error, 1)
+	go func() {
+		closed <- d.CloseSession(drain, opened.SessionID)
+		stopped <- d.Stop(drain)
+	}()
 	count := 0
-	for count < 160 {
-		e, nextErr := stream.Next(fixture.Context(t))
+	for {
+		e, nextErr := stream.Next(drain)
+		if errors.Is(nextErr, io.EOF) {
+			break
+		}
 		require.NoError(t, nextErr)
 		if _, ok := e.Event.Payload().(events.AgentMessage); ok {
 			count++
@@ -411,6 +427,6 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	}
 	require.Equal(t, 160, count, "SDK close must not discard admitted facts")
 
-	err = d.CloseSession(fixture.Context(t), opened.SessionID)
-	require.Error(t, err, "unexpected native EOF must retain release responsibility")
+	require.ErrorIs(t, <-closed, runtime.ErrResourcesReleased)
+	require.NoError(t, <-stopped)
 }

@@ -126,7 +126,9 @@ func TestTerminalCloseRequiresEventDrainBeforeStop(t *testing.T) {
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
-	require.ErrorIs(t, driver.CloseSession(canceled, "native"), context.Canceled)
+	pending := driver.CloseSession(canceled, "native")
+	require.ErrorIs(t, pending, terminal)
+	require.NotErrorIs(t, pending, runtime.ErrResourcesReleased)
 	require.Error(t, driver.Stop(t.Context()), "the consumer has not acknowledged the event")
 	require.Zero(t, provider.stops)
 

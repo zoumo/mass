@@ -3,6 +3,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -520,11 +521,11 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		select {
 		case <-s.relay.Done():
 		case <-ctx.Done():
-			return ctx.Err()
+			return cmp.Or(closeErr, ctx.Err())
 		}
 	}
 	if err := d.pipe.Flush(ctx); err != nil {
-		return err
+		return cmp.Or(closeErr, err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
