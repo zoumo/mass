@@ -88,14 +88,16 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 }
 
 type session struct {
-	interactions agentrelay.Interactions
-	command      sync.Mutex
-	closeOnce    sync.Once
-	closeErr     error
-	native       agent.Session
-	relay        *agentrelay.Relay
-	address      runtime.Address
-	source       events.Source
+	interactions    agentrelay.Interactions
+	command         sync.Mutex
+	closeOnce       sync.Once
+	closeErr        error
+	nativeReleased  bool
+	drainedCloseErr error // terminal Close result after event drain, guarded by Driver.mu
+	native          agent.Session
+	relay           *agentrelay.Relay
+	address         runtime.Address
+	source          events.Source
 
 	mu           sync.Mutex
 	closing      bool
@@ -371,7 +373,11 @@ func sessionOpenOptions(spec runtime.SessionSpec, mcpConfig claudeMCPConfig) age
 }
 
 func (s *session) closeNative(ctx context.Context) error {
-	s.closeOnce.Do(func() { s.closeErr = mapClaudeError(s.native.Close(context.WithoutCancel(ctx))) })
+	s.closeOnce.Do(func() {
+		err := s.native.Close(context.WithoutCancel(ctx))
+		s.nativeReleased = err == nil || releasedClaudeClose(err)
+		s.closeErr = mapClaudeError(err)
+	})
 	return s.closeErr
 }
 
@@ -493,15 +499,21 @@ func (d *Driver) AnswerInteraction(ctx context.Context, id, ref string, answer a
 func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	d.mu.Lock()
 	s := d.sessions[id]
-	d.mu.Unlock()
 	if s == nil {
+		d.mu.Unlock()
 		return nil
 	}
+	if s.drainedCloseErr != nil {
+		err := s.drainedCloseErr
+		d.mu.Unlock()
+		return err
+	}
+	d.mu.Unlock()
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()
 	closeErr := s.closeNative(ctx)
-	if closeErr != nil {
+	if !s.nativeReleased {
 		return closeErr
 	}
 	if s.relay != nil {
@@ -515,10 +527,17 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		return err
 	}
 	d.mu.Lock()
+	defer d.mu.Unlock()
+	if closeErr != nil {
+		// Keep the SDK failure readable by repeated CloseSession calls until Stop.
+		if s.drainedCloseErr == nil {
+			s.drainedCloseErr = errors.Join(closeErr, runtime.ErrResourcesReleased)
+		}
+		return s.drainedCloseErr
+	}
 	if d.sessions[id] == s {
 		delete(d.sessions, id)
 	}
-	d.mu.Unlock()
 	return nil
 }
 
@@ -535,7 +554,13 @@ func (d *Driver) Stop(ctx context.Context) error {
 		d.mu.Unlock()
 		return errors.New("driver stopping")
 	}
-	if len(d.sessions) != 0 || d.opening != 0 || d.loading != 0 {
+	for _, s := range d.sessions {
+		if s.drainedCloseErr == nil {
+			d.mu.Unlock()
+			return errors.New("close sessions before stopping")
+		}
+	}
+	if d.opening != 0 || d.loading != 0 {
 		d.mu.Unlock()
 		return errors.New("close sessions before stopping")
 	}
@@ -553,6 +578,7 @@ func (d *Driver) Stop(ctx context.Context) error {
 	d.mu.Lock()
 	d.stopping = false
 	d.stopped = true
+	clear(d.sessions)
 	d.stopErr = stopErr
 	d.mu.Unlock()
 	d.pipe.End(nil)
@@ -698,6 +724,19 @@ func mapClaudeError(err error) error {
 	}
 }
 
+// Claude Close waits for native cleanup before returning the session terminal.
+// Reject an unrecognized or joined close result and any incomplete shutdown.
+//
+//nolint:errorlint // Only the exact SDK close result proves release.
+func releasedClaudeClose(err error) bool {
+	closeErr, ok := err.(*agent.Error)
+	if !ok || closeErr == nil || !strings.HasPrefix(closeErr.Reason, "close_") {
+		return false
+	}
+	terminal, ok := closeErr.Cause.(*nativeclaude.Error)
+	return ok && terminal != nil && terminal.Op == "session" && !errors.Is(terminal, nativeclaude.ErrShutdownTimeout)
+}
+
 //nolint:errorlint // Inspect each error-tree node so a matching branch cannot hide another failed close.
 func failedNativeCleanup(err error) bool {
 	if errors.Is(err, nativeclaude.ErrShutdownTimeout) {
@@ -707,8 +746,7 @@ func failedNativeCleanup(err error) bool {
 		// SDK Close waits for cleaned before returning the session terminal.
 		// Its business outcome may still be unknown; only shutdown timeout
 		// indicates unfinished cleanup. Separate close failures remain checked.
-		terminal, ok := native.Cause.(*nativeclaude.Error)
-		return !ok || terminal.Op != "session"
+		return !releasedClaudeClose(native)
 	}
 	if joined, ok := err.(interface{ Unwrap() []error }); ok {
 		return slices.ContainsFunc(joined.Unwrap(), failedNativeCleanup)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
+	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -107,4 +108,34 @@ func TestCloseAfterNaturalEOFSettlesDrainedOwnership(t *testing.T) {
 	require.NoError(t, driver.Stop(t.Context()))
 	require.Equal(t, 1, provider.stops)
 	require.NoError(t, driver.CloseSession(t.Context(), "native"))
+}
+
+func TestTerminalCloseRequiresEventDrainBeforeStop(t *testing.T) {
+	terminal := &nativeclaude.Error{Op: "session", Err: nativeclaude.ErrUnexpectedEOF}
+	native := &closeResultSession{err: &agent.Error{Reason: "close_failed", Cause: terminal}}
+	provider := &lifecycleProvider{}
+	pipe := events.NewEventPipe(1)
+	driver := &Driver{provider: provider, pipe: pipe, sessions: map[string]*session{"native": {native: native}}, cancel: func() {}}
+	control := events.LoadControl{
+		StreamRoute: events.StreamRoute{Namespace: "one", SessionName: "ended", SessionID: "native", Source: events.NewSource()},
+		LoadID:      "load", Phase: "failed",
+	}
+	require.NoError(t, pipe.SendLoadControl(t.Context(), control))
+	_, err := pipe.Next(t.Context())
+	require.NoError(t, err)
+
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, driver.CloseSession(canceled, "native"), context.Canceled)
+	require.Error(t, driver.Stop(t.Context()), "the consumer has not acknowledged the event")
+	require.Zero(t, provider.stops)
+
+	_, err = pipe.Next(canceled) // A new read acknowledges the previous delivery.
+	require.ErrorIs(t, err, context.Canceled)
+	closeErr := driver.CloseSession(t.Context(), "native")
+	require.ErrorIs(t, closeErr, runtime.ErrResourcesReleased)
+	require.ErrorIs(t, closeErr, terminal)
+	require.Same(t, closeErr, driver.CloseSession(t.Context(), "native"))
+	require.Equal(t, 1, native.closes)
+	require.NoError(t, driver.Stop(t.Context()))
 }

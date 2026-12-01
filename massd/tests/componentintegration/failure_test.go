@@ -169,6 +169,18 @@ func (s *failureSuite) disconnect(kind string) {
 	_, err = s.svc.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not resend")}})
 	s.Require().Error(err)
 	_, err = s.svc.StopRuntime(fixture.Context(s.T()), "agent")
+	if kind == "claude" {
+		s.Require().NoError(err)
+		s.unknown = false
+		stopped, err := s.svc.GetRuntime("agent")
+		s.Require().NoError(err)
+		s.Equal("stopped", stopped.Status.State)
+		closed, err := s.svc.GetSession(ref)
+		s.Require().NoError(err)
+		s.Equal(events.SessionState("offline"), closed.Status.State)
+		s.Equal(resource.SessionReasonOwnerReleased, closed.Status.Reason)
+		return
+	}
 	s.Require().Error(err)
 	r, err := s.svc.GetRuntime("agent")
 	s.Require().NoError(err)
