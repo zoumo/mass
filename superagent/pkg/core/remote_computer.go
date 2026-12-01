@@ -165,22 +165,23 @@ func (c Config) applySessionTools(b SessionBinding, spec *resource.SessionSpec) 
 		managed = append(slices.DeleteFunc(slices.Clone(*spec.MCPServers), isManagedMCPServer), managed...)
 	}
 	spec.MCPServers = &managed
-	if spec.Features != nil || c.RemoteComputer != nil {
-		features := runtime.CloneSessionFeatures(spec.Features)
-		if features == nil {
-			features = new(runtime.SessionFeatures)
+	if spec.Tools != nil || c.RemoteComputer != nil {
+		tools := runtime.CloneToolOptions(spec.Tools)
+		if tools == nil {
+			tools = new(runtime.ToolOptions)
 		}
-		features.RestrictLocalTools = nil
+		tools.RestrictLocal = nil
 		if c.RemoteComputer != nil {
-			features.RestrictLocalTools = new(true)
+			tools.RestrictLocal = new(true)
 		}
-		spec.Features = features
+		spec.Tools = tools
 	}
 	return nil
 }
 
 func (c Config) matchesSessionTools(b SessionBinding, spec resource.SessionSpec) bool {
-	if (spec.Features != nil && spec.Features.RestrictLocalToolsEnabled()) != (c.RemoteComputer != nil) || spec.MCPServers == nil {
+	restrictLocal := spec.Tools != nil && spec.Tools.RestrictLocal != nil && *spec.Tools.RestrictLocal
+	if restrictLocal != (c.RemoteComputer != nil) || spec.MCPServers == nil {
 		return false
 	}
 	expected, err := c.managedMCPServers(b)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -47,8 +48,8 @@ type RouteDriver struct {
 
 func (d *RouteDriver) Events() (events.Stream, error) { return d.Pipe, nil }
 
-func (*RouteDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (*RouteDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *RouteDriver) OpenSession(_ context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -61,7 +62,7 @@ func (d *RouteDriver) OpenSession(_ context.Context, a runtime.Address, _ runtim
 	}
 	id, source := a.Namespace+"/"+a.SessionName, events.NewSource()
 	d.Sources[id] = source
-	return runtime.DriverSession{SessionID: id, Source: source, Capabilities: runtime.Capabilities{"textInput": true}}, nil
+	return runtime.DriverSession{SessionID: id, Source: source}, nil
 }
 
 func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -72,7 +73,7 @@ func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Addr
 	}
 	source := events.NewSource()
 	d.Sources[id] = source
-	return runtime.DriverSession{SessionID: id, Source: source, Capabilities: runtime.Capabilities{"textInput": true}}, nil
+	return runtime.DriverSession{SessionID: id, Source: source}, nil
 }
 
 func (*RouteDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {

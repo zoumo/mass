@@ -26,9 +26,11 @@ Core sends the configured execution values to MASS; an omitted `model` or
 `effort` leaves that setting to the Agent.
 
 New and replacement Router, Topic, and Issue Sessions use
-`config.permissionPreset: fullAccess` and `features.agentQuestions: false`,
-overriding the Runtime default for native questions. An existing Session keeps
-its saved spec when resumed or reused. Router and Topic use the Outbox to
+`config.permissionPreset: fullAccess` and `tools.elicitation: false`.
+This tool option overrides the Runtime default for built-in Agent questions.
+The SDK handles MCP form and URL elicitation through their own capabilities.
+An existing Session keeps its saved spec when resumed or reused.
+Router and Topic use the Outbox to
 request clarification and receive answers through incoming Messages; Issue
 Sessions submit a `blocked` Report when they need user input, and Topic follows
 up through the Outbox.

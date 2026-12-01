@@ -53,8 +53,9 @@ Core creates schema 29 in an empty `dataDir`. To restart an existing instance,
 stop its current owner and start Core with the same `dataDir`. After `/readyz`
 succeeds, read a previously accepted receipt by `sourceMessageId` with the
 original Source and Account ID. If two Core installations share `massd`, give
-them distinct `sessions.namespace` values. For schema 28 upgrades and earlier
-releases, see [Upgrading MASS](../docs/upgrading.md#upgrade-core-sqlite-schema-from-28-to-29).
+them distinct `sessions.namespace` values.
+For this contract upgrade, follow [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools).
+For earlier releases, see [Core upgrades](../docs/upgrading.md#superagent-core-upgrades).
 
 For a fresh Trigger database or a restart, follow the
 [Trigger data path instructions](triggers/README.md#replace-deployed-triggers).
@@ -165,9 +166,11 @@ Relative file paths start at the Core or Compose YAML directory.
 Core injects the `superagent` HTTP MCP at `/apis/mcp/core_tools` for Router,
 Topic, and Issue Sessions. With CUA enabled, Core injects the `cua-mcp` HTTP
 MCP at `/apis/mcp/cua` for Topic and Issue. Call `list_computers` in a Topic or
-Issue Session and confirm the target ID appears. Router, Topic, and Issue
-request local tool restrictions while CUA is enabled. Codex keeps the
-`apply_patch` exception when the native model exposes the tool.
+Issue Session and confirm the target ID appears. While CUA is enabled,
+Core sets `tools.restrictLocal` to `true` for Router, Topic, and Issue
+Sessions. Check `status.effectiveTools.restrictLocal` on the attached MASS
+Session. Codex keeps the `apply_patch` exception when the native model
+exposes the tool.
 See the [CUA tool reference](../extensions/cua/README.md). Upgrading from
 `remoteComputer.cua.command` or retiring `bin/cua-mcp`? See
 [Migrate CUA and existing SessionBindings](../docs/upgrading.md#migrate-cua-and-existing-sessionbindings).
