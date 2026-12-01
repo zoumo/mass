@@ -48,18 +48,5 @@ requires neither an agent account nor a model call.
 The Runtime list is available before you install the native CLIs. To create a
 Session and send input, install and sign in to the corresponding agent CLI in
 the daemon environment. Put that CLI on the daemon's `PATH` or configure its
-absolute executable path. Follow the [massd guide](../massd/README.md) to create
-and observe a Session.
-
-## Local defaults
-
-| Setting | Default |
-|---|---|
-| WebSocket endpoint | `ws://127.0.0.1:24368/jsonrpc` |
-| Data directory | `~/.mass` |
-| Configuration file | `~/.mass/config.yaml`, when present |
-
-Flags override file values. When `tokenFile` is unset, loopback RPC connections
-require no authentication. To require a Bearer token, set `tokenFile` in the
-YAML or pass `--token-file` to `massd`. Supply the same token to `massctl`
-through `MASS_TOKEN`. Direct remote access requires a token and TLS.
+absolute executable path. Follow the [massd guide](../massd/README.md#configure-a-standalone-instance)
+for local defaults, authentication, and creating or observing a Session.

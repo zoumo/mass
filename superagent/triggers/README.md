@@ -58,10 +58,32 @@ the published `statusEndpoint` before running the status command.
    bin/superagent triggers dws status --endpoint "$STATUS_ENDPOINT"
    ```
 
-The DWS adapter derives `threadId` from the source and native conversation ID.
 The adapter includes the native sender and available source time in the text
 content block. The adapter saves native reply and quote identities, then sends
 Core an opaque reply target and any confirmed Outbox reference.
+
+### DWS discussion threading and state
+
+The DWS Trigger applies the configured `prefix`, `contains`, and `regex` rules
+to ordinary messages. A matching message starts a discussion whose Thread is
+identified by its source, account, conversation, and root native message ID.
+
+A quoted reply joins the original discussion. The Trigger first checks its local
+record of confirmed submissions. On a miss, it reads the quoted messages from
+DWS to find the root. A reply bypasses text matching after the Trigger has
+confirmed a submission in that discussion. If nobody in the discussion has been
+forwarded, the reply can start work by matching its own text and still uses the
+root message ID for its Thread. If DWS cannot establish the root within the
+lookup budget, a reply that matches its own text starts an independent Thread,
+and the Trigger records the resolution outcome in its diagnostics.
+
+Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
+configuration file for standalone Triggers) for SQLite schema v5. The local
+forwarding index starts empty; keep the previous state directory if you need its
+history. The Trigger writes the confirmed forwarding record and clears or
+settles the queue entry in one SQLite transaction. An interrupted submission
+retries with the prepared message and Thread ID, and the forwarding index stores
+message identities and an input digest.
 
 ### Recover DWS intake and replies
 
@@ -115,10 +137,10 @@ consumer exit, check that consumer through DWS before restarting.
    | `ghUser` | A GitHub.com username already authenticated with [GitHub CLI](https://cli.github.com/manual/gh_auth_login). Put `gh` on the service user's `PATH`. |
    | `tokenEnv` | The name of an environment variable containing a GitHub access token. |
 
-   To migrate a launch that sets `SUPERAGENT_GITHUB_TOKEN`, set `auth.tokenEnv`
-   to that variable name or configure one of the other sources. Use a token with
-   `notifications` or `repo` scope. Private repositories and their Actions
-   readback require `repo` access and any organization authorization.
+   Use a token with `notifications` or `repo` scope. Private repositories and
+   their Actions readback require `repo` access and any organization
+   authorization. (Upgrading from `SUPERAGENT_GITHUB_TOKEN`? See
+   [Upgrading MASS](../../docs/upgrading.md#migrate-superagent_github_token).)
 
    Startup reads the token once. Compose uses the same token for preflight and
    serving. Restart after rotating a token or refreshing the GitHub CLI login.

@@ -1,7 +1,6 @@
 # Measure massd component performance
 
-From the repository root, prepare the pinned Go toolchain and module cache as
-described in the [acceptance guide](acceptance.md). Build a candidate with
+Run commands from the repository root after completing tool and cache setup in the [development guide](../../docs/development.md). Build a candidate with
 `mise run massd:build`, or use the absolute path to a retained release build.
 The task requires Go build metadata for a `-trimpath` binary without race
 instrumentation.

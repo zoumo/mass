@@ -28,13 +28,35 @@ request, response, and relevant failure to verify before running the case.
 | Interface | Entry point and readback |
 | --- | --- |
 | Agent, model, or proxy | Use the [Agent smoke procedure](#agent-smoke-with-controlled-ingress) with the selected CLI and account. Inspect the SessionBinding, the dispatched Internal Event, and the MASS-backed Session history. Compare the actual input acceptance, result, or error with the Driver contract. |
-| Trigger or channel | Use the matching [Trigger CLI](../triggers/README.md) to check configuration, start the Trigger, and inspect its status. For intake, look up the [Core receipt](../API.md#submit-message) using the original `sourceMessageId`, Source, and Account ID. For egress, match the Outbox item to the native send result and verify the message in the intended conversation. Check the selected error or retry against the [Outbox contract](../API.md#trigger-outbox). |
+| Watchdog with real Claude Code | Run `mise run test:system-integration -- superagent-watchdog-claude` following [Watchdog with real Claude Code](#watchdog-with-real-claude-code). |
+| Trigger or channel | Use the matching [Trigger CLI](../triggers/README.md) to check configuration, start the Trigger, and inspect its status. For intake, look up the [Core receipt](../API.md#submit-message) using the original `sourceMessageId`, Source, and Account ID. For egress, match the Outbox item to the native send result and verify the message in the intended conversation. Check the selected error or retry against the [Outbox contract](role-mcp.md#trigger-outbox). |
 | CUA Relay or target | In an authorized Topic or Issue Session, call `list_computers` through the injected `cua-mcp` and verify the selected online `computer_id`. Call the [changed tool](../../extensions/cua/README.md) on that ID and verify its result or the expected error. For a command path, use `space_bash` with `printf cua-check` and require exit code 0 and stdout `cua-check`. For a desktop read, use `list_windows` and verify a known test window. |
 
 Reuse an acceptance run's evidence when it used the same candidate, external
 instance, and configuration and captured the required interface assertion.
 Record the run ID beside each conclusion. Run a separate check for any
 remaining assertion, such as the error response for a rejected request.
+
+### Watchdog with real Claude Code
+
+Set `SUPERAGENT_WATCHDOG_REAL_CLAUDE` to the authorized Claude Code executable.
+Supply the account's supported Claude authentication. Set `SUPERAGENT_CORE`
+to reuse a Superagent binary. The test starts a local Core with temporary
+state and seeds the target Watchdog event.
+
+```sh
+mise run test:system-integration -- superagent-watchdog-claude
+```
+
+Or run the Go test directly:
+
+```sh
+go test ./superagent/tests/systemintegration/watchdog -run '^TestWatchdogRealClaude$' -count=1
+```
+
+Verify the Watchdog result cites the seeded event and reports confirmed
+release. Record the Agent version, model and account configuration, and
+test result.
 
 ## Acceptance testing
 

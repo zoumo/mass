@@ -12,7 +12,7 @@ An explicit clean `subscription.closed` notification yields `io.EOF`. An unexpec
 
 ## Load retained history
 
-`LoadSession` returns a `loadId` and an accepted Session. Poll `GetSession` for `historyLoad`. Wait for `historyLoad.completed=true` and `historyLoad.deliveryCompleted=true` before sending input on the retained connection. Use `History` separately and pass its opaque cursor to continue. Pass the original `loadId` to `CancelHistoryLoad` for an unfinished load. A successful load can retain its connection with `cleanupCompleted=false`. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for all completion and cleanup fields.
+Call `LoadSession` to start a load and receive a `loadId` and accepted Session. Poll `GetSession` until load completion before sending input on the retained connection, read imported events via `History` with its opaque cursor, and pass `loadId` to `CancelHistoryLoad` to cancel an unfinished load. Replayed interactions carry no live answer authority. See the [load contract](../../../harness/modules/service/load.md) for completion, delivery, and cleanup fields (`historyLoad.completed`, `deliveryCompleted`, `cleanupCompleted`).
 
 ## Change live Session configuration
 

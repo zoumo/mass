@@ -31,9 +31,9 @@ case ${1:-} in
       exit 2
     fi
     if [[ $1 == superagent-smoke ]]; then
-      echo 'Manual scenario. Follow superagent/tests/acceptance/README.md#candidate-smoke.'
+      echo 'Manual scenario. Follow superagent/docs/acceptance.md#agent-smoke-with-controlled-ingress.'
     else
-      echo 'Manual scenario. Follow superagent/tests/acceptance/README.md#target-deployment.'
+      echo 'Manual scenario. Follow superagent/docs/acceptance.md#final-end-to-end-test-with-dws.'
     fi
     ;;
   *)
