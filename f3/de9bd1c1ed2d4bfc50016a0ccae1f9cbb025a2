@@ -1,0 +1,70 @@
+massd/tests/componentintegration/service/replica_publication_test.go
+  s_d665521f3c34e9::t_a5768427d97956 8,41,45-49,98-123,129-131,160-178,186-202,205-209,213,255
+  s_d665521f3c34e9::t_f1c2b4ea043656 148-152
+massd/pkg/service/service.go
+  s_d665521f3c34e9::t_f8dc9c26b2da2c 177-178,198-199,904-924,951,1077-1092
+  s_d665521f3c34e9::t_1f68901059cd14 33-34
+massd/pkg/eventstore/file/open.go
+  s_d665521f3c34e9::t_f0f552fb4edb36 5,32-36
+  s_d665521f3c34e9::t_96447d2854e0ae 99-102,188,191
+massd/pkg/service/history_retry_test.go
+  s_d665521f3c34e9::t_94cc9638a3d18e 9-27
+  s_d665521f3c34e9::t_e53c0efc860d4e 61-74
+  s_d665521f3c34e9::t_9ef2fb5d924aae 1-8,28-60,75
+massd/pkg/transport/errors.go
+  s_d665521f3c34e9::t_f1c2b4ea043656 51-52
+massd/pkg/eventstore/file/live_recovery.go
+  s_d665521f3c34e9::t_f3dd80244292c3 147,274-278
+  s_d665521f3c34e9::t_f0f552fb4edb36 186-187,196-197,311-316
+  s_d665521f3c34e9::t_96447d2854e0ae 10,164-173,175-185,188-195,203,208
+  s_d665521f3c34e9::t_e53c0efc860d4e 92-98
+  s_d665521f3c34e9::t_54811608c4c3e0 1-5,7-9,11-84,86-91,99-103,105-146,148-163,174,198-202,204-207,209-216,218-254,256-258,260-272,279-281,284-288,317-337,339-352
+  s_d665521f3c34e9::t_8bffb920629c82 6,85,104,217,255,259,273,282-283,289-310,338
+massd/pkg/store/store.go
+  s_d665521f3c34e9::t_93ec31d2cfb731 14-19
+massd/pkg/eventstore/file/file.go
+  s_d665521f3c34e9::t_93ec31d2cfb731 11,56-57,247
+  s_d665521f3c34e9::t_f3dd80244292c3 39,44
+  s_d665521f3c34e9::t_f0f552fb4edb36 7,45-46
+massd/pkg/eventstore/file/append_recovery_test.go
+  s_d665521f3c34e9::t_573806fa3e83e3 94,127-133,137
+massd/pkg/eventstore/file/replica.go
+  s_d665521f3c34e9::t_032e3ea5173a34 16-17,26-31,36,43,120-124,270-272,274,412,425,428,431-435,437,444-450,461,470,480,484,487,490,510,529,533,541,553-561,564-589,592-598,602-610
+  s_d665521f3c34e9::t_f0f552fb4edb36 266-269,292
+  s_d665521f3c34e9::t_96447d2854e0ae 32-35,287-289,599-601
+  s_d665521f3c34e9::t_fdab4ac9b05b0a 562-563
+massd/pkg/eventstore/file/recovery_test.go
+  s_d665521f3c34e9::t_573806fa3e83e3 348-351,356-362,411-424,428
+  s_d665521f3c34e9::t_94cc9638a3d18e 352-355
+  s_d665521f3c34e9::t_a91cafa0169263 460-464
+massd/pkg/eventstore/file/history.go
+  s_d665521f3c34e9::t_f3dd80244292c3 209-210
+  s_d665521f3c34e9::t_93ec31d2cfb731 20,120-123,125-128,147-151,211,214-215,217-218,220-221,223,229,231,235,240,243,246,256-258,261-263,266,270,272-277,280,282-283,303,310,332
+  s_d665521f3c34e9::t_b9ad7a3507af9e 6,8
+massd/pkg/eventstore/file/live_recovery_test.go
+  s_63b0d49f5e0013::t_d3690751a10d4d 1-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3de9bd1c1ed2d4bfc50016a0ccae1f9cbb025a2",
+  "prompts": {},
+  "sessions": {
+    "s_63b0d49f5e0013": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b5-0b97-7531-9ae6-1bd4b4d57efb",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_d665521f3c34e9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232ae-3d4d-7bf0-8557-0d1f1f85c62f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
