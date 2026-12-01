@@ -1,0 +1,92 @@
+package core_test
+
+import (
+	"database/sql"
+	"net/http"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+func TestPullRequestRegistrationRollsBackAndStaysTopicLocal(t *testing.T) {
+	t.Parallel()
+	f := corefixture.New(t)
+	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	topic, topicToken := workBoundaryTopic(t, f, p)
+	create := corefixture.IssueInput(f.Dir, "issue")
+	create.Start = true
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
+	binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	issueToken := corefixture.RoleToken(t, f, binding)
+	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	execSQL := func(query string, args ...any) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), query, args...)
+		require.NoError(t, err)
+	}
+	// Invalid JSON in the last unrelated Topic makes an accidental global
+	// json_each scan fail, including on the empty and deduplicated paths.
+	execSQL(`WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<20001)
+ INSERT INTO topics(created_at,body,creation_key,creation_digest)
+ SELECT '2000-01-01',json_object('pullRequests',json_array(json_object('canonicalUrl','https://other.example/'||n))), 'other-'||n, 'fixture'
+ FROM numbers;
+ UPDATE topics SET body='invalid JSON' WHERE creation_key='other-20001';
+ CREATE TRIGGER fail_issue_write BEFORE UPDATE OF body ON issues
+ BEGIN SELECT RAISE(ABORT,'test Issue write failure'); END;`)
+	for _, query := range []struct {
+		sql  string
+		args []any
+	}{
+		{"SELECT body FROM topics WHERE id=?", []any{topic.OwnerID}},
+		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND topic_id=?", []any{corefixture.FirstPR, topic.OwnerID}},
+	} {
+		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)
+		require.NoError(t, err)
+		var first, parent, reserved int
+		var detail string
+		require.True(t, rows.Next())
+		require.NoError(t, rows.Scan(&first, &parent, &reserved, &detail))
+		require.Contains(t, detail, "USING INDEX sqlite_autoindex_")
+		require.Contains(t, detail, "(id=?)")
+		t.Log(detail)
+		require.NoError(t, rows.Close())
+	}
+	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+work.Issue.ID)
+	oldTopic := corefixture.ReadRecord[core.Topic](t, p, "topics/"+topic.OwnerID)
+	mixed := corefixture.PRUpdate("mixed", issue.Revision, corefixture.FirstPR)
+	mixed["title"] = "With registered PR"
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "update_issue", issueToken, mixed)
+	errorCode(t, status, body, http.StatusServiceUnavailable, "unavailable")
+	require.Equal(t, oldTopic, corefixture.ReadRecord[core.Topic](t, p, "topics/"+topic.OwnerID))
+	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID))
+	var threads int
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM threads WHERE id=?", corefixture.FirstPR).Scan(&threads))
+	require.Zero(t, threads)
+
+	// A standalone registration succeeds even when all Issue writes fail.
+	standalone := corefixture.PRUpdate("standalone", issue.Revision, corefixture.SecondPR)
+	for range 2 {
+		require.Equal(t, issue.Revision, corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_issue", standalone).Issue.Revision)
+	}
+	require.Equal(t, topic.OwnerID+"-pr1", corefixture.ReadRecord[core.Topic](t, p, "topics/"+topic.OwnerID).PullRequests[0].ID)
+	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
+	execSQL("DROP TRIGGER fail_issue_write")
+
+	p.Stop(t, false)
+	p = f.Start()
+	retry := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_issue", mixed).Issue
+	require.Equal(t, issue.Revision+1, retry.Revision)
+	require.Equal(t, mixed["title"], retry.Title)
+	updated := corefixture.RoleWork[core.Topic](t, p, topicToken, "get_topic", map[string][]string{"include": {"pullRequests"}})
+	require.Len(t, updated.PullRequests, 2)
+	require.Equal(t, []string{corefixture.SecondPR, corefixture.FirstPR}, []string{updated.PullRequests[0].CanonicalURL, updated.PullRequests[1].CanonicalURL})
+	require.Equal(t, topic.OwnerID+"-pr2", updated.PullRequests[1].ID)
+	require.Len(t, readThread(t, p, corefixture.FirstPR).Subscriptions, 1)
+}

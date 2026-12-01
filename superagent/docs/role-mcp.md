@@ -195,6 +195,11 @@ Call `get_report` with both `issueId` and `reportId` to read a Report. The Topic
 must own the Issue and the Report must belong to that Issue; an unmatched pair or
 external Issue returns `not_found`. To read an Issue's Report history in
 submission order, call `get_issue` with `issueId` and `include: ["reports"]`.
+Read the Topic's PR links in registration order with
+`get_topic(include: ["pullRequests"])`. Both Topic and Issue Sessions can
+register a PR with the owning Topic via `update_issue.pullRequests.add`.
+The call checks the Issue revision and advances the Topic revision when it
+adds a link. The Issue revision advances when the call also changes the Issue.
 
 For tool arguments, use [Role MCP discovery](#role-mcp-and-source-scope). A new
 Topic uses `create.goal` or falls back to the description or title. An Issue

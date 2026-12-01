@@ -367,12 +367,15 @@ For CLI usage, run `bin/superagent scheduled-tasks --help` or see
 
 ## Pull request registration and subscriptions
 
-Topics and Issue Agents register PR associations via `pullRequests.add` in
-`update_topic` or `update_issue` (see [Role MCP and orchestration](docs/role-mcp.md#issue-sessionbinding-report-and-acceptance)).
-Core validates ownership and commits the PR links, Thread, and Topic subscription
-atomically, reusing existing links for the same canonical URL and Topic/Issue
-across Session generations. Multiple Issues can share one parent Topic–Thread
-subscription; each additional Topic gets its own subscription.
+Register PR URLs with a Topic through `update_topic.pullRequests.add` or with
+the owning Topic through `update_issue.pullRequests.add`. Core checks the
+caller's scope and commits links, Threads, Topic subscriptions, and any Issue
+changes in one transaction. A registration by itself only changes the Topic.
+Each new link gets the next Topic-local ID (for example, `mass-t2-pr1`).
+Repeating a canonical URL in a Topic reuses its link and subscription.
+
+Read links in registration order in `GET /apis/core/v1/topics/{topicId}` or
+in Topic MCP with `get_topic(include: ["pullRequests"])`.
 
 Each entry must be an absolute HTTP(S) PR URL without embedded credentials; Core
 stores it verbatim as both `canonicalUrl` and `threadId`, so callers must match

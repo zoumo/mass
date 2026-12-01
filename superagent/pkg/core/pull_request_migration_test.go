@@ -1,0 +1,90 @@
+package core
+
+import (
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
+	config := testStoreConfig(t)
+	store, err := OpenStore(config, TelemetryOptions{})
+	require.NoError(t, err)
+	require.NoError(t, store.Close())
+	ctx := t.Context()
+	path := filepath.Join(config.DataDir, "core.sqlite")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(ctx, `
+ INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES('created','{"id":"mass-t1","unrelated":7}','topic','fixture');
+ WITH RECURSIVE numbers(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM numbers WHERE n<500),
+ urls AS (SELECT n,'https://review.example/'||printf('%0500d',n) AS url FROM numbers)
+ INSERT INTO threads(id,source,native_id,created_at,last_message_at,subscriptions)
+ SELECT url,'',url,'created','',json_array(json_object('id','sub-'||n,'topicId','mass-t1','threadId',url,'createdAt','created'))
+ FROM urls;
+ INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
+ SELECT 'mass-t1',1,'created',json_object('id','mass-t1-i1','reports',json_array(),'pullRequests',
+ json_group_array(json_object('id','pr-'||seq,'topicId','mass-t1','issueId','mass-t1-i1',
+ 'canonicalUrl',id,'threadId',id,'subscriptionId','sub-'||seq,'sequence',seq,'createdAt','created') ORDER BY seq DESC)),
+ 'issue','fixture' FROM threads;
+ CREATE VIEW work_pull_requests AS SELECT p.value AS body FROM issues,json_each(issues.body,'$.pullRequests') p;
+ PRAGMA user_version=29;
+ VACUUM;
+ PRAGMA wal_checkpoint(TRUNCATE);`)
+	require.NoError(t, err)
+	var originalIssue string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM issues WHERE id='mass-t1-i1'").Scan(&originalIssue))
+	var pages int
+	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages))
+	config.StorageMaxPages = pages
+
+	_, err = OpenStore(config, TelemetryOptions{})
+	require.ErrorContains(t, err, "unavailable")
+	var version, views int
+	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
+	require.Equal(t, 29, version)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE name='work_pull_requests'").Scan(&views))
+	require.Equal(t, 1, views)
+	var issue, topic string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM issues WHERE id='mass-t1-i1'").Scan(&issue))
+	require.Equal(t, originalIssue, issue)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM topics WHERE id='mass-t1'").Scan(&topic))
+	require.JSONEq(t, `{"id":"mass-t1","unrelated":7}`, topic)
+
+	config.StorageMaxPages = 0
+	start := time.Now()
+	store, err = OpenStore(config, TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	var grown int
+	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&grown))
+	t.Logf("500 Issue-only links migrated in %s, page count %d to %d", time.Since(start), pages, grown)
+	for _, file := range []string{path, path + "-wal", path + "-shm"} {
+		info, err := os.Stat(file)
+		require.NoError(t, err)
+		t.Logf("%s: %d bytes after migration", filepath.Base(file), info.Size())
+	}
+	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
+	require.Equal(t, schemaVersion, version)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM issues WHERE id='mass-t1-i1'").Scan(&issue))
+	require.JSONEq(t, `{"id":"mass-t1-i1","reports":[]}`, issue)
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	require.NoError(t, err)
+	loaded, err := readTopic(ctx, tx, "mass-t1")
+	require.NoError(t, err)
+	require.NoError(t, tx.Rollback())
+	require.Len(t, loaded.PullRequests, 500)
+	for i, link := range loaded.PullRequests {
+		require.Equal(t, fmt.Sprintf("pr-%d", i+1), link.ID)
+	}
+	_, err = store.Get(ctx, "pull-requests", "pr-1")
+	require.ErrorContains(t, err, "not_found")
+	_, err = store.List(ctx, "pull-requests", "", "", 1)
+	require.ErrorContains(t, err, "not_found")
+}
