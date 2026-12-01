@@ -153,9 +153,9 @@ func TestClaudeMCPSecretReferenceRejectedBeforeNativeOpen(t *testing.T) {
 func TestClaudeSessionDefaultsAreNotRuntimeConfig(t *testing.T) {
 	config := runtime.Config{
 		"executable": "/agent",
-		"features":   map[string]any{"agentQuestions": false},
+		"tools":      map[string]any{"elicitation": false},
 	}
-	require.ErrorContains(t, (Factory{}).Validate(config), `unknown process config "features"`)
+	require.ErrorContains(t, (Factory{}).Validate(config), `unknown process config "tools"`)
 }
 
 func TestClaudeMCPRejectsInterpolationInFileValues(t *testing.T) {

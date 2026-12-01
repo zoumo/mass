@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -45,8 +46,8 @@ func newSessionRPCDriver() *sessionRPCDriver {
 }
 
 func (d *sessionRPCDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (d *sessionRPCDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (d *sessionRPCDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *sessionRPCDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -109,10 +110,10 @@ func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.Drive
 	id := fmt.Sprintf("native/%d ?#", d.next)
 	d.mu.Unlock()
 	return runtime.DriverSession{
-		SessionID:         id,
-		Capabilities:      runtime.Capabilities{"textInput": true},
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
-		Source:            events.NewSource(),
+		SessionID:      id,
+		Capabilities:   agent.Capabilities{},
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
+		Source:         events.NewSource(),
 	}
 }
 
@@ -215,17 +216,22 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	sendCall(t, conn, "create-input", "session.create", `{
 		"input":{
 			"metadata":{"namespace":"demo","name":"one"},
-			"spec":{"runtimeRef":"agent","cwd":"/work","features":{"agentQuestions":false}},
+			"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"elicitation":false}},
 			"initialInput":{"content":[{"type":"text","text":"explicit create"}]}
 		}
 	}`)
 	createdResponse := readRPC(t, conn)
 	require.Nil(t, createdResponse.Error)
+	require.Contains(t, string(createdResponse.Result), `"tools":{"elicitation":false}`)
+	require.Contains(t, string(createdResponse.Result), `"capabilities":{}`)
+	require.Contains(t, string(createdResponse.Result), `"effectiveTools":{"elicitation":false,"restrictLocal":false}`)
+	require.NotContains(t, string(createdResponse.Result), `"effectiveFeatures"`)
 	var created resource.SessionCreated
 	require.NoError(t, json.Unmarshal(createdResponse.Result, &created))
 	require.Equal(t, "demo", created.Metadata.Namespace)
 	require.Equal(t, "one", created.Metadata.Name)
 	require.NotEmpty(t, created.Status.SessionID)
+	require.Equal(t, &agent.EffectiveTools{}, created.Status.EffectiveTools)
 	require.NotNil(t, created.InitialInputReceipt)
 	require.Equal(t, "create-submission", created.InitialInputReceipt.Submission)
 	require.Equal(t, runtime.Bool(true), created.InitialInputReceipt.Acceptance.Sent)
@@ -363,6 +369,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "create missing metadata", method: "session.create", params: `{"input":{"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
 		{name: "create missing name", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
 		{name: "create readonly metadata", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad","uid":"system"},"spec":{"runtimeRef":"agent","cwd":"/work"}}}`},
+		{name: "create retired tool field", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work","tools":{"agentQuestions":false}}}}`},
 		{name: "create readonly status", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{}}}`},
 		{name: "create readonly archive", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":{"runtimeRef":"agent","cwd":"/work"},"archived":true}}`},
 		{name: "create null spec", method: "session.create", params: `{"input":{"metadata":{"namespace":"demo","name":"bad"},"spec":null}}`},
@@ -391,6 +398,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "load missing input", method: "session.load", params: `{}`},
 		{name: "load null input", method: "session.load", params: `{"input":null}`},
 		{name: "load readonly metadata", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded","uid":"system"},"runtimeRef":"agent","cwd":"/work","sessionId":"native"}}`},
+		{name: "load retired features field", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","features":{}}}`},
 		{name: "load readonly status", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work","sessionId":"native","status":{}}}`},
 		{name: "load missing runtime", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"cwd":"/work","sessionId":"native"}}`},
 		{name: "load missing session id", method: "session.load", params: `{"input":{"metadata":{"namespace":"demo","name":"loaded"},"runtimeRef":"agent","cwd":"/work"}}`},
@@ -534,7 +542,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 			"runtimeRef":"agent",
 			"cwd":"/work",
 			"sessionId":"native/load ?#",
-			"features":{}
+			"tools":{}
 		}
 	}`)
 	accepted := readRPC(t, conn)

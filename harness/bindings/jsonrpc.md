@@ -10,6 +10,9 @@ sources:
   - id: jsonrpc
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-01T22:58:39+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -73,7 +76,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v1 方法集固定且必须完整实现；原生能力继续由 Runtime/Session capabilities 表达，不增加第二套 provider 能力表。
+- v1 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session.load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 
 初始化是额外的一次往返，用于客户端与独立升级的 massd 在业务副作用发生前确认协议兼容。

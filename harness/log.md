@@ -2,6 +2,8 @@
 
 ## 2026-12-01
 
+- **v0.3.14** Runtime 与 Session 状态采用 SDK 的结构化 `capabilities`。使用 `tools` 请求内置工具配置，使用 `effectiveTools` 报告实际结果。[工具选项](modules/runtime/session-defaults.md#tools)按字段合并，并通过 [massctl](modules/massctl/design.md) 的 `--tools-json` 配置。
+
 - **v0.3.13** [原生历史加载](modules/service/load.md)从同一 SDK 流接收历史、完成标记和实时事件。Driver 将完成标记转换为内部信号，Service 在提交并发布历史后开放输入。
 
 - [原生历史加载](modules/service/load.md)通过 SDK 的可选恢复能力导入 Codex 和 Claude 的历史。MASS 保存恢复材料并按原交付顺序结算。
@@ -29,7 +31,7 @@
 
 - 起草 [ADR-0004](adr/0004-massd-test-layers.md)，记录 massd 的功能测试分层、组件闭环和负载验收边界。
 
-- **v0.3.7** 增加 Session 功能 [`restrictLocalTools`](modules/runtime/session-defaults.md#restrictlocaltools) 和对应的生效值。Codex 保留 `apply_patch` 例外。同步历史恢复事件示例。
+- **v0.3.7** 增加 Session 功能 [`restrictLocalTools`](modules/runtime/session-defaults.md#restrictlocal) 和对应的生效值。Codex 保留 `apply_patch` 例外。同步历史恢复事件示例。
 
 - 更新 [ADR-0004](adr/0004-massd-test-layers.md)，按 ISTQB 层级定义 massd 用例主归属。固定录制的严格回放进入 PR 离线门禁，高成本的离线规模和负载验证由独立 CI 运行，真实接点和发布场景按需验证。
 

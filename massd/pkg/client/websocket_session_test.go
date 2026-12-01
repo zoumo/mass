@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -34,8 +35,8 @@ type typedSessionDriver struct {
 }
 
 func (d *typedSessionDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*typedSessionDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (*typedSessionDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *typedSessionDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -98,10 +99,10 @@ func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.Dri
 	id := fmt.Sprintf("typed/%d ?#", d.next)
 	d.mu.Unlock()
 	return runtime.DriverSession{
-		SessionID:         id,
-		Capabilities:      runtime.Capabilities{"textInput": true},
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
-		Source:            events.NewSource(),
+		SessionID:      id,
+		Capabilities:   agent.Capabilities{},
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
+		Source:         events.NewSource(),
 	}
 }
 
@@ -271,7 +272,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 		RuntimeRef: "agent",
 		Cwd:        "/work",
 		SessionID:  "native/load ?#",
-		Features:   &runtime.SessionFeatures{},
+		Tools:      &runtime.ToolOptions{},
 	}, &accepted))
 	require.NotEmpty(t, accepted.LoadID)
 	require.Equal(t, events.SessionState("opening"), accepted.Session.Status.State)

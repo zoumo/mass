@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -33,8 +34,8 @@ type historyLoad struct {
 	cleanupDone       chan struct{}
 	cleanupErr        error
 	cleanupStatusErr  error
-	capabilities      runtime.Capabilities
-	effectiveFeatures runtime.SessionFeatures
+	capabilities      agent.Capabilities
+	effectiveTools    agent.EffectiveTools
 	deliveryFailed    chan struct{}
 	completionSettled chan struct{}
 }
@@ -53,7 +54,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
-	if err := validateSessionConfig(runtime.SessionSpec{Cwd: input.Cwd, Config: input.Config, Features: input.Features, MCPServers: input.MCPServers}); err != nil {
+	if err := validateSessionConfig(runtime.SessionSpec{Cwd: input.Cwd, Config: input.Config, Tools: input.Tools, MCPServers: input.MCPServers}); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
 	s.mu.Lock()
@@ -67,7 +68,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	spec, err := s.resolveSessionSpec(run, runtime.SessionSpec{
 		Config:     input.Config,
 		Cwd:        input.Cwd,
-		Features:   input.Features,
+		Tools:      input.Tools,
 		MCPServers: input.MCPServers,
 	}, false)
 	if err != nil {
@@ -114,7 +115,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	}
 	load.status = resource.HistoryLoadStatus{LoadID: load.id, Phase: "accepted"}
 	initial := load.status
-	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: runtime.SessionSpec{Config: input.Config, Cwd: input.Cwd, Features: input.Features, MCPServers: input.MCPServers}}, Status: resource.SessionStatus{SessionID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
+	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: runtime.SessionSpec{Config: input.Config, Cwd: input.Cwd, Tools: input.Tools, MCPServers: input.MCPServers}}, Status: resource.SessionStatus{SessionID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
 	r, err = s.meta.CreateSession(r)
 	if err != nil {
 		// A lost write acknowledgement is not permission to repeat acceptance.
@@ -159,9 +160,8 @@ func (s *Service) writeLoad(l *lane) error {
 			r.Status.State = events.Unknown
 			r.Status.AppliedGeneration = r.Metadata.Generation
 			r.Status.RuntimeGeneration = l.session.Status.RuntimeGeneration
-			r.Status.Capabilities = l.load.capabilities
-			effective := l.load.effectiveFeatures
-			r.Status.EffectiveFeatures = &effective
+			r.Status.Capabilities = new(l.load.capabilities.Clone())
+			r.Status.EffectiveTools = new(l.load.effectiveTools)
 		} else {
 			r.Status.State = "opening"
 		}
@@ -286,10 +286,7 @@ func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 			h.status.NativeVerified = true
 			h.status.NativeResumed = true
 			h.capabilities = p.ResumedSession.Capabilities
-			h.effectiveFeatures = runtime.SessionFeatures{
-				AgentQuestions:     runtime.Bool(p.ResumedSession.EffectiveFeatures.AgentQuestions),
-				RestrictLocalTools: runtime.Bool(p.ResumedSession.EffectiveFeatures.RestrictLocalTools),
-			}
+			h.effectiveTools = p.ResumedSession.EffectiveTools
 			if h.status.Error == nil && !h.status.NativeCompleted {
 				h.status.Phase = "replaying"
 			}

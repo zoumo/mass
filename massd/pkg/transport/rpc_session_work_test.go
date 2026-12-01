@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -43,14 +44,14 @@ type sessionWorkRPCDriver struct {
 }
 
 func (d *sessionWorkRPCDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*sessionWorkRPCDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (*sessionWorkRPCDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (*sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
 	return runtime.DriverSession{
 		SessionID:    "work/session ?#",
-		Capabilities: runtime.Capabilities{"textInput": true},
+		Capabilities: agent.Capabilities{},
 		Source:       events.NewSource(),
 	}, nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -25,8 +26,8 @@ type rpcRuntimeDriver struct {
 }
 
 func (d *rpcRuntimeDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (d *rpcRuntimeDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (d *rpcRuntimeDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (*rpcRuntimeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -116,13 +117,15 @@ func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 	sendCall(t, conn, "create", "runtime.create", `{
 		"input":{
 			"metadata":{"name":"agent"},
-			"spec":{"type":"fixture","config":{"large":9007199254740993,"nested":{"ok":true}},"features":{"agentQuestions":false}}
+			"spec":{"type":"fixture","config":{"large":9007199254740993,"nested":{"ok":true}},"tools":{"elicitation":false}}
 		}
 	}`)
 	created := readRPC(t, conn)
 	require.Nil(t, created.Error)
 	require.Contains(t, string(created.Result), `"large":9007199254740993`)
 	require.Contains(t, string(created.Result), `"state":"stopped"`)
+	require.NotContains(t, string(created.Result), `"capabilities"`)
+	require.Contains(t, string(created.Result), `"tools":{"elicitation":false}`)
 
 	sendCall(t, conn, "get", "runtime.get", `{"runtimeRef":"agent"}`)
 	require.Contains(t, string(readRPC(t, conn).Result), `"name":"agent"`)
@@ -144,11 +147,13 @@ func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 	started := readRPC(t, conn)
 	require.Nil(t, started.Error)
 	require.Contains(t, string(started.Result), `"state":"running"`)
+	require.Contains(t, string(started.Result), `"capabilities":{}`)
 
 	sendCall(t, conn, "stop", "runtime.stop", `{"runtimeRef":"agent"}`)
 	stopped := readRPC(t, conn)
 	require.Nil(t, stopped.Error)
 	require.Contains(t, string(stopped.Result), `"state":"stopped"`)
+	require.NotContains(t, string(stopped.Result), `"capabilities"`)
 
 	sendCall(t, conn, "delete", "runtime.delete", `{"runtimeRef":"agent"}`)
 	deleted := readRPC(t, conn)
@@ -174,6 +179,7 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 		{name: "null create input", method: "runtime.create", params: `{"input":null}`},
 		{name: "missing create metadata", method: "runtime.create", params: `{"input":{"spec":{"type":"fixture","config":{}}}}`},
 		{name: "read-only create metadata", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent","uid":""},"spec":{"type":"fixture","config":{}}}}`},
+		{name: "retired create field", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{},"features":{}}}}`},
 		{name: "read-only create status", method: "runtime.create", params: `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}},"status":{}}}`},
 		{name: "null runtime ref", method: "runtime.get", params: `{"runtimeRef":null}`},
 		{name: "missing runtime ref", method: "runtime.get", params: `{}`},

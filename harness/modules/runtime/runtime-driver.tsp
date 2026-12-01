@@ -1,3 +1,4 @@
+import "@zoumo/agent-sdk-typespec";
 import "./models.tsp";
 import "./session-events.tsp";
 import "./event-stream.tsp";
@@ -20,7 +21,7 @@ model LoadControl {
  * 每个 Driver 一条事件流，由 Service 独占消费并按 sessionId 路由。 */
 interface RuntimeDriver {
   /** Service 已固定 loadId/预期身份并建立接收绑定。异步恢复与回放；先验证来源。
-   * spec 已包含当前 Runtime 默认值与本次显式覆盖合并后的 cwd、config、features 和 mcpServers。
+   * spec 已包含当前 Runtime 默认值与本次显式覆盖合并后的 cwd、config、tools 和 mcpServers。
    * Codex 和 Claude 使用 SDK 的可选历史恢复能力并保存私有恢复材料。
    * Driver 从同一 SDK 流接收历史、完成标记和实时事件。Driver 核对会话绑定仍健康，
    * 将 SDK 完成标记映射为内部 native_completed，再转发实时事件。成功保留原运行。 */
@@ -43,7 +44,7 @@ interface RuntimeDriver {
   events(): EventStream<SessionEvent | LoadControl> | OperationError;
 
   /** 取得本类型的运行资源；重复启动不创建第二个所有者。 */
-  start(): CapabilitySet | OperationError;
+  start(): AgentSDK.Capabilities | OperationError;
 
   /** Service 模块排空会话后调用；停止期间继续消费事件，不能先关闭接收。
    * 正常停止释放运行资源并在已接纳事件交付后结束流；EOF 不代表业务成功。

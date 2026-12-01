@@ -48,7 +48,7 @@ func newTicket03Driver() *ticket03Driver {
 
 func (d *ticket03Driver) Events() (events.Stream, error) { return d.pipe, nil }
 
-func (d *ticket03Driver) Start(context.Context) (runtime.Capabilities, error) {
+func (d *ticket03Driver) Start(context.Context) (agent.Capabilities, error) {
 	d.starts.Add(1)
 	if d.started != nil {
 		d.startOnce.Do(func() { close(d.started) })
@@ -56,16 +56,16 @@ func (d *ticket03Driver) Start(context.Context) (runtime.Capabilities, error) {
 	if d.startGate != nil {
 		<-d.startGate
 	}
-	return runtime.Capabilities{}, nil
+	return agent.Capabilities{}, nil
 }
 
 func (d *ticket03Driver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
 	d.opens.Add(1)
 	d.source = events.NewSource()
 	return runtime.DriverSession{
-		SessionID:         a.SessionName,
-		Source:            d.source,
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
+		SessionID:      a.SessionName,
+		Source:         d.source,
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
 	}, nil
 }
 
@@ -92,9 +92,9 @@ func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime
 		}
 	}
 	return runtime.DriverSession{
-		SessionID:         id,
-		Source:            d.source,
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
+		SessionID:      id,
+		Source:         d.source,
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
 	}, nil
 }
 

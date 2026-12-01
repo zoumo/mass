@@ -157,7 +157,7 @@ func offlineStatus(r *resource.Session) {
 	r.Status.AppliedGeneration = 0
 	r.Status.RuntimeGeneration = 0
 	r.Status.Capabilities = nil
-	r.Status.EffectiveFeatures = nil
+	r.Status.EffectiveTools = nil
 }
 
 // closeOverloadedSession targets only the over-capacity owner observed by the
@@ -614,7 +614,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, in
 		return resource.SessionResumed{Session: r}, errors.Join(identityErr, statusErr, deliveryErr)
 	}
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
-		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: native.Capabilities, EffectiveFeatures: &native.EffectiveFeatures}
+		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
 	})
 	if err != nil {
 		cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/internal/massdtest"
@@ -30,11 +31,11 @@ type defaultsDriver struct {
 
 func (d *defaultsDriver) Events() (events.Stream, error) { return d.pipe, nil }
 
-func (d *defaultsDriver) Start(context.Context) (runtime.Capabilities, error) {
+func (d *defaultsDriver) Start(context.Context) (agent.Capabilities, error) {
 	d.mu.Lock()
 	d.starts++
 	d.mu.Unlock()
-	return runtime.Capabilities{"textInput": true}, nil
+	return agent.Capabilities{}, nil
 }
 
 func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -44,10 +45,10 @@ func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 	d.opens = append(d.opens, spec)
 	d.mu.Unlock()
 	return runtime.DriverSession{
-		SessionID:         id,
-		Capabilities:      runtime.Capabilities{"textInput": true},
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
-		Source:            events.NewSource(),
+		SessionID:      id,
+		Capabilities:   agent.Capabilities{},
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
+		Source:         events.NewSource(),
 	}, nil
 }
 
@@ -56,10 +57,10 @@ func (d *defaultsDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 	d.resumes = append(d.resumes, spec)
 	d.mu.Unlock()
 	return runtime.DriverSession{
-		SessionID:         id,
-		Capabilities:      runtime.Capabilities{"textInput": true},
-		EffectiveFeatures: runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true}),
-		Source:            events.NewSource(),
+		SessionID:      id,
+		Capabilities:   agent.Capabilities{},
+		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
+		Source:         events.NewSource(),
 	}, nil
 }
 
@@ -95,7 +96,7 @@ func newDefaultsFixture(t *testing.T) (*service.Service, *defaultsDriver, *massd
 		defer cancel()
 		require.NoError(t, svc.Shutdown(ctx))
 	})
-	features := &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)}
+	tools := &runtime.ToolOptions{Elicitation: runtime.Bool(false)}
 	servers := []runtime.MCPServer{{
 		Name:    "runtime",
 		Type:    "http",
@@ -105,7 +106,7 @@ func newDefaultsFixture(t *testing.T) (*service.Service, *defaultsDriver, *massd
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{
-			Type: "fixture", Config: runtime.Config{}, Features: features, MCPServers: &servers,
+			Type: "fixture", Config: runtime.Config{}, Tools: tools, MCPServers: &servers,
 		},
 	})
 	require.NoError(t, err)
@@ -128,7 +129,7 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 	}}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true), RestrictLocalTools: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(true)},
 		MCPServers: &updatedServers,
 	})
 	require.NoError(t, err)
@@ -138,7 +139,7 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
 	})
 	require.NoError(t, err)
-	require.Nil(t, inherited.Spec.Features)
+	require.Nil(t, inherited.Spec.Tools)
 	require.Nil(t, inherited.Spec.MCPServers)
 
 	finalServers := []runtime.MCPServer{
@@ -147,7 +148,7 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 	}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false), RestrictLocalTools: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true)},
 		MCPServers: &finalServers,
 	})
 	require.NoError(t, err)
@@ -162,13 +163,13 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 			RuntimeRef: "agent",
 			SessionSpec: runtime.SessionSpec{
 				Cwd:        "/work",
-				Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true), RestrictLocalTools: runtime.Bool(false)},
+				Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(false)},
 				MCPServers: &sessionServers,
 			},
 		},
 	})
 	require.NoError(t, err)
-	require.True(t, overridden.Spec.Features.AgentQuestionsEnabled())
+	require.True(t, *overridden.Spec.Tools.Elicitation)
 	require.Equal(t, sessionServers, *overridden.Spec.MCPServers)
 
 	driver.mu.Lock()
@@ -177,11 +178,11 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 	second := driver.opens[1]
 	starts := driver.starts
 	driver.mu.Unlock()
-	require.True(t, first.Features.AgentQuestionsEnabled())
-	require.True(t, first.Features.RestrictLocalToolsEnabled())
+	require.True(t, first.SDKOpenOptions().Tools.ElicitationEnabled())
+	require.True(t, first.SDKOpenOptions().Tools.RestrictLocal)
 	require.Equal(t, updatedServers, *first.MCPServers)
-	require.True(t, second.Features.AgentQuestionsEnabled())
-	require.False(t, second.Features.RestrictLocalToolsEnabled())
+	require.True(t, second.SDKOpenOptions().Tools.ElicitationEnabled())
+	require.False(t, second.SDKOpenOptions().Tools.RestrictLocal)
 	require.Equal(t, []runtime.MCPServer{
 		{Name: "updated", Type: "stdio", Command: "/session-updated"},
 		{Name: "default", Type: "http", URL: "https://example.invalid/default"},
@@ -198,7 +199,7 @@ func TestSessionDefaultsAreReappliedOnResume(t *testing.T) {
 	servers := []runtime.MCPServer{{Name: "runtime", Type: "stdio", Command: "/runtime-mcp"}}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false), RestrictLocalTools: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true)},
 		MCPServers: &servers,
 	})
 	require.NoError(t, err)
@@ -211,15 +212,15 @@ func TestSessionDefaultsAreReappliedOnResume(t *testing.T) {
 
 	resumed, err := svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: original.Status.SessionID})
 	require.NoError(t, err)
-	require.Nil(t, resumed.Spec.Features)
+	require.Nil(t, resumed.Spec.Tools)
 	require.Nil(t, resumed.Spec.MCPServers)
 
 	driver.mu.Lock()
 	require.Len(t, driver.resumes, 1)
 	spec := driver.resumes[0]
 	driver.mu.Unlock()
-	require.False(t, spec.Features.AgentQuestionsEnabled())
-	require.True(t, spec.Features.RestrictLocalToolsEnabled())
+	require.False(t, spec.SDKOpenOptions().Tools.ElicitationEnabled())
+	require.True(t, spec.SDKOpenOptions().Tools.RestrictLocal)
 	require.Equal(t, "runtime", (*spec.MCPServers)[0].Name)
 }
 

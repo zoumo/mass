@@ -66,8 +66,8 @@ type notificationDriver struct {
 }
 
 func (d *notificationDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*notificationDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (*notificationDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *notificationDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -85,7 +85,7 @@ func (d *notificationDriver) OpenSession(ctx context.Context, address runtime.Ad
 	d.mu.Unlock()
 	return runtime.DriverSession{
 		SessionID: native.ID(), Source: source, Observation: relay,
-		Capabilities: runtime.Capabilities{"textInput": true},
+		Capabilities: agent.Capabilities{},
 	}, nil
 }
 

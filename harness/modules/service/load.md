@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T02:00:01+08:00"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -19,7 +19,7 @@ loadSession 给定 Runtime、绝对 cwd、已知原生 sessionId 和新的 names
 会话继续输入，无需再次 resume。普通 resume 只恢复执行连接，不做这次历史导入。
 load 不新建替代会话，不发送隐藏 prompt，不重跑历史工具。
 
-SessionLoad 还可在顶层携带可选的 `features` 与 `mcpServers`，作为本次 load 对当前
+SessionLoad 还可在顶层携带可选的 `tools` 与 `mcpServers`，作为本次 load 对当前
 Runtime Session 默认值的显式覆盖。Service 在调用 Driver 前读取当前 Runtime spec，
 按 [Runtime Session 默认配置](../runtime/session-defaults.md)合并。显式输入作为新
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
@@ -81,9 +81,10 @@ Driver 在来源校验及同一原生会话恢复成功后发送 `started`，然
 `canceled`。终止标记排在全部已接纳历史之后。`started` 确认 `nativeVerified` 和
 `nativeResumed`，早期失败允许直接发送 `failed`。
 
-native_completed 证明上游回放穷尽，并携带同一恢复会话的身份和能力；成功时保留该恢复连接，不释放它。Service 仍须确认所有前序持久追加及 required publish
-调用已成功，恢复绑定未失败，再保存 completed/deliveryCompleted、应用版本及能力，
-放开该 Session 的正常输入。无需再次 resume，后续输入和 live 事件继续同一运行。
+内部控制消息携带同一恢复会话的身份、SDK 能力快照和实际工具结果。
+`native_completed` 证明上游回放穷尽。Service 确认所有前序持久追加和 required publish
+调用成功且恢复绑定健康后，一并保存 `completed`、`deliveryCompleted`、应用版本、
+`capabilities` 和 `effectiveTools`，再开放正常输入。后续输入和实时事件继续使用同一恢复连接。
 
 completed 需要 nativeResumed、nativeCompleted、deliveryCompleted 均为 true。
 cleanupCompleted 表示失败/取消时己方资源与待办已清理，成功 load 保留可用连接，
@@ -139,6 +140,6 @@ Runtime stop 封闭新 load，覆盖尚在验证/落盘的预留和接收绑定�
 两会话隔离、有界慢消费、分页/启动取消、晚期读取错误、本地追加/required 发布失败、
 原生结束领先本地完成、清理未知、重复/冲突、重启未结算、旧状态和交互不复活；还须
 验证完成前输入拒绝、完成后无需 resume 即继续同一原生会话、回放上下文结束不关闭
-成功会话，普通 resume 不自动回放，以及 load 的 features/mcpServers 显式覆盖与当前
+成功会话，普通 resume 不自动回放，以及 load 的 tools/mcpServers 显式覆盖与当前
 Runtime 默认值合并后建立连接。合成合同、原生协议探测与真实模型历史验收分开报告；
 SDK 或 TypeSpec 通过不证明 MASS 整链已接通。

@@ -53,8 +53,8 @@ type closeDriver struct {
 }
 
 func (d *closeDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (d *closeDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (d *closeDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *closeDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {

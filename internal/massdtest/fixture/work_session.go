@@ -29,8 +29,8 @@ type WorkDriver struct {
 }
 
 func (d *WorkDriver) Events() (events.Stream, error) { return d.Pipe, nil }
-func (d *WorkDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (d *WorkDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *WorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {

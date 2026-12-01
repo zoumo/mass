@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"sync"
 	"sync/atomic"
+
+	"github.com/zoumo/agent-sdk-go/agent"
 )
 
 // LoadControl travels only on the Driver stream, in order with that load's facts.
@@ -17,13 +18,9 @@ type LoadControl struct {
 }
 
 type ResumedSession struct {
-	SessionID         string
-	Capabilities      map[string]bool
-	EffectiveFeatures ResumedSessionFeatures
-}
-
-type ResumedSessionFeatures struct {
-	AgentQuestions, RestrictLocalTools bool
+	SessionID      string
+	Capabilities   agent.Capabilities
+	EffectiveTools agent.EffectiveTools
 }
 
 func (c LoadControl) Validate() error {
@@ -32,7 +29,7 @@ func (c LoadControl) Validate() error {
 	}
 	switch c.Phase {
 	case "started", "native_completed":
-		if c.ResumedSession == nil || c.ResumedSession.SessionID != c.SessionID || c.ResumedSession.Capabilities == nil {
+		if c.ResumedSession == nil || c.ResumedSession.SessionID != c.SessionID {
 			return errors.New("missing or mismatched resumed session")
 		}
 	case "failed", "canceled":
@@ -117,7 +114,7 @@ func (p *EventPipe) SendLoadControl(ctx context.Context, control LoadControl) er
 	}
 	if control.ResumedSession != nil {
 		resumed := *control.ResumedSession
-		resumed.Capabilities = maps.Clone(resumed.Capabilities)
+		resumed.Capabilities = resumed.Capabilities.Clone()
 		control.ResumedSession = &resumed
 	}
 	return p.enqueue(ctx, control.SessionID, StreamItem{Control: &control})

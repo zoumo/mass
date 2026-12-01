@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -33,6 +34,13 @@ func TestClaudeMCPFormURLAndPermissionSettlement(t *testing.T) {
 	}
 	running := map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"}
 	frames := fixture.ClaudePromptFrames(sessionID)
+	frames = fixture.AppendServerFrame(frames, request("built-in-question", map[string]any{
+		"subtype": "can_use_tool", "tool_name": "AskUserQuestion", "tool_use_id": "built-in-tool",
+		"input": map[string]any{"questions": []any{map[string]any{"question": "Which format?"}}},
+	}))
+	frames = append(frames, fixture.ScenarioFrame(len(frames)+1, "client", response("built-in-question", map[string]any{
+		"behavior": "deny", "message": "AskUserQuestion is disabled for this session",
+	})))
 	frames = fixture.AppendServerFrame(frames, request("form", map[string]any{
 		"subtype": "elicitation", "mode": "form", "mcp_server_name": "fixture", "message": "Select a tenant",
 		"requested_schema": map[string]any{"type": "object", "properties": map[string]any{"tenant": map[string]any{"type": "string"}}},
@@ -74,10 +82,15 @@ func TestClaudeMCPFormURLAndPermissionSettlement(t *testing.T) {
 	}
 	pending := make(map[events.InteractionRef]events.InteractionOutcome)
 	asked, settled := 0, 0
+	disabledError := false
 	for settled < len(expected) {
 		event, err := nextSubscription(sub, fixture.Context(t))
 		require.NoError(t, err)
 		switch payload := event.Payload().(type) {
+		case events.SessionError:
+			if payload.Reason == agent.ErrorReasonElicitationToolDisabled {
+				disabledError = true
+			}
 		case events.InteractionRequested:
 			require.Less(t, asked, len(expected))
 			want := expected[asked]
@@ -96,6 +109,7 @@ func TestClaudeMCPFormURLAndPermissionSettlement(t *testing.T) {
 			settled++
 		}
 	}
+	require.True(t, disabledError)
 	_, err := svc.CloseSession(fixture.Context(t), ref)
 	require.NoError(t, err)
 }
@@ -107,6 +121,8 @@ func TestCodexMCPURLClosesWhenNativeRequestResolves(t *testing.T) {
 	decoder.UseNumber()
 	require.NoError(t, decoder.Decode(&scenario))
 	frames := scenario["frames"].([]any)
+	open := frames[3].(map[string]any)["wire"].(map[string]any)["params"].(map[string]any)
+	open["config"] = map[string]any{"tools.experimental_request_user_input.enabled": false}
 	frames[8].(map[string]any)["wire"] = map[string]any{
 		"id": "question-1", "method": "mcpServer/elicitation/request", "params": map[string]any{
 			"threadId": "codex-session", "turnId": "turn-1", "serverName": "fixture", "message": "Authorize",
@@ -160,9 +176,17 @@ func openMCPScenario(t *testing.T, kind, executable string, scenario map[string]
 	require.NoError(t, err)
 	opened, err := svc.CreateSession(fixture.Context(t), resource.Session{
 		Metadata: resource.Metadata{Namespace: "default", Name: name},
-		Spec:     resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}},
+		Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{
+			Cwd: work, Tools: &runtime.ToolOptions{Elicitation: new(false)},
+		}},
 	})
 	require.NoError(t, err)
+	require.NotNil(t, opened.Status.EffectiveTools)
+	require.False(t, opened.Status.EffectiveTools.Elicitation)
+	require.NotNil(t, opened.Status.Capabilities)
+	require.False(t, opened.Status.Capabilities.Supports(agent.CapabilityToolElicitation))
+	require.True(t, opened.Status.Capabilities.Supports(agent.CapabilityElicitationForm))
+	require.True(t, opened.Status.Capabilities.Supports(agent.CapabilityElicitationURL))
 	ref := resource.SessionRef{SessionID: opened.Status.SessionID}
 	sub, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)

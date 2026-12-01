@@ -19,46 +19,7 @@ var ErrRecoveryMaterialMissing = errors.New("session recovery material missing")
 
 var ErrWorkUnsettled = errors.New("work unsettled")
 
-type (
-	Config       map[string]any
-	Capabilities map[string]bool
-)
-
-// SessionFeatures is the extensible feature request stored in Session spec.
-// Omitted fields use their schema defaults.
-type SessionFeatures struct {
-	AgentQuestions     *bool `json:"agentQuestions,omitempty"`
-	RestrictLocalTools *bool `json:"restrictLocalTools,omitempty"`
-}
-
-func (f SessionFeatures) AgentQuestionsEnabled() bool {
-	return f.AgentQuestions == nil || *f.AgentQuestions
-}
-
-func (f SessionFeatures) RestrictLocalToolsEnabled() bool {
-	return f.RestrictLocalTools != nil && *f.RestrictLocalTools
-}
-
-// FeatureSupport declares which requested features the current native runtime
-// can enforce. Unsupported requested features degrade to false; they do not
-// make a session unsupported.
-type FeatureSupport struct {
-	AgentQuestions     bool
-	RestrictLocalTools bool
-}
-
-// ResolveSessionFeatures separates the requested value from the effective
-// value. A disabled request always remains disabled, while an unsupported
-// enabled request degrades to disabled.
-func ResolveSessionFeatures(requested *SessionFeatures, support FeatureSupport) SessionFeatures {
-	if requested == nil {
-		requested = &SessionFeatures{}
-	}
-	return SessionFeatures{
-		AgentQuestions:     Bool(requested.AgentQuestionsEnabled() && support.AgentQuestions),
-		RestrictLocalTools: Bool(requested.RestrictLocalToolsEnabled() && support.RestrictLocalTools),
-	}
-}
+type Config map[string]any
 
 type Address struct {
 	Namespace   string `json:"namespace"`
@@ -69,7 +30,7 @@ type SessionSpec struct {
 	Cwd            string                `json:"cwd"`
 	SystemPrompt   string                `json:"systemPrompt,omitempty"`
 	AdditionalDirs []string              `json:"additionalDirs,omitempty"`
-	Features       *SessionFeatures      `json:"features,omitempty"`
+	Tools          *ToolOptions          `json:"tools,omitempty"`
 	MCPServers     *[]MCPServer          `json:"mcpServers,omitempty"`
 }
 
@@ -95,8 +56,8 @@ type TurnReconciliation struct {
 type DriverSession struct {
 	Observation         SessionObservation
 	SessionID           string
-	Capabilities        Capabilities
-	EffectiveFeatures   SessionFeatures
+	Capabilities        agent.Capabilities
+	EffectiveTools      agent.EffectiveTools
 	Source              events.Source
 	InitialInputReceipt *InputReceipt
 }
@@ -151,7 +112,7 @@ type CancelReceipt struct {
 }
 type Driver interface {
 	Events() (events.Stream, error)
-	Start(context.Context) (Capabilities, error)
+	Start(context.Context) (agent.Capabilities, error)
 	OpenSession(context.Context, Address, SessionSpec) (DriverSession, error)
 	ResumeSession(context.Context, string, Address, SessionSpec) (DriverSession, error)
 	LoadSession(context.Context, string, Address, SessionSpec, string) error

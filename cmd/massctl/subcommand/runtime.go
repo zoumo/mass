@@ -98,10 +98,10 @@ func (o *options) runtimeCommands() *cobra.Command {
 			input.flags(cmd)
 			sessionDefaults.flags(cmd)
 			cmd.Flags().StringVar(&permissionPreset, "permission-preset", "", "Default permission for new Sessions (manualReview, autoReview, fullAccess, or empty to clear)")
-			cmd.Long = "Configuration inputs --executable, --config-file and --config-json are mutually exclusive. Files contain RuntimeConfig. '-' reads stdin. --features-json and --mcp-servers-json set Session defaults on the Runtime spec. Use null to clear a JSON default. --permission-preset sets the default for new Sessions. An empty value clears the preset."
+			cmd.Long = "Configuration inputs --executable, --config-file and --config-json are mutually exclusive. Files contain RuntimeConfig. '-' reads stdin. --tools-json and --mcp-servers-json set Session defaults on the Runtime spec. Use null to clear a JSON default. --permission-preset sets the default for new Sessions. An empty value clears the preset."
 			if action == "create" {
 				cmd.Long += " NAME and --type are required. Omitted configuration submits {}. Creation does not start the Runtime."
-				cmd.Example = "  massctl runtime create agent --type codex --executable /absolute/path/to/codex\n  massctl runtime create agent --type codex --features-json '{\"agentQuestions\":false}'"
+				cmd.Example = "  massctl runtime create agent --type codex --executable /absolute/path/to/codex\n  massctl runtime create agent --type codex --tools-json '{\"elicitation\":false}'"
 			} else {
 				cmd.Long += " At least one configuration or Session default input is required. Preserve the current type. --executable preserves other fields; complete JSON replaces config. Updating does not restart the Runtime."
 				cmd.Example = "  massctl runtime update agent --executable /absolute/path/to/codex\n  massctl runtime update agent --config-file runtime-config.json"
@@ -134,7 +134,7 @@ func (o *options) runtimeCommands() *cobra.Command {
 					return err
 				}
 				v := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{
-					Type: kind, Config: config, Features: defaults.Features, MCPServers: defaults.MCPServers,
+					Type: kind, Config: config, Tools: defaults.Tools, MCPServers: defaults.MCPServers,
 					PermissionPreset: agent.PermissionPreset(permissionPreset),
 				}}
 				call = func(ctx context.Context, out any) error { return o.client.CreateRuntime(ctx, v, out) }
@@ -169,15 +169,15 @@ func (o *options) runtimeCommands() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if !cmd.Flags().Changed("features-json") {
-					defaults.Features = current.Spec.Features
+				if !cmd.Flags().Changed("tools-json") {
+					defaults.Tools = current.Spec.Tools
 				}
 				if !cmd.Flags().Changed("mcp-servers-json") {
 					defaults.MCPServers = current.Spec.MCPServers
 				}
 				spec := current.Spec
 				spec.Config = config
-				spec.Features = defaults.Features
+				spec.Tools = defaults.Tools
 				spec.MCPServers = defaults.MCPServers
 				if cmd.Flags().Changed("permission-preset") {
 					spec.PermissionPreset = agent.PermissionPreset(permissionPreset)

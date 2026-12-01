@@ -1,3 +1,4 @@
+import "@zoumo/agent-sdk-typespec";
 import "./observation.tsp";
 import "../runtime/session-events.tsp";
 import "../../shared/models.tsp";
@@ -68,14 +69,14 @@ union SessionRef {
 }
 
 /** config 是类型专属配置，只保存秘密引用且公开结果不返回解析后的秘密；
- * features、mcpServers 与 permissionPreset 是所属 Session 的默认值，不进入 config，
+ * tools、mcpServers 与 permissionPreset 是所属 Session 的默认值，不进入 config，
  * Runtime 启动和 Driver 构造也不消费它们。 */
 model RuntimeSpec {
   type: RuntimeType;
   config: RuntimeConfig;
 
-  /** 本 Runtime 下 Session 的功能默认值；Session 同名字段覆盖，均省略时沿用 schema 默认值。 */
-  features?: Execution.SessionFeatures;
+  /** 本 Runtime 下 Session 的工具默认值。Session 同名字段覆盖此值，双方均省略时使用 SDK 默认值。 */
+  tools?: AgentSDK.ToolOptions;
 
   /** 本 Runtime 下 Session 的 MCP server 默认值；Session 同名 server 整体覆盖并保持基准位置，
    * 新名称按 Session 顺序追加，Session 空列表不删除默认项。合并后非 nil 的列表是完整有效
@@ -110,8 +111,8 @@ model RuntimeStatus {
   /** 当前运行已成功加载的 spec 版本；未启动或确认停止后不提供。 */
   appliedGeneration?: Generation;
 
-  /** 实际运行能力；尚未建立运行时不宣称已协商能力。 */
-  capabilities?: CapabilitySet;
+  /** SDK Core.start() 返回的当前 Runtime 能力快照。快照可以为空对象，未建立时省略。 */
+  capabilities?: AgentSDK.Capabilities;
 
   reason?: Reason;
 }
@@ -158,9 +159,9 @@ model SessionLoad {
   /** 待原生验证的已知 ID，不由 MASS 分配。 */
   sessionId: string;
 
-  /** 本次 load 对 Runtime 功能默认值的显式覆盖；作为新 Session 的显式值持久保存，
+  /** 本次 load 对 Runtime 工具默认值的显式覆盖；作为新 Session 的显式值持久保存，
    * 不复制合并后的 Runtime 默认值。 */
-  features?: Execution.SessionFeatures;
+  tools?: AgentSDK.ToolOptions;
 
   /** 本次 load 对 Runtime MCP 默认值的显式覆盖；同名 server 替换默认项，
    * 新名称追加，空列表表示没有覆盖项；仅显式项写入新 Session spec。 */
@@ -243,10 +244,11 @@ model SessionStatus {
   /** 本次会话运行所绑定的 Runtime spec 版本。 */
   runtimeGeneration?: Generation;
 
-  capabilities?: CapabilitySet;
+  /** SDK Session.capabilities() 返回的本次附着快照。快照可以为空对象。 */
+  capabilities?: AgentSDK.Capabilities;
 
-  /** 本次运行实际生效的会话功能；确认 close 后清除。 */
-  effectiveFeatures?: Execution.SessionFeatures;
+  /** SDK Session.effectiveTools() 返回的本次工具配置。确认 close 后清除。 */
+  effectiveTools?: AgentSDK.EffectiveTools;
 
   reason?: Reason;
 }
