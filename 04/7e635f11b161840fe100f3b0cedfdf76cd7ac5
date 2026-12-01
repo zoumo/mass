@@ -1,0 +1,23 @@
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_1d0f48e7314e05::t_6688cf2966660b 7,103-104,118
+superagent/web/src/observe/session-chat/protocol.ts
+  s_1d0f48e7314e05::t_b6a5f5f7e8f597 49-51
+superagent/web/tests/session-chat.spec.ts
+  s_1d0f48e7314e05::t_8cb6d0d2aaec36 1-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "047e635f11b161840fe100f3b0cedfdf76cd7ac5",
+  "prompts": {},
+  "sessions": {
+    "s_1d0f48e7314e05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b5-0728-7940-8ad8-dd561094192c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
