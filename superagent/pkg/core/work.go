@@ -26,29 +26,28 @@ type Completion struct {
 }
 
 type Issue struct {
-	ID                        string            `json:"id"`
-	TopicID                   string            `json:"topicId"`
-	Title                     string            `json:"title"`
-	Requirements              string            `json:"goal"`
-	RequirementsRevision      int               `json:"goalRevision"`
-	LatestRequirementsEventID string            `json:"latestRequirementsEventId,omitempty"`
-	Blockers                  []Blocker         `json:"blockers,omitempty"`
-	ResolvedBlockers          []Blocker         `json:"resolvedBlockers,omitempty"`
-	Reports                   []Report          `json:"reports,omitempty"`
-	PullRequests              []pullRequestLink `json:"pullRequests,omitempty"`
-	Workspace                 string            `json:"workspace"`
-	Template                  string            `json:"template"`
-	ExecutionProfile          ExecutionProfile  `json:"executionProfile"`
-	Materials                 []Material        `json:"materials,omitempty"`
-	Status                    string            `json:"status"`
-	Revision                  int               `json:"revision"`
-	CurrentSessionBindingID   string            `json:"currentSessionBindingId,omitempty"`
-	CreatedAt                 string            `json:"createdAt"`
-	UpdatedAt                 string            `json:"updatedAt"`
-	Completion                *Completion       `json:"completion,omitempty"`
-	Cancellation              *LifecycleChange  `json:"cancellation,omitempty"`
-	Reopening                 *LifecycleChange  `json:"reopening,omitempty"`
-	promptEventKind           string            // Set only on the copy used for dispatch.
+	ID                        string           `json:"id"`
+	TopicID                   string           `json:"topicId"`
+	Title                     string           `json:"title"`
+	Requirements              string           `json:"goal"`
+	RequirementsRevision      int              `json:"goalRevision"`
+	LatestRequirementsEventID string           `json:"latestRequirementsEventId,omitempty"`
+	Blockers                  []Blocker        `json:"blockers,omitempty"`
+	ResolvedBlockers          []Blocker        `json:"resolvedBlockers,omitempty"`
+	Reports                   []Report         `json:"reports,omitempty"`
+	Workspace                 string           `json:"workspace"`
+	Template                  string           `json:"template"`
+	ExecutionProfile          ExecutionProfile `json:"executionProfile"`
+	Materials                 []Material       `json:"materials,omitempty"`
+	Status                    string           `json:"status"`
+	Revision                  int              `json:"revision"`
+	CurrentSessionBindingID   string           `json:"currentSessionBindingId,omitempty"`
+	CreatedAt                 string           `json:"createdAt"`
+	UpdatedAt                 string           `json:"updatedAt"`
+	Completion                *Completion      `json:"completion,omitempty"`
+	Cancellation              *LifecycleChange `json:"cancellation,omitempty"`
+	Reopening                 *LifecycleChange `json:"reopening,omitempty"`
+	promptEventKind           string           // Set only on the copy used for dispatch.
 }
 
 var _ AgentPromptView = Issue{}

@@ -145,7 +145,7 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	legacyBody, legacyKeys := readIssueRow()
 	require.Contains(t, legacyBody, `"sequence":17`)
 	require.Contains(t, legacyKeys, first.ID)
-	require.EqualValues(t, 29, headerVersion())
+	require.EqualValues(t, 30, headerVersion())
 	assertSchema(28, 1, 5)
 
 	// Fail the second new index build after DROP VIEW and the version write.
@@ -153,9 +153,9 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	f.Fails("unavailable")
 	assertSchema(28, 1, 5)
 	execSQL("DROP TABLE internal_events_watchdog_sent")
-	// First open must migrate despite the schema 29 main-file header.
+	// First open must migrate despite the schema 30 main-file header.
 	p = f.Start()
-	assertSchema(29, 0, 7)
+	assertSchema(30, 0, 7)
 	body, keys := readIssueRow()
 	require.Equal(t, legacyBody, body)
 	require.Equal(t, legacyKeys, keys)
@@ -179,7 +179,7 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	require.EqualValues(t, 28, headerVersion())
 	for range 2 {
 		p = f.Start()
-		assertSchema(29, 0, 7)
+		assertSchema(30, 0, 7)
 		p.Stop(t, false)
 		require.EqualValues(t, 28, headerVersion())
 	}
@@ -227,7 +227,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	require.EqualValues(t, 29, encodingbinary.BigEndian.Uint32(header[60:64]))
+	require.EqualValues(t, 30, encodingbinary.BigEndian.Uint32(header[60:64]))
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
@@ -242,7 +242,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	defer func() { require.NoError(t, db.Close()) }()
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 29, version)
+	require.Equal(t, 30, version)
 	assertStartupQueryIndexes(t, db, 7)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)

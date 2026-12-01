@@ -162,7 +162,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE topic_id=?)", []any{b.OwnerID}, nil
 	case "topics":
 		return " AND id=?", []any{b.OwnerID}, nil
-	case "issues", "pull-requests":
+	case "issues":
 		return " AND topic_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
 		return " AND owner_type='topic' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil

@@ -100,7 +100,7 @@ func TestTopicIssueListAcrossIndexInstall(t *testing.T) {
 	read := func(c *roleMCPClient) map[string]json.RawMessage {
 		t.Helper()
 		return mcpWork[map[string]json.RawMessage](t, c, "get_issue", map[string]any{
-			"issueId": first.ID, "include": []string{"reports", "pullRequests"},
+			"issueId": first.ID, "include": []string{"reports"},
 		})
 	}
 	baseline := map[string]core.Page{}
@@ -127,12 +127,12 @@ func TestTopicIssueListAcrossIndexInstall(t *testing.T) {
 	p.Stop(t, false)
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 29, version)
+	require.Equal(t, 30, version)
 
 	f.Start()
 	assertIssueQueryIndexes(t, db, 2)
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 29, version)
+	require.Equal(t, 30, version)
 	topic = startRoleMCP(t, f, binding)
 	foreign = startRoleMCP(t, f, foreignBinding)
 	router = startRoleMCP(t, f, routerBinding)
@@ -153,7 +153,7 @@ func TestTopicIssueListAcrossIndexInstall(t *testing.T) {
  "status":{"type":"string","enum":["pending","active","blocked","completed","canceled"]},
  "cursor":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(inputs["list_issues"]))
 	require.JSONEq(t, `{"type":"object","required":["issueId"],"additionalProperties":false,"properties":{
- "issueId":{"type":"string","minLength":1},"include":{"type":"array","items":{"type":"string","enum":["reports","pullRequests"]},"uniqueItems":true}}}`, string(inputs["get_issue"]))
+ "issueId":{"type":"string","minLength":1},"include":{"type":"array","items":{"type":"string","enum":["reports"]},"uniqueItems":true}}}`, string(inputs["get_issue"]))
 
 	for _, c := range cases[2:] {
 		require.Equal(t, baseline[c.status], list(topic, c.status, 50, ""))

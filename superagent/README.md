@@ -49,7 +49,8 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 29 in an empty `dataDir`. To restart an existing instance,
+Core creates schema 30 in an empty `dataDir`. It migrates schema 29 in place by
+consolidating PR links under their Topics. To restart an existing instance,
 stop its current owner and start Core with the same `dataDir`. After `/readyz`
 succeeds, read a previously accepted receipt by `sourceMessageId` with the
 original Source and Account ID. If two Core installations share `massd`, give

@@ -38,11 +38,10 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, before.Subscriptions, 1)
 	registered := mcpWork[core.Topic](t, primary, "update_topic", register)
 	require.Len(t, registered.PullRequests, 1)
-	association := registered.PullRequests[0].PullRequest
+	association := registered.PullRequests[0]
 	require.Equal(t, corefixture.FirstPR, association.CanonicalURL)
 	require.Equal(t, first.OwnerID, association.TopicID)
-	require.Empty(t, association.IssueID)
-	require.Empty(t, association.SessionBindingID)
+	require.Equal(t, first.OwnerID+"-pr1", association.ID)
 	require.Equal(t, original.Thread, before.Thread)
 	require.Equal(t, before, readThread(t, p, corefixture.FirstPR))
 	require.Equal(t, before.Subscriptions[0].ID, association.SubscriptionID)
@@ -57,7 +56,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	issue := startRoleMCP(t, f, issueBinding)
 	require.Contains(t, string(issue.call("tools/list", struct{}{})["result"]), "update_issue")
 	require.Equal(t, registered.PullRequests, corefixture.ReadRecord[core.Topic](t, p, "topics/"+first.OwnerID).PullRequests)
-	require.Empty(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+current.Issue.ID).PullRequests)
+	require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "issues/"+current.Issue.ID), "pullRequests")
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 1)
 	issueRequest := corefixture.PRUpdate("issue-register", current.Issue.Revision, corefixture.SecondPR)
 	forged := corefixture.PRUpdate("scope-override", current.Issue.Revision, corefixture.SecondPR)
@@ -67,21 +66,30 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	forged["sessionBindingId"] = current.SessionBinding.ID
 	mcpWorkError(t, primary, "update_topic", "invalid_argument", forged)
 	linked := mcpWork[core.WorkReceipt](t, issue, "update_issue", issueRequest)
-	issuePR := linked.Issue.PullRequests[0].PullRequest
-	require.Equal(t, first.OwnerID, issuePR.TopicID)
-	require.Equal(t, current.Issue.ID, issuePR.IssueID)
-	require.Equal(t, current.SessionBinding.ID, issuePR.SessionBindingID)
-	require.NotEqual(t, corefixture.FirstPR, issuePR.ThreadID)
+	require.Equal(t, current.Issue, linked.Issue)
 	topicWork := mcpWork[core.Topic](t, primary, "get_topic", map[string][]string{"include": {"pullRequests"}})
 	require.Len(t, topicWork.PullRequests, 2)
-	parentPR := topicWork.PullRequests[1].PullRequest
-	require.Equal(t, corefixture.SecondPR, parentPR.CanonicalURL)
-	require.Empty(t, parentPR.IssueID)
-	require.Equal(t, issuePR.SubscriptionID, parentPR.SubscriptionID)
-	require.Equal(t, parentPR, mcpWork[core.Topic](t, primary, "update_topic",
-		corefixture.PRUpdate("same-topic-url", topicWork.Revision, corefixture.SecondPR)).PullRequests[1].PullRequest)
-	require.Equal(t, issuePR, mcpWork[core.WorkReceipt](t, issue, "update_issue",
-		corefixture.PRUpdate("same-issue-url", linked.Issue.Revision, corefixture.SecondPR)).Issue.PullRequests[0].PullRequest)
+	issuePR := topicWork.PullRequests[1]
+	require.Equal(t, first.OwnerID+"-pr2", issuePR.ID)
+	require.Equal(t, corefixture.SecondPR, issuePR.CanonicalURL)
+	require.Equal(t, first.OwnerID, issuePR.TopicID)
+	require.Equal(t, registered.Revision+1, topicWork.Revision)
+	require.Equal(t, topicWork, mcpWork[core.Topic](t, primary, "update_topic",
+		corefixture.PRUpdate("same-topic-url", topicWork.Revision, corefixture.SecondPR)))
+	require.Equal(t, linked, mcpWork[core.WorkReceipt](t, issue, "update_issue", issueRequest))
+	require.NotContains(t, mcpWork[map[string]any](t, primary, "get_topic", struct{}{}), "pullRequests")
+	for _, page := range []core.Page{
+		corefixture.Page(t, p, "topics"),
+		corefixture.Page(t, p, "topics?view=conversation"),
+		mcpWork[core.Page](t, router, "list_topics", struct{}{}),
+	} {
+		require.NotEmpty(t, page.Items)
+		for _, item := range page.Items {
+			var row map[string]any
+			require.NoError(t, json.Unmarshal(item, &row))
+			require.NotContains(t, row, "pullRequests")
+		}
+	}
 
 	empty := readThread(t, p, corefixture.SecondPR)
 	require.Empty(t, empty.LastMessageAt)
@@ -119,20 +127,23 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 
 	sameIssue := corefixture.PRUpdate("same-issue", linked.Issue.Revision, corefixture.SecondPR)
 	sameIssue["issueId"] = current.Issue.ID
-	sameIssuePR := mcpWork[core.WorkReceipt](t, primary, "update_issue", sameIssue).Issue.PullRequests[0].PullRequest
-	require.Equal(t, issuePR, sameIssuePR)
+	require.Equal(t, linked, mcpWork[core.WorkReceipt](t, primary, "update_issue", sameIssue))
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
-	expanded := mcpWork[core.Issue](t, primary, "get_issue", map[string]any{
+	mcpWorkError(t, primary, "get_issue", "invalid_argument", map[string]any{
 		"issueId": current.Issue.ID, "include": []string{"pullRequests"},
 	})
-	require.Len(t, expanded.PullRequests, 1)
-	require.Equal(t, expanded.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+current.Issue.ID).PullRequests)
+	assertNoIssuePullRequests := func(p *corefixture.Process) {
+		t.Helper()
+		require.NotContains(t, mcpWork[map[string]any](t, primary, "get_issue", map[string]string{"issueId": current.Issue.ID}), "pullRequests")
+		require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "issues/"+current.Issue.ID), "pullRequests")
+	}
+	assertNoIssuePullRequests(p)
 	require.Equal(t, topicWork.PullRequests, corefixture.ReadRecord[core.Topic](t, p, "topics/"+first.OwnerID).PullRequests)
 
 	report := core.ReportRequest{OperationID: "url-in-report", Kind: "ready", Summary: "See " + corefixture.InternalPR, Evidence: []string{corefixture.InternalPR}, GoalRevision: current.SessionBinding.StartGoalRevision}
 	mcpWork[core.Report](t, issue, "submit_report", report)
 	require.Len(t, corefixture.Page(t, p, "threads").Items, 2)
-	require.Equal(t, expanded.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+current.Issue.ID).PullRequests)
+	assertNoIssuePullRequests(p)
 	require.Equal(t, topicWork.PullRequests, corefixture.ReadRecord[core.Topic](t, p, "topics/"+first.OwnerID).PullRequests)
 	for _, raw := range []string{
 		"/change/42", "https://me:secret@internal.invalid/42", "http://:80/42",
@@ -141,7 +152,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 		mcpWorkError(t, primary, "update_topic", "invalid_argument", corefixture.PRUpdate("invalid", topicWork.Revision, raw))
 	}
 	withInternal := mcpWork[core.Topic](t, primary, "update_topic", corefixture.PRUpdate("internal-register", topicWork.Revision, corefixture.InternalPR))
-	internal := withInternal.PullRequests[2].PullRequest
+	internal := withInternal.PullRequests[2]
 	require.Equal(t, corefixture.InternalPR, internal.CanonicalURL)
 	internalMessage := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("internal", corefixture.InternalPR, "Internal review"))
 	require.Equal(t, internal.ThreadID, internalMessage.ThreadID)
@@ -150,7 +161,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, withInternal.PullRequests, saved.PullRequests)
 	require.Equal(t, topicWork.PullRequests, saved.PullRequests[:2])
 
-	alias := mcpWork[core.Topic](t, primary, "update_topic", corefixture.PRUpdate("exact-pr-key", withInternal.Revision, corefixture.FirstPRAlias)).PullRequests[3].PullRequest
+	alias := mcpWork[core.Topic](t, primary, "update_topic", corefixture.PRUpdate("exact-pr-key", withInternal.Revision, corefixture.FirstPRAlias)).PullRequests[3]
 	require.Equal(t, corefixture.FirstPRAlias, alias.CanonicalURL)
 	require.Equal(t, corefixture.FirstPRAlias, alias.ThreadID)
 	literal := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("exact-key", corefixture.FirstPRAlias, "Fixture literal key"))
@@ -166,9 +177,10 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	foreignPR["issueId"] = current.Issue.ID
 	mcpWorkError(t, foreign, "update_issue", "not_found", foreignPR)
 	mcpWorkError(t, foreign, "get_issue", "not_found", map[string]any{
-		"issueId": current.Issue.ID, "include": []string{"pullRequests"},
+		"issueId": current.Issue.ID,
 	})
-	shared := mcpWork[core.Topic](t, foreign, "update_topic", corefixture.PRUpdate("shared-pr", 1, corefixture.SecondPR)).PullRequests[0].PullRequest
+	shared := mcpWork[core.Topic](t, foreign, "update_topic", corefixture.PRUpdate("shared-pr", 1, corefixture.SecondPR)).PullRequests[0]
+	require.Equal(t, second.OwnerID+"-pr1", shared.ID)
 	require.Equal(t, issuePR.ThreadID, shared.ThreadID)
 	require.NotEqual(t, issuePR.SubscriptionID, shared.SubscriptionID)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
@@ -203,11 +215,11 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	mcpWorkError(t, issue, "update_issue", "stale_binding", corefixture.PRUpdate("retired-write", linked.Issue.Revision, corefixture.InternalPR))
 	report.OperationID = "historical"
 	require.True(t, mcpWork[core.Report](t, issue, "submit_report", report).Historical)
-	require.Equal(t, expanded.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+current.Issue.ID).PullRequests)
+	assertNoIssuePullRequests(p)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	p.Stop(t, false)
 	p = f.Start()
-	require.Equal(t, expanded.PullRequests, corefixture.ReadRecord[core.Issue](t, p, "issues/"+current.Issue.ID).PullRequests)
+	require.NotContains(t, corefixture.ReadRecord[map[string]any](t, p, "issues/"+current.Issue.ID), "pullRequests")
 	mcpWorkError(t, primary, "update_topic", "conflict", register)
 	t.Log("Public Message and HTTP MCP agreed on both arrival orders, scoped deduplication, issue authority and shared-Thread routing.")
 }

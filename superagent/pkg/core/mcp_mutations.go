@@ -106,7 +106,7 @@ func validateMCPPRs(input *addPullRequests) ([]string, error) {
 		if !validTriggerThreadID(raw) {
 			return nil, problem("invalid_argument", "PR URL must be a valid Thread ID")
 		}
-		if _, err := parsePullRequestURL(raw); err != nil {
+		if err := validatePullRequestURL(raw); err != nil {
 			return nil, err
 		}
 	}
@@ -156,15 +156,8 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 			}
 			topic.Goal = *r.Goal
 		}
-		for _, key := range urls {
-			if err := registerWorkPullRequest(ctx, tx, topic, Issue{}, key, ""); err != nil {
-				return nil, err
-			}
-			persisted, err := readTopic(ctx, tx, topic.ID)
-			if err != nil {
-				return nil, err
-			}
-			topic.PullRequests = persisted.PullRequests
+		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+			return nil, err
 		}
 		if r.Transition != nil {
 			if err := saveTopic(ctx, tx, topic); err != nil {
@@ -218,12 +211,9 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 	result, err := s.commitWork(ctx, b, "update_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		var issue Issue
 		var topic Topic
-		var sessionBindingID string
 		if b.Role == "issue" {
-			var binding SessionBinding
-			issue, binding, err = currentBoundIssue(ctx, tx, b)
-			sessionBindingID = binding.ID
-			if err == nil {
+			issue, _, err = currentBoundIssue(ctx, tx, b)
+			if err == nil && len(urls) > 0 {
 				topic, err = readTopic(ctx, tx, issue.TopicID)
 			}
 		} else {
@@ -266,19 +256,16 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			}
 			appendMaterials(&issue, materials)
 		}
-		for _, key := range urls {
-			if err := registerWorkPullRequest(ctx, tx, topic, issue, key, sessionBindingID); err != nil {
+		beforeLinks := len(topic.PullRequests)
+		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+			return nil, err
+		}
+		if len(topic.PullRequests) != beforeLinks {
+			topic.Revision++
+			topic.UpdatedAt = now()
+			if err := saveTopic(ctx, tx, topic); err != nil {
 				return nil, err
 			}
-			topic, err = readTopic(ctx, tx, topic.ID)
-			if err != nil {
-				return nil, err
-			}
-			persisted, err := readIssue(ctx, tx, issue.ID)
-			if err != nil {
-				return nil, err
-			}
-			issue.PullRequests = persisted.PullRequests
 		}
 		var retired *SessionBinding
 		if r.Blockers != nil {

@@ -6,7 +6,7 @@ test.use({
  viewport: { width: 1280, height: 1060 },
 })
 
-test('Topic and Issue preserve their external PR links and source messages', async ({ page, request }, testInfo) => {
+test('PR links appear only on Topic detail and retain their source messages', async ({ page, request }, testInfo) => {
  const internal = 'https://review.example.invalid/code/Repo%2FSDK?change=42&next=a%2fb&utm_source=identity#review%2Fversion'
  const github = 'https://github.com/example/alpha/pull/42'
  const methods: string[] = []
@@ -21,13 +21,13 @@ test('Topic and Issue preserve their external PR links and source messages', asy
  const workContext = page.getByRole('article')
  await workContext.getByText(/关注的拉取请求/).click()
  await expect(workContext.getByRole('link', { name: internal, exact: true })).toBeVisible()
- await expect(workContext.getByRole('link', { name: github, exact: true })).toBeVisible()
+ await expect(workContext.getByRole('link', { name: github, exact: true })).toHaveAttribute('href', github)
+ await expect(workContext.locator('details').filter({ hasText: '关注的拉取请求' }).getByRole('link')).toHaveText([internal, github])
  await workContext.getByRole('link', { name: '所属 Issue' }).click()
  await page.getByRole('complementary').getByRole('link', {name:/Verify sample build/}).click()
- await expect(workContext.getByRole('link', { name: github, exact: true })).toBeVisible()
+ await expect(workContext.getByRole('heading', { name: 'Verify sample build' })).toBeVisible()
+ await expect(workContext.getByRole('link', { name: github, exact: true })).toHaveCount(0)
  await expect(workContext.getByRole('link', { name: internal, exact: true })).toHaveCount(0)
-
- await expect(workContext.getByRole('link', { name: github, exact: true })).toHaveAttribute('href', github)
 
  // The Thread URL includes nested escapes, slashes, query parameters and a fragment.
  const thread = await request.get('/apis/core/v1/threads/' + encodeURIComponent(internal))

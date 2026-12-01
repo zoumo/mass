@@ -110,22 +110,17 @@ version. See [Configure Runtime and Session defaults](../massd/README.md#configu
 
 ## Superagent Core upgrades
 
-### Upgrade Core SQLite schema from 28 to 29
+### Upgrade Core SQLite schema 29 to 30
 
-Core creates schema 29 in an empty `dataDir`. To upgrade schema 28 in place:
+1. Stop the Core that owns the directory. Back up the entire `dataDir`,
+   including SQLite sidecar files.
+2. Start the new Core with the same `dataDir`. Core moves historical Issue PR
+   links into their Topics and removes the global PR view in one transaction.
+3. Check the migrated Topic PR links and Issue Reports before resuming writes.
+   If startup fails, correct the reported error and retry with the same directory.
 
-1. Stop the Core that owns the directory and back up the entire directory,
-   including any SQLite sidecar files.
-2. Start the new Core with the same `dataDir`. Startup removes the global
-   Reports view, installs the Report event indexes, and commits schema 29 in one
-   transaction. Existing Issue Reports and their retry keys remain available.
-3. If the transaction fails, correct the startup error and retry with the same
-   directory.
-
-For rollback, stop Core and run the previous binary against the saved schema 28
-directory. Changes committed after the backup stay in the upgraded directory.
-For stores older than schema 28, keep the original binary and directory together
-and use a separate, empty directory for the new Core.
+To roll back, stop Core and start the previous binary with the saved schema 29
+directory. Writes after the backup stay in the upgraded directory.
 
 ### Cut over to the single-service HTTP API
 

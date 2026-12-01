@@ -114,6 +114,9 @@ type coreHeadResponse struct {
 func (s *Server) registerCoreReadResources(api *httpAPI) {
 	thread := api.schema(reflect.TypeFor[threadReadProjection]())
 	topic := api.schema(reflect.TypeFor[Topic]())
+	topicList := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(topic.Ref)
+	topicList.Properties = maps.Clone(topicList.Properties)
+	delete(topicList.Properties, "pullRequests")
 	issue := api.projectionSchema(reflect.TypeFor[issueReadProjection]())
 	issuePreview := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(issue.Ref)
 	issuePreview.Properties = maps.Clone(issuePreview.Properties)
@@ -125,7 +128,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	topicSummary := api.schema(reflect.TypeFor[topicConversationSummary]())
 
 	s.registerCoreList(api, "threads", "Threads", pageSchema(thread), nil)
-	s.registerCoreList(api, "topics", "Topics", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(topic), pageSchema(topicSummary)}}, []*huma.Param{
+	s.registerCoreList(api, "topics", "Topics", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(&topicList), pageSchema(topicSummary)}}, []*huma.Param{
 		queryString("view", "Use conversation for activity-ordered Topic summaries"),
 		queryString("search", "Case-insensitive Topic title or ID search for the conversation view"),
 	})
