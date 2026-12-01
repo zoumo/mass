@@ -1,0 +1,29 @@
+superagent/pkg/core/outbox_channel.go
+  s_e7fe126ef0988f::t_727f80f57239ca 11,59-117
+superagent/pkg/core/outbox_channel_test.go
+  s_e7fe126ef0988f::t_575d2fc9f08e0c 1-113
+superagent/pkg/core/schema.go
+  s_e7fe126ef0988f::t_73e686aee3daff 26-29,40-41
+superagent/pkg/core/schema/outbox-delivery-indexes.sql
+  s_e7fe126ef0988f::t_3524d8845bd46c 1-3
+superagent/pkg/core/store.go
+  s_e7fe126ef0988f::t_4c012f78daaa55 224,519-521,537,541,550,597-598,656
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_e7fe126ef0988f::t_be99a556ada2f3 1-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0c260ddf5e01798729b54e9370510a0b8f667231",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
