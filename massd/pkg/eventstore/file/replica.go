@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
@@ -292,13 +293,39 @@ func (s *Store) sqlProgress(q sqlQueryer, id string) (*string, error) {
 	return idValue, err
 }
 
-func (s *Store) sqlHistory(q sqlQueryer, id string, types []string, start, limit int) (store.HistoryPage, error) {
+const (
+	maxHistoryRows  = 2048
+	maxHistoryBytes = 32 << 20
+)
+
+type historySnapshot struct {
+	payloads [][]byte
+	next     string
+	progress *string
+}
+
+func (snap historySnapshot) decode() (store.HistoryPage, error) {
+	page := store.HistoryPage{
+		Events:        make([]events.SessionEvent, len(snap.payloads)),
+		Next:          snap.next,
+		SyncedEventID: snap.progress,
+	}
+	for i, payload := range snap.payloads {
+		if err := events.DecodeSessionEvent(payload, &page.Events[i]); err != nil {
+			return store.HistoryPage{}, err
+		}
+		snap.payloads[i] = nil
+	}
+	return page, nil
+}
+
+func (s *Store) sqlHistory(q sqlQueryer, id string, types []string, start, limit, maxRows int, maxBytes int64) (historySnapshot, error) {
 	progress, err := s.sqlProgress(q, id)
 	if err != nil {
-		return store.HistoryPage{}, err
+		return historySnapshot{}, err
 	}
-	page := store.HistoryPage{Events: []events.SessionEvent{}, SyncedEventID: progress}
-	query := "SELECT position,payload FROM event WHERE session_id=? AND position>?"
+	snap := historySnapshot{progress: progress}
+	query := " FROM event WHERE session_id=? AND position>?"
 	args := []any{id, start}
 	if len(types) > 0 {
 		query += " AND type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(types)), ",") + ")"
@@ -307,34 +334,61 @@ func (s *Store) sqlHistory(q sqlQueryer, id string, types []string, start, limit
 		}
 	}
 	query += " ORDER BY position LIMIT ?"
-	args = append(args, int64(limit)+1)
-	rows, err := q.QueryContext(context.Background(), query, args...)
+	count, more, err := historyPageSize(q, query, args, limit, maxRows, maxBytes)
+	if err != nil || count == 0 {
+		return snap, err
+	}
+	rows, err := q.QueryContext(context.Background(), "SELECT position,payload"+query, append(args, count)...)
 	if err != nil {
-		return page, err
+		return snap, err
 	}
 	defer rows.Close()
-	last := start
+	snap.payloads = make([][]byte, 0, count)
+	var last int
 	for rows.Next() {
-		var pos int
-		var b []byte
-		if err := rows.Scan(&pos, &b); err != nil {
-			return page, err
+		var payload []byte
+		if err := rows.Scan(&last, &payload); err != nil {
+			return snap, err
 		}
-		if len(page.Events) == limit {
-			page.Next, err = s.encodeCursor(cursor{id, types, last})
-			if err != nil {
-				return page, err
-			}
-			break
-		}
-		var e events.SessionEvent
-		if err := events.DecodeSessionEvent(b, &e); err != nil {
-			return page, err
-		}
-		page.Events = append(page.Events, e)
-		last = pos
+		snap.payloads = append(snap.payloads, payload)
 	}
-	return page, rows.Err()
+	if err := rows.Err(); err != nil {
+		return snap, err
+	}
+	if more {
+		snap.next, err = s.encodeCursor(cursor{id, types, last})
+	}
+	return snap, err
+}
+
+// Inspect only lengths, including the lookahead, before copying any BLOBs.
+// Allow a single event of any supported size so exports can always advance.
+func historyPageSize(q sqlQueryer, query string, args []any, limit, maxRows int, remaining int64) (int, bool, error) {
+	lookahead := min(limit, maxRows) + 1
+	rows, err := q.QueryContext(context.Background(), "SELECT length(payload)"+query, append(args, lookahead)...)
+	if err != nil {
+		return 0, false, err
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		if count == limit {
+			return count, true, nil
+		}
+		var size int64
+		if err := rows.Scan(&size); err != nil {
+			return 0, false, err
+		}
+		if count == maxRows || (count > 0 && size > remaining) {
+			return 0, false, &runtime.OperationError{
+				Code: "resource_exhausted", Reason: "history_page_capacity",
+				Message: "History page exceeds capacity. Retry with a smaller limit.",
+			}
+		}
+		remaining -= size
+		count++
+	}
+	return count, false, rows.Err()
 }
 
 func (s *Store) seedProgress() error {
