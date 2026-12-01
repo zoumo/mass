@@ -1,0 +1,44 @@
+massd/pkg/service/idle.go
+  s_468d187bd49c58::t_95ac720faa4ec7 33
+  s_468d187bd49c58::t_87e90435ee9794 34
+  s_468d187bd49c58::t_51688f290809e5 35
+massd/pkg/events/broadcast.go
+  s_468d187bd49c58::t_87e90435ee9794 8,49-51,81,97,109,112-123,148-150,152,158,168,245,247-252,255-256,258,260,264-265
+  s_468d187bd49c58::t_95ac720faa4ec7 98,110-111,147,153-156,261-262,268-274
+  s_468d187bd49c58::t_c6398f1c623336 151,253-254,263,266
+massd/pkg/service/load.go
+  s_468d187bd49c58::t_87e90435ee9794 82
+massd/pkg/events/broadcast_test.go
+  s_468d187bd49c58::t_44de70bbbe25dd 243-249
+  s_468d187bd49c58::t_63689fb7ed3f7d 240-242,250-272
+massd/pkg/service/service.go
+  s_468d187bd49c58::t_95ac720faa4ec7 156-158,164-179,731-736,740,744-753,1013,1271,1273-1284,1289,1291,1293-1294,1301-1313,1315-1320
+  s_468d187bd49c58::t_87e90435ee9794 188-191,199,1297-1298
+  s_468d187bd49c58::t_51688f290809e5 193-198,200-203
+  s_468d187bd49c58::t_97cd7d237fdeb2 1314,1321
+massd/pkg/service/state_handler.go
+  s_468d187bd49c58::t_44de70bbbe25dd 22,45,47-48,51-52,55,57-58,68-70
+  s_468d187bd49c58::t_51688f290809e5 19-20,30,43-44,60-65,71,87,106-111,118,120-122,126
+massd/pkg/service/broadcast_cache_test.go
+  s_468d187bd49c58::t_1a119cc6610376 1-40
+massd/pkg/transport/errors.go
+  s_468d187bd49c58::t_9a476e4c210baa 35-36
+massd/tests/componentintegration/service/broadcast_capacity_test.go
+  s_468d187bd49c58::t_635ade86fb0808 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "078687c7ebfdd380e0f421d86b066d738039eeea",
+  "prompts": {},
+  "sessions": {
+    "s_468d187bd49c58": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-f649-7d91-9aab-f700adae0053",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
