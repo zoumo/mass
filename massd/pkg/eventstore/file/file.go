@@ -235,13 +235,7 @@ func (s *Store) Reconcile() error {
 			return errors.New("committed history prefix changed or missing")
 		}
 	}
-	if err := s.recoverAppend(true); err != nil {
-		return err
-	}
-	if err := s.loadHistories(); err != nil {
-		return err
-	}
-	if err := s.finishAppend(); err != nil {
+	if err := s.startProjection(true); err != nil {
 		return err
 	}
 	s.pending = nil

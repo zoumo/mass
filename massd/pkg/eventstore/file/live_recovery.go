@@ -92,7 +92,7 @@ func (s *Store) recoverLiveAppend() error {
 		if err := s.checkLiveAuthority(f, p); err != nil {
 			return fmt.Errorf("outcome_unknown: verify authority before rebuilding projection: %w", err)
 		}
-		if _, err = s.restoreBeforeAppend(p.intent); err == nil {
+		if _, err = s.rebuildProjection(p); err == nil {
 			p.rebuilding = false
 			err = s.resumeProjection(f, p, true)
 		}

@@ -90,7 +90,7 @@ func TestInterruptedEventProjectionStartup(t *testing.T) {
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()
 	for {
-		info, err := os.Stat(filepath.Join(dir, "history.sqlite"))
+		info, err := os.Stat(filepath.Join(dir, ".history-rebuild.sqlite"))
 		if err == nil && info.Size() > 1024*1024 {
 			break
 		}
@@ -121,4 +121,6 @@ func TestInterruptedEventProjectionStartup(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, last.EventID, *progress)
 	require.Equal(t, before, digest())
+	_, err = os.Lstat(filepath.Join(dir, ".history-rebuild.sqlite"))
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

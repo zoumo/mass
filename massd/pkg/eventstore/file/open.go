@@ -81,16 +81,8 @@ func Open(dir string, readOnly bool) (_ *Store, result error) {
 	if err := s.loadIdentities(); err != nil {
 		return nil, err
 	}
-	if err := s.recoverAppend(!readOnly); err != nil {
+	if err := s.startProjection(false); err != nil {
 		return nil, err
-	}
-	if err := s.loadHistories(); err != nil {
-		return nil, err
-	}
-	if !readOnly {
-		if err := s.finishAppend(); err != nil {
-			return nil, err
-		}
 	}
 	return s, nil
 }
