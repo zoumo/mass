@@ -60,7 +60,7 @@ type feedbackWorker struct {
 	state    feedbackState
 }
 
-func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceStore, log func(string, string)) (*feedbackWorker, func(), error) {
+func openFeedback(c dwsConfig, queue dwsQueue, core *coreclient.Client, evidence *sendEvidenceStore, log func(string, string)) (*feedbackWorker, func(), error) {
 	path := c.feedbackPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, errors.New("cannot create DWS feedback state directory")
@@ -96,6 +96,20 @@ func openFeedback(c dwsConfig, core *coreclient.Client, evidence *sendEvidenceSt
 	case !errors.Is(err, os.ErrNotExist):
 		closeLock()
 		return nil, nil, errors.New("cannot read DWS feedback state")
+	}
+	// A stop after the queue commit (or an older Trigger) can leave feedback awaiting a rejected admission.
+	for key, record := range state.Records {
+		if record.Phase != feedbackAwaiting {
+			continue
+		}
+		rejected, err := queue.rejected(record.Channel.MessageID)
+		if err != nil {
+			closeLock()
+			return nil, nil, errors.New("cannot read DWS queue admission for feedback")
+		}
+		if rejected {
+			state.Records[key] = record.withPhase(feedbackSuppressed)
+		}
 	}
 	w := &feedbackWorker{config: c, core: core, evidence: evidence, log: log, wake: make(chan struct{}, 1), state: state}
 	if err := w.save(); err != nil {
@@ -239,6 +253,15 @@ func (w *feedbackWorker) trackReply(channel nativeReplyTarget, id string) error 
 	return nil
 }
 
+func (record feedbackRecord) withPhase(next string) feedbackRecord {
+	record.Phase = next
+	record.Attempts, record.NextAttemptAt = 0, time.Time{}
+	if next == feedbackDone || next == feedbackSuppressed {
+		record.OutboxIDs = nil
+	}
+	return record
+}
+
 func (w *feedbackWorker) setPhase(key, previous, next string) error {
 	if next == previous {
 		return nil
@@ -249,15 +272,9 @@ func (w *feedbackWorker) setPhase(key, previous, next string) error {
 	if record.Phase != previous {
 		return nil
 	}
-	original := record
-	record.Phase = next
-	record.Attempts, record.NextAttemptAt = 0, time.Time{}
-	if next == feedbackDone || next == feedbackSuppressed {
-		record.OutboxIDs = nil
-	}
-	w.state.Records[key] = record
+	w.state.Records[key] = record.withPhase(next)
 	if err := w.save(); err != nil {
-		w.state.Records[key] = original
+		w.state.Records[key] = record
 		return err
 	}
 	if next == feedbackThinking || next == feedbackDone {

@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -344,8 +345,20 @@ func TestDWSQueueWriteFailurePreservesCommittedRow(t *testing.T) {
 }
 
 func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
+	database := dwsStatePath(t.TempDir())
+	feedbackPath := database + ".feedback.json"
+	beforeRejection := make(chan []byte, 1)
+	var receiptReads atomic.Int32
 	rejecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/apis/core/v1/trigger-messages" {
+		if r.Method == http.MethodGet && r.URL.Path == coreclient.TriggerMessagesPath && r.URL.Query().Get("sourceMessageId") == "rejected" {
+			receiptReads.Add(1)
+		}
+		if r.Method == http.MethodPost && r.URL.Path == coreclient.TriggerMessagesPath {
+			raw, err := os.ReadFile(feedbackPath)
+			if err != nil {
+				t.Error(err)
+			}
+			beforeRejection <- raw
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"error":{"code":"forbidden"}}`)
 			return
@@ -353,7 +366,6 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer rejecting.Close()
-	database := dwsStatePath(t.TempDir())
 	configure := func(c *dwsConfig) { c.DatabasePath = database }
 	trigger, _ := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", configure)
 	expectProcessFailure(t, trigger, "core_rejected_forbidden")
@@ -375,10 +387,21 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 		failure != "forbidden" || !bytes.Contains(payload, []byte("retain this")) {
 		t.Fatalf("permanent queue record: %q, %s, %v", failure, payload, err)
 	}
+	waitFeedbackPhase(t, database, fixtureSelfConversation, "rejected", "suppressed")
+
+	// Restore the feedback file from before the rejection, as if the Trigger
+	// stopped between committing the queue failure and saving feedback.
+	triggertest.Write(t, feedbackPath, <-beforeRejection)
+	waitFeedbackPhase(t, database, fixtureSelfConversation, "rejected", feedbackAwaiting)
+	receiptReads.Store(0)
 	restarted, status := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", configure)
 	triggertest.Wait(t, "redelivered permanently rejected input uses existing row", func() bool {
 		s := snapshot(t, status)
 		return s.ConsumerReady && s.Backlog == 0 && s.PermanentFailures == 1 && s.Duplicates == 1
 	})
+	waitFeedbackPhase(t, database, fixtureSelfConversation, "rejected", "suppressed")
 	triggertest.Terminate(t, restarted)
+	if got := receiptReads.Load(); got != 0 {
+		t.Fatalf("permanently rejected message received %d receipt lookups after restart", got)
+	}
 }

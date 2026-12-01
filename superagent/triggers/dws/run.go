@@ -116,7 +116,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		defer logMu.Unlock()
 		trigger.WriteDiagnostic(enc, map[string]any{"event": kind, "reason": reason, "state": st.get()})
 	}
-	feedback, closeFeedback, err := openFeedback(c, core, evidence, emit)
+	feedback, closeFeedback, err := openFeedback(c, queue, core, evidence, emit)
 	if err != nil {
 		return err
 	}
@@ -449,6 +449,13 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 				} else {
 					if err := queue.finish(head.sequence, result.Code); err != nil {
 						return queueFailed("database_write_failed")
+					}
+					if target := head.submission.nativeReply(); target != nil {
+						if err := feedback.setPhase(feedbackKey(*target), feedbackAwaiting, feedbackSuppressed); err != nil {
+							emit("feedback_state_failed", "record_rejection")
+							stop("feedback_state_failed")
+							return errors.New("cannot record DWS feedback rejection")
+						}
 					}
 					backlog--
 					st.update(func(s *statusSnapshot) { s.Backlog = backlog; s.Rejected++; s.PermanentFailures++ })
