@@ -1,0 +1,47 @@
+superagent/pkg/core/remote_computer.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 168-171,173,175,177,183-184
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 41-53,113-120,125-134,206,350-358
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 15,99,143-257,306,327,338,356,365,380,426,443,453,455,472
+docs/upgrading.md
+  s_347c53e9186c0e::t_bbdb36f1d279ec 7-54
+superagent/pkg/core/execution.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 354
+internal/testpeer/build.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 17
+superagent/pkg/core/execution_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 178,239
+superagent/docs/role-mcp.md
+  s_347c53e9186c0e::t_bbdb36f1d279ec 29-33
+superagent/README.md
+  s_347c53e9186c0e::t_bbdb36f1d279ec 56-58,169-173
+internal/recordingtest/versions.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 15-16
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 20,30,35-42,91,94,104,116,118-125,135,189
+superagent/internal/corefixture/routing_process.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 20,51-52,65,76
+massd/README.md
+  s_347c53e9186c0e::t_bbdb36f1d279ec 9,35-37
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 34-35,39,41
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_347c53e9186c0e::t_bbdb36f1d279ec 453-454,692-693
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c8ae0b94b7b1b217a269e43fdbc90db14ba49e64",
+  "prompts": {},
+  "sessions": {
+    "s_347c53e9186c0e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231f6-4fdb-7130-b36b-c3a06d5d8ee0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
