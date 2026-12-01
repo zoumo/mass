@@ -1,0 +1,16 @@
+docs/upgrading.md
+  h_23989114018fcb 222-242
+superagent/API.md
+  h_23989114018fcb 274-280,321-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2f271a35cd747d9f041149176486b5e9a4fc24f",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
