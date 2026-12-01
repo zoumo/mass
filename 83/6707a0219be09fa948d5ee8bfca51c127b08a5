@@ -1,0 +1,54 @@
+superagent/pkg/core/execution_test.go
+  s_347c53e9186c0e::t_f68da291982e84 178,239
+superagent/pkg/core/remote_computer.go
+  s_347c53e9186c0e::t_f68da291982e84 168-171,173,175,177
+  s_347c53e9186c0e::t_2a605b444e0449 183-184
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_347c53e9186c0e::t_aaa8e1b3c8cc82 453
+  s_347c53e9186c0e::t_f68da291982e84 454,692-693
+internal/testpeer/build.go
+  s_347c53e9186c0e::t_f68da291982e84 17
+docs/upgrading.md
+  s_347c53e9186c0e::t_e25e0edcfbb643 7-22,27,31-32,37-38,40-54
+  s_347c53e9186c0e::t_7ab779b06ac20f 23-26,28-30,33-36,39
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_347c53e9186c0e::t_f68da291982e84 34-35,39,41
+massd/README.md
+  s_347c53e9186c0e::t_e25e0edcfbb643 9,35-37
+internal/recordingtest/versions.go
+  s_347c53e9186c0e::t_f68da291982e84 15-16
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_347c53e9186c0e::t_f68da291982e84 20,30,35-42,91,94,104,116,118-125,135,189
+superagent/pkg/core/execution.go
+  s_347c53e9186c0e::t_f68da291982e84 354
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_347c53e9186c0e::t_aaa8e1b3c8cc82 41-53,125-134,355,357
+  s_347c53e9186c0e::t_f68da291982e84 113-120,206
+  s_347c53e9186c0e::t_2a605b444e0449 350-354,356,358
+superagent/internal/corefixture/routing_process.go
+  s_347c53e9186c0e::t_f68da291982e84 20,51-52,65,76
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_347c53e9186c0e::t_7ab779b06ac20f 154-161,165-167,181,193-195
+  s_347c53e9186c0e::t_c111ce11acdd3f 143-153,162-164,168-180,182-192,196-257
+  s_347c53e9186c0e::t_2a605b444e0449 15,99,306,327,338,356,365,380,426,443,453,455,472
+superagent/README.md
+  s_347c53e9186c0e::t_e25e0edcfbb643 56-58,169-173
+superagent/docs/role-mcp.md
+  s_347c53e9186c0e::t_e25e0edcfbb643 29-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "836707a0219be09fa948d5ee8bfca51c127b08a5",
+  "prompts": {},
+  "sessions": {
+    "s_347c53e9186c0e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231f6-4fdb-7130-b36b-c3a06d5d8ee0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
