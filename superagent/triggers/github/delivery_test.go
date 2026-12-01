@@ -1,0 +1,118 @@
+package github
+
+import (
+	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
+)
+
+func TestGitHubDeliveryAfterCoreError(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		response string
+		code     string
+		rejected bool
+	}{
+		{"content conflict", 409, `{"error":{"code":"conflict","retryable":false}}`, "conflict", true},
+		{"invalid submission", 400, `{"error":{"code":"invalid_argument","retryable":false}}`, "invalid_argument", true},
+		{"bad credential", 401, `{"error":{"code":"unauthorized","retryable":false}}`, "unauthorized", false},
+		{"forbidden", 403, `{"error":{"code":"forbidden","retryable":false}}`, "forbidden", false},
+		{"retryable conflict", 409, `{"error":{"code":"conflict","retryable":true}}`, "conflict", false},
+		{"incomplete conflict", 409, `{"error":{"code":"conflict"}}`, "core_response_unknown", false},
+		{"inconsistent response", 503, `{"error":{"code":"conflict","retryable":false}}`, "core_response_unknown", false},
+		{"unknown receipt", 200, `{}`, "core_receipt_unknown", false},
+		{"outcome unknown", 503, `{"error":{"code":"outcome_unknown","retryable":true}}`, "outcome_unknown", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const repo = "demo/project"
+			config := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
+			// Start with the queue a v4 installation already has on disk.
+			identity := triggerdb.Identity{ApplicationID: githubDatabaseApplicationID, Version: 4, Source: githubSource, AccountID: config.AccountID}
+			oldDB, closeOld, err := triggerdb.Open(config.DatabasePath, identity, githubBootstrapSchema)
+			require.NoError(t, err)
+			t.Cleanup(closeOld)
+			_, err = oldDB.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
+			require.NoError(t, err)
+			first := `{"operationId":"first","message":{"sourceMessageId":"first","threadId":"issue","content":[{"type":"text","text":"changed"}]}}`
+			second := `{"operationId":"second","message":{"sourceMessageId":"second","threadId":"issue","content":[{"type":"text","text":"next"}]}}`
+			_, err = oldDB.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?), (?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
+			require.NoError(t, err)
+
+			closeOld()
+			require.NoError(t, triggerdb.CheckDestination(config.DatabasePath, githubDatabaseIdentity(config)))
+			store, closeDB, err := openGitHubStore(config)
+			require.NoError(t, err)
+			t.Cleanup(closeDB)
+
+			requests := make(chan string, 3)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body, _ := io.ReadAll(r.Body)
+				requests <- string(body)
+				if string(body) == first {
+					w.WriteHeader(tc.status)
+					_, _ = io.WriteString(w, tc.response)
+					return
+				}
+				_, _ = io.WriteString(w, `{"status":"accepted","messageId":"second","threadId":"issue","acceptedAt":"2026-01-01T00:00:00Z"}`)
+			}))
+			t.Cleanup(server.Close)
+			core, err := coreclient.New(server.URL, time.Second, strings.Repeat("x", 32), githubSource, config.AccountID)
+			require.NoError(t, err)
+			trigger := githubTrigger{core: core, store: store, log: json.NewEncoder(io.Discard)}
+			current, err := store.delivery(repo)
+			require.NoError(t, err)
+			require.NoError(t, trigger.deliver(t.Context(), repo, current))
+			closeDB()
+			reopened, closeReopened, err := openGitHubStore(config)
+			require.NoError(t, err)
+			t.Cleanup(closeReopened)
+			current, err = reopened.delivery(repo)
+			require.NoError(t, err)
+			require.NotEmpty(t, requests)
+			require.Equal(t, first, <-requests)
+			head, err := reopened.pendingHead(repo)
+			names, namesErr := reopened.pendingRepositories()
+			require.NoError(t, namesErr)
+			if !tc.rejected {
+				require.Empty(t, requests)
+				require.NoError(t, err)
+				require.Equal(t, first, string(head.payload))
+				require.Equal(t, []string{repo}, names)
+				require.Equal(t, 2, current.Backlog)
+				require.Zero(t, current.Accepted)
+				require.Equal(t, 1, current.DeliveryFailures)
+				require.False(t, current.NextDeliveryAt.IsZero())
+				require.Equal(t, tc.code, current.LastDeliveryError)
+				return
+			}
+
+			require.ErrorIs(t, err, sql.ErrNoRows)
+			require.Empty(t, names)
+			require.Len(t, requests, 1)
+			require.Equal(t, second, <-requests)
+			require.Equal(t, uint64(1), current.Accepted)
+			require.Equal(t, "second", current.LastReceipt.MessageID)
+			require.Zero(t, current.Backlog)
+			require.Zero(t, current.DeliveryFailures)
+			require.True(t, current.NextDeliveryAt.IsZero())
+			var payload []byte
+			var reason string
+			err = reopened.db.QueryRowContext(t.Context(), `SELECT payload, rejection_code FROM github_pending WHERE repository = ? AND message_id = 'first'`, repo).Scan(&payload, &reason)
+			require.NoError(t, err)
+			require.Equal(t, first, string(payload))
+			require.Equal(t, tc.code, reason)
+		})
+	}
+}

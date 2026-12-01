@@ -18,6 +18,8 @@ type Identity struct {
 	Version       int
 	Source        string
 	AccountID     string
+	// UpgradePrevious upgrades the immediately preceding schema version, if supported.
+	UpgradePrevious string
 }
 
 // Lock the configured destination before opening it.
@@ -65,7 +67,7 @@ func Open(path string, identity Identity, schema string) (*sql.DB, func(), error
 
 // The caller owns the destination lock or provides a private temporary path.
 func openLockedTriggerDatabase(path string, identity Identity, schema string) (*sql.DB, error) {
-	fresh := true
+	version := 0
 	created, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	switch {
 	case err == nil:
@@ -78,7 +80,7 @@ func openLockedTriggerDatabase(path string, identity Identity, schema string) (*
 		if err := checkTriggerDatabaseFile(path); err != nil {
 			return nil, err
 		}
-		fresh, err = checkTriggerDatabase(path, identity)
+		version, err = checkTriggerDatabase(path, identity)
 		if err != nil {
 			return nil, err
 		}
@@ -95,7 +97,7 @@ func openLockedTriggerDatabase(path string, identity Identity, schema string) (*
 		return nil, errors.New("cannot open Trigger database")
 	}
 	db.SetMaxOpenConns(1)
-	if err := initializeTriggerDatabase(db, identity, schema, fresh); err != nil {
+	if err := initializeTriggerDatabase(db, identity, schema, version); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -119,56 +121,70 @@ func checkTriggerDatabaseFile(path string) error {
 }
 
 // Probe the existing file without creating or altering SQLite sidecars.
-func checkTriggerDatabase(path string, identity Identity) (fresh bool, err error) {
+func checkTriggerDatabase(path string, identity Identity) (int, error) {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1"}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
-		return false, errors.New("cannot inspect Trigger database")
+		return 0, errors.New("cannot inspect Trigger database")
 	}
 	defer db.Close()
 	ctx := context.Background()
 	var applicationID, version int
 	if db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&applicationID) != nil ||
 		db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil {
-		return false, errors.New("invalid Trigger database")
+		return 0, errors.New("invalid Trigger database")
 	}
 	if applicationID == 0 && version == 0 {
 		// Older databases could first write their identity to WAL. The
 		// immutable probe cannot treat that database as an empty file.
 		if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
-			return false, errors.New("cannot identify Trigger database with an uncheckpointed schema. Use a run directory with fresh Trigger state")
+			return 0, errors.New("cannot identify Trigger database with an uncheckpointed schema. Use a run directory with fresh Trigger state")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, errors.New("cannot inspect Trigger database WAL")
+			return 0, errors.New("cannot inspect Trigger database WAL")
 		}
 		var objects int
 		if db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&objects) != nil || objects != 0 {
-			return false, errors.New("invalid Trigger database type")
+			return 0, errors.New("invalid Trigger database type")
 		}
-		return true, nil
+		return 0, nil
 	}
 	if applicationID != identity.ApplicationID {
-		return false, errors.New("invalid Trigger database type")
+		return 0, errors.New("invalid Trigger database type")
 	}
-	if version != identity.Version {
-		return false, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Use a run directory with fresh Trigger state", version, identity.Version)
+	canUpgrade := identity.UpgradePrevious != "" && version == identity.Version-1
+	if version != identity.Version && !canUpgrade {
+		return 0, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Use a run directory with fresh Trigger state", version, identity.Version)
 	}
 	var source, accountID string
 	if db.QueryRowContext(ctx, "SELECT source, account_id FROM trigger_identity WHERE id = 1").
 		Scan(&source, &accountID) != nil {
-		return false, errors.New("invalid Trigger database identity")
+		return 0, errors.New("invalid Trigger database identity")
 	}
 	if source != identity.Source || accountID != identity.AccountID {
-		return false, errors.New("the Trigger database belongs to a different source or account")
+		return 0, errors.New("the Trigger database belongs to a different source or account")
 	}
-	return false, nil
+	return version, nil
 }
 
-func initializeTriggerDatabase(db *sql.DB, identity Identity, schema string, fresh bool) error {
+func initializeTriggerDatabase(db *sql.DB, identity Identity, schema string, version int) error {
 	// Store the identity and schema in the main file before enabling WAL so
 	// the next startup can verify the version even after an unclean exit.
-	if fresh {
+	if version == 0 {
 		if err := createTriggerSchema(db, identity, schema); err != nil {
 			return err
+		}
+	} else if version != identity.Version {
+		// The immutable startup probe reads only the main file. Checkpoint
+		// existing queue writes and commit the upgrade there before enabling WAL.
+		var mode string
+		if err := db.QueryRowContext(context.Background(), "PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
+			return errors.New("cannot prepare Trigger database upgrade")
+		}
+		if err := Transaction(db, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(context.Background(), identity.UpgradePrevious+fmt.Sprintf("\nPRAGMA user_version = %d", identity.Version))
+			return err
+		}); err != nil {
+			return errors.New("cannot upgrade Trigger database")
 		}
 	}
 	var journal string

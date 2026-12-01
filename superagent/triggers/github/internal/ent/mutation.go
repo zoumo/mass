@@ -33,17 +33,18 @@ const (
 // PendingMutation represents an operation that mutates the Pending nodes in the graph.
 type PendingMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int64
-	message_id    *string
-	payload       *[]byte
-	clearedFields map[string]struct{}
-	owner         *string
-	clearedowner  bool
-	done          bool
-	oldValue      func(context.Context) (*Pending, error)
-	predicates    []predicate.Pending
+	op             Op
+	typ            string
+	id             *int64
+	message_id     *string
+	payload        *[]byte
+	rejection_code *string
+	clearedFields  map[string]struct{}
+	owner          *string
+	clearedowner   bool
+	done           bool
+	oldValue       func(context.Context) (*Pending, error)
+	predicates     []predicate.Pending
 }
 
 var _ ent.Mutation = (*PendingMutation)(nil)
@@ -258,6 +259,42 @@ func (m *PendingMutation) ResetPayload() {
 	m.payload = nil
 }
 
+// SetRejectionCode sets the "rejection_code" field.
+func (m *PendingMutation) SetRejectionCode(s string) {
+	m.rejection_code = &s
+}
+
+// RejectionCode returns the value of the "rejection_code" field in the mutation.
+func (m *PendingMutation) RejectionCode() (r string, exists bool) {
+	v := m.rejection_code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldRejectionCode returns the old "rejection_code" field's value of the Pending entity.
+// If the Pending object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PendingMutation) OldRejectionCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldRejectionCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldRejectionCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldRejectionCode: %w", err)
+	}
+	return oldValue.RejectionCode, nil
+}
+
+// ResetRejectionCode resets all changes to the "rejection_code" field.
+func (m *PendingMutation) ResetRejectionCode() {
+	m.rejection_code = nil
+}
+
 // SetOwnerID sets the "owner" edge to the Repository entity by id.
 func (m *PendingMutation) SetOwnerID(id string) {
 	m.owner = &id
@@ -332,7 +369,7 @@ func (m *PendingMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PendingMutation) Fields() []string {
-	fields := make([]string, 0, 3)
+	fields := make([]string, 0, 4)
 	if m.owner != nil {
 		fields = append(fields, pending.FieldRepository)
 	}
@@ -341,6 +378,9 @@ func (m *PendingMutation) Fields() []string {
 	}
 	if m.payload != nil {
 		fields = append(fields, pending.FieldPayload)
+	}
+	if m.rejection_code != nil {
+		fields = append(fields, pending.FieldRejectionCode)
 	}
 	return fields
 }
@@ -356,6 +396,8 @@ func (m *PendingMutation) Field(name string) (ent.Value, bool) {
 		return m.MessageID()
 	case pending.FieldPayload:
 		return m.Payload()
+	case pending.FieldRejectionCode:
+		return m.RejectionCode()
 	}
 	return nil, false
 }
@@ -371,6 +413,8 @@ func (m *PendingMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldMessageID(ctx)
 	case pending.FieldPayload:
 		return m.OldPayload(ctx)
+	case pending.FieldRejectionCode:
+		return m.OldRejectionCode(ctx)
 	}
 	return nil, fmt.Errorf("unknown Pending field %s", name)
 }
@@ -400,6 +444,13 @@ func (m *PendingMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetPayload(v)
+		return nil
+	case pending.FieldRejectionCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetRejectionCode(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Pending field %s", name)
@@ -458,6 +509,9 @@ func (m *PendingMutation) ResetField(name string) error {
 		return nil
 	case pending.FieldPayload:
 		m.ResetPayload()
+		return nil
+	case pending.FieldRejectionCode:
+		m.ResetRejectionCode()
 		return nil
 	}
 	return fmt.Errorf("unknown Pending field %s", name)

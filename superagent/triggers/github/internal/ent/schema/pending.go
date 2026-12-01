@@ -19,6 +19,7 @@ func (Pending) Fields() []ent.Field {
 		field.String("repository"),
 		field.String("message_id"),
 		field.Bytes("payload"),
+		field.String("rejection_code").Default(""),
 	}
 }
 
@@ -32,7 +33,7 @@ func (Pending) Edges() []ent.Edge {
 func (Pending) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("repository", "message_id").Unique(),
-		index.Fields("repository", "id").StorageKey("github_pending_fifo"),
+		index.Fields("repository", "rejection_code", "id").StorageKey("github_pending_fifo"),
 	}
 }
 
