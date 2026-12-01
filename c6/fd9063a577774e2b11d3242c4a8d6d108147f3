@@ -1,0 +1,23 @@
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_e7fe126ef0988f::t_5bff151c8583f9 29-30,142,151,194,206-207,216-220,222-224
+massd/pkg/metastore/internal/metadata/sqlite_runtime_index_test.go
+  s_e7fe126ef0988f::t_e2b10b642db45a 1-113
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_e7fe126ef0988f::t_b1fd36212931d6 240,267,274-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6fd9063a577774e2b11d3242c4a8d6d108147f3",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
