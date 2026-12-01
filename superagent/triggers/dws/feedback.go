@@ -123,31 +123,7 @@ func (s feedbackState) validFor(c dwsConfig) bool {
 }
 
 func (w *feedbackWorker) save() error {
-	path := w.config.feedbackPath()
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	file, err := os.CreateTemp(dir.Name(), ".dws-feedback-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	if err := json.NewEncoder(file).Encode(w.state); err != nil {
-		return err
-	}
-	if err := file.Sync(); err != nil {
-		return err
-	}
-	if err := file.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(file.Name(), path); err != nil {
-		return err
-	}
-	return dir.Sync()
+	return writeDurableJSON(w.config.feedbackPath(), ".dws-feedback-*", w.state)
 }
 
 func feedbackKey(c nativeReplyTarget) string {
