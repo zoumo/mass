@@ -345,8 +345,21 @@ func rejectOpen(t *testing.T, dir string, readonly bool) {
 }
 
 func TestCommitCheckpointAndCleanupFailureKeepRecoverableEvidence(t *testing.T) {
-	for _, stage := range []string{"checkpoint-write", "intent-cleanup"} {
-		t.Run(stage, func(t *testing.T) {
+	for _, tc := range []struct {
+		stage     string
+		automatic bool
+	}{
+		{"checkpoint-write", false},
+		{"intent-cleanup", false},
+		{"checkpoint-write", true},
+		{"intent-cleanup", true},
+	} {
+		recovery := "reconcile"
+		if tc.automatic {
+			recovery = "live"
+		}
+		t.Run(tc.stage+"/"+recovery, func(t *testing.T) {
+			stage := tc.stage
 			dir := t.TempDir()
 			function := "cleanup_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 			pending := filepath.Join(dir, ".events.append.pending.json")
@@ -395,10 +408,24 @@ func TestCommitCheckpointAndCleanupFailureKeepRecoverableEvidence(t *testing.T) 
 				require.NoError(t, os.Rename(saved, pending))
 			}
 			rejectOpen(t, dir, true)
-			require.NoError(t, st.Reconcile())
+			db := diskSQL(t, dir)
+			var fileCount int
+			var fileEnd int64
+			var syncedID string
+			err = db.QueryRowContext(t.Context(), `SELECT file_count,file_end,event_id FROM sync_progress WHERE session_id='native'`).Scan(&fileCount, &fileEnd, &syncedID)
+			require.NoError(t, err)
+			require.Equal(t, 2, fileCount)
+			require.EqualValues(t, len(committed), fileEnd)
+			require.Equal(t, fact.EventID, syncedID)
+			t.Logf("%s fault: SQL count=%d file_end=%d synced=%s; intent evidence preserved", stage, fileCount, fileEnd, syncedID)
+			if !tc.automatic {
+				require.NoError(t, db.Close())
+				require.NoError(t, st.Reconcile())
+			}
 			_, err = st.Append("native", []events.SessionEvent{fact})
 			require.NoError(t, err)
 			require.Equal(t, committed, readBytes(t, logPath(dir)))
+			require.NoFileExists(t, pending)
 			page, err := st.ListHistory("native", store.HistoryQuery{})
 			require.NoError(t, err)
 			require.Len(t, page.Events, 2)
@@ -430,6 +457,11 @@ func TestSilentSQLTriggersCannotAcknowledgeInconsistentProjection(t *testing.T) 
 			require.Contains(t, string(committed), fact.EventID)
 			_, err = st.ListHistory("native", store.HistoryQuery{})
 			require.ErrorContains(t, err, "outcome_unknown")
+			_, err = st.Append("native", []events.SessionEvent{fact})
+			require.ErrorIs(t, err, store.ErrAppendPending, "uncommitted trigger effects must not replace the projection")
+			var triggerCount int
+			require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name='silent'").Scan(&triggerCount))
+			require.Equal(t, 1, triggerCount)
 			require.NoError(t, db.Close())
 			require.NoError(t, st.Reconcile())
 			_, err = st.Append("native", []events.SessionEvent{fact})

@@ -30,6 +30,8 @@ const (
 	laneRetentionCapacity     = 2 * queueCapacity
 	sessionDeliveryOverloaded = "session_delivery_overloaded"
 	overloadCloseTimeout      = 5 * time.Second
+	historyRetryDelay         = 20 * time.Millisecond
+	historyRetryAttempts      = 6
 	// Assembly budget for an in-flight observational write. Expiry reports
 	// incomplete cleanup and retains the Handler for an explicit retry.
 	stateHandlerCloseTimeout = time.Second
@@ -172,6 +174,8 @@ type Service struct {
 	idleTimeout time.Duration
 	clock       Clock
 	telemetry   serviceTelemetry
+
+	stopHistoryRetry chan struct{}
 }
 
 // NewWithOptions assembles explicit application policy and time dependencies.
@@ -191,6 +195,8 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 		resumeSlots: make(chan struct{}, queueCapacity),
 		idleTimeout: options.SessionIdleTimeout,
 		clock:       clock,
+
+		stopHistoryRetry: make(chan struct{}),
 	}
 	s.configureTelemetry(options)
 	return s
@@ -895,6 +901,27 @@ func (s *Service) fail(l *lane, err error) {
 	l.err = err
 }
 
+func (s *Service) commitHistory(event events.SessionEvent) error {
+	batch := []events.SessionEvent{event}
+	_, err := s.history.Append(event.SessionID, batch)
+	for attempt, delay := 0, historyRetryDelay; attempt < historyRetryAttempts && errors.Is(err, store.ErrAppendPending); attempt, delay = attempt+1, delay*2 {
+		timer := time.NewTimer(delay)
+		select {
+		case <-s.stopHistoryRetry:
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+		select {
+		case <-s.stopHistoryRetry:
+			return err
+		default:
+		}
+		_, err = s.history.Append(event.SessionID, batch)
+	}
+	return err
+}
+
 func (s *Service) process(run *runBinding, l *lane) {
 	defer close(l.done)
 	publicationFailed := false
@@ -921,7 +948,7 @@ func (s *Service) process(run *runBinding, l *lane) {
 			continue
 		}
 		if e.Persistent() {
-			if _, err := s.history.Append(e.SessionID, []events.SessionEvent{e}); err != nil {
+			if err := s.commitHistory(e); err != nil {
 				s.telemetry.recordEventFailure("history_commit")
 				s.fail(l, fmt.Errorf("history commit failed: %w", err))
 				s.failLoad(run, l, "failed", err)
@@ -1047,6 +1074,22 @@ func (s *Service) process(run *runBinding, l *lane) {
 
 // Shutdown seals application admission and uses the same normal stop coordinator.
 func (s *Service) Shutdown(ctx context.Context) error {
+	// Accepted facts can still settle while shutdown is draining, up to the
+	// caller's cancellation. Any failed fact remains owned by its lane.
+	stop := context.AfterFunc(ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		select {
+		case <-s.stopHistoryRetry:
+		default:
+			close(s.stopHistoryRetry)
+		}
+	})
+	defer func() {
+		if ctx.Err() == nil {
+			stop()
+		}
+	}()
 	s.mu.Lock()
 	s.closing = true
 	names := make([]string, 0, len(s.runs))

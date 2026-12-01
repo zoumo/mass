@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -37,11 +38,15 @@ func TestSQLReplicaFailureNeverPublishesUncoordinatedFact(t *testing.T) {
 		if name == "" {
 			name = "default-sqlite"
 		}
-		t.Run(name, func(t *testing.T) { sqlReplicaFailureNeverPublishes(t, authority) })
+		t.Run(name, func(t *testing.T) { sqlReplicaPublication(t, authority, false) })
 	}
 }
 
-func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
+func TestSQLReplicaRetryPublishesOriginalFactsInOrder(t *testing.T) {
+	sqlReplicaPublication(t, "", true)
+}
+
+func sqlReplicaPublication(t *testing.T, authority string, automatic bool) {
 	dir := t.TempDir()
 	meta, err := backend.Open(dir, metastore.Config{Backend: authority}, false)
 	require.NoError(t, err)
@@ -86,15 +91,49 @@ func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
 	db, err := sql.Open("sqlite", dsn)
 	require.NoError(t, err)
 	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// Trigger removal can overlap a Service retry. Let the fault-injection
+	// connection wait for that short transaction to release its lock.
+	_, err = db.ExecContext(ctx, "PRAGMA busy_timeout=1000")
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_progress BEFORE UPDATE ON sync_progress BEGIN SELECT RAISE(ABORT, 'publication failure'); END`)
 	require.NoError(t, err)
 	fact, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "fact", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "fact", Content: []events.ContentBlock{events.Text("committed before SQL failure")}}, d.Source)
 	require.NoError(t, err)
+	var next events.SessionEvent
+	observed := make(chan string, 2)
+	if automatic {
+		next, err = events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "next", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "next", Content: []events.ContentBlock{events.Text("queued behind the pending fact")}}, d.Source)
+		require.NoError(t, err)
+		broadcast, err := svc.EventBroadcast(ref)
+		require.NoError(t, err)
+		require.NoError(t, broadcast.AddHandler(&observingHandler{required: true, handle: func(e events.SessionEvent) error {
+			if e.EventID != fact.EventID && e.EventID != next.EventID {
+				return nil
+			}
+			page, err := st.ListHistory(e.SessionID, store.HistoryQuery{})
+			if err != nil {
+				return err
+			}
+			if page.SyncedEventID == nil || *page.SyncedEventID != e.EventID {
+				return fmt.Errorf("published event %q before it became readable", e.EventID)
+			}
+			select {
+			case observed <- e.EventID:
+			default:
+				return fmt.Errorf("unexpected repeated publication of %q", e.EventID)
+			}
+			return nil
+		}}))
+	}
 	require.NoError(t, d.Pipe.Send(ctx, fact))
 
 	frames := make(chan events.SessionEvent, 1)
 	go func() { event, _ := sub.Next(ctx); frames <- event }()
 	require.Eventually(t, func() bool { _, e := os.Stat(filepath.Join(dir, ".events.append.pending.json")); return e == nil }, time.Second, time.Millisecond)
+	if automatic {
+		require.NoError(t, d.Pipe.Send(ctx, next))
+	}
 	select {
 	case frame := <-frames:
 		t.Fatalf("uncommitted publication: %+v", frame)
@@ -111,7 +150,11 @@ func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
 	require.NoError(t, json.Unmarshal(pending, &intent))
 	require.Contains(t, string(intent.Data), fact.EventID)
 	var sealed store.HistoryPage
-	require.Error(t, c.History(ctx, ref, store.HistoryQuery{}, &sealed))
+	err = c.History(ctx, ref, store.HistoryQuery{}, &sealed)
+	var public *runtime.OperationError
+	require.ErrorAs(t, err, &public)
+	require.Equal(t, "unavailable", public.Code)
+	require.Equal(t, "history_replica_not_ready", public.Reason)
 	// Metadata remains readable and writable while event SQL is sealed.
 	before, err := meta.GetRuntime("agent")
 	require.NoError(t, err)
@@ -119,11 +162,25 @@ func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
 	updated, err := meta.UpdateRuntime(before)
 	require.NoError(t, err)
 	require.Greater(t, updated.Metadata.Generation, before.Metadata.Generation)
-	require.NoError(t, db.Close())
-	require.NoError(t, st.Reconcile())
-	// The failed lane retains the original UUID. Explicit settlement is allowed
-	// only after Store repair and never invokes Driver.OpenSession again.
-	require.NoError(t, svc.ReconcileHistory(ctx, ref))
+	var oldSQLCount, oldSQLEnd int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT file_count,file_end FROM sync_progress WHERE session_id='original'`).Scan(&oldSQLCount, &oldSQLEnd))
+	require.Zero(t, oldSQLCount)
+	require.Zero(t, oldSQLEnd)
+	t.Logf("trigger blocking: JSONL bytes=%d; SQL count=%d end=%d; subscription received zero frames", len(bytes), oldSQLCount, oldSQLEnd)
+	if automatic {
+		_, err = db.ExecContext(ctx, "DROP TRIGGER fail_progress")
+		require.NoError(t, err)
+	} else {
+		// Leave the fault active until automatic retries exhaust. The lane
+		// keeps its original UUID for the same explicit settlement as before.
+		require.Eventually(t, func() bool {
+			e := svc.ReconcileHistory(ctx, ref)
+			return e != nil && strings.Contains(e.Error(), "outcome_unknown")
+		}, 4*time.Second, 10*time.Millisecond)
+		require.NoError(t, db.Close())
+		require.NoError(t, st.Reconcile())
+		require.NoError(t, svc.ReconcileHistory(ctx, ref))
+	}
 
 	select {
 	case event := <-frames:
@@ -131,14 +188,34 @@ func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
 	case <-ctx.Done():
 		t.Fatal("settled event was not published")
 	}
+	wantIDs := []string{fact.EventID}
+	if automatic {
+		second, err := sub.Next(ctx)
+		require.NoError(t, err)
+		require.Equal(t, next.EventID, second.EventID)
+		wantIDs = append(wantIDs, next.EventID)
+		quiet, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		_, err = sub.Next(quiet)
+		cancel()
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.Len(t, observed, 2)
+		require.Equal(t, fact.EventID, <-observed)
+		require.Equal(t, next.EventID, <-observed)
+		encoded, err := json.Marshal(next)
+		require.NoError(t, err)
+		bytes = append(append(bytes, encoded...), '\n')
+	}
 	page, err := svc.ListHistoryEvents(resource.SessionRef{SessionID: "original"}, store.HistoryQuery{})
 	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
-	require.Equal(t, fact.EventID, *page.SyncedEventID)
+	require.Len(t, page.Events, len(wantIDs))
+	for i, id := range wantIDs {
+		require.Equal(t, id, page.Events[i].EventID)
+	}
+	require.Equal(t, wantIDs[len(wantIDs)-1], *page.SyncedEventID)
 	after, err := os.ReadFile(filepath.Join(dir, "sessions", "one", "demo", "eventlogs", base64.RawURLEncoding.EncodeToString([]byte("original")), "events.jsonl"))
 	require.NoError(t, err)
 	require.Equal(t, bytes, after)
+	t.Logf("settled: JSONL bytes=%d; history and subscription IDs=%v; synced=%s", len(after), wantIDs, *page.SyncedEventID)
 	require.NoError(t, svc.Shutdown(ctx))
 	require.NoError(t, st.Close())
 	require.NoError(t, meta.Close())
@@ -180,6 +257,7 @@ func sqlReplicaFailureNeverPublishes(t *testing.T, authority string) {
 	require.Len(t, restored.Events, 1)
 	require.Equal(t, fact.EventID, restored.Events[0].EventID)
 	require.NotContains(t, string(after), "agent.message_chunk")
+	t.Log("projection rebuild delivered zero events to existing subscribers and handlers")
 	require.Zero(t, replayed.Load(), "history/rebuild must not invoke ordinary handlers")
 	require.Empty(t, serviceSub.Events(), "history/rebuild must not supplement realtime delivery")
 }

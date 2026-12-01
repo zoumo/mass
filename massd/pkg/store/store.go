@@ -11,6 +11,12 @@ var (
 	ErrConflict = errors.New("resource conflict")
 	ErrNotFound = errors.New("resource not found")
 	ErrReadOnly = errors.New("store is read-only")
+
+	// ErrReplicaNotReady means the committed history view cannot be read yet.
+	ErrReplicaNotReady = errors.New("event SQL replica not ready")
+	// ErrAppendPending means the file append is durable and the original
+	// event IDs can be retried to settle its projection and checkpoint.
+	ErrAppendPending = errors.New("event append pending")
 )
 
 type HistoryQuery struct {

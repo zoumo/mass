@@ -48,6 +48,8 @@ func publicError(err error) (*Error, bool) {
 		return &Error{Code: "conflict", Reason: "resource_conflict", Message: "Resource conflict"}, true
 	case errors.Is(err, store.ErrReadOnly):
 		return &Error{Code: "unavailable", Reason: "read_only", Message: "Store is read only"}, true
+	case errors.Is(err, store.ErrReplicaNotReady):
+		return &Error{Code: "unavailable", Reason: "history_replica_not_ready", Message: "History replica is not ready"}, true
 	default:
 		return nil, false
 	}
