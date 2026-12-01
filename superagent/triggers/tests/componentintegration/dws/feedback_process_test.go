@@ -21,9 +21,14 @@ const (
 
 func (f *egressFixture) feedbackPhase(conversation, message, expected string) {
 	f.t.Helper()
+	waitFeedbackPhase(f.t, dwsStatePath(f.Dir), conversation, message, expected)
+}
+
+func waitFeedbackPhase(t *testing.T, database, conversation, message, expected string) {
+	t.Helper()
 	key := conversation + "\x00" + message
-	triggertest.Wait(f.t, message+" feedback phase "+expected, func() bool {
-		raw, err := os.ReadFile(dwsStatePath(f.Dir) + ".feedback.json")
+	triggertest.Wait(t, message+" feedback phase "+expected, func() bool {
+		raw, err := os.ReadFile(database + ".feedback.json")
 		var state struct {
 			Records map[string]struct {
 				Phase string `json:"phase"`
