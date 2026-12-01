@@ -4,8 +4,8 @@ title: Service 模块设计
 description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨运行操作编排。
 status: stable
 generated:
-  by: codex/gpt-6
-  at: "2026-10-19T20:37:16+08:00"
+  by: "codex/gpt-6"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -63,7 +63,7 @@ Service 解析 Session 身份，按[历史查询合同](history.md#统一历史�
 
 ## 统一资源结构
 
-Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 features、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
+Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 tools、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
 
 两类资源复用 ObjectMetadata；uid、createdAt、generation、resourceVersion 由系统生成。创建输入仅接受 namespace/name 与 spec；名称创建后不变，uid 区分同名重建。名称采用 DNS subdomain 规则，namespace 采用 DNS label 规则，名称限 1–253 个字符，各段以小写字母或数字开头和结束，段内可用连字符，以点分隔。namespace 为单个 1–63 字符的段。准确约束见 [models.tsp](models.tsp)。namespace 不自动代表权限隔离。
 
@@ -75,7 +75,7 @@ RuntimeService 支持在线登记、更新和删除。配置文件的初始导�
 
 updateRuntime 直接接收 RuntimeSpec，完整替换期望 type/config 及 Session 默认值；不接受 metadata、status 或前置版本条件。metadata.name、namespace、uid、createdAt 不通过更新修改。RuntimeRegistry 负责类型专属 config 校验，Service 负责 Session 默认值的公共结构校验；合法更新不因运行状态或会话引用而拒绝。deleteRuntime 只删除已停止实例的资源记录。持久 Session 引用（含已归档）、在途创建或未释放的运行资源均阻止删除；删除不会级联到 Session 或历史。
 
-直接调用 updateRuntime 或 JSON-RPC 时，省略 `features`、`mcpServers` 或 `permissionPreset` 会清除对应默认值。CLI 的部分更新规则见 [massctl](../massctl/design.md#runtime)。
+直接调用 updateRuntime 或 JSON-RPC 时，省略 `tools`、`mcpServers` 或 `permissionPreset` 会清除对应默认值。CLI 的部分更新规则见 [massctl](../massctl/design.md#runtime)。
 
 Service 以读取快照的 resourceVersion 提交完整资源；冲突后重新读取并判断业务操作。generation 与条件写入由 [MetaStore](../metastore/design.md#资源键与并发控制) 维护。
 
@@ -95,7 +95,7 @@ Service 在持久写入前校验 Runtime spec 的 Session 默认值。完整归�
 4. 应用新配置必须先完成停止，再启动。停止中仍可保存新 spec；清理使用原 Driver、原类型和原配置。
 5. 确认停止后清除当前 appliedGeneration 与能力；结果未知时保留最后确认事实和原操作责任。
 
-Session 默认值的生效独立于 Runtime 运行代际。createSession、resumeSession 和 loadSession 在确定当前运行绑定后读取最新 Runtime spec，并合并 features 和 mcpServers。createSession 还会在 Session 省略预设时应用非空的 Runtime permissionPreset，并将该值保存在 Session 初始配置中。已有 Session 无需改写或重启。
+Session 默认值的生效独立于 Runtime 运行代际。createSession、resumeSession 和 loadSession 在确定当前运行绑定后读取最新 Runtime spec，并合并 tools 和 mcpServers。createSession 还会在 Session 省略预设时应用非空的 Runtime permissionPreset，并将该值保存在 Session 初始配置中。已有 Session 无需改写或重启。
 
 并发创建、恢复和显式启动共享同一次启动及其结果，不构造第二个 Driver。启动失败时，本次 Session 操作失败，不继续调用原生 open/resume；未知结果不自动重试。停止栅栏建立后不允许按需启动绕过栅栏或自动重开接纳；与停止并发的 Session 操作须重新确认目标运行可接纳。正常完成停止后，后续新的创建或恢复请求可以按最新配置再次按需启动。
 
@@ -103,7 +103,7 @@ Session 默认值的生效独立于 Runtime 运行代际。createSession、resum
 
 Service 独占维护 Runtime 名称 → 当前运行绑定的映射，保留原 Driver、配置快照与原操作关联；RuntimeRegistry 不保留当前运行。Driver 不接收 generation，也不返回资源状态；Session.status.runtimeGeneration 由 Service 模块从此绑定读取，不能取最新期望 generation。Session 自身 appliedGeneration 另行记录，二者不等同。
 
-例如期望版本为 4，而当前 Driver 使用版本 3，则 Runtime 的 generation/appliedGeneration 为 4/3。版本一致不代表运行健康。RuntimeConfig 更新成功也不保证原 Session 可以在新类型配置上恢复；兼容性由对应 Driver 验证。features 与 mcpServers 的更新不进入该兼容性快照，而是在下一次 Session 打开时重新合并。
+例如期望版本为 4，而当前 Driver 使用版本 3，则 Runtime 的 generation/appliedGeneration 为 4/3。版本一致不代表运行健康。RuntimeConfig 更新成功也不保证原 Session 可以在新类型配置上恢复；兼容性由对应 Driver 验证。tools 与 mcpServers 的更新不进入该兼容性快照，而是在下一次 Session 打开时重新合并。
 
 ## 资源状态
 
@@ -178,8 +178,8 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - SessionQuery.state=archived 被拒绝，不返回空页或兼容别名。
 - 启动校正和默认 Runtime 登记完成后开放业务接口。启动登记补齐缺项，保留同名资源的身份、spec 和 generation。
 - 运行中更新不替换 Driver；停止使用原 Driver 并保留未确定责任。
-- Runtime 更新 features/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。
-- 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 与恢复材料省略每次打开时解析出的 features 和 mcpServers。
+- Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。
+- 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 与恢复材料省略每次打开时解析出的 tools 和 mcpServers。
 - Session 按 runtimeRef 名称定位 Runtime，不比较 Runtime uid；恢复由 Driver 校验原生会话与配置，不重放业务动作。
 - 通过 RuntimeService 单独停止实例，仍执行完整排空与释放协调。
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -21,8 +22,8 @@ type defaultsLoadDriver struct {
 }
 
 func (d *defaultsLoadDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*defaultsLoadDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (*defaultsLoadDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 func (*defaultsLoadDriver) CloseSession(context.Context, string) error { return nil }
 func (*defaultsLoadDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -37,7 +38,7 @@ func (d *defaultsLoadDriver) Stop(context.Context) error {
 func (d *defaultsLoadDriver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
 	d.specs <- spec
 	source := events.NewSource()
-	resumed := &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: spec.Features.AgentQuestionsEnabled()}}
+	resumed := &events.ResumedSession{SessionID: id, EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}}
 	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
@@ -70,9 +71,9 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{
-			Type:     "fixture",
-			Config:   runtime.Config{},
-			Features: &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true)},
+			Type:   "fixture",
+			Config: runtime.Config{},
+			Tools:  &runtime.ToolOptions{Elicitation: runtime.Bool(true)},
 			MCPServers: &[]runtime.MCPServer{{
 				Name: "stale", Type: "http", URL: "https://example.invalid/stale",
 			}},
@@ -82,9 +83,9 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 	_, err = svc.StartRuntime(context.Background(), "agent")
 	require.NoError(t, err)
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
-		Type:     "fixture",
-		Config:   runtime.Config{},
-		Features: &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)},
+		Type:   "fixture",
+		Config: runtime.Config{},
+		Tools:  &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
 		MCPServers: &[]runtime.MCPServer{{
 			Name: "runtime", Type: "http", URL: "https://example.invalid/runtime",
 		}},
@@ -98,13 +99,13 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 		RuntimeRef: "agent",
 		Cwd:        "/work",
 		SessionID:  "native-load",
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true)},
 		MCPServers: &overrides,
 	})
 	require.NoError(t, err)
 	select {
 	case spec := <-driver.specs:
-		require.True(t, spec.Features.AgentQuestionsEnabled())
+		require.True(t, spec.SDKOpenOptions().Tools.ElicitationEnabled())
 		require.Equal(t, []runtime.MCPServer{
 			{Name: "runtime", Type: "http", URL: "https://example.invalid/runtime"},
 			{Name: "session", Type: "http", URL: "https://example.invalid/session"},

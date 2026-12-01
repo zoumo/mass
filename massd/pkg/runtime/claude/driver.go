@@ -16,7 +16,6 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
-	"github.com/zoumo/agent-sdk-go/mcp"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -133,8 +132,6 @@ type Driver struct {
 	cancel   context.CancelFunc
 }
 
-var supportedSessionFeatures = runtime.FeatureSupport{AgentQuestions: true, RestrictLocalTools: true}
-
 func (d *Driver) Events() (events.Stream, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -145,27 +142,27 @@ func (d *Driver) Events() (events.Stream, error) {
 	return d.pipe, nil
 }
 
-func (d *Driver) Start(ctx context.Context) (runtime.Capabilities, error) {
+func (d *Driver) Start(ctx context.Context) (agent.Capabilities, error) {
 	d.op.Lock()
 	defer d.op.Unlock()
 	d.mu.Lock()
 	if d.stopping {
 		d.mu.Unlock()
-		return nil, errors.New("driver stopping")
+		return agent.Capabilities{}, errors.New("driver stopping")
 	}
 	if d.stopped {
 		d.mu.Unlock()
-		return nil, errors.New("driver stopped")
+		return agent.Capabilities{}, errors.New("driver stopped")
 	}
 	d.mu.Unlock()
 	capabilities, err := d.provider.Start(ctx)
 	if err != nil {
-		return nil, mapClaudeError(err)
+		return agent.Capabilities{}, mapClaudeError(err)
 	}
 	d.mu.Lock()
 	d.started = true
 	d.mu.Unlock()
-	return agentrelay.MapCapabilities(capabilities), nil
+	return capabilities, nil
 }
 
 func (d *Driver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -258,9 +255,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	if err != nil {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
 	}
-	effective := runtime.ResolveSessionFeatures(spec.Features, supportedSessionFeatures)
-	openOptions := sessionOpenOptions(spec, effective, mcpConfig.servers)
-	openOptions.ProcessEnv = mcpConfig.processEnv
+	openOptions := sessionOpenOptions(spec, mcpConfig)
 
 	d.mu.Lock()
 	started := d.started
@@ -361,17 +356,17 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	return runtime.DriverSession{
 		Observation:         s.relay,
 		SessionID:           id,
-		Capabilities:        agentrelay.MapCapabilities(native.Capabilities()),
-		EffectiveFeatures:   agentrelay.MapEffectiveFeatures(native.EffectiveFeatures()),
+		Capabilities:        native.Capabilities(),
+		EffectiveTools:      native.EffectiveTools(),
 		Source:              s.source,
 		InitialInputReceipt: receipt,
 	}, nil
 }
 
-func sessionOpenOptions(spec runtime.SessionSpec, features runtime.SessionFeatures, servers []mcp.Server) agent.OpenOptions {
+func sessionOpenOptions(spec runtime.SessionSpec, mcpConfig claudeMCPConfig) agent.OpenOptions {
 	options := spec.SDKOpenOptions()
-	options.Features.AgentQuestions = features.AgentQuestions
-	options.MCPServers = servers
+	options.MCPServers = mcpConfig.servers
+	options.ProcessEnv = mcpConfig.processEnv
 	return options
 }
 

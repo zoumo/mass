@@ -138,19 +138,19 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			}
 			restrictLocal := name == "stdio and http"
 			if restrictLocal {
-				spec.Features = &runtime.SessionFeatures{RestrictLocalTools: runtime.Bool(true)}
+				spec.Tools = &runtime.ToolOptions{RestrictLocal: runtime.Bool(true)}
 			}
 			opened, err := driver.OpenSession(t.Context(), address, spec)
 			*openedID = opened.SessionID
 			require.NoError(t, err)
-			require.Equal(t, restrictLocal, opened.EffectiveFeatures.RestrictLocalToolsEnabled())
+			require.Equal(t, restrictLocal, opened.EffectiveTools.RestrictLocal)
 			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
 			*openedID = ""
 			rotate(resumeAuth)
 			resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
 			*openedID = resumed.SessionID
 			require.NoError(t, err)
-			require.Equal(t, restrictLocal, resumed.EffectiveFeatures.RestrictLocalToolsEnabled())
+			require.Equal(t, restrictLocal, resumed.EffectiveTools.RestrictLocal)
 			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
 			*openedID = ""
 			t.Cleanup(func() {
@@ -201,6 +201,41 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 				}, record.Params["config"], "SDK emits only declared per-server overrides; native ambient fields remain provider-owned")
 			}
 			require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
+		})
+	}
+}
+
+func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		experimental bool
+		elicitation  bool
+	}{
+		{name: "explicitly disabled", experimental: true, elicitation: false},
+		{name: "enabled request degrades", experimental: false, elicitation: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t, test.experimental)
+			core, err := driver.Start(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, test.experimental, core.Supports(agent.CapabilityToolElicitation))
+			require.True(t, core.Supports(agent.CapabilityToolRestrictLocal))
+			core.Tools.RestrictLocal = false
+			next, err := driver.Start(t.Context())
+			require.NoError(t, err)
+			require.True(t, next.Supports(agent.CapabilityToolRestrictLocal))
+
+			session, err := driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "tools"}, runtime.SessionSpec{
+				Cwd: cwd, Tools: &runtime.ToolOptions{Elicitation: &test.elicitation},
+			})
+			require.NoError(t, err)
+			*openedID = session.SessionID
+			require.Equal(t, agent.EffectiveTools{}, session.EffectiveTools)
+			require.False(t, session.Capabilities.Supports(agent.CapabilityToolElicitation))
+			require.True(t, session.Capabilities.Supports(agent.CapabilityElicitationForm))
+			require.True(t, session.Capabilities.Supports(agent.CapabilityElicitationURL))
+			params := waitCodexPeerTrace(t, trace, "thread/start")["params"].(map[string]any)
+			require.Equal(t, map[string]any{"tools.experimental_request_user_input.enabled": false}, params["config"])
 		})
 	}
 }

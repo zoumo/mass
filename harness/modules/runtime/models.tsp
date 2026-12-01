@@ -1,3 +1,4 @@
+import "@zoumo/agent-sdk-typespec";
 import "../../shared/models.tsp";
 import "./session-config.tsp";
 
@@ -76,32 +77,23 @@ model DriverSessionSpec {
   systemPrompt?: string;
   additionalDirs?: string[];
 
-  /** Service 已完成 Runtime 默认值与 Session 显式值的字段级合并；仍省略的字段使用各自 schema 默认值。 */
-  features?: SessionFeatures;
+  /** Service 已完成 Runtime 默认值与 Session 显式值的字段级合并；SDK 决定省略字段的默认值。 */
+  tools?: AgentSDK.ToolOptions;
 
   /** 本次 Session 的完整有效 MCP server 列表；Service 已按名称合并 Runtime 默认值与
    * Session 显式项。省略表示未声明且保留 provider ambient，空数组表示明确没有 server。 */
   mcpServers?: MCPServer[];
 }
 
-/** 可扩展的会话功能开关；新增字段必须自行声明默认值。 */
-model SessionFeatures {
-  /** 是否允许 Agent 向用户提问。省略时为 true，false 表示请求关闭。 */
-  agentQuestions?: boolean = true;
-
-  /** 请求限制 Agent 的内置本地文件读写与命令执行工具。Codex 允许保留 apply_patch。
-   * 生效值为 true 表示 Driver 已配置该限制。 */
-  restrictLocalTools?: boolean = false;
-}
-
 model DriverSession {
   /** 原生会话 ID；不得为 . 或 ..，非法 ID 不得作为打开或恢复成功结果发布。 */
   sessionId: string;
 
-  capabilities: CapabilitySet;
+  /** SDK Session.capabilities() 返回的本次附着快照。允许为空对象。 */
+  capabilities: AgentSDK.Capabilities;
 
-  /** 本次运行实际生效的功能值；请求开启但 adapter 不支持时降级为 false。 */
-  effectiveFeatures: SessionFeatures;
+  /** SDK Session.effectiveTools() 返回的本次工具配置。 */
+  effectiveTools: AgentSDK.EffectiveTools;
 
   /** 仅显式输入创建返回，不持久、不代表工作完成。 */
   initialInputReceipt?: InputReceipt;

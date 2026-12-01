@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -24,8 +25,8 @@ type pendingCloseDriver struct {
 }
 
 func (d *pendingCloseDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*pendingCloseDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (*pendingCloseDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (*pendingCloseDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {

@@ -13,26 +13,26 @@ import (
 )
 
 type sessionOptionsInput struct {
-	features, mcpServers string
+	tools, mcpServers string
 }
 
 func (c *sessionOptionsInput) flags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&c.features, "features-json", "", "Session features JSON object or null")
+	cmd.Flags().StringVar(&c.tools, "tools-json", "", "Session tool options JSON (elicitation and restrictLocal booleans) or null")
 	cmd.Flags().StringVar(&c.mcpServers, "mcp-servers-json", "", "Session MCP servers JSON array or null")
 }
 
 func (c *sessionOptionsInput) provided(cmd *cobra.Command) bool {
-	return cmd.Flags().Changed("features-json") || cmd.Flags().Changed("mcp-servers-json")
+	return cmd.Flags().Changed("tools-json") || cmd.Flags().Changed("mcp-servers-json")
 }
 
 func (c *sessionOptionsInput) read(cmd *cobra.Command) (runtime.SessionDefaults, error) {
 	var defaults runtime.SessionDefaults
-	if cmd.Flags().Changed("features-json") {
-		value, err := parseCLIJSON[runtime.SessionFeatures](c.features)
+	if cmd.Flags().Changed("tools-json") {
+		value, err := parseCLIJSON[runtime.ToolOptions](c.tools)
 		if err != nil {
-			return defaults, invalid("Invalid session features JSON")
+			return defaults, invalid("Invalid session tool options JSON")
 		}
-		defaults.Features = value
+		defaults.Tools = value
 	}
 	if cmd.Flags().Changed("mcp-servers-json") {
 		value, err := parseCLIJSON[[]runtime.MCPServer](c.mcpServers)

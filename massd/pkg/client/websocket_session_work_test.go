@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -39,14 +40,14 @@ type typedWorkDriver struct {
 }
 
 func (d *typedWorkDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*typedWorkDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{"textInput": true}, nil
+func (*typedWorkDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (*typedWorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
 	return runtime.DriverSession{
 		SessionID:    "typed/work ?#",
-		Capabilities: runtime.Capabilities{"textInput": true},
+		Capabilities: agent.Capabilities{},
 		Source:       events.NewSource(),
 	}, nil
 }

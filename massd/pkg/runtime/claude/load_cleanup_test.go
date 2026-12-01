@@ -31,8 +31,8 @@ func (s *loadCleanupSession) ReplaySource() agent.HistorySource { return s.sourc
 
 func (*loadCleanupSession) Capabilities() agent.Capabilities { return agent.Capabilities{} }
 
-func (*loadCleanupSession) EffectiveFeatures() agent.EffectiveFeatures {
-	return agent.EffectiveFeatures{AgentQuestions: true}
+func (*loadCleanupSession) EffectiveTools() agent.EffectiveTools {
+	return agent.EffectiveTools{Elicitation: true}
 }
 
 func (s *loadCleanupSession) Events() (agent.EventStream, error) {

@@ -326,21 +326,6 @@ func (e *classifiedError) Unwrap() []error {
 	return []error{e.operation, e.cause}
 }
 
-func MapCapabilities(capabilities agent.Capabilities) runtime.Capabilities {
-	mapped := make(runtime.Capabilities, len(capabilities))
-	for key := range capabilities {
-		mapped[key] = capabilities.Supports(key)
-	}
-	return mapped
-}
-
-func MapEffectiveFeatures(features agent.EffectiveFeatures) runtime.SessionFeatures {
-	return runtime.SessionFeatures{
-		AgentQuestions:     runtime.Bool(features.AgentQuestions),
-		RestrictLocalTools: runtime.Bool(features.RestrictLocalTools),
-	}
-}
-
 func MapAcceptance(acceptance agent.Acceptance) runtime.Acceptance {
 	return runtime.Acceptance{
 		Sent:           copyBool(acceptance.Sent),

@@ -70,7 +70,7 @@ func (s *Service) validateRuntimeSpec(spec resource.RuntimeSpec) error {
 	if err := runtime.ValidatePermissionPreset(spec.PermissionPreset); err != nil {
 		return err
 	}
-	if err := (runtime.SessionDefaults{Features: spec.Features, MCPServers: spec.MCPServers}).Validate(); err != nil {
+	if err := (runtime.SessionDefaults{Tools: spec.Tools, MCPServers: spec.MCPServers}).Validate(); err != nil {
 		return runtime.InvalidArgument(err.Error())
 	}
 	return s.registry.ValidateConfig(spec.Type, spec.Config)

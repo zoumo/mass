@@ -21,7 +21,7 @@ interface SessionService {
     | ConfigReceipt
     | OperationError;
 
-  /** 新空目标异步恢复同一原生会话并回放；可选 features/mcpServers 是本次显式覆盖，
+  /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
    * 与当前 Runtime Session 默认值合并后交给 Driver。先建接收绑定，完成本地提交/分发后可直接输入。
    * 接受不等于存在或完成，结果查询 Session.status.historyLoad；普通 resume 不回放。 */
   @parameterVisibility(Lifecycle.Create)
@@ -33,7 +33,7 @@ interface SessionService {
     | HistoryLoadStatus
     | OperationError;
   /** input.spec.runtimeRef 选择目标实例，input.metadata.namespace/name 指定名称键；
-   * input.spec 中的 features/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 Driver。
+   * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 Driver。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
    * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。 */

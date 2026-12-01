@@ -185,11 +185,11 @@ func (s *CommandSuite) TestUpdatePreservesTypeAndConfigFlagsOrReplacesCompleteCo
 				switch call.Method {
 				case "runtime.get":
 					s.JSONEq(`{"runtimeRef":"agent"}`, string(call.Params))
-					call.respond(json.RawMessage(`{"spec":{"type":"claude","config":{"executable":"old","retained":true},"features":{"agentQuestions":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`))
+					call.respond(json.RawMessage(`{"spec":{"type":"claude","config":{"executable":"old","retained":true},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`))
 				case "runtime.update":
-					expected := `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","retained":true},"features":{"agentQuestions":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+					expected := `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","retained":true},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					if input[0] == "--config-json" {
-						expected = `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","large":9007199254740993},"features":{"agentQuestions":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+						expected = `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","large":9007199254740993},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					}
 					s.JSONEq(expected, string(call.Params))
 					call.respond(json.RawMessage(`{"status":{"state":"running"}}`))
@@ -224,9 +224,9 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 		}
 	})
 	for _, args := range [][]string{
-		{"--url", endpoint, "-o", "json", "runtime", "create", "agent", "--type", "codex", "--features-json", `{"agentQuestions":false}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid"}]`},
-		{"--url", endpoint, "-o", "json", "session", "create", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--features-json", `{"agentQuestions":true}`, "--mcp-servers-json", `[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]`},
-		{"--url", endpoint, "-o", "json", "session", "load", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--session-id", "native", "--features-json", `{"agentQuestions":false}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]`},
+		{"--url", endpoint, "-o", "json", "runtime", "create", "agent", "--type", "codex", "--tools-json", `{"elicitation":false}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid"}]`},
+		{"--url", endpoint, "-o", "json", "session", "create", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--tools-json", `{"elicitation":true,"restrictLocal":false}`, "--mcp-servers-json", `[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]`},
+		{"--url", endpoint, "-o", "json", "session", "load", "task", "-n", "demo", "--runtime", "agent", "--cwd", "/remote", "--session-id", "native", "--tools-json", `{"elicitation":false}`, "--mcp-servers-json", `[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]`},
 	} {
 		var out, stderr bytes.Buffer
 		s.Equal(0, subcommand.Run(s.T().Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
@@ -234,25 +234,25 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 	mu.Lock()
 	defer mu.Unlock()
 	s.Require().Len(params, 3)
-	s.JSONEq(`{"input":{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{},"features":{"agentQuestions":false},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid"}]}}}`, string(params["runtime.create"]))
-	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":"agent","cwd":"/remote","features":{"agentQuestions":true},"mcpServers":[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]}}}`, string(params["session.create"]))
-	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"runtimeRef":"agent","cwd":"/remote","sessionId":"native","features":{"agentQuestions":false},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]}}`, string(params["session.load"]))
+	s.JSONEq(`{"input":{"metadata":{"name":"agent"},"spec":{"type":"codex","config":{},"tools":{"elicitation":false},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid"}]}}}`, string(params["runtime.create"]))
+	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"spec":{"runtimeRef":"agent","cwd":"/remote","tools":{"elicitation":true,"restrictLocal":false},"mcpServers":[{"name":"remote","type":"stdio","command":"/mcp","envFrom":[{"fileRef":{"path":"/secrets/defaults.env"}}],"env":[{"name":"TOKEN","valueFrom":{"fileKeyRef":{"path":"/secrets/auth.env","key":"API_TOKEN"}}}]}]}}}`, string(params["session.create"]))
+	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"runtimeRef":"agent","cwd":"/remote","sessionId":"native","tools":{"elicitation":false},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]}}`, string(params["session.load"]))
 }
 
 func (s *CommandSuite) TestRuntimeDefaultsOnlyUpdatePreservesConfiguration() {
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		switch call.Method {
 		case "runtime.get":
-			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"executable":"/agent","retained":true},"features":{"agentQuestions":false},"mcpServers":[{"name":"old","type":"stdio","command":"/old"}]}}`))
+			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"executable":"/agent","retained":true},"tools":{"elicitation":false},"mcpServers":[{"name":"old","type":"stdio","command":"/old"}]}}`))
 		case "runtime.update":
-			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"codex","config":{"executable":"/agent","retained":true},"features":{"agentQuestions":true},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
+			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"codex","config":{"executable":"/agent","retained":true},"tools":{"elicitation":true},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
 			call.respond(json.RawMessage(`{"status":{"state":"stopped"}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
 		}
 	})
 	var out, stderr bytes.Buffer
-	args := []string{"--url", endpoint, "runtime", "update", "agent", "--features-json", `{"agentQuestions":true}`, "--mcp-servers-json", `[{"name":"old","type":"stdio","command":"/new"}]`}
+	args := []string{"--url", endpoint, "runtime", "update", "agent", "--tools-json", `{"elicitation":true}`, "--mcp-servers-json", `[{"name":"old","type":"stdio","command":"/new"}]`}
 	s.Equal(0, subcommand.Run(s.T().Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
 }
 
@@ -266,7 +266,9 @@ func (s *CommandSuite) TestInvalidInputNeverDispatches() {
 		{"runtime", "update", "a"},
 		{"runtime", "create", "a", "--type", "codex", "--executable", "x", "--config-json", "{}"},
 		{"runtime", "create", "a", "--type", "codex", "--config-json", "{} {}"},
-		{"runtime", "create", "a", "--type", "codex", "--features-json", "[]"},
+		{"runtime", "create", "a", "--type", "codex", "--tools-json", "[]"},
+		{"runtime", "create", "a", "--type", "codex", "--features-json", "{}"},
+		{"runtime", "create", "a", "--type", "codex", "--tools-json", `{"restrictLocalTools":true}`},
 		{"runtime", "create", "a", "--type", "codex", "--mcp-servers-json", `[{"name":"bad","type":"stdio"}]`},
 		{"session", "list", "--limit", "0"},
 		{"session", "list", "--archive", "invalid"},

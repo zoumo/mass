@@ -42,8 +42,8 @@ type ticket06FaultDriver struct {
 }
 
 func (d *ticket06FaultDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*ticket06FaultDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (*ticket06FaultDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *ticket06FaultDriver) LoadSession(_ context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
@@ -92,7 +92,7 @@ func (d *ticket06FaultDriver) emit(ctx context.Context, b *ticket06FaultBinding,
 func (d *ticket06FaultDriver) marker(ctx context.Context, b *ticket06FaultBinding, phase string) error {
 	p := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: b.address.Namespace, SessionName: b.address.SessionName, SessionID: b.id, Source: b.source}, LoadID: b.loadID, Phase: phase}
 	if phase == "started" || phase == "native_completed" {
-		p.ResumedSession = &events.ResumedSession{SessionID: b.id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: true}}
+		p.ResumedSession = &events.ResumedSession{SessionID: b.id, EffectiveTools: agent.EffectiveTools{Elicitation: true}}
 	}
 	if phase == "native_completed" {
 		d.mu.Lock()
@@ -298,6 +298,8 @@ func TestCompletedLoadAcceptsWorkWhenCompletionWriteSettles(t *testing.T) {
 	session, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.True(t, session.Status.HistoryLoad.DeliveryCompleted)
+	require.Equal(t, &agent.Capabilities{}, session.Status.Capabilities)
+	require.Equal(t, &agent.EffectiveTools{Elicitation: true}, session.Status.EffectiveTools)
 
 	done := make(chan error, 1)
 	go func() {

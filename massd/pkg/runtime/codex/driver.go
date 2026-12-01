@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"reflect"
 	"sync"
@@ -145,7 +144,7 @@ type Driver struct {
 	provider      agent.Core
 	nativeClient  func() (codexReadClient, error)
 	providerReady bool
-	providerCaps  runtime.Capabilities
+	providerCaps  agent.Capabilities
 	sessions      map[string]*session
 	stopped       bool
 	stopping      bool
@@ -164,44 +163,44 @@ func (d *Driver) Events() (events.Stream, error) {
 	return d.pipe, nil
 }
 
-func (d *Driver) Start(ctx context.Context) (runtime.Capabilities, error) {
+func (d *Driver) Start(ctx context.Context) (agent.Capabilities, error) {
 	d.op.Lock()
 	defer d.op.Unlock()
 
 	d.mu.Lock()
 	if d.stopping {
 		d.mu.Unlock()
-		return nil, errors.New("driver stopping")
+		return agent.Capabilities{}, errors.New("driver stopping")
 	}
 	if d.stopped {
 		d.mu.Unlock()
-		return nil, errors.New("driver stopped")
+		return agent.Capabilities{}, errors.New("driver stopped")
 	}
 	if d.providerReady {
-		capabilities := copyCapabilities(d.providerCaps)
+		capabilities := d.providerCaps.Clone()
 		d.mu.Unlock()
 		return capabilities, nil
 	}
 	provider := d.provider
 	d.mu.Unlock()
 	if provider == nil {
-		return nil, errors.New("provider unavailable")
+		return agent.Capabilities{}, errors.New("provider unavailable")
 	}
 
 	capabilities, err := provider.Start(ctx)
 	if err != nil {
-		return nil, agentrelay.MapError(err)
+		return agent.Capabilities{}, agentrelay.MapError(err)
 	}
 	life, cancel := context.WithCancel(context.Background())
 
 	d.mu.Lock()
 	d.providerReady = true
-	d.providerCaps = agentrelay.MapCapabilities(capabilities)
+	d.providerCaps = capabilities
 	d.life = life
 	d.cancel = cancel
-	mapped := copyCapabilities(d.providerCaps)
+	snapshot := d.providerCaps.Clone()
 	d.mu.Unlock()
-	return mapped, nil
+	return snapshot, nil
 }
 
 func (d *Driver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -353,11 +352,11 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	}
 	keep = true
 	return runtime.DriverSession{
-		Observation:       s.relay,
-		SessionID:         id,
-		Capabilities:      agentrelay.MapCapabilities(native.Capabilities()),
-		EffectiveFeatures: agentrelay.MapEffectiveFeatures(native.EffectiveFeatures()),
-		Source:            s.source,
+		Observation:    s.relay,
+		SessionID:      id,
+		Capabilities:   native.Capabilities(),
+		EffectiveTools: native.EffectiveTools(),
+		Source:         s.source,
 	}, nil
 }
 
@@ -727,10 +726,6 @@ func sameRecoveryIdentity(saved, observed ct.Thread) bool {
 		observed.ModelProvider == saved.ModelProvider &&
 		!observed.Ephemeral &&
 		reflect.DeepEqual(observed.Path, saved.Path)
-}
-
-func copyCapabilities(capabilities runtime.Capabilities) runtime.Capabilities {
-	return maps.Clone(capabilities)
 }
 
 func noResources(message string) error {

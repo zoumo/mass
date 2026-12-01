@@ -72,7 +72,7 @@ type sessionLoadRPCInput struct {
 	Cwd        json.RawMessage `json:"cwd"`
 	SessionID  json.RawMessage `json:"sessionId"`
 	Config     json.RawMessage `json:"config"`
-	Features   json.RawMessage `json:"features"`
+	Tools      json.RawMessage `json:"tools"`
 	MCPServers json.RawMessage `json:"mcpServers"`
 }
 type sessionCancelLoadRPCParams struct {
@@ -557,7 +557,7 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 	if err != nil {
 		return resource.SessionLoad{}, err
 	}
-	features, err := decodeOptionalValue[runtime.SessionFeatures](wire.Features)
+	tools, err := decodeOptionalValue[runtime.ToolOptions](wire.Tools)
 	if err != nil {
 		return resource.SessionLoad{}, err
 	}
@@ -571,7 +571,7 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 	}
 	return resource.SessionLoad{
 		Metadata: metadata, RuntimeRef: runtimeRef, Cwd: cwd, SessionID: sessionID,
-		Config: config, Features: features, MCPServers: servers,
+		Config: config, Tools: tools, MCPServers: servers,
 	}, nil
 }
 

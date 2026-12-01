@@ -7,6 +7,9 @@ sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 的 massctl 设计讨论
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-01T22:58:39+08:00"
 ---
 
 # massctl 模块设计
@@ -31,10 +34,10 @@ massctl 通过 [JSON-RPC over WebSocket](../../bindings/websocket.md) 调用 [Ru
 
 | 命令 | 输入 | 能力与结果 |
 |---|---|---|
-| `runtime create NAME` | `--type TYPE`、常用配置 flag；补充输入支持 `--config-file FILE` 或 `--config-json JSON`；可选 `--features-json`、`--mcp-servers-json`、`--permission-preset` | 创建命名资源并设置 Session 默认值，返回 Runtime；不启动 |
+| `runtime create NAME` | `--type TYPE`、常用配置 flag；补充输入支持 `--config-file FILE` 或 `--config-json JSON`；可选 `--tools-json`、`--mcp-servers-json`、`--permission-preset` | 创建命名资源并设置 Session 默认值，返回 Runtime；不启动 |
 | `runtime get NAME` | 无业务请求体 | 查询资源、期望配置、当前状态与已协商能力 |
 | `runtime list` | 无筛选参数 | 查询全部 Runtime，不分页；首版不提供筛选（已确认） |
-| `runtime update NAME` | 配置 flag、`--config-file FILE` 或 `--config-json JSON`；可选 `--features-json`、`--mcp-servers-json`、`--permission-preset`；不提供 --type | CLI 先获取当前 spec，保留 type 与未修改的 Session 默认值；flag 更新对应字段，完整 config 替换原配置，再提交完整 RuntimeSpec；不热更新、不重启（流程已确认） |
+| `runtime update NAME` | 配置 flag、`--config-file FILE` 或 `--config-json JSON`；可选 `--tools-json`、`--mcp-servers-json`、`--permission-preset`；不提供 --type | CLI 先获取当前 spec，保留 type 与未修改的 Session 默认值；flag 更新对应字段，完整 config 替换原配置，再提交完整 RuntimeSpec；不热更新、不重启（流程已确认） |
 | `runtime start NAME` | 无业务请求体 | 启动或取得当前运行状态，不隐式重启已运行实例 |
 | `runtime stop NAME` | 无业务请求体 | 通过 Service 排空并释放所属运行资源 |
 | `runtime delete NAME` | 无业务请求体 | 删除实例记录，保留 Service 的引用和释放检查 |
@@ -47,7 +50,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 已确认的创建输入形式为 `massctl runtime create NAME --type TYPE [配置参数]`，不将类型增加为 create 下的子命令。首版提供 --executable PATH，映射 config.executable；其他配置字段使用 --config-file 或 --config-json 输入完整 RuntimeConfig。测试专用 scenario 不作为正式 CLI flag。此首版字段清单不限制后续扩展。
 
-`--features-json` 接收 SessionFeatures JSON 对象或 `null`，`--mcp-servers-json` 接收 MCPServer 数组或 `null`。它们写入 RuntimeSpec 顶层，不进入 RuntimeConfig，也不替代配置输入。Runtime 只保存和校验公共结构，不启动 MCP 或改变 Runtime 运行；默认值由后续 session create/resume/load 与 Session 显式值合并。
+`--tools-json` 接收带可选 `elicitation` 与 `restrictLocal` 布尔字段的 JSON 对象或 `null`，`--mcp-servers-json` 接收 MCPServer 数组或 `null`。它们写入 RuntimeSpec 顶层，不进入 RuntimeConfig，也不替代配置输入。Runtime 只保存和校验公共结构，不启动 MCP 或改变 Runtime 运行；默认值由后续 session create/resume/load 与 Session 显式值合并。
 
 `--permission-preset` 设置 RuntimeSpec 顶层的 `permissionPreset`，可用 `manualReview`、`autoReview`、`fullAccess` 或空字符串。该默认值用于新建 Session。更新时省略 flag 保留当前值，传空字符串清除，也可与其他配置输入一起使用。
 
@@ -57,7 +60,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 - 显式配置 flag（首版为 --executable）直接写入或覆盖对应配置字段，其余字段保留。只有用户实际传入的 flag 参与更新，不以 flag 默认值覆盖旧配置。
 - --config-file 或 --config-json 输入完整 RuntimeConfig，直接替换原 spec.config；未出现在新 config 中的旧字段不保留。CLI 不将此输入解释为递归合并或 JSON Merge Patch，null 的有效性由配置合同判断。
-- `--features-json` 与 `--mcp-servers-json` 是独立的 Session 默认值输入，可与上述任一配置输入组合。更新时未传对应 flag 保留当前默认值，显式 `null` 清除；create 未传则不写该默认值。
+- `--tools-json` 与 `--mcp-servers-json` 是独立的 Session 默认值输入，可与上述任一配置输入组合。更新时未传对应 flag 保留当前默认值，显式 `null` 清除；create 未传则不写该默认值。
 
 两种方式都保留原 type，最终调用 updateRuntime 提交完整 RuntimeSpec。获取失败时不提交更新；不将部分配置直接发送为 runtime.update 的 spec。此处为 CLI 的读取、构造、写回能力，不改变 Service 的完整替换合同。更新不自动重启或热更新当前运行。
 
@@ -71,9 +74,9 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 | 命令 | 输入 | 能力与结果 |
 |---|---|---|
-| `session load NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd ABS_PATH --session-id NATIVE_ID`；可选 `--model`、`--effort`、`--features-json`、`--mcp-servers-json` | 异步恢复同一会话并回放到新空目标；显式值成为新 Session 覆盖项；本地完成后直接继续输入 |
+| `session load NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd ABS_PATH --session-id NATIVE_ID`；可选 `--model`、`--effort`、`--tools-json`、`--mcp-servers-json` | 异步恢复同一会话并回放到新空目标；显式值成为新 Session 覆盖项；本地完成后直接继续输入 |
 | `session cancel-load TARGET` | 必填 `--load-id ID` | 取消原历史读取，返回当前状态；通过 get 查询最终结束 |
-| `session create NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd PATH`，可选系统提示、额外目录、`--model`、`--effort`、`--features-json` 与 `--mcp-servers-json` | 创建并登记 Session，返回持久身份及可选输入回执；仅显式输入发送一次 |
+| `session create NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd PATH`，可选系统提示、额外目录、`--model`、`--effort`、`--tools-json` 与 `--mcp-servers-json` | 创建并登记 Session，返回持久身份及可选输入回执；仅显式输入发送一次 |
 | `session set-config TARGET` | 必填 `--id model\|effort --value VALUE` | 当前主 Session 瞬态单项更新，返回 ConfigReceipt，不回写 spec |
 | `session get TARGET` | 无专属参数 | 查询目标资源，包含已归档会话 |
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
@@ -86,7 +89,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session history TARGET` | 只保留分页参数 `--limit`、`--after` | 查询已提交历史及同步进度；首版不提供类型筛选（已确认） |
 | `session watch TARGET` | 无专属参数、无业务请求体 | 建立独立实时订阅，观察订阅建立后的事件；不补历史、不自动重连，Ctrl-C 只关闭观察（已确认） |
 
-Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--features-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 features/mcpServers，与当前 Runtime 默认值合并后交给 Driver；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
+Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--tools-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 tools/mcpServers，与当前 Runtime 默认值合并后交给 Driver；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
 
 `session close`、`session archive` 和 `session unarchive` 只接收 TARGET，以 params.session 发送引用并输出返回的 Session 快照。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
 
@@ -94,7 +97,7 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
-session resume 不提供 features/mcpServers flag；服务端按[恢复合同](../service/session.md#恢复)处理配置。
+session resume 不提供 tools/mcpServers flag；服务端按[恢复合同](../service/session.md#恢复)处理配置。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 
@@ -126,7 +129,7 @@ Session 目标统一使用位置参数 NAME_OR_ID，不提供目标 ID flag，�
 |---|---|
 | `--config-file` | RuntimeConfig 本身 |
 | `--config-json` | 内联 JSON 编码的 RuntimeConfig 本身 |
-| `--features-json` | SessionFeatures 对象或 `null`；Runtime 命令设置默认值，Session create/load 设置显式覆盖 |
+| `--tools-json` | 带可选 `elicitation` 与 `restrictLocal` 布尔字段的对象或 `null`；Runtime 命令设置默认值，Session create/load 设置显式覆盖 |
 | `--mcp-servers-json` | MCPServer 数组或 `null`；Runtime 命令设置默认列表，Session create/load 设置显式覆盖 |
 | `--system-prompt` | 文本，原样作为 systemPrompt，与 --system-prompt-file 互斥 |
 | `--system-prompt-file` | UTF-8 文本，原样作为 systemPrompt |
@@ -180,7 +183,7 @@ watch 在独立 WebSocket 完成 initialize 和 session.subscribe 后确认就�
 | Session close | 发送目标 SessionRef；成功输出返回的资源，失败以非零状态退出，不额外发送 Runtime 操作 |
 | Session 归档 | archive 和 unarchive 发送同一寻址形式；输出返回快照中的归档标记 |
 | CLI 配置更新 | 先获取当前 spec 并保留 type；显式 flag 只覆盖对应字段，完整 config 替换全部配置，最后提交完整 spec；获取失败不写回，不宣称具备并发条件更新保护 |
-| CLI Runtime Session 默认值 | create 将显式默认值写入顶层。update 省略 flag 时保留旧值，使用 JSON `null` 清除 features 或 mcpServers，使用空字符串清除 permissionPreset |
+| CLI Runtime Session 默认值 | create 将显式默认值写入顶层。update 省略 flag 时保留旧值，使用 JSON `null` 清除 tools 或 mcpServers，使用空字符串清除 permissionPreset |
 | CLI Session 覆盖 | create/load 的 flags 只写 Session 显式值；空 MCP 数组不删除 Runtime 默认项，fetch 或构造失败不发起副作用请求 |
 | 查询离线 Session | 查询和历史不激活 Runtime 或恢复 Session；prompt 失败并要求先显式 resume |
 | 文本输入 | --text 正确构造单个 text 内容块；首版拒绝 prompt 文件/JSON 输入，不隐式读取 stdin |
@@ -204,7 +207,7 @@ CLI/JSON-RPC 合同可通过隔离的服务或 WebSocket 协议替身验证；�
 
 ## 异步原生 load
 
-load 成功退出表示[异步 load](../service/load.md) 已接纳，输出 loadId 及 Session，不隐式等待完成或自动重试。`--features-json` 与 `--mcp-servers-json` 只传递调用者的显式输入。session get 查询 status.historyLoad，区分原生验证/穷尽、本地完成、失败和取消。--timeout 只限制请求等待；Ctrl-C 不自动取消已接纳回放，取消用 cancel-load 和原 loadId。session history 仍只读已提交记录，watch 只观察订阅之后同一 Broadcast 的事件。
+load 成功退出表示[异步 load](../service/load.md) 已接纳，输出 loadId 及 Session，不隐式等待完成或自动重试。`--tools-json` 与 `--mcp-servers-json` 只传递调用者的显式输入。session get 查询 status.historyLoad，区分原生验证/穷尽、本地完成、失败和取消。--timeout 只限制请求等待；Ctrl-C 不自动取消已接纳回放，取消用 cancel-load 和原 loadId。session history 仍只读已提交记录，watch 只观察订阅之后同一 Broadcast 的事件。
 
 ## 主 Session 配置
 

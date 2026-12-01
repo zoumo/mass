@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -27,10 +28,10 @@ type blockingRuntimeDriver struct {
 }
 
 func (d *blockingRuntimeDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (d *blockingRuntimeDriver) Start(context.Context) (runtime.Capabilities, error) {
+func (d *blockingRuntimeDriver) Start(context.Context) (agent.Capabilities, error) {
 	d.startEntered <- struct{}{}
 	<-d.startRelease
-	return runtime.Capabilities{}, nil
+	return agent.Capabilities{}, nil
 }
 
 func (d *blockingRuntimeDriver) Stop(context.Context) error {

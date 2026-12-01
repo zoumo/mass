@@ -124,11 +124,10 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 	if err := d.vault.Save(id, a, spec, evidence.Thread); err != nil {
 		return err
 	}
-	features := native.EffectiveFeatures()
 	resumed := &events.ResumedSession{
-		SessionID:         id,
-		Capabilities:      agentrelay.MapCapabilities(native.Capabilities()),
-		EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: features.AgentQuestions, RestrictLocalTools: features.RestrictLocalTools},
+		SessionID:      id,
+		Capabilities:   native.Capabilities(),
+		EffectiveTools: native.EffectiveTools(),
 	}
 	if err := d.sendLoadControl(readCtx, h, id, "started", resumed); err != nil {
 		return err

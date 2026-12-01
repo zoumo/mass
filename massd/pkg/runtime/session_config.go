@@ -6,8 +6,8 @@ import (
 
 // SessionDefaults are Runtime-provided defaults for Session-only options.
 type SessionDefaults struct {
-	Features   *SessionFeatures `json:"features,omitempty"`
-	MCPServers *[]MCPServer     `json:"mcpServers,omitempty"`
+	Tools      *ToolOptions `json:"tools,omitempty"`
+	MCPServers *[]MCPServer `json:"mcpServers,omitempty"`
 }
 
 // Validate checks the provider-neutral Session defaults stored on a Runtime.
@@ -19,7 +19,7 @@ func (d SessionDefaults) Validate() error {
 }
 
 // ResolveSessionSpec applies Runtime defaults without changing Session-level
-// explicit values. Feature fields merge by field, while MCP servers merge and
+// explicit values. Tool options merge by field, while MCP servers merge and
 // replace by name.
 func (d SessionDefaults) ResolveSessionSpec(spec SessionSpec) SessionSpec {
 	resolved := spec
@@ -28,7 +28,7 @@ func (d SessionDefaults) ResolveSessionSpec(spec SessionSpec) SessionSpec {
 		resolved.Config = &config
 	}
 	resolved.AdditionalDirs = slices.Clone(spec.AdditionalDirs)
-	resolved.Features = MergeSessionFeatures(d.Features, spec.Features)
+	resolved.Tools = MergeToolOptions(d.Tools, spec.Tools)
 	resolved.MCPServers = MergeSessionMCPServers(d.MCPServers, spec.MCPServers)
 	return resolved
 }

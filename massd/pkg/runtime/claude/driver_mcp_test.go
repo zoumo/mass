@@ -162,14 +162,14 @@ func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
 	}
 	spec := runtime.SessionSpec{
 		Cwd:        cwd,
-		Features:   &runtime.SessionFeatures{RestrictLocalTools: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{RestrictLocal: runtime.Bool(true)},
 		MCPServers: &servers,
 	}
 	session, err := driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "demo"}, spec)
 	sessionID = session.SessionID
 	require.NoError(t, err)
 	require.NotEmpty(t, sessionID)
-	require.True(t, session.EffectiveFeatures.RestrictLocalToolsEnabled())
+	require.True(t, session.EffectiveTools.RestrictLocal)
 
 	data, err := os.ReadFile(capture)
 	require.NoError(t, err)

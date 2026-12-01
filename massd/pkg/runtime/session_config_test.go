@@ -54,12 +54,12 @@ func TestValidateSessionDefaults(t *testing.T) {
 		Env:     []mcp.NamedValue{mcp.Literal("TOKEN", "${TOKEN}")},
 	}}
 	defaults := runtime.SessionDefaults{
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
 		MCPServers: &servers,
 	}
 	err := defaults.Validate()
 	require.NoError(t, err)
-	require.False(t, defaults.Features.AgentQuestionsEnabled())
+	require.False(t, *defaults.Tools.Elicitation)
 	require.NotNil(t, defaults.MCPServers)
 	require.Equal(t, "runtime", (*defaults.MCPServers)[0].Name)
 	require.Equal(t, []string{"--mode", "strict"}, (*defaults.MCPServers)[0].Args)
@@ -141,19 +141,19 @@ func TestValidateMCPServersAcceptsSafeRemoteConfiguration(t *testing.T) {
 	}
 }
 
-func TestResolveSessionSpecMergesFeaturesByFieldAndMCPServersByName(t *testing.T) {
-	defaultQuestions := runtime.Bool(false)
+func TestResolveSessionSpecMergesToolsByFieldAndMCPServersByName(t *testing.T) {
+	defaultElicitation := runtime.Bool(false)
 	defaultServers := []runtime.MCPServer{
 		{Name: "runtime", Type: "http", URL: "https://example.invalid/runtime"},
 		{Name: "shared", Type: "http", URL: "https://example.invalid/shared"},
 	}
 	defaults := runtime.SessionDefaults{
-		Features:   &runtime.SessionFeatures{AgentQuestions: defaultQuestions},
+		Tools:      &runtime.ToolOptions{Elicitation: defaultElicitation},
 		MCPServers: &defaultServers,
 	}
 
 	inherited := defaults.ResolveSessionSpec(runtime.SessionSpec{Cwd: "/work"})
-	require.False(t, inherited.Features.AgentQuestionsEnabled())
+	require.False(t, *inherited.Tools.Elicitation)
 	require.Equal(t, defaultServers, *inherited.MCPServers)
 
 	overrides := []runtime.MCPServer{
@@ -162,30 +162,30 @@ func TestResolveSessionSpecMergesFeaturesByFieldAndMCPServersByName(t *testing.T
 	}
 	overridden := defaults.ResolveSessionSpec(runtime.SessionSpec{
 		Cwd:        "/work",
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true)},
 		MCPServers: &overrides,
 	})
-	require.True(t, overridden.Features.AgentQuestionsEnabled())
+	require.True(t, *overridden.Tools.Elicitation)
 	require.Equal(t, []runtime.MCPServer{
 		{Name: "runtime", Type: "stdio", Command: "/session-runtime"},
 		{Name: "shared", Type: "http", URL: "https://example.invalid/shared"},
 		{Name: "session", Type: "http", URL: "https://example.invalid/session"},
 	}, *overridden.MCPServers)
 
-	featuresOnly := defaults.ResolveSessionSpec(runtime.SessionSpec{
-		Cwd:      "/work",
-		Features: &runtime.SessionFeatures{},
+	emptyTools := defaults.ResolveSessionSpec(runtime.SessionSpec{
+		Cwd:   "/work",
+		Tools: &runtime.ToolOptions{},
 	})
-	require.False(t, featuresOnly.Features.AgentQuestionsEnabled())
-	require.Equal(t, defaultServers, *featuresOnly.MCPServers)
+	require.False(t, *emptyTools.Tools.Elicitation)
+	require.Equal(t, defaultServers, *emptyTools.MCPServers)
 
 	empty := []runtime.MCPServer{}
 	emptyMCPSession := defaults.ResolveSessionSpec(runtime.SessionSpec{Cwd: "/work", MCPServers: &empty})
 	require.Equal(t, defaultServers, *emptyMCPSession.MCPServers)
 
 	(*defaults.MCPServers)[0].Name = "mutated"
-	(*defaultQuestions) = true
-	require.False(t, inherited.Features.AgentQuestionsEnabled())
+	(*defaultElicitation) = true
+	require.False(t, *inherited.Tools.Elicitation)
 	require.Equal(t, "runtime", (*inherited.MCPServers)[0].Name)
 }
 
