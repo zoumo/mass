@@ -153,25 +153,30 @@ type lane struct {
 type InteractionPolicy func(events.InteractionRequested) (map[string]any, bool)
 
 type sessionBroadcast struct {
+	projection  *stateHandler
+	exposed     bool // A caller holds the public broadcast and may add a handler later.
+	publishers  int
 	broadcast   *events.EventBroadcast
 	runtimeName string
 }
 
 type Service struct {
-	policy      InteractionPolicy
-	meta        metastore.MetaStore
-	history     EventStore
-	registry    *runtime.Registry
-	startup     sync.Mutex
-	mu          sync.Mutex
-	runs        map[string]*runBinding
-	broadcasts  map[string]*sessionBroadcast
-	sessionOps  map[string]*sessionOperation
-	closing     bool
-	resumeSlots chan struct{}
-	idleTimeout time.Duration
-	clock       Clock
-	telemetry   serviceTelemetry
+	policy             InteractionPolicy
+	meta               metastore.MetaStore
+	history            EventStore
+	registry           *runtime.Registry
+	startup            sync.Mutex
+	mu                 sync.Mutex
+	runs               map[string]*runBinding
+	broadcasts         map[string]*sessionBroadcast
+	observerSlots      chan struct{}
+	nextBroadcastSweep int
+	sessionOps         map[string]*sessionOperation
+	closing            bool
+	resumeSlots        chan struct{}
+	idleTimeout        time.Duration
+	clock              Clock
+	telemetry          serviceTelemetry
 }
 
 // NewWithOptions assembles explicit application policy and time dependencies.
@@ -180,17 +185,22 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 	if clock == nil {
 		clock = systemClock{}
 	}
+	observerLimit := options.ObserverCapacity
+	if observerLimit <= 0 {
+		observerLimit = queueCapacity * queueCapacity
+	}
 	s := &Service{
-		policy:      options.InteractionPolicy,
-		meta:        meta,
-		history:     history,
-		registry:    registry,
-		runs:        map[string]*runBinding{},
-		broadcasts:  map[string]*sessionBroadcast{},
-		sessionOps:  map[string]*sessionOperation{},
-		resumeSlots: make(chan struct{}, queueCapacity),
-		idleTimeout: options.SessionIdleTimeout,
-		clock:       clock,
+		policy:        options.InteractionPolicy,
+		meta:          meta,
+		history:       history,
+		registry:      registry,
+		runs:          map[string]*runBinding{},
+		broadcasts:    map[string]*sessionBroadcast{},
+		observerSlots: make(chan struct{}, observerLimit),
+		sessionOps:    map[string]*sessionOperation{},
+		resumeSlots:   make(chan struct{}, queueCapacity),
+		idleTimeout:   options.SessionIdleTimeout,
+		clock:         clock,
 	}
 	s.configureTelemetry(options)
 	return s
@@ -495,14 +505,6 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		s.mu.Unlock()
 		return resource.SessionCreated{Session: r}, errors.New("runtime unavailable")
 	}
-	pendingCount := 0
-	for _, owner := range s.runs {
-		pendingCount += len(owner.pending)
-	}
-	if len(s.broadcasts)+pendingCount >= queueCapacity*queueCapacity {
-		s.mu.Unlock()
-		return resource.SessionCreated{Session: r}, errors.New("observation ownership capacity exhausted")
-	}
 	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	k := addressKey(a)
 	if run.pending[k] != nil || len(run.pending)+len(run.lanes) >= queueCapacity {
@@ -726,15 +728,29 @@ func (s *Service) EventBroadcast(ref resource.SessionRef) (*events.EventBroadcas
 	if s.closing {
 		return nil, runtime.Unavailable("service_closing")
 	}
-	return s.sessionBroadcastLocked(r)
-}
-
-func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error) {
-	b, err := s.EventBroadcast(ref)
+	owned, err := s.sessionBroadcastLocked(r)
 	if err != nil {
 		return nil, err
 	}
-	return b.Subscribe()
+	owned.exposed = true
+	return owned.broadcast, nil
+}
+
+func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error) {
+	r, err := s.GetSession(ref)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closing {
+		return nil, runtime.Unavailable("service_closing")
+	}
+	owned, err := s.sessionBroadcastLocked(r)
+	if err != nil {
+		return nil, err
+	}
+	return owned.broadcast.Subscribe()
 }
 
 func (s *Service) consume(run *runBinding, stream events.Stream) {
@@ -994,10 +1010,7 @@ func (s *Service) process(run *runBinding, l *lane) {
 		s.scheduleIdleLocked(run, l)
 		s.mu.Unlock()
 		if !publicationFailed {
-			b, err := s.broadcastForSession(l.session)
-			if err == nil {
-				err = b.Publish(e)
-			}
+			err := s.publish(l.session, e)
 			// A required handler may have partially delivered this UUID. Never
 			// retry it or let later load facts overtake its failed publication.
 			if err != nil {
@@ -1255,26 +1268,55 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 	return nil
 }
 
-func (s *Service) broadcastForSession(r resource.Session) (*events.EventBroadcast, error) {
+func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.sessionBroadcastLocked(r)
+	owned, err := s.sessionBroadcastLocked(r)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	owned.publishers++
+	s.mu.Unlock()
+	err = owned.broadcast.Publish(e)
+	s.mu.Lock()
+	owned.publishers--
+	s.mu.Unlock()
+	return err
 }
 
 // sessionBroadcastLocked requires s.mu; public admission and ongoing publication
 // share construction without sealing final events during shutdown.
-func (s *Service) sessionBroadcastLocked(r resource.Session) (*events.EventBroadcast, error) {
+func (s *Service) sessionBroadcastLocked(r resource.Session) (*sessionBroadcast, error) {
 	if owned := s.broadcasts[r.Status.SessionID]; owned != nil {
-		return owned.broadcast, nil
+		return owned, nil
 	}
-	b, err := events.NewBroadcast(r.Metadata.Namespace, r.Metadata.Name, r.Status.SessionID, queueCapacity)
-	if err != nil {
-		return nil, err
+	if len(s.broadcasts) >= s.nextBroadcastSweep {
+		s.sweepBroadcastsLocked()
 	}
 	h := newStateHandler(s.meta, r, queueCapacity, stateHandlerCloseTimeout)
-	if err := b.AddHandler(h); err != nil {
+	b, err := events.NewBroadcastWithObservers(r.Metadata.Namespace, r.Metadata.Name, r.Status.SessionID, queueCapacity, h, s.observerSlots)
+	if err != nil {
 		return nil, errors.Join(err, h.Close())
 	}
-	s.broadcasts[r.Status.SessionID] = &sessionBroadcast{broadcast: b, runtimeName: r.Spec.RuntimeRef}
-	return b, nil
+	owned := &sessionBroadcast{broadcast: b, projection: h, runtimeName: r.Spec.RuntimeRef}
+	s.broadcasts[r.Status.SessionID] = owned
+	return owned, nil
+}
+
+// Unexposed broadcasts are an internal cache. Only discard idle entries that
+// no caller can publish to, subscribe to, or register a handler on directly.
+func (s *Service) sweepBroadcastsLocked() {
+	for id, owned := range s.broadcasts {
+		run := s.runs[owned.runtimeName]
+		if owned.exposed || owned.publishers != 0 || (run != nil && run.lanes[id] != nil) || owned.broadcast.HasObservers() {
+			continue
+		}
+		if owned.projection.idle() {
+			// The only handler is the idle projection. No user callback runs.
+			if err := owned.broadcast.Close(); err == nil {
+				delete(s.broadcasts, id)
+			}
+		}
+	}
+	s.nextBroadcastSweep = max(min(queueCapacity, cap(s.observerSlots)), 2*len(s.broadcasts))
 }

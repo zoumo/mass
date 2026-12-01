@@ -16,9 +16,10 @@ import (
 // responsibility; lifecycle writes remain synchronous Service operations.
 type stateHandler struct {
 	meta         metastore.MetaStore
-	session      resource.Session
+	uid          string
+	capacity     int
 	mu           sync.Mutex
-	queue        chan events.SessionEvent
+	queue        []events.SessionEvent
 	stop         chan struct{}
 	done         chan struct{}
 	closed       bool
@@ -26,9 +27,7 @@ type stateHandler struct {
 }
 
 func newStateHandler(meta metastore.MetaStore, session resource.Session, capacity int, closeTimeout time.Duration) *stateHandler {
-	h := &stateHandler{meta: meta, session: session, queue: make(chan events.SessionEvent, capacity), stop: make(chan struct{}), done: make(chan struct{}), closeTimeout: closeTimeout}
-	go h.run()
-	return h
+	return &stateHandler{meta: meta, uid: session.Metadata.UID, capacity: capacity, stop: make(chan struct{}), closeTimeout: closeTimeout}
 }
 
 func (*stateHandler) Required() bool { return false }
@@ -41,31 +40,35 @@ func (h *stateHandler) Handle(e events.SessionEvent) error {
 	if h.closed {
 		return errors.New("state handler closed")
 	}
-	select {
-	case h.queue <- e:
+	if h.done == nil {
+		h.done = make(chan struct{})
+		go h.run(e)
 		return nil
-	default:
+	}
+	if len(h.queue) >= h.capacity {
 		return errors.New("state observation queue full")
 	}
+	h.queue = append(h.queue, e)
+	return nil
 }
 
-func (h *stateHandler) run() {
-	defer close(h.done)
+func (h *stateHandler) run(e events.SessionEvent) {
 	for {
-		// Shutdown discards pending observations; it does not promise convergence.
-		select {
-		case <-h.stop:
-			return
-		default:
+		if err := h.update(e); err != nil {
+			slog.Warn("state observation failed", "error", err, "session_id", e.SessionID)
 		}
-		select {
-		case <-h.stop:
+		h.mu.Lock()
+		if h.closed || len(h.queue) == 0 {
+			h.queue = nil
+			close(h.done)
+			h.done = nil
+			h.mu.Unlock()
 			return
-		case e := <-h.queue:
-			if err := h.update(e); err != nil {
-				slog.Warn("state observation failed", "error", err, "session_id", e.SessionID)
-			}
 		}
+		e = h.queue[0]
+		h.queue[0] = events.SessionEvent{}
+		h.queue = h.queue[1:]
+		h.mu.Unlock()
 	}
 }
 
@@ -81,7 +84,7 @@ func (h *stateHandler) update(e events.SessionEvent) error {
 		if err != nil {
 			return err
 		}
-		if r.Metadata.UID != h.session.Metadata.UID || r.Metadata.Namespace != e.Namespace || r.Metadata.Name != e.SessionName || r.Status.SessionID != e.SessionID {
+		if r.Metadata.UID != h.uid || r.Metadata.Namespace != e.Namespace || r.Metadata.Name != e.SessionName || r.Status.SessionID != e.SessionID {
 			return errors.New("state observation session mismatch")
 		}
 		if r.Status.State == "closing" || r.Status.State == "offline" || r.Status.AppliedGeneration == 0 || r.Status.Reason == sessionObservationLost {
@@ -100,17 +103,27 @@ func (h *stateHandler) update(e events.SessionEvent) error {
 	}
 }
 
+func (h *stateHandler) idle() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.done == nil
+}
+
 func (h *stateHandler) Close() error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
 		close(h.stop)
 	}
+	done := h.done
 	h.mu.Unlock()
+	if done == nil {
+		return nil
+	}
 	timer := time.NewTimer(h.closeTimeout)
 	defer timer.Stop()
 	select {
-	case <-h.done:
+	case <-done:
 		return nil
 	case <-timer.C:
 		return errors.New("state handler write still settling")

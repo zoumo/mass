@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sync"
 )
 
@@ -45,6 +46,9 @@ func (s *Subscription) finishLocked(err error) {
 	close(s.queue)
 }
 
+// ErrObserverCapacity means all slots for observed sessions are in use.
+var ErrObserverCapacity = errors.New("observation ownership capacity exhausted")
+
 // ErrSlowSubscriber indicates that a subscription exceeded its bounded queue.
 var ErrSlowSubscriber = errors.New("slow_subscriber")
 
@@ -74,6 +78,7 @@ func (h *queueHandler) Close() error { return h.sub.Close() }
 type handlerEntry struct {
 	handler  EventHandler
 	required bool
+	budgeted bool
 }
 
 var handlerOwners = struct {
@@ -89,6 +94,8 @@ type EventBroadcast struct {
 	namespace, name, id string
 	capacity            int
 	handlers            []*handlerEntry
+	observerSlots       chan struct{}
+	observers           int
 	closed              bool
 }
 
@@ -97,6 +104,21 @@ func NewBroadcast(namespace, name, id string, capacity int) (*EventBroadcast, er
 		return nil, errors.New("invalid broadcast configuration")
 	}
 	return &EventBroadcast{namespace: namespace, name: name, id: id, capacity: capacity}, nil
+}
+
+// NewBroadcastWithObservers installs the service's state projection before any
+// external observer. The first external registration holds one shared
+// slot until the last observer is removed or successfully closes.
+func NewBroadcastWithObservers(namespace, name, id string, capacity int, projection EventHandler, slots chan struct{}) (*EventBroadcast, error) {
+	b, err := NewBroadcast(namespace, name, id, capacity)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.AddHandler(projection); err != nil {
+		return nil, err
+	}
+	b.observerSlots = slots
+	return b, nil
 }
 
 func (b *EventBroadcast) AddHandler(h EventHandler) error {
@@ -122,8 +144,18 @@ func (b *EventBroadcast) add(h EventHandler, required bool) error {
 	if handlerOwners.owners[h] != nil {
 		return errors.New("handler already registered")
 	}
+	if b.observerSlots != nil && b.observers == 0 {
+		select {
+		case b.observerSlots <- struct{}{}:
+		default:
+			return ErrObserverCapacity
+		}
+	}
+	if b.observerSlots != nil {
+		b.observers++
+	}
 	handlerOwners.owners[h] = b
-	b.handlers = append(b.handlers, &handlerEntry{handler: h, required: required})
+	b.handlers = append(b.handlers, &handlerEntry{handler: h, required: required, budgeted: b.observerSlots != nil})
 	return nil
 }
 
@@ -133,15 +165,7 @@ func (b *EventBroadcast) Subscribe() (*Subscription, error) {
 	s.remove = func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		for i, entry := range b.handlers {
-			if entry.handler == h {
-				b.handlers = append(b.handlers[:i], b.handlers[i+1:]...)
-				break
-			}
-		}
-		handlerOwners.Lock()
-		delete(handlerOwners.owners, h)
-		handlerOwners.Unlock()
+		b.removeLocked(h)
 	}
 	b.mu.Lock()
 	err := b.add(h, false)
@@ -218,16 +242,34 @@ func (b *EventBroadcast) Close() error {
 			continue
 		}
 		b.mu.Lock()
-		for i, current := range b.handlers {
-			if current == entry {
-				b.handlers = append(b.handlers[:i], b.handlers[i+1:]...)
-				break
-			}
-		}
+		b.removeLocked(entry.handler)
 		b.mu.Unlock()
-		handlerOwners.Lock()
-		delete(handlerOwners.owners, entry.handler)
-		handlerOwners.Unlock()
 	}
 	return result
+}
+
+func (b *EventBroadcast) removeLocked(h EventHandler) {
+	for i, entry := range b.handlers {
+		if entry.handler != h {
+			continue
+		}
+		b.handlers = slices.Delete(b.handlers, i, i+1)
+		handlerOwners.Lock()
+		delete(handlerOwners.owners, h)
+		handlerOwners.Unlock()
+		if entry.budgeted {
+			b.observers--
+			if b.observers == 0 {
+				<-b.observerSlots
+			}
+		}
+		return
+	}
+}
+
+// HasObservers reports whether a managed broadcast has external registrations.
+func (b *EventBroadcast) HasObservers() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.observers != 0
 }

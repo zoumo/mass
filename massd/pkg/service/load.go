@@ -79,11 +79,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	s.mu.Lock()
 	address := runtime.Address{Namespace: m.Namespace, SessionName: m.Name}
 	key := addressKey(address)
-	pendingCount := 0
-	for _, owner := range s.runs {
-		pendingCount += len(owner.pending)
-	}
-	if s.closing || run.stopping || run.err != nil || !run.started || run.pending[key] != nil || len(run.lanes)+len(run.pending) >= queueCapacity || len(s.broadcasts)+pendingCount >= queueCapacity*queueCapacity {
+	if s.closing || run.stopping || run.err != nil || !run.started || run.pending[key] != nil || len(run.lanes)+len(run.pending) >= queueCapacity {
 		s.mu.Unlock()
 		return resource.SessionLoadAccepted{}, runtime.FailedPrecondition("runtime unavailable")
 	}
