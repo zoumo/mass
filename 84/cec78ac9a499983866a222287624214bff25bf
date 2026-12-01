@@ -1,0 +1,21 @@
+superagent/triggers/dws/feedback.go
+  s_63b0d49f5e0013::t_d1da4e0e1f0ba0 126
+superagent/triggers/dws/evidence.go
+  s_63b0d49f5e0013::t_d1da4e0e1f0ba0 156,163-164,169,184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84cec78ac9a499983866a222287624214bff25bf",
+  "prompts": {},
+  "sessions": {
+    "s_63b0d49f5e0013": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b5-0b97-7531-9ae6-1bd4b4d57efb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
