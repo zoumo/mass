@@ -237,3 +237,36 @@ func TestSubscriptionOverflowRacingCancellation(t *testing.T) {
 	require.NoError(t, b.Publish(broadcastEvent(t)))
 	require.ErrorIs(t, sub.Err(), events.ErrSlowSubscriber)
 }
+
+func TestObserverSlotsFollowRegisteredSessions(t *testing.T) {
+	slots := make(chan struct{}, 1)
+	newBroadcast := func(id string) *events.EventBroadcast {
+		b, err := events.NewBroadcastWithObservers("ns", "name", id, 1, &broadcastHandler{handle: func(events.SessionEvent) error { return nil }}, slots)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, b.Close()) })
+		return b
+	}
+	first, second := newBroadcast("first"), newBroadcast("id")
+	sub, err := first.Subscribe()
+	require.NoError(t, err)
+	_, err = second.Subscribe()
+	require.ErrorIs(t, err, events.ErrObserverCapacity)
+	require.NoError(t, sub.Close())
+
+	slow, err := second.Subscribe()
+	require.NoError(t, err)
+	require.NoError(t, second.Publish(broadcastEvent(t)))
+	require.NoError(t, second.Publish(broadcastEvent(t)))
+	require.ErrorIs(t, slow.Err(), events.ErrSlowSubscriber)
+
+	closeErr := errors.New("handler still settling")
+	handler := &broadcastHandler{close: func() error { return closeErr }}
+	require.NoError(t, first.AddHandler(handler))
+	require.Error(t, second.AddHandler(handler))
+	require.ErrorIs(t, first.Close(), closeErr)
+	_, err = second.Subscribe()
+	require.ErrorIs(t, err, events.ErrObserverCapacity)
+	closeErr = nil
+	require.NoError(t, first.Close())
+	require.NoError(t, second.AddHandler(handler))
+}

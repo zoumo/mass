@@ -32,6 +32,8 @@ func publicError(err error) (*Error, bool) {
 		return public, true
 	}
 	switch {
+	case errors.Is(err, events.ErrObserverCapacity):
+		return &Error{Code: "resource_exhausted", Reason: "observer_capacity_exhausted", Message: "Session observation capacity exhausted"}, true
 	case errors.Is(err, events.ErrSlowSubscriber):
 		return &Error{Code: "resource_exhausted", Reason: "slow_subscriber", Message: "Observation capacity exceeded"}, true
 	case errors.Is(err, events.ErrLegacyEventSchema):
