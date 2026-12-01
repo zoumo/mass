@@ -13,7 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
@@ -22,12 +23,24 @@ import (
 
 // One connection owns the event-only disk projection. No metadata database is
 // attached; a transaction commits event rows and progress together.
+const (
+	eventSchema     = "CREATE TABLE event (session_id TEXT NOT NULL, position INTEGER NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(session_id,position), UNIQUE(session_id,event_id))"
+	typeIndexSchema = "CREATE INDEX event_type ON event(session_id,type,position)"
+	progressSchema  = "CREATE TABLE sync_progress (session_id TEXT PRIMARY KEY, event_id TEXT, file_count INTEGER NOT NULL, file_end INTEGER NOT NULL, file_hash TEXT NOT NULL)"
+)
+
+var (
+	errProjectionMismatch = errors.New("event SQL projection differs from authority")
+	errProjectionWrite    = errors.New("unverified SQLite write")
+)
+
 type replicas struct {
 	db          *sql.DB
 	conn        *sql.Conn
 	temporary   string
 	version     int64
 	hasTriggers bool
+	fileInfo    os.FileInfo
 }
 
 func (r *replicas) close() error {
@@ -104,10 +117,11 @@ func (s *Store) openReplicas() error {
  PRAGMA main.synchronous=FULL;
  PRAGMA main.cache_size=-2048;
  PRAGMA temp_store=FILE;
- CREATE TABLE event (session_id TEXT NOT NULL, position INTEGER NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(session_id,position), UNIQUE(session_id,event_id));
- CREATE INDEX event_type ON event(session_id,type,position);
- CREATE TABLE sync_progress (session_id TEXT PRIMARY KEY, event_id TEXT, file_count INTEGER NOT NULL, file_end INTEGER NOT NULL, file_hash TEXT NOT NULL);
- `)
+ `+eventSchema+";"+typeIndexSchema+";"+progressSchema+";")
+	if err != nil {
+		return err
+	}
+	r.fileInfo, err = os.Stat(filepath.Join(dir, "history.sqlite"))
 	if err != nil {
 		return err
 	}
@@ -249,8 +263,15 @@ func (s *Store) restoreHistory(f io.Reader, r identity, index *historyIndex) err
 }
 
 func (s *Store) syncAppend(tx *sql.Tx, r identity, intent appendIntent, old *historyIndex) error {
+	if err := s.writeHistoryBatch(tx, r, bytes.NewReader(intent.Data), old); err != nil {
+		return err
+	}
+	return s.appendCommit(tx)
+}
+
+func (s *Store) writeHistoryBatch(tx *sql.Tx, r identity, source io.Reader, old *historyIndex) error {
 	updated := *old
-	if err := eachEvent(bytes.NewReader(intent.Data), r, func(e events.SessionEvent, line []byte) error {
+	if err := eachEvent(source, r, func(e events.SessionEvent, line []byte) error {
 		if err := updated.add(e, line); err != nil {
 			return err
 		}
@@ -263,10 +284,12 @@ func (s *Store) syncAppend(tx *sql.Tx, r identity, intent appendIntent, old *his
 	}
 	if s.sql.hasTriggers {
 		if err := s.verifyAppend(tx, r.SessionID, &updated); err != nil {
-			return err
+			// The transaction will roll back. A bad proposed write does not
+			// establish that rows already committed to SQLite are damaged.
+			return fmt.Errorf("%w: %w", errProjectionWrite, err)
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *Store) storedEvent(q sqlQueryer, id, eventID string) (events.SessionEvent, bool, error) {
@@ -386,7 +409,7 @@ func (s *Store) projectionTx() (*sql.Tx, error) {
 			_ = tx.Rollback()
 		}
 		s.uncertain = true
-		return nil, fmt.Errorf("outcome_unknown: event SQL projection unavailable: %w", err)
+		return nil, fmt.Errorf("outcome_unknown: %w: %w", store.ErrReplicaNotReady, err)
 	}
 	return tx, nil
 }
@@ -399,19 +422,30 @@ func (s *Store) verifyProjection(tx *sql.Tx) error {
 	if version == s.sql.version {
 		return nil
 	}
-	if err := s.verifyRows(tx); err != nil {
+	if err := s.verifyCheckpoints(tx); err != nil {
 		return err
 	}
-	if err := s.verifyProgress(tx); err != nil {
+	if err := s.readProjectionTriggers(tx); err != nil {
 		return err
 	}
+	s.sql.version = version
+	return nil
+}
+
+func (s *Store) readProjectionTriggers(q sqlQueryer) error {
 	var triggers int
-	if err := tx.QueryRowContext(context.Background(), "SELECT count(*) FROM sqlite_schema WHERE type='trigger'").Scan(&triggers); err != nil {
+	if err := q.QueryRowContext(context.Background(), "SELECT count(*) FROM sqlite_schema WHERE type='trigger'").Scan(&triggers); err != nil {
 		return err
 	}
 	s.sql.hasTriggers = triggers != 0
-	s.sql.version = version
 	return nil
+}
+
+func (s *Store) verifyCheckpoints(tx *sql.Tx) error {
+	if err := s.verifyRows(tx); err != nil {
+		return err
+	}
+	return s.verifyProgress(tx)
 }
 
 func (s *Store) verifyRows(tx *sql.Tx) error {
@@ -424,7 +458,7 @@ func (s *Store) verifyRows(tx *sql.Tx) error {
 	index := emptyHistory()
 	finish := func() error {
 		if current != "" && (s.histories[current] == nil || *s.histories[current] != *index) {
-			return errors.New("event SQL rows differ from file checkpoint")
+			return fmt.Errorf("%w: event SQL rows differ from file checkpoint", errProjectionMismatch)
 		}
 		return nil
 	}
@@ -433,7 +467,7 @@ func (s *Store) verifyRows(tx *sql.Tx) error {
 		var position int
 		var line []byte
 		if err := rows.Scan(&id, &position, &eventID, &kind, &line); err != nil {
-			return err
+			return fmt.Errorf("%w: invalid event SQL row: %w", errProjectionMismatch, err)
 		}
 		if id != current {
 			if err := finish(); err != nil {
@@ -443,17 +477,17 @@ func (s *Store) verifyRows(tx *sql.Tx) error {
 		}
 		r, ok := s.identities[id]
 		if !ok {
-			return errors.New("SQL-only Session")
+			return fmt.Errorf("%w: SQL-only Session", errProjectionMismatch)
 		}
 		var e events.SessionEvent
 		if err := events.DecodeSessionEvent(line, &e); err != nil {
-			return err
+			return fmt.Errorf("%w: invalid event payload: %w", errProjectionMismatch, err)
 		}
 		if err := validateEvent(r, e); err != nil {
-			return err
+			return fmt.Errorf("%w: invalid event identity: %w", errProjectionMismatch, err)
 		}
 		if position != index.Count+1 || eventID != e.EventID || kind != e.Type() {
-			return errors.New("event SQL identity or order differs from file")
+			return fmt.Errorf("%w: event SQL identity or order differs from file", errProjectionMismatch)
 		}
 		if err := index.add(e, line); err != nil {
 			return err
@@ -473,7 +507,7 @@ func (s *Store) verifyRows(tx *sql.Tx) error {
 			return err
 		}
 		if count != expected.Count {
-			return errors.New("event SQL count differs from file")
+			return fmt.Errorf("%w: event SQL count differs from file", errProjectionMismatch)
 		}
 	}
 	return nil
@@ -492,11 +526,11 @@ func (s *Store) verifyProgress(tx *sql.Tx) error {
 		var n int
 		var end int64
 		if err := rows.Scan(&id, &last, &n, &end, &hash); err != nil {
-			return err
+			return fmt.Errorf("%w: invalid event SQL progress: %w", errProjectionMismatch, err)
 		}
 		expected := s.histories[id]
 		if expected == nil || n != expected.Count || end != expected.End || hash != hex.EncodeToString(expected.Hash[:]) || (last == nil) != (expected.Count == 0) || last != nil && *last != expected.Last {
-			return errors.New("event SQL progress differs from file checkpoint")
+			return fmt.Errorf("%w: event SQL progress differs from file checkpoint", errProjectionMismatch)
 		}
 		count++
 	}
@@ -504,7 +538,7 @@ func (s *Store) verifyProgress(tx *sql.Tx) error {
 		return err
 	}
 	if count != len(s.histories) {
-		return errors.New("missing event SQL progress")
+		return fmt.Errorf("%w: missing event SQL progress", errProjectionMismatch)
 	}
 	return nil
 }
@@ -516,8 +550,62 @@ func (s *Store) verifyAppend(tx *sql.Tx, id string, updated *historyIndex) error
 	old := s.histories[id]
 	s.histories[id] = updated
 	defer func() { s.histories[id] = old }()
-	if err := s.verifyRows(tx); err != nil {
+	return s.verifyCheckpoints(tx)
+}
+
+// readSQLCheckpoint returns the projection's claimed file position. Callers
+// must verify the claim against the authoritative log before continuing there.
+func readSQLCheckpoint(q sqlQueryer, id string) (historyIndex, error) {
+	var index historyIndex
+	var last *string
+	var hash string
+	err := q.QueryRowContext(context.Background(), `SELECT event_id,file_count,file_end,file_hash FROM sync_progress WHERE session_id=?
+		AND typeof(file_count)='integer' AND typeof(file_end)='integer'`, id).Scan(&last, &index.Count, &index.End, &hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return index, fmt.Errorf("%w: missing Session checkpoint", errProjectionMismatch)
+	}
+	if err != nil {
+		return index, err
+	}
+	if len(hash) != hex.EncodedLen(len(index.Hash)) || index.Count < 0 || index.End < 0 || (last == nil) != (index.Count == 0) {
+		return index, fmt.Errorf("%w: invalid Session checkpoint", errProjectionMismatch)
+	}
+	if _, err := hex.Decode(index.Hash[:], []byte(hash)); err != nil {
+		return index, fmt.Errorf("%w: invalid Session checkpoint hash", errProjectionMismatch)
+	}
+	if last != nil {
+		index.Last = *last
+	}
+	return index, nil
+}
+
+func verifyProjectionSchema(q sqlQueryer) error {
+	var matches int
+	err := q.QueryRowContext(context.Background(), `SELECT count(*) FROM sqlite_schema
+		WHERE (type='table' AND name='event' AND sql=?)
+		   OR (type='index' AND name='event_type' AND sql=?)
+		   OR (type='table' AND name='sync_progress' AND sql=?)`,
+		eventSchema, typeIndexSchema, progressSchema).Scan(&matches)
+	if err != nil {
 		return err
 	}
-	return s.verifyProgress(tx)
+	if matches != 3 {
+		return fmt.Errorf("%w: incompatible schema", errProjectionMismatch)
+	}
+	return nil
+}
+
+func invalidProjection(err error) bool {
+	if errors.Is(err, errProjectionWrite) {
+		return false
+	}
+	if errors.Is(err, errProjectionMismatch) {
+		return true
+	}
+	var sqliteErr *sqlite.Error
+	if !errors.As(err, &sqliteErr) {
+		return false
+	}
+	code := sqliteErr.Code() & 0xff
+	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
 }

@@ -3,7 +3,9 @@ package file
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 // A checkpoint is constant size per Session; event identities and bodies live in SQL.
@@ -114,13 +117,15 @@ type appendFile interface {
 	Close() error
 }
 
+func (s *Store) intentPath() string {
+	return filepath.Join(s.dir, ".events.append.pending.json")
+}
+
 func (s *Store) noPending() error {
-	for _, name := range []string{".events.append.pending.json"} {
-		if _, err := os.Lstat(filepath.Join(s.dir, name)); err == nil {
-			return errors.New("incomplete file commit: writable reopen required")
-		} else if !os.IsNotExist(err) {
-			return err
-		}
+	if _, err := os.Lstat(s.intentPath()); err == nil {
+		return fmt.Errorf("incomplete file commit: writable reopen required: %w", store.ErrReplicaNotReady)
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	return nil
 }
@@ -139,6 +144,11 @@ func (s *Store) Append(id string, records []events.SessionEvent) (*string, error
 		return nil, err
 	}
 	defer lock.Close()
+	if s.pending != nil {
+		if err := s.recoverLiveAppend(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.noPending(); err != nil {
 		return nil, err
 	}
@@ -196,48 +206,44 @@ func (s *Store) Append(id string, records []events.SessionEvent) (*string, error
 		return s.sqlProgress(tx, id)
 	}
 	intent := appendIntent{Format: 1, Namespace: r.Namespace, Name: r.Name, SessionID: id, UID: r.SessionID, Offset: index.End, PrefixHash: hex.EncodeToString(index.Hash[:]), Data: data.Bytes()}
-	s.uncertain = true
-	if err := fileio.AtomicFile(filepath.Join(s.dir, ".events.append.pending.json"), intent); err != nil {
+	pending := &pendingAppend{intent: intent, identity: r, prefix: index}
+	s.pending, s.uncertain = pending, true
+	if err := fileio.AtomicFile(s.intentPath(), intent); err != nil {
 		return nil, fmt.Errorf("outcome_unknown: append intent: %w", err)
 	}
-	updated, err := s.applyAppend(tx, r, intent, index)
-	if err == nil {
-		err = s.syncAppend(tx, r, intent, index)
-	}
-	if err == nil {
-		err = s.saveCommit(r, updated)
-	}
-	if err == nil {
-		err = s.finishAppend()
-	}
-	if err != nil {
+	if err := s.persistTail(tx, pending); err != nil {
 		return nil, fmt.Errorf("outcome_unknown: history append: %w", err)
 	}
-	s.histories[id], s.uncertain = updated, false
-	return updated.progress(), nil
+	if err := s.syncAppend(tx, r, intent, index); err != nil {
+		return nil, appendPendingError(err)
+	}
+	if err := s.settleLiveAppend(pending, false); err != nil {
+		return nil, appendPendingError(err)
+	}
+	return pending.target.progress(), nil
 }
 
 // applyAppend validates the committed prefix and all new records before writing.
 // If a previous attempt wrote only part of Data, that exact prefix is retained
 // and only the missing suffix is appended. Divergent tails are never truncated.
-func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known *historyIndex) (_ *historyIndex, result error) {
+func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known *historyIndex) (_ *historyIndex, _ os.FileInfo, result error) {
 	if intent.Format != 1 || intent.Namespace != r.Namespace || intent.Name != r.Name || intent.SessionID != r.SessionID || intent.UID != r.SessionID || intent.Offset < 0 || len(intent.Data) == 0 {
-		return nil, errors.New("invalid append intent identity")
+		return nil, nil, errors.New("invalid append intent identity")
 	}
 	f, err := s.appendOpen(s.historyPath(r))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { result = errors.Join(result, f.Close()) }()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if info.Size() < intent.Offset || info.Size()-intent.Offset > int64(len(intent.Data)) {
-		return nil, errors.New("append file length does not match intent")
+		return nil, nil, errors.New("append file length does not match intent")
 	}
 	if known.End != intent.Offset || hex.EncodeToString(known.Hash[:]) != intent.PrefixHash {
-		return nil, errors.New("committed history prefix does not match intent")
+		return nil, nil, errors.New("committed history prefix does not match intent")
 	}
 	checkpoint := *known
 	updated := &checkpoint
@@ -247,28 +253,34 @@ func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known
 			return errors.New("duplicate event identity in intent")
 		}
 		batchIDs[e.EventID] = true
-		if _, exists, err := s.storedEvent(q, r.SessionID, e.EventID); err != nil {
-			return err
-		} else if exists {
+		var position int
+		err := q.QueryRowContext(context.Background(), "SELECT position FROM event WHERE session_id=? AND event_id=? AND position<=?", r.SessionID, e.EventID, known.Count).Scan(&position)
+		if err == nil {
 			return errors.New("duplicate event identity in intent")
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		return updated.add(e, line)
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	present := info.Size() - intent.Offset
 	if err := compareAppendPrefix(f, intent.Offset, intent.Data[:present]); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if n, err := f.Write(intent.Data[present:]); err != nil {
-		return nil, err
-	} else if n != len(intent.Data)-int(present) {
-		return nil, io.ErrShortWrite
+	if present < int64(len(intent.Data)) {
+		if n, err := f.Write(intent.Data[present:]); err != nil {
+			return nil, nil, err
+		} else if n != len(intent.Data)-int(present) {
+			return nil, nil, io.ErrShortWrite
+		}
 	}
 	if err := f.Sync(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return updated, nil
+	info, err = f.Stat()
+	return updated, info, err
 }
 
 func compareAppendPrefix(f io.ReaderAt, offset int64, expected []byte) error {
@@ -288,14 +300,14 @@ func compareAppendPrefix(f io.ReaderAt, offset int64, expected []byte) error {
 }
 
 func (s *Store) finishAppend() error {
-	if err := os.Remove(filepath.Join(s.dir, ".events.append.pending.json")); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(s.intentPath()); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return fileio.SyncDirectory(s.dir)
 }
 
 func (s *Store) recoverAppend(write bool) error {
-	path := filepath.Join(s.dir, ".events.append.pending.json")
+	path := s.intentPath()
 	if err := fileio.CheckPath(path, false); err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -317,7 +329,7 @@ func (s *Store) recoverAppend(write bool) error {
 	if err != nil {
 		return err
 	}
-	updated, err := s.applyAppend(s.sql.conn, r, intent, known)
+	updated, _, err := s.applyAppend(s.sql.conn, r, intent, known)
 	if err != nil {
 		return err
 	}
