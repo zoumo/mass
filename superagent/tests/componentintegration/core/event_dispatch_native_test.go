@@ -38,19 +38,19 @@ type nativeSubmitAnswer struct {
 }
 
 type nativeSubmitPeer struct {
-	listener        net.Listener
-	calls           chan nativeSubmitCall
-	trace           chan string
-	active          sync.Map
-	done            chan struct{}
-	released        chan struct{}
-	threadIDs       atomic.Int64
-	workspaces      sync.Map
-	initialConfigs  sync.Map
-	resumeConfigs   sync.Map
-	nativeQuestions sync.Map
-	resumeGates     sync.Map
-	nextStartGate   atomic.Pointer[nativeOpenGate]
+	listener       net.Listener
+	calls          chan nativeSubmitCall
+	trace          chan string
+	active         sync.Map
+	done           chan struct{}
+	released       chan struct{}
+	threadIDs      atomic.Int64
+	workspaces     sync.Map
+	initialConfigs sync.Map
+	resumeConfigs  sync.Map
+	nativeConfigs  sync.Map
+	resumeGates    sync.Map
+	nextStartGate  atomic.Pointer[nativeOpenGate]
 }
 
 type nativeOpenGate struct {
@@ -110,23 +110,28 @@ type nativeSubmitBlock struct {
 	Text string `json:"text"`
 }
 
+type nativeSubmitConfig struct {
+	Effort          string `json:"model_reasoning_effort"`
+	Elicitation     *bool  `json:"tools.experimental_request_user_input.enabled"`
+	ShellTool       *bool  `json:"features.shell_tool"`
+	ViewImage       *bool  `json:"features.view_image"`
+	ImageGeneration *bool  `json:"features.image_generation"`
+}
+
 type nativeSubmitRequest struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Params struct {
-		ThreadID          string `json:"threadId"`
-		TurnID            string `json:"turnId"`
-		Cwd               string `json:"cwd"`
-		Model             string `json:"model"`
-		ApprovalPolicy    string `json:"approvalPolicy"`
-		ApprovalsReviewer string `json:"approvalsReviewer"`
-		Sandbox           string `json:"sandbox"`
-		Config            struct {
-			Effort    string `json:"model_reasoning_effort"`
-			Questions *bool  `json:"tools.experimental_request_user_input.enabled"`
-		} `json:"config"`
-		Input []nativeSubmitBlock `json:"input"`
-		Items []struct {
+		ThreadID          string              `json:"threadId"`
+		TurnID            string              `json:"turnId"`
+		Cwd               string              `json:"cwd"`
+		Model             string              `json:"model"`
+		ApprovalPolicy    string              `json:"approvalPolicy"`
+		ApprovalsReviewer string              `json:"approvalsReviewer"`
+		Sandbox           string              `json:"sandbox"`
+		Config            nativeSubmitConfig  `json:"config"`
+		Input             []nativeSubmitBlock `json:"input"`
+		Items             []struct {
 			Content []nativeSubmitBlock `json:"content"`
 		} `json:"items"`
 	} `json:"params"`
@@ -198,7 +203,7 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			} else {
 				p.resumeConfigs.Store(session, config)
 			}
-			p.nativeQuestions.Store(session, req.Params.Config.Questions)
+			p.nativeConfigs.Store(session, req.Params.Config)
 			opened := func() {
 				respond(map[string]any{
 					"thread": thread(), "approvalPolicy": req.Params.ApprovalPolicy, "approvalsReviewer": reviewer, "cwd": workspace(),
@@ -342,9 +347,13 @@ func startEventTestMassd(t *testing.T, peer *nativeSubmitPeer) (string, *client.
 func startEventTestMassdWithData(t *testing.T, peer *nativeSubmitPeer) (string, *client.Client, string) {
 	t.Helper()
 	massd, relay := corefixture.BuildMASSD(t), corefixture.BuildCodexRelay(t)
-	return corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
-		Type:     "codex",
-		Config:   runtime.Config{"executable": relay, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.listener.Addr().String()})},
-		Features: &runtime.SessionFeatures{AgentQuestions: new(true)},
-	})
+	return corefixture.StartNativeMASSD(t, massd, nativeSubmitRuntimeSpec(relay, peer.listener.Addr().String()))
+}
+
+func nativeSubmitRuntimeSpec(relay, addr string) resource.RuntimeSpec {
+	return resource.RuntimeSpec{
+		Type:   "codex",
+		Config: runtime.Config{"executable": relay, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr})},
+		Tools:  &runtime.ToolOptions{Elicitation: new(true)},
+	}
 }

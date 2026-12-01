@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -95,7 +96,7 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "released")
 	p.WaitStopped(t, false)
 	waitInternalEvent(t, f, receipt.EventID, "sent")
-	endpoint, c, externalToken := startHandoffMassd(t, massdBin, data)
+	endpoint, c, externalToken, _ := startStandaloneMassd(t, massdBin, data)
 	ref := resource.SessionRef{SessionID: router.SessionID}
 	var found resource.Session
 	require.NoError(t, c.GetSession(t.Context(), ref, &found))
@@ -136,6 +137,121 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 		status, body = corefixture.Request(t, http.MethodHead, p.Endpoint, path, "", nil)
 		require.Equal(t, http.StatusServiceUnavailable, status)
 		require.Empty(t, body)
+	}
+}
+
+func TestToolContractCutover(t *testing.T) {
+	const external = "massd:\n  endpoint: ws://127.0.0.1:1\n"
+	for _, mode := range []string{"embedded", "standalone"} {
+		t.Run(mode, func(t *testing.T) {
+			peer := newNativeSubmitPeer(t)
+			f, _ := corefixture.EventFixture(t, "ws://127.0.0.1:1")
+			saved, err := os.ReadFile(f.Config)
+			require.NoError(t, err)
+			originalLine := "dataDir: " + f.Data + "\n"
+			relay := corefixture.BuildCodexRelay(t)
+			runtimeSpec := nativeSubmitRuntimeSpec(relay, peer.listener.Addr().String())
+			createRuntime := func(c *client.Client) {
+				var sessions resource.SessionPage
+				require.NoError(t, c.ListSessions(t.Context(), resource.SessionQuery{}, &sessions))
+				require.Empty(t, sessions.Items)
+				require.NoError(t, c.CreateRuntime(t.Context(), resource.Runtime{
+					Metadata: resource.Metadata{Name: "agent"}, Spec: runtimeSpec,
+				}, nil))
+			}
+
+			start := func(root string, fresh bool) (*corefixture.Process, *client.Client, func()) {
+				f.Data = filepath.Join(root, "core")
+				if fresh {
+					require.NoDirExists(t, f.Data)
+				}
+				config := strings.Replace(string(saved), originalLine, "dataDir: "+f.Data+"\n", 1)
+				var c *client.Client
+				var stopMASS func()
+				if mode == "embedded" {
+					config = strings.Replace(config, external, "", 1)
+				} else {
+					data := filepath.Join(root, "massd")
+					if fresh {
+						require.NoDirExists(t, data)
+					}
+					var endpoint, token string
+					endpoint, c, token, stopMASS = startStandaloneMassd(t, corefixture.BuildMASSD(t), data)
+					if fresh {
+						createRuntime(c)
+					}
+					tokenFile := filepath.Join(root, "massd.token")
+					corefixture.WriteFile(t, tokenFile, token)
+					config = strings.Replace(config, external, "massd:\n  endpoint: "+endpoint+"\n  tokenFile: "+tokenFile+"\n", 1)
+				}
+				corefixture.WriteFile(t, f.Config, config)
+				p := f.StartConfigured()
+				f.Token = instanceToken(t, filepath.Join(f.Data, "credentials", "triggers.token"))
+				if mode == "embedded" {
+					token := instanceToken(t, filepath.Join(f.Data, "credentials", "admin.token"))
+					c = mountedMASSClient(t, p.MASSDEndpoint, token, 8)
+					if fresh {
+						createRuntime(c)
+					}
+				}
+				return p, c, func() {
+					p.Stop(t, false)
+					require.NoError(t, c.Close())
+					if stopMASS != nil {
+						stopMASS()
+					}
+				}
+			}
+
+			originalRoot, newRoot := t.TempDir(), t.TempDir()
+			p, c, stop := start(originalRoot, true)
+			original := corefixture.WaitBinding(t, p, "router", "", "ready")
+			var originalRuntime resource.Runtime
+			require.NoError(t, c.GetRuntime(t.Context(), "agent", &originalRuntime))
+			stop()
+
+			p, c, stop = start(newRoot, true)
+			router := corefixture.WaitBinding(t, p, "router", "", "ready")
+			require.NotEqual(t, original.ID, router.ID)
+			require.NotEqual(t, original.SessionUID, router.SessionUID)
+			require.NotEqual(t, original.SessionID, router.SessionID)
+			require.Equal(t, 1, router.Generation)
+			status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID, "", nil)
+			require.Equal(t, http.StatusNotFound, status)
+			err = c.GetSession(t.Context(), resource.SessionRef{SessionID: original.SessionID}, nil)
+			var missing *runtime.OperationError
+			require.ErrorAs(t, err, &missing)
+			require.Equal(t, "not_found", missing.Code)
+			var newRuntime resource.Runtime
+			require.NoError(t, c.GetRuntime(t.Context(), "agent", &newRuntime))
+			require.NotEqual(t, originalRuntime.Metadata.UID, newRuntime.Metadata.UID)
+			require.Equal(t, runtimeSpec.Tools, newRuntime.Spec.Tools)
+			assertSessionProfile(t, c, peer, router, router.ExecutionProfile)
+
+			receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fresh-tool-contract"))
+			call := peer.next(t, "turn/start")
+			require.Equal(t, router.SessionID, call.session)
+			decodeInternalBatch(t, call, receipt.EventID)
+			const output = "message in the new data directory"
+			call.answer <- nativeSubmitAnswer{complete: true, final: output}
+			corefixture.WaitRouteStatus(t, p, receipt.EventID, "sent")
+			requireBindingHistory(t, p, router.ID, output)
+			stop()
+
+			p, c, stop = start(newRoot, false)
+			restarted := corefixture.WaitBinding(t, p, "router", "", "ready")
+			require.Equal(t, router.ID, restarted.ID)
+			require.Equal(t, router.SessionUID, restarted.SessionUID)
+			require.Equal(t, router.SessionID, restarted.SessionID)
+			var persisted resource.Runtime
+			require.NoError(t, c.GetRuntime(t.Context(), "agent", &persisted))
+			require.Equal(t, newRuntime.Metadata.UID, persisted.Metadata.UID)
+			require.Equal(t, newRuntime.Spec.Tools, persisted.Spec.Tools)
+			assertSessionProfile(t, c, peer, restarted, router.ExecutionProfile)
+			requireBindingHistory(t, p, restarted.ID, output)
+			require.FileExists(t, filepath.Join(originalRoot, "core", "core.sqlite"))
+			stop()
+		})
 	}
 }
 
@@ -187,7 +303,7 @@ func TestEmbeddedMASSDispatchDuringShutdown(t *testing.T) {
 	rebound := corefixture.WaitBinding(t, p, "router", "", "ready")
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.SessionUID, rebound.SessionUID)
-	requireEmbeddedHistory(t, p, rebound.ID, final)
+	requireBindingHistory(t, p, rebound.ID, final)
 	peer.quiet(t, 300*time.Millisecond)
 }
 
@@ -208,7 +324,7 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	first.answer <- nativeSubmitAnswer{workID: "before-crash", complete: true, final: original}
 	waitWorkGate(t, gate, stage)
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
-	requireEmbeddedHistory(t, p, router.ID, original)
+	requireBindingHistory(t, p, router.ID, original)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, true)
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
@@ -219,7 +335,7 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	require.Equal(t, router.SessionID, blocked.SessionID)
 	require.Equal(t, router.SessionUID, blocked.SessionUID)
 	require.Equal(t, "session_native_owner_unknown", blocked.LastError)
-	requireEmbeddedHistory(t, p, blocked.ID, original)
+	requireBindingHistory(t, p, blocked.ID, original)
 	require.Empty(t, waitInternalEvent(t, f, receipt.EventID, "dispatching").SentAt)
 	peer.quiet(t, 400*time.Millisecond)
 
@@ -237,7 +353,7 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	const recovered = "native output from the recovered dispatch"
 	retry.answer <- nativeSubmitAnswer{workID: "after-crash", complete: true, final: recovered}
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireEmbeddedHistory(t, p, rebound.ID, original, recovered)
+	requireBindingHistory(t, p, rebound.ID, original, recovered)
 	peer.quiet(t, 300*time.Millisecond)
 	p.Stop(t, false)
 
@@ -246,7 +362,7 @@ func TestEmbeddedMASSRestartAfterLostSettlement(t *testing.T) {
 	require.Equal(t, router.SessionID, rebound.SessionID)
 	require.Equal(t, router.SessionUID, rebound.SessionUID)
 	require.NotEmpty(t, waitInternalEvent(t, f, receipt.EventID, "sent").SentAt)
-	requireEmbeddedHistory(t, p, rebound.ID, original, recovered)
+	requireBindingHistory(t, p, rebound.ID, original, recovered)
 	peer.quiet(t, 400*time.Millisecond)
 	t.Log("Observed two native submissions of the same event on one Session, including one operator-authorized retry after the crash")
 }
@@ -261,7 +377,7 @@ func embeddedProcessFixture(t *testing.T, peer *nativeSubmitPeer) (*corefixture.
 	return f, strings.Replace(string(config), "massd:\n  endpoint: ws://127.0.0.1:1\n", "", 1), operatorFile
 }
 
-func requireEmbeddedHistory(t *testing.T, p *corefixture.Process, bindingID string, messages ...string) {
+func requireBindingHistory(t *testing.T, p *corefixture.Process, bindingID string, messages ...string) {
 	t.Helper()
 	path := "/apis/core/v1/session-bindings/" + bindingID + "/history"
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -307,7 +423,7 @@ func seedEmbeddedRuntime(t *testing.T, data, relay, addr string) {
 	require.NoError(t, instance.Shutdown(t.Context()))
 }
 
-func startHandoffMassd(t *testing.T, binary, data string) (string, *client.Client, string) {
+func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Client, string, func()) {
 	t.Helper()
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "massd.yaml")
@@ -324,7 +440,7 @@ func startHandoffMassd(t *testing.T, binary, data string) (string, *client.Clien
 	require.NoError(t, command.Start())
 	done := make(chan error, 1)
 	go func() { done <- command.Wait() }()
-	t.Cleanup(func() {
+	stop := sync.OnceFunc(func() {
 		_ = command.Process.Signal(syscall.SIGTERM)
 		select {
 		case err := <-done:
@@ -334,7 +450,9 @@ func startHandoffMassd(t *testing.T, binary, data string) (string, *client.Clien
 			<-done
 			t.Error("standalone MASS did not settle")
 		}
+		t.Logf("standalone MASS process released pid=%d", command.Process.Pid)
 	})
+	t.Cleanup(stop)
 	startup := make(chan string, 1)
 	go func() {
 		var result struct{ URL string }
@@ -351,7 +469,7 @@ func startHandoffMassd(t *testing.T, binary, data string) (string, *client.Clien
 	c, err := client.New(endpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
-	return endpoint, c, token
+	return endpoint, c, token, stop
 }
 
 func TestEmbeddedMASSConfigAndStartupFailure(t *testing.T) {

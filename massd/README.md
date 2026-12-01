@@ -6,7 +6,7 @@
 
 Run `mise run massd:build` from the repository root. Run `bin/massd --help` for flags and defaults.
 
-`massd` listens on `ws://127.0.0.1:24368/jsonrpc`, stores state under `~/.mass`, and reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
+`massd` listens on `ws://127.0.0.1:24368/jsonrpc`, stores state under `~/.mass`, and reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. To restart the current release, use its current absolute data directory.
 
 Set `sessionIdleTimeout` in YAML or pass `--session-idle-timeout` to control idle Session close. The default is `10m`. Use `0` to disable automatic close. See the [idle eligibility and retry rules](../harness/modules/service/session.md#session-空闲自动-close).
 
@@ -32,7 +32,9 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
-Upgrading from an earlier release (checking `archived` Sessions, migrating SQLite MetaStore format 2 to 3, or moving from `/rpc` to `/jsonrpc`)? See [Upgrading MASS](../docs/upgrading.md#massd-upgrades).
+For this contract upgrade, follow [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools).
+See [earlier MASS upgrades](../docs/upgrading.md#massd-upgrades) for the
+`archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 

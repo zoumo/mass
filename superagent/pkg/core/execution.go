@@ -351,7 +351,7 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 	}
 	spec := resource.SessionSpec{RuntimeRef: b.RuntimeRef, SessionSpec: runtime.SessionSpec{
 		Config: b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
-		Features: &runtime.SessionFeatures{AgentQuestions: new(false)},
+		Tools: &runtime.ToolOptions{Elicitation: new(false)},
 	}}
 	if err := c.applySessionTools(b, &spec); err != nil {
 		return resource.SessionSpec{}, err
