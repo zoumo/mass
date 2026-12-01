@@ -1,0 +1,35 @@
+massd/pkg/eventstore/file/file.go
+  s_e7fe126ef0988f::t_2b04a5b87f103e 238
+massd/pkg/eventstore/file/history.go
+  s_e7fe126ef0988f::t_de536a4cdfe36b 41-45,47,52,66-69,71-79,89,92-106,109-110,254-255,272-273,294-325
+massd/pkg/eventstore/file/live_recovery.go
+  s_e7fe126ef0988f::t_c3e784ddb9981f 95
+massd/pkg/eventstore/file/open.go
+  s_e7fe126ef0988f::t_0ddd398d792228 84
+massd/pkg/eventstore/file/replacement.go
+  s_e7fe126ef0988f::t_7db1086f6e7274 1-146
+massd/pkg/eventstore/file/replica.go
+  s_e7fe126ef0988f::t_701a58beee9925 61-70,72-74,76-79,81-82,85,88-89,93,96-97,102-107,111-113,122,129,132,135,143,146-147,259-260,265
+massd/pkg/eventstore/file/startup.go
+  s_e7fe126ef0988f::t_91192e3a8f7c4e 1-389
+massd/pkg/eventstore/file/startup_projection_test.go
+  s_e7fe126ef0988f::t_8625c655eea0cc 1-84
+massd/pkg/eventstore/file/startup_test.go
+  s_e7fe126ef0988f::t_9403aa7e620304 93,124-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1db7b3bc5c6af5dfb9a2cc88753ba4010ca1cc01",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
