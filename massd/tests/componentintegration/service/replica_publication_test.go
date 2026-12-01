@@ -91,6 +91,11 @@ func sqlReplicaPublication(t *testing.T, authority string, automatic bool) {
 	db, err := sql.Open("sqlite", dsn)
 	require.NoError(t, err)
 	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// Trigger removal can overlap a Service retry. Let the fault-injection
+	// connection wait for that short transaction to release its lock.
+	_, err = db.ExecContext(ctx, "PRAGMA busy_timeout=1000")
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_progress BEFORE UPDATE ON sync_progress BEGIN SELECT RAISE(ABORT, 'publication failure'); END`)
 	require.NoError(t, err)
 	fact, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "fact", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "fact", Content: []events.ContentBlock{events.Text("committed before SQL failure")}}, d.Source)
