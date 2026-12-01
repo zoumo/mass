@@ -1,0 +1,21 @@
+docs/upgrading.md
+  s_60e387bec70ad3::t_a4e662a4a94558 222-242
+superagent/API.md
+  s_60e387bec70ad3::t_2aee4fb21a3e62 274-280,321-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bda61c8ba6aa4761d6042669594e57cf8f5e7756",
+  "prompts": {},
+  "sessions": {
+    "s_60e387bec70ad3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d86-7a33-7d62-bad6-fe7fe3253bc3",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
