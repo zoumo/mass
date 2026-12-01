@@ -1,0 +1,23 @@
+superagent/triggers/github/migrations/0004_due_schedule.sql
+  s_e7fe126ef0988f::t_b2a6455658b326 1-5
+superagent/triggers/github/schedule_test.go
+  s_e7fe126ef0988f::t_2d233b10c6efb8 1-208
+superagent/triggers/github/store.go
+  s_e7fe126ef0988f::t_0c126446c3784a 4,9,28,34-36,68-75,263-266,269-278,280-310,316,318,321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95687ac0c26e7504757d3300c81e1bafbdb0cb07",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
