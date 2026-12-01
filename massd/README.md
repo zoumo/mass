@@ -6,7 +6,7 @@
 
 Run `mise run massd:build` from the repository root. Run `bin/massd --help` for flags and defaults.
 
-`massd` listens on `ws://127.0.0.1:24368/jsonrpc`, stores state under `~/.mass`, and reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. For an existing installation, use its current absolute data directory.
+`massd` listens on `ws://127.0.0.1:24368/jsonrpc`, stores state under `~/.mass`, and reads `~/.mass/config.yaml` when present. Use `--config` to select another YAML file. Flags take precedence over file values. The daemon resolves relative `dataDir` paths from the configuration file's directory. Pass an absolute path to `--data`. To restart the current release, use its current absolute data directory.
 
 Set `sessionIdleTimeout` in YAML or pass `--session-idle-timeout` to control idle Session close. The default is `10m`. Use `0` to disable automatic close. See the [idle eligibility and retry rules](../harness/modules/service/session.md#session-空闲自动-close).
 
@@ -32,7 +32,9 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
-Upgrading from an earlier release (checking `archived` Sessions, migrating SQLite MetaStore format 2 to 3, or moving from `/rpc` to `/jsonrpc`)? See [Upgrading MASS](../docs/upgrading.md#massd-upgrades).
+For this contract upgrade, follow [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools).
+See [earlier MASS upgrades](../docs/upgrading.md#massd-upgrades) for the
+`archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 
@@ -64,7 +66,7 @@ Set `env` to an array of entries. Each entry has a `name` and exactly one of `va
 
 File references use absolute paths on the daemon host. Use the MCP file format with `NAME='literal value'` assignments. With `envPolicy: inherit`, the daemon starts with the inherited environment. Later `envFrom` entries override earlier imports and inherited variables. Explicit `env` entries override imports. The daemon reads files when it starts a new Runtime instance. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. (Upgrading from the legacy `env` object format? See [Upgrading MASS](../docs/upgrading.md#convert-runtime-env-object-to-array-format).)
 
-See [Session defaults](../harness/modules/runtime/session-defaults.md) for how the daemon applies `features`, `mcpServers`, and permission presets. See the [main Session configuration contract](../harness/modules/runtime/session-config.md) for initial `--model` and `--effort` and for transient `session set-config` calls. Wait for each configuration call before sending the next change or input when order matters.
+See [Session defaults](../harness/modules/runtime/session-defaults.md) for how the daemon applies `tools`, `mcpServers`, and permission presets. See the [main Session configuration contract](../harness/modules/runtime/session-config.md) for initial `--model` and `--effort` and for transient `session set-config` calls. Wait for each configuration call before sending the next change or input when order matters.
 
 MCP file references use paths on the daemon host. The native SDK reads them when it opens or restores a Session. Give only trusted callers permission to submit Runtime and Session configuration. Literal HTTP header values are stored in the spec and readable by authorized clients. Review the [MCP header decision](../harness/adr/0002-mcp-http-header-values.md) when choosing how to supply credentials.
 

@@ -382,7 +382,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		if status.State == "stopping" {
 			state = "stopping"
 		}
-		*status = resource.RuntimeStatus{State: state, AppliedGeneration: applied, Capabilities: capabilities}
+		*status = resource.RuntimeStatus{State: state, AppliedGeneration: applied, Capabilities: new(capabilities.Clone())}
 	})
 	s.mu.Lock()
 	if err != nil {
@@ -427,7 +427,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	if r.Archived {
 		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
-	if r.Status.SessionID != "" || r.Status.State != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveFeatures != nil {
+	if r.Status.SessionID != "" || r.Status.State != "" || r.Status.AppliedGeneration != 0 || r.Status.RuntimeGeneration != 0 || r.Status.Capabilities != nil || r.Status.EffectiveTools != nil {
 		return resource.SessionCreated{}, runtime.InvalidArgument("system status is read-only")
 	}
 	if !validName(r.Spec.RuntimeRef) {
@@ -588,7 +588,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), cleanup)
 			}
-			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: events.Unknown, AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: native.Capabilities, EffectiveFeatures: &native.EffectiveFeatures}
+			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: events.Unknown, AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
 			s.mu.Lock()
 			op.requested = r
 			s.mu.Unlock()

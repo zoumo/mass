@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T13:42:20+00:00"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -160,7 +160,7 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 1. 读取并校验未被替换的持久元信息、Runtime 名称归属及配置绑定。
 2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
 3. 由 adapter 校验公共记录所需的私有事实证据；验证通过后才处理未提交尾部。
-4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 features 按字段、mcpServers 按名称与 Session 显式值合并，连同原会话的 namespace/name 调用 resumeSession；Driver 在内部验证稳定恢复材料，再连接原会话。恢复材料验证失败不得连接或新建会话。
+4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同原会话的 namespace/name 调用 resumeSession；Driver 在内部验证稳定恢复材料，再连接原会话。恢复材料验证失败不得连接或新建会话。
 5. 验证返回的 sessionId 合法且与保存身份相同，再启用本次会话运行，保留历史顺序与已存事件的 UUID，同步位置从完整文件恢复。
 
 失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
@@ -183,11 +183,11 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Driver 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
 
-Session 的 metadata 共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation 和 resourceVersion。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、功能请求 features 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的 effectiveFeatures。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
+Session 的 metadata 共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation 和 resourceVersion。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
 
-Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后记录这两个版本、协商能力和实际生效功能；关闭与未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。features 先继承当前 Runtime 默认值；Runtime 和 Session 都省略时各字段使用 schema 默认值。请求开启但 Driver 不支持时 effectiveFeatures 对应值为 false，请求本身不被拒绝。
+Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 
-当前未增加 updateSession。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 features/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
+当前未增加 updateSession。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
 
 路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 和私有恢复材料由 Driver 管理；公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和瞬态更新见[配置合同](../runtime/session-config.md)。
 
@@ -227,7 +227,7 @@ Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 
 | close 与 prompt/resume 并发 | 同一 Session 操作序列决定先后，不产生越过关闭栅栏的新派发或两个有效运行控制者 |
 | 已提交历史后部损坏 | 即使请求第一页，也明确失败；不先修尾或激活 |
 | 冷恢复成功 | 保持原 ID、已提交历史前缀、已存 UUID 与同步位置；不重演业务动作 |
-| Runtime 默认值已更新后的恢复 | 使用 Session 保存的初始权限与最新 features 和 mcpServers 合并结果建立连接。Session spec 不写回合并结果 |
+| Runtime 默认值已更新后的恢复 | 使用 Session 保存的初始权限与最新 tools 和 mcpServers 合并结果建立连接。Session spec 不写回合并结果 |
 | Session 显式 MCP 与 Runtime 默认同名 | 用 Session server 整体替换默认项并保持默认顺序；Session 新名称追加，空列表不删除默认项 |
 | 同名 Runtime 的资源 uid 改变 | 按名称定位并由 Driver 验证恢复，不因 uid 不同拒绝 |
 

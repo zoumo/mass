@@ -4,6 +4,54 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Cut over to structured capabilities and tools
+
+Start the new release with empty MASS and Core data directories. Keep the old
+directories and binaries for rollback. Recreate the MASS Runtimes and Sessions
+and let Core build new SessionBindings. The new deployment starts with fresh
+MASS event history and Driver recovery records.
+
+1. Pause intake and stop the previous Core and MASS owners. Record the client
+   endpoints, the Runtime configuration, and the Core role profiles you need
+   to recreate.
+2. For standalone `massd`, set `dataDir` or `--data` to a new, empty absolute
+   path. Choose `metaStore.backend` as `sqlite` or `file` before startup.
+   For embedded MASS, set the Core `dataDir` to a new, empty absolute path.
+   Core creates MASS under `<dataDir>/massd`.
+   For Core that connects to standalone MASS, give Core its own new, empty
+   `dataDir`. Set `massd.endpoint` and `massd.tokenFile` for the new daemon.
+3. Before starting Core, configure the Router, Topic, and Issue profiles
+   with the Runtime names you plan to use.
+4. Start standalone MASS and check `/readyz`. For embedded MASS, start Core
+   and connect through its
+   [MASS WebSocket mount](../superagent/README.md#accessing-embedded-mass-with-massctl).
+   Recreate custom Runtimes. Set their default tools with
+   `massctl runtime create --tools-json` or
+   `massctl runtime update --tools-json`. For example, pass
+   `--tools-json '{"elicitation":true,"restrictLocal":false}'` to request
+   native elicitation and leave local tools available by default.
+5. Start Core if you use standalone MASS. Wait for the Router binding to
+   reach `ready`. Core sets `tools.elicitation` to `false` for Role Sessions.
+   With the remote computer configured, Core also sets `tools.restrictLocal`
+   to `true`. For directly managed Sessions, pass explicit overrides to
+   `massctl session create --tools-json`. Use the new contract in Go clients
+   and JSON-RPC requests.
+6. Use `massctl -o json runtime get NAME` to check `spec.tools`. Read the ready
+   binding through `GET /apis/core/v1/session-bindings`. Use the binding's
+   `sessionId` with `massctl -o json session get SESSION_ID` to check
+   `spec.tools` and `status.effectiveTools`. After a clean restart with the
+   new paths, verify the same Runtime, Session, and binding identities before
+   reopening intake.
+
+To import history retained by the native Agent, use
+[`session load`](../massd/README.md#retained-history-load). Use a new MASS
+Session name and the original native Session ID.
+
+For rollback, pause intake and stop the new owners. Restore the previous
+client endpoints and start the previous binaries with their original
+configuration and directories. Keep the new deployment's directories for
+reconciliation.
+
 ## `massd` upgrades
 
 ### Check for `archived` Sessions before reusing an older data directory

@@ -83,14 +83,12 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if !ok {
 		return runtime.Unsupported()
 	}
-	effective := runtime.ResolveSessionFeatures(spec.Features, supportedSessionFeatures)
 	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
 	if err != nil {
 		return err
 	}
 	h.unknown = true
-	openOptions := sessionOpenOptions(spec, effective, mcpConfig.servers)
-	openOptions.ProcessEnv = mcpConfig.processEnv
+	openOptions := sessionOpenOptions(spec, mcpConfig)
 	openOptions.Cwd = cwd
 	native, err := replay.ResumeWithReplay(read, agent.ResumeOptions{
 		SessionID:   id,
@@ -135,11 +133,10 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		return err
 	}
 
-	features := native.EffectiveFeatures()
 	resumed := &events.ResumedSession{
-		SessionID:         id,
-		Capabilities:      agentrelay.MapCapabilities(native.Capabilities()),
-		EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: features.AgentQuestions, RestrictLocalTools: features.RestrictLocalTools},
+		SessionID:      id,
+		Capabilities:   native.Capabilities(),
+		EffectiveTools: native.EffectiveTools(),
 	}
 	if err := d.sendLoadControl(read, h, id, "started", resumed); err != nil {
 		return err

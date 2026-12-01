@@ -450,8 +450,8 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	require.NoError(t, err)
 	project = filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(workspace, "-"))
 	endpoint, c, _ = corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
-		Type:     "claude",
-		Features: &runtime.SessionFeatures{AgentQuestions: new(true)},
+		Type:  "claude",
+		Tools: &runtime.ToolOptions{Elicitation: new(true)},
 		Config: runtime.Config{"executable": launcher, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{
 			"PEER_KIND": "claude", "PEER_DIR": native, "WORK_DIR": workspace, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project,
 			"CLAUDE_WIRE_PEER": peer, "PEER_CLAUDE_FULL_ACCESS": "1",
@@ -689,8 +689,8 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	var reviewSession resource.Session
 	require.NoError(t, c.GetSession(t.Context(), resource.SessionRef{SessionID: reviewBinding.SessionID}, &reviewSession))
 	require.Equal(t, &runtime.InitialSessionConfig{Model: corefixture.ReviewModel.Model, PermissionPreset: agent.PermissionPresetFullAccess}, reviewSession.Spec.Config)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false)}, reviewSession.Spec.Features)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false), RestrictLocalTools: new(false)}, reviewSession.Status.EffectiveFeatures)
+	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, reviewSession.Spec.Tools)
+	require.Equal(t, &agent.EffectiveTools{}, reviewSession.Status.EffectiveTools)
 	historical := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+next.SessionBinding.ID)
 	require.Equal(t, fresh.SessionID, historical.SessionID)
 	require.Equal(t, corefixture.IssueModel, historical.ExecutionProfile)

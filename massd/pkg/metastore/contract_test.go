@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -206,6 +207,34 @@ func (metaSuite *MetaStoreSuite) TestSessionVersionsAndSnapshots() {
 	require.NoError(t, err)
 	require.Equal(t, updated, acrossRefs)
 	require.Equal(t, input.Status.RuntimeGeneration, acrossRefs.Status.RuntimeGeneration)
+}
+
+func (metaSuite *MetaStoreSuite) TestCapabilityAndToolSnapshotsAfterReopen() {
+	t := metaSuite.T()
+	s, dir := open(t, metaSuite.backend)
+	input := session("one", "tools", "native")
+	input.Spec.Tools = &runtime.ToolOptions{Elicitation: new(false)}
+	input.Status.Capabilities = &agent.Capabilities{
+		Prompt:      &agent.PromptCapabilities{},
+		Elicitation: &agent.ElicitationCapabilities{URL: true},
+	}
+	input.Status.EffectiveTools = &agent.EffectiveTools{RestrictLocal: true}
+	created, err := s.CreateSession(input)
+	require.NoError(t, err)
+	require.Nil(t, created.Status.Capabilities.Prompt)
+	created.Status.Capabilities.Elicitation.URL = false
+	created.Status.EffectiveTools.RestrictLocal = false
+	*created.Spec.Tools.Elicitation = true
+	require.NoError(t, s.Close())
+
+	reopened, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	saved, err := reopened.GetSession(resource.SessionRef{SessionID: "native"})
+	require.NoError(t, err)
+	require.Equal(t, input.Spec.Tools, saved.Spec.Tools)
+	require.Equal(t, &agent.Capabilities{Elicitation: &agent.ElicitationCapabilities{URL: true}}, saved.Status.Capabilities)
+	require.Equal(t, input.Status.EffectiveTools, saved.Status.EffectiveTools)
 }
 
 func (metaSuite *MetaStoreSuite) TestFullDirectoryCursorsAndConditionalDelete() {

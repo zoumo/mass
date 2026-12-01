@@ -33,20 +33,23 @@ are skipped. External links are allowed. The check runs offline as part of
 
 ## Check the TypeSpec contracts
 
-MASS compiles against the event types and example values in the SDK's
-[`main` branch](https://github.com/zoumo/agent-sdk-go/tree/main/harness/modules/agent).
-From the MASS repository root, install the SDK contract package and the compiler:
+MASS uses the SDK's capability, tool, and event contracts. The current Go module is
+`v0.2.1-0.20261201144351-8836904ab66b`, from SDK commit
+[`8836904ab66b`](https://github.com/zoumo/agent-sdk-go/commit/8836904ab66beabf858dd16fe4f5593f1e7902ca).
+From the MASS repository root, install the TypeSpec package from the SDK version
+selected by `go.mod` and install the compiler.
 
 ```sh
-mise exec -- npm install --prefix . --no-save --package-lock=false --ignore-scripts --no-audit --no-fund github:zoumo/agent-sdk-go#main
+mise exec -- env GOWORK=off go mod download github.com/zoumo/agent-sdk-go
+sdk_contract_dir="$(mise exec -- env GOWORK=off go list -m -f '{{.Dir}}' github.com/zoumo/agent-sdk-go)"
+mise exec -- npm install --prefix . --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "$sdk_contract_dir"
 mise exec -- npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
 ```
 
-The first command can be rerun to refresh the SDK from GitHub. It installs
-`@zoumo/agent-sdk-typespec` in the root `node_modules`, which is visible to
-both the harness and the example exporter. To test coordinated changes before
-merging, use the SDK feature branch in place of `main`, or supply the absolute
-path to an SDK checkout in place of the GitHub dependency.
+The first npm command installs `@zoumo/agent-sdk-typespec` in the repository's
+`node_modules`, which the contracts and the example exporter both use. To check a
+coordinated change before it merges, set `sdk_contract_dir` to the absolute path
+of the SDK checkout and rerun that command.
 After preparation, the compiler and example checks run offline.
 
 ```sh

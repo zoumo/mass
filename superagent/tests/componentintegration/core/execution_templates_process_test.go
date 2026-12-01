@@ -31,14 +31,14 @@ func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmit
 	require.Equal(t, binding.SessionUID, session.Metadata.UID)
 	config := runtime.InitialSessionConfig{Model: want.Model, Effort: want.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
 	require.Equal(t, &config, session.Spec.Config)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false)}, session.Spec.Features)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false), RestrictLocalTools: new(false)}, session.Status.EffectiveFeatures)
+	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, session.Spec.Tools)
+	require.Equal(t, &agent.EffectiveTools{}, session.Status.EffectiveTools)
 	native, ok := peer.initialConfigs.Load(binding.SessionID)
 	require.True(t, ok)
 	require.Equal(t, config, native)
-	questions, ok := peer.nativeQuestions.Load(binding.SessionID)
+	nativeConfig, ok := peer.nativeConfigs.Load(binding.SessionID)
 	require.True(t, ok)
-	require.Equal(t, new(false), questions)
+	require.Equal(t, new(false), nativeConfig.(nativeSubmitConfig).Elicitation)
 }
 
 func assertTemplateAccess(t *testing.T, p *corefixture.Process, binding core.SessionBinding, f *corefixture.Fixture, mcp *roleMCPClient, permitted bool) {

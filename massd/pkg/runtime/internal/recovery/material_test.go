@@ -40,13 +40,13 @@ func TestSessionOnlyOptionsDoNotPinRecoveryTargeting(t *testing.T) {
 	empty := []runtime.MCPServer{}
 	initial := runtime.SessionSpec{
 		Cwd:        "/work",
-		Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
 		MCPServers: &empty,
 	}
 	require.NoError(t, v.Save("native", address, initial, map[string]string{"id": "native"}))
 
 	changed := initial
-	changed.Features = &runtime.SessionFeatures{AgentQuestions: runtime.Bool(true)}
+	changed.Tools = &runtime.ToolOptions{Elicitation: runtime.Bool(true)}
 	changed.MCPServers = &[]runtime.MCPServer{{Name: "remote", Type: "http", URL: "https://example.invalid/mcp"}}
 	_, err := v.Load("native", address, changed)
 	require.NoError(t, err)
@@ -71,7 +71,7 @@ func TestRecoveryReadsLegacySpecWithSessionOptions(t *testing.T) {
 		Address:    address,
 		Spec: runtime.SessionSpec{
 			Cwd:        "/work",
-			Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)},
+			Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
 			MCPServers: &servers,
 		},
 		Context: context,
@@ -101,7 +101,7 @@ func TestSaveNormalizesLegacySpecWithSessionOptions(t *testing.T) {
 		Address:    address,
 		Spec: runtime.SessionSpec{
 			Cwd:        "/work",
-			Features:   &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)},
+			Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
 			MCPServers: &servers,
 		},
 		Context: context,
@@ -119,7 +119,7 @@ func TestSaveNormalizesLegacySpecWithSessionOptions(t *testing.T) {
 	require.NoError(t, err)
 	var normalized Material
 	require.NoError(t, json.Unmarshal(saved, &normalized))
-	require.Nil(t, normalized.Spec.Features)
+	require.Nil(t, normalized.Spec.Tools)
 	require.Nil(t, normalized.Spec.MCPServers)
 
 	require.ErrorContains(t, v.Save("native", address, runtime.SessionSpec{Cwd: "/different"}, native), "existing recovery material conflicts")

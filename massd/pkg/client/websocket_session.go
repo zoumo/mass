@@ -67,7 +67,7 @@ type sessionLoadInput struct {
 	Cwd        string                        `json:"cwd"`
 	SessionID  string                        `json:"sessionId"`
 	Config     *runtime.InitialSessionConfig `json:"config,omitempty"`
-	Features   *runtime.SessionFeatures      `json:"features,omitempty"`
+	Tools      *runtime.ToolOptions          `json:"tools,omitempty"`
 	MCPServers *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
 }
 type sessionSetConfigParams struct {
@@ -312,7 +312,7 @@ func (c *Client) LoadSession(ctx context.Context, input resource.SessionLoad, ou
 		Cwd:        input.Cwd,
 		SessionID:  input.SessionID,
 		Config:     input.Config,
-		Features:   input.Features,
+		Tools:      input.Tools,
 		MCPServers: input.MCPServers,
 	}}, out)
 }

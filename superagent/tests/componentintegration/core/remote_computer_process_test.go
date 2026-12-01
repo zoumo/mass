@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -26,13 +27,19 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func readRemoteComputerSession(t *testing.T, massd *client.Client, binding core.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
+func readRemoteComputerSession(t *testing.T, massd *client.Client, peer *nativeSubmitPeer, binding core.SessionBinding, f *corefixture.Fixture, endpoint string) resource.Session {
 	t.Helper()
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
 	require.Equal(t, binding.SessionUID, session.Metadata.UID)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false), RestrictLocalTools: new(true)}, session.Spec.Features)
-	require.Equal(t, session.Spec.Features, session.Status.EffectiveFeatures)
+	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false), RestrictLocal: new(true)}, session.Spec.Tools)
+	require.Equal(t, &agent.EffectiveTools{RestrictLocal: true}, session.Status.EffectiveTools)
+	config, ok := peer.nativeConfigs.Load(binding.SessionID)
+	require.True(t, ok)
+	require.Equal(t, nativeSubmitConfig{
+		Effort: binding.Effort, Elicitation: new(false),
+		ShellTool: new(false), ViewImage: new(false), ImageGeneration: new(false),
+	}, config)
 	require.NotNil(t, session.Spec.MCPServers)
 	servers := *session.Spec.MCPServers
 	require.NotEmpty(t, servers)
@@ -81,10 +88,10 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Equal(t, 1, routerBinding.Generation)
 	status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, corefixture.LegacyRoleMCPPath, corefixture.RoleToken(t, f, routerBinding), nil)
 	require.Equal(t, http.StatusNotFound, status)
-	readRemoteComputerSession(t, massd, routerBinding, f, p.Endpoint)
+	readRemoteComputerSession(t, massd, peer, routerBinding, f, p.Endpoint)
 	router := startRoleMCP(t, f, routerBinding)
 	topicBinding, _ := nativeWorkTopic(t, f, p, peer, router, "remote-computer")
-	originalTopicSession := readRemoteComputerSession(t, massd, topicBinding, f, p.Endpoint)
+	originalTopicSession := readRemoteComputerSession(t, massd, peer, topicBinding, f, p.Endpoint)
 	topic := startRoleMCP(t, f, topicBinding)
 	require.Len(t, queryTemplates(t, topic), 2)
 
@@ -94,7 +101,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		work := mcpWork[core.WorkReceipt](t, topic, "create_issue", request)
 		require.NotNil(t, work.SessionBinding)
 		binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-		readRemoteComputerSession(t, massd, binding, f, p.Endpoint)
+		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
 		call := peer.next(t, "turn/start")
 		require.Equal(t, binding.SessionID, call.session)
 		call.accept()
@@ -106,9 +113,16 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 		Metadata: resource.Metadata{Namespace: "direct", Name: "remote-computer"},
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.Dir}},
 	}, &direct))
-	require.Nil(t, direct.Spec.Features)
+	require.Nil(t, direct.Spec.Tools)
 	require.Nil(t, direct.Spec.MCPServers)
-	require.False(t, direct.Status.EffectiveFeatures.RestrictLocalToolsEnabled())
+	require.NotNil(t, direct.Status.EffectiveTools)
+	require.False(t, direct.Status.EffectiveTools.RestrictLocal)
+	configSent, ok := peer.nativeConfigs.Load(direct.Status.SessionID)
+	require.True(t, ok)
+	native := configSent.(nativeSubmitConfig)
+	require.Nil(t, native.ShellTool)
+	require.Nil(t, native.ViewImage)
+	require.Nil(t, native.ImageGeneration)
 
 	p.Stop(t, false)
 	var closed resource.Session
@@ -118,7 +132,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	restarted := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
 	require.Equal(t, topicBinding.SessionID, restarted.SessionID)
 	require.Equal(t, topicBinding.SessionUID, restarted.SessionUID)
-	resumedTopic := readRemoteComputerSession(t, massd, restarted, f, p.Endpoint)
+	resumedTopic := readRemoteComputerSession(t, massd, peer, restarted, f, p.Endpoint)
 	require.Equal(t, originalTopicSession.Spec, resumedTopic.Spec)
 	_, resumedByPeer := peer.resumeConfigs.Load(restarted.SessionID)
 	require.True(t, resumedByPeer)
@@ -172,7 +186,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	fresh := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
 	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
 	require.NotEqual(t, topicBinding.SessionID, fresh.SessionID)
-	readRemoteComputerSession(t, massd, fresh, f, p.Endpoint)
+	readRemoteComputerSession(t, massd, peer, fresh, f, p.Endpoint)
 	resumed := peer.next(t, "turn/start")
 	require.Equal(t, fresh.SessionID, resumed.session)
 	batch := decodeInternalBatch(t, resumed)

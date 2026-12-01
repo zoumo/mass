@@ -118,7 +118,7 @@ func sameRecoveryMaterial(a, b Material, compareContext bool) bool {
 // reapplied by a new native open/resume and are not part of recovery targeting.
 func recoverySpec(spec runtime.SessionSpec) runtime.SessionSpec {
 	spec.Config = nil
-	spec.Features = nil
+	spec.Tools = nil
 	spec.MCPServers = nil
 	return spec
 }

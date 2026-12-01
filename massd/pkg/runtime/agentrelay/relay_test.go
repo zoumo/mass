@@ -396,7 +396,7 @@ func TestRelayDoesNotSynthesizeOnNormalEOF(t *testing.T) {
 	}
 }
 
-func TestReceiptCapabilityAndErrorMapping(t *testing.T) {
+func TestReceiptAndErrorMapping(t *testing.T) {
 	yes := true
 	receipt := MapInputReceipt(agent.InputReceipt{
 		Submission: "submission-1",
@@ -406,8 +406,6 @@ func TestReceiptCapabilityAndErrorMapping(t *testing.T) {
 	require.Equal(t, agent.InputAppliedCurrentWork, receipt.Result)
 	require.NotSame(t, &yes, receipt.Acceptance.Sent)
 	require.True(t, *receipt.Acceptance.Sent)
-	require.Equal(t, runtime.Capabilities{"textInput": true}, MapCapabilities(agent.Capabilities{"textInput": true}))
-	require.True(t, MapEffectiveFeatures(agent.EffectiveFeatures{AgentQuestions: true}).AgentQuestionsEnabled())
 
 	native := &agent.Error{Code: agent.ErrorNativeRejected, Reason: "denied", Message: "native denied"}
 	mapped := MapError(native)
@@ -488,9 +486,9 @@ type fakeSession struct {
 	stream agent.EventStream
 }
 
-func (s *fakeSession) ID() string                                 { return "native-1" }
-func (s *fakeSession) Capabilities() agent.Capabilities           { return nil }
-func (s *fakeSession) EffectiveFeatures() agent.EffectiveFeatures { return agent.EffectiveFeatures{} }
+func (s *fakeSession) ID() string                           { return "native-1" }
+func (s *fakeSession) Capabilities() agent.Capabilities     { return agent.Capabilities{} }
+func (s *fakeSession) EffectiveTools() agent.EffectiveTools { return agent.EffectiveTools{} }
 func (s *fakeSession) Events() (agent.EventStream, error) {
 	if s.calls.Add(1) > 1 {
 		return nil, errors.New("stream already claimed")
@@ -516,12 +514,6 @@ func (s *fakeSession) Done() <-chan struct{} {
 	return done
 }
 func (s *fakeSession) Err() error { return nil }
-
-func TestUnknownSDKCapabilityNeverImpliesSupport(t *testing.T) {
-	mapped := MapCapabilities(agent.Capabilities{agent.CapabilityTextInput: true, "futureUnknown": true})
-	require.True(t, mapped[agent.CapabilityTextInput])
-	require.False(t, mapped["futureUnknown"])
-}
 
 func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 	event := testEvent(t)

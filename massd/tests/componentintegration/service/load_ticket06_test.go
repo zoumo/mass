@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -24,8 +25,8 @@ type loadDriver struct {
 }
 
 func (d *loadDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (*loadDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (*loadDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 func (*loadDriver) CloseSession(context.Context, string) error { return nil }
 func (*loadDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -37,7 +38,7 @@ func (d *loadDriver) LoadSession(ctx context.Context, id string, a runtime.Addre
 	d.entered <- ctx
 	<-d.release
 	source := events.NewSource()
-	resumed := &events.ResumedSession{SessionID: id, Capabilities: map[string]bool{}, EffectiveFeatures: events.ResumedSessionFeatures{AgentQuestions: false}}
+	resumed := &events.ResumedSession{SessionID: id}
 	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
@@ -83,6 +84,8 @@ func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, receipt.LoadID)
 	require.Equal(t, "accepted", receipt.Session.Status.HistoryLoad.Phase)
+	require.Nil(t, receipt.Session.Status.Capabilities)
+	require.Nil(t, receipt.Session.Status.EffectiveTools)
 	select {
 	case owner := <-d.entered:
 		cancel()
@@ -106,6 +109,6 @@ func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 	require.Equal(t, events.Text("saved input"), page.Events[0].Payload().(events.UserMessage).Content[0])
 	loaded, err := svc.GetSession(resource.SessionRef{SessionID: "native"})
 	require.NoError(t, err)
-	require.NotNil(t, loaded.Status.EffectiveFeatures)
-	require.False(t, loaded.Status.EffectiveFeatures.AgentQuestionsEnabled())
+	require.Equal(t, &agent.Capabilities{}, loaded.Status.Capabilities)
+	require.Equal(t, &agent.EffectiveTools{}, loaded.Status.EffectiveTools)
 }

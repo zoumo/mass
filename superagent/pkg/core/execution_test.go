@@ -175,7 +175,7 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 			(*spec.MCPServers)[1] = runtime.MCPServer{Name: cuaMCPName, Type: runtime.MCPTransportStdio, Command: "/cua-mcp"}
 		}},
 		{name: "old local tool policy", savedRemote: remote, wantedRemote: remote, legacy: func(spec *resource.SessionSpec) {
-			spec.Features.RestrictLocalTools = nil
+			spec.Tools.RestrictLocal = nil
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -236,7 +236,7 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.Equal(t, runtime.MCPTransportHTTP, (*spec.MCPServers)[0].Type)
 	require.Equal(t, "https://core.example.com/apis/mcp/core_tools", (*spec.MCPServers)[0].URL)
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
-	require.Equal(t, &runtime.SessionFeatures{AgentQuestions: new(false)}, spec.Features)
+	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, spec.Tools)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")
 	require.NoError(t, enqueueInternalEvent(t.Context(), tx, internalEvent{
 		ID: "saved-event", Kind: routeRequestKind,

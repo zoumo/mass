@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
@@ -65,7 +66,7 @@ type stopDriver struct {
 	onClose  func(context.Context) error
 	onStop   func(context.Context) error
 	config   runtime.Config
-	onStart  func(context.Context) (runtime.Capabilities, error)
+	onStart  func(context.Context) (agent.Capabilities, error)
 	onCancel func(context.Context, string) (runtime.CancelReceipt, error)
 }
 
@@ -77,11 +78,11 @@ func (d *stopDriver) Cancel(ctx context.Context, id string) (runtime.CancelRecei
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
 
-func (d *stopDriver) Start(ctx context.Context) (runtime.Capabilities, error) {
+func (d *stopDriver) Start(ctx context.Context) (agent.Capabilities, error) {
 	if d.onStart != nil {
 		return d.onStart(ctx)
 	}
-	return runtime.Capabilities{"proof": true}, nil
+	return agent.Capabilities{Trace: &agent.TraceCapabilities{Prompt: true}}, nil
 }
 
 func (d *stopDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -113,7 +114,7 @@ func (d *stopDriver) Stop(ctx context.Context) error {
 
 type stopFactory struct {
 	drivers []*stopDriver
-	onStart func(context.Context) (runtime.Capabilities, error)
+	onStart func(context.Context) (agent.Capabilities, error)
 }
 
 func (f *stopFactory) Validate(runtime.Config) error { return nil }
@@ -581,10 +582,10 @@ func (s *RuntimeStopSuite) TestStopRetainsFactsConfirmedByConcurrentStart() {
 	defer releaseStart()
 	releaseMeta := func() { metaOnce.Do(func() { close(s.meta.release) }) }
 	defer releaseMeta()
-	s.factory.onStart = func(context.Context) (runtime.Capabilities, error) {
+	s.factory.onStart = func(context.Context) (agent.Capabilities, error) {
 		close(entered)
 		<-startRelease
-		return runtime.Capabilities{"proof": true}, nil
+		return agent.Capabilities{Trace: &agent.TraceCapabilities{Prompt: true}}, nil
 	}
 	_, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "starting"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	s.Require().NoError(err)
@@ -611,7 +612,7 @@ func (s *RuntimeStopSuite) TestStopRetainsFactsConfirmedByConcurrentStart() {
 	s.Require().NoError(err)
 	s.Equal("stopping", r.Status.State)
 	s.Equal(uint64(1), r.Status.AppliedGeneration, "stale stopping snapshot must preserve newly confirmed start")
-	s.Equal(runtime.Capabilities{"proof": true}, r.Status.Capabilities)
+	s.Equal(&agent.Capabilities{Trace: &agent.TraceCapabilities{Prompt: true}}, r.Status.Capabilities)
 }
 
 func (s *RuntimeStopSuite) TestConcurrentStopReadingOldStateStillObservesCompletedRelease() {

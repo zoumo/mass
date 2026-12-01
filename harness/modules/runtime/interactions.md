@@ -3,7 +3,9 @@ type: Contract
 title: Session 交互事件
 description: 权限、结构化信息与外部流程的请求、回答和失效语义。
 status: stable
-generated: { by: "codex/gpt-6", at: "2026-11-30T14:11:56+00:00" }
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
 - id: permission
   resource: https://agentclientprotocol.com/protocol/v1/tool-calls
@@ -19,7 +21,7 @@ SDK 定义请求类型、选项、回答格式和原生回答权。MASS 将交�
 
 ## 请求与结束
 
-Runtime 保留 SDK 分配的 InteractionRef 和原请求。Service 按 Session 身份和当前运行路由回答；恢复后的运行不能使用旧请求的引用。agentQuestions 控制模型发起的问答，MCP 的 form 和 URL 请求由原生 MCP 能力决定。
+Runtime 保留 SDK 分配的 InteractionRef 和原请求。Service 按 Session 身份和当前运行路由回答；恢复后的运行不能使用旧请求的引用。`tools.elicitation` 控制内置提问工具。关闭后若原生仍发出内置提问请求，SDK 返回 `elicitation_tool_disabled`。MCP form 和 URL 请求由各自的原生能力决定。
 
 MASS 的 InteractionAnswer 接受动态值。adapter 按同一运行中的原请求确定答案类型，并验证答案结构与选项范围。form 的 schema 由具体交互校验，不宣称实现了任意 JSON Schema。真实 ACP adapter 还须满足 ACP 自身的 schema 和能力协商要求。
 

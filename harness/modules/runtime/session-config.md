@@ -5,7 +5,7 @@ description: 主 Session 初始配置、运行时单项更新与 ACP 配置观�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T14:11:56+00:00"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -15,7 +15,7 @@ sources:
 # Session 配置选项
 
 本页规定主 Session 初始与瞬态配置，并描述 Agent 暴露的 ACP `configOptions` 及其更新快照；不描述 Runtime
-`features` 与 `mcpServers` 默认值；后者的归属和合并规则见
+`tools` 与 `mcpServers` 默认值；后者的归属和合并规则见
 [Runtime Session 默认配置](session-defaults.md)。
 
 [MASS 配置声明](session-config.tsp)规定初始配置、单项变更与回执。SDK 提供的 `session.config_option_update` 是当前选项的完整快照；MASS 保留分组、选项和展示顺序，空数组清空先前列表。选项的字段、可选性和类型见 [SDK ConfigOption](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)。

@@ -14,10 +14,6 @@ alias RuntimeType = string;
  * unknown 明确允许动态值，不是待决占位。 */
 alias RuntimeConfig = Record<unknown>;
 
-/** 开放的能力名 → 是否支持；缺失表示未宣告支持，不能推断为支持。
- * 具体 Driver 定义能力名，只宣告本次运行实际可用的能力。 */
-alias CapabilitySet = Record<boolean>;
-
 /** 由对应交互约定的动态回答值；可为标量、数组、对象或 null。
  * unknown 是有意开放，接收方仍须按原交互校验。 */
 alias InteractionAnswer = unknown;

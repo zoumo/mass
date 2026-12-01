@@ -33,7 +33,7 @@ func (s *Service) resolveSessionSpec(run *runBinding, spec runtime.SessionSpec, 
 	if err != nil {
 		return spec, err
 	}
-	defaults := runtime.SessionDefaults{Features: r.Spec.Features, MCPServers: r.Spec.MCPServers}
+	defaults := runtime.SessionDefaults{Tools: r.Spec.Tools, MCPServers: r.Spec.MCPServers}
 	if err := defaults.Validate(); err != nil {
 		return spec, runtime.InvalidArgument("invalid runtime session defaults: " + err.Error())
 	}
@@ -51,7 +51,7 @@ func (s *Service) resolveSessionSpec(run *runBinding, spec runtime.SessionSpec, 
 }
 
 func sameSessionOverrides(a, b runtime.SessionSpec) bool {
-	return reflect.DeepEqual(a.Config, b.Config) && reflect.DeepEqual(a.Features, b.Features) && reflect.DeepEqual(a.MCPServers, b.MCPServers)
+	return reflect.DeepEqual(a.Config, b.Config) && reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.MCPServers, b.MCPServers)
 }
 
 // SetSessionConfig updates only the original live binding, never its durable spec.

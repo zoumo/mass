@@ -2,6 +2,7 @@
 package resource
 
 import (
+	"encoding/json"
 	"time"
 	"unicode/utf8"
 
@@ -20,16 +21,16 @@ type Metadata struct {
 	ResourceVersion string    `json:"resourceVersion" readOnly:"true"`
 }
 type RuntimeSpec struct {
-	Type             string                   `json:"type"`
-	Config           runtime.Config           `json:"config" nullable:"false"`
-	Features         *runtime.SessionFeatures `json:"features,omitempty"`
-	MCPServers       *[]runtime.MCPServer     `json:"mcpServers,omitempty"`
-	PermissionPreset agent.PermissionPreset   `json:"permissionPreset,omitempty"`
+	Type             string                 `json:"type"`
+	Config           runtime.Config         `json:"config" nullable:"false"`
+	Tools            *runtime.ToolOptions   `json:"tools,omitempty"`
+	MCPServers       *[]runtime.MCPServer   `json:"mcpServers,omitempty"`
+	PermissionPreset agent.PermissionPreset `json:"permissionPreset,omitempty"`
 }
 type RuntimeStatus struct {
-	State             string               `json:"state" enum:"stopped,starting,running,stopping,unknown"`
-	AppliedGeneration uint64               `json:"appliedGeneration,omitempty"`
-	Capabilities      runtime.Capabilities `json:"capabilities,omitempty"`
+	State             string              `json:"state" enum:"stopped,starting,running,stopping,unknown"`
+	AppliedGeneration uint64              `json:"appliedGeneration,omitempty"`
+	Capabilities      *agent.Capabilities `json:"capabilities,omitempty"`
 }
 type Runtime struct {
 	Metadata Metadata      `json:"metadata"`
@@ -47,14 +48,35 @@ const (
 )
 
 type SessionStatus struct {
-	HistoryLoad       *HistoryLoadStatus       `json:"historyLoad,omitempty"`
-	SessionID         string                   `json:"sessionId"`
-	State             events.SessionState      `json:"state"`
-	Reason            string                   `json:"reason,omitempty"`
-	AppliedGeneration uint64                   `json:"appliedGeneration,omitempty"`
-	RuntimeGeneration uint64                   `json:"runtimeGeneration,omitempty"`
-	Capabilities      runtime.Capabilities     `json:"capabilities,omitempty"`
-	EffectiveFeatures *runtime.SessionFeatures `json:"effectiveFeatures,omitempty"`
+	HistoryLoad       *HistoryLoadStatus    `json:"historyLoad,omitempty"`
+	SessionID         string                `json:"sessionId"`
+	State             events.SessionState   `json:"state"`
+	Reason            string                `json:"reason,omitempty"`
+	AppliedGeneration uint64                `json:"appliedGeneration,omitempty"`
+	RuntimeGeneration uint64                `json:"runtimeGeneration,omitempty"`
+	Capabilities      *agent.Capabilities   `json:"capabilities,omitempty"`
+	EffectiveTools    *agent.EffectiveTools `json:"effectiveTools,omitempty"`
+}
+
+// MarshalJSON gives the SDK tool result its public wire names. The standard
+// decoder reads these names into agent.EffectiveTools case-insensitively.
+func (s SessionStatus) MarshalJSON() ([]byte, error) {
+	type status SessionStatus
+	type effectiveTools struct {
+		Elicitation   bool `json:"elicitation"`
+		RestrictLocal bool `json:"restrictLocal"`
+	}
+	wire := struct {
+		status
+		EffectiveTools *effectiveTools `json:"effectiveTools,omitempty"`
+	}{status: status(s)}
+	if s.EffectiveTools != nil {
+		wire.EffectiveTools = &effectiveTools{
+			Elicitation:   s.EffectiveTools.Elicitation,
+			RestrictLocal: s.EffectiveTools.RestrictLocal,
+		}
+	}
+	return json.Marshal(wire)
 }
 
 type SessionLoad struct {
@@ -63,7 +85,7 @@ type SessionLoad struct {
 	RuntimeRef string                        `json:"runtimeRef"`
 	Cwd        string                        `json:"cwd"`
 	SessionID  string                        `json:"sessionId"`
-	Features   *runtime.SessionFeatures      `json:"features,omitempty"`
+	Tools      *runtime.ToolOptions          `json:"tools,omitempty"`
 	MCPServers *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
 }
 type HistoryLoadStatus struct {

@@ -19,9 +19,9 @@ type InitialSessionConfig struct {
 // SDKOpenOptions maps the common Session options to the SDK.
 func (s SessionSpec) SDKOpenOptions() agent.OpenOptions {
 	options := agent.OpenOptions{Cwd: s.Cwd, AdditionalSystemPrompt: s.SystemPrompt}
-	if features := s.Features; features != nil {
-		options.Features.AgentQuestions = cloneBool(features.AgentQuestions)
-		options.Features.RestrictLocalTools = features.RestrictLocalToolsEnabled()
+	if tools := s.Tools; tools != nil {
+		options.Tools.Elicitation = cloneBool(tools.Elicitation)
+		options.Tools.RestrictLocal = tools.RestrictLocal != nil && *tools.RestrictLocal
 	}
 	if c := s.Config; c != nil {
 		options.Config = c.SDKConfig()

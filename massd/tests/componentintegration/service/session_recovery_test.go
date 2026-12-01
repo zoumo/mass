@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/suite"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -34,8 +35,8 @@ type recoveryDriver struct {
 }
 
 func (d *recoveryDriver) Events() (events.Stream, error) { return d.pipe, nil }
-func (d *recoveryDriver) Start(context.Context) (runtime.Capabilities, error) {
-	return runtime.Capabilities{}, nil
+func (d *recoveryDriver) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
 }
 
 func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -43,8 +44,8 @@ func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 	if a.SessionName == "slow" {
 		d.slowSource = d.source
 	}
-	effective := runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true})
-	return runtime.DriverSession{SessionID: a.SessionName, EffectiveFeatures: effective, Source: d.source}, nil
+	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
+	return runtime.DriverSession{SessionID: a.SessionName, EffectiveTools: effective, Source: d.source}, nil
 }
 
 func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -60,8 +61,8 @@ func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 	if d.resumeID != "" {
 		id = d.resumeID
 	}
-	effective := runtime.ResolveSessionFeatures(spec.Features, runtime.FeatureSupport{AgentQuestions: true})
-	return runtime.DriverSession{SessionID: id, EffectiveFeatures: effective, Source: source}, nil
+	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
+	return runtime.DriverSession{SessionID: id, EffectiveTools: effective, Source: source}, nil
 }
 
 func (d *recoveryDriver) CloseSession(ctx context.Context, id string) error {
@@ -157,29 +158,29 @@ func (s *RecoverySuite) SetupTest() {
 	for _, name := range []string{"slow", "fast"} {
 		spec := runtime.SessionSpec{Cwd: "/remote"}
 		if name == "fast" {
-			spec.Features = &runtime.SessionFeatures{AgentQuestions: runtime.Bool(false)}
+			spec.Tools = &runtime.ToolOptions{Elicitation: runtime.Bool(false)}
 		}
 		_, err = s.svc.CreateSession(context.Background(), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: spec}})
 		s.Require().NoError(err)
 	}
 }
 
-func (s *RecoverySuite) TestEffectiveFeaturesProjectedAndCleared() {
+func (s *RecoverySuite) TestEffectiveToolsProjectedAndCleared() {
 	r, err := s.svc.GetSession(resource.SessionRef{SessionID: "fast"})
 	s.Require().NoError(err)
-	s.Require().NotNil(r.Status.EffectiveFeatures)
-	s.False(r.Status.EffectiveFeatures.AgentQuestionsEnabled())
+	s.Require().NotNil(r.Status.EffectiveTools)
+	s.False(r.Status.EffectiveTools.Elicitation)
 
 	_, err = s.svc.CloseSession(context.Background(), resource.SessionRef{SessionID: "fast"})
 	s.Require().NoError(err)
 	r, err = s.svc.GetSession(resource.SessionRef{SessionID: "fast"})
 	s.Require().NoError(err)
-	s.Nil(r.Status.EffectiveFeatures)
+	s.Nil(r.Status.EffectiveTools)
 
 	r, err = s.svc.ResumeSession(context.Background(), resource.SessionRef{SessionID: "fast"})
 	s.Require().NoError(err)
-	s.Require().NotNil(r.Status.EffectiveFeatures)
-	s.False(r.Status.EffectiveFeatures.AgentQuestionsEnabled())
+	s.Require().NotNil(r.Status.EffectiveTools)
+	s.False(r.Status.EffectiveTools.Elicitation)
 }
 
 func (s *RecoverySuite) TestSlowCloseDoesNotBlockAnotherSessionsLifecycle() {

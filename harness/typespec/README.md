@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T02:00:01+08:00"
-interface_version: v0.3.13
+  at: "2026-12-01T22:58:39+08:00"
+interface_version: v0.3.14
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -27,6 +27,8 @@ sources:
 | JSON-RPC | [消息与方法](../bindings/jsonrpc.tsp)、[协议语义](../bindings/jsonrpc.md)、[WebSocket 承载](../bindings/websocket.md)、[Go 适配](../bindings/go-jsonrpc.md) |
 
 共享值包括[状态](../shared/states.tsp)、[配置与接受证据](../shared/types.tsp)、[输入与错误](../shared/models.tsp)、[历史分页](../shared/history-models.tsp)和[内容块](../shared/content-blocks.tsp)。
+
+[结构化能力与工具选项](../modules/runtime/models.tsp)直接采用 [SDK Capabilities、ToolOptions 和 EffectiveTools](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)。
 
 [输入回执](../shared/models.tsp)采用 [SDK InputReceipt](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)，保留 SDK 对提交身份和结果组合的约束。
 

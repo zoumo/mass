@@ -37,7 +37,7 @@ func (s *entrypointSuite) ticket02CloseRef(kind string, ref resource.SessionRef)
 	s.Zero(closed.Status.AppliedGeneration)
 	s.Zero(closed.Status.RuntimeGeneration)
 	s.Nil(closed.Status.Capabilities)
-	s.Nil(closed.Status.EffectiveFeatures)
+	s.Nil(closed.Status.EffectiveTools)
 
 	var idempotent resource.Session
 	s.call("session.close", workflowParams{Session: ref}, &idempotent)

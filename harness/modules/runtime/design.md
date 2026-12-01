@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-11-30T13:42:20+00:00"
+  at: "2026-12-01T22:58:39+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -59,7 +59,7 @@ Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快
 
 Driver 内部持久保存和读取恢复材料，不能仅依赖内存。恢复验证原会话、账号及数据归属，不以相同 URL、名称或 ID 格式替代验证；失败不能新建会话代替恢复。closeSession 结束本次 MASS 会话运行绑定但保留后续恢复所需材料，不关闭共享事件流，也不停止 Runtime。
 
-DriverSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、features 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。功能的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#features)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 的完整有效列表，nil 时保留 provider ambient。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并规则](session-defaults.md#mcpservers)排除 ambient MCP server 后配置原生会话。除 feature 降级规则外，不支持的选项明确失败。
+DriverSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。工具的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#tools)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 的完整有效列表，nil 时保留 provider ambient。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并规则](session-defaults.md#mcpservers)排除 ambient MCP server 后配置原生会话。SDK 决定本次工具选项的生效值和错误。
 
 创建和恢复不隐式发送输入。openSession/resumeSession 另接收 DriverSessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。可选 CreationDriver 与 ResumptionDriver 接收独立于 spec 的显式 SessionInput，校验先于副作用，同一打开或恢复所有者登记工作后提交；不支持的内容拒绝，不丢字段或转换为隐藏 prompt。普通恢复、load 和重启不重放旧输入。DriverSession 返回 sessionId、实际能力、实际功能值与仅本次显式输入的 initialInputReceipt，配置 generation 由Service 模块的运行绑定记录。显式恢复的提交、真实身份门、早到事实与不可回滚失败语义见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
 
@@ -91,7 +91,7 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 
 ## 验收与待决
 
-类型查找与配置校验不启动 Agent；构造 Driver 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Driver 构造或 start，只有 open/resume/load 接收已合并的 DriverSessionSpec。验收还须覆盖 feature 字段继承/覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Driver 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Driver 实现中验证。closeSession 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证重复取流拒绝、多个 Session 顺序与公平性、慢会话隔离、有界背压、关闭单会话不关闭共享流、停止排空和异常终止。
+类型查找与配置校验不启动 Agent；构造 Driver 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Driver 构造或 start，只有 open/resume/load 接收已合并的 DriverSessionSpec。验收还须覆盖 工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Driver 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Driver 实现中验证。closeSession 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证重复取流拒绝、多个 Session 顺序与公平性、慢会话隔离、有界背压、关闭单会话不关闭共享流、停止排空和异常终止。
 
 远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。协议握手成功不能代替账号与数据归属验证。
 
@@ -103,14 +103,14 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 
 ## 恢复并异步回放
 
-显式 loadSession 按 [异步 load](../service/load.md)先恢复同一个原生会话，再沿唯一 Driver 流异步回放全部保留主历史。Service 在接纳时合并当前 Runtime 的 features 和 mcpServers 默认值与本次显式覆盖，并使用历史 load 提供的初始权限配置。Driver 使用解析后的 DriverSessionSpec 建立恢复连接。成功保留恢复的执行连接，本地结算后可直接继续输入；普通 resume 仍不回放。历史带 replay 来源，不能由旧状态恢复工作或审批。接纳、恢复、上游穷尽和本地提交/分发完成分开表达；失败/取消还须释放本次恢复资源，未知保留责任。
+显式 loadSession 按 [异步 load](../service/load.md)先恢复同一个原生会话，再沿唯一 Driver 流异步回放全部保留主历史。Service 在接纳时合并当前 Runtime 的 tools 和 mcpServers 默认值与本次显式覆盖，并使用历史 load 提供的初始权限配置。Driver 使用解析后的 DriverSessionSpec 建立恢复连接。成功保留恢复的执行连接，本地结算后可直接继续输入；普通 resume 仍不回放。历史带 replay 来源，不能由旧状态恢复工作或审批。接纳、恢复、上游穷尽和本地提交/分发完成分开表达；失败/取消还须释放本次恢复资源，未知保留责任。
 
 恢复时由 Driver 应用[主 Session 初始配置](session-config.md#初始配置与恢复)。
 
 ## Context injection capability
 
 Optional `InjectDriver` adapts native context-only injection. Interface availability
-and capability maps do not prove native version support; the actual operation can
+and capability snapshots do not prove native version support; the actual operation can
 return unsupported. Codex uses `thread/inject_items`; Claude uses `shouldQuery:false`
 only after a confirmed supported CLI version. Neither path falls back to prompt.
 The receipt reports actual acceptance only, with no work identity or response promise.
