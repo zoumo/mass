@@ -1,0 +1,25 @@
+massd/pkg/runtime/claude/driver.go
+  s_07a9deeb6eb754::t_9afed42e631c5f 6,524,528
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_07a9deeb6eb754::t_51af006636b19a 129-131
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_07a9deeb6eb754::t_e1f43acc8a9ad2 5-6,406-416,418-422,430-431
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_07a9deeb6eb754::t_b34544696296bb 55,80-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0eb17ed82837482872b17ed0dfb69de8fe5679b8",
+  "prompts": {},
+  "sessions": {
+    "s_07a9deeb6eb754": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-ec1b-7741-a312-7ad7702e8682",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
