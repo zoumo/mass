@@ -10,14 +10,12 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
@@ -60,72 +58,48 @@ func (r *replicas) close() error {
 	return err
 }
 
-func (s *Store) openReplicas() error {
-	if err := s.sql.close(); err != nil {
-		return err
+// Existing projections use SQLite's normal journal/WAL recovery. A new
+// projection is created privately and uses a rollback journal for installation.
+func connectProjection(path string, create bool) (_ *replicas, result error) {
+	flags := os.O_RDWR
+	if create {
+		flags |= os.O_CREATE | os.O_EXCL
 	}
-	s.sql = nil
-	dir := s.dir
-	r := &replicas{}
-	if s.readOnly {
-		var err error
-		dir, err = os.MkdirTemp("", "mass-replicas-*")
-		if err != nil {
-			return err
-		}
-		r.temporary = dir
+	f, err := os.OpenFile(path, flags, 0o600)
+	if err != nil {
+		return nil, err
 	}
-	s.sql = r // Open failure is cleaned up by Store.Close.
-	// These fixed names contain only disposable derived data. Reject symlinks and
-	// nonregular entries rather than following or recursively removing user paths.
-	for _, name := range []string{"history.sqlite"} {
-		for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
-			path := filepath.Join(dir, name+suffix)
-			if err := fileio.CheckPath(path, false); os.IsNotExist(err) {
-				continue
-			} else if err != nil {
-				return err
-			}
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-		}
+	info, statErr := f.Stat()
+	if err := errors.Join(statErr, f.Close()); err != nil {
+		return nil, err
 	}
-	// Precreate with private permissions, independent of the driver's default mode.
-	for _, name := range []string{"history.sqlite"} {
-		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-		if err != nil {
-			return err
+	r := &replicas{fileInfo: info}
+	defer func() {
+		if result != nil {
+			result = errors.Join(result, r.close())
 		}
-		if err := f.Close(); err != nil {
-			return err
-		}
-	}
-	var err error
-	dsn := (&url.URL{Scheme: "file", Path: filepath.Join(dir, "history.sqlite")}).String()
+	}()
+	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}).String()
 	r.db, err = sql.Open("sqlite", dsn)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r.db.SetMaxOpenConns(1)
-	r.conn, err = r.db.Conn(context.Background())
+	ctx := context.Background()
+	r.conn, err = r.db.Conn(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, err = r.conn.ExecContext(context.Background(), `
- PRAGMA main.journal_mode=DELETE;
- PRAGMA main.synchronous=FULL;
- PRAGMA main.cache_size=-2048;
- PRAGMA temp_store=FILE;
- `+eventSchema+";"+typeIndexSchema+";"+progressSchema+";")
-	if err != nil {
-		return err
+	if _, err := r.conn.ExecContext(ctx, `PRAGMA main.synchronous=FULL; PRAGMA main.cache_size=-2048; PRAGMA temp_store=FILE;`); err != nil {
+		return nil, err
 	}
-	r.fileInfo, err = os.Stat(filepath.Join(dir, "history.sqlite"))
-	if err != nil {
-		return err
+	if create {
+		_, err := r.conn.ExecContext(ctx, "PRAGMA main.journal_mode=DELETE;"+eventSchema+";"+typeIndexSchema+";"+progressSchema+";")
+		if err != nil {
+			return nil, err
+		}
 	}
-	return r.conn.QueryRowContext(context.Background(), "PRAGMA data_version").Scan(&r.version)
+	return r, r.conn.QueryRowContext(ctx, "PRAGMA data_version").Scan(&r.version)
 }
 
 func insertEvent(tx *sql.Tx, id string, position int, e events.SessionEvent, line []byte) error {
@@ -133,90 +107,10 @@ func insertEvent(tx *sql.Tx, id string, position int, e events.SessionEvent, lin
 	return err
 }
 
-func (s *Store) loadHistories() error {
-	if err := s.openReplicas(); err != nil {
-		return err
-	}
-	if err := s.seedProgress(); err != nil {
-		return err
-	}
-	indexes := make(map[string]*historyIndex, len(s.identities))
-	for _, r := range s.identities {
-		index := emptyHistory()
-		f, err := openHistory(s.historyPath(r), os.O_RDONLY)
-		if err != nil {
-			return err
-		}
-		err = s.restoreHistory(f, r, index)
-		if err == nil {
-			err = s.checkCommit(r, index)
-		}
-		if err := errors.Join(err, f.Close()); err != nil {
-			return err
-		}
-		indexes[r.SessionID] = index
-	}
-	s.histories = indexes
-	return nil
-}
-
-// Validate every committed public history before extending any recovery tail.
-// For Reconcile, also compare the original process checkpoints before mutation.
-// SQL supplies bounded identity validation; only one checkpoint per Session is
-// retained. Driver-private recovery validation remains outside Store.
-func (s *Store) restoreBeforeAppend(intent appendIntent) (*historyIndex, error) {
-	if intent.Offset < 0 {
-		return nil, errors.New("invalid append offset")
-	}
-	if err := s.openReplicas(); err != nil {
-		return nil, err
-	}
-	if err := s.seedProgress(); err != nil {
-		return nil, err
-	}
-	var target *historyIndex
-	for _, r := range s.identities {
-		f, err := openHistory(s.historyPath(r), os.O_RDONLY)
-		if err != nil {
-			return nil, err
-		}
-		err = func() error {
-			var reader io.Reader = f
-			if r.SessionID == intent.SessionID {
-				reader = io.NewSectionReader(f, 0, intent.Offset)
-			}
-			if old := s.histories[r.SessionID]; old != nil {
-				prefix, e := scanHistory(io.NewSectionReader(f, 0, old.End), r)
-				if e != nil || prefix.End != old.End || prefix.Hash != old.Hash {
-					return errors.New("committed history prefix changed or missing")
-				}
-			}
-			index := emptyHistory()
-			if e := s.restoreHistory(reader, r, index); e != nil {
-				return e
-			}
-			if r.SessionID == intent.SessionID {
-				if err := s.checkPendingCommit(f, r, intent, index); err != nil {
-					return err
-				}
-				target = index
-			} else if err := s.checkCommit(r, index); err != nil {
-				return err
-			}
-			return nil
-		}()
-		if err := errors.Join(err, f.Close()); err != nil {
-			return nil, err
-		}
-	}
-	if target == nil {
-		return nil, errors.New("append Session missing")
-	}
-	return target, nil
-}
-
 // Each transaction contains at most 128 streamed records; no all-history Go index.
-func (s *Store) restoreHistory(f io.Reader, r identity, index *historyIndex) error {
+func (r *replicas) syncHistory(f io.Reader, id identity, index *historyIndex, begin func() (*sql.Tx, error)) error {
+	const batchSize = 128
+	batchCount := 0
 	var tx *sql.Tx
 	defer func() {
 		if tx != nil {
@@ -225,19 +119,20 @@ func (s *Store) restoreHistory(f io.Reader, r identity, index *historyIndex) err
 	}()
 	// Every restored batch advances public progress in the same transaction.
 	flush := func() error {
-		if err := checkpoint(tx, r.SessionID, index); err != nil {
+		if err := checkpoint(tx, id.SessionID, index); err != nil {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
 			return err
 		}
 		tx = nil
+		batchCount = 0
 		return nil
 	}
-	err := eachEvent(f, r, func(e events.SessionEvent, line []byte) error {
+	err := eachEvent(f, id, func(e events.SessionEvent, line []byte) error {
 		if tx == nil {
 			var err error
-			tx, err = s.sql.conn.BeginTx(context.Background(), nil)
+			tx, err = begin()
 			if err != nil {
 				return err
 			}
@@ -245,10 +140,11 @@ func (s *Store) restoreHistory(f io.Reader, r identity, index *historyIndex) err
 		if err := index.add(e, line); err != nil {
 			return err
 		}
-		if err := insertEvent(tx, r.SessionID, index.Count, e, line); err != nil {
+		if err := insertEvent(tx, id.SessionID, index.Count, e, line); err != nil {
 			return fmt.Errorf("invalid history identity: %w", err)
 		}
-		if index.Count%128 == 0 {
+		batchCount++
+		if batchCount == batchSize {
 			return flush()
 		}
 		return nil
@@ -360,13 +256,13 @@ func (s *Store) sqlHistory(q sqlQueryer, id string, types []string, start, limit
 	return page, rows.Err()
 }
 
-func (s *Store) seedProgress() error {
-	tx, err := s.sql.conn.BeginTx(context.Background(), nil)
+func (r *replicas) seedProgress(identities map[string]identity) error {
+	tx, err := r.conn.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	for id := range s.identities {
+	for id := range identities {
 		if _, err := tx.ExecContext(context.Background(), "INSERT INTO sync_progress VALUES(?,NULL,0,0,?)", id, hex.EncodeToString(make([]byte, 32))); err != nil {
 			return err
 		}
