@@ -1,0 +1,27 @@
+superagent/triggers/dws/dws_queue.go
+  s_e7fe126ef0988f::t_30d2c94aa3a4a2 62-71,76
+superagent/triggers/dws/feedback.go
+  s_e7fe126ef0988f::t_bbfee8a0cd51d7 63,100-113,256-264,275,277
+superagent/triggers/dws/run.go
+  s_e7fe126ef0988f::t_c66a0a1ea8da96 119,453-459
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  s_e7fe126ef0988f::t_76184b93048565 16,348-351,353-361,390-396,402,404-406
+superagent/triggers/tests/componentintegration/dws/feedback_process_test.go
+  s_e7fe126ef0988f::t_5ed33680842f25 24-28,30-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c9b3dc32da56763a544b7685d26d55be276895d1",
+  "prompts": {},
+  "sessions": {
+    "s_e7fe126ef0988f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23262-bfce-70c3-9c43-2ff3d8a0108d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
