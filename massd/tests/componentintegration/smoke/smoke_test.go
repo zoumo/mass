@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/internal/testpeer/massdsmoke"
 )
 
@@ -133,6 +134,10 @@ func serveSmokePeer(args []string) int {
 				return 3
 			}
 		case "initialized":
+		case "config/read":
+			if reply(testpeer.CodexConfigReadResult()) != nil {
+				return 3
+			}
 		case "thread/start":
 			if message.Params.Model != "smoke-fixture" || filepath.Base(message.Params.Cwd) != "work" {
 				return 4

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 )
 
@@ -80,6 +81,8 @@ func runCodex(send func(any)) {
 		case "initialize":
 			reply(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
+		case "config/read":
+			reply(testpeer.CodexConfigReadResult())
 		case "thread/start":
 			opened++
 			id := "active"

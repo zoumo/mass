@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 )
 
@@ -62,6 +63,8 @@ func main() {
 		case "initialize":
 			respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
+		case "config/read":
+			respond(testpeer.CodexConfigReadResult())
 		case "thread/read":
 			respond(map[string]any{"thread": thread()})
 		case "thread/resume":

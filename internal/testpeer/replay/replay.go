@@ -64,7 +64,6 @@ func run(ctx context.Context, document *scenario.Document, limits scenario.Limit
 	}
 	var ordinal int64
 	initializeRequestID := ""
-	configReadSeen := false
 	defer func() {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = errors.Join(ctxErr, err)
@@ -100,11 +99,17 @@ func run(ctx context.Context, document *scenario.Document, limits scenario.Limit
 			// config/read before the recorded thread request. Recordings predate
 			// that call and captured multi_agent_v2 as not defaulted, so answer
 			// false instead of inventing a recorded frame.
+			configReads := 0
 			for document.Provider == "codex" && isConfigReadProbe(actual) && !isConfigReadProbe(frame.Wire) {
-				if configReadSeen {
+				configReads++
+				switch stringMember(frame.Wire, "method") {
+				case "thread/start", "thread/resume":
+				default:
+					return errors.New("config/read compatibility probe before unexpected request")
+				}
+				if configReads > 1 {
 					return errors.New("duplicate config/read compatibility probe")
 				}
-				configReadSeen = true
 				reply, replyErr := configReadReply(actual)
 				if replyErr != nil {
 					return replyErr

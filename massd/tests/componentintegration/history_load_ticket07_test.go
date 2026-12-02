@@ -578,7 +578,7 @@ func ticket07Many(n int) []map[string]any {
 	return rows
 }
 
-func TestTicket07ClaudeMultipleOffsetQueriesPreserveFirstLastAndHiddenParent(t *testing.T) {
+func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *testing.T) {
 	rows := ticket07Many(105)
 	rows = append([]map[string]any{{"type": "system", "uuid": "hidden", "parentUuid": nil, "subtype": "compact_boundary"}}, rows...)
 	rows[1]["parentUuid"] = "hidden"
@@ -594,11 +594,9 @@ func TestTicket07ClaudeMultipleOffsetQueriesPreserveFirstLastAndHiddenParent(t *
 	require.Equal(t, "row-000", page.Events[0].Replay.NativeRecordID)
 	require.Equal(t, "hidden", page.Events[0].Replay.NativeParentID)
 	require.Equal(t, "row-104", page.Events[104].Replay.NativeRecordID)
-	offsets := map[any]bool{}
 	for _, e := range page.Events {
-		offsets[decodeHistoryOffset(t, e)] = true
+		require.NotContains(t, e.Meta, "pagination", "SDK retains the main chain in one bounded query")
 	}
-	require.Len(t, offsets, 2)
 
 	// Reopen through public file-store constructors to verify durable authority.
 	metadata, err := backend.Open(data, metastore.Config{Backend: "file"}, true)
@@ -613,17 +611,6 @@ func TestTicket07ClaudeMultipleOffsetQueriesPreserveFirstLastAndHiddenParent(t *
 	persisted, err := records.ListHistory(fixture.ClaudeLoadID, store.HistoryQuery{Limit: 1000})
 	require.NoError(t, err)
 	require.Equal(t, page.Events, persisted.Events)
-}
-
-func decodeHistoryOffset(t *testing.T, event events.SessionEvent) int {
-	t.Helper()
-	raw, err := json.Marshal(event.Meta["pagination"])
-	require.NoError(t, err)
-	var pagination struct {
-		Offset int `json:"offset"`
-	}
-	require.NoError(t, json.Unmarshal(raw, &pagination))
-	return pagination.Offset
 }
 
 // Public Driver/Stream decorators control observation timing without consuming a

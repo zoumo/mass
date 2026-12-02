@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 type workload struct {
@@ -152,6 +154,8 @@ func servePeer(dir string) error {
 			err = respond(map[string]any{"userAgent": "mass-perf", "codexHome": dir, "platformFamily": "unix", "platformOs": "synthetic"})
 		case "", "initialized":
 			continue
+		case "config/read":
+			err = respond(testpeer.CodexConfigReadResult())
 		case "thread/start":
 			id := "peer-" + strconv.Itoa(len(threads)+1)
 			threads[id] = request.Params.Cwd

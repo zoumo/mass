@@ -190,7 +190,7 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	page2, err := svc.ListSessions(resource.SessionQuery{After: page.Next, Limit: 9})
 	require.NoError(t, err)
 	require.Equal(t, first.Status.SessionID, page2.Items[0].Status.SessionID)
-	// Delay the native release notification. "closing" is observable before offline.
+	// Delay the native unsubscribe response. "closing" is observable before offline.
 	closed := make(chan error, 1)
 	go func() {
 		_, e := svc.CloseSession(fixture.Context(t), resource.SessionRef{Namespace: "z", Name: "same"})

@@ -11,6 +11,9 @@
         "id": 91,
         "method": "initialize",
         "params": {
+          "capabilities": {
+            "experimentalApi": true
+          },
           "clientInfo": {
             "name": "probe",
             "version": "1"

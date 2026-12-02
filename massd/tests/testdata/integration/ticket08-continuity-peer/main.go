@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 )
 
@@ -101,6 +102,9 @@ func main() {
 				respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 				continue
 			case "initialized":
+				continue
+			case "config/read":
+				respond(testpeer.CodexConfigReadResult())
 				continue
 			case "thread/start":
 				cwd = v["params"].(map[string]any)["cwd"].(string)
