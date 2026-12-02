@@ -66,7 +66,7 @@ func TestTelemetrySignals(t *testing.T) {
 			require.NoError(t, err)
 			counter.Add(ctx, 1)
 			span.End()
-			providers.shutdown()
+			providers.shutdown(t.Context())
 			require.Equal(t, tc.wantTrace, traces.Load() > 0)
 			if !tc.wantMetric {
 				require.Empty(t, received)

@@ -45,8 +45,8 @@ func dwsDatabaseIdentity(c dwsConfig) triggerdb.Identity {
 	}
 }
 
-func openDWSQueue(c dwsConfig) (dwsQueue, func(), error) {
-	db, closeDB, err := triggerdb.Open(c.DatabasePath, dwsDatabaseIdentity(c), dwsQueueSchema)
+func openDWSQueue(ctx context.Context, c dwsConfig) (dwsQueue, func(), error) {
+	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, dwsDatabaseIdentity(c), dwsQueueSchema)
 	if err != nil {
 		return dwsQueue{}, nil, err
 	}
@@ -61,17 +61,19 @@ func newDWSQueue(db *sql.DB, accountID string) dwsQueue {
 
 const rejectedSubmission = "failure IS NOT NULL AND failure NOT IN ('outbound_echo','released')"
 
-func (q dwsQueue) rejected(messageID string) (bool, error) {
+func (q dwsQueue) rejected(ctx context.Context, messageID string) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
 	var rejected bool
-	err := q.db.QueryRowContext(context.Background(), `SELECT EXISTS (
+	err := q.db.QueryRowContext(ctx, `SELECT EXISTS (
 		SELECT 1 FROM dws_submissions WHERE account_id=? AND native_message_id=? AND `+rejectedSubmission+`)`,
 		q.accountID, messageID).Scan(&rejected)
 	return rejected, err
 }
 
 // Read both status counts in one SQLite snapshot.
-func (q dwsQueue) counts() (pending, failed int, err error) {
-	err = q.db.QueryRowContext(context.Background(), `SELECT
+func (q dwsQueue) counts(ctx context.Context) (pending, failed int, err error) {
+	ctx = context.WithoutCancel(ctx)
+	err = q.db.QueryRowContext(ctx, `SELECT
 		(SELECT count(*) FROM dws_submissions WHERE failure IS NULL),
 		(SELECT count(*) FROM dws_submissions WHERE `+rejectedSubmission+`)`).
 		Scan(&pending, &failed)
@@ -80,6 +82,7 @@ func (q dwsQueue) counts() (pending, failed int, err error) {
 
 // Queue transactions run to completion during Trigger shutdown.
 func (q dwsQueue) transaction(ctx context.Context, apply func(*queueent.SubmissionClient) error) error {
+	ctx = context.WithoutCancel(ctx)
 	tx, err := q.client.Tx(ctx)
 	if err != nil {
 		return err
@@ -91,7 +94,8 @@ func (q dwsQueue) transaction(ctx context.Context, apply func(*queueent.Submissi
 	return tx.Commit()
 }
 
-func (q dwsQueue) enqueue(s queuedSubmission, observedAt time.Time) (bool, error) {
+func (q dwsQueue) enqueue(ctx context.Context, s queuedSubmission, observedAt time.Time) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
 	payload, err := json.Marshal(s)
 	if err != nil {
 		return false, err
@@ -100,7 +104,6 @@ func (q dwsQueue) enqueue(s queuedSubmission, observedAt time.Time) (bool, error
 	if err != nil {
 		return false, err
 	}
-	ctx := context.Background()
 	tx, err := q.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -171,6 +174,7 @@ func dwsInputDigest(input queuedSubmission) ([]byte, error) {
 }
 
 func (q dwsQueue) forwarded(ctx context.Context, ref nativeMessageRef, includeRoot bool) (discussionThread, error) {
+	ctx = context.WithoutCancel(ctx)
 	var thread discussionThread
 	err := q.db.QueryRowContext(ctx, `SELECT root_message_id, thread_id FROM dws_forwarded_messages
 		WHERE conversation_id=? AND native_message_id=?`, ref.ConversationID, ref.MessageID).Scan(&thread.rootID, &thread.id)
@@ -184,10 +188,11 @@ func (q dwsQueue) forwarded(ctx context.Context, ref nativeMessageRef, includeRo
 	return thread, err
 }
 
-func (q dwsQueue) pendingParent(ref nativeMessageRef, sequence int64) (bool, error) {
+func (q dwsQueue) pendingParent(ctx context.Context, ref nativeMessageRef, sequence int64) (bool, error) {
+	ctx = context.WithoutCancel(ctx)
 	var payload []byte
 	var parentSequence int64
-	err := q.db.QueryRowContext(context.Background(), `SELECT sequence, payload FROM dws_submissions
+	err := q.db.QueryRowContext(ctx, `SELECT sequence, payload FROM dws_submissions
 		WHERE account_id=? AND native_message_id=? AND failure IS NULL AND NOT EXISTS (
 			SELECT 1 FROM dws_forwarded_messages WHERE conversation_id=? AND
 				(native_message_id=? OR root_message_id=?)
@@ -209,13 +214,14 @@ func (q dwsQueue) pendingParent(ref nativeMessageRef, sequence int64) (bool, err
 
 const dwsQueueReadLimit = 16
 
-func (q dwsQueue) pending(after int64) ([]dwsQueueItem, error) {
+func (q dwsQueue) pending(ctx context.Context, after int64) ([]dwsQueueItem, error) {
+	ctx = context.WithoutCancel(ctx)
 	rows, err := q.client.Submission.Query().
 		Where(submission.FailureIsNil(), submission.IDGT(after)).
 		Order(submission.ByID()).
 		Limit(dwsQueueReadLimit).
 		Select(submission.FieldID, submission.FieldObservedAt, submission.FieldPayload).
-		All(context.Background())
+		All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +245,8 @@ func decodeDWSQueueItem(sequence int64, observedAt string, payload []byte) (dwsQ
 	return dwsQueueItem{sequence: sequence, observedAt: at, submission: s}, err
 }
 
-func (q dwsQueue) prepare(item dwsQueueItem, thread discussionThread, outboxID string) (queuedSubmission, error) {
+func (q dwsQueue) prepare(ctx context.Context, item dwsQueueItem, thread discussionThread, outboxID string) (queuedSubmission, error) {
+	ctx = context.WithoutCancel(ctx)
 	s := item.submission
 	if s.Prepared {
 		return s, nil
@@ -256,7 +263,7 @@ func (q dwsQueue) prepare(item dwsQueueItem, thread discussionThread, outboxID s
 	err = q.client.Submission.Update().
 		Where(submission.IDEQ(item.sequence), submission.FailureIsNil()).
 		SetPayload(payload).
-		Exec(context.Background())
+		Exec(ctx)
 	return s, err
 }
 
@@ -288,8 +295,8 @@ func (item dwsQueueItem) classify(evidence *sendEvidenceStore) (string, string) 
 	return "ready", ""
 }
 
-func (q dwsQueue) finish(sequence int64, failure string) error {
-	ctx := context.Background()
+func (q dwsQueue) finish(ctx context.Context, sequence int64, failure string) error {
+	ctx = context.WithoutCancel(ctx)
 	var rows int
 	var err error
 	if failure == "" {
@@ -312,13 +319,13 @@ func (q dwsQueue) finish(sequence int64, failure string) error {
 }
 
 // confirmForwarded commits the success index and the queue disposition together.
-func (q dwsQueue) confirmForwarded(item dwsQueueItem, confirmedAt time.Time) error {
+func (q dwsQueue) confirmForwarded(ctx context.Context, item dwsQueueItem, confirmedAt time.Time) error {
+	ctx = context.WithoutCancel(ctx)
 	s := item.submission
 	digest, err := dwsInputDigest(s)
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
 	tx, err := q.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err

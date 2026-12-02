@@ -507,14 +507,14 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	var once sync.Once
 	release := func() { once.Do(func() { close(s.history.release) }) }
 	defer release()
-	s.d.onStop = func(context.Context) error {
+	s.d.onStop = func(ctx context.Context) error {
 		s.history.blocked.Store(true)
-		if err := s.d.Pipe.Send(context.Background(), message); err != nil {
+		if err := s.d.Pipe.Send(context.WithoutCancel(ctx), message); err != nil {
 			return err
 		}
 		<-s.history.entered
 		for range 129 {
-			if err := s.d.Pipe.Send(context.Background(), update); err != nil {
+			if err := s.d.Pipe.Send(context.WithoutCancel(ctx), update); err != nil {
 				return err
 			}
 		}

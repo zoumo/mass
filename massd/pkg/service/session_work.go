@@ -62,7 +62,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		// Admission paused the timer, but there is no native operation to
 		// produce the next idle observation.
 		opts.rearmIdle = true
-		s.settleWork(run, l, opts, err)
+		s.settleWork(ctx, run, l, opts, err)
 		return zero, err
 	}
 	type result struct {
@@ -74,7 +74,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
 		value, err := dispatch(owner, run, r.Status.SessionID)
-		s.settleWork(run, l, opts, err)
+		s.settleWork(owner, run, l, opts, err)
 		finishOperation(span, err, "")
 		done <- result{value, err}
 	}()
@@ -91,7 +91,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	}
 }
 
-func (s *Service) settleWork(run *runBinding, l *lane, opts sessionWorkOptions, err error) {
+func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts sessionWorkOptions, err error) {
 	var problem *runtime.OperationError
 	uncertain := opts.input && errors.As(err, &problem) && problem.Code == "outcome_unknown"
 	s.mu.Lock()
@@ -102,7 +102,7 @@ func (s *Service) settleWork(run *runBinding, l *lane, opts sessionWorkOptions, 
 		}
 		l.inputInFlight = false
 	}
-	s.releaseLaneAdmissionLocked(run, l, opts.rearmIdle)
+	s.releaseLaneAdmissionLocked(ctx, run, l, opts.rearmIdle)
 	s.mu.Unlock()
 	run.admission.RUnlock()
 }

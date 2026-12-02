@@ -22,7 +22,7 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			oldPath := filepath.Join(t.TempDir(), "active.sqlite")
 			identity := Identity{ApplicationID: 0x44575354, Version: tc.version, Source: "dws", AccountID: "a"}
-			writer, closeWriter, err := Open(oldPath, identity, queueSchema)
+			writer, closeWriter, err := Open(t.Context(), oldPath, identity, queueSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeWriter)
 			_, err = writer.ExecContext(t.Context(), `INSERT INTO pending VALUES ('queued message')`)
@@ -33,15 +33,15 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 			path, initial := copyDatabaseAndWAL(t, oldPath)
 			identity.Version = 2
 			if tc.version != identity.Version {
-				require.ErrorContains(t, CheckDestination(path, identity), "unsupported Trigger database schema version 1")
-				_, _, err := Open(path, identity, queueSchema)
+				require.ErrorContains(t, CheckDestination(t.Context(), path, identity), "unsupported Trigger database schema version 1")
+				_, _, err := Open(t.Context(), path, identity, queueSchema)
 				require.ErrorContains(t, err, "unsupported Trigger database schema version 1")
 				assertUnchangedDatabase(t, path, initial)
 				return
 			}
-			require.NoError(t, CheckDestination(path, identity))
+			require.NoError(t, CheckDestination(t.Context(), path, identity))
 			assertUnchangedDatabase(t, path, initial)
-			db, closeDB, err := Open(path, identity, queueSchema)
+			db, closeDB, err := Open(t.Context(), path, identity, queueSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)
 			var payload string
@@ -54,7 +54,7 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	identity := Identity{ApplicationID: 0x47485452, Version: 4, Source: "github", AccountID: "a"}
 	path := filepath.Join(t.TempDir(), "active.sqlite")
-	writer, closeWriter, err := Open(path, identity, queueSchema)
+	writer, closeWriter, err := Open(t.Context(), path, identity, queueSchema)
 	require.NoError(t, err)
 	t.Cleanup(closeWriter)
 	_, err = writer.ExecContext(t.Context(), `INSERT INTO pending VALUES ('queued')`)
@@ -63,9 +63,9 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 
 	identity.Version++
 	identity.UpgradePrevious = "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"
-	require.NoError(t, CheckDestination(dest, identity))
+	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 	assertUnchangedDatabase(t, dest, initial)
-	db, closeDB, err := Open(dest, identity, "")
+	db, closeDB, err := Open(t.Context(), dest, identity, "")
 	require.NoError(t, err)
 	t.Cleanup(closeDB)
 	var payload, reason string
@@ -74,7 +74,7 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	require.Empty(t, reason)
 	// The new version is visible to the immutable probe even with the writer open.
 	identity.UpgradePrevious = ""
-	require.NoError(t, CheckDestination(dest, identity))
+	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 }
 
 func TestRejectsDatabaseWithIdentityOnlyInWAL(t *testing.T) {
@@ -87,8 +87,8 @@ func TestRejectsDatabaseWithIdentityOnlyInWAL(t *testing.T) {
 	require.NoError(t, err)
 	path, initial := copyDatabaseAndWAL(t, oldPath)
 	identity := Identity{ApplicationID: 0x44575354, Version: 2, Source: "dws", AccountID: "a"}
-	require.ErrorContains(t, CheckDestination(path, identity), "uncheckpointed schema")
-	_, _, err = Open(path, identity, queueSchema)
+	require.ErrorContains(t, CheckDestination(t.Context(), path, identity), "uncheckpointed schema")
+	_, _, err = Open(t.Context(), path, identity, queueSchema)
 	require.ErrorContains(t, err, "uncheckpointed schema")
 	assertUnchangedDatabase(t, path, initial)
 }

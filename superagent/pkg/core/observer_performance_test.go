@@ -62,7 +62,7 @@ func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(reader.Close)
 
-	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	server := &Server{metricsQuery: reader, store: store}
@@ -95,7 +95,7 @@ func TestObserverPerformanceProjectsRangeSamples(t *testing.T) {
 }
 
 func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
-	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 

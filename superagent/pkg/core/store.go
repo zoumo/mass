@@ -47,8 +47,8 @@ type Store struct {
 }
 
 // OpenStore opens the Core database using the resolved configuration.
-func OpenStore(c Config, options TelemetryOptions) (_ *Store, retErr error) {
-	ctx, cancel := context.WithTimeout(context.Background(), storeStartupTimeout)
+func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Store, retErr error) {
+	ctx, cancel := context.WithTimeout(ctx, storeStartupTimeout)
 	defer cancel()
 	// Refuse foreign/old data before creating even a lock file in that directory.
 	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
@@ -160,7 +160,7 @@ func OpenStore(c Config, options TelemetryOptions) (_ *Store, retErr error) {
 			// BeginTx owns the rollback deadline. The startup checks, migration
 			// and optional index installation use their own phase deadlines.
 			var cancelTx context.CancelFunc
-			txCtx, cancelTx = context.WithTimeout(context.Background(), budget)
+			txCtx, cancelTx = context.WithTimeout(context.WithoutCancel(ctx), budget)
 			defer cancelTx()
 		}
 	}

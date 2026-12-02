@@ -23,7 +23,7 @@ func TestGitHubSQLiteDueScopeOrderAndEligibility(t *testing.T) {
 				AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 				Repositories: []githubRepository{{Repository: "demo/b"}, {Repository: "demo/a"}, {Repository: "demo/0"}},
 			}
-			store, closeDB, err := openGitHubStore(c)
+			store, closeDB, err := openGitHubStore(t.Context(), c)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)
 			now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
@@ -95,7 +95,7 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 			legacyIdentity := githubDatabaseIdentity(c)
 			legacyIdentity.Version = 4
 			legacyIdentity.UpgradePrevious = ""
-			db, closeV4, err := triggerdb.Open(c.DatabasePath, legacyIdentity, githubBootstrapSchema)
+			db, closeV4, err := triggerdb.Open(t.Context(), c.DatabasePath, legacyIdentity, githubBootstrapSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeV4)
 			const seed = `INSERT INTO github_streams (repository, scope, kind, active, enabled_at, next_attempt_at, last_success_at)
@@ -138,7 +138,7 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 			t.Logf("v4 legacy subset plan=%v candidates=%d SQLite page lookups=%d", legacyPlan, candidates, legacyReads)
 			closeV4()
 
-			store, closeDB, err := openGitHubStore(c)
+			store, closeDB, err := openGitHubStore(t.Context(), c)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)
 			_, err = store.db.ExecContext(ctx, "ANALYZE github_streams")

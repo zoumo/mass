@@ -129,9 +129,9 @@ func (s *Service) observeSessionCount(_ context.Context, observer metric.Int64Ob
 	return nil
 }
 
-func (t serviceTelemetry) recordEventFailure(stage string) {
+func (t serviceTelemetry) recordEventFailure(ctx context.Context, stage string) {
 	if t.eventFailure != nil {
-		t.eventFailure.Add(context.Background(), 1, metric.WithAttributes(attribute.String("stage", stage)))
+		t.eventFailure.Add(ctx, 1, metric.WithAttributes(attribute.String("stage", stage)))
 	}
 }
 

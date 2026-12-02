@@ -115,7 +115,7 @@ func run(parent context.Context, o options) (result error) {
 	if err != nil {
 		return &runtime.OperationError{Code: "invalid_argument", Reason: "invalid_telemetry_config", Message: err.Error()}
 	}
-	defer telemetry.shutdown()
+	defer telemetry.shutdown(context.WithoutCancel(parent))
 	ctx, cancel := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	instance, err := massd.Start(ctx, massd.Options{
@@ -132,7 +132,7 @@ func run(parent context.Context, o options) (result error) {
 	settled := false
 	defer func() {
 		if !settled {
-			result = errors.Join(result, instance.Shutdown(context.Background()))
+			result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
 		}
 	}()
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", o.Listen)
@@ -165,9 +165,9 @@ func run(parent context.Context, o options) (result error) {
 	case serveErr = <-done:
 	case <-ctx.Done():
 	}
-	settleErr := instance.Shutdown(context.Background())
+	settleErr := instance.Shutdown(context.WithoutCancel(ctx))
 	settled = true
-	httpCtx, httpCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	httpCtx, httpCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	httpErr := server.Shutdown(httpCtx)
 	httpCancel()
 	if httpErr != nil {

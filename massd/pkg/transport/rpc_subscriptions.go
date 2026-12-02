@@ -93,12 +93,12 @@ func (c *rpcConnection) reserveSubscription(conn *rpc2.Conn) (*rpcSubscription, 
 	return s, true
 }
 
-func (c *rpcConnection) releaseSubscription(s *rpcSubscription) {
+func (c *rpcConnection) releaseSubscription(ctx context.Context, s *rpcSubscription) {
 	c.mu.Lock()
 	if c.subscription == s {
 		c.subscription = nil
 		if s.counted {
-			c.endpoint.telemetry.subscriptions.Add(context.Background(), -1)
+			c.endpoint.telemetry.subscriptions.Add(ctx, -1)
 		}
 	}
 	c.mu.Unlock()
@@ -138,33 +138,33 @@ func (c *rpcConnection) dispatchSubscribe(
 	s *rpcSubscription,
 ) {
 	if c.api == nil {
-		c.failSubscription(s)
+		c.failSubscription(ctx, s)
 		replyInternalError(ctx, conn, req.ID)
 		return
 	}
 	sub, err := c.api.SubscribeEvents(ref)
 	if err != nil {
-		c.failSubscription(s)
+		c.failSubscription(ctx, s)
 		replyServiceError(ctx, conn, req.ID, err)
 		return
 	}
 	if !s.setSubscription(sub) {
 		observeRPCOutcome(ctx, "canceled")
-		c.releaseSubscription(s)
+		c.releaseSubscription(ctx, s)
 		s.finish()
 		return
 	}
 
 	response := &rpc2.Response{ID: req.ID}
 	if err := response.SetResult(subscribedRPC{SubscriptionID: s.id}); err != nil {
-		c.failSubscription(s)
+		c.failSubscription(ctx, s)
 		replyInternalError(ctx, conn, req.ID)
 		return
 	}
 	// This write completes before the forwarder is started, so no event for
 	// this subscription can overtake its successful response.
 	if err := sendRPCResponse(ctx, conn, response); err != nil {
-		c.failSubscription(s)
+		c.failSubscription(ctx, s)
 		return
 	}
 	if c.endpoint != nil && c.endpoint.telemetry != nil {
@@ -172,12 +172,12 @@ func (c *rpcConnection) dispatchSubscribe(
 		s.counted = true
 	}
 	s.readyOnce.Do(func() { close(s.ready) })
-	go s.forward()
+	go s.forward(context.WithoutCancel(ctx))
 }
 
-func (c *rpcConnection) failSubscription(s *rpcSubscription) {
+func (c *rpcConnection) failSubscription(ctx context.Context, s *rpcSubscription) {
 	s.fail(nil)
-	c.releaseSubscription(s)
+	c.releaseSubscription(ctx, s)
 	s.finish()
 }
 
@@ -211,15 +211,15 @@ func (c *rpcConnection) replyNull(ctx context.Context, conn *rpc2.Conn, id rpc2.
 	_ = sendRPCResponse(ctx, conn, response)
 }
 
-func (s *rpcSubscription) forward() {
+func (s *rpcSubscription) forward(ctx context.Context) {
 	sub := s.subscription()
 	if sub == nil {
-		s.owner.releaseSubscription(s)
+		s.owner.releaseSubscription(ctx, s)
 		s.finish()
 		return
 	}
 	defer func() {
-		s.owner.releaseSubscription(s)
+		s.owner.releaseSubscription(ctx, s)
 		s.finish()
 	}()
 	defer s.abort()
@@ -229,9 +229,9 @@ func (s *rpcSubscription) forward() {
 		case request := <-s.stop:
 			s.abort()
 			for event := range sub.Events() {
-				if err := s.notifyEvent(event); err != nil {
+				if err := s.notifyEvent(ctx, event); err != nil {
 					if errors.Is(err, rpcwire.ErrLossyJSON) {
-						s.sendClosed(err)
+						s.sendClosed(ctx, err)
 					} else {
 						_ = s.conn.Close()
 					}
@@ -243,7 +243,7 @@ func (s *rpcSubscription) forward() {
 			if cause == nil {
 				cause = sub.Err()
 			}
-			s.sendClosed(cause)
+			s.sendClosed(ctx, cause)
 			close(request.ack)
 			return
 		case event, ok := <-sub.Events():
@@ -252,12 +252,12 @@ func (s *rpcSubscription) forward() {
 				if shutdown := s.shutdownCause(); shutdown != nil {
 					cause = shutdown
 				}
-				s.sendClosed(cause)
+				s.sendClosed(ctx, cause)
 				return
 			}
-			if err := s.notifyEvent(event); err != nil {
+			if err := s.notifyEvent(ctx, event); err != nil {
 				if errors.Is(err, rpcwire.ErrLossyJSON) {
-					s.sendClosed(err)
+					s.sendClosed(ctx, err)
 					return
 				}
 				_ = s.conn.Close()
@@ -279,7 +279,7 @@ func (s *rpcSubscription) shutdownCause() error {
 	return s.shutdown
 }
 
-func (s *rpcSubscription) notifyEvent(event events.SessionEvent) error {
+func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionEvent) error {
 	params := sessionEventRPC{
 		SubscriptionID: s.id,
 		Event:          event,
@@ -290,7 +290,7 @@ func (s *rpcSubscription) notifyEvent(event events.SessionEvent) error {
 	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
 		return err
 	}
-	return s.conn.Notify(context.Background(), "session.event", params)
+	return s.conn.Notify(ctx, "session.event", params)
 }
 
 func (s *rpcSubscription) abort() {
@@ -339,7 +339,7 @@ func (s *rpcSubscription) finish() {
 	s.owner.maybeDrained()
 }
 
-func (s *rpcSubscription) sendClosed(cause error) {
+func (s *rpcSubscription) sendClosed(ctx context.Context, cause error) {
 	notification := subscriptionClosedRPC{SubscriptionID: s.id}
 	if cause != nil {
 		public, ok := publicError(cause)
@@ -359,7 +359,7 @@ func (s *rpcSubscription) sendClosed(cause error) {
 			Message: "Event delivery failed",
 		}
 	}
-	if err := s.conn.Notify(context.Background(), "subscription.closed", notification); err != nil {
+	if err := s.conn.Notify(ctx, "subscription.closed", notification); err != nil {
 		_ = s.conn.Close()
 	}
 }

@@ -66,7 +66,7 @@ func TestRPCSubscriptionWriterRejectsLossyEventBeforePeer(t *testing.T) {
 	}, events.Source{})
 	require.NoError(t, err)
 
-	require.ErrorIs(t, subscription.notifyEvent(event), rpcwire.ErrLossyJSON)
+	require.ErrorIs(t, subscription.notifyEvent(t.Context(), event), rpcwire.ErrLossyJSON)
 	require.NoError(t, peer.SetReadDeadline(time.Now().Add(150*time.Millisecond)))
 	_, data, err := peer.ReadMessage()
 	require.Error(t, err)
@@ -75,7 +75,7 @@ func TestRPCSubscriptionWriterRejectsLossyEventBeforePeer(t *testing.T) {
 
 func TestRPCSubscriptionCloseSanitizesLossyCause(t *testing.T) {
 	subscription, peer := newSubscriptionWriter(t)
-	subscription.sendClosed(&runtime.OperationError{
+	subscription.sendClosed(t.Context(), &runtime.OperationError{
 		Code:    "internal",
 		Reason:  "lossy",
 		Message: "bad-\xff",

@@ -21,6 +21,7 @@ type startupHistory struct {
 	file     os.FileInfo
 }
 
+//nolint:contextcheck // Projection startup belongs to the event store lifetime.
 func (s *Store) startProjection(rebuild bool) error {
 	var pending *pendingAppend
 	if s.readOnly {

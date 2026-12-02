@@ -134,6 +134,8 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 
 // Only the prefix uses the load context. The same consumer switches back to
 // the relay lifetime as soon as it has enqueued the internal completion.
+//
+//nolint:contextcheck // Replay uses the stored load owner context for its prefix.
 func consumeReplay(life context.Context, config Config, stream agent.EventStream) error {
 	replay := config.Replay
 	ctx, cancel := context.WithCancel(replay.Context)

@@ -294,7 +294,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	d.mu.Lock()
 	if d.sessions[id] != nil {
 		d.mu.Unlock()
-		if cleanup := native.Close(context.Background()); cleanup != nil {
+		if cleanup := native.Close(context.WithoutCancel(ctx)); cleanup != nil {
 			return runtime.DriverSession{}, mapClaudeError(cleanup)
 		}
 		return runtime.DriverSession{}, noResources("duplicate native identity")
@@ -310,7 +310,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		d.mu.Unlock()
 	}
 	fail := func(cause error) (runtime.DriverSession, error) {
-		if cleanup := s.arcClose(); cleanup != nil {
+		if cleanup := s.arcClose(ctx); cleanup != nil {
 			return runtime.DriverSession{SessionID: id, Source: s.source}, errors.Join(cause, cleanup)
 		}
 		remove()
@@ -382,11 +382,11 @@ func (s *session) closeNative(ctx context.Context) error {
 	return s.closeErr
 }
 
-func (s *session) arcClose() error {
+func (s *session) arcClose(ctx context.Context) error {
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()
-	closeErr := s.closeNative(context.Background())
+	closeErr := s.closeNative(context.WithoutCancel(ctx))
 	if closeErr != nil {
 		return closeErr
 	}

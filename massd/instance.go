@@ -93,7 +93,7 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	instance := &Instance{service: svc, meta: meta, history: history}
 	defer func() {
 		if result != nil {
-			result = errors.Join(result, instance.Shutdown(context.Background()))
+			result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
 		}
 	}()
 	if err := svc.Prepare(ctx); err != nil {

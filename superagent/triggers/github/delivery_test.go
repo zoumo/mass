@@ -40,7 +40,7 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 			config := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
 			// Start with the queue a v4 installation already has on disk.
 			identity := triggerdb.Identity{ApplicationID: githubDatabaseApplicationID, Version: 4, Source: githubSource, AccountID: config.AccountID}
-			oldDB, closeOld, err := triggerdb.Open(config.DatabasePath, identity, githubBootstrapSchema)
+			oldDB, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubBootstrapSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeOld)
 			_, err = oldDB.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
@@ -51,8 +51,8 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 			require.NoError(t, err)
 
 			closeOld()
-			require.NoError(t, triggerdb.CheckDestination(config.DatabasePath, githubDatabaseIdentity(config)))
-			store, closeDB, err := openGitHubStore(config)
+			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity(config)))
+			store, closeDB, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)
 			t.Cleanup(closeDB)
 
@@ -75,7 +75,7 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, trigger.deliver(t.Context(), repo, current))
 			closeDB()
-			reopened, closeReopened, err := openGitHubStore(config)
+			reopened, closeReopened, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)
 			t.Cleanup(closeReopened)
 			current, err = reopened.delivery(repo)

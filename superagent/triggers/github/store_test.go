@@ -22,7 +22,7 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"),
 		Repositories: []githubRepository{{Repository: "demo/project"}},
 	}
-	_, closeDB, err := openGitHubStore(c)
+	_, closeDB, err := openGitHubStore(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	}()
 	reject := func(config githubConfig, expected string) {
 		t.Helper()
-		_, closeUnexpected, err := openGitHubStore(config)
+		_, closeUnexpected, err := openGitHubStore(t.Context(), config)
 		if err == nil {
 			closeUnexpected()
 			t.Fatal("opened the wrong or already locked database")
@@ -52,7 +52,7 @@ func TestGitHubSQLiteDatabaseIsolation(t *testing.T) {
 	reject(another, "belongs to a different")
 
 	dwsPath := filepath.Join(t.TempDir(), "dws.sqlite")
-	_, closeDWS, err := triggerdb.Open(dwsPath, triggerdb.Identity{
+	_, closeDWS, err := triggerdb.Open(t.Context(), dwsPath, triggerdb.Identity{
 		ApplicationID: 0x44575354, Version: 1, Source: "dws", AccountID: c.AccountID,
 	}, `CREATE TABLE dws_fixture (id INTEGER PRIMARY KEY)`)
 	if err != nil {
@@ -70,7 +70,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 		AccountID:    "account",
 		DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{repo},
 	}
-	store, closeDB, err := openGitHubStore(c)
+	store, closeDB, err := openGitHubStore(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	now := time.Now().UTC()
 	const scope = "notification/123"
 	if err := triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return saveGitHubNotice(tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now})
+		return saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,12 +110,12 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 	delivery.DeliveryFailures = 1
 	delivery.NextDeliveryAt = now.Add(time.Second)
 	delivery.LastDeliveryError = "core_response_unknown"
-	if err := writeGitHubDelivery(store.entities, repo.Repository, delivery); err != nil {
+	if err := writeGitHubDelivery(t.Context(), store.entities, repo.Repository, delivery); err != nil {
 		t.Fatal(err)
 	}
 	closeDB()
 	c.Repositories[0].Prompt = "Edited prompt"
-	store, reopenClose, err := openGitHubStore(c)
+	store, reopenClose, err := openGitHubStore(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestGitHubSQLiteQueueRetainsFIFOAndPayloadAcrossRestart(t *testing.T) {
 func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	repo := githubRepository{Repository: "demo/project"}
 	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
-	store, closeDB, err := openGitHubStore(c)
+	store, closeDB, err := openGitHubStore(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 	now := time.Now().UTC()
 	const scope = "notification/123"
 	if err := triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
-		return saveGitHubNotice(tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now, Pull: true})
+		return saveGitHubNotice(t.Context(), tx, repo.Repository, now, githubNotice{ID: "123", Number: 42, UpdatedAt: now, Pull: true})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 
 func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
 	c := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
-	store, closeDB, err := openGitHubStore(c)
+	store, closeDB, err := openGitHubStore(t.Context(), c)
 	require.NoError(t, err)
 	defer closeDB()
 
@@ -203,7 +203,7 @@ func TestGitHubSQLiteCompositeCheckpoints(t *testing.T) {
 	} {
 		require.NoError(t, triggerdb.Transaction(store.db, func(tx *sql.Tx) error {
 			notice := githubNotice{ID: item.id, Number: 42, UpdatedAt: now}
-			return saveGitHubNotice(tx, item.repository, now, notice)
+			return saveGitHubNotice(t.Context(), tx, item.repository, now, notice)
 		}))
 		scope := githubNoticePrefix + item.id
 		state, err := store.stream(item.repository, scope)

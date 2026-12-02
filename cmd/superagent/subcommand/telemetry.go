@@ -40,8 +40,8 @@ func newTelemetryRuntime(ctx context.Context, logger *slog.Logger) (*telemetryRu
 	}, nil
 }
 
-func (t *telemetryRuntime) shutdown() {
-	ctx, cancel := context.WithTimeout(context.Background(), otlpexport.ShutdownTimeout)
+func (t *telemetryRuntime) shutdown(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, otlpexport.ShutdownTimeout)
 	defer cancel()
 	if t.providers.Shutdown(ctx) != nil {
 		t.logger.Warn("OpenTelemetry shutdown or flush failed")

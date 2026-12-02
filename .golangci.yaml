@@ -3,6 +3,7 @@ linters:
   default: standard
   enable:
     - bodyclose       # unclosed HTTP response body
+    - contextcheck    # context propagation across call chains
     - copyloopvar     # loop variable copied unnecessarily
     - dupword         # repeated words in comments/strings
     - errchkjson      # unchecked errors from JSON encode/decode

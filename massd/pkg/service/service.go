@@ -360,7 +360,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		return r, err
 	}
 	run.stream = stream
-	go s.consume(run, stream)
+	go s.consume(context.WithoutCancel(ctx), run, stream)
 	if _, err = s.runtimeStatus(name, func(status *resource.RuntimeStatus) {
 		if status.State != "stopping" {
 			*status = resource.RuntimeStatus{State: "starting"}
@@ -626,8 +626,8 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			}
 			creationErr := l.err
 			s.mu.Unlock()
-			go s.process(run, l)
-			s.watchObservation(run, l, native)
+			go s.process(context.WithoutCancel(ctx), run, l)
+			s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 			if abandoned {
 				cleanup := s.settleAbandoned(context.WithoutCancel(owner), run, l)
 				if cleanup == nil {
@@ -759,16 +759,16 @@ func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error
 	return owned.broadcast.Subscribe()
 }
 
-func (s *Service) consume(run *runBinding, stream events.Stream) {
+func (s *Service) consume(ctx context.Context, run *runBinding, stream events.Stream) {
 	defer close(run.done)
 	for {
-		e, err := stream.Next(context.Background())
+		e, err := stream.Next(ctx)
 		if err != nil {
 			s.mu.Lock()
 			stopping := run.stopping
 			s.mu.Unlock()
 			if !errors.Is(err, io.EOF) || !stopping {
-				s.telemetry.recordEventFailure("driver_stream")
+				s.telemetry.recordEventFailure(ctx, "driver_stream")
 				s.mu.Lock()
 				if errors.Is(err, io.EOF) {
 					err = unknownOutcome("runtime_stream_unexpected_eof", "Runtime event stream ended unexpectedly; inspect state before further action")
@@ -783,7 +783,7 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 				}
 				s.mu.Unlock()
 				for _, l := range unresolved {
-					s.failLoad(run, l, "failed", err)
+					s.failLoad(ctx, run, l, "failed", err)
 				}
 			}
 			return
@@ -857,9 +857,9 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 				l.queue <- delivery{item: events.StreamItem{Event: diagnostic}}
 			}
 			if l.load != nil && !l.load.complete.Load() {
-				go s.failLoad(run, l, "failed", l.err)
+				go s.failLoad(ctx, run, l, "failed", l.err)
 			} else {
-				go s.closeOverloaded(run, l.session.Status.SessionID, l.source)
+				go s.closeOverloaded(ctx, run, l.session.Status.SessionID, l.source)
 			}
 		}
 		limit := queueCapacity
@@ -903,8 +903,8 @@ func (s *Service) consume(run *runBinding, stream events.Stream) {
 // One bounded cleanup attempt per overloaded owner, outside the Runtime reader.
 // A timeout/unknown close leaves closing plus original delivery responsibility;
 // CloseSession/StopRuntime can explicitly settle it without replacing a Driver.
-func (s *Service) closeOverloaded(run *runBinding, id string, source events.Source) {
-	ctx, cancel := context.WithTimeout(context.Background(), overloadCloseTimeout)
+func (s *Service) closeOverloaded(ctx context.Context, run *runBinding, id string, source events.Source) {
+	ctx, cancel := context.WithTimeout(ctx, overloadCloseTimeout)
 	defer cancel()
 	if _, err := s.closeOverloadedSession(ctx, resource.SessionRef{SessionID: id}, run, source); err != nil {
 		slog.Warn("overloaded Session cleanup unsettled", "session_id", id, "error", err)
@@ -938,7 +938,7 @@ func (s *Service) commitHistory(event events.SessionEvent) error {
 	return err
 }
 
-func (s *Service) process(run *runBinding, l *lane) {
+func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
 	publicationFailed := false
 	for entry := range l.queue {
@@ -947,27 +947,27 @@ func (s *Service) process(run *runBinding, l *lane) {
 			continue
 		}
 		if control := entry.item.Control; control != nil {
-			s.loadMarker(run, l, *control)
+			s.loadMarker(ctx, run, l, *control)
 			s.mu.Lock()
-			s.scheduleIdleLocked(run, l)
+			s.scheduleIdleLocked(ctx, run, l)
 			s.mu.Unlock()
 			continue
 		}
 		e := entry.item.Event
 		if err := e.Validate(); err != nil {
 			s.fail(l, err)
-			s.failLoad(run, l, "failed", err)
+			s.failLoad(ctx, run, l, "failed", err)
 			continue
 		}
 		if err := s.validateLoadEvent(l, e); err != nil {
-			s.failLoad(run, l, "failed", err)
+			s.failLoad(ctx, run, l, "failed", err)
 			continue
 		}
 		if e.Persistent() {
 			if err := s.commitHistory(e); err != nil {
-				s.telemetry.recordEventFailure("history_commit")
+				s.telemetry.recordEventFailure(ctx, "history_commit")
 				s.fail(l, fmt.Errorf("history commit failed: %w", err))
-				s.failLoad(run, l, "failed", err)
+				s.failLoad(ctx, run, l, "failed", err)
 				s.mu.Lock()
 				l.commitErr = err
 				if l.load != nil {
@@ -1034,14 +1034,14 @@ func (s *Service) process(run *runBinding, l *lane) {
 				delete(l.interactions, string(payload.Interaction))
 			}
 		}
-		s.scheduleIdleLocked(run, l)
+		s.scheduleIdleLocked(ctx, run, l)
 		s.mu.Unlock()
 		if !publicationFailed {
 			err := s.publish(l.session, e)
 			// A required handler may have partially delivered this UUID. Never
 			// retry it or let later load facts overtake its failed publication.
 			if err != nil {
-				s.telemetry.recordEventFailure("realtime_publish")
+				s.telemetry.recordEventFailure(ctx, "realtime_publish")
 				slog.Warn("realtime publication failed", "error", err, "session_id", e.SessionID)
 				s.mu.Lock()
 				l.publicationErr = errors.Join(l.publicationErr, err)
@@ -1049,7 +1049,7 @@ func (s *Service) process(run *runBinding, l *lane) {
 				if l.load != nil && !l.load.complete.Load() {
 					publicationFailed = true
 				}
-				s.failLoad(run, l, "failed", err)
+				s.failLoad(ctx, run, l, "failed", err)
 			}
 		}
 		if l.load != nil && e.Persistent() && e.Replay != nil {
@@ -1058,7 +1058,7 @@ func (s *Service) process(run *runBinding, l *lane) {
 			statusErr := s.writeLoad(l)
 			l.load.mu.Unlock()
 			if statusErr != nil {
-				s.failLoad(run, l, "failed", statusErr)
+				s.failLoad(ctx, run, l, "failed", statusErr)
 			}
 		}
 
@@ -1072,12 +1072,12 @@ func (s *Service) process(run *runBinding, l *lane) {
 			s.mu.Unlock()
 			if allowed {
 				if answer, handled := s.policy(request); handled {
-					if _, err := run.driver.AnswerInteraction(context.Background(), e.SessionID, string(request.Interaction), answer); err != nil {
+					if _, err := run.driver.AnswerInteraction(ctx, e.SessionID, string(request.Interaction), answer); err != nil {
 						s.fail(l, err)
 					}
 				}
 				s.mu.Lock()
-				s.releaseLaneAdmissionLocked(run, l, false)
+				s.releaseLaneAdmissionLocked(ctx, run, l, false)
 				s.mu.Unlock()
 			}
 			run.admission.RUnlock()
@@ -1176,9 +1176,10 @@ func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef)
 		if err == nil && l.load != nil {
 			// Explicit local reconciliation does not repeat native cleanup.
 			// Re-evaluate its delivery proof after the original queue drains.
+			settleCtx := context.WithoutCancel(ctx)
 			go func() {
 				<-l.load.cleanupDone
-				if s.drainLane(context.Background(), l) != nil {
+				if s.drainLane(settleCtx, l) != nil {
 					return
 				}
 				l.load.mu.Lock()
@@ -1282,7 +1283,7 @@ func (s *Service) ReconcileDelivery(ctx context.Context, name string) error {
 	run.blocked = nil
 	run.done = make(chan struct{})
 	s.mu.Unlock()
-	go s.consume(run, run.stream)
+	go s.consume(context.WithoutCancel(ctx), run, run.stream)
 	return nil
 }
 

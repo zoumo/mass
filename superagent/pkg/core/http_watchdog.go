@@ -76,7 +76,7 @@ func (s *Server) postWatchdogCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	unregister := context.AfterFunc(s.observerLife, cancel)
+	unregister := context.AfterFunc(s.observerLife, cancel) //nolint:contextcheck // watchdog work is server-scoped
 	defer unregister()
 	s.write(w, http.StatusOK, s.runWatchdog(ctx, timeout))
 }

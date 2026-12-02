@@ -155,7 +155,9 @@ func registerPTY(server *mcp.Server, session *ptySession) func() error {
 func ptyTool[In, Out any](session *ptySession, call func(context.Context, In) (Out, error)) mcp.ToolHandlerFor[In, Out] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, args In) (*mcp.CallToolResult, Out, error) {
 		ctx, cancel := context.WithCancel(ctx)
-		stop := context.AfterFunc(session.lifetime, cancel)
+		// The PTY session outlives one tool call, so its lifetime must cancel
+		// this request rather than inheriting from it.
+		stop := context.AfterFunc(session.lifetime, cancel) //nolint:contextcheck // intentional cross-lifetime cancellation
 		defer cancel()
 		defer stop()
 		out, err := call(ctx, args)

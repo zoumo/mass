@@ -84,7 +84,7 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	return entry
 }
 
-func (s *Service) scheduleIdleLocked(run *runBinding, l *lane) {
+func (s *Service) scheduleIdleLocked(ctx context.Context, run *runBinding, l *lane) {
 	if l == nil {
 		return
 	}
@@ -101,24 +101,25 @@ func (s *Service) scheduleIdleLocked(run *runBinding, l *lane) {
 	l.idleAfterAdmission = false
 
 	version := l.idleVersion
+	timerCtx := context.WithoutCancel(ctx)
 	l.idleTimer = s.clock.AfterFunc(s.idleTimeout, func() {
-		go s.expireIdle(run, l, version)
+		go s.expireIdle(timerCtx, run, l, version)
 	})
 }
 
 // An eligible rearm follows the lane until every admitted operation has
 // settled. Keep native state observations authoritative at each attempt.
-func (s *Service) releaseLaneAdmissionLocked(run *runBinding, l *lane, rearmIdle bool) {
+func (s *Service) releaseLaneAdmissionLocked(ctx context.Context, run *runBinding, l *lane, rearmIdle bool) {
 	l.admission.RUnlock()
 	// Let input settle before processing any pending rearm. A Prompt
 	// that may have applied requires an observation from its dispatch.
 	if !l.inputInFlight && (rearmIdle || l.idleAfterAdmission) {
 		l.idleAfterAdmission = true
-		s.scheduleIdleLocked(run, l)
+		s.scheduleIdleLocked(ctx, run, l)
 	}
 }
 
-func (s *Service) expireIdle(run *runBinding, l *lane, version uint64) {
+func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, version uint64) {
 	s.mu.Lock()
 	if !s.idleCurrentLocked(run, l, version) {
 		s.mu.Unlock()
@@ -130,7 +131,8 @@ func (s *Service) expireIdle(run *runBinding, l *lane, version uint64) {
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	// A rejected guard means newer activity won the race. Close failures are
 	// recorded as closing by the shared close path and are never retried here.
-	ctx, span := s.telemetry.start(context.Background(), "mass.session.idle_close")
+	ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
+	ctx, span := s.telemetry.start(ctx, "mass.session.idle_close")
 	span.SetAttributes(providerAttribute(run.provider))
 	_, err := s.closeSessionWithGuard(ctx, ref, func(current resource.Session) bool {
 		return current.Status.State == events.Idle && s.idleCurrentLocked(run, l, version)

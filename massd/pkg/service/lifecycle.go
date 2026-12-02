@@ -301,7 +301,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	s.mu.Unlock()
 	for id, l := range lanes {
 		if l.load != nil && !l.load.complete.Load() {
-			s.failLoad(run, l, "canceled", runtime.FailedPrecondition("runtime stopped during history load"))
+			s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("runtime stopped during history load"))
 			select {
 			case <-l.load.cleanupDone:
 			case <-ctx.Done():
@@ -657,15 +657,15 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, in
 	run.lanes[r.Status.SessionID] = l
 	s.mu.Unlock()
 	if fresh {
-		go s.process(run, l)
+		go s.process(context.WithoutCancel(ctx), run, l)
 	}
-	s.watchObservation(run, l, native)
+	s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
 	s.mu.Lock()
 	delete(run.pending, k)
-	s.scheduleIdleLocked(run, l)
+	s.scheduleIdleLocked(ctx, run, l)
 	resumeErr := l.err
 	s.mu.Unlock()
 	result := resource.SessionResumed{Session: r}
