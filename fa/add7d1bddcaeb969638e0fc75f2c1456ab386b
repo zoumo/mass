@@ -1,0 +1,22 @@
+massd/pkg/service/service.go
+  s_e692d7570f4f96::t_555bd0b4a3eef4 976
+massd/tests/componentintegration/service/load_integrity_ticket06_test.go
+  s_e692d7570f4f96::t_9aaf05c36043ee 207-224,250-284
+  s_e692d7570f4f96::t_0508f756542575 285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "faadd7d1bddcaeb969638e0fc75f2c1456ab386b",
+  "prompts": {},
+  "sessions": {
+    "s_e692d7570f4f96": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2384d-18c0-7250-9d3c-4d2772f788a0",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
