@@ -30,7 +30,6 @@ export type WorkbenchRow = {
  reopening?: { reason: string; at: string; sessionBindingId?: string }
  blockers?: { id: string; kind: 'human' | 'dependency'; reason: string; dependencyIssueId?: string }[]
  materials?: { label?: string; uri?: string; messageId?: string }[]
- pullRequests?: { id: string; canonicalUrl: string; subscriptionId: string }[]
  issueSession?: { sessionBindingId: string; state: string; observedAt?: string; observationGap?: string }
  startup?: { status: string }
  targets?: { topicId: string; messageIds: string[]; create?: { title: string } }[]

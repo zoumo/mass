@@ -63,16 +63,6 @@ CREATE TABLE outbox (
  blocker_ref TEXT
 );
 CREATE INDEX outbox_message ON outbox(message_id);
-CREATE VIEW work_pull_requests AS
- SELECT CAST(json_extract(p.value,'$.sequence') AS INTEGER) AS seq, json_extract(p.value,'$.id') AS id,
- t.id AS topic_id, NULL AS issue_id, json_extract(p.value,'$.createdAt') AS created_at,
- json_remove(p.value,'$.sequence') AS body
- FROM topics t,json_each(t.body,'$.pullRequests') p
- UNION ALL
- SELECT CAST(json_extract(p.value,'$.sequence') AS INTEGER), json_extract(p.value,'$.id'),
- i.topic_id, i.id, json_extract(p.value,'$.createdAt'), json_remove(p.value,'$.sequence')
- FROM issues i,json_each(i.body,'$.pullRequests') p;
-
 CREATE TABLE internal_events (
  event_id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, sender TEXT NOT NULL, recipient TEXT NOT NULL,
  content TEXT CHECK (content IS NULL OR (CASE WHEN typeof(content)='text' AND json_valid(content)

@@ -91,7 +91,7 @@ func (s *appendSuite) inject(stage string) func(string) (appendFile, error) {
 
 func (s *appendSuite) TestFailuresRecoverWithoutHistoricalPayloadCopiesOrDuplicateEvents() {
 	for _, stage := range []string{"before-write", "partial-write", "short-write", "sync", "close"} {
-		for _, recovery := range []string{"reconcile", "reopen"} {
+		for _, recovery := range []string{"reconcile", "reopen", "live"} {
 			s.Run(stage+"/"+recovery, func() {
 				// Each failure uses independent real files and an OS I/O wrapper.
 				s.SetupTest()
@@ -124,11 +124,17 @@ func (s *appendSuite) TestFailuresRecoverWithoutHistoricalPayloadCopiesOrDuplica
 				s.Equal(2, bytes.Count(intent.Data, []byte{'\n'}))
 				_, err = Open(s.dir, true)
 				s.Require().ErrorContains(err, "writable reopen required")
-				if recovery == "reopen" {
+				s.T().Logf("physical fault %s: committed end=%d intent bytes=%d", stage, intent.Offset, len(intent.Data))
+				switch recovery {
+				case "live":
+					s.st.appendOpen = originalOpen
+					_, err = s.st.Append("native", batch)
+					s.Require().NoError(err)
+				case "reopen":
 					s.Require().NoError(s.st.Close())
 					s.st, err = Open(s.dir, false)
 					s.Require().NoError(err)
-				} else {
+				case "reconcile":
 					if stage == "partial-write" {
 						s.Require().Error(s.st.Reconcile(), "recovery can itself encounter another short append")
 					}

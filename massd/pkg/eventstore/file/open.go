@@ -2,6 +2,7 @@ package file
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -28,7 +29,11 @@ func Open(dir string, readOnly bool) (_ *Store, result error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("absolute data directory required")
 	}
-	s := &Store{dir: dir, readOnly: readOnly, identities: map[string]identity{}, histories: map[string]*historyIndex{}, appendOpen: func(path string) (appendFile, error) { return openHistory(path, os.O_RDWR|os.O_APPEND) }}
+	s := &Store{
+		dir: dir, readOnly: readOnly, identities: map[string]identity{}, histories: map[string]*historyIndex{},
+		appendOpen:   func(path string) (appendFile, error) { return openHistory(path, os.O_RDWR|os.O_APPEND) },
+		appendCommit: (*sql.Tx).Commit,
+	}
 	defer func() {
 		if result != nil {
 			result = errors.Join(result, s.Close())
@@ -76,21 +81,17 @@ func Open(dir string, readOnly bool) (_ *Store, result error) {
 	if err := s.loadIdentities(); err != nil {
 		return nil, err
 	}
-	if err := s.recoverAppend(!readOnly); err != nil {
+	if err := s.startProjection(false); err != nil {
 		return nil, err
-	}
-	if err := s.loadHistories(); err != nil {
-		return nil, err
-	}
-	if !readOnly {
-		if err := s.finishAppend(); err != nil {
-			return nil, err
-		}
 	}
 	return s, nil
 }
 
 func (s *Store) loadIdentities() error {
+	return s.readIdentities(s.identities)
+}
+
+func (s *Store) readIdentities(identities map[string]identity) error {
 	root := filepath.Join(s.dir, "sessions")
 	if err := fileio.CheckPath(root, true); os.IsNotExist(err) {
 		return nil
@@ -176,10 +177,10 @@ func (s *Store) loadIdentities() error {
 				if resource.ValidateSessionID(r.SessionID) != nil || r.Namespace != ns.Name() || r.Name != name.Name() || entry.Name() != base64.RawURLEncoding.EncodeToString([]byte(r.SessionID)) {
 					return errors.New("event log identity mismatch")
 				}
-				if _, ok := s.identities[r.SessionID]; ok {
+				if _, ok := identities[r.SessionID]; ok {
 					return errors.New("duplicate event session identity")
 				}
-				s.identities[r.SessionID] = r
+				identities[r.SessionID] = r
 			}
 		}
 	}

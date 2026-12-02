@@ -1,10 +1,12 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +26,7 @@ import (
 const (
 	githubDatabaseApplicationID = 0x47485452 // GHTR
 	githubRateLimitID           = 1
+	githubDueBatchSize          = 16
 )
 
 //go:embed migrations/0004_bootstrap.sql
@@ -31,6 +34,9 @@ var githubBootstrapSchema string
 
 //go:embed migrations/0005_delivery_rejection.sql
 var githubDeliveryRejectionSchema string
+
+//go:embed migrations/0004_due_schedule.sql
+var githubDueScheduleSchema string
 
 // Streams and snapshots use composite primary keys. Keep their point queries,
 // checkpoints, and joins in SQL so SQLite can maintain the counters in the DDL.
@@ -62,6 +68,14 @@ func openGitHubStore(c githubConfig) (githubStore, func(), error) {
 	db, closeDB, err := triggerdb.Open(c.DatabasePath, githubDatabaseIdentity(c), githubBootstrapSchema+githubDeliveryRejectionSchema)
 	if err != nil {
 		return githubStore{}, nil, err
+	}
+	// Open has validated or upgraded the database and holds its lock.
+	if err := triggerdb.Transaction(db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(context.Background(), githubDueScheduleSchema)
+		return err
+	}); err != nil {
+		closeDB()
+		return githubStore{}, nil, errors.New("cannot install GitHub database schedule indexes")
 	}
 	store := githubStore{db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
 	if err := store.configureRepositories(c.Repositories); err != nil {
@@ -250,27 +264,65 @@ func (s githubStore) scopeItems(repository, scope string) (map[string]githubReco
 }
 
 type githubDueScope struct {
-	repository string
-	scope      string
+	repository    string
+	scope         string
+	nextAttemptAt int64
+	lastSuccessAt int64
 }
 
+const githubDueScopesAll = `SELECT repository, scope, next_attempt_at, last_success_at
+	FROM github_streams INDEXED BY github_due_streams_by_kind
+	WHERE kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
+	ORDER BY next_attempt_at, last_success_at, repository, scope LIMIT ?`
+
+const githubDueScopesByRepository = `SELECT repository, scope, next_attempt_at, last_success_at
+	FROM github_streams INDEXED BY github_due_streams_by_repository
+	WHERE repository = ? AND kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
+	ORDER BY next_attempt_at, last_success_at, scope LIMIT ?`
+
 func (s githubStore) dueScopes(c githubConfig, kind, prefix string, now time.Time) ([]githubDueScope, error) {
-	rows, err := s.db.QueryContext(context.Background(), `SELECT repository, scope FROM github_streams
-		WHERE kind = ? AND scope GLOB ? AND active = 1 AND next_attempt_at <= ?
-		ORDER BY last_success_at, next_attempt_at, repository, scope`, kind, prefix+"*", githubTimeValue(now))
+	ctx := context.Background()
+	pattern, cutoff := prefix+"*", githubTimeValue(now)
+	if len(c.Repositories) == 0 {
+		return readGitHubDueScopes(s.db.QueryContext(ctx, githubDueScopesAll, kind, pattern, cutoff, githubDueBatchSize))
+	}
+
+	// Each repository contributes at most one batch from the same read view.
+	// A scope outside its repository's first batch cannot appear in the global batch.
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var due []githubDueScope
+	for _, repo := range c.Repositories {
+		batch, err := readGitHubDueScopes(tx.QueryContext(ctx, githubDueScopesByRepository,
+			repo.Repository, kind, pattern, cutoff, githubDueBatchSize))
+		if err != nil {
+			return nil, err
+		}
+		due = append(due, batch...)
+		slices.SortFunc(due, func(a, b githubDueScope) int {
+			return cmp.Or(cmp.Compare(a.nextAttemptAt, b.nextAttemptAt), cmp.Compare(a.lastSuccessAt, b.lastSuccessAt),
+				cmp.Compare(a.repository, b.repository), cmp.Compare(a.scope, b.scope))
+		})
+		due = due[:min(len(due), githubDueBatchSize)]
+	}
+	return due, nil
+}
+
+func readGitHubDueScopes(rows *sql.Rows, err error) ([]githubDueScope, error) {
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var due []githubDueScope
-	for rows.Next() && len(due) < 16 {
+	for rows.Next() {
 		var next githubDueScope
-		if err := rows.Scan(&next.repository, &next.scope); err != nil {
+		if err := rows.Scan(&next.repository, &next.scope, &next.nextAttemptAt, &next.lastSuccessAt); err != nil {
 			return nil, err
 		}
-		if _, allowed := c.repository(next.repository); allowed {
-			due = append(due, next)
-		}
+		due = append(due, next)
 	}
 	return due, rows.Err()
 }

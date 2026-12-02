@@ -211,8 +211,12 @@ function ActivityRow({ row }: { row: Event }) {
   </details></li>
 }
 
+type TopicRecord = WorkbenchRow & {
+  pullRequests?: { id: string; canonicalUrl: string }[]
+}
+
 function TopicDetail({ id, filter }: {id: string; filter: keyof typeof categories}) {
-  const topic = useRecord<WorkbenchRow>('topics/' + encodeURIComponent(id))
+  const topic = useRecord<TopicRecord>('topics/' + encodeURIComponent(id))
   const activity = usePages<Event>(activityPath(id,filter))
   const t = topic.data
   return <article aria-label="当前 Topic" className="message-detail topic-detail">

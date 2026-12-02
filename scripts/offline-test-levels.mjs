@@ -46,6 +46,10 @@ const guardedOfflineTests = {
   },
   'superagent/tests/componentintegration/core': {
     TestOperatorAndEmbeddedMASSViaDeploymentAddress: { reason: 'no non-loopback IPv4 interface available', optional: true },
+    TestPullRequestLegacyProcessUpgrade: {
+      reason: 'set SUPERAGENT_V29_CORE to the Core binary built from b09c80ef',
+      optional: true,
+    },
   },
 }
 

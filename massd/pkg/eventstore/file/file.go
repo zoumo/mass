@@ -4,9 +4,11 @@ package file
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"reflect"
@@ -34,11 +36,14 @@ type Store struct {
 	readOnly   bool
 	closed     bool
 	uncertain  bool
+	pending    *pendingAppend
 	cursorKey  string
 	identities map[string]identity
 	sql        *replicas
 	histories  map[string]*historyIndex
-	appendOpen func(string) (appendFile, error)
+
+	appendOpen   func(string) (appendFile, error)
+	appendCommit func(*sql.Tx) error
 }
 
 func (s *Store) usable(write bool) error {
@@ -48,8 +53,8 @@ func (s *Store) usable(write bool) error {
 	if write && s.readOnly {
 		return store.ErrReadOnly
 	}
-	if s.uncertain {
-		return errors.New("outcome_unknown: reopen EventStore to reconcile file commit")
+	if s.uncertain && (!write || s.pending == nil) {
+		return fmt.Errorf("outcome_unknown: %w", store.ErrReplicaNotReady)
 	}
 	return nil
 }
@@ -240,15 +245,10 @@ func (s *Store) Reconcile() error {
 			return errors.New("committed history prefix changed or missing")
 		}
 	}
-	if err := s.recoverAppend(true); err != nil {
+	if err := s.startProjection(true); err != nil {
 		return err
 	}
-	if err := s.loadHistories(); err != nil {
-		return err
-	}
-	if err := s.finishAppend(); err != nil {
-		return err
-	}
+	s.pending = nil
 	s.uncertain = false
 	return nil
 }

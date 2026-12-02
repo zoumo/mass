@@ -100,7 +100,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 				return nil, err
 			}
 			receipt := value.(WorkReceipt)
-			receipt.Issue.Reports, receipt.Issue.PullRequests = nil, nil
+			receipt.Issue.Reports = nil
 			return receipt, nil
 		}
 		var q struct {
@@ -110,7 +110,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		if err := decodeStrict(raw, &q); err != nil {
 			return nil, err
 		}
-		if err := validIncludes(q.Include, "reports", "pullRequests"); err != nil {
+		if err := validIncludes(q.Include, "reports"); err != nil {
 			return nil, err
 		}
 		value, err := s.store.mcpRecord(ctx, b, "issues", q.IssueID)
@@ -122,9 +122,6 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			delete(value, "reports")
 		} else if value["reports"] == nil {
 			value["reports"] = json.RawMessage(`[]`)
-		}
-		if !slices.Contains(q.Include, "pullRequests") {
-			delete(value, "pullRequests")
 		}
 		return value, nil
 	case "get_scheduled_task":
@@ -247,7 +244,6 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 				return nil, storageError()
 			}
 			delete(issue, "reports")
-			delete(issue, "pullRequests")
 			page.Items[i], err = json.Marshal(issue)
 			if err != nil {
 				return nil, err

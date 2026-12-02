@@ -10,22 +10,22 @@ import (
 )
 
 type Topic struct {
-	ID                  string            `json:"id"`
-	Title               string            `json:"title"`
-	Description         string            `json:"description,omitempty"`
-	Goal                string            `json:"goal"`
-	PullRequests        []pullRequestLink `json:"pullRequests,omitempty"`
-	Workspace           string            `json:"workspace"`
-	Status              string            `json:"status"`
-	Revision            int               `json:"revision"`
-	SessionBindingID    string            `json:"sessionBindingId"`
-	CreatedAt           string            `json:"createdAt"`
-	UpdatedAt           string            `json:"updatedAt"`
-	Completion          *Completion       `json:"completion,omitempty"`
-	LifecycleGeneration int               `json:"lifecycleGeneration,omitempty"`
-	Cancellation        *LifecycleChange  `json:"cancellation,omitempty"`
-	Reopening           *LifecycleChange  `json:"reopening,omitempty"`
-	Stop                *StopRequest      `json:"stop,omitempty"`
+	ID                  string           `json:"id"`
+	Title               string           `json:"title"`
+	Description         string           `json:"description,omitempty"`
+	Goal                string           `json:"goal"`
+	PullRequests        []PullRequest    `json:"pullRequests,omitempty"`
+	Workspace           string           `json:"workspace"`
+	Status              string           `json:"status"`
+	Revision            int              `json:"revision"`
+	SessionBindingID    string           `json:"sessionBindingId"`
+	CreatedAt           string           `json:"createdAt"`
+	UpdatedAt           string           `json:"updatedAt"`
+	Completion          *Completion      `json:"completion,omitempty"`
+	LifecycleGeneration int              `json:"lifecycleGeneration,omitempty"`
+	Cancellation        *LifecycleChange `json:"cancellation,omitempty"`
+	Reopening           *LifecycleChange `json:"reopening,omitempty"`
+	Stop                *StopRequest     `json:"stop,omitempty"`
 }
 type SessionBinding struct {
 	ID         string `json:"id"`

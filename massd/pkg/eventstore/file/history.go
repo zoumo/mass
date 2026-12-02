@@ -3,7 +3,9 @@ package file
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 // A checkpoint is constant size per Session; event identities and bodies live in SQL.
@@ -35,14 +38,18 @@ func (h *historyIndex) progress() *string {
 }
 
 func (h *historyIndex) add(e events.SessionEvent, line []byte) error {
+	h.advance(e.EventID, line)
+	return nil
+}
+
+func (h *historyIndex) advance(eventID string, line []byte) {
 	h.Count++
-	h.Last = e.EventID
+	h.Last = eventID
 	h.End += int64(len(line))
 	digest := sha256.New()
 	digest.Write(h.Hash[:])
 	digest.Write(line)
-	copy(h.Hash[:], digest.Sum(nil))
-	return nil
+	digest.Sum(h.Hash[:0])
 }
 
 func (s *Store) historyPath(r identity) string {
@@ -56,11 +63,20 @@ func openHistory(path string, flags int) (*os.File, error) {
 	return os.OpenFile(path, flags, 0o600)
 }
 
-// ReadBytes permits large records while retaining at most one event body.
-func eachEvent(reader io.Reader, r identity, visit func(events.SessionEvent, []byte) error) error {
-	buffer := bufio.NewReader(reader)
+// The common path borrows the buffered line. Larger records reuse one scratch buffer.
+func eachLine(reader io.Reader, visit func([]byte) error) error {
+	buffer := bufio.NewReaderSize(reader, 64*1024)
+	var scratch []byte
 	for {
-		line, err := buffer.ReadBytes('\n')
+		line, err := buffer.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			scratch = append(scratch[:0], line...)
+			for errors.Is(err, bufio.ErrBufferFull) {
+				line, err = buffer.ReadSlice('\n')
+				scratch = append(scratch, line...)
+			}
+			line = scratch
+		}
 		if errors.Is(err, io.EOF) && len(line) == 0 {
 			return nil
 		}
@@ -70,17 +86,28 @@ func eachEvent(reader io.Reader, r identity, visit func(events.SessionEvent, []b
 			}
 			return err
 		}
-		var e events.SessionEvent
-		if err := events.DecodeSessionEvent(line, &e); err != nil {
-			return fmt.Errorf("invalid history record: %w", err)
-		}
-		if err := validateEvent(r, e); err != nil {
-			return err
-		}
-		if err := visit(e, line); err != nil {
+		if err := visit(line); err != nil {
 			return err
 		}
 	}
+}
+
+func decodeHistoryEvent(r identity, line []byte) (events.SessionEvent, error) {
+	var e events.SessionEvent
+	if err := events.DecodeSessionEvent(line, &e); err != nil {
+		return e, fmt.Errorf("invalid history record: %w", err)
+	}
+	return e, validateEvent(r, e)
+}
+
+func eachEvent(reader io.Reader, r identity, visit func(events.SessionEvent, []byte) error) error {
+	return eachLine(reader, func(line []byte) error {
+		e, err := decodeHistoryEvent(r, line)
+		if err != nil {
+			return err
+		}
+		return visit(e, line)
+	})
 }
 
 func scanHistory(reader io.Reader, r identity) (*historyIndex, error) {
@@ -114,13 +141,15 @@ type appendFile interface {
 	Close() error
 }
 
+func (s *Store) intentPath() string {
+	return filepath.Join(s.dir, ".events.append.pending.json")
+}
+
 func (s *Store) noPending() error {
-	for _, name := range []string{".events.append.pending.json"} {
-		if _, err := os.Lstat(filepath.Join(s.dir, name)); err == nil {
-			return errors.New("incomplete file commit: writable reopen required")
-		} else if !os.IsNotExist(err) {
-			return err
-		}
+	if _, err := os.Lstat(s.intentPath()); err == nil {
+		return fmt.Errorf("incomplete file commit: writable reopen required: %w", store.ErrReplicaNotReady)
+	} else if !os.IsNotExist(err) {
+		return err
 	}
 	return nil
 }
@@ -139,6 +168,11 @@ func (s *Store) Append(id string, records []events.SessionEvent) (*string, error
 		return nil, err
 	}
 	defer lock.Close()
+	if s.pending != nil {
+		if err := s.recoverLiveAppend(); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.noPending(); err != nil {
 		return nil, err
 	}
@@ -196,79 +230,97 @@ func (s *Store) Append(id string, records []events.SessionEvent) (*string, error
 		return s.sqlProgress(tx, id)
 	}
 	intent := appendIntent{Format: 1, Namespace: r.Namespace, Name: r.Name, SessionID: id, UID: r.SessionID, Offset: index.End, PrefixHash: hex.EncodeToString(index.Hash[:]), Data: data.Bytes()}
-	s.uncertain = true
-	if err := fileio.AtomicFile(filepath.Join(s.dir, ".events.append.pending.json"), intent); err != nil {
+	pending := &pendingAppend{intent: intent, identity: r, prefix: index}
+	s.pending, s.uncertain = pending, true
+	if err := fileio.AtomicFile(s.intentPath(), intent); err != nil {
 		return nil, fmt.Errorf("outcome_unknown: append intent: %w", err)
 	}
-	updated, err := s.applyAppend(tx, r, intent, index)
-	if err == nil {
-		err = s.syncAppend(tx, r, intent, index)
-	}
-	if err == nil {
-		err = s.saveCommit(r, updated)
-	}
-	if err == nil {
-		err = s.finishAppend()
-	}
-	if err != nil {
+	if err := s.persistTail(tx, pending); err != nil {
 		return nil, fmt.Errorf("outcome_unknown: history append: %w", err)
 	}
-	s.histories[id], s.uncertain = updated, false
-	return updated.progress(), nil
+	if err := s.syncAppend(tx, r, intent, index); err != nil {
+		return nil, appendPendingError(err)
+	}
+	if err := s.settleLiveAppend(pending, false); err != nil {
+		return nil, appendPendingError(err)
+	}
+	return pending.target.progress(), nil
 }
 
 // applyAppend validates the committed prefix and all new records before writing.
 // If a previous attempt wrote only part of Data, that exact prefix is retained
 // and only the missing suffix is appended. Divergent tails are never truncated.
-func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known *historyIndex) (_ *historyIndex, result error) {
-	if intent.Format != 1 || intent.Namespace != r.Namespace || intent.Name != r.Name || intent.SessionID != r.SessionID || intent.UID != r.SessionID || intent.Offset < 0 || len(intent.Data) == 0 {
-		return nil, errors.New("invalid append intent identity")
+func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known *historyIndex) (_ *historyIndex, _ os.FileInfo, result error) {
+	if err := intent.validateIdentity(r); err != nil {
+		return nil, nil, err
 	}
 	f, err := s.appendOpen(s.historyPath(r))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { result = errors.Join(result, f.Close()) }()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if info.Size() < intent.Offset || info.Size()-intent.Offset > int64(len(intent.Data)) {
-		return nil, errors.New("append file length does not match intent")
+		return nil, nil, errors.New("append file length does not match intent")
 	}
 	if known.End != intent.Offset || hex.EncodeToString(known.Hash[:]) != intent.PrefixHash {
-		return nil, errors.New("committed history prefix does not match intent")
+		return nil, nil, errors.New("committed history prefix does not match intent")
 	}
-	checkpoint := *known
-	updated := &checkpoint
+	updated, err := indexIntent(r, intent, known, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	present := info.Size() - intent.Offset
+	if err := compareAppendPrefix(f, intent.Offset, intent.Data[:present]); err != nil {
+		return nil, nil, err
+	}
+	if present < int64(len(intent.Data)) {
+		if n, err := f.Write(intent.Data[present:]); err != nil {
+			return nil, nil, err
+		} else if n != len(intent.Data)-int(present) {
+			return nil, nil, io.ErrShortWrite
+		}
+	}
+	if err := f.Sync(); err != nil {
+		return nil, nil, err
+	}
+	info, err = f.Stat()
+	return updated, info, err
+}
+
+func (intent appendIntent) validateIdentity(r identity) error {
+	if intent.Format != 1 || intent.Namespace != r.Namespace || intent.Name != r.Name || intent.SessionID != r.SessionID || intent.UID != r.SessionID || intent.Offset < 0 || len(intent.Data) == 0 {
+		return errors.New("invalid append intent identity")
+	}
+	return nil
+}
+
+// indexIntent validates the batch. With a projection of the verified prefix it
+// can also detect reuse of an already committed identity before touching the log.
+func indexIntent(r identity, intent appendIntent, prefix *historyIndex, q sqlQueryer) (*historyIndex, error) {
+	updated := *prefix
 	batchIDs := map[string]bool{}
-	if err := eachEvent(bytes.NewReader(intent.Data), r, func(e events.SessionEvent, line []byte) error {
+	err := eachEvent(bytes.NewReader(intent.Data), r, func(e events.SessionEvent, line []byte) error {
 		if batchIDs[e.EventID] {
 			return errors.New("duplicate event identity in intent")
 		}
 		batchIDs[e.EventID] = true
-		if _, exists, err := s.storedEvent(q, r.SessionID, e.EventID); err != nil {
-			return err
-		} else if exists {
-			return errors.New("duplicate event identity in intent")
+		if q != nil {
+			var position int
+			err := q.QueryRowContext(context.Background(), "SELECT position FROM event WHERE session_id=? AND event_id=? AND position<=?", r.SessionID, e.EventID, prefix.Count).Scan(&position)
+			if err == nil {
+				return errors.New("duplicate event identity in intent")
+			}
+			if !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
 		}
 		return updated.add(e, line)
-	}); err != nil {
-		return nil, err
-	}
-	present := info.Size() - intent.Offset
-	if err := compareAppendPrefix(f, intent.Offset, intent.Data[:present]); err != nil {
-		return nil, err
-	}
-	if n, err := f.Write(intent.Data[present:]); err != nil {
-		return nil, err
-	} else if n != len(intent.Data)-int(present) {
-		return nil, io.ErrShortWrite
-	}
-	if err := f.Sync(); err != nil {
-		return nil, err
-	}
-	return updated, nil
+	})
+	return &updated, err
 }
 
 func compareAppendPrefix(f io.ReaderAt, offset int64, expected []byte) error {
@@ -284,47 +336,6 @@ func compareAppendPrefix(f io.ReaderAt, offset int64, expected []byte) error {
 		offset += int64(n)
 		expected = expected[n:]
 	}
-	return nil
-}
-
-func (s *Store) finishAppend() error {
-	if err := os.Remove(filepath.Join(s.dir, ".events.append.pending.json")); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return fileio.SyncDirectory(s.dir)
-}
-
-func (s *Store) recoverAppend(write bool) error {
-	path := filepath.Join(s.dir, ".events.append.pending.json")
-	if err := fileio.CheckPath(path, false); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	if !write {
-		return errors.New("incomplete file commit: writable reopen required")
-	}
-	var intent appendIntent
-	if err := fileio.ReadJSON(path, &intent); err != nil {
-		return err
-	}
-	r, ok := s.identities[intent.SessionID]
-	if !ok {
-		return errors.New("append identity missing")
-	}
-	known, err := s.restoreBeforeAppend(intent)
-	if err != nil {
-		return err
-	}
-	updated, err := s.applyAppend(s.sql.conn, r, intent, known)
-	if err != nil {
-		return err
-	}
-	if err := s.saveCommit(r, updated); err != nil {
-		return err
-	}
-	// Open/Reconcile clear evidence after all file and replica checks succeed.
 	return nil
 }
 

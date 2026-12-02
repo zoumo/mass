@@ -98,7 +98,7 @@ func TestRouterTopicListPaginationAcrossIndexInstall(t *testing.T) {
 	p.Stop(t, false)
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 29, version)
+	require.Equal(t, 30, version)
 
 	p = f.Start()
 	var indexSQL string

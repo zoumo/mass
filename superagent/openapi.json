@@ -1210,15 +1210,6 @@
               "null"
             ]
           },
-          "pullRequests": {
-            "items": {
-              "$ref": "#/components/schemas/PullRequestLink"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "reopening": {
             "$ref": "#/components/schemas/LifecycleChange"
           },
@@ -1826,7 +1817,7 @@
         ],
         "type": "object"
       },
-      "PullRequestLink": {
+      "PullRequest": {
         "additionalProperties": false,
         "properties": {
           "canonicalUrl": {
@@ -1836,16 +1827,6 @@
             "type": "string"
           },
           "id": {
-            "type": "string"
-          },
-          "issueId": {
-            "type": "string"
-          },
-          "sequence": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "sessionBindingId": {
             "type": "string"
           },
           "subscriptionId": {
@@ -1859,7 +1840,6 @@
           }
         },
         "required": [
-          "sequence",
           "id",
           "canonicalUrl",
           "topicId",
@@ -4450,7 +4430,7 @@
           },
           "pullRequests": {
             "items": {
-              "$ref": "#/components/schemas/PullRequestLink"
+              "$ref": "#/components/schemas/PullRequest"
             },
             "type": [
               "array",
@@ -5925,15 +5905,6 @@
                           "materials": {
                             "items": {
                               "$ref": "#/components/schemas/Material"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
-                          "pullRequests": {
-                            "items": {
-                              "$ref": "#/components/schemas/PullRequestLink"
                             },
                             "type": [
                               "array",
@@ -10046,7 +10017,68 @@
                       "properties": {
                         "items": {
                           "items": {
-                            "$ref": "#/components/schemas/Topic"
+                            "additionalProperties": false,
+                            "properties": {
+                              "cancellation": {
+                                "$ref": "#/components/schemas/LifecycleChange"
+                              },
+                              "completion": {
+                                "$ref": "#/components/schemas/Completion"
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "goal": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "lifecycleGeneration": {
+                                "format": "int64",
+                                "type": "integer"
+                              },
+                              "reopening": {
+                                "$ref": "#/components/schemas/LifecycleChange"
+                              },
+                              "revision": {
+                                "format": "int64",
+                                "type": "integer"
+                              },
+                              "sessionBindingId": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "stop": {
+                                "$ref": "#/components/schemas/StopRequest"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              },
+                              "workspace": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "goal",
+                              "workspace",
+                              "status",
+                              "revision",
+                              "sessionBindingId",
+                              "createdAt",
+                              "updatedAt"
+                            ],
+                            "type": "object"
                           },
                           "type": "array"
                         },
