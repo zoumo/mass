@@ -445,7 +445,7 @@ func (a *blockingSessionAPI) CreateSessionWithInput(context.Context, resource.Se
 	default:
 	}
 	<-a.release
-	return resource.SessionCreated{Session: resource.Session{Status: resource.SessionStatus{SessionID: "slow"}}}, nil
+	return resource.SessionCreated{Status: resource.SessionStatus{SessionID: "slow"}}, nil
 }
 
 func (*blockingSessionAPI) ListSessions(resource.SessionQuery) (resource.SessionPage, error) {

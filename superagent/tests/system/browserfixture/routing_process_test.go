@@ -40,7 +40,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	if port == "" {
 		port = "18794"
 	}
-	oldListen := strings.Split(strings.SplitN(string(data), "listen: ", 2)[1], "\n")[0]
+	oldListen, _, _ := strings.Cut(strings.SplitN(string(data), "listen: ", 2)[1], "\n")
 	corefixture.WriteFile(t, f.Config, strings.Replace(string(data), "listen: "+oldListen, "listen: 127.0.0.1:"+port, 1))
 	otlp := audit.startWebOTLPReceivers(t)
 	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
@@ -90,9 +90,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	content := []events.ContentBlock{events.Text("Review the archived build.")}
 	corefixture.RoleWork[core.ScheduledTask](t, p, topicToken, "update_scheduled_task", core.UpdateScheduledTaskRequest{
 		ScheduledTaskRevision: corefixture.ScheduledTaskRevision("observer-scheduled-task-update", task),
-		ScheduledTaskChanges: core.ScheduledTaskChanges{
-			Schedule: &core.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
-		},
+		Schedule:              &core.ScheduledTaskSchedule{Type: "once", RunAt: corefixture.ScheduledTaskPast}, Content: &content,
 	})
 	corefixture.WaitScheduledTask(t, p, topicToken, task.ID, "completed")
 	scheduledMessage := corefixture.ReadRecord[struct{ Items []core.Message }](t, p, "trigger-messages?order=newest&limit=1").Items[0]
@@ -118,11 +116,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 		})
 	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
 	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_complete", core.CompleteIssueRequest{
-		IssueID: work.Issue.ID,
-		CompleteRequest: core.CompleteRequest{
-			OperationID: "observer-complete", ExpectedRevision: work.Issue.Revision,
-			Reason: "Reviewed the sample build log", Evidence: []string{"artifacts/build.log"},
-		},
+		IssueID:     work.Issue.ID,
+		OperationID: "observer-complete", ExpectedRevision: work.Issue.Revision,
+		Reason: "Reviewed the sample build log", Evidence: []string{"artifacts/build.log"},
 	})
 	create.OperationID = "observer-blocked"
 	create.Title = "Review blocked build"

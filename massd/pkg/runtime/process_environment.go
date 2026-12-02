@@ -82,8 +82,7 @@ func (o *ProcessConfig) ResolveEnvironment() error {
 }
 
 func processEnvironmentMessage(err error) string {
-	var validation *mcp.ValidationError
-	if errors.As(err, &validation) {
+	if validation, ok := errors.AsType[*mcp.ValidationError](err); ok {
 		return "Runtime " + strings.TrimPrefix(validation.Message, "MCP server 0 field ")
 	}
 	return "Runtime environment is invalid"

@@ -331,8 +331,7 @@ func (d *diagnostic) command(ctx context.Context, budget time.Duration, name, ex
 	stage.TimedOut = errors.Is(stageCtx.Err(), context.DeadlineExceeded)
 	if err != nil {
 		stage.Error = string(redactDiagnostic([]byte(err.Error())))
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			if status, ok := exit.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 				stage.Signal = status.Signal().String()
 			}

@@ -632,8 +632,7 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 }
 
 func isNotSent(err error) bool {
-	var dispatch *nativeclaude.DispatchError
-	if errors.As(err, &dispatch) {
+	if dispatch, ok := errors.AsType[*nativeclaude.DispatchError](err); ok {
 		return dispatch.State == nativeclaude.NotSent
 	}
 	switch agent.CodeOf(err) {
@@ -648,8 +647,7 @@ func inputMayBeUnknown(err error) bool {
 	if err == nil {
 		return false
 	}
-	var dispatch *nativeclaude.DispatchError
-	if errors.As(err, &dispatch) {
+	if dispatch, ok := errors.AsType[*nativeclaude.DispatchError](err); ok {
 		return dispatch.State != nativeclaude.NotSent
 	}
 	switch agent.CodeOf(err) {
@@ -695,8 +693,7 @@ func mapClaudeError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var public *runtime.OperationError
-	if errors.As(err, &public) {
+	if _, ok := errors.AsType[*runtime.OperationError](err); ok {
 		return err
 	}
 	var native *agent.Error

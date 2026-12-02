@@ -58,6 +58,7 @@ type liveConfigFactory struct{ runtime.Driver }
 
 func (liveConfigFactory) Validate(runtime.Config) error                        { return nil }
 func (f liveConfigFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.Driver, nil }
+
 func newLiveConfigService(t *testing.T, optional bool, options ...service.Options) (*service.Service, *massdtest.FileStores, *liveConfigDriver, resource.SessionRef) {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)

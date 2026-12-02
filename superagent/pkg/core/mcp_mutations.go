@@ -286,9 +286,9 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			}
 			t := r.Transition
 			if t.Action == "complete" {
-				return completeIssue(CompleteIssueRequest{CompleteRequest: CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence}, IssueID: issue.ID})(ctx, tx, b)
+				return completeIssue(CompleteIssueRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence, IssueID: issue.ID})(ctx, tx, b)
 			}
-			return changeIssueLifecycle("issue_"+t.Action, IssueLifecycleRequest{LifecycleRequest: LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason}, IssueID: issue.ID})(ctx, tx, b)
+			return changeIssueLifecycle("issue_"+t.Action, IssueLifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, IssueID: issue.ID})(ctx, tx, b)
 		}
 		if before == creationDigest(issue) && r.SessionInput == nil {
 			return WorkReceipt{Issue: issue}, nil

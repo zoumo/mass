@@ -16,8 +16,9 @@ import (
 var ErrDisconnected = errors.New("scripted disconnect")
 
 // Run keeps transport mechanics separate from the two native ID contracts.
-// Reads and writes are strict: exactly one client frame per recorded c2s frame,
-// no extra client byte after the script, and no unfinished request.
+// Reads and writes are strict: one client frame per recorded c2s frame, except
+// for the read-only Codex config/read probe described below, no extra client
+// byte after the script, and no unfinished request.
 func Run(ctx context.Context, document *scenario.Document, limits scenario.Limits, input io.Reader, output io.Writer, sessionIDs ...string) (err error) {
 	assignedSessionID := ""
 	if len(sessionIDs) > 0 {
@@ -63,6 +64,7 @@ func run(ctx context.Context, document *scenario.Document, limits scenario.Limit
 	}
 	var ordinal int64
 	initializeRequestID := ""
+	configReadSeen := false
 	defer func() {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			err = errors.Join(ctxErr, err)
@@ -93,6 +95,27 @@ func run(ctx context.Context, document *scenario.Document, limits scenario.Limit
 			actual, err = p.read()
 			if err != nil {
 				return err
+			}
+			// Newer SDKs resolve Codex thread feature defaults with a read-only
+			// config/read before the recorded thread request. Recordings predate
+			// that call and captured multi_agent_v2 as not defaulted, so answer
+			// false instead of inventing a recorded frame.
+			for document.Provider == "codex" && isConfigReadProbe(actual) && !isConfigReadProbe(frame.Wire) {
+				if configReadSeen {
+					return errors.New("duplicate config/read compatibility probe")
+				}
+				configReadSeen = true
+				reply, replyErr := configReadReply(actual)
+				if replyErr != nil {
+					return replyErr
+				}
+				if err := p.write(reply); err != nil {
+					return err
+				}
+				actual, err = p.read()
+				if err != nil {
+					return err
+				}
 			}
 			if stringMember(member(actual, "request"), "subtype") == "initialize" {
 				initializeRequestID = stringMember(actual, "request_id")
@@ -138,6 +161,18 @@ func run(ctx context.Context, document *scenario.Document, limits scenario.Limit
 	} else {
 		return err
 	}
+}
+
+func isConfigReadProbe(value rawjson.Value) bool {
+	return stringMember(value, "method") == "config/read"
+}
+
+func configReadReply(request rawjson.Value) ([]byte, error) {
+	idValue, exists := request.Member("id")
+	if !exists || idValue.Kind() == rawjson.Null {
+		return nil, errors.New("config/read compatibility probe requires an ID")
+	}
+	return []byte(`{"id":` + string(idValue.Raw()) + `,"result":{"config":{"features":{"multi_agent_v2":false}}}}`), nil
 }
 
 type peerIO struct {

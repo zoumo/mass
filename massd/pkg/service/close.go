@@ -404,8 +404,7 @@ func (s *Service) failClose(ref resource.SessionRef, cause error) error {
 }
 
 func closeFailureReason(cause error) string {
-	var public *runtime.OperationError
-	if errors.As(cause, &public) {
+	if public, ok := errors.AsType[*runtime.OperationError](cause); ok {
 		return public.Code + ":" + public.Reason
 	}
 	switch {

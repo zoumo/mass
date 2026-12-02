@@ -163,7 +163,7 @@ func TestGitHubSQLiteReadbackRollbackKeepsNotificationRetryable(t *testing.T) {
 		t.Fatal(err)
 	}
 	stream := githubStreamState{EnabledAt: now, LastSuccessAt: now}
-	pull := githubPullRecord{githubObjectRecord: githubObjectRecord{ID: 34, State: "open"}, Number: 42, UpdatedAt: now}
+	pull := githubPullRecord{ID: 34, State: "open", Number: 42, UpdatedAt: now}
 	observations := []githubObservation{{Key: "object", Kind: "opened", Data: json.RawMessage(`{}`), UpdatedAt: now, At: now}}
 	if _, err := store.commitReadback(repo, scope, stream, observations, time.Time{}, &pull); err == nil {
 		t.Fatal("readback committed despite an interrupted transaction")

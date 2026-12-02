@@ -262,8 +262,7 @@ func execSQLVersioned(ctx context.Context, tx *sql.Tx, query string, args ...any
 }
 
 func mapSQLUniqueConflict(err error) error {
-	var sqliteErr *sqlite.Error
-	if errors.As(err, &sqliteErr) {
+	if sqliteErr, ok := errors.AsType[*sqlite.Error](err); ok {
 		switch sqliteErr.Code() {
 		case sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE:
 			return store.ErrConflict

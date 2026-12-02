@@ -560,7 +560,7 @@ func cwdPlaceholder(s *ticket07Setup, kind string) (string, string) {
 		return fixture.ClaudeLoadID, "22222222-2222-4222-8222-222222222222"
 	}
 	b, _ := os.ReadFile(s.path)
-	line := strings.Split(string(b), "\n")[0]
+	line, _, _ := strings.Cut(string(b), "\n")
 	var row map[string]any
 	_ = json.Unmarshal([]byte(line), &row)
 	return row["cwd"].(string), "/synthetic-wrong-project"

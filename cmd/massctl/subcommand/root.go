@@ -65,8 +65,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer
 	}
 	exit := 2
 	v := &runtime.OperationError{Code: "invalid_argument", Reason: "invalid_arguments", Message: "Invalid command arguments; use --help"}
-	var f *failure
-	if errors.As(err, &f) {
+	if f, ok := errors.AsType[*failure](err); ok {
 		v = f.value
 		exit = f.exit
 	}
@@ -134,8 +133,7 @@ func (o *options) command() *cobra.Command {
 				if err == nil {
 					return nil
 				}
-				var f *failure
-				if errors.As(err, &f) {
+				if _, ok := errors.AsType[*failure](err); ok {
 					return err
 				}
 				return &failure{&runtime.OperationError{Code: "internal", Reason: "output_failed", Message: "Cannot write command output"}, 1}
@@ -192,8 +190,7 @@ func (o *options) request(cmd *cobra.Command, op string, call func(context.Conte
 }
 
 func requestError(err error, op string) error {
-	var v *runtime.OperationError
-	if errors.As(err, &v) {
+	if v, ok := errors.AsType[*runtime.OperationError](err); ok {
 		return &failure{v, 1}
 	}
 	if errors.Is(err, events.ErrLegacyEventSchema) {

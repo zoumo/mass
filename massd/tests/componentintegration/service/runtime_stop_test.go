@@ -119,7 +119,7 @@ type stopFactory struct {
 
 func (f *stopFactory) Validate(runtime.Config) error { return nil }
 func (f *stopFactory) New(_ string, config runtime.Config) (runtime.Driver, error) {
-	d := &stopDriver{WorkDriver: fixture.WorkDriver{Pipe: events.NewEventPipe(32), Entered: make(chan context.Context, 16), Release: make(chan struct{})}}
+	d := &stopDriver{Pipe: events.NewEventPipe(32), Entered: make(chan context.Context, 16), Release: make(chan struct{})}
 	d.config = config
 	d.onStart = f.onStart
 	f.drivers = append(f.drivers, d)

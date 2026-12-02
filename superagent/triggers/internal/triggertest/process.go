@@ -93,13 +93,15 @@ func Start(t *testing.T, exe string, args, env []string) *Process {
 			}
 		}()
 		select {
-		case <-p.Done:
+		case err := <-p.Done:
+			_ = err
 			return
 		default:
 		}
 		_ = p.Signal(syscall.SIGTERM)
 		select {
-		case <-p.Done:
+		case err := <-p.Done:
+			_ = err
 		case <-time.After(8 * time.Second):
 			_ = p.Kill()
 			t.Error("test process did not stop")

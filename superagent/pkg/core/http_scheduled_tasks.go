@@ -164,8 +164,8 @@ func (s *Server) patchScheduledTask(w http.ResponseWriter, r *http.Request) {
 	id := resourcePathValue(r, "scheduledTaskId")
 	operationID := id + ":" + strconv.Itoa(in.ExpectedRevision)
 	change := UpdateScheduledTaskRequest{
-		ScheduledTaskRevision: ScheduledTaskRevision{ScheduledTaskID: id, OperationID: operationID, ExpectedRevision: in.ExpectedRevision},
-		ScheduledTaskChanges:  in.ScheduledTaskChanges,
+		ScheduledTaskID: id, OperationID: operationID, ExpectedRevision: in.ExpectedRevision,
+		ScheduledTaskChanges: in.ScheduledTaskChanges,
 	}
 	result, err := s.store.commitScheduledTaskOperator(r.Context(), "update_scheduled_task", operationID, updateScheduledTask(change))
 	s.writeScheduledTask(w, result, err)

@@ -387,8 +387,7 @@ func MapConfigError(receipt agent.ConfigReceipt, err error) error {
 	}
 	var native *agent.Error
 	if errors.As(err, &native) && native != nil {
-		var public *runtime.OperationError
-		if errors.As(MapError(err), &public) {
+		if public, ok := errors.AsType[*runtime.OperationError](MapError(err)); ok {
 			// The SDK's explicit NotSent receipt and original deadline cause
 			// prove this configuration request did not reach native dispatch.
 			// Keep other SDK conclusions, its reason, and the original chain.

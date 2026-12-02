@@ -90,7 +90,7 @@ func (d *ticket06FaultDriver) emit(ctx context.Context, b *ticket06FaultBinding,
 }
 
 func (d *ticket06FaultDriver) marker(ctx context.Context, b *ticket06FaultBinding, phase string) error {
-	p := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: b.address.Namespace, SessionName: b.address.SessionName, SessionID: b.id, Source: b.source}, LoadID: b.loadID, Phase: phase}
+	p := events.LoadControl{Namespace: b.address.Namespace, SessionName: b.address.SessionName, SessionID: b.id, Source: b.source, LoadID: b.loadID, Phase: phase}
 	if phase == "started" || phase == "native_completed" {
 		p.ResumedSession = &events.ResumedSession{SessionID: b.id, EffectiveTools: agent.EffectiveTools{Elicitation: true}}
 	}

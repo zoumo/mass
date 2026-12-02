@@ -138,8 +138,8 @@ func TestEventCandidates(t *testing.T) {
 func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
 		ID: "previous", Role: "issue", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "topic",
-		ExecutionProfile: ExecutionProfile{RuntimeRef: "agent", Model: "model", Effort: "medium"},
-		Close:            &BindingClose{Reusable: true},
+		RuntimeRef: "agent", Model: "model", Effort: "medium",
+		Close: &BindingClose{Reusable: true},
 	}
 	config := testStoreConfig(t)
 	config.Sessions.Router.ExecutionProfile = previous.ExecutionProfile

@@ -20,7 +20,7 @@ func TestInitialSessionConfigurationClientRejectsInvalidBeforeRequest(t *testing
 	defer c.Close()
 	for _, bad := range []string{"nul\x00", string([]byte{0xff})} {
 		for _, config := range []*runtime.InitialSessionConfig{{Model: bad}, {Effort: bad}} {
-			spec := resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work", Config: config}}
+			spec := resource.SessionSpec{RuntimeRef: "agent", Cwd: "/work", Config: config}
 			require.Error(t, c.CreateSession(t.Context(), resource.Session{Spec: spec}, nil))
 			require.Error(t, c.CreateSessionWithInput(t.Context(), resource.SessionCreateInput{Spec: spec}, nil))
 			require.Error(t, c.LoadSession(t.Context(), resource.SessionLoad{SessionID: "native", Config: config}, nil))

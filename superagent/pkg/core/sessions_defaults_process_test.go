@@ -14,7 +14,7 @@ import (
 func TestRoleSessionConfigurationDefaults(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "core.yaml")
-	defaultTemplate := core.IssueTemplate{Name: "default", ExecutionProfile: core.ExecutionProfile{RuntimeRef: "codex"}}
+	defaultTemplate := core.IssueTemplate{Name: "default", RuntimeRef: "codex"}
 	for _, tc := range []struct {
 		name, yaml, namespace, workspace string
 		router, topic                    core.ExecutionProfile

@@ -219,7 +219,7 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		delete(fields, name)
 	}
 	if sessions.Issue.Templates == nil {
-		sessions.Issue.Templates = []IssueTemplate{{Name: "default", ExecutionProfile: ExecutionProfile{RuntimeRef: "codex"}}}
+		sessions.Issue.Templates = []IssueTemplate{{Name: "default", RuntimeRef: "codex"}}
 	}
 	return sessions, nil
 }

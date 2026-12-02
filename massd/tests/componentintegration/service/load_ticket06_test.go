@@ -34,12 +34,13 @@ func (*loadDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error
 }
 func (*loadDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *loadDriver) Stop(context.Context) error                            { d.pipe.End(nil); return nil }
+
 func (d *loadDriver) LoadSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	d.entered <- ctx
 	<-d.release
 	source := events.NewSource()
 	resumed := &events.ResumedSession{SessionID: id}
-	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	control := events.LoadControl{Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, Source: source, LoadID: loadID, Phase: "started", ResumedSession: resumed}
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
 	}

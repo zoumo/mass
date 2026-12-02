@@ -159,13 +159,11 @@ func normalize(line []byte, c dwsConfig, target subscription) (queuedSubmission,
 		author = displayName + " (" + e.SenderID + ")"
 	}
 	ret := queuedSubmission{
-		TriggerSubmission: coreclient.TriggerSubmission{
-			OperationID: "dws-message:" + e.MessageID,
-			Message: coreclient.TriggerMessage{
-				SourceMessageID: e.MessageID,
-				ThreadID:        dwsThreadID(c.Source, c.AccountID, e.ConversationID, e.MessageID),
-				Content:         []massevents.ContentBlock{trigger.SourceText(text, author, at)},
-			},
+		OperationID: "dws-message:" + e.MessageID,
+		Message: coreclient.TriggerMessage{
+			SourceMessageID: e.MessageID,
+			ThreadID:        dwsThreadID(c.Source, c.AccountID, e.ConversationID, e.MessageID),
+			Content:         []massevents.ContentBlock{trigger.SourceText(text, author, at)},
 		},
 		ConversationID: e.ConversationID,
 		RootMessageID:  e.MessageID,

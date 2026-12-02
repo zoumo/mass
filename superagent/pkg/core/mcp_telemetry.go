@@ -45,12 +45,10 @@ func mcpOutcome(err error) string {
 	if err == nil {
 		return "ok"
 	}
-	var business *Error
-	if errors.As(err, &business) {
+	if business, ok := errors.AsType[*Error](err); ok {
 		return business.Code
 	}
-	var protocol *rpc2.Error
-	if errors.As(err, &protocol) {
+	if _, ok := errors.AsType[*rpc2.Error](err); ok {
 		return "invalid_argument"
 	}
 	return "unavailable"

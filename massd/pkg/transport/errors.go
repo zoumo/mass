@@ -27,8 +27,7 @@ func PublicError(err error) *Error {
 
 // publicError reports whether err has an explicit public mapping.
 func publicError(err error) (*Error, bool) {
-	var public *Error
-	if errors.As(err, &public) {
+	if public, ok := errors.AsType[*Error](err); ok {
 		return public, true
 	}
 	switch {
