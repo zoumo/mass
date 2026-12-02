@@ -1,0 +1,143 @@
+superagent/pkg/core/session_chat.go
+  s_e692d7570f4f96::t_78bd8270b13c59 396,400
+massd/pkg/service/close.go
+  s_e692d7570f4f96::t_78bd8270b13c59 407
+superagent/triggers/github/api.go
+  s_e692d7570f4f96::t_78bd8270b13c59 180,186
+massd/pkg/service/observation_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 21-22
+internal/recordingtest/codex.go
+  s_e692d7570f4f96::t_dce42be35769c4 1610
+  s_e692d7570f4f96::t_bcd66a3dcbe391 444
+internal/testpeer/replay/replay_test.go
+  s_e692d7570f4f96::t_69b066169a8b78 123,128,139
+  s_e692d7570f4f96::t_9b83c028ab385c 118-122,124-127,129-138,140-150
+superagent/pkg/core/http_status.go
+  s_e692d7570f4f96::t_78bd8270b13c59 105,109
+superagent/triggers/github/store.go
+  s_e692d7570f4f96::t_78bd8270b13c59 92
+superagent/pkg/core/execution.go
+  s_e692d7570f4f96::t_78bd8270b13c59 352-354,356,765,768
+superagent/pkg/core/mcp_telemetry.go
+  s_e692d7570f4f96::t_78bd8270b13c59 48,51
+massd/pkg/client/client.go
+  s_e692d7570f4f96::t_78bd8270b13c59 377
+internal/recordingtest/cmd/replaypeer/main.go
+  s_e692d7570f4f96::t_6aed9d2d80ae42 82,125-134
+  s_e692d7570f4f96::t_dd7ae8e0b9ede3 77,106,108,110
+  s_e692d7570f4f96::t_efb2d5ae581869 14,155-156,158-166,178-187,189
+  s_e692d7570f4f96::t_6a806eda4fa228 5,9,12,18-19,78,88-105,107,109,111-124,135-154,157,167-177,188,190-207
+massd/tests/componentintegration/service/live_config_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 61
+superagent/internal/watchdogfixture/watchdog.go
+  s_e692d7570f4f96::t_78bd8270b13c59 98
+massd/pkg/transport/errors.go
+  s_e692d7570f4f96::t_78bd8270b13c59 30
+superagent/triggers/internal/triggertest/process.go
+  s_e692d7570f4f96::t_dce42be35769c4 96-97,103-104
+massd/pkg/client/initial_config_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 23
+massd/pkg/runtime/agentrelay/relay.go
+  s_e692d7570f4f96::t_78bd8270b13c59 390
+massd/pkg/runtime/claude/driver.go
+  s_e692d7570f4f96::t_78bd8270b13c59 635,650,696
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 96,121-122
+  s_e692d7570f4f96::t_e8798beded3547 95
+massd/pkg/transport/rpc_session_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 448
+cmd/massctl/subcommand/root.go
+  s_e692d7570f4f96::t_78bd8270b13c59 68,136,193
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 563
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 42
+superagent/pkg/core/outbox.go
+  s_e692d7570f4f96::t_78bd8270b13c59 138
+massd/pkg/runtime/process_environment.go
+  s_e692d7570f4f96::t_78bd8270b13c59 85
+superagent/internal/corefixture/process.go
+  s_e692d7570f4f96::t_bcd66a3dcbe391 199
+massd/pkg/runtime/claude/live_config_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 97
+superagent/internal/telemetryquery/openobserve.go
+  s_e692d7570f4f96::t_78bd8270b13c59 24-25,28
+superagent/pkg/core/scheduled_task.go
+  s_e692d7570f4f96::t_78bd8270b13c59 200-202
+internal/testpeer/replay/replay.go
+  s_e692d7570f4f96::t_9b83c028ab385c 19-21,67,99-119,166-176
+  s_e692d7570f4f96::t_c93f15785f59cd 177
+internal/recordingtest/diagnosis.go
+  s_e692d7570f4f96::t_78bd8270b13c59 334
+docs/development.md
+  s_e692d7570f4f96::t_3cde5f5d9b31f4 37-38
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 122
+superagent/pkg/core/observer_telemetry.go
+  s_e692d7570f4f96::t_78bd8270b13c59 195
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 37,43
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_e692d7570f4f96::t_78bd8270b13c59 265
+go.mod
+  s_e692d7570f4f96::t_ce3cae8a5ee81b 3
+  s_e692d7570f4f96::t_c8ef16ab35c793 21,25,39
+superagent/pkg/core/mcp_http.go
+  s_e692d7570f4f96::t_78bd8270b13c59 67
+massd/tests/componentintegration/service/load_lifecycle_ticket06_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 93
+superagent/internal/corefixture/event_dispatch_native.go
+  s_e692d7570f4f96::t_bcd66a3dcbe391 53
+internal/testpeer/build.go
+  s_e692d7570f4f96::t_3cde5f5d9b31f4 17
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 43,93,119-121
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 933
+superagent/pkg/core/mcp_mutations.go
+  s_e692d7570f4f96::t_78bd8270b13c59 289,291
+superagent/pkg/core/execution_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 141-142
+superagent/pkg/core/config.go
+  s_e692d7570f4f96::t_78bd8270b13c59 222
+massd/pkg/runtime/codex/live_config_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 104
+massd/pkg/runtime/codex/lifecycle_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 96-97
+massd/tests/system/entrypoints/default_runtimes_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 166
+superagent/triggers/dws/message.go
+  s_e692d7570f4f96::t_78bd8270b13c59 162-166
+mise.toml
+  s_e692d7570f4f96::t_ce3cae8a5ee81b 4-5
+massd/pkg/service/load.go
+  s_e692d7570f4f96::t_78bd8270b13c59 170
+superagent/pkg/core/http_scheduled_tasks.go
+  s_e692d7570f4f96::t_78bd8270b13c59 167-168
+superagent/pkg/core/sessions_defaults_process_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 17
+superagent/triggers/github/store_test.go
+  s_e692d7570f4f96::t_78bd8270b13c59 166
+internal/recordingtest/versions.go
+  s_e692d7570f4f96::t_3cde5f5d9b31f4 15-16
+massd/pkg/service/telemetry.go
+  s_e692d7570f4f96::t_78bd8270b13c59 57
+go.sum
+  s_e692d7570f4f96::t_b9442694c541da 132-133,156-157,205-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3f96a3071f94adc4c4c7294b53531ffa3f8ddfb2",
+  "prompts": {},
+  "sessions": {
+    "s_e692d7570f4f96": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2384d-18c0-7250-9d3c-4d2772f788a0",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
