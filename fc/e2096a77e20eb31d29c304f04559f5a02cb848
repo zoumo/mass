@@ -1,0 +1,63 @@
+massd/tests/componentintegration/lifecycle_test.go
+  s_e692d7570f4f96::t_58eef1a8d964ce 193
+massd/tests/testdata/integration/lifecycle-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 16,64-65
+massd/tests/testdata/integration/ticket08-load-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 10,66-67
+massd/examples/sdkprobe/testdata/codex-basic.json
+  s_e692d7570f4f96::t_522737092c18eb 14-16
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_e692d7570f4f96::t_be10c8252dca9f 359-360,372
+massd/tests/testdata/integration/ticket14-codex-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 12-13,43-44
+massd/tests/testdata/integration/history-load-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 10-11,204-205
+massd/tests/testdata/integration/ticket08-lifecycle-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 15,84-85
+massd/tests/testdata/integration/ticket18-approval-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 12-13,54-55
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_e692d7570f4f96::t_522737092c18eb 14,137-140
+internal/testpeer/replay/replay.go
+  s_e692d7570f4f96::t_c3753c31fe9d39 102,104-110
+massd/tests/performance/peer.go
+  s_e692d7570f4f96::t_522737092c18eb 157-158
+  s_e692d7570f4f96::t_ea3c0379a55449 16-17
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_e692d7570f4f96::t_be10c8252dca9f 581,598
+massd/tests/testdata/integration/ticket08-continuity-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 13,106-107
+  s_826b2f2193234f::t_10ebd882690b13 108
+internal/massdtest/fixture/config_peer.go
+  s_e692d7570f4f96::t_522737092c18eb 197-198
+internal/testpeer/codex.go
+  s_e692d7570f4f96::t_c66a5c454d570a 1-13
+massd/examples/sdkprobe/testdata/codex-question.json
+  s_e692d7570f4f96::t_522737092c18eb 14-16
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_e692d7570f4f96::t_c66a5c454d570a 15,177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fce2096a77e20eb31d29c304f04559f5a02cb848",
+  "prompts": {},
+  "sessions": {
+    "s_826b2f2193234f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23852-1c89-71d1-8bcc-7dc77526d087",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_e692d7570f4f96": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2384d-18c0-7250-9d3c-4d2772f788a0",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
