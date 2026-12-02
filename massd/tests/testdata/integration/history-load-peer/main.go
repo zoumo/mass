@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 func main() {
@@ -199,6 +201,8 @@ func main() {
 		case "initialize":
 			respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
+		case "config/read":
+			respond(testpeer.CodexConfigReadResult())
 		case "thread/read":
 			reads++
 			respond(map[string]any{"thread": thread()})

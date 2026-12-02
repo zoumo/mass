@@ -50,7 +50,7 @@ func StartNativeMASSD(t *testing.T, massd string, spec resource.RuntimeSpec) (st
 		// The CLI drains HTTP after the instance settles and closes its RPC connections.
 		case <-time.After(massdserver.ShutdownTimeout + 10*time.Second):
 			_ = cmd.Process.Kill()
-			<-done
+			<-done //nolint:errcheck // The forced-kill exit result is not actionable.
 			data, _ := os.ReadFile(log.Name())
 			t.Errorf("massd did not settle:\n%s", data)
 		}

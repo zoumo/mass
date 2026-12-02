@@ -356,7 +356,8 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 19
+      "ordinal": 19,
+      "delayMs": 250
     },
     {
       "direction": "s2c",
@@ -368,8 +369,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 20,
-      "delayMs": 250
+      "ordinal": 20
     },
     {
       "direction": "c2s",

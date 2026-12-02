@@ -92,7 +92,8 @@ func TestConcurrentCloseCachesSDKFailure(t *testing.T) {
 
 func (s *closeResultSession) Events() (agent.EventStream, error)        { return s, nil }
 func (s *closeResultSession) Next(context.Context) (agent.Event, error) { return agent.Event{}, io.EOF }
-func (s *closeResultSession) Err() error                                { return errors.New("old observation failure") }
+
+func (s *closeResultSession) Err() error { return errors.New("old observation failure") }
 
 func TestCloseAfterNaturalEOFSettlesDrainedOwnership(t *testing.T) {
 	native := &closeResultSession{}
@@ -117,8 +118,8 @@ func TestTerminalCloseRequiresEventDrainBeforeStop(t *testing.T) {
 	pipe := events.NewEventPipe(1)
 	driver := &Driver{provider: provider, pipe: pipe, sessions: map[string]*session{"native": {native: native}}, cancel: func() {}}
 	control := events.LoadControl{
-		StreamRoute: events.StreamRoute{Namespace: "one", SessionName: "ended", SessionID: "native", Source: events.NewSource()},
-		LoadID:      "load", Phase: "failed",
+		Namespace: "one", SessionName: "ended", SessionID: "native", Source: events.NewSource(),
+		LoadID: "load", Phase: "failed",
 	}
 	require.NoError(t, pipe.SendLoadControl(t.Context(), control))
 	_, err := pipe.Next(t.Context())

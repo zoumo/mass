@@ -967,13 +967,13 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			if err := s.commitHistory(e); err != nil {
 				s.telemetry.recordEventFailure(ctx, "history_commit")
 				s.fail(l, fmt.Errorf("history commit failed: %w", err))
-				s.failLoad(ctx, run, l, "failed", err)
 				s.mu.Lock()
 				l.commitErr = err
 				if l.load != nil {
 					close(l.load.deliveryFailed)
 				}
 				s.mu.Unlock()
+				s.failLoad(ctx, run, l, "failed", err)
 				for {
 					response := <-l.retry
 					err = s.reconcileEvent(e)

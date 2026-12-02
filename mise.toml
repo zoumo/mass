@@ -1,8 +1,8 @@
 min_version = "2026.5.3"
 
 [tools]
-go = "1.26.10"
-golangci-lint = "2.12.2"
+go = "1.27.4"
+golangci-lint = "2.15.0"
 node = "24.21.0"
 
 [env]

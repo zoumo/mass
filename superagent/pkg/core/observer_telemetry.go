@@ -192,8 +192,7 @@ func readObserverOTLP(w http.ResponseWriter, r *http.Request) ([]byte, int) {
 	if err == nil {
 		return payload, http.StatusOK
 	}
-	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return nil, http.StatusRequestEntityTooLarge
 	}
 	return nil, http.StatusBadRequest

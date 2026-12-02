@@ -349,10 +349,11 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 		}
 		prompt += "\nConfigured Issue Agent templates\n" + string(raw)
 	}
-	spec := resource.SessionSpec{RuntimeRef: b.RuntimeRef, SessionSpec: runtime.SessionSpec{
-		Config: b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
+	spec := resource.SessionSpec{
+		RuntimeRef: b.RuntimeRef,
+		Config:     b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
 		Tools: &runtime.ToolOptions{Elicitation: new(false)},
-	}}
+	}
 	if err := c.applySessionTools(b, &spec); err != nil {
 		return resource.SessionSpec{}, err
 	}
@@ -761,12 +762,10 @@ func errorCode(err error) string {
 	if err == nil {
 		return ""
 	}
-	var op *runtime.OperationError
-	if errors.As(err, &op) {
+	if op, ok := errors.AsType[*runtime.OperationError](err); ok {
 		return op.Code
 	}
-	var e *Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*Error](err); ok {
 		return e.Code
 	}
 	return "unavailable"

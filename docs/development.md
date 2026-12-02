@@ -34,8 +34,8 @@ are skipped. External links are allowed. The check runs offline as part of
 ## Check the TypeSpec contracts
 
 MASS uses the SDK's capability, tool, and event contracts. The current Go module is
-`v0.2.1-0.20261201144351-8836904ab66b`, from SDK commit
-[`8836904ab66b`](https://github.com/zoumo/agent-sdk-go/commit/8836904ab66beabf858dd16fe4f5593f1e7902ca).
+`v0.2.1-0.20261202192021-3e0fde54dc79`, from SDK commit
+[`3e0fde54`](https://github.com/zoumo/agent-sdk-go/commit/3e0fde54dc7953b6bdd82b52d80dbd35afcc39cd).
 From the MASS repository root, install the TypeSpec package from the SDK version
 selected by `go.mod` and install the compiler.
 

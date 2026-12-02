@@ -21,11 +21,11 @@ var (
 // NewOpenObserveTraceClient accepts a validated URL for the organization API.
 func NewOpenObserveTraceClient(endpoint *url.URL, stream string, auth BasicAuth) (*TraceClient, error) {
 	path := strings.TrimRight(endpoint.EscapedPath(), "/")
-	index := strings.LastIndex(path, "/api/")
-	if index < 0 {
+	_, after, ok := strings.CutLast(path, "/api/")
+	if !ok {
 		return nil, errors.New("endpoint must end in /api/<organization>")
 	}
-	organization, err := url.PathUnescape(path[index+len("/api/"):])
+	organization, err := url.PathUnescape(after)
 	if err != nil || organization == "" || organization == "." || organization == ".." || strings.Contains(organization, "/") {
 		return nil, errors.New("endpoint must end in /api/<organization>")
 	}

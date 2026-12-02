@@ -115,6 +115,39 @@ func TestCodexResolvedRequestReleasesPendingState(t *testing.T) {
 	assert.Equal(t, strings.Join(append(append([]string{}, wires...), ""), "\n"), output)
 }
 
+func TestCodexConfigReadProbePreservesStrictWorkFrames(t *testing.T) {
+	document := scripted("codex", []scenario.Direction{
+		scenario.ClientToServer,
+		scenario.ServerToClient,
+		scenario.ClientToServer,
+		scenario.ServerToClient,
+	}, []string{
+		`{"id":1,"method":"initialize","params":{}}`,
+		`{"id":1,"result":{}}`,
+		`{"id":2,"method":"thread/start","params":{"cwd":"/work"}}`,
+		`{"id":2,"result":{}}`,
+	})
+	input := `{"id":"live-init","method":"initialize","params":{}}` + "\n" +
+		`{"id":"live-config","method":"config/read","params":{"cwd":"/work"}}` + "\n" +
+		`{"id":"live-thread","method":"thread/start","params":{"cwd":"/work"}}` + "\n"
+	var output bytes.Buffer
+	err := Run(t.Context(), document, scenario.Limits{}, strings.NewReader(input), &output)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Join([]string{
+		`{"id":"live-init","result":{}}`,
+		`{"id":"live-config","result":{"config":{"features":{"multi_agent_v2":false}}}}`,
+		`{"id":"live-thread","result":{}}`,
+		"",
+	}, "\n"), output.String())
+
+	var duplicate bytes.Buffer
+	duplicateInput := `{"id":"live-init","method":"initialize","params":{}}` + "\n" +
+		`{"id":"first","method":"config/read","params":{}}` + "\n" +
+		`{"id":"second","method":"config/read","params":{}}` + "\n"
+	err = Run(t.Context(), document, scenario.Limits{}, strings.NewReader(duplicateInput), &duplicate)
+	require.ErrorContains(t, err, "duplicate config/read compatibility probe")
+}
+
 func TestCodexStrictFailures(t *testing.T) {
 	request := `{"id":1,"method":"one","params":{"x":1}}`
 	response := `{"id":1,"result":{}}`

@@ -39,7 +39,7 @@ func (d *defaultsLoadDriver) LoadSession(ctx context.Context, id string, address
 	d.specs <- spec
 	source := events.NewSource()
 	resumed := &events.ResumedSession{SessionID: id, EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}}
-	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	control := events.LoadControl{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source, LoadID: loadID, Phase: "started", ResumedSession: resumed}
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
 	}

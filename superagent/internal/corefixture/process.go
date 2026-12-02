@@ -196,7 +196,7 @@ func (p *Process) WaitStopped(t *testing.T, kill bool) {
 		}
 	case <-time.After(15 * time.Second):
 		_ = p.Cmd.Process.Kill()
-		<-p.Done
+		<-p.Done //nolint:errcheck // The forced-kill exit result is not actionable.
 		t.Error("Core process failed to exit before the deadline")
 	}
 	p.Stopped = true

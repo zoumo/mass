@@ -135,7 +135,7 @@ func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (
 	}
 	item := OutboxItem{
 		ID: id, MessageID: message.ID, Content: req.Content, BlockerRef: req.BlockerRef,
-		OutboxState: OutboxState{Status: "pending"},
+		Status: "pending",
 	}
 	content, err := json.Marshal(item.Content)
 	if err != nil {

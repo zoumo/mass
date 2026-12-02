@@ -163,7 +163,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				}
 				wire := filepath.Join(native, "wire.jsonl")
 				require.NoFileExists(t, wire)
-				spec := resource.SessionSpec{RuntimeRef: kind, SessionSpec: runtime.SessionSpec{Cwd: work}}
+				spec := resource.SessionSpec{RuntimeRef: kind, Cwd: work}
 				expected := agent.PermissionPresetFullAccess
 				if scenario.preset != "" {
 					spec.Config = &runtime.InitialSessionConfig{PermissionPreset: scenario.preset}

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 func main() {
@@ -38,6 +40,8 @@ func main() {
 		case "initialize":
 			reply(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
+		case "config/read":
+			reply(testpeer.CodexConfigReadResult())
 		case "thread/start":
 			opened++
 			id := fmt.Sprintf("native-%d", opened)

@@ -194,6 +194,8 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			}
 			respond(map[string]any{"status": "ok", "session_id": p.ID, "cwd": cwd})
 		case "initialized":
+		case "config/read":
+			respond(testpeer.CodexConfigReadResult())
 		case "thread/start", "thread/resume":
 			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": p.CWD, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": p.ID, "status": map[string]any{"type": "idle"}}})

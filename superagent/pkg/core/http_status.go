@@ -102,11 +102,11 @@ func (s *Server) stackStatus(ctx context.Context) stackStatus {
 		observedAt := time.Now().UTC()
 		status.Core = coreComponentStatus{CoreStatus: health, ObservedAt: &observedAt}
 	} else {
-		status.Core = coreComponentStatus{CoreStatus: CoreStatus{
+		status.Core = coreComponentStatus{
 			Status: "unavailable", Ingress: "unavailable",
 			TopicStates: map[string]int{}, IssueStates: map[string]int{}, EventStates: map[string]int{},
 			OutboxStates: map[string]int{}, ScheduledTaskStates: map[string]int{},
-		}}
+		}
 	}
 	probes.Wait()
 	for _, state := range []string{status.Core.Status, status.Massd.Status, status.Triggers.GitHub.Status, status.Triggers.DWS.Status} {

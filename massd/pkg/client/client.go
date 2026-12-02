@@ -374,8 +374,7 @@ func (c *Client) callError(ctx context.Context, stream *rpcStream, err error) er
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return ctxErr
 	}
-	var rpcErr *rpc2.Error
-	if errors.As(err, &rpcErr) {
+	if rpcErr, ok := errors.AsType[*rpc2.Error](err); ok {
 		if rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil && len(*rpcErr.Data) > 0 {
 			var operation runtime.OperationError
 			if json.Unmarshal(*rpcErr.Data, &operation) == nil && operation.Code != "" {

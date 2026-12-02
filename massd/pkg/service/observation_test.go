@@ -18,7 +18,8 @@ import (
 
 type eofObservationSession struct{ agent.Session }
 
-func (eofObservationSession) Events() (agent.EventStream, error)        { return eofObservationSession{}, nil }
+func (eofObservationSession) Events() (agent.EventStream, error) { return eofObservationSession{}, nil }
+
 func (eofObservationSession) Next(context.Context) (agent.Event, error) { return agent.Event{}, io.EOF }
 
 func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {

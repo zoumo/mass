@@ -177,15 +177,13 @@ func (a *githubAPI) query(ctx context.Context, query any, variables map[string]a
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	var status githubHTTPError
-	var wrapped *url.Error
-	if errors.As(err, &status) {
+	if status, ok := errors.AsType[githubHTTPError](err); ok {
 		return status
 	}
 	if errors.Is(err, errGitHubRateLimited) {
 		return errGitHubRateLimited
 	}
-	if errors.As(err, &wrapped) {
+	if wrapped, ok := errors.AsType[*url.Error](err); ok {
 		// This error originated in the transport and has been sanitized.
 		switch wrapped.Err.Error() {
 		case "github_request_failed", "github_invalid_response", "github_graphql_error":

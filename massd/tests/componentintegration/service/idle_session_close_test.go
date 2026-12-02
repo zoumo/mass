@@ -930,7 +930,7 @@ func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address r
 	d.source = source
 	d.mu.Unlock()
 	resumed := &events.ResumedSession{SessionID: id, EffectiveTools: agent.EffectiveTools{Elicitation: false}}
-	control := events.LoadControl{StreamRoute: events.StreamRoute{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source}, LoadID: loadID, Phase: "started", ResumedSession: resumed}
+	control := events.LoadControl{Namespace: address.Namespace, SessionName: address.SessionName, SessionID: id, Source: source, LoadID: loadID, Phase: "started", ResumedSession: resumed}
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
 	}

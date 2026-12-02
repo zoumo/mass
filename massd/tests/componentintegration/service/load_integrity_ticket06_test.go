@@ -204,6 +204,24 @@ func (h *ticket06AppendFailure) Append(id string, records []events.SessionEvent)
 	return h.EventStore.Append(id, records)
 }
 
+type holdFailedHistoryStatus struct {
+	metastore.MetaStore
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (m *holdFailedHistoryStatus) UpdateSession(r resource.Session) (resource.Session, error) {
+	saved, err := m.MetaStore.UpdateSession(r)
+	if err == nil && r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase == "failed" {
+		m.once.Do(func() {
+			close(m.entered)
+			<-m.release
+		})
+	}
+	return saved, err
+}
+
 func TestTicket06AppendFailureRequiresExplicitOriginalUUIDSettlement(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
@@ -227,6 +245,42 @@ func TestTicket06AppendFailureRequiresExplicitOriginalUUIDSettlement(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "failed", r.Status.HistoryLoad.Phase)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
+}
+
+func TestTicket06AppendFailureExposesCommitBeforeFailedStatus(t *testing.T) {
+	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	hold := &holdFailedHistoryStatus{
+		MetaStore: st.Meta,
+		entered:   make(chan struct{}),
+		release:   make(chan struct{}),
+	}
+	svc, d := ticket06FaultService(t, hold, &ticket06AppendFailure{EventStore: st.Events})
+	_, b := ticket06FaultLoad(t, svc, d)
+	ref := resource.SessionRef{SessionID: b.id}
+	require.NoError(t, d.emit(ticket06FaultContext(t), b, "saved", events.AgentMessage{MessageID: "saved", Content: []events.ContentBlock{events.Text("original fact")}}, true))
+
+	select {
+	case <-hold.entered:
+	case <-ticket06FaultContext(t).Done():
+		t.Fatal("history failure status was not written")
+	}
+	ctx := ticket06FaultContext(t)
+	reconciled := make(chan error, 1)
+	go func() { reconciled <- svc.ReconcileHistory(ctx, ref) }()
+	select {
+	case err := <-reconciled:
+		t.Fatalf("reconciliation ran before the failed status write returned: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(hold.release)
+	select {
+	case err := <-reconciled:
+		require.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("explicit reconciliation did not settle")
+	}
 }
 
 type rejectLoadCompletion struct{ metastore.MetaStore }

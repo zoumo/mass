@@ -393,13 +393,11 @@ func (chat chatSession) prompt(ctx context.Context, state events.SessionState, i
 }
 
 func (s *Server) failSessionChat(w http.ResponseWriter, err error) {
-	var operation *runtime.OperationError
-	if errors.As(err, &operation) {
+	if operation, ok := errors.AsType[*runtime.OperationError](err); ok {
 		err = problem(operation.Code, operation.Message)
 	}
 	if errorCode(err) == "outcome_unknown" {
-		var failure *Error
-		if errors.As(err, &failure) {
+		if failure, ok := errors.AsType[*Error](err); ok {
 			s.write(w, http.StatusServiceUnavailable, coreHTTPError{Error: failure})
 			return
 		}

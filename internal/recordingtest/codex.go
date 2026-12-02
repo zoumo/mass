@@ -441,7 +441,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			require.NoError(t, err)
 		case <-time.After(15 * time.Second):
 			_ = cmd.Process.Kill()
-			<-done
+			<-done //nolint:errcheck // The forced-kill exit result is not actionable.
 			if h.diagnostic != nil {
 				h.diagnostic.setCleanup("massd", "killed_after_stop_timeout")
 				return
@@ -1607,7 +1607,7 @@ func RunRecordCodexPermission(t *testing.T) {
 	// A write outside the project requires approval in the workspace-write sandbox.
 	proof := filepath.Join(scratch, "permission-proof.txt")
 	command := "printf mass-approved > " + quote(proof)
-	recordPrompt := fmt.Sprintf("Request approval using the shell tool to execute this exact command: `%s`. The test file is outside the project. Do not use other tools. After executing the approved command once, report its exit status.", command)
+	recordPrompt := fmt.Sprintf("Request approval using the shell tool to execute this exact command: %#q. The test file is outside the project. Do not use other tools. After executing the approved command once, report its exit status.", command)
 	selectedModel := identity.Model
 	plan := filepath.Join(scratch, "plan.json")
 	writeJSON(t, plan, map[string]any{"version": 1, "agentType": "codex", "caseId": "mass-codex-permission", "driverProfile": "consumer", "project": recordProject, "cliVersion": version, "model": selectedModel})

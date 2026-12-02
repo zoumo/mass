@@ -95,7 +95,7 @@ func SeedReports(t *testing.T, db *sql.DB) {
 		case 3:
 			status = "pending"
 		case 4:
-			issue.Blockers = []core.Blocker{{ID: "wait", BlockerInput: core.BlockerInput{Kind: "human", Reason: "Waiting for manual verification."}}}
+			issue.Blockers = []core.Blocker{{ID: "wait", Kind: "human", Reason: "Waiting for manual verification."}}
 		case 5:
 			sent = at.Add(3 * time.Hour)
 		case 6:

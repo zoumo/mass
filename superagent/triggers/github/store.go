@@ -89,7 +89,7 @@ func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), 
 // Ent statements and composite-key SQL must share the same physical transaction
 // on the database's single connection. The caller owns the transaction lifecycle.
 func githubTransactionEntities(tx *sql.Tx) *githubent.Client {
-	return githubent.NewClient(githubent.Driver(githubEntTxDriver{Conn: entsql.Conn{ExecQuerier: tx}}))
+	return githubent.NewClient(githubent.Driver(githubEntTxDriver{ExecQuerier: tx}))
 }
 
 type githubEntTxDriver struct{ entsql.Conn }

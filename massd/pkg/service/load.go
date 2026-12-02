@@ -167,8 +167,7 @@ func (s *Service) writeLoad(l *lane) error {
 }
 
 func loadError(err error) *runtime.OperationError {
-	var public *runtime.OperationError
-	if errors.As(err, &public) {
+	if public, ok := errors.AsType[*runtime.OperationError](err); ok {
 		v := *public
 		return &v
 	}

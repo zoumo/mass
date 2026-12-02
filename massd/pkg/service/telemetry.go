@@ -54,8 +54,7 @@ func providerAttribute(provider string) attribute.KeyValue {
 }
 
 func operationOutcome(err error) string {
-	var op *runtime.OperationError
-	if errors.As(err, &op) {
+	if op, ok := errors.AsType[*runtime.OperationError](err); ok {
 		switch op.Code {
 		case "outcome_unknown", "unavailable", "resource_exhausted":
 			return op.Code

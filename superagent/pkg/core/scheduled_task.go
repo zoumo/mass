@@ -197,11 +197,9 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 			return nil, err
 		}
 		task := scheduledTaskRecord{
-			ScheduledTask: ScheduledTask{
-				Schedule: r.Schedule, Content: r.Content, Status: scheduledTaskActive,
-				NextRunAt: next.UTC().Format(utcTimestamp), Revision: 1,
-				CreatedAt: at.Format(utcTimestamp), UpdatedAt: at.Format(utcTimestamp),
-			},
+			Schedule: r.Schedule, Content: r.Content, Status: scheduledTaskActive,
+			NextRunAt: next.UTC().Format(utcTimestamp), Revision: 1,
+			CreatedAt: at.Format(utcTimestamp), UpdatedAt: at.Format(utcTimestamp),
 			anchor: at,
 		}
 		if b.Role != "operator" {

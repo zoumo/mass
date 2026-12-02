@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 func main() {
@@ -49,6 +51,8 @@ func main() {
 		case "initialize":
 			reply(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
+		case "config/read":
+			reply(testpeer.CodexConfigReadResult())
 		case "thread/start":
 			var params struct{ Cwd string }
 			if err := json.Unmarshal(v.Params, &params); err != nil {

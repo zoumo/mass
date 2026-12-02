@@ -64,8 +64,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpMaxRequestBytes))
 	if err != nil {
 		observe()
-		var limit *http.MaxBytesError
-		if errors.As(err, &limit) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 		} else {
 			s.fail(w, problem("invalid_argument", "cannot read MCP request"))

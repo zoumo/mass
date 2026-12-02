@@ -101,8 +101,7 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 				require.ErrorAs(t, err, &public)
 				require.Equal(t, tc.code, public.Code)
 				require.NotContains(t, public.Message, "SECRET")
-				var sdk *agent.Error
-				if errors.As(tc.err, &sdk) {
+				if sdk, ok := errors.AsType[*agent.Error](tc.err); ok {
 					require.Equal(t, sdk.Reason, public.Reason)
 					var retained *agent.Error
 					require.ErrorAs(t, err, &retained)
