@@ -43,7 +43,7 @@ func TestCoreTelemetryExportsProcessMetrics(t *testing.T) {
 		t.Setenv("OTEL_METRICS_EXPORTER", exporter)
 		telemetry, err := newTelemetryRuntime(t.Context(), logger)
 		require.NoError(t, err)
-		telemetry.shutdown()
+		telemetry.shutdown(t.Context())
 		if exporter == "none" {
 			require.Nil(t, telemetry.options.Metrics)
 			require.Empty(t, received)

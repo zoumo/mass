@@ -37,7 +37,7 @@ func (c Component) Check(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	paths := c.Describe()
-	if err := triggerdb.CheckDestination(paths.DatabasePath, dwsDatabaseIdentity(d)); err != nil {
+	if err := triggerdb.CheckDestination(ctx, paths.DatabasePath, dwsDatabaseIdentity(d)); err != nil {
 		return err
 	}
 	info, err := os.Stat(paths.FeedbackPath)

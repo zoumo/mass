@@ -60,7 +60,7 @@ type feedbackWorker struct {
 	state    feedbackState
 }
 
-func openFeedback(c dwsConfig, queue dwsQueue, core *coreclient.Client, evidence *sendEvidenceStore, log func(string, string)) (*feedbackWorker, func(), error) {
+func openFeedback(ctx context.Context, c dwsConfig, queue dwsQueue, core *coreclient.Client, evidence *sendEvidenceStore, log func(string, string)) (*feedbackWorker, func(), error) {
 	path := c.feedbackPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, errors.New("cannot create DWS feedback state directory")
@@ -102,7 +102,7 @@ func openFeedback(c dwsConfig, queue dwsQueue, core *coreclient.Client, evidence
 		if record.Phase != feedbackAwaiting {
 			continue
 		}
-		rejected, err := queue.rejected(record.Channel.MessageID)
+		rejected, err := queue.rejected(ctx, record.Channel.MessageID)
 		if err != nil {
 			closeLock()
 			return nil, nil, errors.New("cannot read DWS queue admission for feedback")

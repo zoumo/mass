@@ -49,12 +49,12 @@ func lockTriggerDatabase(path string) (canonical string, unlock func(), err erro
 	return path, unlock, nil
 }
 
-func Open(path string, identity Identity, schema string) (*sql.DB, func(), error) {
+func Open(ctx context.Context, path string, identity Identity, schema string) (*sql.DB, func(), error) {
 	path, unlock, err := lockTriggerDatabase(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	db, err := openLockedTriggerDatabase(path, identity, schema)
+	db, err := openLockedTriggerDatabase(ctx, path, identity, schema)
 	if err != nil {
 		unlock()
 		return nil, nil, err
@@ -66,7 +66,7 @@ func Open(path string, identity Identity, schema string) (*sql.DB, func(), error
 }
 
 // The caller owns the destination lock or provides a private temporary path.
-func openLockedTriggerDatabase(path string, identity Identity, schema string) (*sql.DB, error) {
+func openLockedTriggerDatabase(ctx context.Context, path string, identity Identity, schema string) (*sql.DB, error) {
 	version := 0
 	created, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	switch {
@@ -80,7 +80,7 @@ func openLockedTriggerDatabase(path string, identity Identity, schema string) (*
 		if err := checkTriggerDatabaseFile(path); err != nil {
 			return nil, err
 		}
-		version, err = checkTriggerDatabase(path, identity)
+		version, err = checkTriggerDatabase(ctx, path, identity)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +97,7 @@ func openLockedTriggerDatabase(path string, identity Identity, schema string) (*
 		return nil, errors.New("cannot open Trigger database")
 	}
 	db.SetMaxOpenConns(1)
-	if err := initializeTriggerDatabase(db, identity, schema, version); err != nil {
+	if err := initializeTriggerDatabase(ctx, db, identity, schema, version); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -121,14 +121,13 @@ func checkTriggerDatabaseFile(path string) error {
 }
 
 // Probe the existing file without creating or altering SQLite sidecars.
-func checkTriggerDatabase(path string, identity Identity) (int, error) {
+func checkTriggerDatabase(ctx context.Context, path string, identity Identity) (int, error) {
 	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&immutable=1"}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return 0, errors.New("cannot inspect Trigger database")
 	}
 	defer db.Close()
-	ctx := context.Background()
 	var applicationID, version int
 	if db.QueryRowContext(ctx, "PRAGMA application_id").Scan(&applicationID) != nil ||
 		db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version) != nil {
@@ -166,51 +165,51 @@ func checkTriggerDatabase(path string, identity Identity) (int, error) {
 	return version, nil
 }
 
-func initializeTriggerDatabase(db *sql.DB, identity Identity, schema string, version int) error {
+func initializeTriggerDatabase(ctx context.Context, db *sql.DB, identity Identity, schema string, version int) error {
 	// Store the identity and schema in the main file before enabling WAL so
 	// the next startup can verify the version even after an unclean exit.
 	if version == 0 {
-		if err := createTriggerSchema(db, identity, schema); err != nil {
+		if err := createTriggerSchema(ctx, db, identity, schema); err != nil {
 			return err
 		}
 	} else if version != identity.Version {
 		// The immutable startup probe reads only the main file. Checkpoint
 		// existing queue writes and commit the upgrade there before enabling WAL.
 		var mode string
-		if err := db.QueryRowContext(context.Background(), "PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
+		if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
 			return errors.New("cannot prepare Trigger database upgrade")
 		}
 		if err := Transaction(db, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(context.Background(), identity.UpgradePrevious+fmt.Sprintf("\nPRAGMA user_version = %d", identity.Version))
+			_, err := tx.ExecContext(ctx, identity.UpgradePrevious+fmt.Sprintf("\nPRAGMA user_version = %d", identity.Version))
 			return err
 		}); err != nil {
 			return errors.New("cannot upgrade Trigger database")
 		}
 	}
 	var journal string
-	if err := db.QueryRowContext(context.Background(), "PRAGMA journal_mode = WAL").Scan(&journal); err != nil || journal != "wal" {
+	if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = WAL").Scan(&journal); err != nil || journal != "wal" {
 		return errors.New("cannot enable WAL for Trigger database")
 	}
 	return nil
 }
 
-func createTriggerSchema(db *sql.DB, identity Identity, schema string) error {
+func createTriggerSchema(ctx context.Context, db *sql.DB, identity Identity, schema string) error {
 	err := Transaction(db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(context.Background(), `CREATE TABLE trigger_identity (
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE trigger_identity (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
 			source TEXT NOT NULL,
 			account_id TEXT NOT NULL
 		)`); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(context.Background(), `INSERT INTO trigger_identity VALUES (1, ?, ?)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO trigger_identity VALUES (1, ?, ?)`,
 			identity.Source, identity.AccountID); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(context.Background(), schema); err != nil {
+		if _, err := tx.ExecContext(ctx, schema); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(context.Background(), fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", identity.ApplicationID, identity.Version))
+		_, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA application_id = %d; PRAGMA user_version = %d", identity.ApplicationID, identity.Version))
 		return err
 	})
 	if err != nil {
@@ -220,6 +219,8 @@ func createTriggerSchema(db *sql.DB, identity Identity, schema string) error {
 }
 
 // Transactions finish durably even when the Trigger is shutting down.
+//
+//nolint:contextcheck // Trigger transactions intentionally detach from shutdown contexts.
 func Transaction(db *sql.DB, apply func(*sql.Tx) error) error {
 	tx, err := db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -244,7 +245,7 @@ func CheckParent(path string) error {
 	}
 }
 
-func CheckDestination(path string, identity Identity) error {
+func CheckDestination(ctx context.Context, path string, identity Identity) error {
 	if err := CheckParent(path); err != nil {
 		return fmt.Errorf("databasePath: %w", err)
 	}
@@ -257,6 +258,6 @@ func CheckDestination(path string, identity Identity) error {
 		}
 		return errors.New("cannot inspect Trigger database")
 	}
-	_, err := checkTriggerDatabase(path, identity)
+	_, err := checkTriggerDatabase(ctx, path, identity)
 	return err
 }

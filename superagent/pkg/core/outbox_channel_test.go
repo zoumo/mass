@@ -10,7 +10,7 @@ import (
 
 func TestOutboxDeliveryQueryPlan(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	db := store.db

@@ -52,7 +52,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	stop := context.AfterFunc(s.observerLife, cancel)
+	stop := context.AfterFunc(s.observerLife, cancel) //nolint:contextcheck // live observation is server-scoped
 	defer stop()
 	c, err := s.massClient()
 	if err != nil {

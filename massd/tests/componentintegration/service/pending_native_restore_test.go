@@ -458,7 +458,7 @@ func (d *pendingRestoreDriver) ResumeSession(ctx context.Context, id string, a r
 	if err != nil {
 		return runtime.DriverSession{}, err
 	}
-	if err := d.pipe.Send(context.Background(), fact); err != nil {
+	if err := d.pipe.Send(context.WithoutCancel(ctx), fact); err != nil {
 		return runtime.DriverSession{}, err
 	}
 	return runtime.DriverSession{SessionID: id, Source: source}, nil

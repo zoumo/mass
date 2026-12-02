@@ -18,7 +18,7 @@ func (c Component) InspectEvidence(w io.Writer) error {
 	if err := d.resolveProfile(context.Background()); err != nil {
 		return err
 	}
-	queue, closeQueue, err := openDWSQueue(d)
+	queue, closeQueue, err := openDWSQueue(context.Background(), d)
 	if err != nil {
 		return err
 	}
@@ -84,7 +84,7 @@ func (c Component) ReleaseInput(nativeID, reason string) error {
 	if err := d.resolveProfile(context.Background()); err != nil {
 		return err
 	}
-	queue, closeQueue, err := openDWSQueue(d)
+	queue, closeQueue, err := openDWSQueue(context.Background(), d)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func (c Component) DismissSend(attemptID, reason string) error {
 	if err := d.resolveProfile(context.Background()); err != nil {
 		return err
 	}
-	_, closeQueue, err := openDWSQueue(d)
+	_, closeQueue, err := openDWSQueue(context.Background(), d)
 	if err != nil {
 		return err
 	}

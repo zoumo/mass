@@ -117,7 +117,7 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 		l.releasing = true
 		run.lanes[native.SessionID] = l
 		if fresh {
-			go s.process(run, l)
+			go s.process(context.WithoutCancel(ctx), run, l)
 		}
 	} else if !l.source.SameRun(native.Source) {
 		s.mu.Unlock()

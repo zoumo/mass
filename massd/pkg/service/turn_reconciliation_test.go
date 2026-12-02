@@ -54,7 +54,7 @@ func turnReconciliationFixture(t *testing.T, d *turnReconciliationDriver) (*Serv
 	l := &lane{source: source, session: saved, queue: make(chan delivery, 2), done: make(chan struct{})}
 	run := &runBinding{driver: d, started: true, done: make(chan struct{}), lanes: map[string]*lane{saved.Status.SessionID: l}}
 	s := &Service{meta: st.Meta, runs: map[string]*runBinding{"agent": run}, sessionOps: map[string]*sessionOperation{}}
-	go s.process(run, l)
+	go s.process(t.Context(), run, l)
 	t.Cleanup(func() {
 		close(run.done)
 		close(l.queue)
@@ -86,7 +86,7 @@ func TestObservationReconcilesTerminalTurnBeforeRelease(t *testing.T) {
 			}
 			observation := failedObservation{done: make(chan struct{})}
 			native.Observation = observation
-			s.watchObservation(run, l, native)
+			s.watchObservation(t.Context(), run, l, native)
 			close(observation.done)
 			select {
 			case <-reached:

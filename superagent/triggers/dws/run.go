@@ -66,7 +66,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		return err
 	}
 	defer closeOwner()
-	queue, closeQueue, err := openDWSQueue(c)
+	queue, closeQueue, err := openDWSQueue(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -75,7 +75,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	if err != nil {
 		return err
 	}
-	backlog, failed, err := queue.counts()
+	backlog, failed, err := queue.counts(ctx)
 	if err != nil {
 		return errors.New("database_read_failed")
 	}
@@ -116,7 +116,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		defer logMu.Unlock()
 		trigger.WriteDiagnostic(enc, map[string]any{"event": kind, "reason": reason, "state": st.get()})
 	}
-	feedback, closeFeedback, err := openFeedback(c, queue, core, evidence, emit)
+	feedback, closeFeedback, err := openFeedback(ctx, c, queue, core, evidence, emit)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	}()
 	egressCtx, stopEgress := context.WithCancel(ctx)
 	defer stopEgress()
-	drain, cancelDrain := context.WithCancel(context.Background())
+	drain, cancelDrain := context.WithCancel(context.WithoutCancel(ctx))
 	egressDone := make(chan struct{})
 	go func() {
 		defer close(egressDone)
@@ -154,7 +154,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			emit("outbox_shutdown_unconfirmed", "deadline")
 		}
 	}()
-	consumerCtx, cancelConsumers := context.WithCancel(context.Background())
+	consumerCtx, cancelConsumers := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelConsumers()
 	incoming := make(chan input)
 	var consumers sync.WaitGroup
@@ -174,7 +174,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			go consume(consumerCtx, c, i, target, incoming, &consumers)
 		}
 	}
-	requestCtx, cancelRequests := context.WithCancel(context.Background())
+	requestCtx, cancelRequests := context.WithCancel(context.WithoutCancel(ctx))
 	var requests sync.WaitGroup
 	defer func() {
 		cancelRequests()
@@ -239,7 +239,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 		if backlog > 0 && !active && retry == nil {
 			held := 0
 			for cursor := int64(0); !active; {
-				items, err := queue.pending(cursor)
+				items, err := queue.pending(ctx, cursor)
 				if err != nil {
 					return queueFailed("database_read_failed")
 				}
@@ -251,7 +251,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						held++
 						continue
 					case "outbound_echo":
-						if err := queue.finish(item.sequence, "outbound_echo"); err != nil {
+						if err := queue.finish(ctx, item.sequence, "outbound_echo"); err != nil {
 							return queueFailed("database_write_failed")
 						}
 						backlog--
@@ -260,7 +260,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						continue
 					}
 					if !item.submission.Prepared && item.submission.Quote != nil {
-						waiting, err := queue.pendingParent(*item.submission.Quote, item.sequence)
+						waiting, err := queue.pendingParent(ctx, *item.submission.Quote, item.sequence)
 						if err != nil {
 							return queueFailed("database_read_failed")
 						}
@@ -348,7 +348,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 					emit("input_rejected", err.Error())
 					continue
 				}
-				inserted, err := queue.enqueue(item, observedAt)
+				inserted, err := queue.enqueue(ctx, item, observedAt)
 				if errors.Is(err, errDWSQueueConflict) {
 					st.update(func(s *statusSnapshot) {
 						s.Rejected++
@@ -395,7 +395,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 				return queueFailed(result.localError)
 			}
 			if result.filtered != "" {
-				if err := queue.finish(head.sequence, ""); err != nil {
+				if err := queue.finish(ctx, head.sequence, ""); err != nil {
 					return queueFailed("database_write_failed")
 				}
 				backlog--
@@ -423,7 +423,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 					stop("feedback_state_failed")
 					return errors.New("cannot record DWS feedback admission")
 				}
-				if err := queue.confirmForwarded(head, time.Now()); err != nil {
+				if err := queue.confirmForwarded(ctx, head, time.Now()); err != nil {
 					return queueFailed("database_write_failed")
 				}
 				backlog--
@@ -447,7 +447,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						backoff = 30 * time.Second
 					}
 				} else {
-					if err := queue.finish(head.sequence, result.Code); err != nil {
+					if err := queue.finish(ctx, head.sequence, result.Code); err != nil {
 						return queueFailed("database_write_failed")
 					}
 					if target := head.submission.nativeReply(); target != nil {
@@ -544,7 +544,7 @@ func forwardDWS(ctx context.Context, c dwsConfig, core *coreclient.Client, queue
 			return result
 		}
 		var err error
-		s, err = queue.prepare(item, thread, outboxID)
+		s, err = queue.prepare(ctx, item, thread, outboxID)
 		if err != nil {
 			result.localError = "database_write_failed"
 			return result

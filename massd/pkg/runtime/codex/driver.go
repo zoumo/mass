@@ -323,7 +323,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	keep := false
 	defer func() {
 		if !keep {
-			_ = native.Close(context.Background())
+			_ = native.Close(dispatchCtx)
 		}
 	}()
 

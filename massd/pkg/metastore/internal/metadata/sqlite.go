@@ -63,6 +63,7 @@ func (d *database) close() error {
 	return err
 }
 
+//nolint:contextcheck // Store initialization uses the metadata store lifetime, not a request.
 func OpenSQLite(dir string, readOnly bool) (*Store, error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("absolute data directory required")

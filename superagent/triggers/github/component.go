@@ -53,7 +53,7 @@ func (c Component) Check(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := triggerdb.CheckDestination(config.DatabasePath, githubDatabaseIdentity(config)); err != nil {
+	if err := triggerdb.CheckDestination(ctx, config.DatabasePath, githubDatabaseIdentity(config)); err != nil {
 		return err
 	}
 	if _, _, _, err := api.notificationPage(ctx, time.Time{}, 1, 1); err != nil {

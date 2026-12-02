@@ -163,7 +163,7 @@ func startCUACoreWithRelay(t *testing.T, relayURL string, idle time.Duration) (*
 			_ = server.Shutdown(context.Background())
 			t.Fatal(err)
 		}
-		server.cua = newCUAHTTP(server.store, idle, server.cua.relay)
+		server.cua = newCUAHTTP(t.Context(), server.store, idle, server.cua.relay)
 	}
 	serveDone := make(chan error, 1)
 	go func() { serveDone <- server.Serve() }()

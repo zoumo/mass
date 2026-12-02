@@ -45,8 +45,7 @@ type githubCISignal struct {
 	Event      string `json:"event,omitempty"`
 }
 
-func trackGitHubPull(tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
-	ctx := context.Background()
+func trackGitHubPull(ctx context.Context, tx *sql.Tx, repo string, pull githubPullRecord, enabled time.Time) error {
 	scope := githubTrackedPrefix + strconv.Itoa(pull.Number)
 	var previous []byte
 	err := tx.QueryRowContext(ctx, `SELECT data FROM github_snapshots WHERE repository = ? AND scope = ? AND object_key = ?`,

@@ -87,6 +87,7 @@ func (s *rpcEndpoint) handle(w http.ResponseWriter, r *http.Request) {
 	_ = s.attach(stream, true)
 }
 
+//nolint:contextcheck // A WebSocket connection outlives the HTTP upgrade request.
 func (s *rpcEndpoint) attach(stream *rpcwire.Stream, external bool) error {
 	ctx, cancel := context.WithCancel(s.life)
 	rpcConnection := &rpcConnection{

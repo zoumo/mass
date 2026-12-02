@@ -56,7 +56,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 			if errors.Is(result, context.Canceled) {
 				phase = "canceled"
 			}
-			_ = d.sendLoadControl(context.Background(), h, id, phase, nil)
+			_ = d.sendLoadControl(context.WithoutCancel(ctx), h, id, phase, nil)
 		}
 		d.mu.Lock()
 		d.opening--
@@ -102,7 +102,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		return errors.New("resume returned no native session")
 	}
 	if native.ID() != id {
-		cleanup := native.Close(context.Background())
+		cleanup := native.Close(context.WithoutCancel(ctx))
 		h.unknown = cleanup != nil
 		return errors.Join(&runtime.OperationError{
 			Code:    "native_rejected",
@@ -114,7 +114,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	d.mu.Lock()
 	if d.sessions[id] != nil {
 		d.mu.Unlock()
-		cleanup := native.Close(context.Background())
+		cleanup := native.Close(context.WithoutCancel(ctx))
 		h.unknown = cleanup != nil
 		return errors.Join(errors.New("duplicate native identity"), mapClaudeError(cleanup))
 	}
@@ -158,7 +158,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 			return d.sendLoadControl(ctx, h, id, "native_completed", resumed)
 		},
 	}); err != nil {
-		if cleanup := s.arcClose(); cleanup != nil {
+		if cleanup := s.arcClose(ctx); cleanup != nil {
 			return errors.Join(err, cleanup)
 		}
 		d.mu.Lock()

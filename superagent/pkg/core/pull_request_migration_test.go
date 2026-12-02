@@ -13,7 +13,7 @@ import (
 
 func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
 	config := testStoreConfig(t)
-	store, err := OpenStore(config, TelemetryOptions{})
+	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	ctx := t.Context()
@@ -44,7 +44,7 @@ func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA page_count").Scan(&pages))
 	config.StorageMaxPages = pages
 
-	_, err = OpenStore(config, TelemetryOptions{})
+	_, err = OpenStore(t.Context(), config, TelemetryOptions{})
 	require.ErrorContains(t, err, "unavailable")
 	var version, views int
 	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
@@ -59,7 +59,7 @@ func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
 
 	config.StorageMaxPages = 0
 	start := time.Now()
-	store, err = OpenStore(config, TelemetryOptions{})
+	store, err = OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var grown int

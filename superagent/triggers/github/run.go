@@ -26,7 +26,7 @@ type githubTrigger struct {
 }
 
 func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer) error {
-	store, closeDB, err := openGitHubStore(c)
+	store, closeDB, err := openGitHubStore(ctx, c)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (t *githubTrigger) deliver(ctx context.Context, name string, current github
 				base = time.Minute
 			}
 			current.NextDeliveryAt = time.Now().UTC().Add(githubBackoff(base, current.DeliveryFailures, 15*time.Minute))
-			if err := writeGitHubDelivery(t.store.entities, name, current); err != nil {
+			if err := writeGitHubDelivery(ctx, t.store.entities, name, current); err != nil {
 				return errors.New("cannot persist GitHub delivery retry")
 			}
 			trigger.WriteDiagnostic(t.log, map[string]string{"event": "github_delivery_failed", "repository": name, "error": result.Code})

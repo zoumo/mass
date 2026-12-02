@@ -68,7 +68,7 @@ func seedComposeReports(t *testing.T, coreDir string) {
 	config, err := core.LoadComposeConfig(filepath.Join(filepath.Dir(coreDir), "stack.yaml"),
 		strings.NewReader("dataDir: "+filepath.Base(coreDir)+"\n"))
 	require.NoError(t, err)
-	store, err := core.OpenStore(config, core.TelemetryOptions{})
+	store, err := core.OpenStore(t.Context(), config, core.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(coreDir, "core.sqlite"))

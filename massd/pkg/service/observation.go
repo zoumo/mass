@@ -21,7 +21,7 @@ const (
 
 // Relay termination belongs to the original Session binding. It must not end
 // the Driver stream or manufacture a provider state event.
-func (s *Service) watchObservation(run *runBinding, l *lane, native runtime.DriverSession) {
+func (s *Service) watchObservation(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) {
 	if native.Observation == nil {
 		return
 	}
@@ -45,12 +45,12 @@ func (s *Service) watchObservation(run *runBinding, l *lane, native runtime.Driv
 		l.err = errors.Join(l.err, cause)
 		s.invalidateIdleLocked(l)
 		s.mu.Unlock()
-		s.failLoad(run, l, "failed", cause)
+		s.failLoad(ctx, run, l, "failed", cause)
 		if s.observationLost(run, l, native) {
 			if reader, ok := run.driver.(runtime.TurnReconciler); ok {
-				ctx, cancel := context.WithTimeout(context.Background(), turnReconcileTimeout)
+				reconcileCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), turnReconcileTimeout)
 				defer cancel()
-				s.reconcileObservation(ctx, run, l, native, reader)
+				s.reconcileObservation(reconcileCtx, run, l, native, reader)
 			}
 		}
 	}()
@@ -101,7 +101,7 @@ func (s *Service) reconcileObservation(ctx context.Context, run *runBinding, l *
 			if err == nil && result.TurnID != "" && ctx.Err() == nil {
 				switch result.Status {
 				case "completed", "failed", "interrupted":
-					if !result.Latest || s.releaseObservationOwner(run, l, native) {
+					if !result.Latest || s.releaseObservationOwner(ctx, run, l, native) {
 						return
 					}
 				}
@@ -135,8 +135,8 @@ func (s *Service) turnReconcileReadyLocked(l *lane) bool {
 // A conflicting admission can reject the guard before close starts. Retry the
 // observation and guard within the original budget. A failed close has already
 // taken ownership and is recorded by closeSessionWithGuard.
-func (s *Service) releaseObservationOwner(run *runBinding, l *lane, native runtime.DriverSession) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), turnReleaseTimeout)
+func (s *Service) releaseObservationOwner(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) bool {
+	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
 	defer cancel()
 	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, func(current resource.Session) bool {
 		return current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&

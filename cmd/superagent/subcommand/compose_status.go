@@ -98,7 +98,7 @@ func (s *composeStatusServer) serve(w http.ResponseWriter, r *http.Request) {
 	s.mu.RUnlock()
 	var snapshot core.TriggerStatuses
 	var probes sync.WaitGroup
-	probes.Go(func() { snapshot.GitHub = s.probe(r.Context(), github, githubEnabled, githubState) })
+	probes.Go(func() { snapshot.GitHub = s.probe(r.Context(), github, githubEnabled, githubState) }) //nolint:contextcheck // closure inherits the request context
 	snapshot.DWS = s.probe(r.Context(), dws, dwsEnabled, dwsState)
 	probes.Wait()
 	writeComposeStatus(w, snapshot)

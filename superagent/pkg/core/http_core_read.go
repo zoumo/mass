@@ -243,22 +243,22 @@ func registerJSONRead[I, T any](s *Server, api *httpAPI, op huma.Operation, read
 	head := headOperation(op)
 	huma.Register(api.huma, op, func(ctx context.Context, input *I) (*coreReadResponse, error) {
 		value, err := read(ctx, input, false)
-		return s.encodeResourceResponse(value, err), nil
+		return s.encodeResourceResponse(ctx, value, err), nil
 	})
 	huma.Register(api.huma, head, func(ctx context.Context, input *I) (*coreHeadResponse, error) {
 		value, err := read(ctx, input, true)
-		response := s.encodeResourceResponse(value, err)
+		response := s.encodeResourceResponse(ctx, value, err)
 		return &coreHeadResponse{Status: response.Status, ContentType: response.ContentType}, nil
 	})
 }
 
-func (s *Server) encodeResourceResponse(value any, err error) *coreReadResponse {
+func (s *Server) encodeResourceResponse(ctx context.Context, value any, err error) *coreReadResponse {
 	status := http.StatusOK
 	if err != nil {
 		status, value = coreFailure(err)
 	}
 	// Preserve the SQL JSON projection and the shared credential scrubber.
-	body, err := s.responseJSON(context.Background(), value)
+	body, err := s.responseJSON(ctx, value)
 	if err != nil {
 		return &coreReadResponse{Status: http.StatusServiceUnavailable, ContentType: "text/plain; charset=utf-8", Body: []byte("response encoding failed\n")}
 	}

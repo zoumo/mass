@@ -43,8 +43,8 @@ type cuaSession struct {
 
 type cuaServerKey struct{}
 
-func newCUAHTTP(store *Store, idle time.Duration, relay *cua.StaticRelay) *cuaHTTP {
-	ctx, cancel := context.WithCancel(context.Background())
+func newCUAHTTP(parent context.Context, store *Store, idle time.Duration, relay *cua.StaticRelay) *cuaHTTP {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
 	c := &cuaHTTP{
 		relay: relay, sessions: make(map[string]*cuaSession),
 		stopWatch: cancel, watchDone: make(chan struct{}),
@@ -117,7 +117,7 @@ func (c *cuaHTTP) serve(w http.ResponseWriter, r *http.Request, bindingID string
 		return
 	}
 
-	life, cancel := context.WithCancel(context.Background())
+	life, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	scope := &cuaSession{bindingID: bindingID, cancel: cancel, done: make(chan struct{})}
 	versions := slices.DeleteFunc(mcp.SupportedProtocolVersions(), func(version string) bool {
 		return !supportedMCPVersion(version)

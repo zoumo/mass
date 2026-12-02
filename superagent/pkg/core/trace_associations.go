@@ -74,12 +74,12 @@ func (p tracePhase) context(ctx context.Context, db traceAssociationReader, id s
 	if err != nil {
 		return trace.SpanContext{}
 	}
-	return readTraceContext(parent, state)
+	return readTraceContext(ctx, parent, state)
 }
 
-func readTraceContext(parent, state string) trace.SpanContext {
+func readTraceContext(ctx context.Context, parent, state string) trace.SpanContext {
 	carrier := propagation.MapCarrier{"traceparent": parent, "tracestate": state}
-	return trace.SpanContextFromContext((propagation.TraceContext{}).Extract(context.Background(), carrier))
+	return trace.SpanContextFromContext((propagation.TraceContext{}).Extract(ctx, carrier))
 }
 
 func addTraceLinks(ctx context.Context, links []trace.Link) {

@@ -274,6 +274,7 @@ func (o *options) sessionCommands() *cobra.Command {
 	return root
 }
 
+//nolint:contextcheck // Cobra's command carries the execution context.
 func (o *options) watch(cmd *cobra.Command, ref resource.SessionRef) error {
 	setupCtx, cancelSetup := context.WithCancel(cmd.Context())
 	defer cancelSetup()

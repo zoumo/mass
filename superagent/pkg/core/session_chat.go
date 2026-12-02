@@ -200,7 +200,7 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	stop := context.AfterFunc(s.observerLife, cancel)
+	stop := context.AfterFunc(s.observerLife, cancel) //nolint:contextcheck // chat streaming is server-scoped
 	defer stop()
 	setup, finish := context.WithTimeout(ctx, 3*time.Second)
 	defer finish()

@@ -123,21 +123,22 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 		r = saved
 	}
 	load.started = time.Now()
-	load.ctx, load.span = s.telemetry.start(context.WithoutCancel(ctx), "mass.session.load")
+	loadCtx, span := s.telemetry.start(context.WithoutCancel(ctx), "mass.session.load")
+	load.ctx, load.span = loadCtx, span
 	load.span.SetAttributes(providerAttribute(run.provider))
-	owner, cancel := context.WithCancel(load.ctx)
+	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
 	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[input.SessionID] = l
 	delete(run.pending, key)
 	s.mu.Unlock()
-	go s.process(run, l)
+	go s.process(context.WithoutCancel(ctx), run, l)
 	go func() {
 		defer close(load.done)
 		err := run.driver.LoadSession(owner, input.SessionID, address, spec, load.id)
 		if err != nil {
-			s.failLoad(run, l, "failed", err)
+			s.failLoad(ctx, run, l, "failed", err)
 		}
 	}()
 	return resource.SessionLoadAccepted{Session: r, LoadID: load.id}, nil
@@ -174,7 +175,7 @@ func loadError(err error) *runtime.OperationError {
 	return &runtime.OperationError{Code: "unavailable", Reason: "history_load_failed", Message: "History load did not settle; original ownership is retained"}
 }
 
-func (s *Service) failLoad(run *runBinding, l *lane, phase string, cause error) {
+func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase string, cause error) {
 	h := l.load
 	if h == nil {
 		return
@@ -195,13 +196,14 @@ func (s *Service) failLoad(run *runBinding, l *lane, phase string, cause error) 
 	h.mu.Unlock()
 	if launch {
 		go func() {
+			cleanupCtx := context.WithoutCancel(ctx)
 			// The producer must finish registration before cancellation targets it.
 			// This also covers cancellation immediately after durable acceptance.
 			<-h.done
-			err := run.driver.CancelHistoryLoad(h.ctx, l.session.Status.SessionID, h.id)
+			err := run.driver.CancelHistoryLoad(cleanupCtx, l.session.Status.SessionID, h.id)
 			var deliveryErr error
 			if err == nil {
-				deliveryErr = s.drainLane(context.Background(), l)
+				deliveryErr = s.drainLane(cleanupCtx, l)
 			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
@@ -254,13 +256,13 @@ func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef
 		h.status.Error = &runtime.OperationError{Code: "failed_precondition", Reason: "history_load_canceled", Message: "History load canceled by its owner"}
 	}
 	h.mu.Unlock()
-	s.failLoad(run, l, "canceled", &runtime.OperationError{Code: "failed_precondition", Reason: "history_load_canceled", Message: "History load canceled by its owner"})
+	s.failLoad(ctx, run, l, "canceled", &runtime.OperationError{Code: "failed_precondition", Reason: "history_load_canceled", Message: "History load canceled by its owner"})
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.status, nil
 }
 
-func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
+func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p events.LoadControl) {
 	h := l.load
 	if h == nil {
 		return
@@ -334,12 +336,12 @@ func (s *Service) loadMarker(run *runBinding, l *lane, p events.LoadControl) {
 	failed := h.status.Error != nil
 	h.mu.Unlock()
 	if completed {
-		s.watchObservation(run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observation})
+		s.watchObservation(ctx, run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observation})
 	}
 	if err != nil {
-		s.failLoad(run, l, "failed", err)
+		s.failLoad(ctx, run, l, "failed", err)
 	} else if failed {
-		s.failLoad(run, l, "failed", errors.New("native history failed"))
+		s.failLoad(ctx, run, l, "failed", errors.New("native history failed"))
 	}
 }
 

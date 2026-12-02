@@ -11,7 +11,7 @@ import (
 
 func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 	c := dwsConfig{Source: "dws", AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "private", "dws?#.sqlite")}
-	queue, closeQueue, err := openDWSQueue(c)
+	queue, closeQueue, err := openDWSQueue(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 	if got := queue.db.Stats().MaxOpenConnections; got != 1 {
 		t.Fatalf("maximum open connections = %d, want 1", got)
 	}
-	if _, _, err := queue.counts(); err != nil {
+	if _, _, err := queue.counts(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	for _, suffix := range []string{"", "-wal", "-shm", ".lock"} {
@@ -43,26 +43,26 @@ func TestDWSDatabaseIdentityAndPermissions(t *testing.T) {
 			t.Fatalf("database file %q is not private: %v, %v", suffix, file, err)
 		}
 	}
-	if _, _, err := openDWSQueue(c); err == nil || !strings.Contains(err.Error(), "acquire") {
+	if _, _, err := openDWSQueue(t.Context(), c); err == nil || !strings.Contains(err.Error(), "acquire") {
 		t.Fatalf("concurrent database access: %v", err)
 	}
 	closeQueue()
 	other := c
 	other.AccountID = "other"
-	if _, _, err := openDWSQueue(other); err == nil || !strings.Contains(err.Error(), "different source or account") {
+	if _, _, err := openDWSQueue(t.Context(), other); err == nil || !strings.Contains(err.Error(), "different source or account") {
 		t.Fatalf("cross-account database access: %v", err)
 	}
-	if _, _, err := triggerdb.Open(c.DatabasePath, triggerdb.Identity{
+	if _, _, err := triggerdb.Open(t.Context(), c.DatabasePath, triggerdb.Identity{
 		ApplicationID: 0x47485452, Version: 1, Source: "github", AccountID: c.AccountID,
 	}, ""); err == nil || !strings.Contains(err.Error(), "type") {
 		t.Fatalf("cross-trigger database access: %v", err)
 	}
-	queue, closeQueue, err = openDWSQueue(c)
+	queue, closeQueue, err = openDWSQueue(t.Context(), c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeQueue()
-	if count, failures, err := queue.counts(); err != nil || count != 0 || failures != 0 {
+	if count, failures, err := queue.counts(t.Context()); err != nil || count != 0 || failures != 0 {
 		t.Fatalf("empty database counts %d, %d, %v", count, failures, err)
 	}
 }

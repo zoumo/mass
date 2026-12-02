@@ -139,6 +139,7 @@ func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
 	f.emitWork(t, payload, "", false)
 }
 
+//nolint:contextcheck // testing.T owns the fixture lifetime.
 func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string, terminal bool) {
 	t.Helper()
 	f.driver.mu.Lock()
@@ -156,8 +157,8 @@ func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string
 		ItemID:      "idle-test",
 	}, payload, source)
 	require.NoError(t, err)
-	require.NoError(t, f.driver.pipe.Send(context.Background(), event))
-	require.NoError(t, f.driver.pipe.Flush(context.Background()))
+	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
+	require.NoError(t, f.driver.pipe.Flush(t.Context()))
 }
 
 func (f *idleFixture) waitIdle(t *testing.T) {

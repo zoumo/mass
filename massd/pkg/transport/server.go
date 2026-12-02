@@ -43,6 +43,7 @@ type Server struct {
 	rpc     *rpcEndpoint
 }
 
+//nolint:contextcheck // The transport server owns a process-lifetime connection context.
 func New(api API, opts Options) (*Server, error) {
 	if strings.ContainsAny(opts.Token, " \t\r\n") || opts.WriteTimeout <= 0 {
 		return nil, Invalid()

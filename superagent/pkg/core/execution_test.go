@@ -24,7 +24,7 @@ func testStoreConfig(t *testing.T) Config {
 
 func TestEventCandidates(t *testing.T) {
 	ctx := t.Context()
-	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	var routerBindingID string
@@ -144,7 +144,7 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	config := testStoreConfig(t)
 	config.Sessions.Router.ExecutionProfile = previous.ExecutionProfile
 	config.Sessions.Namespace = "routing"
-	store, err := OpenStore(config, TelemetryOptions{})
+	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	tx, err := store.db.BeginTx(t.Context(), nil)
@@ -224,7 +224,7 @@ func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
 func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ExternalURL = "https://core.example.com"
-	store, err := OpenStore(config, TelemetryOptions{})
+	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
@@ -248,7 +248,7 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.NoError(t, tx.Commit())
 	require.NoError(t, store.Close())
 
-	reopened, err := OpenStore(config, TelemetryOptions{})
+	reopened, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
 	tx, err = reopened.db.BeginTx(t.Context(), nil)
@@ -265,7 +265,7 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {
-	store, err := OpenStore(testStoreConfig(t), TelemetryOptions{})
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
@@ -300,7 +300,7 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			config := testStoreConfig(t)
-			store, err := OpenStore(config, TelemetryOptions{})
+			store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, store.Close()) })
 			tx, err := store.db.BeginTx(ctx, nil)

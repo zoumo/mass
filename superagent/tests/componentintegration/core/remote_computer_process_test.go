@@ -72,7 +72,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	// create for it, so the first process can adopt the new config in place.
 	c, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
-	store, err := core.OpenStore(c, core.TelemetryOptions{})
+	store, err := core.OpenStore(t.Context(), c, core.TelemetryOptions{})
 	require.NoError(t, err)
 	require.NoError(t, store.Close())
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite"))

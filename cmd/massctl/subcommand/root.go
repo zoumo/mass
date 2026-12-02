@@ -177,6 +177,7 @@ func (v *singleValue) Set(s string) error {
 	return v.Value.Set(s)
 }
 
+//nolint:contextcheck // Cobra's command carries the execution context from Run.
 func (o *options) request(cmd *cobra.Command, op string, call func(context.Context, any) error, out any) error {
 	ctx := cmd.Context()
 	cancel := func() {}

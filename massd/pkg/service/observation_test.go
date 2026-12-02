@@ -46,7 +46,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 	sibling := &lane{}
 	run := &runBinding{done: make(chan struct{}), lanes: map[string]*lane{"failed": l, "healthy": sibling}}
 	s := &Service{meta: st.Meta, runs: map[string]*runBinding{"agent": run}, sessionOps: map[string]*sessionOperation{}}
-	s.watchObservation(run, l, runtime.DriverSession{SessionID: "failed", Source: source, Observation: relay})
+	s.watchObservation(t.Context(), run, l, runtime.DriverSession{SessionID: "failed", Source: source, Observation: relay})
 	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return l.err != nil }, time.Second, time.Millisecond)
 	require.Eventually(t, func() bool {
 		current, readErr := s.GetSession(resource.SessionRef{SessionID: "failed"})

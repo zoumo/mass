@@ -168,7 +168,7 @@ func Run(parent context.Context, opts Options, controlled bool) (result Report) 
 		return result
 	}
 	defer func() {
-		cleanupCtx, release := context.WithTimeout(context.Background(), 10*time.Second)
+		cleanupCtx, release := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer release()
 		var stopped resource.Runtime
 		result.RuntimeStopped = api.StopRuntime(cleanupCtx, runtimeName, nil) == nil &&

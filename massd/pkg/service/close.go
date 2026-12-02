@@ -240,7 +240,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 				delete(run.pending, key)
 			}
 			s.mu.Unlock()
-			go s.process(run, l)
+			go s.process(context.WithoutCancel(ctx), run, l)
 			return l, nil
 		}
 		batch := pending.events
@@ -335,7 +335,7 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 	if h == nil || h.complete.Load() {
 		return false, nil
 	}
-	s.failLoad(run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
+	s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
 	h.mu.Lock()
 	launched := h.cleanupStarted
 	h.mu.Unlock()

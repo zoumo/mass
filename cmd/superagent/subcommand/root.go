@@ -225,7 +225,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 	if err != nil {
 		return err
 	}
-	defer telemetry.shutdown()
+	defer telemetry.shutdown(context.WithoutCancel(ctx))
 	server, err := core.StartWithContext(ctx, config, telemetry.options)
 	if err != nil {
 		return err
@@ -241,7 +241,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 		if config.Massd == nil {
 			budget += massd.ShutdownTimeout
 		}
-		shutdown, cancel := context.WithTimeout(context.Background(), budget)
+		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), budget)
 		defer cancel()
 		if err := server.Shutdown(shutdown); err != nil {
 			logger.Error("Core shutdown incomplete", "reason", "shutdown_failed")

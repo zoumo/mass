@@ -103,7 +103,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 			gateway.close()
 		}
 	}()
-	store, err := OpenStore(c, options)
+	store, err := OpenStore(ctx, c, options)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		}
 		defer func() {
 			if result != nil {
-				result = errors.Join(result, instance.Shutdown(context.Background()))
+				result = errors.Join(result, instance.Shutdown(context.WithoutCancel(ctx)))
 			}
 		}()
 	}
@@ -156,13 +156,13 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		return nil, err
 	}
 	if relay != nil {
-		s.cua = newCUAHTTP(store, cuaSessionTimeout, relay)
+		s.cua = newCUAHTTP(ctx, store, cuaSessionTimeout, relay)
 	}
-	life, cancel := context.WithCancel(context.Background())
+	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.executionCancel = cancel
 	s.executionDone = make(chan struct{})
 	go s.coordinate(life)
-	s.observerLife, s.observerCancel = context.WithCancel(context.Background())
+	s.observerLife, s.observerCancel = context.WithCancel(context.WithoutCancel(ctx))
 	routes := s.newHTTPAPI()
 	s.http = &http.Server{Handler: s.guardHTTP(routes.router), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
@@ -293,6 +293,7 @@ func (s *Server) coreRecord(ctx context.Context, kind, id string, trace, observe
 	return raw, err
 }
 
+//nolint:contextcheck // Response scrubbing intentionally outlives request cancellation.
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	status, body := coreFailure(err)
 	s.write(w, status, body)
@@ -319,6 +320,7 @@ func coreFailure(err error) (int, coreHTTPError) {
 	return status, coreHTTPError{Error: e}
 }
 
+//nolint:contextcheck // Response scrubbing intentionally outlives request cancellation.
 func (s *Server) write(w http.ResponseWriter, status int, v any) {
 	body, err := s.responseJSON(context.Background(), v)
 	if err != nil {
