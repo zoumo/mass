@@ -1,0 +1,44 @@
+massd/tests/componentintegration/lifecycle_test.go
+  s_9bf42c8f5892aa::t_7bbcb91119ee1f 12,144,162-164,201,204,207-213,219-224
+  s_9bf42c8f5892aa::t_914e865d589956 150-153
+  s_4a1a2545a1c552::t_fe53e9e1b7a444 225
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_9bf42c8f5892aa::t_7bbcb91119ee1f 359
+internal/testpeer/cmd/testpeer/main.go
+  s_9bf42c8f5892aa::t_7bbcb91119ee1f 119-122,135,156-193
+  s_022881cc8f18c7::t_90fff3860092b9 194
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_9bf42c8f5892aa::t_914e865d589956 301-311,313-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e9f02ed45da3e0b8355814798c641ceb8572bbd9",
+  "prompts": {},
+  "sessions": {
+    "s_022881cc8f18c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-b8e4-7403-90a0-0eef00b9a675",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_4a1a2545a1c552": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c31-e08e-72c2-937d-f40fdd648f50",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_9bf42c8f5892aa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-1860-7fd3-80d3-4fecd246c7e4",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
