@@ -227,6 +227,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	state, err := observer.Next(ctx)
 	require.NoError(t, err)
 	require.Equal(t, idle.EventID, state.EventID)
+	require.Equal(t, agent.StateUnknown, state.Payload().(events.StateUpdate).PreviousState)
 	require.Eventually(t, func() bool {
 		var current resource.Session
 		return rpcClient.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
