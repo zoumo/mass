@@ -1,0 +1,26 @@
+internal/recordingtest/claude.go
+  s_d7185ac600d82c::t_819bb3eddef38f 197
+internal/recordingtest/cmd/claudereplay/main.go
+  s_d7185ac600d82c::t_819bb3eddef38f 15,64-70,114-119
+  s_d7185ac600d82c::t_d7a24de73de587 287-293,312-326
+  s_d7185ac600d82c::t_82ee28dd7c8889 327-328
+internal/recordingtest/codex.go
+  s_d7185ac600d82c::t_819bb3eddef38f 565-567
+  s_d7185ac600d82c::t_bbaf6c5c2210cb 128-130,525-527,568-583,869-872
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b51e512c849a317a3aa4abde35026a688f73351d",
+  "prompts": {},
+  "sessions": {
+    "s_d7185ac600d82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-66d5-7762-87fb-f16527d944a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
