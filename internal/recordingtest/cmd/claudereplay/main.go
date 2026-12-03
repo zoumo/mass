@@ -53,6 +53,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		binding.cwd = workspaceBinding{live: args[1], requestCWD: args[2], responseCWD: args[3], initCWD: args[4]}
 		args = args[5:]
 	}
+	if behavior && len(args) >= 2 && args[0] == "--status-cwd" {
+		if binding.cwd.live == "" || !filepath.IsAbs(args[1]) {
+			return errors.New("expected absolute live and captured status workspaces")
+		}
+		binding.cwd.statusCWD = args[1]
+		args = args[2:]
+	}
 	if len(args) < 3 {
 		return errors.New("expected captured UUID, receipt path and Replay peer launcher")
 	}
@@ -109,6 +116,8 @@ type workspaceBinding struct {
 	responseCWD string
 	initCWD     string
 	requestID   atomic.Pointer[string]
+	statusCWD   string
+	statusID    atomic.Pointer[string]
 	sessionID   string // Owned by the output relay.
 }
 
@@ -131,6 +140,12 @@ func (b *workspaceBinding) bindRequest(frame, request rawjson.Value) (rawjson.Va
 func (b *workspaceBinding) bindResponse(frame rawjson.Value) (rawjson.Value, error) {
 	id := b.requestID.Load()
 	response, _ := frame.Member("response")
+	if statusID := b.statusID.Load(); statusID != nil && memberString(response, "request_id") == *statusID {
+		if memberString(response, "subtype") != "success" {
+			return rawjson.Value{}, errors.New("captured Claude status probe must succeed")
+		}
+		return b.bindStatus(frame, response)
+	}
 	if id == nil || memberString(response, "request_id") != *id || memberString(response, "subtype") != "success" {
 		return frame, nil
 	}
@@ -141,6 +156,61 @@ func (b *workspaceBinding) bindResponse(frame rawjson.Value) (rawjson.Value, err
 	}
 	b.sessionID = sessionID
 	return replaceString(frame, []string{"response", "response", "cwd"}, b.live)
+}
+
+func (b *workspaceBinding) bindStatus(frame, response rawjson.Value) (rawjson.Value, error) {
+	result, _ := response.Member("response")
+	sectionData, _ := result.Member("sections")
+	var sections []map[string]json.RawMessage
+	if err := json.Unmarshal(sectionData.Raw(), &sections); err != nil {
+		return rawjson.Value{}, errors.New("invalid captured Claude status sections")
+	}
+	liveCWD, err := json.Marshal(b.live)
+	if err != nil {
+		return rawjson.Value{}, err
+	}
+	matches := 0
+	for _, section := range sections {
+		var rows []map[string]json.RawMessage
+		if err := json.Unmarshal(section["rows"], &rows); err != nil {
+			return rawjson.Value{}, errors.New("invalid captured Claude status rows")
+		}
+		updated := false
+		for _, row := range rows {
+			var label string
+			if err := json.Unmarshal(row["label"], &label); err != nil {
+				return rawjson.Value{}, errors.New("invalid captured Claude status label")
+			}
+			if label != "cwd" {
+				continue
+			}
+			var cwd string
+			if err := json.Unmarshal(row["value"], &cwd); err != nil || cwd != b.statusCWD {
+				return rawjson.Value{}, errors.New("captured Claude status reports a different cwd")
+			}
+			row["value"] = liveCWD
+			matches++
+			updated = true
+		}
+		if updated {
+			section["rows"], err = json.Marshal(rows)
+			if err != nil {
+				return rawjson.Value{}, err
+			}
+		}
+	}
+	if matches != 1 {
+		return rawjson.Value{}, errors.New("expected one captured Claude status cwd")
+	}
+	data, err := json.Marshal(sections)
+	if err != nil {
+		return rawjson.Value{}, err
+	}
+	value, err := rawjson.Parse(data)
+	if err != nil {
+		return rawjson.Value{}, err
+	}
+	return frame.Replace([]string{"response", "response", "sections"}, value)
 }
 
 func (b *workspaceBinding) bindInit(frame rawjson.Value) (rawjson.Value, error) {
@@ -170,6 +240,12 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 		if memberString(frame, "type") == "control_request" {
 			request, _ := frame.Member("request")
 			subtype := memberString(request, "subtype")
+			if b.cwd.statusCWD != "" && subtype == "get_status" {
+				id := memberString(frame, "request_id")
+				if id == "" || !b.cwd.statusID.CompareAndSwap(nil, &id) {
+					return errors.New("expected one Claude get_status request with an ID")
+				}
+			}
 			if b.cwd.requestCWD != "" && subtype == "claim_session" {
 				mapped, err := b.cwd.bindRequest(frame, request)
 				if err != nil {

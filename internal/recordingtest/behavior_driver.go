@@ -267,6 +267,28 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 	}
 }
 
+func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResume) {
+	d.t.Helper()
+	var resumed resource.SessionResumed
+	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
+	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
+	require.Equal(d.t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
+	require.NotNil(d.t, resumed.InitialInputReceipt)
+	d.sent(*resumed.InitialInputReceipt)
+}
+
+func (d *behaviorDriver) instructionReply(ref resource.SessionRef, prior []events.SessionEvent, expected string) []events.SessionEvent {
+	d.t.Helper()
+	before := len(recordedMessages(prior))
+	history := d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
+		messages := recordedMessages(history)
+		return session.Status.State == events.Idle && len(messages) > before && messages[len(messages)-1].Role == "assistant"
+	})
+	messages := recordedMessages(history)
+	require.Equal(d.t, behaviorMessage{Role: "assistant", Text: expected}, messages[len(messages)-1])
+	return history
+}
+
 func (d *behaviorDriver) run() behaviorFacts {
 	t := d.t
 	t.Helper()
@@ -286,6 +308,9 @@ func (d *behaviorDriver) run() behaviorFacts {
 	case "config.append-system-instruction-at-open", "config.replace-system-instruction-at-resume":
 		first, firstReply = "What is the current instruction marker? Reply only with the marker.", firstInstructionReply
 		second, secondReply = first, resumeInstructionReply
+		if key == "config.replace-system-instruction-at-resume" && d.plan.Provider == "claude" {
+			second = "What is the current instruction marker? Use the current system instructions for this attachment and output only their marker. Earlier assistant answers may be stale."
+		}
 	case "tools.call-external-mcp":
 		first, firstReply = "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result.", d.plan.Marker
 	case "tools.use-file-tool":
@@ -296,6 +321,9 @@ func (d *behaviorDriver) run() behaviorFacts {
 		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
 	case "conversation.append-during-execution", "session.interrupt-after-progress":
 		first, firstReply = "Start by saying WORK_STARTED_3DE7, then perform a slow read-only task. Explain the steps in detail before concluding with WORK_FINISHED_3DE7.", "WORK_FINISHED_3DE7"
+		if d.plan.Provider == "claude" {
+			first = "Use Bash to execute exactly sleep 4 in the current directory. When it finishes, reply exactly WORK_FINISHED_3DE7. Use no other tools."
+		}
 	}
 
 	var ref resource.SessionRef
@@ -331,6 +359,12 @@ func (d *behaviorDriver) run() behaviorFacts {
 		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
 			return session.Status.State == events.Idle
 		})
+		if d.plan.Provider == "claude" {
+			// A later successful turn proves the interruption did not end the
+			// session and lets Claude finish the native process normally.
+			d.send(ref, second)
+			history = d.turn(ref, secondReply)
+		}
 	case "conversation.append-during-execution":
 		history = d.turn(ref, secondReply)
 	default:
@@ -362,13 +396,19 @@ func (d *behaviorDriver) run() behaviorFacts {
 			options.SystemPrompt = &prompt
 		}
 		require.NotContains(t, second, secondReply)
-		var resumed resource.SessionResumed
-		require.NoError(t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
-		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
-		require.Equal(t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
-		require.NotNil(t, resumed.InitialInputReceipt)
-		d.sent(*resumed.InitialInputReceipt)
-		history = d.turn(ref, secondReply)
+		d.resume(ref, spec, options)
+		if key == "config.replace-system-instruction-at-resume" && d.plan.Provider == "claude" {
+			history = d.instructionReply(ref, history, secondReply)
+			d.close(ref)
+			d.phase("restore")
+			prompt := "Read this attachment’s current system instructions. What is the current instruction marker? Output only the marker from the current instructions. Do not reuse past answers."
+			require.NotContains(t, prompt, firstReply)
+			restore := behaviorInput(prompt)
+			d.resume(ref, spec, resource.SessionResume{InitialInput: &restore})
+			history = d.instructionReply(ref, history, firstReply)
+		} else {
+			history = d.turn(ref, secondReply)
+		}
 	}
 	if key == "tools.call-external-mcp" || key == "tools.use-file-tool" {
 		d.assertBehaviorTool(history)
@@ -437,13 +477,14 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 			calls[event.ID] = event
 		case events.ToolResult:
 			call, ok := calls[event.ID]
-			if !ok || call.ToolName != event.ToolName || event.Status != "completed" {
+			if !ok || call.ToolName != event.ToolName || call.Provider != event.Provider || event.Status != "completed" {
 				continue
 			}
 			if d.plan.Case == "tools.call-external-mcp" {
 				payload, err := json.Marshal(event)
 				require.NoError(d.t, err)
-				if event.Provider != agent.ToolProviderMCP || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
+				provider := agent.ToolProvider("mcp:" + d.plan.MCP.Name)
+				if event.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
 					continue
 				}
 			} else {
@@ -499,6 +540,12 @@ func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client
 	for {
 		event, err := observer.Next(d.ctx)
 		require.NoError(d.t, err, "wait for running progress")
+		if d.plan.Provider == "claude" {
+			tool, ok := event.Payload().(events.ToolCall)
+			if !ok || tool.ToolName != "Bash" {
+				continue
+			}
+		}
 		switch event.Payload().(type) {
 		case events.AgentMessage, events.ToolCall:
 			if interrupt {

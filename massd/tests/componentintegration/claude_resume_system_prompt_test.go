@@ -45,10 +45,8 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	c := fixture.NewRPCClient(t, server.URL, "")
 	ctx := fixture.Context(t)
 	input := runtime.Input{Content: []events.ContentBlock{events.Text(query)}}
-	spec := resource.SessionSpec{
-		RuntimeRef:  "agent",
-		SessionSpec: runtime.SessionSpec{Cwd: work, SystemPrompt: saved},
-	}
+	runtimeSpec := runtime.SessionSpec{Cwd: work, SystemPrompt: saved}
+	spec := resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtimeSpec}
 	var created resource.SessionCreated
 	require.NoError(t, c.CreateSessionWithInput(ctx, resource.SessionCreateInput{
 		Metadata: resource.Metadata{Namespace: "default", Name: "prompt"}, Spec: spec, InitialInput: &input,

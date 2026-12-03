@@ -1,0 +1,62 @@
+{
+  "plan": {
+    "case": "session.resume-with-context",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-044",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-3540007961/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:03:57.682139Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "claude-history.jsonl": "2374f42e8a2bb8b386e462c9435e7c88b22698f1ab448ecf4002850e0c2c182c",
+    "native-open.json": "27a72e2f3bd255915e2f014580f4446f4988d15e0981a26941e1ffdbe0313e3a",
+    "native-resume.json": "fe4e3fb19a2ef74a515f614f4957c3385b83ea6e10644c738f99b4773a439006",
+    "open/manifest.json": "b1434957c7bd7ad5953d9f6fb8c05be96080f3d93750b7a660c5fb9c2c817523",
+    "open/material.json": "ace37ee7c333bed0a5d416e83443eb4b349caf9fcb1fb27b879124b62261d5da",
+    "open/plan.json": "4a468ea239db9020b1125ac296d6ac2e34fd8d65d08701c1304f5960044fa066",
+    "open/raw/manifest.json": "37b07ef574de02cb89b2fe89669f90fb090965c41457b834ad4049b2159c3edc",
+    "open/raw/raw.jsonl": "2a312378bfa952d272bdf1af740bfab66c910a124482ade031f05016aeadba03",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "6c5b0f9e9550a16b78fb1dd5392320fc616461573f946b6b20ce2deb063df9fb",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "e9e164fcd9115e8e5a8aec51b1a871f1e32e63da2d6ed9d5c5453eb2b18d0e9a",
+    "resume/manifest.json": "aba8dea798e5411b37114b36b98faa2bd2189bbe114544ab4d669d0a6970167d",
+    "resume/material.json": "58e5d0af81ae444e98d42f4dbc0cc6fe8d97c50c040e6ca719284f1020756469",
+    "resume/plan.json": "a10d19d09549149b50e56cdc9e0676d1d75493050f5fafb1849cb062e7651dde",
+    "resume/raw/manifest.json": "b5488bf8d2ab01770ddeba10c2acf104a051a52dbdd1f451d18ffb37e00a8f3c",
+    "resume/raw/raw.jsonl": "662ded7115cc648fcc25fa6499a95116811127e1d05a214f9ea94f73b200ac1f",
+    "resume/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "resume/raw/transport.json": "9bdbbc1f1215b442cb78ce6290c577935764bfcd52101b2e59bf171ca3fab03f",
+    "resume/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "resume/source-plan.json": "96ee9f74ddda02170be5497231049ba1867f5641eaeefc970b985bbb93d0a341"
+  },
+  "materials": {
+    "open": "cea5d22e867b4b8e642cb2ce051628f7",
+    "resume": "0ca68075d7b4f343b722ff3cdd37299a"
+  },
+  "facts": {
+    "sessionId": "382e9635-d40a-4e05-8fd7-228698b35f3c",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "SAVED"
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_SAVED_CONTEXT_3B24"
+      }
+    ],
+    "inputs": 2
+  }
+}

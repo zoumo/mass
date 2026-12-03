@@ -92,7 +92,7 @@ func (h *harness) recordClaude(c flowCase, scratchPrefix, outputEnvironment stri
 	native := filepath.Join(scratch, "native-claude")
 	command := "exec " + quote(cli) + " \"$@\"\n"
 	require.NoError(t, os.WriteFile(native, []byte("#!/bin/sh\ncd "+quote(c.project)+" || exit 1\n"+command), 0o700))
-	wrapper := h.recordLauncher(filepath.Join(scratch, "record-claude"), session, native)
+	wrapper := h.recordLauncherWithAction(filepath.Join(scratch, "record-claude"), session, native, "record-claude")
 	c.provider = "claude"
 	c.sessionConfig = &runtime.InitialSessionConfig{Model: identity.model}
 	if c.expectPermission {

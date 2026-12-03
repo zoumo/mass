@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/signal"
 	"sync/atomic"
@@ -14,7 +15,7 @@ import (
 	"github.com/zoumo/mass/internal/recordingtest/replaybridge"
 )
 
-func recordClaudeEffort(ctx context.Context, fixture *replay.Fixture, options replay.RecordAgentOptions) error {
+func recordClaude(ctx context.Context, fixture *replay.Fixture, options replay.RecordAgentOptions, observeEffort bool) error {
 	client, err := pollablePipe(os.Stdin)
 	if err != nil {
 		return err
@@ -33,23 +34,31 @@ func recordClaudeEffort(ctx context.Context, fixture *replay.Fixture, options re
 	defer receive.Close()
 	defer captureOut.Close()
 
-	observation := replaybridge.NewEffortObservation()
+	forward := func(source io.Reader, target io.Writer) error {
+		_, err := io.Copy(target, source)
+		return err
+	}
+	forwardInput, forwardOutput := forward, forward
+	if observeEffort {
+		observation := replaybridge.NewEffortObservation()
+		forwardInput, forwardOutput = observation.ForwardInput, observation.ForwardOutput
+	}
 	var clientEOF atomic.Bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, syscall.SIGTERM)
 	defer signal.Stop(term)
-	go cancelEffortRecordingOnTERM(ctx, cancel, term, &clientEOF)
+	go cancelClaudeRecordingOnTERM(ctx, cancel, term, &clientEOF)
 
 	inputDone, outputDone := make(chan error, 1), make(chan error, 1)
 	go func() {
-		err := observation.ForwardInput(client, send)
+		err := forwardInput(client, send)
 		clientEOF.Store(err == nil)
 		inputDone <- errors.Join(err, send.Close())
 	}()
 	go func() {
-		err := observation.ForwardOutput(receive, os.Stdout)
+		err := forwardOutput(receive, os.Stdout)
 		outputDone <- errors.Join(err, receive.Close())
 	}()
 	recordErr := record(ctx, fixture, options, replay.Streams{In: captureIn, Out: captureOut, Err: os.Stderr})
@@ -59,7 +68,7 @@ func recordClaudeEffort(ctx context.Context, fixture *replay.Fixture, options re
 	return errors.Join(recordErr, <-inputDone, <-outputDone)
 }
 
-func cancelEffortRecordingOnTERM(ctx context.Context, cancel context.CancelFunc, term <-chan os.Signal, clientEOF *atomic.Bool) {
+func cancelClaudeRecordingOnTERM(ctx context.Context, cancel context.CancelFunc, term <-chan os.Signal, clientEOF *atomic.Bool) {
 	select {
 	case <-ctx.Done():
 		return

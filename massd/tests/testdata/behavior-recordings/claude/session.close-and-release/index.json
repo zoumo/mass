@@ -1,0 +1,46 @@
+{
+  "plan": {
+    "case": "session.close-and-release",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-031",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-2319513853/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:04:20.378279Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "native-open.json": "27a72e2f3bd255915e2f014580f4446f4988d15e0981a26941e1ffdbe0313e3a",
+    "open/manifest.json": "3c3458aed1368cf78d151a7bb7f7e08a86429778a6c6e390d533c3f6bd8087d8",
+    "open/material.json": "d5345075e3b99443e8b3e99aeff5e9a996392ca029694ef6343830ea398b66bb",
+    "open/plan.json": "2cec4abc8fd62ebea1670ed92b06da44a5f6ea916cec8c5234014a75d5f5b406",
+    "open/raw/manifest.json": "fa5fc3875e2b5e43a54269e9cb2e9aeb80b5b72881ee54d37a135e8db6f965c7",
+    "open/raw/raw.jsonl": "f62067f24c5e54600b59e0a95b07029f96a5aafb7409b89aa3257cde40634c11",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "626696f70ec999697595d91a261d783629209eff0debaee2190e624e6469486d",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "71a78b5b0593554e3952ba0052072623f2b94905ea3faba7f7f662e6df48b624"
+  },
+  "materials": {
+    "open": "adc0bf777b5c4b42cddfb4c0ad4a42df"
+  },
+  "facts": {
+    "sessionId": "99b0c1b1-10c0-4314-87fd-642514766f4e",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_FIRST_6784"
+      }
+    ],
+    "inputs": 1
+  }
+}
