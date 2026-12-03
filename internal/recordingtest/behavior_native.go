@@ -86,6 +86,8 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	claudeInitialized := false
 	claudeResults := 0
 	claudeInterrupted := false
+	claudeInitRequests := 0
+	var claudeSnapshot any
 	var starts, resumes []map[string]any
 	var config nativeConfigTrace
 	effort := claudeEffortTrace{requests: make(map[string]string)}
@@ -130,6 +132,10 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			Request map[string]any `json:"request"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &wire))
+		if plan.Provider == "claude" && wire.Request["subtype"] == "initialize" {
+			claudeInitRequests++
+			claudeSnapshot = wire.Request["systemPromptSnapshot"]
+		}
 		switch wire.Method {
 		case "thread/start":
 			starts = append(starts, wire.Params)
@@ -160,7 +166,7 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	switch phase {
 	case "load":
 		want = 0
-	case "resume":
+	case "resume", "restore":
 		want = 1
 	case "open":
 		if plan.Provider == "claude" && (plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume") {
@@ -194,6 +200,16 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 				expected = resumeInstructionReply
 			}
 			require.Equal(t, behaviorInstruction(expected), startup["--append-system-prompt"])
+		}
+		if plan.Case == "config.replace-system-instruction-at-resume" {
+			require.Equal(t, 1, claudeInitRequests)
+			if phase == "resume" {
+				require.Equal(t, "off", startup["--system-prompt-snapshot"])
+				require.Equal(t, false, claudeSnapshot)
+			} else {
+				require.NotContains(t, startup, "--system-prompt-snapshot")
+				require.Nil(t, claudeSnapshot)
+			}
 		}
 		if plan.MCP != nil {
 			require.Equal(t, string(plan.MCP.Type), startup["mcp.type"])

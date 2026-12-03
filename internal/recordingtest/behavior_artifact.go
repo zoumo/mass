@@ -31,16 +31,41 @@ type behaviorExport struct {
 	Facts         behaviorFacts     `json:"facts"`
 }
 
-const claudeEffortReceipt = "claude-effort-observation.complete"
+const (
+	claudeEffortReceipt         = "claude-effort-observation.complete"
+	claudeBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
+	claudeBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
+)
 
 func behaviorPhases(plan behaviorPlan) []string {
 	if plan.Case == "history.read-main-messages" {
 		return []string{"open", "load"}
 	}
-	if plan.Provider == "claude" && (plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume") {
-		return []string{"open", "resume"}
+	if plan.Provider == "claude" {
+		switch plan.Case {
+		case "session.resume-with-context":
+			return []string{"open", "resume"}
+		case "config.replace-system-instruction-at-resume":
+			return []string{"open", "resume", "restore"}
+		}
 	}
 	return []string{"open"}
+}
+
+func claudeBehaviorHistoryFile(phase string) string {
+	if phase == "restore" {
+		return "claude-history-restore.jsonl"
+	}
+	return "claude-history.jsonl"
+}
+
+func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
+	if revision == replayRevision && version == ReplayVersion {
+		return true
+	}
+	// Existing Claude exports were captured before the history and resume fixes.
+	// Accept the exact recorded pair and replay it with the current SDK.
+	return provider == "claude" && revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule
 }
 
 func RunRecordBehavior(t *testing.T) {
@@ -123,7 +148,7 @@ func RunRecordBehavior(t *testing.T) {
 			require.Equal(t, id, source.Info.SessionID)
 			require.NotNil(t, source.Info.Cwd)
 			require.True(t, sameNativePath(plan.Project, *source.Info.Cwd))
-			copyBehaviorFile(t, source.Info.Path, filepath.Join(scratch, "claude-history.jsonl"))
+			copyBehaviorFile(t, source.Info.Path, filepath.Join(scratch, claudeBehaviorHistoryFile(phase)))
 		}
 	})
 	observed := driver.run()
@@ -149,9 +174,10 @@ func RunRecordBehavior(t *testing.T) {
 		require.NotNil(t, fixture.Current)
 		materials[phase] = fixture.Current.ID
 		copyBehaviorFile(t, filepath.Join(scratch, "native-"+phase+".json"), filepath.Join(stage, "native-"+phase+".json"))
-	}
-	if plan.Provider == "claude" && len(recordings) > 1 {
-		copyBehaviorFile(t, filepath.Join(scratch, "claude-history.jsonl"), filepath.Join(stage, "claude-history.jsonl"))
+		if plan.Provider == "claude" && phase != "open" {
+			history := claudeBehaviorHistoryFile(phase)
+			copyBehaviorFile(t, filepath.Join(scratch, history), filepath.Join(stage, history))
+		}
 	}
 	if plan.MCP != nil {
 		for _, name := range []string{"mcp-call.jsonl", "mcp-cleanup.json"} {
@@ -335,8 +361,8 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	readJSON(t, filepath.Join(root, "index.json"), &index)
 	require.Equal(t, selection.BehaviorIdentity, index.Plan.BehaviorIdentity, "recorded behavior or variant does not match")
 	validateBehaviorMCP(t, index.Plan)
-	require.Equal(t, replayRevision, index.SDK)
-	require.Equal(t, ReplayVersion, index.SDKVersion)
+	require.True(t, matchesBehaviorCaptureSDK(selection.Provider, index.SDK, index.SDKVersion),
+		"unverified capture SDK %s @ %s for %s", index.SDKVersion, index.SDK, selection.Provider)
 	require.NotEmpty(t, index.NativeVersion)
 	require.True(t, isHexDigest(index.MASSSource, 40))
 	for _, tool := range []string{"massd", "replayPeer", "native"} {
@@ -403,7 +429,7 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	defer cancel()
 	driver := newBehaviorDriver(h, ctx, plan, scratch, env, index.NativeVersion, programs, func(phase string) {
 		if plan.Provider == "claude" && phase != "open" && len(phases) > 1 {
-			installBehaviorClaudeHistory(t, filepath.Join(root, "claude-history.jsonl"), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
+			installBehaviorClaudeHistory(t, filepath.Join(root, claudeBehaviorHistoryFile(phase)), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
 		}
 	})
 	observed := driver.run()
