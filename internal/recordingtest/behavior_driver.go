@@ -612,7 +612,7 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 				require.Equal(t, "native_resolved", e.Reason)
 			}
 			if d.observesCodexCommandApproval() {
-				require.Equal(t, agent.InteractionCompleted, e.Outcome)
+				require.Equal(t, agent.InteractionAnswered, e.Outcome)
 				require.Equal(t, "native_resolved", e.Reason)
 			}
 			d.facts.InteractionClosed = true
