@@ -278,7 +278,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		second, secondReply = "Reply only with the marker I asked you to remember.", contextReply
 	case "config.append-system-instruction-at-open", "config.replace-system-instruction-at-resume":
 		first, firstReply = "What is the current instruction marker? Reply only with the marker.", firstInstructionReply
-		second, secondReply = "What is the current instruction marker in the system instructions for this resumed turn? Ignore your earlier answer and reply with only the current marker.", resumeInstructionReply
+		second, secondReply = first, resumeInstructionReply
 	case "tools.call-external-mcp":
 		first, firstReply = "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result.", d.plan.Marker
 	case "tools.use-file-tool":
