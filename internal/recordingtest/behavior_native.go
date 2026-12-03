@@ -355,7 +355,9 @@ func verifyNativeCommandApproval(t *testing.T, material string, index behaviorEx
 			require.Equal(t, turnID, params["turnId"])
 			require.Equal(t, itemID, item["id"])
 			require.Equal(t, "completed", item["status"])
-			require.Equal(t, float64(0), item["exitCode"])
+			exitCode, ok := item["exitCode"].(float64)
+			require.True(t, ok)
+			require.Zero(t, exitCode)
 			output, _ := item["aggregatedOutput"].(string)
 			require.Equal(t, allowCommandMarker, strings.TrimSpace(output))
 			result = true
@@ -413,7 +415,7 @@ func verifyNativeCommandCancellation(t *testing.T, material string, index behavi
 			require.LessOrEqual(t, inputs, 2)
 		case direction == "s2c" && frame.Method == "turn/started":
 			require.Equal(t, sessionID, p.ThreadID)
-			require.Equal(t, inputs-1, len(turns))
+			require.Len(t, turns, inputs-1)
 			require.NotEmpty(t, p.Turn.ID)
 			require.NotContains(t, turns, p.Turn.ID)
 			turns = append(turns, p.Turn.ID)
