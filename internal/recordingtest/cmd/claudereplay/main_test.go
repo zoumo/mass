@@ -138,3 +138,20 @@ func TestBehaviorAdapterSupportsReadOnlyAndMultipleInputs(t *testing.T) {
 	require.NoError(t, binding.forwardOutput(strings.NewReader(second+first), &output))
 	require.Equal(t, strings.ReplaceAll(second, otherCaptured, otherLive)+strings.ReplaceAll(first, capturedUUID, liveUUID), output.String())
 }
+
+func TestBehaviorAdapterBindsResumeStatusWorkspace(t *testing.T) {
+	const captured = "/captured/project"
+	const live = "/live/project"
+	const request = `{"type":"control_request","request_id":"status","request":{"subtype":"get_status"}}`
+	const response = `{"type":"control_response","response":{"subtype":"success","request_id":"status","response":{"sections":[{"rows":[{"label":"Session ID","value":"session-1"},{"label":"cwd","value":"` + captured + `"},{"label":"other path","value":"` + captured + `"}]}]}}}`
+
+	binding := replayBinding{captured: []string{}, cwd: workspaceBinding{live: live, statusCWD: captured}}
+	var input, output bytes.Buffer
+	require.NoError(t, binding.forwardInput(strings.NewReader(request+"\n"), &input))
+	require.JSONEq(t, request, input.String())
+	require.NoError(t, binding.forwardOutput(strings.NewReader(response+"\n"), &output))
+	require.JSONEq(t, strings.Replace(response, `"label":"cwd","value":"`+captured+`"`, `"label":"cwd","value":"`+live+`"`, 1), output.String())
+
+	mismatched := strings.Replace(response, captured, "/wrong/project", 1)
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatched+"\n"), io.Discard), "reports a different cwd")
+}

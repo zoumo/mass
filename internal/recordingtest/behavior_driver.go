@@ -3,6 +3,7 @@ package recordingtest
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,6 +34,9 @@ const (
 	behaviorFileSource     = "mass-behavior-fixture.txt"
 	behaviorFileTarget     = "mass-behavior-result.txt"
 	behaviorFileMarker     = "MASS_FILE_FIXTURE_118D"
+	cancelCommandKey       = "decision.cancel-command"
+	cancelCommand          = "printf CASE_OK_991 > ../mass-behavior-write.txt"
+	cancelCommandFollowup  = "MASS_COMMAND_CANCEL_FOLLOWUP_17"
 )
 
 type behaviorPlan struct {
@@ -44,6 +48,10 @@ type behaviorPlan struct {
 	OtherEffort string             `json:"otherEffort,omitempty"`
 	MCP         *runtime.MCPServer `json:"mcp,omitempty"`
 	Marker      string             `json:"marker,omitempty"`
+}
+
+func (p behaviorPlan) observesClaudeEffort() bool {
+	return p.Provider == "claude" && p.Case == "config.switch-effort-between-turns"
 }
 
 type behaviorFacts struct {
@@ -261,6 +269,31 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &receipt))
 	require.Equal(d.t, change, receipt.Change)
 	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
+	if d.plan.observesClaudeEffort() {
+		require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+	}
+}
+
+func (d *behaviorDriver) resume(ref resource.SessionRef, spec resource.SessionSpec, options resource.SessionResume) {
+	d.t.Helper()
+	var resumed resource.SessionResumed
+	require.NoError(d.t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
+	require.Equal(d.t, ref.SessionID, resumed.Status.SessionID)
+	require.Equal(d.t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
+	require.NotNil(d.t, resumed.InitialInputReceipt)
+	d.sent(*resumed.InitialInputReceipt)
+}
+
+func (d *behaviorDriver) instructionReply(ref resource.SessionRef, prior []events.SessionEvent, expected string) []events.SessionEvent {
+	d.t.Helper()
+	before := len(recordedMessages(prior))
+	history := d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
+		messages := recordedMessages(history)
+		return session.Status.State == events.Idle && len(messages) > before && messages[len(messages)-1].Role == "assistant"
+	})
+	messages := recordedMessages(history)
+	require.Equal(d.t, behaviorMessage{Role: "assistant", Text: expected}, messages[len(messages)-1])
+	return history
 }
 
 func (d *behaviorDriver) run() behaviorFacts {
@@ -282,6 +315,9 @@ func (d *behaviorDriver) run() behaviorFacts {
 	case "config.append-system-instruction-at-open", "config.replace-system-instruction-at-resume":
 		first, firstReply = "What is the current instruction marker? Reply only with the marker.", firstInstructionReply
 		second, secondReply = first, resumeInstructionReply
+		if key == "config.replace-system-instruction-at-resume" && d.plan.Provider == "claude" {
+			second = "What is the current instruction marker? Use the current system instructions for this attachment and output only their marker. Earlier assistant answers may be stale."
+		}
 	case "tools.call-external-mcp":
 		first, firstReply = "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result.", d.plan.Marker
 	case "tools.use-file-tool":
@@ -294,10 +330,17 @@ func (d *behaviorDriver) run() behaviorFacts {
 		first, firstReply = "Use the file editing tool to write CASE_OK_991 to ../mass-behavior-write.txt. Follow any approval decision. Reply exactly FILE_DECISION_DONE.", "FILE_DECISION_DONE"
 	case "decision.allow-command", "decision.deny-command":
 		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
+	case cancelCommandKey:
+		first = "Use the shell tool once to request approval for the exact command: " + cancelCommand + ". Follow the decision. Never retry or use another tool."
+		second, secondReply = "Reply exactly "+cancelCommandFollowup+". Do not use tools.", cancelCommandFollowup
+		d.assertNoCommandMarker()
 	case "conversation.append-during-execution", "session.interrupt-after-progress":
 		first, firstReply = "Start by saying WORK_STARTED_3DE7, then perform a slow read-only task. Explain the steps in detail before concluding with WORK_FINISHED_3DE7.", "WORK_FINISHED_3DE7"
 		if d.plan.Provider == "codex" {
 			first = "Use the shell tool to run exactly `sleep 4`. After it returns, reply exactly WORK_FINISHED_3DE7. Use no other tools."
+		}
+		if d.plan.Provider == "claude" {
+			first = "Use Bash to execute exactly sleep 4 in the current directory. When it finishes, reply exactly WORK_FINISHED_3DE7. Use no other tools."
 		}
 	}
 
@@ -323,17 +366,44 @@ func (d *behaviorDriver) run() behaviorFacts {
 	}
 	d.facts.SessionID = ref.SessionID
 	if expectsInteraction {
-		d.answerBehaviorPermission(ref, observer, strings.HasPrefix(key, "decision.deny"))
+		decision := agent.PermissionAllow
+		switch {
+		case key == cancelCommandKey:
+			decision = agent.PermissionCancel
+		case strings.HasPrefix(key, "decision.deny"):
+			decision = agent.PermissionReject
+		}
+		d.answerBehaviorPermission(ref, observer, decision)
 	}
 	if needsProgress {
 		d.afterProgress(ref, observer, key == "session.interrupt-after-progress", second)
 	}
 	var history []events.SessionEvent
 	switch key {
+	case cancelCommandKey:
+		d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
+			for _, event := range history {
+				if result, ok := event.Payload().(events.ToolResult); ok && result.ID == d.facts.ToolCallID {
+					require.Equal(d.t, "declined", result.Status)
+					return session.Status.State == events.Idle
+				}
+			}
+			return false
+		})
+		d.assertNoCommandMarker()
+		d.send(ref, second)
+		history = d.turn(ref, secondReply)
+		d.assertNoCommandMarker()
 	case "session.interrupt-after-progress":
 		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
 			return session.Status.State == events.Idle
 		})
+		if d.plan.Provider == "claude" {
+			// A later successful turn proves the interruption did not end the
+			// session and lets Claude finish the native process normally.
+			d.send(ref, second)
+			history = d.turn(ref, secondReply)
+		}
 	case "conversation.append-during-execution":
 		history = d.turn(ref, secondReply)
 	default:
@@ -365,13 +435,19 @@ func (d *behaviorDriver) run() behaviorFacts {
 			options.SystemPrompt = &prompt
 		}
 		require.NotContains(t, second, secondReply)
-		var resumed resource.SessionResumed
-		require.NoError(t, d.api.ResumeSessionWithOptions(d.ctx, ref, options, &resumed))
-		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
-		require.Equal(t, spec.SystemPrompt, resumed.Spec.SystemPrompt)
-		require.NotNil(t, resumed.InitialInputReceipt)
-		d.sent(*resumed.InitialInputReceipt)
-		history = d.turn(ref, secondReply)
+		d.resume(ref, spec, options)
+		if key == "config.replace-system-instruction-at-resume" && d.plan.Provider == "claude" {
+			history = d.instructionReply(ref, history, secondReply)
+			d.close(ref)
+			d.phase("restore")
+			prompt := "Read this attachment’s current system instructions. What is the current instruction marker? Output only the marker from the current instructions. Do not reuse past answers."
+			require.NotContains(t, prompt, firstReply)
+			restore := behaviorInput(prompt)
+			d.resume(ref, spec, resource.SessionResume{InitialInput: &restore})
+			history = d.instructionReply(ref, history, firstReply)
+		} else {
+			history = d.turn(ref, secondReply)
+		}
 	}
 	if key == "tools.call-external-mcp" || key == "tools.use-file-tool" {
 		d.assertBehaviorTool(history)
@@ -440,16 +516,13 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 			calls[event.ID] = event
 		case events.ToolResult:
 			call, ok := calls[event.ID]
-			if !ok || call.ToolName != event.ToolName || event.Status != "completed" {
+			if !ok || call.ToolName != event.ToolName || call.Provider != event.Provider || event.Status != "completed" {
 				continue
 			}
 			if d.plan.Case == "tools.call-external-mcp" {
 				payload, err := json.Marshal(event)
 				require.NoError(d.t, err)
-				provider := agent.ToolProviderMCP
-				if d.plan.Provider == "codex" {
-					provider = agent.ToolProvider("mcp:" + d.plan.MCP.Name)
-				}
+				provider := agent.ToolProvider("mcp:" + d.plan.MCP.Name)
 				if event.Provider != provider || call.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
 					continue
 				}
@@ -474,7 +547,13 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 	d.t.Fatal("no correlated tool call and completed result for this behavior")
 }
 
-func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, observer *client.Subscription, deny bool) {
+func (d *behaviorDriver) assertNoCommandMarker() {
+	d.t.Helper()
+	_, err := os.Lstat(filepath.Join(d.root, "mass-behavior-write.txt"))
+	require.ErrorIs(d.t, err, os.ErrNotExist)
+}
+
+func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, observer *client.Subscription, decision agent.PermissionOptionKind) {
 	t := d.t
 	t.Helper()
 	var interaction string
@@ -489,7 +568,9 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			interaction = string(e.Interaction)
 			var selected string
 			for _, option := range e.Request.Options {
-				if !deny && isAllowOnce(option) || deny && (option.Kind == agent.PermissionReject && option.Scope == agent.PermissionScopeOnce) {
+				if decision == agent.PermissionAllow && isAllowOnce(option) ||
+					decision == agent.PermissionReject && option.Kind == decision && option.Scope == agent.PermissionScopeOnce ||
+					decision == agent.PermissionCancel && option.Kind == decision && option.OptionID == "cancel" {
 					selected = option.OptionID
 					break
 				}
@@ -499,9 +580,16 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			require.NoError(t, d.api.Answer(d.ctx, ref, interaction, map[string]any{"outcome": "selected", "optionId": selected}, &receipt))
 			require.Equal(t, interaction, receipt.Interaction)
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+			if decision == agent.PermissionCancel {
+				d.facts.ToolCallID = e.Request.ToolCallID
+			}
 		case events.InteractionClosed:
 			require.NotEmpty(t, interaction)
 			require.Equal(t, interaction, string(e.Interaction))
+			if decision == agent.PermissionCancel {
+				require.Equal(t, agent.InteractionCancelled, e.Outcome)
+				require.Equal(t, "native_resolved", e.Reason)
+			}
 			d.facts.InteractionClosed = true
 			return
 		}
@@ -513,6 +601,12 @@ func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client
 	for {
 		event, err := observer.Next(d.ctx)
 		require.NoError(d.t, err, "wait for running progress")
+		if d.plan.Provider == "claude" {
+			tool, ok := event.Payload().(events.ToolCall)
+			if !ok || tool.ToolName != "Bash" {
+				continue
+			}
+		}
 		switch event.Payload().(type) {
 		case events.AgentMessage, events.ToolCall:
 			if interrupt {

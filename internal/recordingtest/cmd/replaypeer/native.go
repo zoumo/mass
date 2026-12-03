@@ -18,7 +18,7 @@ func launchNative(args []string) error {
 	for i, arg := range args[2:] {
 		name, value, assigned := strings.Cut(arg, "=")
 		switch name {
-		case "--model", "--effort", "--append-system-prompt", "--resume", "--mcp-config":
+		case "--model", "--effort", "--append-system-prompt", "--system-prompt-snapshot", "--resume", "--mcp-config":
 			if !assigned && i+3 < len(args) {
 				value = args[i+3]
 			}

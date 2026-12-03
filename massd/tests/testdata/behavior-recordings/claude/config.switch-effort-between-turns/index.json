@@ -1,0 +1,52 @@
+{
+  "plan": {
+    "case": "config.switch-effort-between-turns",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-027",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-3456715791/project",
+    "model": "auto/gpt-6.2-sol",
+    "effort": "low",
+    "otherEffort": "medium"
+  },
+  "sdk": "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1",
+  "sdkVersion": "v0.2.1-0.20261203143440-3726a68369f0",
+  "massSource": "7989a946155d990a810589013f48885ae1209221",
+  "recordedAt": "2026-12-03T14:49:39.252997Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "f0aed2ba44d6e02c9b3f81db6fc1702a09ddf11ebd124fc89456f379f32e29eb",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "feea47d0b116a9f11831a1fab8e978d57df7f98a027dc4c2713fa5f07b2f83f8"
+  },
+  "files": {
+    "native-open.json": "6525359401ee53f1bf3884d35909c1fc428f8df06749c408dfe966902943b497",
+    "open/manifest.json": "4ae2db18cdeaec6a0c27293421ad32b534ac84dcacf50242af86c13a9162f5b4",
+    "open/material.json": "8a7fd6301f9cfb79981e46638f3e71dbaa22531d120269e1a9131ddbb1e74d3a",
+    "open/plan.json": "45ea5a4a988e3cc372d22c66b26534560d877d248e5dac55d1a1e52acdb05b04",
+    "open/raw/manifest.json": "86adf83f8b7458b003521320717a9a34d3c03219f15da2c4cf77a072c7a16409",
+    "open/raw/raw.jsonl": "8efe2072abd0b382bc82a7a81a24d01cd10f12b419d1512157a57e044e1fa2ec",
+    "open/raw/stderr.raw": "3911e543066935b5dda3063f189f134cc8a457052f7acc8684f786b662c4a827",
+    "open/raw/transport.json": "3f4adbdb1a5f325dcd66c486ab0785e230be1180b55ad3f04320de0a546dba31",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "4828fc38a9a2cc3fb790ece1cac1125c89bc3d09f49466de34d55aec77591d57"
+  },
+  "materials": {
+    "open": "c8086714074cadff97ba3268a73e7c05"
+  },
+  "facts": {
+    "sessionId": "5e192984-c72b-4b3b-9978-9d37543a764c",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_FIRST_6784"
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_SECOND_413A"
+      }
+    ],
+    "inputs": 2
+  }
+}

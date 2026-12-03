@@ -19,26 +19,65 @@ import (
 )
 
 type behaviorExport struct {
-	Plan          behaviorPlan      `json:"plan"`
-	SDK           string            `json:"sdk"`
-	SDKVersion    string            `json:"sdkVersion"`
-	MASSSource    string            `json:"massSource"`
-	RecordedAt    string            `json:"recordedAt"`
-	NativeVersion string            `json:"nativeVersion"`
-	ToolSHA256    map[string]string `json:"toolSHA256"`
-	Files         map[string]string `json:"files"`
-	Materials     map[string]string `json:"materials"`
-	Facts         behaviorFacts     `json:"facts"`
+	Plan                behaviorPlan      `json:"plan"`
+	SDK                 string            `json:"sdk"`
+	SDKVersion          string            `json:"sdkVersion"`
+	MASSSource          string            `json:"massSource"`
+	RecordedAt          string            `json:"recordedAt"`
+	NativeVersion       string            `json:"nativeVersion"`
+	ToolSHA256          map[string]string `json:"toolSHA256"`
+	Files               map[string]string `json:"files"`
+	Materials           map[string]string `json:"materials"`
+	Facts               behaviorFacts     `json:"facts"`
+	CommandMarkerAbsent bool              `json:"commandMarkerAbsent,omitempty"`
 }
+
+const (
+	codexCancelCaptureSHA       = "534bce3b24ca71bd20fffe17a41a011305615742"
+	codexCancelCaptureModule    = "v0.2.1-0.20261203153843-534bce3b24ca"
+	claudeEffortReceipt         = "claude-effort-observation.complete"
+	claudeBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
+	claudeBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
+	claudeRecaptureSHA          = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
+	claudeRecaptureModule       = "v0.2.1-0.20261203143440-3726a68369f0"
+)
 
 func behaviorPhases(plan behaviorPlan) []string {
 	if plan.Case == "history.read-main-messages" {
 		return []string{"open", "load"}
 	}
-	if plan.Provider == "claude" && (plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume") {
-		return []string{"open", "resume"}
+	if plan.Provider == "claude" {
+		switch plan.Case {
+		case "session.resume-with-context":
+			return []string{"open", "resume"}
+		case "config.replace-system-instruction-at-resume":
+			return []string{"open", "resume", "restore"}
+		}
 	}
 	return []string{"open"}
+}
+
+func claudeBehaviorHistoryFile(phase string) string {
+	if phase == "restore" {
+		return "claude-history-restore.jsonl"
+	}
+	return "claude-history.jsonl"
+}
+
+func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
+	if revision == replayRevision && version == ReplayVersion {
+		return true
+	}
+	// Match each provider's historical capture to its exact SDK revision and module version.
+	switch provider {
+	case "claude":
+		return (revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule) ||
+			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
+	case "codex":
+		return revision == codexCancelCaptureSHA && version == codexCancelCaptureModule
+	default:
+		return false
+	}
 }
 
 func RunRecordBehavior(t *testing.T) {
@@ -86,7 +125,14 @@ func RunRecordBehavior(t *testing.T) {
 			env = maps.Clone(route.Env)
 		}
 		native := writeBehaviorNative(h, plan, diagnosis.Executable, scratch, nativeStore, phase)
-		programs[phase] = h.recordLauncher(filepath.Join(scratch, "capture-"+phase), session, native)
+		action := "record"
+		if plan.Provider == "claude" {
+			action = "record-claude"
+		}
+		if plan.observesClaudeEffort() {
+			action = "record-claude-effort"
+		}
+		programs[phase] = h.recordLauncherWithAction(filepath.Join(scratch, "capture-"+phase), session, native, action)
 		recordings[phase] = session
 	}
 	require.NoError(t, makePrivateDir(nativeStore))
@@ -108,13 +154,16 @@ func RunRecordBehavior(t *testing.T) {
 		h.diagnostic.phase("product-" + phase)
 		if plan.Provider == "claude" && phase != "open" && len(recordings) > 1 {
 			id := driver.facts.SessionID
-			source, err := nativeclaude.GetSessionMessages(ctx, id, nativeclaude.SessionMessagesOptions{
+			source, err := nativeclaude.GetSessionInfo(ctx, id, nativeclaude.SessionInfoOptions{
 				Scope: nativeclaude.SessionQueryScope{ConfigDir: nativeStore, ProjectDir: plan.Project},
 			})
 			require.NoError(t, err)
 			require.Equal(t, "complete", source.Coverage.Status)
-			require.Equal(t, id, source.Coverage.SessionID)
-			copyBehaviorFile(t, source.Coverage.Path, filepath.Join(scratch, "claude-history.jsonl"))
+			require.NotNil(t, source.Info)
+			require.Equal(t, id, source.Info.SessionID)
+			require.NotNil(t, source.Info.Cwd)
+			require.True(t, sameNativePath(plan.Project, *source.Info.Cwd))
+			copyBehaviorFile(t, source.Info.Path, filepath.Join(scratch, claudeBehaviorHistoryFile(phase)))
 		}
 	})
 	observed := driver.run()
@@ -140,9 +189,10 @@ func RunRecordBehavior(t *testing.T) {
 		require.NotNil(t, fixture.Current)
 		materials[phase] = fixture.Current.ID
 		copyBehaviorFile(t, filepath.Join(scratch, "native-"+phase+".json"), filepath.Join(stage, "native-"+phase+".json"))
-	}
-	if plan.Provider == "claude" && len(recordings) > 1 {
-		copyBehaviorFile(t, filepath.Join(scratch, "claude-history.jsonl"), filepath.Join(stage, "claude-history.jsonl"))
+		if plan.Provider == "claude" && phase != "open" {
+			history := claudeBehaviorHistoryFile(phase)
+			copyBehaviorFile(t, filepath.Join(scratch, history), filepath.Join(stage, history))
+		}
 	}
 	if plan.MCP != nil {
 		for _, name := range []string{"mcp-call.jsonl", "mcp-cleanup.json"} {
@@ -156,7 +206,7 @@ func RunRecordBehavior(t *testing.T) {
 		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
 		RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), NativeVersion: diagnosis.Version, Materials: materials,
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": diagnosis.SHA256},
-		Facts:      observed,
+		Facts:      observed, CommandMarkerAbsent: plan.Case == cancelCommandKey,
 	}
 	index.Files, err = hashTree(stage, "index.json")
 	require.NoError(t, err)
@@ -215,7 +265,7 @@ func verifyRecordedFileEffects(t *testing.T, plan behaviorPlan) {
 	}
 	path := filepath.Join(filepath.Dir(plan.Project), "mass-behavior-write.txt")
 	data, err := os.ReadFile(path)
-	if strings.HasPrefix(plan.Case, "decision.deny") {
+	if strings.HasPrefix(plan.Case, "decision.deny") || plan.Case == cancelCommandKey {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	} else {
 		require.NoError(t, err)
@@ -338,10 +388,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	t.Helper()
 	var index behaviorExport
 	readJSON(t, filepath.Join(root, "index.json"), &index)
-	require.Equal(t, selection.BehaviorIdentity, index.Plan.BehaviorIdentity, "recorded behavior or variant does not match")
+	require.True(t, replay.MatchesRecordedBehavior(selection, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 	validateBehaviorMCP(t, index.Plan)
-	require.Equal(t, replayRevision, index.SDK)
-	require.Equal(t, ReplayVersion, index.SDKVersion)
+	require.True(t, matchesBehaviorCaptureSDK(selection.Provider, index.SDK, index.SDKVersion),
+		"unverified capture SDK %s @ %s for %s", index.SDKVersion, index.SDK, selection.Provider)
+	require.Equal(t, index.Plan.Case == cancelCommandKey, index.CommandMarkerAbsent)
 	require.NotEmpty(t, index.NativeVersion)
 	require.True(t, isHexDigest(index.MASSSource, 40))
 	for _, tool := range []string{"massd", "replayPeer", "native"} {
@@ -371,6 +422,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	var env map[string]string
 	for _, phase := range phases {
 		material := filepath.Join(root, phase)
+		var manifest struct{ ProxyVersion string }
+		readJSON(t, filepath.Join(material, "manifest.json"), &manifest)
+		require.Equal(t, index.SDKVersion, manifest.ProxyVersion, "recorded SDK differs from the native material's proxy version")
 		verifyBehaviorNative(t, material, filepath.Join(root, "native-"+phase+".json"), index, phase)
 		var original struct {
 			capturePlan
@@ -404,13 +458,16 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	}
 	for _, phase := range phases {
 		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase])
+		if plan.observesClaudeEffort() {
+			programs[phase] = h.claudeEffortLauncher(sessions[phase], programs[phase])
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
 	driver := newBehaviorDriver(h, ctx, plan, scratch, env, index.NativeVersion, programs, func(phase string) {
 		if plan.Provider == "claude" && phase != "open" && len(phases) > 1 {
-			installBehaviorClaudeHistory(t, filepath.Join(root, "claude-history.jsonl"), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
+			installBehaviorClaudeHistory(t, filepath.Join(root, claudeBehaviorHistoryFile(phase)), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
 		}
 	})
 	observed := driver.run()
@@ -419,6 +476,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase), false), "strict replay phase %s", phase)
 		if plan.Provider == "claude" {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))
+		}
+		if plan.observesClaudeEffort() {
+			require.FileExists(t, filepath.Join(sessions[phase], claudeEffortReceipt))
 		}
 	}
 	if evidence != "" {
@@ -433,6 +493,19 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		}
 	}
 	t.Logf("strict behavior replay %s/%s verified product facts and %d complete native connections with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))
+}
+
+func (h *harness) claudeEffortLauncher(session, next string) string {
+	h.t.Helper()
+	adapter := filepath.Join(session, "claude-replay")
+	if _, err := os.Stat(adapter); errors.Is(err, os.ErrNotExist) {
+		h.buildFixture(adapter, "claude-replay", "../internal/recordingtest/cmd/claudereplay")
+	}
+	launcher := filepath.Join(session, "observe-effort")
+	script := "#!/bin/sh\nexec " + quote(adapter) + " --observe-effort " +
+		quote(filepath.Join(session, claudeEffortReceipt)) + " " + quote(next) + " \"$@\"\n"
+	require.NoError(h.t, os.WriteFile(launcher, []byte(script), 0o700))
+	return launcher
 }
 
 func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, session string) string {
@@ -455,6 +528,7 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	program := filepath.Join(session, "claude-adapter")
 	args := []string{
 		adapter, "--behavior", "--workspace", project, capture.requestCWD, capture.responseCWD, capture.initCWD,
+		"--status-cwd", plan.Project,
 		strings.Join(capture.userUUIDs, ","), filepath.Join(session, claudeReplayReceipt), peer,
 	}
 	for i := range args {

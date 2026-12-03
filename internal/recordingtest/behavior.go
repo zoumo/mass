@@ -27,11 +27,12 @@ var behaviorOperations = map[string]behaviorOperation{
 	"decision.allow-file-write":                   {"session.answer for a file write", "approval closes the original interaction and the expected file is written"},
 	"decision.allow-command":                      {"session.answer for a shell command", "approval closes the original interaction and the command completes"},
 	"decision.deny-command":                       {"session.answer for a shell command", "denial closes the original interaction and the command does not run"},
+	"decision.cancel-command":                     {"session.answer with the offered cancel, then session.prompt", "cancellation closes the original interaction and interrupts the first turn without writing the marker, then a new turn succeeds on the same session"},
 	"config.select-model-at-open":                 {"session.create with spec.config.model", "selected model and completed output"},
 	"config.switch-model-before-input":            {"session.setSessionConfig before the first prompt", "config receipt precedes input and later turns use the selected model"},
 	"config.switch-model-between-turns":           {"session.setSessionConfig between prompts", "config receipt precedes the second turn and that turn uses the selected model"},
 	"config.select-effort-at-open":                {"session.create with spec.config.effort", "selected effort and completed output"},
-	"config.switch-effort-between-turns":          {"session.setSessionConfig between prompts", "config receipt precedes later input and later work uses the selected effort"},
+	"config.switch-effort-between-turns":          {"session.setSessionConfig between prompts", "config receipt precedes later input, native settings show the new effort, and the second turn completes"},
 	"session.interrupt-after-progress":            {"session.cancel after observing progress", "cancel settles observed work and the session leaves the active state"},
 	"session.close-and-release":                   {"session.close then session.get and session.prompt", "offline session retains its ID and rejects new input"},
 	"session.stop-core":                           {"runtime.stop twice and session.prompt", "stopped runtime releases its sessions and rejects old input"},
@@ -105,7 +106,7 @@ func RunBehaviorCoverage(t *testing.T) {
 		if _, err := os.Stat(path); err == nil {
 			var index behaviorExport
 			readJSON(t, path, &index)
-			require.Equal(t, selected.BehaviorIdentity, index.Plan.BehaviorIdentity)
+			require.True(t, replay.MatchesRecordedBehavior(selected, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 			var materials []string
 			for _, phase := range slices.Sorted(maps.Keys(index.Materials)) {
 				materials = append(materials, phase+"="+index.Materials[phase])

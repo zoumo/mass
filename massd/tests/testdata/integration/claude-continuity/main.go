@@ -34,6 +34,7 @@ func main() {
 	cwd, _ := os.Getwd()
 	explicit := os.Getenv("EXPLICIT_CREATE") == "1"
 	resumed := false
+	var appendPrompt, snapshotArg string
 	for _, arg := range os.Args[1:] {
 		if arg == "--resume" || strings.HasPrefix(arg, "--resume=") {
 			resumed = true
@@ -43,6 +44,12 @@ func main() {
 		}
 		if value, ok := strings.CutPrefix(arg, "--resume="); ok {
 			nativeSessionID = value
+		}
+		if value, ok := strings.CutPrefix(arg, "--append-system-prompt="); ok {
+			appendPrompt = value
+		}
+		if value, ok := strings.CutPrefix(arg, "--system-prompt-snapshot="); ok {
+			snapshotArg = value
 		}
 	}
 	if clipeer.AwaitingClaim() {
@@ -57,6 +64,7 @@ func main() {
 	n := 0
 	var pending string
 	var previous string
+	var promptSnapshot any
 	result := func(link string) {
 		v := map[string]any{"type": "result", "subtype": "success", "session_id": nativeSessionID, "uuid": fmt.Sprintf("result-%d", n)}
 		if link != "" {
@@ -84,6 +92,7 @@ func main() {
 			send(clipeer.StartupReply(r["subtype"].(string), v["request_id"]))
 			switch r["subtype"] {
 			case "initialize":
+				promptSnapshot = r["systemPromptSnapshot"]
 				init()
 			case "interrupt":
 				result(pending)
@@ -100,7 +109,11 @@ func main() {
 		link, _ := v["uuid"].(string)
 		pending = link
 		text := v["message"].(map[string]any)["content"].(string)
-		if err := record.Encode(map[string]any{"pid": os.Getpid(), "input": n, "uuid": link, "text": text, "after_init": true}); err != nil {
+		if err := record.Encode(map[string]any{
+			"pid": os.Getpid(), "input": n, "uuid": link, "text": text, "after_init": true,
+			"session_id": nativeSessionID, "append_prompt": appendPrompt, "prompt_snapshot": promptSnapshot,
+			"snapshot_arg": snapshotArg,
+		}); err != nil {
 			panic(err)
 		}
 		send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": nativeSessionID, "state": "running"})
@@ -154,7 +167,11 @@ func main() {
 			send(map[string]any{"type": "result", "subtype": "success", "session_id": nativeSessionID, "parent_tool_use_id": "old-child"})
 			send(map[string]any{"type": "assistant", "session_id": nativeSessionID, "message": map[string]any{"id": "unlinked-late", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "unlinked old or new", "apiBlockIndex": 0}}}})
 		}
-		message := map[string]any{"type": "assistant", "session_id": nativeSessionID, "message": map[string]any{"id": fmt.Sprintf("message-%d", n), "role": "assistant", "content": []any{map[string]any{"type": "text", "text": text, "apiBlockIndex": 0}}}}
+		reply := text
+		if text == "read-attachment-prompt" {
+			reply = "configured prompt: " + appendPrompt
+		}
+		message := map[string]any{"type": "assistant", "session_id": nativeSessionID, "message": map[string]any{"id": fmt.Sprintf("message-%d", n), "role": "assistant", "content": []any{map[string]any{"type": "text", "text": reply, "apiBlockIndex": 0}}}}
 		if link != "" {
 			message["user_message_uuid"] = link
 		}
