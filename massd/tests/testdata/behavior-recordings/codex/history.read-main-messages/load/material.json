@@ -1,15 +1,15 @@
 {
   "formatVersion": 3,
-  "sourcePlanSHA256": "d8e772cbba28d778e8bb8fdcc46aad0feb1f30ac284b0a57aba8094d6c535cb3",
-  "id": "c50cbf9817b1fd7b02d3ea5d1aee7a53",
+  "sourcePlanSHA256": "5f67643ccd16315e33a1f1aaab88dc1fa03fc37cfad04728c0bd6d84deb28b1a",
+  "id": "838d64a308f37c21f86f1541ffbd9996",
   "kind": "capture",
   "action": "record",
   "provenance": "consumer",
-  "planSHA256": "3da25b51afa54e8660fa0c8b611567f64021e091a5d78ca3d6f307fa52df02dc",
-  "manifestSHA256": "c30127622025ce9cf26e42a9079bdbf8d9bc741f5f7f2b3588fd2f37de339289",
-  "recordingSHA256": "b35962a5a954e868464d0cba101517d98ae417a252191f0e749569c23b5ca7c8",
+  "planSHA256": "f37c5ba6938bc4ca10c23dda0ad7f6859945da2dc983076cd660c213a907d89f",
+  "manifestSHA256": "e666c04b8b4946f4c9ce580781e4353c0c5c9139cc82ac8eab15f01a38951636",
+  "recordingSHA256": "16da0a4a59c0401331e484602504f426022ae68222faff90cc0a4c0ff2a4848f",
   "connections": [
     "main"
   ],
-  "createdAt": "2026-12-03T13:11:51.369552Z"
+  "createdAt": "2026-12-03T16:24:47.556959Z"
 }

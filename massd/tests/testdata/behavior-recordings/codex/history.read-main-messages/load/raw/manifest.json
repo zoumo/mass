@@ -5,18 +5,18 @@
     "version": 1,
     "transport": "stdio-jsonl"
   },
-  "proxyVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "proxyVersion": "v0.2.1-0.20261203161528-c26456290978",
   "captureStatus": "complete",
   "native": {
-    "executable": "/private/var/tmp/mass-behavior-3812295494/native-launcher-load",
-    "sha256": "865c56ad5a2baab2c31044f967c348ff76d5001eb9489fe0b77aabba67f49115",
+    "executable": "/private/var/tmp/mass-behavior-2918968554/native-launcher-load",
+    "sha256": "8c6cf6afd0cfa45d35fe91057589c3c7d5b403da451beb5d9573f28020a8c5a8",
     "args": [],
-    "cwd": "/private/var/tmp/mass-behavior-3812295494/record-load/runtime/executions/8d8a6bf95164888fdc5a18682ccccf81/workspace",
-    "version": "codex-cli 0.166.0"
+    "cwd": "/private/var/tmp/mass-behavior-2918968554/record-load/runtime/executions/12d2d3aa881489b15e5afae491d3ba68/workspace",
+    "version": "codex-cli 0.172.0"
   },
   "files": {
-    "raw.jsonl": "b35962a5a954e868464d0cba101517d98ae417a252191f0e749569c23b5ca7c8",
+    "raw.jsonl": "16da0a4a59c0401331e484602504f426022ae68222faff90cc0a4c0ff2a4848f",
     "stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "transport.json": "0be80f6e5bbc2fd36b347fdc618c34270aadfe4607a1e79b69122c37605541bb"
+    "transport.json": "be90d811e16870b0c251fb8f116afd5b328293b81e7428c8473f33df0e616c99"
   }
 }

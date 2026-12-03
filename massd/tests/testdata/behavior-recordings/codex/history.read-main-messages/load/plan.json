@@ -1,19 +1,19 @@
 {
   "agentType": "codex",
   "caseId": "history.read-main-messages",
-  "cliVersion": "codex-cli 0.166.0",
+  "cliVersion": "codex-cli 0.172.0",
   "consumerBehavior": {
     "case": "history.read-main-messages",
     "provider": "codex",
     "legacyCase": "SDK-CASE-043",
     "contractVersion": "1.0.0",
-    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+    "admissionSHA256": "8a72beee9f07b3b4d8600a43226972b951dc59c7a9e9eee226664985cc8694a3"
   },
   "consumerPhase": "load",
   "driverProfile": "consumer",
   "historyBindings": [],
-  "model": "auto/deepseek-v4.1-flash-1017",
-  "project": "/private/var/tmp/mass-behavior-3812295494/project",
-  "sourcePlanSHA256": "d8e772cbba28d778e8bb8fdcc46aad0feb1f30ac284b0a57aba8094d6c535cb3",
+  "model": "gpt-6.2-sol",
+  "project": "/private/var/tmp/mass-behavior-2918968554/project",
+  "sourcePlanSHA256": "5f67643ccd16315e33a1f1aaab88dc1fa03fc37cfad04728c0bd6d84deb28b1a",
   "version": 1
 }
