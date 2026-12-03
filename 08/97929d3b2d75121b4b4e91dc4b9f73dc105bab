@@ -1,0 +1,21 @@
+internal/recordingtest/cmd/claudereplay/main.go
+  s_eac773bc8ed0af::t_dbe3842d47d0d5 51,147-151,189,204-205,217-220
+internal/recordingtest/cmd/claudereplay/main_test.go
+  s_eac773bc8ed0af::t_dbe3842d47d0d5 123-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0897929d3b2d75121b4b4e91dc4b9f73dc105bab",
+  "prompts": {},
+  "sessions": {
+    "s_eac773bc8ed0af": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-9d8e-7e01-bfbb-a7991b2907ea",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
