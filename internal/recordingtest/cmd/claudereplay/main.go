@@ -27,6 +27,16 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	if len(args) > 0 && args[0] == "--observe-effort" {
+		if len(args) < 3 {
+			return errors.New("expected effort observation receipt path and native launcher")
+		}
+		observation := replaybridge.NewEffortObservation()
+		return replaybridge.Relay(args[2:], args[1], stderr,
+			func(destination io.Writer) error { return observation.ForwardInput(stdin, destination) },
+			func(source io.Reader) error { return observation.ForwardOutput(source, stdout) },
+		)
+	}
 	legacyPermissions := len(args) > 0 && args[0] == "--legacy-permissions"
 	if legacyPermissions {
 		args = args[1:]

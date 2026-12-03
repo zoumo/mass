@@ -139,6 +139,13 @@ type ResumptionDriver interface {
 	ResumeSessionWithInput(context.Context, string, Address, SessionSpec, Input) (DriverSession, error)
 }
 
+// PromptOverrideResumptionDriver handles an explicitly supplied resume prompt.
+// SessionSpec contains the effective prompt, which can be empty. A non-nil
+// input is submitted under the same rules as ResumptionDriver.
+type PromptOverrideResumptionDriver interface {
+	ResumeSessionWithPromptOverride(context.Context, string, Address, SessionSpec, *Input) (DriverSession, error)
+}
+
 type Factory interface {
 	Validate(Config) error
 	New(string, Config) (Driver, error)

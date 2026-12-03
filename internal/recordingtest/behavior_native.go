@@ -88,11 +88,16 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	claudeInterrupted := false
 	var starts, resumes []map[string]any
 	var config nativeConfigTrace
+	effort := claudeEffortTrace{requests: make(map[string]string)}
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
 		if plan.OtherModel != "" || plan.OtherEffort != "" {
 			var frame map[string]any
 			require.NoError(t, json.Unmarshal(raw, &frame))
-			config.observe(direction, frame, plan)
+			if plan.observesClaudeEffort() {
+				effort.observe(direction, frame)
+			} else {
+				config.observe(direction, frame, plan)
+			}
 		}
 		if direction != "c2s" {
 			if direction == "s2c" && plan.Provider == "claude" {
@@ -163,7 +168,11 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		}
 	}
 	require.Equal(t, want, count, "native business inputs in %s", phase)
-	config.assertChange(t, plan)
+	if plan.observesClaudeEffort() {
+		effort.assertChange(t, plan, index.Facts.SessionID)
+	} else {
+		config.assertChange(t, plan)
+	}
 	if plan.Provider == "claude" {
 		if plan.Case == "session.interrupt-after-progress" {
 			require.True(t, claudeInterrupted, "native Claude interrupt")
@@ -246,8 +255,7 @@ func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan 
 			plan.OtherEffort != "" && params["effort"] == plan.OtherEffort) {
 			c.request, c.inputsAtRequest = nativeRequestID(wire["id"]), c.inputs
 		}
-		if request["subtype"] == "set_model" && plan.OtherModel != "" && request["model"] == plan.OtherModel ||
-			request["subtype"] == "apply_flag_settings" && plan.OtherEffort != "" && object(request, "settings")["effortLevel"] == plan.OtherEffort {
+		if request["subtype"] == "set_model" && plan.OtherModel != "" && request["model"] == plan.OtherModel {
 			c.request, c.inputsAtRequest = nativeRequestID(wire["request_id"]), c.inputs
 		}
 		return
@@ -258,9 +266,6 @@ func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan 
 	response := object(wire, "response")
 	if c.request != "" && nativeRequestID(response["request_id"]) == c.request && response["subtype"] == "success" {
 		c.accepted = c.inputs == c.inputsAtRequest
-		if plan.OtherEffort != "" && object(response, "response")["applied"] == true {
-			c.observed = true
-		}
 	}
 	settings := object(params, "threadSettings")
 	if plan.OtherModel != "" {

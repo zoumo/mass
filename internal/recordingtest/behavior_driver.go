@@ -43,6 +43,10 @@ type behaviorPlan struct {
 	Marker      string             `json:"marker,omitempty"`
 }
 
+func (p behaviorPlan) observesClaudeEffort() bool {
+	return p.Provider == "claude" && p.Case == "config.switch-effort-between-turns"
+}
+
 type behaviorFacts struct {
 	SessionID         string            `json:"sessionId"`
 	Messages          []behaviorMessage `json:"messages"`
@@ -258,6 +262,9 @@ func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, v
 	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &receipt))
 	require.Equal(d.t, change, receipt.Change)
 	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
+	if d.plan.observesClaudeEffort() {
+		require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+	}
 }
 
 func (d *behaviorDriver) run() behaviorFacts {
