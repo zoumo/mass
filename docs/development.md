@@ -15,6 +15,7 @@ Install Google Chrome to run the Playwright suite.
 ```sh
 mise exec -- go mod download
 mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
+mise run typespec:prepare
 ```
 
 Run `mise run build` to build `bin/massd`, `bin/massctl`, `bin/superagent`,
@@ -33,27 +34,13 @@ are skipped. External links are allowed. The check runs offline as part of
 
 ## Check the TypeSpec contracts
 
-MASS uses the SDK's capability, tool, and event contracts. The current Go module is
-`v0.2.1-0.20261202192021-3e0fde54dc79`, from SDK commit
-[`3e0fde54`](https://github.com/zoumo/agent-sdk-go/commit/3e0fde54dc7953b6bdd82b52d80dbd35afcc39cd).
-From the MASS repository root, install the TypeSpec package from the SDK version
-selected by `go.mod` and install the compiler.
+MASS uses the SDK's capability, tool, and event contracts. `mise run typespec:prepare`
+installs `@zoumo/agent-sdk-typespec` from the SDK module selected by `go.mod`
+and installs the locked TypeSpec compiler. Run it again after updating the SDK.
+The compiler and example checks run offline after preparation.
 
 ```sh
-mise exec -- env GOWORK=off go mod download github.com/zoumo/agent-sdk-go
-sdk_contract_dir="$(mise exec -- env GOWORK=off go list -m -f '{{.Dir}}' github.com/zoumo/agent-sdk-go)"
-mise exec -- npm install --prefix . --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "$sdk_contract_dir"
-mise exec -- npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
-```
-
-The first npm command installs `@zoumo/agent-sdk-typespec` in the repository's
-`node_modules`, which the contracts and the example exporter both use. To check a
-coordinated change before it merges, set `sdk_contract_dir` to the absolute path
-of the SDK checkout and rerun that command.
-After preparation, the compiler and example checks run offline.
-
-```sh
-mise exec -- npm run check --prefix tools/typespec
+mise run typespec:check
 mise exec -- npm run format:check --prefix tools/typespec
 ```
 
@@ -79,7 +66,7 @@ Formatting and regeneration write to the harness and require the
 
 Run `mise run test` for the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
-builds, formatting, and an OpenAPI check. GitHub Actions runs four checks for
+builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs four checks for
 pull request creation, updates, and reopening. Build and static checks build
 the release binaries, Go fixtures and shared race test binaries, and Web
 assets. The Component Testing, Component Integration Testing, and System
@@ -223,9 +210,11 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run lint` | Lint `massd` and `superagent` Go code |
 | `mise run build` | Build `bin/massd`, `bin/massctl`, `bin/superagent` (with embedded Web and CUA MCP), and `superagent/web/dist` |
 | `mise run test` | Run the offline Go race suites and the Superagent Web browser suite |
-| `mise run check` | Run all offline checks: build, `test:offline`, `validate-harness`, lint, vet, formatting, and OpenAPI check |
+| `mise run check` | Run all offline checks, including `test:offline` and `check:static` |
 | `mise run validate-harness` | Check that local links and `sources[].resource` entries in `harness/` stay inside `harness/` |
-| `mise run check:static` | Run `validate-harness`, lint, vet, formatting, and release build + OpenAPI diff with prepared Web assets |
+| `mise run typespec:prepare` | Install contracts from the selected SDK Go module and the locked TypeSpec compiler |
+| `mise run typespec:check` | Compile TypeSpec contracts and check the committed event examples offline |
+| `mise run check:static` | Check harness links, TypeSpec, lint, vet, builds, formatting, and OpenAPI with prepared dependencies and Web assets |
 | `mise run test:prepare` | Build one shared offline test bundle in an empty directory |
 | `mise run test:component` | Run offline Component Testing against a bundle |
 | `mise run test:component-integration` | Run offline Component Integration Testing against a bundle |

@@ -25,11 +25,12 @@ jobs:
         with:
           version: "2026.5.3"
           cache: false
-      - name: Prepare Go and Web dependencies
+      - name: Prepare Go, Web, and TypeSpec dependencies
         run: |
           mise exec -- go mod download
           mise exec -- npm ci --prefix superagent/web --no-audit --no-fund
-      - name: Build, lint, vet, and check format and OpenAPI
+          mise run typespec:prepare
+      - name: Build and run static checks, including TypeSpec
         shell: bash
         env:
           MISE_OFFLINE: "true"

@@ -199,7 +199,7 @@ func (w *issueWatch) consume(ctx context.Context, b SessionBinding) {
 		case events.Idle:
 			// For a new or best-effort submission, an idle from the work
 			// that preceded it can arrive while the submission is in flight.
-			if active && state.PreviousState != nil && *state.PreviousState != events.Idle {
+			if active && (state.PreviousState == events.Running || state.PreviousState == events.RequiresAction) {
 				o.State, o.ObservedAt = "ended", now()
 				o.End = &WorkEnd{EventID: event.EventID, At: event.Time.Format(time.RFC3339Nano), Reason: "idle"}
 				return

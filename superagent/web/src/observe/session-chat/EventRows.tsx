@@ -36,7 +36,7 @@ const eventStyles: Record<string, { icon: LucideIcon; tone: string }> = {
 export const json = (value: unknown) => JSON.stringify(value, null, 2)
 const label = (dictionary: Record<string, string>, value: unknown) => dictionary[text(value)] || text(value)
 const configValue = (value: unknown) => typeof value === 'boolean' ? (value ? '开启' : '关闭') : text(value)
-const stateName = (value: unknown) => label(workLabels, value) || '未知'
+const stateName = (value: unknown) => value === 'unknown' ? '未知' : label(workLabels, value) || '未知'
 
 function safeURL(value: unknown) {
   try {

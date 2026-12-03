@@ -177,7 +177,7 @@
       "type": "session.state_update",
       "time": "2026-10-16T10:00:11Z",
       "payload": {
-        "previousState": "running",
+        "previousState": "unknown",
         "state": "idle",
         "stopReason": "end_turn"
       },
