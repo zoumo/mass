@@ -48,7 +48,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	binding.captured = []string{args[0]}
 	if behavior {
-		binding.captured = nil
+		binding.captured = []string{}
 		if args[0] != "" {
 			binding.captured = strings.Split(args[0], ",")
 		}
@@ -144,6 +144,11 @@ func (b *workspaceBinding) bindInit(frame rawjson.Value) (rawjson.Value, error) 
 }
 
 func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) error {
+	expected := len(b.captured)
+	if b.captured == nil {
+		// A zero-value adapter accepts one pre-UUID legacy input.
+		expected = 1
+	}
 	input := replaybridge.ProtocolLines(source)
 	settingsPending := b.settings != nil
 	for input.Scan() {
@@ -181,7 +186,7 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 			if settingsPending {
 				return errors.New("missing Claude startup settings request before user input")
 			}
-			if b.inputCount >= len(b.captured) {
+			if b.inputCount >= expected {
 				return errors.New("unexpected Claude user input")
 			}
 			line, err = b.bindUser(frame)
@@ -196,8 +201,8 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 	if err := input.Err(); err != nil {
 		return err
 	}
-	if b.inputCount != len(b.captured) {
-		return fmt.Errorf("observed %d Claude user inputs, want %d", b.inputCount, len(b.captured))
+	if b.inputCount != expected {
+		return fmt.Errorf("observed %d Claude user inputs, want %d", b.inputCount, expected)
 	}
 	return nil
 }
@@ -209,7 +214,10 @@ func (b *replayBinding) bindUser(frame rawjson.Value) ([]byte, error) {
 		return nil, errors.New("user input requires a canonical v4 UUID")
 	}
 
-	captured := b.captured[b.inputCount]
+	var captured string
+	if b.captured != nil {
+		captured = b.captured[b.inputCount]
+	}
 	b.inputCount++
 	var line []byte
 	var err error
