@@ -41,3 +41,72 @@ MASS_RECORD_CODEX=/absolute/path/to/codex \
 For Claude, use `MASS_RECORD_CLAUDE` and the appropriate `MASS_RECORD_CLAUDE_BASIC_OUTPUT` or `MASS_RECORD_CLAUDE_PERMISSION_OUTPUT` with a fresh path. Choose the basic or permission test in the [recording tests](../tests/systemintegration/recording/recording_test.go). The `massd:record` task sets `MASS_RECORD=1` and builds the tests with `-tags=e2e` to enable real Agent and model calls. A permission recording requires an actual native interaction and verifies its result.
 
 Read the export index for recording provenance and inspect the artifact before sharing it. New exports use the existing `versions.testify` field for the Replay library version and `toolSHA256.testify` for the MASS stdio peer digest. The `testify` field in diagnostic reports gives the Replay library version. The recorder publishes only after strict replays and audit checks. If recording stops early, inspect `diagnosis.json` and the logs in the test's private scratch directory. Set `MASS_RECORD_DIAGNOSTICS` to choose a separate evidence directory. Preserve the previous export while diagnosing a failed recording.
+
+## Record an admission behavior
+
+Set `MASS_BEHAVIOR_PROVIDER` to `codex` or `claude`. Choose one behavior in
+`MASS_BEHAVIOR_CASE`. For a behavior with variants, use either a bracketed
+selector or the separate `MASS_BEHAVIOR_VARIANT` variable. The shared SDK
+catalog rejects an ambiguous selector and lists the valid choices.
+
+The following command records one Codex MCP behavior. Set `MASS_RECORD_CODEX`
+and `MASS_RECORD_MODEL` before running it. For Claude, set
+`MASS_RECORD_CLAUDE` and change the provider and output path.
+
+```sh
+MASS_BEHAVIOR_PROVIDER=codex \
+	MASS_BEHAVIOR_CASE='tools.call-external-mcp[stdio]' \
+	MASS_BEHAVIOR_OUTPUT=/var/tmp/mass-codex-mcp-stdio \
+	mise run test:system-integration -- massd-record -run '^TestRecordBehavior$'
+```
+
+The six recording selectors are:
+
+- `history.read-main-messages`
+- `session.resume-with-context`
+- `config.append-system-instruction-at-open`
+- `config.replace-system-instruction-at-resume`
+- `tools.call-external-mcp[stdio]`
+- `tools.call-external-mcp[streamable-http]`
+
+Use `decision.cancel-command` for Codex command approval. The driver selects
+the offered cancel option, checks that the command leaves no marker, and
+verifies the interrupted turn and completed follow-up on the same session.
+Claude retains the `decision.deny-command` selector.
+
+For model switching, set `MASS_RECORD_OTHER_MODEL` to a second native model.
+For initial effort, set `MASS_RECORD_EFFORT`. For effort switching, also set
+`MASS_RECORD_OTHER_EFFORT`. Each setting takes the provider's native value.
+
+An export includes one Replay material per native connection. The history
+case derives its import from the original native session and uses a fresh
+massd data directory for the import. Claude can open a second native process
+on resume. Each process produces its own material and consumption receipt.
+The MCP server writes a service-side receipt for the selected transport.
+The shared index binds the behavior and variant, material hashes, SDK and
+MASS revisions, native executable identity, and product observations.
+
+Replay one export with the same selector and absolute export path:
+
+```sh
+MASS_RECORD=0 GOWORK=off \
+	MASS_BEHAVIOR_PROVIDER=codex \
+	MASS_BEHAVIOR_CASE='tools.call-external-mcp[stdio]' \
+	MASS_BEHAVIOR_OUTPUT=/var/tmp/mass-codex-mcp-stdio \
+	mise run massd:test:replay
+```
+
+To register a verified export, copy its entire directory to
+`massd/tests/testdata/behavior-recordings/<provider>/<case-or-case[variant]>`.
+The default strict replay gate discovers that location. Case identity,
+required connection phases, inventory hashes, product observations, complete
+consumption, EOF, and cleanup must pass. Keep private diagnostic directories
+outside the registry. On failure, inspect the reported scratch directory
+and the last stage in `diagnosis.json`.
+
+To save a selected export's offline replay receipts, set
+`MASS_BEHAVIOR_REPLAY_EVIDENCE` to a new absolute directory.
+
+Set `MASS_BEHAVIOR_COVERAGE` to a fresh absolute file to write the admission
+coverage table during `mise run massd:test:replay`. A registered material
+still needs a passing replay for the current execution.

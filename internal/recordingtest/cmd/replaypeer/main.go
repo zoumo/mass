@@ -13,14 +13,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zoumo/agent-sdk-go/replay"
 	"golang.org/x/sys/unix"
 
+	"github.com/zoumo/mass/internal/recordingtest/mcpfixture"
 	"github.com/zoumo/mass/internal/testpeer/rawjson"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "record-claude", "record-claude-effort":
+			signals = signals[:1] // The Claude recorder handles TERM after client EOF.
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	err := run(ctx, os.Args[1:])
 	stop()
 	if err != nil {
@@ -33,37 +42,56 @@ func run(ctx context.Context, args []string) error {
 	if len(args) < 2 {
 		return errors.New("expected replay action and fixture directory")
 	}
+	if args[0] == "launch-native" {
+		return launchNative(args[1:])
+	}
+	if args[0] == "mcp-fixture" {
+		if len(args) != 3 {
+			return errors.New("expected MCP marker and evidence file")
+		}
+		return mcpfixture.New(args[1], args[2], "stdio").Run(ctx, &mcp.StdioTransport{})
+	}
 	fixture, err := replay.Open(args[1])
 	if err != nil {
 		return err
 	}
 	switch args[0] {
-	case "record":
+	case "record", "record-claude", "record-claude-effort":
 		if len(args) < 3 {
 			return errors.New("expected native Agent executable")
 		}
-		result, err := fixture.RecordAgent(ctx, replay.RecordAgentOptions{
+		options := replay.RecordAgentOptions{
 			Command: args[2], NativeArgs: args[3:],
-		}, replay.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
-		if err != nil {
-			return err
 		}
-		if result.ConnectionStatus != replay.ConnectionStatusPassed ||
-			result.ExecutionStatus != replay.ExecutionStatusPassed ||
-			!result.ExecutionComplete || !result.PublicationCommitted {
-			return fmt.Errorf("recording %s did not publish a complete capture", result.ExecutionID)
+		if args[0] != "record" {
+			return recordClaude(ctx, fixture, options, args[0] == "record-claude-effort")
 		}
-		return nil
+		return record(ctx, fixture, options, replay.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	case "mock":
 		// The daemon's native startup arguments are for a real Agent. The
 		// library checks the protocol frames sent to this peer.
-		return mock(ctx, fixture)
+		return mock(ctx, fixture, true)
+	case "strict-mock":
+		return mock(ctx, fixture, false)
 	default:
 		return fmt.Errorf("unknown replay action %q", args[0])
 	}
 }
 
-func mock(ctx context.Context, fixture *replay.Fixture) error {
+func record(ctx context.Context, fixture *replay.Fixture, options replay.RecordAgentOptions, streams replay.Streams) error {
+	result, err := fixture.RecordAgent(ctx, options, streams)
+	if err != nil {
+		return err
+	}
+	if result.ConnectionStatus != replay.ConnectionStatusPassed ||
+		result.ExecutionStatus != replay.ExecutionStatusPassed ||
+		!result.ExecutionComplete || !result.PublicationCommitted {
+		return fmt.Errorf("recording %s did not publish a complete capture", result.ExecutionID)
+	}
+	return nil
+}
+
+func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool) error {
 	input, err := pollablePipe(os.Stdin)
 	if err != nil {
 		return err
@@ -74,6 +102,16 @@ func mock(ctx context.Context, fixture *replay.Fixture) error {
 		return err
 	}
 	defer output.Close()
+	if !legacyConfigRead {
+		run, err := fixture.StartMockAgent(ctx, replay.MockAgentOptions{}, replay.StartMockAgentStreams{
+			Reader: input, Writer: output, Stderr: os.Stderr,
+		})
+		if run == nil {
+			return err
+		}
+		_, waitErr := run.Wait(ctx)
+		return errors.Join(err, waitErr)
+	}
 	streams := newConfigReadRelay(input, output)
 	defer streams.Close()
 	// StartRuntime uses the native client's process transport. Its shutdown

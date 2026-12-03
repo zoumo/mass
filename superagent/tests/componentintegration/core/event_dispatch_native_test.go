@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"net"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -48,6 +49,7 @@ type nativeSubmitPeer struct {
 	workspaces     sync.Map
 	initialConfigs sync.Map
 	resumeConfigs  sync.Map
+	resumePrompts  sync.Map
 	nativeConfigs  sync.Map
 	resumeGates    sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
@@ -118,22 +120,27 @@ type nativeSubmitConfig struct {
 	ImageGeneration *bool  `json:"features.image_generation"`
 }
 
+type nativeSubmitItem struct {
+	Type    string              `json:"type"`
+	Role    string              `json:"role"`
+	Content []nativeSubmitBlock `json:"content"`
+}
+
 type nativeSubmitRequest struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Params struct {
-		ThreadID          string              `json:"threadId"`
-		TurnID            string              `json:"turnId"`
-		Cwd               string              `json:"cwd"`
-		Model             string              `json:"model"`
-		ApprovalPolicy    string              `json:"approvalPolicy"`
-		ApprovalsReviewer string              `json:"approvalsReviewer"`
-		Sandbox           string              `json:"sandbox"`
-		Config            nativeSubmitConfig  `json:"config"`
-		Input             []nativeSubmitBlock `json:"input"`
-		Items             []struct {
-			Content []nativeSubmitBlock `json:"content"`
-		} `json:"items"`
+		ThreadID              string              `json:"threadId"`
+		TurnID                string              `json:"turnId"`
+		Cwd                   string              `json:"cwd"`
+		Model                 string              `json:"model"`
+		DeveloperInstructions string              `json:"developerInstructions"`
+		ApprovalPolicy        string              `json:"approvalPolicy"`
+		ApprovalsReviewer     string              `json:"approvalsReviewer"`
+		Sandbox               string              `json:"sandbox"`
+		Config                nativeSubmitConfig  `json:"config"`
+		Input                 []nativeSubmitBlock `json:"input"`
+		Items                 []nativeSubmitItem  `json:"items"`
 	} `json:"params"`
 }
 
@@ -153,6 +160,7 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 	}
 	scanner := bufio.NewScanner(conn)
 	scanner.Buffer(make([]byte, 64*1024), 512*1024)
+	pendingResumePrompts := make(map[string]string)
 	for scanner.Scan() {
 		var req nativeSubmitRequest
 		if json.Unmarshal(scanner.Bytes(), &req) != nil {
@@ -171,6 +179,9 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 			}
 		}
 		respond := func(data any) { send(map[string]any{"id": req.ID, "result": data}) }
+		reject := func(code int, message string) {
+			send(map[string]any{"id": req.ID, "error": map[string]any{"code": code, "message": message}})
+		}
 		if req.Method != "" {
 			p.trace <- req.Method
 		}
@@ -202,6 +213,9 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 				p.initialConfigs.Store(session, config)
 			} else {
 				p.resumeConfigs.Store(session, config)
+				if req.Params.DeveloperInstructions != "" {
+					pendingResumePrompts[session] = req.Params.DeveloperInstructions
+				}
 			}
 			p.nativeConfigs.Store(session, req.Params.Config)
 			opened := func() {
@@ -232,14 +246,35 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 		case "thread/read":
 			respond(map[string]any{"thread": thread()})
 		case "thread/unsubscribe":
+			delete(pendingResumePrompts, session)
 			respond(map[string]string{"status": "unsubscribed"})
 		case "turn/interrupt":
 			respond(map[string]any{})
 			notify("turn/completed", map[string]any{"threadId": session, "turn": map[string]any{"id": req.Params.TurnID, "status": "interrupted", "items": []any{}}})
 		case "thread/inject_items", "turn/start":
+			// The SDK applies resumed instructions to the active Codex context
+			// before MASS can send any business input. Only that exact developer
+			// message bypasses the test's controlled business-input queue.
+			want, pending := pendingResumePrompts[session]
+			items := req.Params.Items
+			developer := slices.ContainsFunc(items, func(item nativeSubmitItem) bool {
+				return item.Role == "developer"
+			})
+			if pending || developer {
+				if !pending || req.Method != "thread/inject_items" || len(items) != 1 ||
+					items[0].Type != "message" || items[0].Role != "developer" ||
+					!slices.Equal(items[0].Content, []nativeSubmitBlock{{Type: "input_text", Text: want}}) {
+					reject(-32602, "expected the resumed developer instructions before business input")
+					continue
+				}
+				delete(pendingResumePrompts, session)
+				p.resumePrompts.Store(session, items[0].Content[0].Text)
+				respond(map[string]any{})
+				continue
+			}
 			go p.input(req, respond, send, notify)
 		default:
-			send(map[string]any{"id": req.ID, "error": map[string]any{"code": -32601, "message": "unexpected synthetic request"}})
+			reject(-32601, "unexpected synthetic request")
 		}
 	}
 }

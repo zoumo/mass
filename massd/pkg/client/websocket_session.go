@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -52,11 +53,8 @@ type sessionPage struct {
 	Limit int    `json:"limit,omitempty"`
 }
 type sessionResumeParams struct {
-	Session resource.SessionRef `json:"session"`
-	Input   *sessionResumeInput `json:"input,omitempty"`
-}
-type sessionResumeInput struct {
-	InitialInput *runtime.Input `json:"initialInput,omitempty"`
+	Session resource.SessionRef     `json:"session"`
+	Input   *resource.SessionResume `json:"input,omitempty"`
 }
 type sessionLoadParams struct {
 	Input sessionLoadInput `json:"input"`
@@ -173,17 +171,25 @@ func (c *Client) ResumeSession(ctx context.Context, ref resource.SessionRef, out
 
 // ResumeSessionWithInput resumes a Session and preserves the one-use receipt.
 func (c *Client) ResumeSessionWithInput(ctx context.Context, ref resource.SessionRef, input runtime.Input, out any) error {
+	return c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input}, out)
+}
+
+// ResumeSessionWithOptions applies optional instructions and input once on the original Session.
+func (c *Client) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return err
+	if options.SystemPrompt != nil && (!utf8.ValidString(*options.SystemPrompt) || strings.ContainsRune(*options.SystemPrompt, 0)) {
+		return invalid()
 	}
-	return c.callWork(ctx, "session.resume", sessionResumeParams{
-		Session: ref,
-		Input:   &sessionResumeInput{InitialInput: &copied},
-	}, out)
+	if options.InitialInput != nil {
+		input, err := runtime.CopyInput(*options.InitialInput)
+		if err != nil {
+			return err
+		}
+		options.InitialInput = &input
+	}
+	return c.callWork(ctx, "session.resume", sessionResumeParams{Session: ref, Input: &options}, out)
 }
 
 // CloseSession waits for the existing Service close settlement.

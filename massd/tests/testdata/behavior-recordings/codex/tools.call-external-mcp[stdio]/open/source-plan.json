@@ -1,0 +1,18 @@
+{
+  "agentType": "codex",
+  "caseId": "tools.call-external-mcp",
+  "cliVersion": "codex-cli 0.172.0",
+  "consumerBehavior": {
+    "case": "tools.call-external-mcp",
+    "variant": "stdio",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-046",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "open",
+  "driverProfile": "consumer",
+  "model": "gpt-6.2-sol",
+  "project": "/private/var/tmp/mass-behavior-495844212/project",
+  "version": 1
+}

@@ -26,12 +26,13 @@ import (
 type typedSessionDriver struct {
 	pipe *events.EventPipe
 
-	mu           sync.Mutex
-	next         int
-	openInputs   []runtime.Input
-	resumeInputs []runtime.Input
-	plainOpens   int
-	plainResumes int
+	mu            sync.Mutex
+	next          int
+	openInputs    []runtime.Input
+	resumeInputs  []runtime.Input
+	resumePrompts []string
+	plainOpens    int
+	plainResumes  int
 }
 
 func (d *typedSessionDriver) Events() (events.Stream, error) { return d.pipe, nil }
@@ -70,6 +71,7 @@ func (d *typedSessionDriver) OpenSessionWithInput(_ context.Context, _ runtime.A
 func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
 	d.mu.Lock()
 	d.plainResumes++
+	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
 	d.mu.Unlock()
 	session := d.nativeSession(spec)
 	session.SessionID = id
@@ -83,6 +85,7 @@ func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string
 	}
 	d.mu.Lock()
 	d.resumeInputs = append(d.resumeInputs, copied)
+	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
 	d.mu.Unlock()
 	session := d.nativeSession(spec)
 	session.SessionID = id
@@ -319,4 +322,41 @@ func TestClientSessionValidatesReferencesAndBusinessErrors(t *testing.T) {
 	require.Equal(t, "not_found", operation.Code)
 	require.Equal(t, "resource_not_found", operation.Reason)
 	require.NotEmpty(t, operation.Message)
+}
+
+func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
+	server, driver, _ := newTypedSessionServer(t)
+	c := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = c.Close() })
+	ctx := t.Context()
+	var session resource.Session
+	require.NoError(t, c.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "resume-prompt"},
+		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
+			Cwd: "/work", SystemPrompt: "saved instruction",
+		}},
+	}, &session))
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+	for index, prompt := range []*string{new("one-time instruction"), new(""), nil} {
+		require.NoError(t, c.CloseSession(ctx, ref, nil))
+		var initial *runtime.Input
+		if index == 0 {
+			initial = &input
+		}
+		var resumed resource.SessionResumed
+		require.NoError(t, c.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{
+			SystemPrompt: prompt, InitialInput: initial,
+		}, &resumed))
+		require.Equal(t, ref.SessionID, resumed.Status.SessionID)
+		require.Equal(t, session.Spec, resumed.Spec)
+		require.Equal(t, index == 0, resumed.InitialInputReceipt != nil)
+		var stored resource.Session
+		require.NoError(t, c.GetSession(ctx, ref, &stored))
+		require.Equal(t, session.Spec, stored.Spec)
+	}
+	driver.mu.Lock()
+	defer driver.mu.Unlock()
+	require.Equal(t, []string{"one-time instruction", "", "saved instruction"}, driver.resumePrompts)
+	require.Equal(t, []runtime.Input{input}, driver.resumeInputs)
 }

@@ -1,0 +1,65 @@
+{
+  "plan": {
+    "case": "tools.call-external-mcp",
+    "variant": "stdio",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-046",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-495844212/project",
+    "model": "gpt-6.2-sol",
+    "mcp": {
+      "name": "mass-admission",
+      "type": "stdio",
+      "command": "/var/tmp/mass-behavior-495844212/mcp-stdio"
+    },
+    "marker": "mass-tool-2aa753dc-587d-4b73-a4b6-410c2ed0075b"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "1a7ed28e9a2729f6cfe39ae1075d138cfa20f625",
+  "recordedAt": "2026-12-03T13:07:52.483922Z",
+  "nativeVersion": "codex-cli 0.172.0",
+  "toolSHA256": {
+    "massd": "41989e3d651c1eebf65de0f410b57550779a9767935d3dcea34e28cfd4db19a7",
+    "native": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6",
+    "replayPeer": "42a6cdba908272cc7ade177658beb6819a8114c060983ceee07fca615e2638c4"
+  },
+  "files": {
+    "mcp-call.jsonl": "1879f9c91cf2c5a96d3a99d05f3a96ff12fdc84856a65f2d841f87321159b900",
+    "mcp-cleanup.json": "ab3e9cb67ca8603176b26687c97b83e9c468725b031700a40ba55889001a1891",
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2cbe-7742-b507-ef80d925253c.jsonl": "0234f682c97e93c5c6b5fb0f6a534d35f43d7491ffcc79461681b4d348bc97b6",
+    "open/manifest.json": "d59edf1976ecebda61a8d0bf8c92534c7e63153be47e57373ecfafb29060ab3c",
+    "open/material.json": "fb023d81eb2845bbd300df0cbce9d18d0657a87f66ee466ba7afd3ab52bba059",
+    "open/plan.json": "e44b7364e16a997480a85443cbce11318280dda13a343ecf9d3b40089c21c8bf",
+    "open/raw/manifest.json": "fa912861dfdd8b3d51e9b077a8d9e0ac4646c59af65793e7e2a81796e960e751",
+    "open/raw/raw.jsonl": "a091b5ee3d0bf6d15f7876079d9ade5182586dd3dc0ca477977fc222a739ef75",
+    "open/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "open/raw/transport.json": "8b48add5934a84fbc5f6c39c406e65b4c49872005f21075f4c487f9c2758e930",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "91ce2e030ea239efd448e40deb4763ec508f2171a4828bb052860813dbec37a9"
+  },
+  "materials": {
+    "open": "b802a053f13f853e526621d4e018c34c"
+  },
+  "facts": {
+    "sessionId": "01a23c04-2cbe-7742-b507-ef80d925253c",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result."
+      },
+      {
+        "role": "assistant",
+        "text": "I’ll call the recording marker once."
+      },
+      {
+        "role": "assistant",
+        "text": "mass-tool-2aa753dc-587d-4b73-a4b6-410c2ed0075b"
+      }
+    ],
+    "inputs": 1,
+    "toolCallId": "exec-008427fe-db44-4c23-8a67-fdc8ecdbfed6"
+  }
+}

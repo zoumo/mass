@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "recordingFormat": {
+    "name": "agent-mock-jsonl",
+    "version": 1,
+    "transport": "stdio-jsonl"
+  },
+  "proxyVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "captureStatus": "complete",
+  "native": {
+    "executable": "/private/var/tmp/mass-behavior-3540007961/native-launcher-open",
+    "sha256": "3bb44f3f927055b7d29a88303f9a55c3644e9c149a554c69ab3611face9054d1",
+    "args": [],
+    "cwd": "/private/var/tmp/mass-behavior-3540007961/record-open/runtime/executions/cc2eb5916cf4b4d914274d5344ce203b/workspace",
+    "version": "2.1.293 (Claude Code)"
+  },
+  "files": {
+    "raw.jsonl": "2a312378bfa952d272bdf1af740bfab66c910a124482ade031f05016aeadba03",
+    "stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "transport.json": "6c5b0f9e9550a16b78fb1dd5392320fc616461573f946b6b20ce2deb063df9fb"
+  }
+}

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -16,6 +17,33 @@ const (
 	capturedUUID = "315f8b4d-081c-4dd6-ae01-db405e0f0d66"
 	clientUser   = `{"type":"user","uuid":"` + liveUUID + `","message":{"role":"user","content":"hello"},"extra":1.0}`
 )
+
+func TestRecordedPermissionDelaysPaceOnlyTheStreamThroughTheRequest(t *testing.T) {
+	const recording = `{"ordinal":1,"epoch":1,"direction":"c2s","channel":"protocol","elapsedMs":10,"wire":{}}
+{"ordinal":2,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":15,"wire":{}}
+{"ordinal":3,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":25,"wire":{"type":"stream_event"}}
+{"ordinal":4,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":30,"wire":{"type":"stream_event"}}
+{"ordinal":5,"epoch":1,"direction":"c2s","channel":"protocol","elapsedMs":1000,"wire":{}}
+{"ordinal":6,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":1003,"wire":{"type":"control_request","request":{"subtype":"can_use_tool"}}}
+{"ordinal":7,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":2000,"wire":{"type":"stream_event"}}
+{"ordinal":8,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":3000,"wire":{}}
+`
+	delays, err := recordedPermissionDelays(strings.NewReader(recording))
+	require.NoError(t, err)
+	require.Equal(t, []time.Duration{0, 0, 5 * time.Millisecond, 3 * time.Millisecond, 0, 0}, delays)
+	_, err = recordedPermissionDelays(strings.NewReader(strings.Replace(recording, "1003", "999", 1)))
+	require.ErrorContains(t, err, "invalid elapsed time at recorded frame 6")
+}
+
+func TestTimedReplayRequiresOneDelayPerFrame(t *testing.T) {
+	binding := replayBinding{outputDelays: []time.Duration{0}}
+	const frame = `{"type":"system"}` + "\n"
+	var forwarded bytes.Buffer
+	require.NoError(t, binding.forwardOutput(strings.NewReader(frame), &forwarded))
+	require.Equal(t, frame, forwarded.String()) //nolint:testifylint // Compare the original line bytes, including the newline.
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(frame+frame), io.Discard), "more output")
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(""), io.Discard), "before all recorded output timing was consumed")
+}
 
 func TestLegacyInputChecksOnlyTheSubmissionUUID(t *testing.T) {
 	const control = `{"type":"control_request","request_id":"go_1","request":{"subtype":"initialize","hooks":null}}`
@@ -40,7 +68,7 @@ func TestLegacyInputChecksOnlyTheSubmissionUUID(t *testing.T) {
 }
 
 func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
-	binding := replayBinding{captured: capturedUUID}
+	binding := replayBinding{captured: []string{capturedUUID}}
 	var input bytes.Buffer
 	require.NoError(t, binding.forwardInput(strings.NewReader(clientUser+"\n"), &input))
 	require.Equal(t, strings.ReplaceAll(clientUser, liveUUID, capturedUUID)+"\n", input.String())
@@ -55,7 +83,7 @@ func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
 		strings.ReplaceAll(echo, capturedUUID, liveUUID) + "\n" + unrelated + "\n" + unlinked + "\n"
 	require.Equal(t, want, output.String())
 
-	unbound := replayBinding{captured: capturedUUID}
+	unbound := replayBinding{captured: []string{capturedUUID}}
 	require.ErrorContains(t, unbound.forwardOutput(strings.NewReader(echo+"\n"), io.Discard), "before user input")
 }
 
@@ -119,4 +147,39 @@ func TestAdapterRejectsInvalidTailEvenWhenChildAcceptsEOF(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBehaviorAdapterSupportsReadOnlyAndMultipleInputs(t *testing.T) {
+	readOnly := replayBinding{captured: []string{}}
+	require.NoError(t, readOnly.forwardInput(strings.NewReader(""), io.Discard))
+	require.ErrorContains(t, readOnly.forwardInput(strings.NewReader(clientUser+"\n"), io.Discard), "unexpected Claude user input")
+
+	const otherCaptured = "abcd1234-1234-4c30-816f-aabbccddeeff"
+	const otherLive = "ffff1234-1234-4c30-816f-aabbccddeeff"
+	binding := replayBinding{captured: []string{capturedUUID, otherCaptured}}
+	input := clientUser + "\n" + strings.ReplaceAll(clientUser, liveUUID, otherLive) + "\n"
+	require.NoError(t, binding.forwardInput(strings.NewReader(input), io.Discard))
+	// A late echo for the first turn still refers to the first live submission.
+	first := `{"type":"user","uuid":"` + capturedUUID + `"}` + "\n"
+	second := `{"type":"user","uuid":"` + otherCaptured + `"}` + "\n"
+	var output bytes.Buffer
+	require.NoError(t, binding.forwardOutput(strings.NewReader(second+first), &output))
+	require.Equal(t, strings.ReplaceAll(second, otherCaptured, otherLive)+strings.ReplaceAll(first, capturedUUID, liveUUID), output.String())
+}
+
+func TestBehaviorAdapterBindsResumeStatusWorkspace(t *testing.T) {
+	const captured = "/captured/project"
+	const live = "/live/project"
+	const request = `{"type":"control_request","request_id":"status","request":{"subtype":"get_status"}}`
+	const response = `{"type":"control_response","response":{"subtype":"success","request_id":"status","response":{"sections":[{"rows":[{"label":"Session ID","value":"session-1"},{"label":"cwd","value":"` + captured + `"},{"label":"other path","value":"` + captured + `"}]}]}}}`
+
+	binding := replayBinding{captured: []string{}, cwd: workspaceBinding{live: live, statusCWD: captured}}
+	var input, output bytes.Buffer
+	require.NoError(t, binding.forwardInput(strings.NewReader(request+"\n"), &input))
+	require.JSONEq(t, request, input.String())
+	require.NoError(t, binding.forwardOutput(strings.NewReader(response+"\n"), &output))
+	require.JSONEq(t, strings.Replace(response, `"label":"cwd","value":"`+captured+`"`, `"label":"cwd","value":"`+live+`"`, 1), output.String())
+
+	mismatched := strings.Replace(response, captured, "/wrong/project", 1)
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatched+"\n"), io.Discard), "reports a different cwd")
 }

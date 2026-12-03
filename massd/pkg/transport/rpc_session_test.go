@@ -392,6 +392,8 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "list unknown page field", method: "session.list", params: `{"query":{"page":{"kind":"one"}}}`},
 		{name: "list zero limit", method: "session.list", params: `{"query":{"page":{"limit":0}}}`},
 		{name: "resume null input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":null}`},
+		{name: "resume null system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":null}}`},
+		{name: "resume lone surrogate in system prompt", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"systemPrompt":"\ud800"}}`},
 		{name: "resume null initial input", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"initialInput":null}}`},
 		{name: "resume unknown input field", method: "session.resume", params: `{"session":{"sessionId":"native"},"input":{"input":"text"}}`},
 		{name: "close unknown field", method: "session.close", params: `{"session":{"sessionId":"native"},"wait":true}`},

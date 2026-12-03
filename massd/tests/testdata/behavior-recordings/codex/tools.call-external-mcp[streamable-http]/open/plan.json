@@ -1,0 +1,29 @@
+{
+  "agentType": "codex",
+  "caseId": "tools.call-external-mcp",
+  "cliVersion": "codex-cli 0.172.0",
+  "consumerBehavior": {
+    "case": "tools.call-external-mcp",
+    "variant": "streamable-http",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-047",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "open",
+  "driverProfile": "consumer",
+  "historyBindings": [
+    {
+      "role": "runtime",
+      "sessionId": "01a23c04-2ccb-79e3-8337-0e7716410754",
+      "project": "/private/var/tmp/mass-behavior-1763044620/project",
+      "nativeTarget": "config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2ccb-79e3-8337-0e7716410754.jsonl",
+      "source": "history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2ccb-79e3-8337-0e7716410754.jsonl",
+      "sha256": "28e769da6ade9c5217dbdb358b86862b0903170b6933fae997bf5f7d08c04a2b"
+    }
+  ],
+  "model": "gpt-6.2-sol",
+  "project": "/private/var/tmp/mass-behavior-1763044620/project",
+  "sourcePlanSHA256": "983128b88f8935d5aba4c5e737549b6ea4574388c39a8d098db96f864be7d240",
+  "version": 1
+}

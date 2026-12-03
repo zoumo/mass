@@ -1,0 +1,17 @@
+{
+  "agentType": "claude",
+  "caseId": "config.replace-system-instruction-at-resume",
+  "cliVersion": "2.1.293 (Claude Code)",
+  "consumerBehavior": {
+    "case": "config.replace-system-instruction-at-resume",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-045",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "resume",
+  "driverProfile": "consumer",
+  "model": "auto/deepseek-v4.1-flash-1017",
+  "project": "/private/var/tmp/mass-behavior-1302534329/project",
+  "version": 1
+}

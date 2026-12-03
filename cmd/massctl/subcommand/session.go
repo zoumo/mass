@@ -76,7 +76,8 @@ func (o *options) sessionCommands() *cobra.Command {
 			cmd.MarkFlagsOneRequired("text", "input-file")
 		}
 		if action == "resume" {
-			cmd.Long += " Optional --text or --input-file supplies one NEW input, not history replay. Success requires observed original identity; a receipt is not turn completion."
+			cmd.Long += " Optional --text or --input-file supplies one new input. --system-prompt replaces the saved additional instructions for this attachment. Success requires observed original identity."
+			cmd.Flags().StringVar(&systemPrompt, "system-prompt", "", "Additional instructions for this attachment (empty clears them)")
 		}
 
 		if action == "load" {
@@ -251,9 +252,13 @@ func (o *options) sessionCommands() *cobra.Command {
 			case "close":
 				call = func(ctx context.Context, out any) error { return o.client.CloseSession(ctx, ref, out) }
 			case "resume":
-				if initial != nil {
+				if initial != nil || cmd.Flags().Changed("system-prompt") {
+					options := resource.SessionResume{InitialInput: initial}
+					if cmd.Flags().Changed("system-prompt") {
+						options.SystemPrompt = &systemPrompt
+					}
 					call = func(ctx context.Context, out any) error {
-						return o.client.ResumeSessionWithInput(ctx, ref, *initial, out)
+						return o.client.ResumeSessionWithOptions(ctx, ref, options, out)
 					}
 				} else {
 					call = func(ctx context.Context, out any) error { return o.client.ResumeSession(ctx, ref, out) }

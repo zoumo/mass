@@ -137,9 +137,12 @@ model SessionCreated extends Session {
   initialInputReceipt?: InputReceipt;
 }
 
-/** 仅本次恢复的新输入；省略为零输入，不持久或重放。 */
+/** 仅本次恢复使用的选项。 */
 model SessionResume {
+  /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
+  /** 覆盖本次恢复的追加系统指令。省略使用保存值，空字符串清空本次恢复的追加值。 */
+  systemPrompt?: string;
 }
 
 /** 实际原生 ID/cwd 验证及绑定提交之后才公开；回执不是持久字段。 */

@@ -1,0 +1,56 @@
+{
+  "plan": {
+    "case": "tools.call-external-mcp",
+    "variant": "stdio",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-046",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-924112084/project",
+    "model": "auto/deepseek-v4.1-flash-1017",
+    "mcp": {
+      "name": "mass-admission",
+      "type": "stdio",
+      "command": "/var/tmp/mass-behavior-924112084/mcp-stdio"
+    },
+    "marker": "mass-tool-8b18f79f-8a2e-4d31-b27f-434fb06ca296"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:03:53.752355Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "mcp-call.jsonl": "695e081cd555dcccf17e27531a06d09567858ae94661b367829d09dfc52b6e87",
+    "mcp-cleanup.json": "ab3e9cb67ca8603176b26687c97b83e9c468725b031700a40ba55889001a1891",
+    "native-open.json": "77d972913d28f47cc7c8db47ecbfa332289608dd65b1314c0234464c0680ed03",
+    "open/manifest.json": "84615accb939aba9364ad688a2bfc1837403b3ff79450f8b40a73d401908dc1e",
+    "open/material.json": "c4d75f518d60f8a468916cc5f09658ab68ee67e4508a65cd8e69dffa226ad612",
+    "open/plan.json": "0a6bfb20683bce525fcccaa4e36b8b34f519d9f9e4ce865ff693b8769a68debb",
+    "open/raw/manifest.json": "64f2f4e88ccd124d2d88c016513181540a2b990db8cfc30874b7e9603bc526d3",
+    "open/raw/raw.jsonl": "592c08bffca62f276d19d6421f2f067c185cb547bfba6512465b39ead483d766",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "375408632441b66483ceefa287aa44f6d8485736ce22e93f5f97ca3495db7f84",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "e990177674d6810f4e346e65d96033f98ac15ec890451c15f37112e5f4b78ad3"
+  },
+  "materials": {
+    "open": "75cc489b14ddd86d5af4473e8be1c6a5"
+  },
+  "facts": {
+    "sessionId": "caf9ce69-152e-461d-96a5-3ba099436449",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "mass-tool-8b18f79f-8a2e-4d31-b27f-434fb06ca296"
+      }
+    ],
+    "inputs": 1,
+    "toolCallId": "call_ecdf2b65448b4b218caf040f"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "captureStatus": "complete",
+  "credentialScan": "pass",
+  "files": {
+    "plan.json": "a10d19d09549149b50e56cdc9e0676d1d75493050f5fafb1849cb062e7651dde",
+    "raw/manifest.json": "b5488bf8d2ab01770ddeba10c2acf104a051a52dbdd1f451d18ffb37e00a8f3c",
+    "raw/raw.jsonl": "662ded7115cc648fcc25fa6499a95116811127e1d05a214f9ea94f73b200ac1f",
+    "raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "raw/transport.json": "9bdbbc1f1215b442cb78ce6290c577935764bfcd52101b2e59bf171ca3fab03f",
+    "report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "source-plan.json": "96ee9f74ddda02170be5497231049ba1867f5641eaeefc970b985bbb93d0a341"
+  },
+  "materialFormatVersion": 3,
+  "native": {
+    "args": [],
+    "cwd": "/private/var/tmp/mass-behavior-3540007961/record-resume/runtime/executions/5337595a46895b43f4e7b5c7c15694f4/workspace",
+    "executable": "/private/var/tmp/mass-behavior-3540007961/native-launcher-resume",
+    "sha256": "fc87b1173324815f8f27e47f3c6f2359b9c1e1862c58f28742d23c4eabc64f54",
+    "version": "2.1.293 (Claude Code)"
+  },
+  "planSHA256": "a10d19d09549149b50e56cdc9e0676d1d75493050f5fafb1849cb062e7651dde",
+  "provenance": "consumer",
+  "proxyVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "recordingFormat": {
+    "name": "agent-mock-jsonl",
+    "transport": "stdio-jsonl",
+    "version": 1
+  },
+  "runSHA256": "9bdbbc1f1215b442cb78ce6290c577935764bfcd52101b2e59bf171ca3fab03f",
+  "schemaVersion": 1,
+  "sourcePlanSHA256": "96ee9f74ddda02170be5497231049ba1867f5641eaeefc970b985bbb93d0a341",
+  "status": "captured"
+}

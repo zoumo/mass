@@ -11,6 +11,8 @@ const (
 	RecordingSDKVersion = "v0.0.0-20261105065348-5edf8b62e963"
 	// ReplayVersion identifies the Replay library in the SDK module.
 	ReplayVersion = RuntimeSDKVersion
+	// replayRevision records the full SDK commit in behavior exports and coverage reports.
+	replayRevision = "d5860006c4947905d7b0252502cca78d54b137ce"
 	// ClaudeRecordingTestifyVersion identifies the tool that captured the active Claude fixtures.
 	ClaudeRecordingTestifyVersion = "v0.2.1"
 	// RecordingTestifyVersion is the immutable provenance of checked-in fixtures.

@@ -117,6 +117,7 @@ func sameRecoveryMaterial(a, b Material, compareContext bool) bool {
 // Session-only options may change when a Runtime's defaults change. They are
 // reapplied by a new native open/resume and are not part of recovery targeting.
 func recoverySpec(spec runtime.SessionSpec) runtime.SessionSpec {
+	spec.SystemPrompt = ""
 	spec.Config = nil
 	spec.Tools = nil
 	spec.MCPServers = nil

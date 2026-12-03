@@ -166,8 +166,13 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 	require.Equal(t, routerWorkspace, routerBinding.Workspace)
 	assertSessionProfile(t, massd, peer, routerBinding, routerProfile)
 	routerRef := resource.SessionRef{SessionID: routerBinding.SessionID}
+	var savedRouter resource.Session
+	require.NoError(t, massd.GetSession(t.Context(), routerRef, &savedRouter))
+	require.NotEmpty(t, savedRouter.Spec.SystemPrompt)
 	require.NoError(t, massd.CloseSession(t.Context(), routerRef, nil))
 	require.NoError(t, massd.ResumeSession(t.Context(), routerRef, nil))
+	resumedPrompt, ok := peer.resumePrompts.Load(routerBinding.SessionID)
+	require.True(t, ok && resumedPrompt == savedRouter.Spec.SystemPrompt, "resume must apply the saved developer instructions to the original thread")
 	resumedConfig, ok := peer.resumeConfigs.Load(routerBinding.SessionID)
 	require.True(t, ok)
 	require.Equal(t, agent.PermissionPresetFullAccess, resumedConfig.(runtime.InitialSessionConfig).PermissionPreset)

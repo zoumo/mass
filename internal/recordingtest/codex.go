@@ -125,6 +125,9 @@ type flowCase struct {
 	sessionConfig      *runtime.InitialSessionConfig
 	evidence           string
 	budget             time.Duration
+
+	subscriptionReady   string
+	completeBeforeDrain bool
 }
 
 func newHarness(t *testing.T) *harness {
@@ -172,7 +175,7 @@ func (h *harness) buildFixture(path, fixture, pkg string) {
 		require.NoError(h.t, testpeer.InstallBinary(shared, path))
 		return
 	}
-	h.command("go", "build", "-mod=readonly", "-o", path, pkg)
+	h.command("go", "-C", h.root, "build", "-mod=readonly", "-o", path, pkg)
 }
 
 func (h *harness) command(name string, args ...string) string {
@@ -310,9 +313,13 @@ func (h *harness) prepare(options replay.PrepareOptions, mode, expectedProject s
 }
 
 func (h *harness) recordLauncher(path, session, native string) string {
+	return h.recordLauncherWithAction(path, session, native, "record")
+}
+
+func (h *harness) recordLauncherWithAction(path, session, native, action string) string {
 	h.t.Helper()
 	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exec " + quote(native) + " \"$@\"; fi\n" +
-		"exec " + quote(h.peer) + " record " + quote(session) + " " + quote(native) + " \"$@\"\n"
+		"exec " + quote(h.peer) + " " + quote(action) + " " + quote(session) + " " + quote(native) + " \"$@\"\n"
 	require.NoError(h.t, os.WriteFile(path, []byte(script), 0o700))
 	return path
 }
@@ -515,6 +522,9 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	observer, err := api.Subscribe(h.ctx, ref)
 	require.NoError(t, err)
 	defer observer.Close()
+	if c.subscriptionReady != "" {
+		require.NoError(t, os.WriteFile(c.subscriptionReady, nil, 0o600))
+	}
 	if !c.initialInput {
 		if h.diagnostic != nil {
 			h.diagnostic.phase("native-input")
@@ -552,7 +562,25 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	approvedToolCompleted := false
 	var approvedToolOutput strings.Builder
 	finished := false
-	if c.initialInput {
+	if c.completeBeforeDrain {
+		// Prove the subscription still delivers the complete work after the
+		// public session has already settled.
+		require.Eventually(t, func() bool {
+			var settled resource.Session
+			if api.GetSession(h.ctx, ref, &settled) != nil || settled.Status.State != events.Idle {
+				return false
+			}
+			var history store.HistoryPage
+			if api.History(h.ctx, ref, store.HistoryQuery{}, &history) != nil {
+				return false
+			}
+			return slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool {
+				_, ok := event.Payload().(events.AgentMessage)
+				return ok
+			})
+		}, 10*time.Second, 10*time.Millisecond)
+	}
+	if c.initialInput && c.subscriptionReady == "" {
 		require.NoError(t, api.GetSession(h.ctx, ref, &session))
 		switch session.Status.State {
 		case events.Idle:
@@ -838,6 +866,10 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		}
 		launcher += " --workspace " + quote(c.project) + " " + quote(capture.claimRequestCWD) + " " +
 			quote(capture.claimResponseCWD) + " " + quote(capture.initCWD)
+		if c.initialInput {
+			c.subscriptionReady = filepath.Join(session, "subscription-ready")
+			launcher += " --subscription-ready " + quote(c.subscriptionReady)
+		}
 		launcher += " " + quote(capture.userUUID) + " " +
 			quote(filepath.Join(session, claudeReplayReceipt)) + " " + quote(peer)
 		script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s\\n' " + quote(plan.CLIVersion) + "; exit 0; fi\nexec " + launcher + " \"$@\"\n"

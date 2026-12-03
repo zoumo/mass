@@ -1,0 +1,1 @@
+{"--append-system-prompt":"When the user asks for the current instruction marker, reply with exactly MASS_RESUME_INSTRUCTION_B619.","--model":"auto/deepseek-v4.1-flash-1017","--resume":"14f6f129-4ef5-4281-bba8-5559ad024b84","--system-prompt-snapshot":"off"}
