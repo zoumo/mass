@@ -87,6 +87,7 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	var starts, resumes []map[string]any
 	threadRequests := make(map[string]string)
 	threadReplies := make(map[string]map[string]any)
+	savedItemRequests := make(map[string]bool)
 	var mcpStarted, mcpCompleted, mcpReplied bool
 	var mcpTurn string
 	var config nativeConfigTrace
@@ -109,6 +110,10 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			if request := threadRequests[nativeRequestID(wire.ID)]; request != "" {
 				require.Equal(t, index.Facts.SessionID, object(wire.Result, "thread")["id"], "native %s identity", request)
 				threadReplies[request] = wire.Result
+			}
+			if savedItemRequests[nativeRequestID(wire.ID)] {
+				items, _ := wire.Result["data"].([]any)
+				readEvidence = readEvidence || len(items) > 0
 			}
 			if plan.MCP != nil {
 				item := object(wire.Params, "item")
@@ -150,10 +155,16 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			resumes = append(resumes, wire.Params)
 			threadRequests[nativeRequestID(wire.ID)] = wire.Method
 		case "thread/read":
-			readEvidence = readEvidence || wire.Params["includeTurns"] == true
+			if wire.Params["includeTurns"] == true {
+				require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+				readEvidence = true
+			}
 		case "thread/turns/list":
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
 			readEvidence = true
+		case "thread/items/list":
+			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+			savedItemRequests[nativeRequestID(wire.ID)] = true
 		case "turn/start", "turn/steer":
 			count++
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
