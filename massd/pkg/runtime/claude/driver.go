@@ -169,7 +169,7 @@ func (d *Driver) Start(ctx context.Context) (agent.Capabilities, error) {
 }
 
 func (d *Driver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
-	return d.open(ctx, "", address, spec, nil)
+	return d.open(ctx, "", address, spec, nil, false)
 }
 
 func (*Driver) ValidateInitialInput(input runtime.Input) error {
@@ -177,21 +177,19 @@ func (*Driver) ValidateInitialInput(input runtime.Input) error {
 }
 
 func (d *Driver) OpenSessionWithInput(ctx context.Context, address runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
-	if err := d.ValidateInitialInput(input); err != nil {
-		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
-	}
-	return d.open(ctx, "", address, spec, &input)
+	return d.open(ctx, "", address, spec, &input, false)
 }
 
 func (d *Driver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
-	return d.open(ctx, id, address, spec, nil)
+	return d.open(ctx, id, address, spec, nil, false)
 }
 
 func (d *Driver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
-	if err := d.ValidateInitialInput(input); err != nil {
-		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
-	}
-	return d.open(ctx, id, address, spec, &input)
+	return d.open(ctx, id, address, spec, &input, false)
+}
+
+func (d *Driver) ResumeSessionWithPromptOverride(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, input *runtime.Input) (runtime.DriverSession, error) {
+	return d.open(ctx, id, address, spec, input, true)
 }
 
 func validateClaudeInput(input runtime.Input) error {
@@ -208,7 +206,12 @@ func validateClaudeInput(input runtime.Input) error {
 	return nil
 }
 
-func (d *Driver) open(ctx context.Context, resume string, address runtime.Address, spec runtime.SessionSpec, initial *runtime.Input) (runtime.DriverSession, error) {
+func (d *Driver) open(ctx context.Context, resume string, address runtime.Address, spec runtime.SessionSpec, initial *runtime.Input, overridePrompt bool) (runtime.DriverSession, error) {
+	if initial != nil {
+		if err := d.ValidateInitialInput(*initial); err != nil {
+			return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
+		}
+	}
 	d.mu.Lock()
 	if d.stopped || d.stopping || len(d.sessions)+d.opening >= 128 {
 		d.mu.Unlock()
@@ -269,10 +272,20 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	}
 
 	var native agent.Session
-	if resume == "" {
+	resumeOptions := agent.ResumeOptions{SessionID: resume, OpenOptions: openOptions}
+	switch {
+	case resume == "":
 		native, err = d.provider.Open(ctx, openOptions)
-	} else {
-		native, err = d.provider.Resume(ctx, agent.ResumeOptions{SessionID: resume, OpenOptions: openOptions})
+	case overridePrompt:
+		provider, ok := d.provider.(interface {
+			ResumeWithSystemPromptSnapshot(context.Context, agent.ResumeOptions, bool) (agent.Session, error)
+		})
+		if !ok {
+			return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, runtime.Unsupported())
+		}
+		native, err = provider.ResumeWithSystemPromptSnapshot(ctx, resumeOptions, false)
+	default:
+		native, err = d.provider.Resume(ctx, resumeOptions)
 	}
 	if err != nil {
 		cause := mapClaudeError(err)
