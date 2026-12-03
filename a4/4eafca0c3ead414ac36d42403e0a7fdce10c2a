@@ -1,0 +1,23 @@
+superagent/pkg/core/work_reminder.go
+  s_fed3a4e1d756c4::t_043d076783bdd6 202
+massd/pkg/transport/sdk_notifications_test.go
+  s_fed3a4e1d756c4::t_043d076783bdd6 230
+massd/tests/testdata/session-events.json
+  s_fed3a4e1d756c4::t_c97bec65d3480f 180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a44eafca0c3ead414ac36d42403e0a7fdce10c2a",
+  "prompts": {},
+  "sessions": {
+    "s_fed3a4e1d756c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d1-feed-7f11-bfe4-d6284c2cf997",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
