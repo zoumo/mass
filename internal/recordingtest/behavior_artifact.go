@@ -38,6 +38,8 @@ const (
 	claudeEffortReceipt         = "claude-effort-observation.complete"
 	claudeBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
 	claudeBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
+	claudeRecaptureSHA          = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
+	claudeRecaptureModule       = "v0.2.1-0.20261203143440-3726a68369f0"
 )
 
 func behaviorPhases(plan behaviorPlan) []string {
@@ -69,7 +71,8 @@ func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
 	// Match each provider's historical capture to its exact SDK revision and module version.
 	switch provider {
 	case "claude":
-		return revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule
+		return (revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule) ||
+			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
 	case "codex":
 		return revision == codexCancelCaptureSHA && version == codexCancelCaptureModule
 	default:

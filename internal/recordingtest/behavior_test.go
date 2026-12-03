@@ -56,10 +56,15 @@ func TestBehaviorCaptureSDKProvenance(t *testing.T) {
 	require.False(t, matchesBehaviorCaptureSDK("codex", claudeBehaviorCaptureSHA, claudeBehaviorCaptureModule))
 	require.False(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, ReplayVersion))
 	require.False(t, matchesBehaviorCaptureSDK("claude", replayRevision, claudeBehaviorCaptureModule))
+	require.True(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, claudeBehaviorCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, claudeRecaptureModule))
 	require.True(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, codexCancelCaptureModule))
 	require.False(t, matchesBehaviorCaptureSDK("claude", codexCancelCaptureSHA, codexCancelCaptureModule))
 	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, ReplayVersion))
 	require.False(t, matchesBehaviorCaptureSDK("codex", replayRevision, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, "v0.2.1-0.20260101000000-534bce3b24ca"))
 }
 
 // The local peer exercises both native app-server attachments without running
