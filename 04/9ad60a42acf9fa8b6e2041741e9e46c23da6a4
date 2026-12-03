@@ -1,0 +1,19 @@
+internal/recordingtest/behavior_native.go
+  s_34ce22b679a177::t_34d442a7252eb2 90,114-117,158-161,165-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "049ad60a42acf9fa8b6e2041741e9e46c23da6a4",
+  "prompts": {},
+  "sessions": {
+    "s_34ce22b679a177": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-a9a5-7fd3-b22f-8a695b27f36e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
