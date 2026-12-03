@@ -1,0 +1,27 @@
+internal/recordingtest/behavior_artifact.go
+  s_d7185ac600d82c::t_a14b781a27e02d 117-119
+massd/pkg/runtime/claude/driver.go
+  s_d7185ac600d82c::t_a14b781a27e02d 74-78
+internal/recordingtest/claude.go
+  s_d7185ac600d82c::t_a14b781a27e02d 95
+internal/recordingtest/cmd/replaypeer/main.go
+  s_d7185ac600d82c::t_a14b781a27e02d 26-30,59,66-67
+internal/recordingtest/cmd/replaypeer/claude.go
+  s_d7185ac600d82c::t_dca9c124444291 6,18,37-45,52,56,61,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7ebb9c68e5546011330a3bf88ea48b3b9f678a53",
+  "prompts": {},
+  "sessions": {
+    "s_d7185ac600d82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-66d5-7762-87fb-f16527d944a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
