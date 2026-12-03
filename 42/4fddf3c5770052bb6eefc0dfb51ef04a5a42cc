@@ -1,0 +1,27 @@
+massd/tests/componentintegration/lifecycle_test.go
+  s_3ead7be8f2bf09::t_0af08d54d48f50 12,144,150-153,162-164,201,204,207-213,219-224
+  s_3ead7be8f2bf09::t_631dedfe1af7f9 225
+internal/testpeer/cmd/testpeer/main.go
+  s_3ead7be8f2bf09::t_0af08d54d48f50 119-122,135,156-193
+  s_3ead7be8f2bf09::t_d2f62239f41faf 194
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_3ead7be8f2bf09::t_0af08d54d48f50 359
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_3ead7be8f2bf09::t_0af08d54d48f50 301-311,313-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "424fddf3c5770052bb6eefc0dfb51ef04a5a42cc",
+  "prompts": {},
+  "sessions": {
+    "s_3ead7be8f2bf09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bef-0c1c-7460-a43d-0959b4a1fbc2",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
