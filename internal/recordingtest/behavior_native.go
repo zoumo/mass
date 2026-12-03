@@ -83,6 +83,7 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	readJSON(t, startupPath, &startup)
 	count := 0
 	readEvidence := false
+	claudeInitialized := false
 	var starts, resumes []map[string]any
 	var config nativeConfigTrace
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
@@ -92,6 +93,24 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			config.observe(direction, frame, plan)
 		}
 		if direction != "c2s" {
+			if direction == "s2c" && plan.Provider == "claude" {
+				var event struct {
+					Type      string `json:"type"`
+					Subtype   string `json:"subtype"`
+					SessionID string `json:"session_id"`
+					Model     string `json:"model"`
+					Cwd       string `json:"cwd"`
+				}
+				require.NoError(t, json.Unmarshal(raw, &event))
+				if event.Type == "system" && event.Subtype == "init" {
+					require.Equal(t, index.Facts.SessionID, event.SessionID)
+					require.True(t, sameNativePath(plan.Project, event.Cwd))
+					if plan.OtherModel == "" {
+						require.Equal(t, plan.Model, event.Model)
+					}
+					claudeInitialized = true
+				}
+			}
 			return
 		}
 		var wire struct {
@@ -133,6 +152,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	require.Equal(t, want, count, "native business inputs in %s", phase)
 	config.assertChange(t, plan)
 	if plan.Provider == "claude" {
+		if want != 0 {
+			require.True(t, claudeInitialized, "native Claude session identity in %s", phase)
+		}
 		if phase == "open" {
 			require.Equal(t, plan.Model, startup["--model"])
 		} else {

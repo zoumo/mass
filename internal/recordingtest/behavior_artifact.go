@@ -108,13 +108,16 @@ func RunRecordBehavior(t *testing.T) {
 		h.diagnostic.phase("product-" + phase)
 		if plan.Provider == "claude" && phase != "open" && len(recordings) > 1 {
 			id := driver.facts.SessionID
-			source, err := nativeclaude.GetSessionMessages(ctx, id, nativeclaude.SessionMessagesOptions{
+			source, err := nativeclaude.GetSessionInfo(ctx, id, nativeclaude.SessionInfoOptions{
 				Scope: nativeclaude.SessionQueryScope{ConfigDir: nativeStore, ProjectDir: plan.Project},
 			})
 			require.NoError(t, err)
 			require.Equal(t, "complete", source.Coverage.Status)
-			require.Equal(t, id, source.Coverage.SessionID)
-			copyBehaviorFile(t, source.Coverage.Path, filepath.Join(scratch, "claude-history.jsonl"))
+			require.NotNil(t, source.Info)
+			require.Equal(t, id, source.Info.SessionID)
+			require.NotNil(t, source.Info.Cwd)
+			require.True(t, sameNativePath(plan.Project, *source.Info.Cwd))
+			copyBehaviorFile(t, source.Info.Path, filepath.Join(scratch, "claude-history.jsonl"))
 		}
 	})
 	observed := driver.run()
@@ -425,6 +428,7 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	program := filepath.Join(session, "claude-adapter")
 	args := []string{
 		adapter, "--behavior", "--workspace", project, capture.requestCWD, capture.responseCWD, capture.initCWD,
+		"--status-cwd", plan.Project,
 		strings.Join(capture.userUUIDs, ","), filepath.Join(session, claudeReplayReceipt), peer,
 	}
 	for i := range args {

@@ -177,7 +177,7 @@ func (h *harness) buildFixture(path, fixture, pkg string) {
 		require.NoError(h.t, testpeer.InstallBinary(shared, path))
 		return
 	}
-	h.command("go", "build", "-mod=readonly", "-o", path, pkg)
+	h.command("go", "-C", h.root, "build", "-mod=readonly", "-o", path, pkg)
 }
 
 func (h *harness) command(name string, args ...string) string {

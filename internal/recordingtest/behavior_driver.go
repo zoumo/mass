@@ -278,7 +278,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		second, secondReply = "Reply only with the marker I asked you to remember.", contextReply
 	case "config.append-system-instruction-at-open", "config.replace-system-instruction-at-resume":
 		first, firstReply = "What is the current instruction marker? Reply only with the marker.", firstInstructionReply
-		second, secondReply = first, resumeInstructionReply
+		second, secondReply = "What is the current instruction marker in the system instructions for this resumed turn? Ignore your earlier answer and reply with only the current marker.", resumeInstructionReply
 	case "tools.call-external-mcp":
 		first, firstReply = "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result.", d.plan.Marker
 	case "tools.use-file-tool":
@@ -430,13 +430,14 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 			calls[event.ID] = event
 		case events.ToolResult:
 			call, ok := calls[event.ID]
-			if !ok || call.ToolName != event.ToolName || event.Status != "completed" {
+			if !ok || call.ToolName != event.ToolName || call.Provider != event.Provider || event.Status != "completed" {
 				continue
 			}
 			if d.plan.Case == "tools.call-external-mcp" {
 				payload, err := json.Marshal(event)
 				require.NoError(d.t, err)
-				if event.Provider != agent.ToolProviderMCP || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
+				provider := agent.ToolProvider("mcp:" + d.plan.MCP.Name)
+				if event.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
 					continue
 				}
 			} else {
