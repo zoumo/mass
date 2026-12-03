@@ -84,6 +84,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	if plan.Case == cancelCommandKey {
 		verifyNativeCommandCancellation(t, material, index)
 	}
+	if plan.Provider == "codex" && plan.Case == allowCommandKey {
+		verifyNativeCommandApproval(t, material, index)
+	}
 	var startup map[string]string
 	readJSON(t, startupPath, &startup)
 	count := 0
@@ -312,6 +315,65 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		require.Contains(t, string(data), behaviorMCPName)
 		require.Contains(t, string(data), plan.MCP.Command+plan.MCP.URL)
 	}
+}
+
+func verifyNativeCommandApproval(t *testing.T, material string, index behaviorExport) {
+	t.Helper()
+	itemID := index.Facts.ToolCallID
+	require.NotEmpty(t, itemID)
+	var requestID, turnID string
+	var answered, resolved, result, response, completed bool
+	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
+		var frame map[string]any
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		kind := frame["method"]
+		params := object(frame, "params")
+		item := object(params, "item")
+		switch {
+		case direction == "s2c" && kind == "item/commandExecution/requestApproval":
+			require.Empty(t, requestID)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, itemID, params["itemId"])
+			cwd, _ := params["cwd"].(string)
+			require.True(t, sameNativePath(index.Plan.Project, cwd))
+			require.Contains(t, []any{allowCommand, "/bin/zsh -lc '" + allowCommand + "'", "/bin/bash -lc '" + allowCommand + "'"}, params["command"])
+			requestID = nativeRequestID(frame["id"])
+			require.NotEmpty(t, requestID)
+			turnID, _ = params["turnId"].(string)
+			require.NotEmpty(t, turnID)
+		case direction == "c2s" && kind == nil && requestID != "" && nativeRequestID(frame["id"]) == requestID:
+			require.Equal(t, "accept", object(frame, "result")["decision"])
+			answered = true
+		case direction == "s2c" && kind == "serverRequest/resolved":
+			require.True(t, answered)
+			require.Equal(t, requestID, nativeRequestID(params["requestId"]))
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			resolved = true
+		case direction == "s2c" && kind == "item/completed" && item["type"] == "commandExecution":
+			require.True(t, resolved)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, turnID, params["turnId"])
+			require.Equal(t, itemID, item["id"])
+			require.Equal(t, "completed", item["status"])
+			require.Equal(t, float64(0), item["exitCode"])
+			output, _ := item["aggregatedOutput"].(string)
+			require.Equal(t, allowCommandMarker, strings.TrimSpace(output))
+			result = true
+		case direction == "s2c" && kind == "item/completed" && item["type"] == "agentMessage" && item["text"] == allowCommandReply:
+			require.True(t, result)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, turnID, params["turnId"])
+			response = true
+		case direction == "s2c" && kind == "turn/completed":
+			require.True(t, response)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			turn := object(params, "turn")
+			require.Equal(t, turnID, turn["id"])
+			require.Equal(t, "completed", turn["status"])
+			completed = true
+		}
+	})
+	require.True(t, completed, "approved command and final response must complete in the same native turn")
 }
 
 func verifyNativeCommandCancellation(t *testing.T, material string, index behaviorExport) {

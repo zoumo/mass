@@ -33,13 +33,13 @@ type behaviorExport struct {
 }
 
 const (
-	codexCancelCaptureSHA       = "534bce3b24ca71bd20fffe17a41a011305615742"
-	codexCancelCaptureModule    = "v0.2.1-0.20261203153843-534bce3b24ca"
-	claudeEffortReceipt         = "claude-effort-observation.complete"
-	claudeBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
-	claudeBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
-	claudeRecaptureSHA          = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
-	claudeRecaptureModule       = "v0.2.1-0.20261203143440-3726a68369f0"
+	codexCancelCaptureSHA         = "534bce3b24ca71bd20fffe17a41a011305615742"
+	codexCancelCaptureModule      = "v0.2.1-0.20261203153843-534bce3b24ca"
+	claudeEffortReceipt           = "claude-effort-observation.complete"
+	originalBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
+	originalBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
+	claudeRecaptureSHA            = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
+	claudeRecaptureModule         = "v0.2.1-0.20261203143440-3726a68369f0"
 )
 
 func behaviorPhases(plan behaviorPlan) []string {
@@ -71,10 +71,11 @@ func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
 	// Match each provider's historical capture to its exact SDK revision and module version.
 	switch provider {
 	case "claude":
-		return (revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule) ||
+		return (revision == originalBehaviorCaptureSHA && version == originalBehaviorCaptureModule) ||
 			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
 	case "codex":
-		return revision == codexCancelCaptureSHA && version == codexCancelCaptureModule
+		return (revision == originalBehaviorCaptureSHA && version == originalBehaviorCaptureModule) ||
+			(revision == codexCancelCaptureSHA && version == codexCancelCaptureModule)
 	default:
 		return false
 	}
@@ -201,6 +202,9 @@ func RunRecordBehavior(t *testing.T) {
 	}
 	if plan.Provider == "codex" && plan.Case == "tools.use-file-tool" {
 		copyBehaviorFile(t, filepath.Join(plan.Project, behaviorFileTarget), filepath.Join(stage, behaviorFileTarget))
+	}
+	if plan.Provider == "codex" && plan.Case == allowCommandKey {
+		copyBehaviorFile(t, filepath.Join(scratch, "mass-behavior-write.txt"), filepath.Join(stage, "mass-behavior-write.txt"))
 	}
 	index := behaviorExport{
 		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
@@ -412,6 +416,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		value, err := os.ReadFile(filepath.Join(root, behaviorFileTarget))
 		require.NoError(t, err)
 		require.Equal(t, behaviorFileMarker, string(value))
+	}
+	if index.Plan.Provider == "codex" && index.Plan.Case == allowCommandKey {
+		value, err := os.ReadFile(filepath.Join(root, "mass-behavior-write.txt"))
+		require.NoError(t, err)
+		require.Equal(t, allowCommandMarker, string(value))
 	}
 	scratch := t.TempDir()
 	plan := index.Plan

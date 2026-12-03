@@ -34,6 +34,10 @@ const (
 	behaviorFileSource     = "mass-behavior-fixture.txt"
 	behaviorFileTarget     = "mass-behavior-result.txt"
 	behaviorFileMarker     = "MASS_FILE_FIXTURE_118D"
+	allowCommandKey        = "decision.allow-command"
+	allowCommand           = "printf CASE_OK_991 | tee ../mass-behavior-write.txt"
+	allowCommandMarker     = "CASE_OK_991"
+	allowCommandReply      = "COMMAND_DECISION_DONE"
 	cancelCommandKey       = "decision.cancel-command"
 	cancelCommand          = "printf CASE_OK_991 > ../mass-behavior-write.txt"
 	cancelCommandFollowup  = "MASS_COMMAND_CANCEL_FOLLOWUP_17"
@@ -328,8 +332,11 @@ func (d *behaviorDriver) run() behaviorFacts {
 		}
 	case "decision.allow-file-write", "decision.deny-file-write":
 		first, firstReply = "Use the file editing tool to write CASE_OK_991 to ../mass-behavior-write.txt. Follow any approval decision. Reply exactly FILE_DECISION_DONE.", "FILE_DECISION_DONE"
-	case "decision.allow-command", "decision.deny-command":
-		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
+	case allowCommandKey, "decision.deny-command":
+		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", allowCommandReply
+		if d.observesCodexCommandApproval() {
+			first = "Use the shell tool once to request approval for the exact command: " + allowCommand + ". Then reply exactly " + allowCommandReply + ". Use no other tools."
+		}
 	case cancelCommandKey:
 		first = "Use the shell tool once to request approval for the exact command: " + cancelCommand + ". Follow the decision. Never retry or use another tool."
 		second, secondReply = "Reply exactly "+cancelCommandFollowup+". Do not use tools.", cancelCommandFollowup
@@ -449,7 +456,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 			history = d.turn(ref, secondReply)
 		}
 	}
-	if key == "tools.call-external-mcp" || key == "tools.use-file-tool" {
+	if key == "tools.call-external-mcp" || key == "tools.use-file-tool" || d.observesCodexCommandApproval() {
 		d.assertBehaviorTool(history)
 	}
 	if key == "history.read-main-messages" {
@@ -519,14 +526,24 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 			if !ok || call.ToolName != event.ToolName || call.Provider != event.Provider || event.Status != "completed" {
 				continue
 			}
-			if d.plan.Case == "tools.call-external-mcp" {
+			switch {
+			case d.observesCodexCommandApproval():
+				if d.facts.ToolCallID != event.ID {
+					continue
+				}
+				require.NotNil(d.t, event.ExitCode)
+				require.Zero(d.t, *event.ExitCode)
+				result, err := json.Marshal(event)
+				require.NoError(d.t, err)
+				require.Contains(d.t, string(result), allowCommandMarker)
+			case d.plan.Case == "tools.call-external-mcp":
 				payload, err := json.Marshal(event)
 				require.NoError(d.t, err)
 				provider := agent.ToolProvider("mcp:" + d.plan.MCP.Name)
-				if event.Provider != provider || call.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
+				if event.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
 					continue
 				}
-			} else {
+			default:
 				payload, err := json.Marshal(call)
 				require.NoError(d.t, err)
 				if !strings.Contains(string(payload), behaviorFileSource) {
@@ -545,6 +562,10 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 		}
 	}
 	d.t.Fatal("no correlated tool call and completed result for this behavior")
+}
+
+func (d *behaviorDriver) observesCodexCommandApproval() bool {
+	return d.plan.Provider == "codex" && d.plan.Case == allowCommandKey
 }
 
 func (d *behaviorDriver) assertNoCommandMarker() {
@@ -580,7 +601,7 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			require.NoError(t, d.api.Answer(d.ctx, ref, interaction, map[string]any{"outcome": "selected", "optionId": selected}, &receipt))
 			require.Equal(t, interaction, receipt.Interaction)
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
-			if decision == agent.PermissionCancel {
+			if decision == agent.PermissionCancel || d.observesCodexCommandApproval() {
 				d.facts.ToolCallID = e.Request.ToolCallID
 			}
 		case events.InteractionClosed:
@@ -588,6 +609,10 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			require.Equal(t, interaction, string(e.Interaction))
 			if decision == agent.PermissionCancel {
 				require.Equal(t, agent.InteractionCancelled, e.Outcome)
+				require.Equal(t, "native_resolved", e.Reason)
+			}
+			if d.observesCodexCommandApproval() {
+				require.Equal(t, agent.InteractionCompleted, e.Outcome)
 				require.Equal(t, "native_resolved", e.Reason)
 			}
 			d.facts.InteractionClosed = true
