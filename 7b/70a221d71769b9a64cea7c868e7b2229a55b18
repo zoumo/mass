@@ -1,0 +1,27 @@
+mise.toml
+  s_6b687dc8096490::t_9ae8bd490eddb0 114-121,159
+scripts/build-offline-ci.sh
+  s_6b687dc8096490::t_9ae8bd490eddb0 13,22
+docs/development.md
+  s_6b687dc8096490::t_9ae8bd490eddb0 139-142,221
+scripts/offline-test-report.test.mjs
+  s_6b687dc8096490::t_9ae8bd490eddb0 1-72
+scripts/offline-ci-go.mjs
+  s_6b687dc8096490::t_9ae8bd490eddb0 20,23-26,87-91,93-97,108,121,124,156-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7b70a221d71769b9a64cea7c868e7b2229a55b18",
+  "prompts": {},
+  "sessions": {
+    "s_6b687dc8096490": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c39-43d9-7022-aa2c-5141ec055d3b",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
