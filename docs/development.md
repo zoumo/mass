@@ -136,7 +136,10 @@ module, private access, and condition for moving the test. Each mixed
 package shares one race test executable across the two jobs. The
 [offline guard registry](../scripts/offline-test-levels.mjs) records the
 exact skip reasons, including the two real-Agent tests that run only to
-verify their offline guards. The build rejects stale registrations.
+verify their offline guards. Run `mise run test:offline:verify` to check
+registrations against the discovered Go tests and verify the report with
+synthetic Go events. The report detects other unregistered skips and
+mismatched reasons when Go emits them during a test run.
 
 Select a scenario with `mise run test:system-integration -- SCENARIO` or
 `mise run test:acceptance -- SCENARIO`. Use `--help` after either task to list
@@ -215,6 +218,7 @@ Run all tasks from the repository root with `mise run <task>`.
 | `mise run typespec:prepare` | Install contracts from the selected SDK Go module and the locked TypeSpec compiler |
 | `mise run typespec:check` | Compile TypeSpec contracts and check the committed event examples offline |
 | `mise run check:static` | Check harness links, TypeSpec, lint, vet, builds, formatting, and OpenAPI with prepared dependencies and Web assets |
+| `mise run test:offline:verify` | Verify the offline Go test registrations and skip reporting |
 | `mise run test:prepare` | Build one shared offline test bundle in an empty directory |
 | `mise run test:component` | Run offline Component Testing against a bundle |
 | `mise run test:component-integration` | Run offline Component Integration Testing against a bundle |

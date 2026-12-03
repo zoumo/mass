@@ -111,6 +111,14 @@ run = "bash scripts/test-offline-layer.sh system"
 description = "Read the ISTQB layer reports from an existing offline or performance run"
 run = "node scripts/offline-test-report.mjs"
 
+[tasks."test:offline:verify"]
+description = "Verify the offline Go test registrations and skip reporting"
+env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off", GOTOOLCHAIN = "local" }
+run = [
+  "node scripts/offline-ci-go.mjs verify",
+  "node --test scripts/offline-test-report.test.mjs",
+]
+
 [tasks.build]
 description = "Build massd, massctl, and Superagent with Web assets and the embedded CUA MCP"
 run = [{ task = "massd:build" }, { task = "superagent:build" }]
@@ -148,6 +156,7 @@ run = "npm run check --prefix tools/typespec"
 [tasks."check:static"]
 description = "Check TypeSpec, lint, vet, formatting, and release builds with the prepared Web assets"
 run = [
+  { task = "test:offline:verify" },
   { task = "validate-harness" },
   { task = "typespec:check" },
   { task = "lint" },
