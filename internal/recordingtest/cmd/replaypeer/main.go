@@ -23,8 +23,11 @@ import (
 
 func main() {
 	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
-	if len(os.Args) > 1 && os.Args[1] == "record-claude-effort" {
-		signals = signals[:1] // The effort recorder handles TERM after client EOF.
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "record-claude", "record-claude-effort":
+			signals = signals[:1] // The Claude recorder handles TERM after client EOF.
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	err := run(ctx, os.Args[1:])
@@ -53,15 +56,15 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "record", "record-claude-effort":
+	case "record", "record-claude", "record-claude-effort":
 		if len(args) < 3 {
 			return errors.New("expected native Agent executable")
 		}
 		options := replay.RecordAgentOptions{
 			Command: args[2], NativeArgs: args[3:],
 		}
-		if args[0] == "record-claude-effort" {
-			return recordClaudeEffort(ctx, fixture, options)
+		if args[0] != "record" {
+			return recordClaude(ctx, fixture, options, args[0] == "record-claude-effort")
 		}
 		return record(ctx, fixture, options, replay.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	case "mock":

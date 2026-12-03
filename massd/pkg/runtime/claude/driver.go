@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
@@ -28,10 +27,6 @@ import (
 )
 
 type options = runtime.ProcessConfig
-
-// Give Claude time to finish its native shutdown after EOF before the SDK
-// escalates to process-group termination.
-const claudeShutdownTimeout = 9 * time.Second
 
 func parse(c runtime.Config) (options, error) {
 	o, err := runtime.ParseProcessConfig(c)
@@ -76,12 +71,11 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	}
 	life, cancel := context.WithCancel(context.Background())
 	provider := agentclaude.New(agentclaude.Config{
-		CLIPath:         o.Executable,
-		Env:             o.Environment("claude"),
-		ConfigDir:       o.Env["CLAUDE_CONFIG_DIR"],
-		ShutdownTimeout: claudeShutdownTimeout,
-		TracerProvider:  f.TracerProvider,
-		MeterProvider:   f.MeterProvider,
+		CLIPath:        o.Executable,
+		Env:            o.Environment("claude"),
+		ConfigDir:      o.Env["CLAUDE_CONFIG_DIR"],
+		TracerProvider: f.TracerProvider,
+		MeterProvider:  f.MeterProvider,
 	})
 	return &Driver{
 		provider: provider,

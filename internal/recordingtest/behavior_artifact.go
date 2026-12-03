@@ -114,6 +114,9 @@ func RunRecordBehavior(t *testing.T) {
 		}
 		native := writeBehaviorNative(h, plan, diagnosis.Executable, scratch, nativeStore, phase)
 		action := "record"
+		if plan.Provider == "claude" {
+			action = "record-claude"
+		}
 		if plan.observesClaudeEffort() {
 			action = "record-claude-effort"
 		}
