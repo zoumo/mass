@@ -1,0 +1,29 @@
+massd/pkg/runtime/claude/driver.go
+  s_4476eb827e8628::t_b7c486a14f9dea 172,180,184,188-192,209-214,275-277,279-288
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_4476eb827e8628::t_108c38936500dc 54-59,77-80
+massd/pkg/runtime/runtime.go
+  s_4476eb827e8628::t_29af30c538a2e6 142-148
+massd/pkg/service/lifecycle.go
+  s_4476eb827e8628::t_e6f393870133b7 546-550,552
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_4476eb827e8628::t_4308511ca0b9f2 1-136
+massd/tests/testdata/integration/claude-continuity/main.go
+  s_4476eb827e8628::t_a3d0581f647593 37,48-53,67,95,112-116,170-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7655b5a7029eb4d5751d06e99dcf00df25d95996",
+  "prompts": {},
+  "sessions": {
+    "s_4476eb827e8628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b38-c71d-7142-9c0e-929d16cdf7b3",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
