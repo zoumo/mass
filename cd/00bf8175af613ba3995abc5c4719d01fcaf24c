@@ -1,0 +1,109 @@
+cmd/massctl/subcommand/session.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 79-80,255-259,261
+harness/modules/service/session.md
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 174-175
+massd/pkg/client/websocket_session_test.go
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 29-35,74,88,326-361
+  s_eac773bc8ed0af::t_4f372e284ba862 362
+massd/pkg/runtime/internal/recovery/material_test.go
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 42-45,50
+massd/pkg/transport/session_rpc.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 50,154-162,482-489
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 481
+massd/pkg/resource/models.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 127
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 128
+massd/pkg/runtime/internal/recovery/material.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 120
+massd/pkg/transport/rpc_session_test.go
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 395-396
+harness/modules/service/models.tsp
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 140,142,144-145
+internal/recordingtest/behavior_driver.go
+  s_eac773bc8ed0af::t_c9628814528a5e 229,241,328,330,344,364,399-402,471
+  s_eac773bc8ed0af::t_b6843e04b0f2eb 1-95,98-101,104-228,230-240,242-286,288-296,298,300-305,307-327,329,331,335-343,348-363,365-398,403-470,472-503,516-519
+  s_eac773bc8ed0af::t_d3efdf58a1ab97 287,297,299,306,332-334,345-347,504-515
+  s_eac773bc8ed0af::t_497faf265917e0 96-97,102-103
+internal/recordingtest/mcpfixture/server.go
+  s_eac773bc8ed0af::t_c1cabcb0c37768 1-9,11-19,21-28,30-32,34-45
+  s_eac773bc8ed0af::t_c9628814528a5e 10
+  s_eac773bc8ed0af::t_ab2d02e9593219 20,29,33
+internal/recordingtest/cmd/claudereplay/main.go
+  s_eac773bc8ed0af::t_ab2d02e9593219 12,35-38,40,49-59,89-93,137,158,184-185,199-200,212-213,216,220,227-229,245,266,288-289,292-300,302
+internal/recordingtest/behavior_native.go
+  s_eac773bc8ed0af::t_090058c87870c5 109-112,116
+  s_eac773bc8ed0af::t_40ab88db5f7937 24,51,63,74,80,87-93,96,102,117,120,131,134,140,143,150,155-156,166,177,184-192,194-208,210-212,214-216,218-220,222-247,249-256
+  s_eac773bc8ed0af::t_6f936804a04fc3 9,21,47-48,75,77,132,157,161,167,170,178,193,209,213,217,221,248,257-268
+  s_eac773bc8ed0af::t_c9628814528a5e 183
+  s_eac773bc8ed0af::t_acc6bfe7d64cb5 1-8,10-20,22-23,25-46,49-50,52-62,64-73,76,78-79,81-86,94-95,97-101,103-108,113-115,118-119,121-130,133,135-139,141-142,144-149,151-154,158-160,162-165,168-169,171-176,179-182
+massd/docs/recording.md
+  s_eac773bc8ed0af::t_bbdc04307a0ddd 44-104
+harness/typespec/README.md
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 9
+internal/testpeer/build.go
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 17
+internal/recordingtest/cmd/replaypeer/main.go
+  s_eac773bc8ed0af::t_c1cabcb0c37768 16,20,38-46,71-73,79,90-99
+internal/recordingtest/behavior_artifact.go
+  s_eac773bc8ed0af::t_d3efdf58a1ab97 73,88,92,94,97-103,112,208,218,226-227,229-232
+  s_eac773bc8ed0af::t_090058c87870c5 48-50,328
+  s_eac773bc8ed0af::t_6f936804a04fc3 148-150,342-344
+  s_eac773bc8ed0af::t_099b096dbda4aa 269-273,277,282-290,295-319
+  s_eac773bc8ed0af::t_7b00b2c83588f5 1-47,51-55,57-72,74-87,89-91,93,95-96,104-105,108,113-114,118-124,126-144,146-147,151-162,164-207,209-217,219-225,228,233-242,245-268,274-276,278-281,291-294,320-327,329-341,345-355,357-361,364-365,367-385,388,390-425,430-459
+  s_eac773bc8ed0af::t_c9628814528a5e 56,125,163,243-244,426-429
+  s_eac773bc8ed0af::t_5f8ec0baa45d95 106-107,109-111,115-117,145,356,362-363,366,386-387,389
+internal/recordingtest/behavior_test.go
+  s_eac773bc8ed0af::t_662f3113551d4b 7-12,23,26,36,41,122-156
+  s_eac773bc8ed0af::t_c9628814528a5e 50-116
+  s_eac773bc8ed0af::t_e4319923e6ac69 1-6,13-22,24-25,27-35,37-40,42-49,117-121
+harness/log.md
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 3-6
+internal/recordingtest/behavior_mcp.go
+  s_eac773bc8ed0af::t_6f936804a04fc3 43-45,48-49,88,90-94
+  s_eac773bc8ed0af::t_c9628814528a5e 4,54-55,66-67,120
+  s_eac773bc8ed0af::t_c1cabcb0c37768 1-3,5-7,9-10,12,14-42,46-47,50-53,56-58,60-65,68-87,89,95-119,148
+  s_eac773bc8ed0af::t_090058c87870c5 8,11,121-147
+  s_eac773bc8ed0af::t_ab2d02e9593219 13,59
+internal/recordingtest/behavior.go
+  s_eac773bc8ed0af::t_c9628814528a5e 4,62,88-89
+  s_eac773bc8ed0af::t_099b096dbda4aa 8,103-115
+  s_eac773bc8ed0af::t_22e4363c77e2a4 1-3,5-7,9-17,19-22,41,44-46,58-61,63-87,90-102,116-137
+  s_eac773bc8ed0af::t_c36411db89b77b 18,23-40,42-43,47-57,138-156
+massd/pkg/service/lifecycle.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 423,440-444,485,490,885,891-905,907,910,921
+massd/pkg/client/websocket_session.go
+  s_eac773bc8ed0af::t_e6a4fb3c85e5c2 8,57,174-178,182-190,192
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 56
+internal/recordingtest/versions.go
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 15-16
+harness/modules/massctl/design.md
+  s_eac773bc8ed0af::t_1f0cdfaa18be82 85,100,216
+go.mod
+  s_eac773bc8ed0af::t_26948adde00917 25
+go.sum
+  s_eac773bc8ed0af::t_bd62fa8a08ab5b 156-157
+internal/recordingtest/cmd/claudereplay/main_test.go
+  s_eac773bc8ed0af::t_3375220f3c164e 43,58
+internal/recordingtest/cmd/replaypeer/native.go
+  s_eac773bc8ed0af::t_b616470652f33d 1-54
+massd/tests/system/replay/behavior_test.go
+  s_eac773bc8ed0af::t_2e06cf7bd4805e 1-10
+massd/tests/systemintegration/recording/recording_test.go
+  s_eac773bc8ed0af::t_0249f6c425d14b 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cd00bf8175af613ba3995abc5c4719d01fcaf24c",
+  "prompts": {},
+  "sessions": {
+    "s_eac773bc8ed0af": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-9d8e-7e01-bfbb-a7991b2907ea",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
