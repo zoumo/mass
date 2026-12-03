@@ -1,0 +1,41 @@
+massd/docs/recording.md
+  s_f0126e0d27d44a::t_39be2659449ba1 72-76
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/index.json
+  s_f0126e0d27d44a::t_28c35027a8f4bd 1-62
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/native-open.json
+  s_f0126e0d27d44a::t_84f06d8fcbf03c 1
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T23-39-38-01a23c8f-ab51-7993-90bc-6779c78f7491.jsonl
+  s_f0126e0d27d44a::t_a29a09a566f360 1-30
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/manifest.json
+  s_f0126e0d27d44a::t_dd7b65a2b84bef 1-34
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/material.json
+  s_f0126e0d27d44a::t_ccf0f4ae3604a2 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/plan.json
+  s_f0126e0d27d44a::t_b8df784ce806d2 1-28
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/manifest.json
+  s_f0126e0d27d44a::t_37b65461af00d0 1-22
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/raw.jsonl
+  s_f0126e0d27d44a::t_73a260a3f5794b 1-80
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/transport.json
+  s_f0126e0d27d44a::t_f8f786f181342d 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/report.json
+  s_f0126e0d27d44a::t_8de76bffc5f79e 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/source-plan.json
+  s_f0126e0d27d44a::t_a805fbfa62b6b3 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3160d8c6ecdce43107e7365ce5299b6fb93ca350",
+  "prompts": {},
+  "sessions": {
+    "s_f0126e0d27d44a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-c14f-73c1-827d-5c7f8a4e966b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
