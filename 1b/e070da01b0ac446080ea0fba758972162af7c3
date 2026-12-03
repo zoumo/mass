@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_3ead7be8f2bf09::t_631dd834584ab4 56-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1be070da01b0ac446080ea0fba758972162af7c3",
+  "prompts": {},
+  "sessions": {
+    "s_3ead7be8f2bf09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bef-0c1c-7460-a43d-0959b4a1fbc2",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
