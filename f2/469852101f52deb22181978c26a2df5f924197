@@ -1,0 +1,39 @@
+internal/recordingtest/behavior.go
+  s_4476eb827e8628::t_97ff18f3355da6 34
+internal/recordingtest/behavior_artifact.go
+  s_4476eb827e8628::t_2186b73de558fa 34-35,91-95,394-396,413-415,420-432
+internal/recordingtest/behavior_claude_effort.go
+  s_4476eb827e8628::t_0c94ccd0f01696 1-89
+internal/recordingtest/behavior_driver.go
+  s_4476eb827e8628::t_b465b698574d72 46-49,265-267
+internal/recordingtest/behavior_native.go
+  s_4476eb827e8628::t_c11ecbf3b27870 88,93-97,139-143
+internal/recordingtest/cmd/claudereplay/main.go
+  s_4476eb827e8628::t_10efd179bad2c7 30-39
+internal/recordingtest/cmd/replaypeer/effort.go
+  s_4476eb827e8628::t_bb5523a8d5ce12 1-80
+internal/recordingtest/cmd/replaypeer/main.go
+  s_4476eb827e8628::t_e096b885595772 25-29,56,60,63-64,66,78-90
+internal/recordingtest/codex.go
+  s_4476eb827e8628::t_16e86d53585b53 180,319-322,325
+internal/recordingtest/replaybridge/effort.go
+  s_4476eb827e8628::t_cd17605273239e 1-110
+internal/recordingtest/replaybridge/effort_test.go
+  s_4476eb827e8628::t_20af6b5a202ec4 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2469852101f52deb22181978c26a2df5f924197",
+  "prompts": {},
+  "sessions": {
+    "s_4476eb827e8628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b38-c71d-7142-9c0e-929d16cdf7b3",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
