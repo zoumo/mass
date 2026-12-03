@@ -1,0 +1,50 @@
+{
+  "plan": {
+    "case": "conversation.follow-up",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-001",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-2998374870/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:04:22.833175Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "native-open.json": "27a72e2f3bd255915e2f014580f4446f4988d15e0981a26941e1ffdbe0313e3a",
+    "open/manifest.json": "eec86dabc54657a5e1dece531c240bb65c9b0c4bb3d8c0f21c9924c92ce6fe0d",
+    "open/material.json": "c9e1661af5d9229409e2faf07f94394dd77a6d91496d066032068356295802b2",
+    "open/plan.json": "5d872b9bab83ffc10727a76b98279883c3f8ff54ab3daf0c944eec94841df272",
+    "open/raw/manifest.json": "b214cafc225ea5db9de228cbb6655aa2e1bea0af6f3a2d171ce980ee2ef63b72",
+    "open/raw/raw.jsonl": "8dde4b0893dd4773cc8a0395b5c7e064bbe7350b9d8da2a430737710e8e0d943",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "5cf9e24daa6c16e1e74b3fc4f4ba96964ef4a8d2eee1e8a4fdd70983a3fa54e2",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "936e69ceaf7620541f70b5a72b73d778ab9e6fa93d54c224101190cc65dc2c79"
+  },
+  "materials": {
+    "open": "0a91a0c1d04f2a4b3c1cc3ecb451d707"
+  },
+  "facts": {
+    "sessionId": "e6d49a75-e426-4d00-978d-4fd2d3768bb8",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_FIRST_6784"
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_SECOND_413A"
+      }
+    ],
+    "inputs": 2
+  }
+}

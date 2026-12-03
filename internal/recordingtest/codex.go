@@ -177,7 +177,7 @@ func (h *harness) buildFixture(path, fixture, pkg string) {
 		require.NoError(h.t, testpeer.InstallBinary(shared, path))
 		return
 	}
-	h.command("go", "build", "-mod=readonly", "-o", path, pkg)
+	h.command("go", "-C", h.root, "build", "-mod=readonly", "-o", path, pkg)
 }
 
 func (h *harness) command(name string, args ...string) string {
@@ -316,9 +316,13 @@ func (h *harness) prepare(options replay.PrepareOptions, mode, expectedProject s
 }
 
 func (h *harness) recordLauncher(path, session, native string) string {
+	return h.recordLauncherWithAction(path, session, native, "record")
+}
+
+func (h *harness) recordLauncherWithAction(path, session, native, action string) string {
 	h.t.Helper()
 	script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then exec " + quote(native) + " \"$@\"; fi\n" +
-		"exec " + quote(h.peer) + " record " + quote(session) + " " + quote(native) + " \"$@\"\n"
+		"exec " + quote(h.peer) + " " + quote(action) + " " + quote(session) + " " + quote(native) + " \"$@\"\n"
 	require.NoError(h.t, os.WriteFile(path, []byte(script), 0o700))
 	return path
 }

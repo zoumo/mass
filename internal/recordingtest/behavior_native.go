@@ -87,15 +87,46 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	readJSON(t, startupPath, &startup)
 	count := 0
 	readEvidence := false
+	claudeInitialized := false
+	claudeResults := 0
+	claudeInterrupted := false
+	claudeInitRequests := 0
+	var claudeSnapshot any
 	var starts, resumes []map[string]any
 	var config nativeConfigTrace
+	effort := claudeEffortTrace{requests: make(map[string]string)}
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
 		if plan.OtherModel != "" || plan.OtherEffort != "" {
 			var frame map[string]any
 			require.NoError(t, json.Unmarshal(raw, &frame))
-			config.observe(direction, frame, plan)
+			if plan.observesClaudeEffort() {
+				effort.observe(direction, frame)
+			} else {
+				config.observe(direction, frame, plan)
+			}
 		}
 		if direction != "c2s" {
+			if direction == "s2c" && plan.Provider == "claude" {
+				var event struct {
+					Type      string `json:"type"`
+					Subtype   string `json:"subtype"`
+					SessionID string `json:"session_id"`
+					Model     string `json:"model"`
+					Cwd       string `json:"cwd"`
+				}
+				require.NoError(t, json.Unmarshal(raw, &event))
+				if event.Type == "result" {
+					claudeResults++
+				}
+				if event.Type == "system" && event.Subtype == "init" {
+					require.Equal(t, index.Facts.SessionID, event.SessionID)
+					require.True(t, sameNativePath(plan.Project, event.Cwd))
+					if plan.OtherModel == "" {
+						require.Equal(t, plan.Model, event.Model)
+					}
+					claudeInitialized = true
+				}
+			}
 			return
 		}
 		var wire struct {
@@ -105,6 +136,10 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			Request map[string]any `json:"request"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &wire))
+		if plan.Provider == "claude" && wire.Request["subtype"] == "initialize" {
+			claudeInitRequests++
+			claudeSnapshot = wire.Request["systemPromptSnapshot"]
+		}
 		switch wire.Method {
 		case "thread/start":
 			starts = append(starts, wire.Params)
@@ -120,14 +155,22 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
 		}
 		if wire.Type == "user" {
+			if plan.Provider == "claude" && plan.Case == "conversation.append-during-execution" && count == 1 {
+				require.Zero(t, claudeResults, "the second native input must arrive before the active turn result")
+			}
 			count++
+		}
+		if plan.Provider == "claude" && wire.Request["subtype"] == "interrupt" {
+			require.Equal(t, 1, count, "Claude must interrupt the first input")
+			require.Zero(t, claudeResults, "Claude must interrupt before the first result")
+			claudeInterrupted = true
 		}
 	})
 	want := index.Facts.Inputs
 	switch phase {
 	case "load":
 		want = 0
-	case "resume":
+	case "resume", "restore":
 		want = 1
 	case "open":
 		if plan.Provider == "claude" && (plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume") {
@@ -135,8 +178,18 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		}
 	}
 	require.Equal(t, want, count, "native business inputs in %s", phase)
-	config.assertChange(t, plan)
+	if plan.observesClaudeEffort() {
+		effort.assertChange(t, plan, index.Facts.SessionID)
+	} else {
+		config.assertChange(t, plan)
+	}
 	if plan.Provider == "claude" {
+		if plan.Case == "session.interrupt-after-progress" {
+			require.True(t, claudeInterrupted, "native Claude interrupt")
+		}
+		if want != 0 {
+			require.True(t, claudeInitialized, "native Claude session identity in %s", phase)
+		}
 		if phase == "open" {
 			require.Equal(t, plan.Model, startup["--model"])
 		} else {
@@ -151,6 +204,16 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 				expected = resumeInstructionReply
 			}
 			require.Equal(t, behaviorInstruction(expected), startup["--append-system-prompt"])
+		}
+		if plan.Case == "config.replace-system-instruction-at-resume" {
+			require.Equal(t, 1, claudeInitRequests)
+			if phase == "resume" {
+				require.Equal(t, "off", startup["--system-prompt-snapshot"])
+				require.Equal(t, false, claudeSnapshot)
+			} else {
+				require.NotContains(t, startup, "--system-prompt-snapshot")
+				require.Nil(t, claudeSnapshot)
+			}
 		}
 		if plan.MCP != nil {
 			require.Equal(t, string(plan.MCP.Type), startup["mcp.type"])
@@ -316,8 +379,7 @@ func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan 
 			plan.OtherEffort != "" && params["effort"] == plan.OtherEffort) {
 			c.request, c.inputsAtRequest = nativeRequestID(wire["id"]), c.inputs
 		}
-		if request["subtype"] == "set_model" && plan.OtherModel != "" && request["model"] == plan.OtherModel ||
-			request["subtype"] == "apply_flag_settings" && plan.OtherEffort != "" && object(request, "settings")["effortLevel"] == plan.OtherEffort {
+		if request["subtype"] == "set_model" && plan.OtherModel != "" && request["model"] == plan.OtherModel {
 			c.request, c.inputsAtRequest = nativeRequestID(wire["request_id"]), c.inputs
 		}
 		return
@@ -327,14 +389,12 @@ func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan 
 	}
 	response := object(wire, "response")
 	if c.request != "" && nativeRequestID(response["request_id"]) == c.request && response["subtype"] == "success" {
-		c.accepted = true
-		if plan.OtherEffort != "" && object(response, "response")["applied"] == true {
-			c.observed = true
-		}
+		c.accepted = c.inputs == c.inputsAtRequest
 	}
 	settings := object(params, "threadSettings")
 	if plan.OtherModel != "" {
-		if settings["model"] == plan.OtherModel || kind == "assistant" && object(wire, "message")["model"] == plan.OtherModel {
+		modelInitialized := kind == "system" && wire["subtype"] == "init" && wire["model"] == plan.OtherModel
+		if settings["model"] == plan.OtherModel || modelInitialized || kind == "assistant" && object(wire, "message")["model"] == plan.OtherModel {
 			c.observed = c.accepted && c.inputs > c.inputsAtRequest || c.accepted && settings["model"] == plan.OtherModel
 		}
 	}

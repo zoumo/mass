@@ -51,6 +51,12 @@ func TestCodexDriverTestPeer(t *testing.T) {
 				os.Exit(3)
 			}
 		case "initialized":
+		case "config/read":
+			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{
+				"config": map[string]any{"features": map[string]any{"multi_agent_v2": false}},
+			}}); err != nil {
+				os.Exit(5)
+			}
 		case "thread/start", "thread/resume":
 			if err := appendCodexPeerTrace(trace, envelope.Method, envelope.Params); err != nil {
 				os.Exit(4)
@@ -66,6 +72,10 @@ func TestCodexDriverTestPeer(t *testing.T) {
 				result["sandbox"] = map[string]any{"type": "dangerFullAccess"}
 			}
 			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": result}); err != nil {
+				os.Exit(5)
+			}
+		case "thread/inject_items":
+			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{}}); err != nil {
 				os.Exit(5)
 			}
 		case "thread/turns/list":

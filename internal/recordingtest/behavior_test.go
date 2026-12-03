@@ -49,6 +49,19 @@ func TestMassBehaviorSelection(t *testing.T) {
 	require.ErrorContains(t, err, "must be codex or claude")
 }
 
+func TestBehaviorCaptureSDKProvenance(t *testing.T) {
+	require.True(t, matchesBehaviorCaptureSDK("claude", replayRevision, ReplayVersion))
+	require.True(t, matchesBehaviorCaptureSDK("codex", replayRevision, ReplayVersion))
+	require.True(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, claudeBehaviorCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", claudeBehaviorCaptureSHA, claudeBehaviorCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, ReplayVersion))
+	require.False(t, matchesBehaviorCaptureSDK("claude", replayRevision, claudeBehaviorCaptureModule))
+	require.True(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, ReplayVersion))
+	require.False(t, matchesBehaviorCaptureSDK("codex", replayRevision, codexCancelCaptureModule))
+}
+
 // The local peer exercises both native app-server attachments without running
 // a model. RecordAgent is used only to build a throwaway strict replay fixture.
 func TestBehaviorCaptureAndReplayWithControlledPeer(t *testing.T) {

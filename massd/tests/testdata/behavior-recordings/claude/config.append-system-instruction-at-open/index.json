@@ -1,0 +1,46 @@
+{
+  "plan": {
+    "case": "config.append-system-instruction-at-open",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-045",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-2444800568/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:03:51.033628Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "native-open.json": "72af65eb3be5f9df1a96a348ef58933dab1346ce52513e1a327e24e141e5ac2b",
+    "open/manifest.json": "322a307f48c47eb4d60649b41f413fdf9c78dc72e21269a5ad314c3ff7ae85a3",
+    "open/material.json": "cbeb7a7f1c059404253b3aa04cac31f52f9a795ef24b3b46a271fab16a8a6fcb",
+    "open/plan.json": "3f6fb3d60cf0613ba82029f7eb4539ede4f66ff454aa2d9fbfdef5cb8f3c8269",
+    "open/raw/manifest.json": "6f6c5c75c2d814946334ad512d9e16dd3152ac54fefbb7c61a18becef52d2da1",
+    "open/raw/raw.jsonl": "619c8099d9cafcd101a43f62b2893f785b8ee057c22f55fd6e08cbcd873d6f91",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "705ae03a350610e273dfa064db864042a3a4f93507d5a4da26c1d21775a06ef5",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "d4c2202c078f32248d63866073d26711a65a6c1a62986526a5f695ea3d0edd0b"
+  },
+  "materials": {
+    "open": "592cd97645644b4a3f9eecce4a79a749"
+  },
+  "facts": {
+    "sessionId": "77c8bf95-830a-4992-8da0-2d19df4652b3",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_OPEN_INSTRUCTION_7A91"
+      }
+    ],
+    "inputs": 1
+  }
+}

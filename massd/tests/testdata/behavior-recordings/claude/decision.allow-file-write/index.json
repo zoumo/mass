@@ -1,0 +1,47 @@
+{
+  "plan": {
+    "case": "decision.allow-file-write",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-009",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-2322009280/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "recordedAt": "2026-12-03T13:05:05.463363Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "3d821148815b9785a5a8662f11cdc262ecb2f71e474c6c526a376dd3dc0b5781",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "0ec8bcf466c398a09e25b1fafe44f292b93fbf683b201264ed07c53d63336e75"
+  },
+  "files": {
+    "native-open.json": "27a72e2f3bd255915e2f014580f4446f4988d15e0981a26941e1ffdbe0313e3a",
+    "open/manifest.json": "037c43beb92cf069b45e2f2faf6ee1d62293b6bbda6fadd037ee7e2d0010bb34",
+    "open/material.json": "d66d06286963e68fdd81b782b19d6af0213a0596f17ae4bfe0a42c2cb3837dda",
+    "open/plan.json": "e5c11994f963cfc9665462171f3d2454d5c9866c9b55c8be82aacb8495e1f662",
+    "open/raw/manifest.json": "02d93695d5b811c2c10a995d0bee417cf6ad2739dce783e2e1ebabdd50446704",
+    "open/raw/raw.jsonl": "be8cd2b70eaa12d12175ecb4c68bd261f95cb282bda14ee030e15c3d0d83a245",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "43ca339d774e6cc3700667345e0a81934f980cbfd02af324c2145b062d02175c",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "843e389fddd421d7224c68dcacdbd9795551b1515c2991b4c5cc55e9c50b534a"
+  },
+  "materials": {
+    "open": "46d7d8ab9af4421c80ac16f4439819e4"
+  },
+  "facts": {
+    "sessionId": "39f87714-2488-44e9-96d9-41461328d82f",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "FILE_DECISION_DONE"
+      }
+    ],
+    "inputs": 1,
+    "interactionClosed": true
+  }
+}
