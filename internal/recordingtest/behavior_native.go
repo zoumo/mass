@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -79,6 +80,9 @@ func installBehaviorClaudeHistory(t *testing.T, file, config, capturedProject, p
 func verifyBehaviorNative(t *testing.T, material, startupPath string, index behaviorExport, phase string) {
 	t.Helper()
 	plan := index.Plan
+	if plan.Case == cancelCommandKey {
+		verifyNativeCommandCancellation(t, material, index)
+	}
 	var startup map[string]string
 	readJSON(t, startupPath, &startup)
 	count := 0
@@ -182,6 +186,110 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		require.Contains(t, string(data), behaviorMCPName)
 		require.Contains(t, string(data), plan.MCP.Command+plan.MCP.URL)
 	}
+}
+
+func verifyNativeCommandCancellation(t *testing.T, material string, index behaviorExport) {
+	t.Helper()
+	sessionID := index.Facts.SessionID
+	itemID := index.Facts.ToolCallID
+	require.NotEmpty(t, itemID)
+	var requestID string
+	var turns []string
+	var inputs, commandStarts int
+	var answered, resolved, commandDeclined, interrupted, followup, completed bool
+	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
+		var frame struct {
+			ID     json.RawMessage
+			Method string
+			Result struct{ Decision string }
+			Params struct {
+				ThreadID, TurnID, ItemID, Command, Kind, Cwd string
+				RequestID                                    json.RawMessage
+				AvailableDecisions                           []json.RawMessage
+				Item                                         struct {
+					ID, Type, Status, Text string
+					ExitCode               *int
+					AggregatedOutput       *string
+				}
+				Turn struct{ ID, Status string }
+			}
+		}
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		p := frame.Params
+		switch {
+		case direction == "c2s" && frame.Method == "turn/start":
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, len(turns), inputs)
+			require.Equal(t, inputs == 1, interrupted)
+			inputs++
+			require.LessOrEqual(t, inputs, 2)
+		case direction == "s2c" && frame.Method == "turn/started":
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, inputs-1, len(turns))
+			require.NotEmpty(t, p.Turn.ID)
+			require.NotContains(t, turns, p.Turn.ID)
+			turns = append(turns, p.Turn.ID)
+		case direction == "s2c" && frame.Method == "item/started" && p.Item.Type == "commandExecution":
+			require.Len(t, turns, 1)
+			require.Equal(t, turns[0], p.TurnID)
+			require.Equal(t, itemID, p.Item.ID)
+			commandStarts++
+			require.Equal(t, 1, commandStarts)
+		case direction == "s2c" && frame.Method == "item/commandExecution/requestApproval":
+			require.Empty(t, requestID)
+			require.Len(t, turns, 1)
+			require.Equal(t, 1, commandStarts)
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, turns[0], p.TurnID)
+			require.Equal(t, itemID, p.ItemID)
+			require.Equal(t, "command", p.Kind)
+			require.True(t, sameNativePath(p.Cwd, index.Plan.Project))
+			require.Contains(t, []string{cancelCommand, "/bin/zsh -lc '" + cancelCommand + "'", "/bin/bash -lc '" + cancelCommand + "'"}, p.Command)
+			require.True(t, slices.ContainsFunc(p.AvailableDecisions, func(choice json.RawMessage) bool { return string(choice) == `"cancel"` }))
+			requestID = string(frame.ID)
+			require.NotEmpty(t, requestID)
+		case direction == "c2s" && frame.Method == "" && requestID != "" && string(frame.ID) == requestID:
+			require.False(t, answered)
+			require.Equal(t, "cancel", frame.Result.Decision)
+			answered = true
+		case direction == "s2c" && frame.Method == "serverRequest/resolved":
+			require.True(t, answered)
+			require.False(t, resolved)
+			require.Equal(t, requestID, string(p.RequestID))
+			require.Equal(t, sessionID, p.ThreadID)
+			resolved = true
+		case direction == "s2c" && frame.Method == "item/completed" && p.Item.Type == "commandExecution":
+			require.True(t, resolved)
+			require.False(t, commandDeclined)
+			require.Len(t, turns, 1)
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, turns[0], p.TurnID)
+			require.Equal(t, itemID, p.Item.ID)
+			require.Equal(t, "declined", p.Item.Status)
+			require.Nil(t, p.Item.ExitCode)
+			require.Nil(t, p.Item.AggregatedOutput)
+			commandDeclined = true
+		case direction == "s2c" && frame.Method == "item/completed" && p.Item.Type == "agentMessage" && p.Item.Text == cancelCommandFollowup:
+			require.Len(t, turns, 2)
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, turns[1], p.TurnID)
+			followup = true
+		case direction == "s2c" && frame.Method == "turn/completed":
+			require.NotEmpty(t, turns)
+			require.Equal(t, sessionID, p.ThreadID)
+			require.Equal(t, turns[len(turns)-1], p.Turn.ID)
+			if len(turns) == 1 {
+				require.True(t, commandDeclined)
+				require.Equal(t, "interrupted", p.Turn.Status)
+				interrupted = true
+			} else {
+				require.True(t, followup)
+				require.Equal(t, "completed", p.Turn.Status)
+				completed = true
+			}
+		}
+	})
+	require.True(t, completed, "cancel and the subsequent turn must complete in one native session")
 }
 
 // Native requests, replies, and the position of the active turn all matter

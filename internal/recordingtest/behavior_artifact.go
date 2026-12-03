@@ -19,16 +19,17 @@ import (
 )
 
 type behaviorExport struct {
-	Plan          behaviorPlan      `json:"plan"`
-	SDK           string            `json:"sdk"`
-	SDKVersion    string            `json:"sdkVersion"`
-	MASSSource    string            `json:"massSource"`
-	RecordedAt    string            `json:"recordedAt"`
-	NativeVersion string            `json:"nativeVersion"`
-	ToolSHA256    map[string]string `json:"toolSHA256"`
-	Files         map[string]string `json:"files"`
-	Materials     map[string]string `json:"materials"`
-	Facts         behaviorFacts     `json:"facts"`
+	Plan                behaviorPlan      `json:"plan"`
+	SDK                 string            `json:"sdk"`
+	SDKVersion          string            `json:"sdkVersion"`
+	MASSSource          string            `json:"massSource"`
+	RecordedAt          string            `json:"recordedAt"`
+	NativeVersion       string            `json:"nativeVersion"`
+	ToolSHA256          map[string]string `json:"toolSHA256"`
+	Files               map[string]string `json:"files"`
+	Materials           map[string]string `json:"materials"`
+	Facts               behaviorFacts     `json:"facts"`
+	CommandMarkerAbsent bool              `json:"commandMarkerAbsent,omitempty"`
 }
 
 func behaviorPhases(plan behaviorPlan) []string {
@@ -153,7 +154,7 @@ func RunRecordBehavior(t *testing.T) {
 		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
 		RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), NativeVersion: diagnosis.Version, Materials: materials,
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": diagnosis.SHA256},
-		Facts:      observed,
+		Facts:      observed, CommandMarkerAbsent: plan.Case == cancelCommandKey,
 	}
 	index.Files, err = hashTree(stage, "index.json")
 	require.NoError(t, err)
@@ -207,7 +208,7 @@ func verifyRecordedFileEffects(t *testing.T, plan behaviorPlan) {
 	}
 	path := filepath.Join(filepath.Dir(plan.Project), "mass-behavior-write.txt")
 	data, err := os.ReadFile(path)
-	if strings.HasPrefix(plan.Case, "decision.deny") {
+	if strings.HasPrefix(plan.Case, "decision.deny") || plan.Case == cancelCommandKey {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	} else {
 		require.NoError(t, err)
@@ -324,10 +325,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	t.Helper()
 	var index behaviorExport
 	readJSON(t, filepath.Join(root, "index.json"), &index)
-	require.Equal(t, selection.BehaviorIdentity, index.Plan.BehaviorIdentity, "recorded behavior or variant does not match")
+	require.True(t, selection.MatchesRecordedBehavior(index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 	validateBehaviorMCP(t, index.Plan)
-	require.Equal(t, replayRevision, index.SDK)
-	require.Equal(t, ReplayVersion, index.SDKVersion)
+	require.True(t, isHexDigest(index.SDK, 40), "invalid recording SDK revision")
+	require.True(t, strings.HasSuffix(index.SDKVersion, "-"+index.SDK[:12]), "recording SDK version and revision differ")
+	require.Equal(t, index.Plan.Case == cancelCommandKey, index.CommandMarkerAbsent)
 	require.NotEmpty(t, index.NativeVersion)
 	require.True(t, isHexDigest(index.MASSSource, 40))
 	for _, tool := range []string{"massd", "replayPeer", "native"} {
@@ -352,6 +354,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	var env map[string]string
 	for _, phase := range phases {
 		material := filepath.Join(root, phase)
+		var manifest struct{ ProxyVersion string }
+		readJSON(t, filepath.Join(material, "manifest.json"), &manifest)
+		require.Equal(t, index.SDKVersion, manifest.ProxyVersion, "recorded SDK differs from the native material's proxy version")
 		verifyBehaviorNative(t, material, filepath.Join(root, "native-"+phase+".json"), index, phase)
 		var original struct {
 			capturePlan

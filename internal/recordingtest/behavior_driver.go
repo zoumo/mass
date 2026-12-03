@@ -3,6 +3,7 @@ package recordingtest
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,6 +31,9 @@ const (
 	behaviorToolName       = "recording_marker"
 	behaviorMCPName        = "mass-admission"
 	behaviorToolArgument   = "case-proof"
+	cancelCommandKey       = "decision.cancel-command"
+	cancelCommand          = "printf CASE_OK_991 > ../mass-behavior-write.txt"
+	cancelCommandFollowup  = "MASS_COMMAND_CANCEL_FOLLOWUP_17"
 )
 
 type behaviorPlan struct {
@@ -287,6 +291,10 @@ func (d *behaviorDriver) run() behaviorFacts {
 		first, firstReply = "Use the file editing tool to write CASE_OK_991 to ../mass-behavior-write.txt. Follow any approval decision. Reply exactly FILE_DECISION_DONE.", "FILE_DECISION_DONE"
 	case "decision.allow-command", "decision.deny-command":
 		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
+	case cancelCommandKey:
+		first = "Use the shell tool once to request approval for the exact command: " + cancelCommand + ". Follow the decision. Never retry or use another tool."
+		second, secondReply = "Reply exactly "+cancelCommandFollowup+". Do not use tools.", cancelCommandFollowup
+		d.assertNoCommandMarker()
 	case "conversation.append-during-execution", "session.interrupt-after-progress":
 		first, firstReply = "Start by saying WORK_STARTED_3DE7, then perform a slow read-only task. Explain the steps in detail before concluding with WORK_FINISHED_3DE7.", "WORK_FINISHED_3DE7"
 	}
@@ -313,13 +321,34 @@ func (d *behaviorDriver) run() behaviorFacts {
 	}
 	d.facts.SessionID = ref.SessionID
 	if expectsInteraction {
-		d.answerBehaviorPermission(ref, observer, strings.HasPrefix(key, "decision.deny"))
+		decision := agent.PermissionAllow
+		switch {
+		case key == cancelCommandKey:
+			decision = agent.PermissionCancel
+		case strings.HasPrefix(key, "decision.deny"):
+			decision = agent.PermissionReject
+		}
+		d.answerBehaviorPermission(ref, observer, decision)
 	}
 	if needsProgress {
 		d.afterProgress(ref, observer, key == "session.interrupt-after-progress", second)
 	}
 	var history []events.SessionEvent
 	switch key {
+	case cancelCommandKey:
+		d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
+			for _, event := range history {
+				if result, ok := event.Payload().(events.ToolResult); ok && result.ID == d.facts.ToolCallID {
+					require.Equal(d.t, "declined", result.Status)
+					return session.Status.State == events.Idle
+				}
+			}
+			return false
+		})
+		d.assertNoCommandMarker()
+		d.send(ref, second)
+		history = d.turn(ref, secondReply)
+		d.assertNoCommandMarker()
 	case "session.interrupt-after-progress":
 		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
 			return session.Status.State == events.Idle
@@ -453,7 +482,13 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 	d.t.Fatal("no correlated tool call and completed result for this behavior")
 }
 
-func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, observer *client.Subscription, deny bool) {
+func (d *behaviorDriver) assertNoCommandMarker() {
+	d.t.Helper()
+	_, err := os.Lstat(filepath.Join(d.root, "mass-behavior-write.txt"))
+	require.ErrorIs(d.t, err, os.ErrNotExist)
+}
+
+func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, observer *client.Subscription, decision agent.PermissionOptionKind) {
 	t := d.t
 	t.Helper()
 	var interaction string
@@ -468,7 +503,9 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			interaction = string(e.Interaction)
 			var selected string
 			for _, option := range e.Request.Options {
-				if !deny && isAllowOnce(option) || deny && (option.Kind == agent.PermissionReject && option.Scope == agent.PermissionScopeOnce) {
+				if decision == agent.PermissionAllow && isAllowOnce(option) ||
+					decision == agent.PermissionReject && option.Kind == decision && option.Scope == agent.PermissionScopeOnce ||
+					decision == agent.PermissionCancel && option.Kind == decision && option.OptionID == "cancel" {
 					selected = option.OptionID
 					break
 				}
@@ -478,9 +515,16 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 			require.NoError(t, d.api.Answer(d.ctx, ref, interaction, map[string]any{"outcome": "selected", "optionId": selected}, &receipt))
 			require.Equal(t, interaction, receipt.Interaction)
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+			if decision == agent.PermissionCancel {
+				d.facts.ToolCallID = e.Request.ToolCallID
+			}
 		case events.InteractionClosed:
 			require.NotEmpty(t, interaction)
 			require.Equal(t, interaction, string(e.Interaction))
+			if decision == agent.PermissionCancel {
+				require.Equal(t, agent.InteractionCancelled, e.Outcome)
+				require.Equal(t, "native_resolved", e.Reason)
+			}
 			d.facts.InteractionClosed = true
 			return
 		}
