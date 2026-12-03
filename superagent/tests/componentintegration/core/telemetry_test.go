@@ -53,7 +53,10 @@ func TestCoreTelemetryHTTP(t *testing.T) {
 		parent  = "00f067aa0ba902b7"
 		secret  = "private-example"
 	)
-	client := &http.Client{Timeout: 2 * time.Second}
+	client := &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true},
+		Timeout:   2 * time.Second,
+	}
 	request := func(method, path, origin, traceparent string, body []byte) *http.Response {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, server.Endpoint()+path, bytes.NewReader(body))
