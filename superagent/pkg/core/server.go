@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -217,30 +218,39 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	err := s.http.Shutdown(ctx)
 	var cuaErr error
 	if cuaDone != nil {
-		cuaErr = <-cuaDone
+		cuaErr = shutdownError("drain CUA sessions", <-cuaDone)
 	}
 	if err != nil {
 		_ = s.http.Close()
-		return errors.Join(cuaErr, err)
+		return errors.Join(cuaErr, shutdownError("drain Core HTTP requests", err))
 	}
 	if s.executionDone != nil {
 		select {
 		case <-s.executionDone:
 		case <-ctx.Done():
-			return errors.Join(cuaErr, ctx.Err())
+			return errors.Join(cuaErr, shutdownError("wait for Core execution coordinator", ctx.Err()))
 		}
 	}
 	if s.watchdogDone != nil {
 		select {
 		case <-s.watchdogDone:
 		case <-ctx.Done():
-			return errors.Join(cuaErr, ctx.Err())
+			return errors.Join(cuaErr, shutdownError("wait for Core Watchdog loop", ctx.Err()))
 		}
 	}
 	if s.embeddedMassd == nil {
-		return errors.Join(cuaErr, s.store.Close())
+		return errors.Join(cuaErr, shutdownError("close Core store", s.store.Close()))
 	}
-	return errors.Join(cuaErr, s.embeddedMassd.Shutdown(ctx), s.store.Close())
+	return errors.Join(cuaErr,
+		shutdownError("shut down embedded MASS", s.embeddedMassd.Shutdown(ctx)),
+		shutdownError("close Core store", s.store.Close()))
+}
+
+func shutdownError(stage string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", stage, err)
 }
 
 func (s *Server) guardHTTP(next http.Handler) http.Handler {
