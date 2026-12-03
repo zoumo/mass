@@ -34,7 +34,7 @@ func main() {
 	cwd, _ := os.Getwd()
 	explicit := os.Getenv("EXPLICIT_CREATE") == "1"
 	resumed := false
-	var appendPrompt string
+	var appendPrompt, snapshotArg string
 	for _, arg := range os.Args[1:] {
 		if arg == "--resume" || strings.HasPrefix(arg, "--resume=") {
 			resumed = true
@@ -47,6 +47,9 @@ func main() {
 		}
 		if value, ok := strings.CutPrefix(arg, "--append-system-prompt="); ok {
 			appendPrompt = value
+		}
+		if value, ok := strings.CutPrefix(arg, "--system-prompt-snapshot="); ok {
+			snapshotArg = value
 		}
 	}
 	if clipeer.AwaitingClaim() {
@@ -109,6 +112,7 @@ func main() {
 		if err := record.Encode(map[string]any{
 			"pid": os.Getpid(), "input": n, "uuid": link, "text": text, "after_init": true,
 			"session_id": nativeSessionID, "append_prompt": appendPrompt, "prompt_snapshot": promptSnapshot,
+			"snapshot_arg": snapshotArg,
 		}); err != nil {
 			panic(err)
 		}

@@ -115,11 +115,13 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	for i, want := range []struct {
 		prompt   string
 		snapshot *bool
-	}{{saved, nil}, {override, new(false)}, {saved, nil}, {"", new(false)}} {
+		arg      string
+	}{{saved, nil, ""}, {override, new(false), "off"}, {saved, nil, ""}, {"", new(false), "off"}} {
 		var frame struct {
 			SessionID string `json:"session_id"`
 			Prompt    string `json:"append_prompt"`
 			Snapshot  *bool  `json:"prompt_snapshot"`
+			Arg       string `json:"snapshot_arg"`
 			Text      string `json:"text"`
 			UUID      string `json:"uuid"`
 		}
@@ -127,6 +129,7 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 		require.Equal(t, ref.SessionID, frame.SessionID)
 		require.Equal(t, want.prompt, frame.Prompt)
 		require.Equal(t, want.snapshot, frame.Snapshot)
+		require.Equal(t, want.arg, frame.Arg)
 		require.Equal(t, query, frame.Text)
 		require.Equal(t, submissions[i], frame.UUID)
 	}
