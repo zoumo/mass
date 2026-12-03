@@ -40,7 +40,7 @@ func TestLegacyInputChecksOnlyTheSubmissionUUID(t *testing.T) {
 }
 
 func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
-	binding := replayBinding{captured: capturedUUID}
+	binding := replayBinding{captured: []string{capturedUUID}}
 	var input bytes.Buffer
 	require.NoError(t, binding.forwardInput(strings.NewReader(clientUser+"\n"), &input))
 	require.Equal(t, strings.ReplaceAll(clientUser, liveUUID, capturedUUID)+"\n", input.String())
@@ -55,7 +55,7 @@ func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
 		strings.ReplaceAll(echo, capturedUUID, liveUUID) + "\n" + unrelated + "\n" + unlinked + "\n"
 	require.Equal(t, want, output.String())
 
-	unbound := replayBinding{captured: capturedUUID}
+	unbound := replayBinding{captured: []string{capturedUUID}}
 	require.ErrorContains(t, unbound.forwardOutput(strings.NewReader(echo+"\n"), io.Discard), "before user input")
 }
 

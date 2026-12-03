@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -31,8 +32,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		args = args[1:]
 	}
 	var binding replayBinding
+	behavior := len(args) > 0 && args[0] == "--behavior"
+	if behavior {
+		args = args[1:]
+	}
 	if len(args) > 0 && args[0] == "--workspace" {
-		if len(args) < 5 || !filepath.IsAbs(args[1]) || !filepath.IsAbs(args[2]) || !filepath.IsAbs(args[3]) || !filepath.IsAbs(args[4]) {
+		if len(args) < 5 || !filepath.IsAbs(args[1]) || (!behavior || args[2] != "") && !filepath.IsAbs(args[2]) || (!behavior || args[3] != "") && !filepath.IsAbs(args[3]) || (!behavior || args[4] != "") && !filepath.IsAbs(args[4]) {
 			return errors.New("expected absolute paths for live workspace, captured claim request, claim response and system init")
 		}
 		binding.cwd = workspaceBinding{live: args[1], requestCWD: args[2], responseCWD: args[3], initCWD: args[4]}
@@ -41,9 +46,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) < 3 {
 		return errors.New("expected captured UUID, receipt path and Replay peer launcher")
 	}
-	binding.captured = args[0]
-	if binding.captured != "" && !replay.ValidClaudeUserUUID(binding.captured) {
-		return errors.New("capture requires a canonical v4 UUID")
+	binding.captured = []string{args[0]}
+	if behavior {
+		binding.captured = nil
+		if args[0] != "" {
+			binding.captured = strings.Split(args[0], ",")
+		}
+	}
+	for _, id := range binding.captured {
+		if (behavior || id != "") && !replay.ValidClaudeUserUUID(id) {
+			return errors.New("capture requires a canonical v4 UUID")
+		}
 	}
 
 	launcher := args[2:]
@@ -73,10 +86,11 @@ func (w *serializedWriter) Write(line []byte) (int, error) {
 }
 
 type replayBinding struct {
-	captured string
-	live     atomic.Pointer[rawjson.Value]
-	settings *json.Encoder
-	cwd      workspaceBinding
+	captured   []string
+	live       sync.Map // captured UUID to live rawjson.Value
+	inputCount int
+	settings   *json.Encoder
+	cwd        workspaceBinding
 }
 
 type workspaceBinding struct {
@@ -120,7 +134,7 @@ func (b *workspaceBinding) bindResponse(frame rawjson.Value) (rawjson.Value, err
 }
 
 func (b *workspaceBinding) bindInit(frame rawjson.Value) (rawjson.Value, error) {
-	if b.sessionID == "" || memberString(frame, "session_id") != b.sessionID || memberString(frame, "subtype") != "init" {
+	if b.initCWD == "" || b.sessionID != "" && memberString(frame, "session_id") != b.sessionID || memberString(frame, "subtype") != "init" {
 		return frame, nil
 	}
 	if memberString(frame, "cwd") != b.initCWD {
@@ -141,7 +155,7 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 		if memberString(frame, "type") == "control_request" {
 			request, _ := frame.Member("request")
 			subtype := memberString(request, "subtype")
-			if b.cwd.live != "" && subtype == "claim_session" {
+			if b.cwd.requestCWD != "" && subtype == "claim_session" {
 				mapped, err := b.cwd.bindRequest(frame, request)
 				if err != nil {
 					return err
@@ -167,8 +181,8 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 			if settingsPending {
 				return errors.New("missing Claude startup settings request before user input")
 			}
-			if b.live.Load() != nil {
-				return errors.New("consumer recording expects one user input")
+			if b.inputCount >= len(b.captured) {
+				return errors.New("unexpected Claude user input")
 			}
 			line, err = b.bindUser(frame)
 			if err != nil {
@@ -182,8 +196,8 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 	if err := input.Err(); err != nil {
 		return err
 	}
-	if b.live.Load() == nil {
-		return errors.New("missing Claude user input")
+	if b.inputCount != len(b.captured) {
+		return fmt.Errorf("observed %d Claude user inputs, want %d", b.inputCount, len(b.captured))
 	}
 	return nil
 }
@@ -195,20 +209,24 @@ func (b *replayBinding) bindUser(frame rawjson.Value) ([]byte, error) {
 		return nil, errors.New("user input requires a canonical v4 UUID")
 	}
 
+	captured := b.captured[b.inputCount]
+	b.inputCount++
 	var line []byte
 	var err error
-	if b.captured == "" {
+	if captured == "" {
 		line, err = withoutUUID(frame)
 	} else {
 		var mapped rawjson.Value
-		mapped, err = replaceString(frame, []string{"uuid"}, b.captured)
+		mapped, err = replaceString(frame, []string{"uuid"}, captured)
 		line = mapped.Raw()
 	}
 	if err != nil {
 		return nil, err
 	}
 	// Publish the binding before the child can receive and answer the user frame.
-	b.live.Store(&live)
+	if captured != "" {
+		b.live.Store(captured, live)
+	}
 	return line, nil
 }
 
@@ -224,7 +242,7 @@ func withoutUUID(frame rawjson.Value) ([]byte, error) {
 }
 
 func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) error {
-	if b.captured == "" && b.settings == nil && b.cwd.live == "" {
+	if (len(b.captured) == 0 || len(b.captured) == 1 && b.captured[0] == "") && b.settings == nil && b.cwd.live == "" {
 		_, err := io.Copy(destination, source)
 		return err
 	}
@@ -245,7 +263,7 @@ func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) e
 				return err
 			}
 		}
-		if b.captured != "" {
+		if len(b.captured) > 0 {
 			frame, err = b.mapServerUUID(frame, "user_message_uuid")
 			if err != nil {
 				return err
@@ -267,14 +285,21 @@ func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) e
 }
 
 func (b *replayBinding) mapServerUUID(frame rawjson.Value, field string) (rawjson.Value, error) {
-	if memberString(frame, field) != b.captured {
+	id := memberString(frame, field)
+	if id == "" {
 		return frame, nil
 	}
-	live := b.live.Load()
-	if live == nil {
-		return rawjson.Value{}, errors.New("server refers to captured user UUID before user input")
+	for _, captured := range b.captured {
+		if id != captured {
+			continue
+		}
+		live, ok := b.live.Load(id)
+		if !ok {
+			return rawjson.Value{}, errors.New("server refers to captured user UUID before user input")
+		}
+		return frame.Replace([]string{field}, live.(rawjson.Value))
 	}
-	return frame.Replace([]string{field}, *live)
+	return frame, nil
 }
 
 func memberString(frame rawjson.Value, field string) string {

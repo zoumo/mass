@@ -420,7 +420,7 @@ func sessionRecoveryMissing() error {
 	}
 }
 
-func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, initial *runtime.Input) (_ resource.SessionResumed, resultErr error) {
+func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (_ resource.SessionResumed, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.resume")
 	defer func() { finishOperation(span, resultErr, "") }()
 	r, err := s.GetSession(ref)
@@ -437,7 +437,11 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, in
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
-	if err := validateSessionConfig(r.Spec.SessionSpec); err != nil {
+	spec := r.Spec.SessionSpec
+	if options.SystemPrompt != nil {
+		spec.SystemPrompt = *options.SystemPrompt
+	}
+	if err := validateSessionConfig(spec); err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
 	switch r.Status.State {
@@ -478,11 +482,12 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, in
 		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("start original runtime before resume")
 	}
 	span.SetAttributes(providerAttribute(run.provider))
-	resolvedSpec, err := s.resolveSessionSpec(run, r.Spec.SessionSpec, false)
+	resolvedSpec, err := s.resolveSessionSpec(run, spec, false)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
 	var resumer runtime.ResumptionDriver
+	initial := options.InitialInput
 	if initial != nil {
 		var ok bool
 		resumer, ok = run.driver.(runtime.ResumptionDriver)
@@ -877,20 +882,32 @@ func unknownOutcome(reason, message string) *runtime.OperationError {
 // Caller cancellation abandons only the wait. A bounded original restore owner
 // keeps settling its SDK operation; no replacement resume is dispatched.
 func (s *Service) ResumeSession(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
-	result, err := s.resumeSessionOwned(ctx, ref, nil)
+	result, err := s.resumeSessionOwned(ctx, ref, resource.SessionResume{})
 	return result.Session, err
 }
 
 // ResumeSessionWithInput snapshots new caller input; it is never recovery config.
 func (s *Service) ResumeSessionWithInput(ctx context.Context, ref resource.SessionRef, input runtime.Input) (resource.SessionResumed, error) {
-	copied, err := runtime.CopyInput(input)
-	if err != nil {
-		return resource.SessionResumed{}, err
-	}
-	return s.resumeSessionOwned(ctx, ref, &copied)
+	return s.ResumeSessionWithOptions(ctx, ref, resource.SessionResume{InitialInput: &input})
 }
 
-func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRef, initial *runtime.Input) (resource.SessionResumed, error) {
+// ResumeSessionWithOptions snapshots values for the original restore owner.
+func (s *Service) ResumeSessionWithOptions(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
+	if options.InitialInput != nil {
+		input, err := runtime.CopyInput(*options.InitialInput)
+		if err != nil {
+			return resource.SessionResumed{}, err
+		}
+		options.InitialInput = &input
+	}
+	if options.SystemPrompt != nil {
+		prompt := *options.SystemPrompt
+		options.SystemPrompt = &prompt
+	}
+	return s.resumeSessionOwned(ctx, ref, options)
+}
+
+func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (resource.SessionResumed, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.SessionResumed{}, err
 	}
@@ -901,7 +918,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionResumed, error) {
 		defer func() { <-s.resumeSlots }()
-		return s.resumeSession(owner, ref, initial)
+		return s.resumeSession(owner, ref, options)
 	})
 }
 

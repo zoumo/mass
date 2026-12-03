@@ -47,6 +47,7 @@ type sessionResumeRPCParams struct {
 	Input   json.RawMessage `json:"input"`
 }
 type sessionResumeRPCInput struct {
+	SystemPrompt json.RawMessage `json:"systemPrompt"`
 	InitialInput json.RawMessage `json:"initialInput"`
 }
 type sessionListRPCParams struct {
@@ -149,6 +150,15 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		ref, input, err := decodeSessionResume(raw)
 		if err != nil {
 			return nil, true, err
+		}
+		if input != nil && input.SystemPrompt != nil {
+			api, ok := c.api.(interface {
+				ResumeSessionWithOptions(context.Context, resource.SessionRef, resource.SessionResume) (resource.SessionResumed, error)
+			})
+			if !ok {
+				return func(context.Context) (any, error) { return nil, runtime.Unsupported() }, true, nil
+			}
+			return func(ctx context.Context) (any, error) { return api.ResumeSessionWithOptions(ctx, ref, *input) }, true, nil
 		}
 		if input == nil || input.InitialInput == nil {
 			return func(ctx context.Context) (any, error) {
@@ -468,7 +478,15 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, *resource.S
 	if err != nil {
 		return resource.SessionRef{}, nil, err
 	}
-	return ref, &resource.SessionResume{InitialInput: initial}, nil
+	input := &resource.SessionResume{InitialInput: initial}
+	if len(wire.SystemPrompt) != 0 {
+		prompt, err := decodeJSONString(wire.SystemPrompt)
+		if err != nil || !utf8.Valid(wire.SystemPrompt) || !runtime.ValidConfigStringJSON(bytes.TrimSpace(wire.SystemPrompt)) {
+			return resource.SessionRef{}, nil, errInvalidRPCParams
+		}
+		input.SystemPrompt = &prompt
+	}
+	return ref, input, nil
 }
 
 func decodeSessionQuery(raw *json.RawMessage) (resource.SessionQuery, error) {

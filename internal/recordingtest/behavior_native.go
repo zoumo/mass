@@ -1,0 +1,268 @@
+package recordingtest
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	strictpeer "github.com/zoumo/mass/internal/testpeer/replay"
+)
+
+type claudeBehaviorCapture struct {
+	requestCWD, responseCWD, initCWD string
+	claimID                          string
+	userUUIDs                        []string
+}
+
+func (c *claudeBehaviorCapture) observe(t *testing.T, direction string, raw json.RawMessage, project string) {
+	t.Helper()
+	var frame claudeCaptureFrame
+	require.NoError(t, json.Unmarshal(append(append([]byte(`{"wire":`), raw...), '}'), &frame))
+	wire := frame.Wire
+	switch {
+	case direction == "c2s" && wire.Type == "control_request" && wire.Request.Subtype == "claim_session":
+		require.Empty(t, c.claimID)
+		require.NotEmpty(t, wire.RequestID)
+		require.True(t, sameNativePath(wire.Request.CWD, project))
+		c.claimID, c.requestCWD = wire.RequestID, wire.Request.CWD
+	case direction == "s2c" && wire.Type == "control_response" && c.claimID != "" && wire.Response.RequestID == c.claimID:
+		require.Equal(t, "success", wire.Response.Subtype)
+		require.True(t, sameNativePath(wire.Response.Result.CWD, project))
+		c.responseCWD = wire.Response.Result.CWD
+	case direction == "s2c" && wire.Type == "system" && wire.Subtype == "init":
+		require.True(t, sameNativePath(wire.CWD, project))
+		c.initCWD = wire.CWD
+	case direction == "c2s" && wire.Type == "user":
+		var id string
+		require.NoError(t, json.Unmarshal(wire.UUID, &id))
+		require.True(t, strictpeer.ValidClaudeUserUUID(id))
+		require.NotContains(t, c.userUUIDs, id)
+		c.userUUIDs = append(c.userUUIDs, id)
+	}
+}
+
+func installBehaviorClaudeHistory(t *testing.T, file, config, capturedProject, project, id string) {
+	t.Helper()
+	require.Equal(t, filepath.Base(id), id)
+	require.NotContains(t, []string{"", ".", ".."}, id)
+	input, err := os.ReadFile(file)
+	require.NoError(t, err)
+	key := regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(project, "-")
+	target := filepath.Join(config, "projects", key, id+".jsonl")
+	require.NoError(t, makePrivateDir(filepath.Dir(target)))
+	lines := bytes.Split(input, []byte{'\n'})
+	for i, line := range lines {
+		if len(line) == 0 {
+			continue
+		}
+		var record map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(line, &record))
+		if cwd := record["cwd"]; len(cwd) != 0 {
+			var original string
+			require.NoError(t, json.Unmarshal(cwd, &original))
+			require.True(t, sameNativePath(capturedProject, original), "saved transcript record %d has a different cwd", i)
+			record["cwd"], err = json.Marshal(project)
+			require.NoError(t, err)
+			lines[i], err = json.Marshal(record)
+			require.NoError(t, err)
+		}
+	}
+	require.NoError(t, os.WriteFile(target, bytes.Join(lines, []byte{'\n'}), 0o600))
+}
+
+func verifyBehaviorNative(t *testing.T, material, startupPath string, index behaviorExport, phase string) {
+	t.Helper()
+	plan := index.Plan
+	var startup map[string]string
+	readJSON(t, startupPath, &startup)
+	count := 0
+	readEvidence := false
+	var starts, resumes []map[string]any
+	var config nativeConfigTrace
+	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
+		if plan.OtherModel != "" || plan.OtherEffort != "" {
+			var frame map[string]any
+			require.NoError(t, json.Unmarshal(raw, &frame))
+			config.observe(direction, frame, plan)
+		}
+		if direction != "c2s" {
+			return
+		}
+		var wire struct {
+			Type    string         `json:"type"`
+			Method  string         `json:"method"`
+			Params  map[string]any `json:"params"`
+			Request map[string]any `json:"request"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &wire))
+		switch wire.Method {
+		case "thread/start":
+			starts = append(starts, wire.Params)
+		case "thread/resume":
+			resumes = append(resumes, wire.Params)
+		case "thread/read":
+			readEvidence = readEvidence || wire.Params["includeTurns"] == true
+		case "thread/turns/list":
+			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+			readEvidence = true
+		case "turn/start", "turn/steer":
+			count++
+			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+		}
+		if wire.Type == "user" {
+			count++
+		}
+	})
+	want := index.Facts.Inputs
+	switch phase {
+	case "load":
+		want = 0
+	case "resume":
+		want = 1
+	case "open":
+		if plan.Provider == "claude" && (plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume") {
+			want = 1
+		}
+	}
+	require.Equal(t, want, count, "native business inputs in %s", phase)
+	config.assertChange(t, plan)
+	if plan.Provider == "claude" {
+		if phase == "open" {
+			require.Equal(t, plan.Model, startup["--model"])
+		} else {
+			require.Equal(t, index.Facts.SessionID, startup["--resume"])
+		}
+		if plan.Effort != "" && phase == "open" {
+			require.Equal(t, plan.Effort, startup["--effort"])
+		}
+		if plan.Case == "config.append-system-instruction-at-open" || plan.Case == "config.replace-system-instruction-at-resume" {
+			expected := firstInstructionReply
+			if phase == "resume" {
+				expected = resumeInstructionReply
+			}
+			require.Equal(t, behaviorInstruction(expected), startup["--append-system-prompt"])
+		}
+		if plan.MCP != nil {
+			require.Equal(t, string(plan.MCP.Type), startup["mcp.type"])
+			require.Equal(t, plan.MCP.URL, startup["mcp.url"])
+			require.Equal(t, plan.MCP.Command, startup["mcp.command"])
+		}
+		return
+	}
+	if phase == "open" {
+		require.Len(t, starts, 1)
+		require.Equal(t, plan.Model, starts[0]["model"])
+	}
+	if phase == "load" || plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
+		if plan.Case != "history.read-main-messages" || phase == "load" {
+			require.Len(t, resumes, 1)
+			require.Equal(t, index.Facts.SessionID, resumes[0]["threadId"])
+		}
+	}
+	if phase == "load" {
+		require.True(t, readEvidence || resumes[0]["excludeTurns"] != true, "native read must request saved turns")
+	}
+	if plan.Case == "config.append-system-instruction-at-open" || plan.Case == "config.replace-system-instruction-at-resume" {
+		require.Equal(t, behaviorInstruction(firstInstructionReply), starts[0]["developerInstructions"])
+		require.Empty(t, starts[0]["baseInstructions"])
+		if plan.Case == "config.replace-system-instruction-at-resume" {
+			require.Equal(t, behaviorInstruction(resumeInstructionReply), resumes[0]["developerInstructions"])
+			require.Empty(t, resumes[0]["baseInstructions"])
+		}
+	}
+	if plan.MCP != nil {
+		data, err := json.Marshal(starts[0])
+		require.NoError(t, err)
+		require.Contains(t, string(data), behaviorMCPName)
+		require.Contains(t, string(data), plan.MCP.Command+plan.MCP.URL)
+	}
+}
+
+// Native requests, replies, and the position of the active turn all matter
+// for configuration changes. An accepted setter alone does not prove that a
+// later turn used its value.
+type nativeConfigTrace struct {
+	inputs          int
+	inputsAtRequest int
+	request         string
+	accepted        bool
+	observed        bool
+}
+
+func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan behaviorPlan) {
+	method, _ := wire["method"].(string)
+	kind, _ := wire["type"].(string)
+	params := object(wire, "params")
+	if direction == "c2s" {
+		if method == "turn/start" || method == "turn/steer" || kind == "user" {
+			c.inputs++
+		}
+		request := object(wire, "request")
+		if method == "thread/settings/update" && (plan.OtherModel != "" && params["model"] == plan.OtherModel ||
+			plan.OtherEffort != "" && params["effort"] == plan.OtherEffort) {
+			c.request, c.inputsAtRequest = nativeRequestID(wire["id"]), c.inputs
+		}
+		if request["subtype"] == "set_model" && plan.OtherModel != "" && request["model"] == plan.OtherModel ||
+			request["subtype"] == "apply_flag_settings" && plan.OtherEffort != "" && object(request, "settings")["effortLevel"] == plan.OtherEffort {
+			c.request, c.inputsAtRequest = nativeRequestID(wire["request_id"]), c.inputs
+		}
+		return
+	}
+	if c.request != "" && nativeRequestID(wire["id"]) == c.request && wire["result"] != nil && wire["error"] == nil {
+		c.accepted = true
+	}
+	response := object(wire, "response")
+	if c.request != "" && nativeRequestID(response["request_id"]) == c.request && response["subtype"] == "success" {
+		c.accepted = true
+		if plan.OtherEffort != "" && object(response, "response")["applied"] == true {
+			c.observed = true
+		}
+	}
+	settings := object(params, "threadSettings")
+	if plan.OtherModel != "" {
+		if settings["model"] == plan.OtherModel || kind == "assistant" && object(wire, "message")["model"] == plan.OtherModel {
+			c.observed = c.accepted && c.inputs > c.inputsAtRequest || c.accepted && settings["model"] == plan.OtherModel
+		}
+	}
+	if plan.OtherEffort != "" && settings["effort"] == plan.OtherEffort && c.accepted {
+		c.observed = true
+	}
+}
+
+func object(value map[string]any, name string) map[string]any {
+	result, _ := value[name].(map[string]any)
+	return result
+}
+
+func (c *nativeConfigTrace) assertChange(t *testing.T, plan behaviorPlan) {
+	t.Helper()
+	if plan.OtherModel == "" && plan.OtherEffort == "" {
+		return
+	}
+	require.NotEmpty(t, c.request, "native configuration request")
+	require.True(t, c.accepted, "native configuration reply")
+	wantBefore := 1
+	if plan.Case == "config.switch-model-before-input" {
+		wantBefore = 0
+	}
+	require.Equal(t, wantBefore, c.inputsAtRequest, "native configuration dispatch boundary")
+	require.Greater(t, c.inputs, wantBefore, "no input followed native configuration")
+	require.True(t, c.observed, "the recording lacks the native configuration observation for the new value")
+}
+
+func nativeRequestID(value any) string {
+	switch id := value.(type) {
+	case string:
+		return id
+	case float64:
+		return strconv.FormatFloat(id, 'f', -1, 64)
+	default:
+		return ""
+	}
+}
