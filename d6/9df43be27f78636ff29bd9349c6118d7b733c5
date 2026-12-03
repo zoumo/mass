@@ -1,0 +1,19 @@
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_86c4c02568a6b3::t_895d54a47e6678 589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d69df43be27f78636ff29bd9349c6118d7b733c5",
+  "prompts": {},
+  "sessions": {
+    "s_86c4c02568a6b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c61-045f-7e20-8388-16f9b875a40c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
