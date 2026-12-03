@@ -1,0 +1,52 @@
+internal/recordingtest/behavior_artifact.go
+  s_4476eb827e8628::t_a601897f2a0b59 22-31
+  s_4476eb827e8628::t_74af0c938bf8c8 32,36-37,41-42,71-80,206,260,377,381,406-408
+internal/recordingtest/behavior.go
+  s_4476eb827e8628::t_145252392615e4 30,109
+internal/recordingtest/behavior_driver.go
+  s_4476eb827e8628::t_63bcdaff2b34db 6,34-36,326-329,359-366,373-386,533-539,554-556,566-568,572-575
+internal/recordingtest/behavior_native.go
+  s_4476eb827e8628::t_f03d2e68b421dd 9,83-85,254-357
+internal/recordingtest/behavior_test.go
+  s_4476eb827e8628::t_093d8c5f314047 20-25,27-30,32-41,59-67
+massd/docs/recording.md
+  s_4476eb827e8628::t_36f2cd6f598665 72-76
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/index.json
+  s_4476eb827e8628::t_32bbfc718be3ea 1-62
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/native-open.json
+  s_4476eb827e8628::t_581fbabb4f0d65 1
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T23-39-38-01a23c8f-ab51-7993-90bc-6779c78f7491.jsonl
+  s_4476eb827e8628::t_387c7663214fb4 1-30
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/manifest.json
+  s_4476eb827e8628::t_a0c80e2c960f45 1-34
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/material.json
+  s_4476eb827e8628::t_e7ec247c0be1ee 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/plan.json
+  s_4476eb827e8628::t_808167d282e54d 1-28
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/manifest.json
+  s_4476eb827e8628::t_769b89f7aaea81 1-22
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/raw.jsonl
+  s_4476eb827e8628::t_c8c3ec3859c6b5 1-80
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/transport.json
+  s_4476eb827e8628::t_f2642998bc89f8 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/report.json
+  s_4476eb827e8628::t_780c67fb18da17 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/source-plan.json
+  s_4476eb827e8628::t_4cbaa3ac251dcb 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3f6ed0c0e2eb4db54c6b115557289996879b661c",
+  "prompts": {},
+  "sessions": {
+    "s_4476eb827e8628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b38-c71d-7142-9c0e-929d16cdf7b3",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
