@@ -5,8 +5,6 @@ import { guardedOfflineTests, jobForLevel, packageLevel, root, testJobs } from '
 import { privateGoTests } from './offline-test-private.mjs'
 
 const [operation, fixtureDirectory, job, reportDirectory] = process.argv.slice(2)
-const fixtures = resolve(fixtureDirectory)
-const manifest = join(fixtures, 'test-plan.json')
 const packageConcurrency = 2
 const testConcurrency = 4
 const timeout = '900s'
@@ -19,11 +17,13 @@ function command(program, args, options) {
   return result.stdout
 }
 
-function buildPlan() {
+function discoverTests() {
   const listed = command('go', ['list', '-race', '-json=ImportPath,Dir,TestGoFiles,XTestGoFiles', './...'])
   const inventory = command('go', ['run', 'scripts/test-inventory.go'], { input: listed })
-  writeFileSync(join(fixtures, 'go-list.json'), listed)
-  writeFileSync(join(fixtures, 'top-level.jsonl'), inventory)
+  return { listed, inventory }
+}
+
+function planTests(inventory) {
   const plan = Object.fromEntries(Object.keys(testJobs).map(name => [name, []]))
   const privateByPackage = new Map()
   for (const entry of privateGoTests) {
@@ -84,7 +84,17 @@ function buildPlan() {
   for (const pkg of new Set([...privateByPackage.keys(), ...Object.keys(guardedOfflineTests)])) {
     if (!seen.has(root + pkg)) throw new Error(`Missing registered Go package: ${pkg}`)
   }
+  for (const [name, selection] of Object.entries(plan)) {
+    if (!selection.some(entry => entry.tests.length)) throw new Error(`Empty Go test selection for ${name}`)
+  }
+  return { plan, sharedBinaries }
+}
 
+function buildPlan(fixtures) {
+  const { listed, inventory } = discoverTests()
+  writeFileSync(join(fixtures, 'go-list.json'), listed)
+  writeFileSync(join(fixtures, 'top-level.jsonl'), inventory)
+  const { plan, sharedBinaries } = planTests(inventory)
   for (const [pkg, binary] of sharedBinaries) {
     const path = join(fixtures, binary)
     mkdirSync(dirname(path), { recursive: true })
@@ -93,10 +103,9 @@ function buildPlan() {
     appendFileSync(join(fixtures, 'fixture-builds.tsv'), `${binary}\tgo test -race -c ./${pkg}\n`)
   }
   for (const [name, selection] of Object.entries(plan)) {
-    if (!selection.some(entry => entry.tests.length)) throw new Error(`Empty Go test selection for ${name}`)
     console.log(`${name}: ${selection.reduce((n, entry) => n + entry.tests.length, 0)} top-level Go tests`)
   }
-  writeFileSync(manifest, JSON.stringify(plan, null, 2) + '\n')
+  writeFileSync(join(fixtures, 'test-plan.json'), JSON.stringify(plan, null, 2) + '\n')
 }
 
 function runToLog(args, cwd, file) {
@@ -109,10 +118,10 @@ function runToLog(args, cwd, file) {
   })
 }
 
-async function runLayer() {
+async function runLayer(fixtures) {
   if (!Object.hasOwn(testJobs, job)) throw new Error(`Unknown test job ${job}`)
   const report = resolve(reportDirectory)
-  const selection = JSON.parse(readFileSync(manifest, 'utf8'))[job]
+  const selection = JSON.parse(readFileSync(join(fixtures, 'test-plan.json'), 'utf8'))[job]
   writeFileSync(join(report, 'selection.json'), JSON.stringify(selection, null, 2) + '\n')
   const ordinary = selection.filter(entry => !entry.binary && !entry.filtered)
   const filtered = selection.filter(entry => entry.binary || entry.filtered)
@@ -144,6 +153,8 @@ async function runLayer() {
   if (!passed) process.exitCode = 1
 }
 
-if (operation === 'prepare') buildPlan()
-else if (operation === 'run') await runLayer()
+if (operation === 'verify') {
+  planTests(discoverTests().inventory)
+} else if (operation === 'prepare') buildPlan(resolve(fixtureDirectory))
+else if (operation === 'run') await runLayer(resolve(fixtureDirectory))
 else throw new Error(`Unknown operation ${operation}`)

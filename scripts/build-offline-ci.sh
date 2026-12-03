@@ -10,6 +10,7 @@ if [ -n "$(ls -A "$bundle")" ]; then
   echo "Offline bundle directory must be empty: $bundle" >&2
   exit 1
 fi
+node --test scripts/offline-test-report.test.mjs
 fixtures="$bundle/fixtures"
 mkdir -p "$fixtures/mass-integration/fixtures"
 source_sha=$(git rev-parse HEAD)
@@ -18,6 +19,7 @@ go env GOVERSION GOOS GOARCH CGO_ENABLED GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 > 
 node --version > "$bundle/node-version"
 npm exec --offline --prefix superagent/web -- playwright --version > "$bundle/playwright-version"
 manifest="$bundle/fixture-builds.tsv"
+node scripts/offline-ci-go.mjs prepare "$bundle"
 
 build() {
   local name=$1
@@ -56,7 +58,6 @@ browser_fixture_package=./superagent/tests/system/browserfixture
 go test -c -tags superagentweb -o "$fixtures/core-browser.test" "$browser_fixture_package"
 printf 'fixtures/core-browser.test\tgo test -c -tags superagentweb %s\n' "$browser_fixture_package" >> "$manifest"
 
-node scripts/offline-ci-go.mjs prepare "$bundle"
 while IFS=$'\t' read -r path _; do
   if [[ "$path" != web-dist/* ]]; then
     go version -m "$bundle/$path"
