@@ -1,0 +1,19 @@
+internal/recordingtest/behavior_driver.go
+  s_34ce22b679a177::t_c55beedaf0cbf1 615
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55bf6fd1e389e7993a27e5b1bf32b7df6ef5da27",
+  "prompts": {},
+  "sessions": {
+    "s_34ce22b679a177": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-a9a5-7fd3-b22f-8a695b27f36e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
