@@ -118,7 +118,10 @@ func TestBehaviorCaptureAndReplayWithControlledPeer(t *testing.T) {
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": hashFile(t, bin)},
 		Files:      hashes, Materials: map[string]string{"open": tool.Current.ID}, Facts: facts,
 	})
-	h.replayBehavior(export, selection)
+	evidence := filepath.Join(root, "strict-replay")
+	h.replayBehavior(export, selection, evidence)
+	require.FileExists(t, filepath.Join(evidence, "open-receipt.json"))
+	require.FileExists(t, filepath.Join(evidence, "original-cleanup.json"))
 }
 
 func TestBehaviorMCPServices(t *testing.T) {

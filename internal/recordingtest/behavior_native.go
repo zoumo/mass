@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -84,6 +85,10 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	count := 0
 	readEvidence := false
 	var starts, resumes []map[string]any
+	threadRequests := make(map[string]string)
+	threadReplies := make(map[string]map[string]any)
+	var mcpStarted, mcpCompleted, mcpReplied bool
+	var mcpTurn string
 	var config nativeConfigTrace
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
 		if plan.OtherModel != "" || plan.OtherEffort != "" {
@@ -91,21 +96,59 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			require.NoError(t, json.Unmarshal(raw, &frame))
 			config.observe(direction, frame, plan)
 		}
-		if direction != "c2s" {
-			return
-		}
 		var wire struct {
+			ID      any            `json:"id"`
 			Type    string         `json:"type"`
 			Method  string         `json:"method"`
 			Params  map[string]any `json:"params"`
 			Request map[string]any `json:"request"`
+			Result  map[string]any `json:"result"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &wire))
+		if direction == "s2c" && plan.Provider == "codex" {
+			if request := threadRequests[nativeRequestID(wire.ID)]; request != "" {
+				require.Equal(t, index.Facts.SessionID, object(wire.Result, "thread")["id"], "native %s identity", request)
+				threadReplies[request] = wire.Result
+			}
+			if plan.MCP != nil {
+				item := object(wire.Params, "item")
+				if item["type"] == "mcpToolCall" && item["id"] == index.Facts.ToolCallID {
+					require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+					require.Equal(t, plan.MCP.Name, item["server"])
+					require.Equal(t, behaviorToolName, item["tool"])
+					require.Equal(t, behaviorToolArgument, object(item, "arguments")["value"])
+					switch wire.Method {
+					case "item/started":
+						mcpTurn, _ = wire.Params["turnId"].(string)
+						require.NotEmpty(t, mcpTurn)
+						mcpStarted = true
+					case "item/completed":
+						require.True(t, mcpStarted)
+						require.Equal(t, mcpTurn, wire.Params["turnId"])
+						require.Equal(t, "completed", item["status"])
+						result, err := json.Marshal(item["result"])
+						require.NoError(t, err)
+						require.Contains(t, string(result), plan.Marker)
+						mcpCompleted = true
+					}
+				}
+				if mcpCompleted && wire.Method == "item/completed" && wire.Params["threadId"] == index.Facts.SessionID &&
+					wire.Params["turnId"] == mcpTurn && item["type"] == "agentMessage" {
+					reply, _ := item["text"].(string)
+					mcpReplied = mcpReplied || strings.Contains(reply, plan.Marker)
+				}
+			}
+		}
+		if direction != "c2s" {
+			return
+		}
 		switch wire.Method {
 		case "thread/start":
 			starts = append(starts, wire.Params)
+			threadRequests[nativeRequestID(wire.ID)] = wire.Method
 		case "thread/resume":
 			resumes = append(resumes, wire.Params)
+			threadRequests[nativeRequestID(wire.ID)] = wire.Method
 		case "thread/read":
 			readEvidence = readEvidence || wire.Params["includeTurns"] == true
 		case "thread/turns/list":
@@ -158,11 +201,17 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	if phase == "open" {
 		require.Len(t, starts, 1)
 		require.Equal(t, plan.Model, starts[0]["model"])
+		require.Equal(t, plan.Model, threadReplies["thread/start"]["model"], "native model readback at open")
+		if plan.Effort != "" {
+			require.Equal(t, plan.Effort, object(starts[0], "config")["model_reasoning_effort"])
+			require.Equal(t, plan.Effort, threadReplies["thread/start"]["reasoningEffort"])
+		}
 	}
 	if phase == "load" || plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
 		if plan.Case != "history.read-main-messages" || phase == "load" {
 			require.Len(t, resumes, 1)
 			require.Equal(t, index.Facts.SessionID, resumes[0]["threadId"])
+			require.NotEmpty(t, threadReplies["thread/resume"], "native resume reply")
 		}
 	}
 	if phase == "load" {
@@ -177,6 +226,8 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		}
 	}
 	if plan.MCP != nil {
+		require.NotEmpty(t, index.Facts.ToolCallID)
+		require.True(t, mcpStarted && mcpCompleted && mcpReplied, "native MCP call, result, and assistant reply must match the MASS tool ID and one native turn")
 		data, err := json.Marshal(starts[0])
 		require.NoError(t, err)
 		require.Contains(t, string(data), behaviorMCPName)

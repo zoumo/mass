@@ -149,6 +149,9 @@ func RunRecordBehavior(t *testing.T) {
 			copyBehaviorFile(t, filepath.Join(scratch, name), filepath.Join(stage, name))
 		}
 	}
+	if plan.Provider == "codex" && plan.Case == "tools.use-file-tool" {
+		copyBehaviorFile(t, filepath.Join(plan.Project, behaviorFileTarget), filepath.Join(stage, behaviorFileTarget))
+	}
 	index := behaviorExport{
 		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
 		RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), NativeVersion: diagnosis.Version, Materials: materials,
@@ -161,8 +164,9 @@ func RunRecordBehavior(t *testing.T) {
 	requireNoPersonalPaths(t, stage)
 	h.diagnostic.phase("strict-offline-replay")
 	t.Setenv("MASS_RECORD", "0")
-	h.replayBehavior(stage, selection)
+	h.replayBehavior(stage, selection, filepath.Join(h.diagnostic.root, "strict-replay"))
 	require.NoError(t, os.Rename(stage, output))
+	h.diagnostic.report.Boundaries["testify_export_strict_replay"] = "completed"
 	h.diagnostic.report.Status = "ready"
 	t.Logf("exported %s with %d independently consumed native connections", output, len(materials))
 }
@@ -188,7 +192,11 @@ func validateBehaviorConfig(t *testing.T, plan *behaviorPlan) {
 func setupBehaviorProject(t *testing.T, plan behaviorPlan) {
 	t.Helper()
 	if plan.Case == "tools.use-file-tool" {
-		require.NoError(t, os.WriteFile(filepath.Join(plan.Project, "mass-behavior-fixture.txt"), []byte("MASS_FILE_FIXTURE_118D"), 0o600))
+		value := behaviorFileMarker
+		if plan.Provider == "codex" {
+			value = strings.ToLower(value)
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(plan.Project, behaviorFileSource), []byte(value), 0o600))
 	}
 	if plan.Provider == "claude" && strings.HasPrefix(plan.Case, "decision.") {
 		dir := filepath.Join(plan.Project, ".claude")
@@ -229,6 +237,10 @@ func writeBehaviorNative(h *harness, plan behaviorPlan, cli, scratch, nativeStor
 		if plan.Case == "history.read-main-messages" {
 			prefix = "for file in auth.json config.toml; do if [ -f \"$CODEX_HOME/$file\" ] && [ ! -f " + quote(nativeStore) + "/\"$file\" ]; then cp \"$CODEX_HOME/$file\" " + quote(nativeStore) + " || exit 1; fi; done\n" +
 				"export CODEX_HOME=" + quote(nativeStore) + "\n"
+		}
+		if plan.Variant == "streamable-http" && plan.MCP != nil {
+			// The controlled HTTP server is always on loopback.
+			prefix += "export NO_PROXY=\"127.0.0.1,localhost${NO_PROXY:+,$NO_PROXY}\" no_proxy=\"127.0.0.1,localhost${no_proxy:+,$no_proxy}\"\n"
 		}
 		_, arguments = codexRecordingConfig(h.t)
 		arguments += " -c 'project_root_markers=[]' -c 'project_doc_max_bytes=0'"
@@ -273,7 +285,9 @@ func behaviorExportPath(t *testing.T, selection replay.BehaviorSelection) string
 
 func RunBehaviorReplay(t *testing.T) {
 	require.NotEqual(t, "1", os.Getenv("MASS_RECORD"), "offline replay requires MASS_RECORD=0")
+	evidence := os.Getenv("MASS_BEHAVIOR_REPLAY_EVIDENCE")
 	if os.Getenv("MASS_BEHAVIOR_CASE") == "" {
+		require.Empty(t, evidence, "select one exported behavior to retain offline replay evidence")
 		runRegisteredBehaviorReplays(t)
 		return
 	}
@@ -291,7 +305,7 @@ func RunBehaviorReplay(t *testing.T) {
 		}
 	}
 	require.True(t, filepath.IsAbs(output), "set MASS_BEHAVIOR_OUTPUT to the absolute exported behavior directory")
-	newHarness(t).replayBehavior(output, selection)
+	newHarness(t).replayBehavior(output, selection, evidence)
 }
 
 func runRegisteredBehaviorReplays(t *testing.T) {
@@ -313,13 +327,13 @@ func runRegisteredBehaviorReplays(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, selection.BehaviorRef.String(), entry.Name())
 			t.Run(selection.Provider+"/"+entry.Name(), func(t *testing.T) {
-				newHarness(t).replayBehavior(behaviorExportPath(t, selection), selection)
+				newHarness(t).replayBehavior(behaviorExportPath(t, selection), selection, "")
 			})
 		}
 	}
 }
 
-func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection) {
+func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection, evidence string) {
 	t := h.t
 	t.Helper()
 	var index behaviorExport
@@ -342,6 +356,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		var cleanup mcpCleanup
 		readJSON(t, filepath.Join(root, "mcp-cleanup.json"), &cleanup)
 		require.Equal(t, mcpCleanup{Transport: index.Plan.Variant, Closed: true}, cleanup)
+	}
+	if index.Plan.Provider == "codex" && index.Plan.Case == "tools.use-file-tool" {
+		value, err := os.ReadFile(filepath.Join(root, behaviorFileTarget))
+		require.NoError(t, err)
+		require.Equal(t, behaviorFileMarker, string(value))
 	}
 	scratch := t.TempDir()
 	plan := index.Plan
@@ -400,6 +419,17 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase), false), "strict replay phase %s", phase)
 		if plan.Provider == "claude" {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))
+		}
+	}
+	if evidence != "" {
+		require.True(t, filepath.IsAbs(evidence), "set MASS_BEHAVIOR_REPLAY_EVIDENCE to a new absolute directory")
+		require.NoError(t, os.Mkdir(evidence, 0o700))
+		for _, phase := range phases {
+			copyBehaviorFile(t, executionReceiptPath(t, sessions[phase]), filepath.Join(evidence, phase+"-receipt.json"))
+		}
+		copyBehaviorFile(t, filepath.Join(scratch, "original", "cleanup.json"), filepath.Join(evidence, "original-cleanup.json"))
+		if plan.Case == "history.read-main-messages" {
+			copyBehaviorFile(t, filepath.Join(scratch, "import", "cleanup.json"), filepath.Join(evidence, "import-cleanup.json"))
 		}
 	}
 	t.Logf("strict behavior replay %s/%s verified product facts and %d complete native connections with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))

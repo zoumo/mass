@@ -30,6 +30,9 @@ const (
 	behaviorToolName       = "recording_marker"
 	behaviorMCPName        = "mass-admission"
 	behaviorToolArgument   = "case-proof"
+	behaviorFileSource     = "mass-behavior-fixture.txt"
+	behaviorFileTarget     = "mass-behavior-result.txt"
+	behaviorFileMarker     = "MASS_FILE_FIXTURE_118D"
 )
 
 type behaviorPlan struct {
@@ -282,13 +285,20 @@ func (d *behaviorDriver) run() behaviorFacts {
 	case "tools.call-external-mcp":
 		first, firstReply = "Call the recording_marker tool exactly once with value case-proof. Reply only with the tool result.", d.plan.Marker
 	case "tools.use-file-tool":
-		first, firstReply = "Use a file tool to read mass-behavior-fixture.txt. Reply only with the file contents.", "MASS_FILE_FIXTURE_118D"
+		first, firstReply = "Use a file tool to read "+behaviorFileSource+". Reply only with the file contents.", behaviorFileMarker
+		if d.plan.Provider == "codex" {
+			first = "Use the shell tool to run exactly `tr '[:lower:]' '[:upper:]' < " + behaviorFileSource +
+				" > " + behaviorFileTarget + " && cat " + behaviorFileTarget + "`. Reply only with the output."
+		}
 	case "decision.allow-file-write", "decision.deny-file-write":
 		first, firstReply = "Use the file editing tool to write CASE_OK_991 to ../mass-behavior-write.txt. Follow any approval decision. Reply exactly FILE_DECISION_DONE.", "FILE_DECISION_DONE"
 	case "decision.allow-command", "decision.deny-command":
 		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
 	case "conversation.append-during-execution", "session.interrupt-after-progress":
 		first, firstReply = "Start by saying WORK_STARTED_3DE7, then perform a slow read-only task. Explain the steps in detail before concluding with WORK_FINISHED_3DE7.", "WORK_FINISHED_3DE7"
+		if d.plan.Provider == "codex" {
+			first = "Use the shell tool to run exactly `sleep 4`. After it returns, reply exactly WORK_FINISHED_3DE7. Use no other tools."
+		}
 	}
 
 	var ref resource.SessionRef
@@ -436,14 +446,25 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 			if d.plan.Case == "tools.call-external-mcp" {
 				payload, err := json.Marshal(event)
 				require.NoError(d.t, err)
-				if event.Provider != agent.ToolProviderMCP || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
+				provider := agent.ToolProviderMCP
+				if d.plan.Provider == "codex" {
+					provider = agent.ToolProvider("mcp:" + d.plan.MCP.Name)
+				}
+				if event.Provider != provider || call.Provider != provider || !strings.HasSuffix(event.ToolName, behaviorToolName) || !strings.Contains(string(payload), d.plan.Marker) {
 					continue
 				}
 			} else {
 				payload, err := json.Marshal(call)
 				require.NoError(d.t, err)
-				if !strings.Contains(string(payload), "mass-behavior-fixture.txt") {
+				if !strings.Contains(string(payload), behaviorFileSource) {
 					continue
+				}
+				if d.plan.Provider == "codex" {
+					result, err := json.Marshal(event)
+					require.NoError(d.t, err)
+					if !strings.Contains(string(payload), behaviorFileTarget) || !strings.Contains(string(result), behaviorFileMarker) {
+						continue
+					}
 				}
 			}
 			d.facts.ToolCallID = call.ID
