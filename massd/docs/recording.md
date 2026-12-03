@@ -69,6 +69,11 @@ The six recording selectors are:
 - `tools.call-external-mcp[stdio]`
 - `tools.call-external-mcp[streamable-http]`
 
+Use `decision.cancel-command` for Codex command approval. The driver selects
+the offered cancel option, checks that the command leaves no marker, and
+verifies the interrupted turn and completed follow-up on the same session.
+Claude retains the `decision.deny-command` selector.
+
 For model switching, set `MASS_RECORD_OTHER_MODEL` to a second native model.
 For initial effort, set `MASS_RECORD_EFFORT`. For effort switching, also set
 `MASS_RECORD_OTHER_EFFORT`. Each setting takes the provider's native value.
