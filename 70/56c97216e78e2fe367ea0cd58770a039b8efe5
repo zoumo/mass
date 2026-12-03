@@ -1,0 +1,25 @@
+internal/recordingtest/versions.go
+  s_13505b138459b3::t_c9501085341a2b 15
+go.mod
+  s_13505b138459b3::t_10c9d97f80e15e 25
+internal/testpeer/build.go
+  s_13505b138459b3::t_c9501085341a2b 17
+go.sum
+  s_13505b138459b3::t_d982bdb331710f 164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7056c97216e78e2fe367ea0cd58770a039b8efe5",
+  "prompts": {},
+  "sessions": {
+    "s_13505b138459b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-7321-7031-a1b9-d9f416b0a87c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
