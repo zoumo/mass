@@ -1,0 +1,147 @@
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/stderr.raw
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/source-plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-17
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/raw.jsonl
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-82
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/source-plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-17
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/transport.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/material.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/raw.jsonl
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-131
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/material.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/transport.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-resume.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/stderr.raw
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/claude-history-restore.jsonl
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-32
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-open.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/raw.jsonl
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-137
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-restore.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/report.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/claude-history.jsonl
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/material.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/source-plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-17
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/index.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-78
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/stderr.raw
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/plan.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/report.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/transport.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/manifest.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/report.json
+  s_d7185ac600d82c::t_ad8c5a1832cf8e 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/index.json
+  s_d7185ac600d82c::t_a32c133acbaa9c 1-52
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/native-open.json
+  s_d7185ac600d82c::t_5dc04f63cdb4e4 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/manifest.json
+  s_d7185ac600d82c::t_af9e199dbc1484 1-33
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/material.json
+  s_d7185ac600d82c::t_ad98bcfb08e960 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/plan.json
+  s_d7185ac600d82c::t_47057de486375f 1-19
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/manifest.json
+  s_d7185ac600d82c::t_0e76fc5974aac2 1-22
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/raw.jsonl
+  s_d7185ac600d82c::t_e68a7b4e427263 1-64
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/stderr.raw
+  s_d7185ac600d82c::t_e263b8dd055036 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/transport.json
+  s_d7185ac600d82c::t_19d17ff24dca95 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/report.json
+  s_d7185ac600d82c::t_22e1c0c751a66e 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/source-plan.json
+  s_d7185ac600d82c::t_54503ae288aef3 1-17
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/claude-history.jsonl
+  s_d7185ac600d82c::t_063c1455b860ad 1-28
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/index.json
+  s_d7185ac600d82c::t_f46dcd10590a7a 1-71
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/manifest.json
+  s_d7185ac600d82c::t_56620db40740c4 1-33
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/material.json
+  s_d7185ac600d82c::t_6c322db4b1fb06 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/plan.json
+  s_d7185ac600d82c::t_d747cd0f385c35 1-19
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/manifest.json
+  s_d7185ac600d82c::t_a452b4a9d0919d 1-22
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/raw.jsonl
+  s_d7185ac600d82c::t_d8715c72382ae9 1-8
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/transport.json
+  s_d7185ac600d82c::t_9630bc26163fb3 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/report.json
+  s_d7185ac600d82c::t_f8b00463266706 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/source-plan.json
+  s_d7185ac600d82c::t_9b525b9611c465 1-17
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/native-load.json
+  s_d7185ac600d82c::t_42a8e94db4b485 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/native-open.json
+  s_d7185ac600d82c::t_24a5483beb968a 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/manifest.json
+  s_d7185ac600d82c::t_5ffa9a1a20779b 1-33
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/material.json
+  s_d7185ac600d82c::t_229872efc117cc 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/plan.json
+  s_d7185ac600d82c::t_323486e9b04a4f 1-19
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/manifest.json
+  s_d7185ac600d82c::t_5f50afcc5b3a5a 1-22
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/raw.jsonl
+  s_d7185ac600d82c::t_82fd3f21e63cfe 1-66
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/stderr.raw
+  s_d7185ac600d82c::t_83aa38eca98ffe 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/transport.json
+  s_d7185ac600d82c::t_e1f5cd5d30dabe 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/report.json
+  s_d7185ac600d82c::t_3581ebedb232da 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/source-plan.json
+  s_d7185ac600d82c::t_468e6b4e242dfa 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c0cf019e60bfecdc222959cfbbf4024c6d13b405",
+  "prompts": {},
+  "sessions": {
+    "s_d7185ac600d82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-66d5-7762-87fb-f16527d944a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
