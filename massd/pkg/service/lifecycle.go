@@ -543,9 +543,13 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		return resource.SessionResumed{Session: r}, err
 	}
 	var native runtime.DriverSession
-	if initial == nil {
+	promptResumer, _ := run.driver.(runtime.PromptOverrideResumptionDriver)
+	switch {
+	case options.SystemPrompt != nil && promptResumer != nil:
+		native, err = promptResumer.ResumeSessionWithPromptOverride(nativeCtx, r.Status.SessionID, a, resolvedSpec, initial)
+	case initial == nil:
 		native, err = run.driver.ResumeSession(nativeCtx, r.Status.SessionID, a, resolvedSpec)
-	} else {
+	default:
 		native, err = resumer.ResumeSessionWithInput(nativeCtx, r.Status.SessionID, a, resolvedSpec, *initial)
 	}
 	if err != nil {
