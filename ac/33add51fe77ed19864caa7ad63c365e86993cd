@@ -1,0 +1,629 @@
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-8
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-50
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/mcp-call.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/claude-history.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-28
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-151
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+go.mod
+  s_34ce22b679a177::t_27cd21b47c6107 25
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-47
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-64
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-164
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-47
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-60
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/mcp-call.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/integration/claude-continuity/main.go
+  s_34ce22b679a177::t_27cd21b47c6107 37,48-53,67,95,112-116,170-174
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-18
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-131
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-34
+internal/recordingtest/behavior_native.go
+  s_34ce22b679a177::t_27cd21b47c6107 9,84-86,91-95,103,108-113,131,134,186-189,213-215,218-222,228,236-240,242-247,263-272,317-420,445,455,459-460
+  s_34ce22b679a177::t_41430f0fa92f5b 114
+  s_34ce22b679a177::t_8ca4d04c9599fc 115-130,132-133
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-20
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-38
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+internal/recordingtest/codex.go
+  s_34ce22b679a177::t_27cd21b47c6107 180,319-322,325
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-62
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-52
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-163
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/native-resume.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-51
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-47
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-20
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+internal/recordingtest/replaybridge/effort.go
+  s_34ce22b679a177::t_27cd21b47c6107 1-110
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/claude-history.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-62
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/native-load.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/mcp-cleanup.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-4
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-47
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_34ce22b679a177::t_27cd21b47c6107 1-134
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-257
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-56
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-76
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+internal/recordingtest/behavior_artifact.go
+  s_34ce22b679a177::t_27cd21b47c6107 22-32,35-44,49-55,60-82,128-135,157,162-166,192-195,209,268,391,393-395,425-427,461-463,470,480-482,498-510,531
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-105
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-84
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-26
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-47
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-56
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-52
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-52
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+internal/recordingtest/claude.go
+  s_34ce22b679a177::t_27cd21b47c6107 95
+internal/recordingtest/cmd/replaypeer/main.go
+  s_34ce22b679a177::t_27cd21b47c6107 25-32,59,63,66-67,69,81-91
+  s_34ce22b679a177::t_97bf031bd3e820 92-93
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-51
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+internal/recordingtest/replaybridge/effort_test.go
+  s_34ce22b679a177::t_27cd21b47c6107 1-44
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-150
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-18
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+internal/recordingtest/behavior_test.go
+  s_34ce22b679a177::t_27cd21b47c6107 20-25,27-30,32-41,52-67
+  s_34ce22b679a177::t_912a30fe2557f6 68-69
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-60
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+internal/recordingtest/behavior_claude_effort.go
+  s_34ce22b679a177::t_27cd21b47c6107 1-89
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-82
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/pkg/service/lifecycle.go
+  s_34ce22b679a177::t_27cd21b47c6107 546-550,552
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-51
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-restore.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/mcp-cleanup.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-4
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/pkg/runtime/runtime.go
+  s_34ce22b679a177::t_27cd21b47c6107 142-148
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+internal/recordingtest/behavior_driver.go
+  s_34ce22b679a177::t_27cd21b47c6107 6,37-39,53-56,272-296,318-320,333-336,342-344,369-376,383-396,401-406,438-450,519,525,550-556,571-573,583-585,589-592,604-609
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-50
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-28
+massd/pkg/runtime/claude/driver.go
+  s_34ce22b679a177::t_27cd21b47c6107 172,180,184,188-192,209-214,275-277,279-288
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-137
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+internal/recordingtest/behavior.go
+  s_34ce22b679a177::t_27cd21b47c6107 30,35,109
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/conversation.append-during-execution/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/claude-history-restore.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-32
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T23-39-38-01a23c8f-ab51-7993-90bc-6779c78f7491.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-30
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1-2
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[stdio]/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_34ce22b679a177::t_27cd21b47c6107 54-59,77-80
+massd/tests/testdata/behavior-recordings/claude/config.select-model-at-open/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/decision.deny-command/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/native-resume.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-141
+internal/recordingtest/cmd/claudereplay/main_test.go
+  s_34ce22b679a177::t_27cd21b47c6107 141-157
+massd/tests/testdata/behavior-recordings/claude/tools.call-external-mcp[streamable-http]/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-71
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-66
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-between-turns/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-78
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-86
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/config.switch-model-before-input/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/conversation.follow-up/open/material.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.interrupt-after-progress/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+internal/recordingtest/cmd/claudereplay/main.go
+  s_34ce22b679a177::t_27cd21b47c6107 30-39,56-62,119-120,143-148,161-215,243-248
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/load/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/session.close-and-release/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/session.stop-core/index.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-46
+internal/recordingtest/versions.go
+  s_34ce22b679a177::t_27cd21b47c6107 15-16
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/raw/raw.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-80
+internal/recordingtest/cmd/replaypeer/native.go
+  s_34ce22b679a177::t_27cd21b47c6107 21
+massd/tests/testdata/behavior-recordings/claude/config.select-effort-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/codex/decision.cancel-command/open/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/claude-history.jsonl
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/docs/recording.md
+  s_34ce22b679a177::t_27cd21b47c6107 72-76
+massd/tests/testdata/behavior-recordings/claude/config.switch-effort-between-turns/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/decision.deny-file-write/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/resume/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/resume/source-plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-17
+massd/tests/testdata/behavior-recordings/claude/tools.use-file-tool/open/raw/transport.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-15
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/raw/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-22
+massd/tests/testdata/behavior-recordings/claude/session.resume-with-context/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/decision.allow-file-write/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/open/plan.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-19
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/raw/stderr.raw
+  s_34ce22b679a177::t_27cd21b47c6107 1
+massd/tests/testdata/behavior-recordings/claude/config.append-system-instruction-at-open/open/report.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-11
+massd/tests/testdata/behavior-recordings/claude/config.replace-system-instruction-at-resume/restore/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/native-open.json
+  s_34ce22b679a177::t_27cd21b47c6107 1
+internal/testpeer/build.go
+  s_34ce22b679a177::t_27cd21b47c6107 17
+massd/tests/testdata/behavior-recordings/claude/history.read-main-messages/open/manifest.json
+  s_34ce22b679a177::t_27cd21b47c6107 1-33
+internal/recordingtest/cmd/replaypeer/claude.go
+  s_34ce22b679a177::t_27cd21b47c6107 1-89
+go.sum
+  s_34ce22b679a177::t_1bd696353aead8 158-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac33add51fe77ed19864caa7ad63c365e86993cd",
+  "prompts": {},
+  "sessions": {
+    "s_34ce22b679a177": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-a9a5-7fd3-b22f-8a695b27f36e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
