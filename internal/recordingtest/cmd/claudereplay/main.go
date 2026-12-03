@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/zoumo/mass/internal/recordingtest/replaybridge"
 	"github.com/zoumo/mass/internal/testpeer"
@@ -60,6 +61,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		binding.cwd.statusCWD = args[1]
 		args = args[2:]
 	}
+	if len(args) >= 2 && args[0] == "--subscription-ready" {
+		if !filepath.IsAbs(args[1]) {
+			return errors.New("expected an absolute subscription readiness path")
+		}
+		binding.subscriptionReady = args[1]
+		args = args[2:]
+	}
 	if len(args) < 3 {
 		return errors.New("expected captured UUID, receipt path and Replay peer launcher")
 	}
@@ -103,11 +111,12 @@ func (w *serializedWriter) Write(line []byte) (int, error) {
 }
 
 type replayBinding struct {
-	captured   []string
-	live       sync.Map // captured UUID to live rawjson.Value
-	inputCount int
-	settings   *json.Encoder
-	cwd        workspaceBinding
+	captured          []string
+	live              sync.Map // captured UUID to live rawjson.Value
+	inputCount        int
+	settings          *json.Encoder
+	cwd               workspaceBinding
+	subscriptionReady string
 }
 
 type workspaceBinding struct {
@@ -275,6 +284,13 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 			if b.inputCount >= expected {
 				return errors.New("unexpected Claude user input")
 			}
+			if b.subscriptionReady != "" && b.inputCount == 0 {
+				// massd can acknowledge the write while the test adapter holds
+				// the input. Replay may start the turn once Subscribe is ready.
+				if err := waitForSubscription(b.subscriptionReady); err != nil {
+					return err
+				}
+			}
 			line, err = b.bindUser(frame)
 			if err != nil {
 				return err
@@ -291,6 +307,23 @@ func (b *replayBinding) forwardInput(source io.Reader, destination io.Writer) er
 		return fmt.Errorf("observed %d Claude user inputs, want %d", b.inputCount, expected)
 	}
 	return nil
+}
+
+func waitForSubscription(path string) error {
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			return err
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return errors.New("timed out waiting for the replay subscription")
+		}
+	}
 }
 
 func (b *replayBinding) bindUser(frame rawjson.Value) ([]byte, error) {

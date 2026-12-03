@@ -194,6 +194,7 @@ func RunClaudeBasicReplay(t *testing.T) {
 		name: "basic", provider: "claude", prompt: index.Prompt, project: index.Project,
 		sessionConfig: &runtime.InitialSessionConfig{PermissionPreset: agent.PermissionPresetAutoReview},
 		initialInput:  true, legacyClaudeInput: true, legacyPermissions: true, ignoreStreamKinds: true,
+		completeBeforeDrain: true,
 	})
 }
 
