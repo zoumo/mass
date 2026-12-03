@@ -1,0 +1,463 @@
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/raw/manifest.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-22
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/raw/raw.jsonl
+  s_34ce22b679a177::t_a17dccad0dd676 1-54
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/manifest.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-33
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/plan.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-19
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/raw/transport.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-15
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/raw/raw.jsonl
+  s_34ce22b679a177::t_a17dccad0dd676 1-24
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/raw/transport.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-15
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/report.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-11
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/raw/manifest.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-22
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/source-plan.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-17
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/native-open.json
+  s_34ce22b679a177::t_a17dccad0dd676 1
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/report.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-11
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/source-plan.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-17
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/native-load.json
+  s_34ce22b679a177::t_a17dccad0dd676 1
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/material.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-15
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/manifest.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-33
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/load/material.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-15
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/open/plan.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-19
+massd/tests/testdata/behavior-recordings/codex/history.read-main-messages/index.json
+  s_34ce22b679a177::t_a17dccad0dd676 1-70
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/index.json
+  s_34ce22b679a177::t_560588fbbd265b 1-51
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/native-open.json
+  s_34ce22b679a177::t_b88e9f685ebbcf 1
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-54-11-01a23bf8-3405-78e1-9e8e-a5d1cd5441cf.jsonl
+  s_34ce22b679a177::t_0e83214d26b457 1-18
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/manifest.json
+  s_34ce22b679a177::t_937dfb3e74e1c5 1-34
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/material.json
+  s_34ce22b679a177::t_5c842604ad5871 1-15
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/plan.json
+  s_34ce22b679a177::t_8e1ae50cb08245 1-28
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_a04bc35e4c19e0 1-22
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_8305e1e63ab86c 1-51
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_e55c85233c65be 1-15
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/report.json
+  s_34ce22b679a177::t_eff1be10319501 1-11
+massd/tests/testdata/behavior-recordings/codex/config.append-system-instruction-at-open/open/source-plan.json
+  s_34ce22b679a177::t_eef717d4b79d76 1-17
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/index.json
+  s_34ce22b679a177::t_c5f73d6a6e5640 1-59
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/native-open.json
+  s_34ce22b679a177::t_b478ff2a85f30d 1
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2cc8-71d0-88e1-bf0909637479.jsonl
+  s_34ce22b679a177::t_50e4403df3865e 1-28
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/manifest.json
+  s_34ce22b679a177::t_0ac5b0b40b2503 1-34
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/material.json
+  s_34ce22b679a177::t_98c5c7fe8ead8c 1-15
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/plan.json
+  s_34ce22b679a177::t_7f71d9d701f8b5 1-28
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/raw/manifest.json
+  s_34ce22b679a177::t_f03ede02bdc771 1-22
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/raw/raw.jsonl
+  s_34ce22b679a177::t_950ed4410297e8 1-87
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/raw/transport.json
+  s_34ce22b679a177::t_38e08bde3a93f7 1-15
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/report.json
+  s_34ce22b679a177::t_c43f8130ffdca4 1-11
+massd/tests/testdata/behavior-recordings/codex/config.replace-system-instruction-at-resume/open/source-plan.json
+  s_34ce22b679a177::t_f654124b5ce3cd 1-17
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/index.json
+  s_34ce22b679a177::t_3fd313838b7618 1-52
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/native-open.json
+  s_34ce22b679a177::t_235b59d9ce856e 1
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-38-01a23bfa-7002-7430-94ad-58ef9356a1dd.jsonl
+  s_34ce22b679a177::t_08d447b022d173 1-16
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/manifest.json
+  s_34ce22b679a177::t_6578473a2af551 1-34
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/material.json
+  s_34ce22b679a177::t_ca34cd1e83f84d 1-15
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/plan.json
+  s_34ce22b679a177::t_fa2078291d57be 1-28
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_6c3ff2ec0dd4a2 1-22
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_ff22c9f699fdb5 1-36
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_4978094976951d 1-15
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/report.json
+  s_34ce22b679a177::t_df57eccc80126b 1-11
+massd/tests/testdata/behavior-recordings/codex/config.select-effort-at-open/open/source-plan.json
+  s_34ce22b679a177::t_2c655fc0ec8849 1-17
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/index.json
+  s_34ce22b679a177::t_46e4dfb37e6377 1-51
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/native-open.json
+  s_34ce22b679a177::t_16aa90bcbdcc66 1
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-20-01a23bfa-2a56-7911-88c8-c444c349c13d.jsonl
+  s_34ce22b679a177::t_32397e5392e02c 1-16
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/manifest.json
+  s_34ce22b679a177::t_bed58172e03544 1-34
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/material.json
+  s_34ce22b679a177::t_cd3e06a0c7b142 1-15
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/plan.json
+  s_34ce22b679a177::t_fbc84a33ed220d 1-28
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/raw/manifest.json
+  s_34ce22b679a177::t_0b0636ae5bc709 1-22
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/raw/raw.jsonl
+  s_34ce22b679a177::t_f2884cdfe62cce 1-36
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/raw/transport.json
+  s_34ce22b679a177::t_2aef71cdf24ce8 1-15
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/report.json
+  s_34ce22b679a177::t_8fc1fd2840ecc6 1-11
+massd/tests/testdata/behavior-recordings/codex/config.select-model-at-open/open/source-plan.json
+  s_34ce22b679a177::t_1f53db7838ab0a 1-17
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/index.json
+  s_34ce22b679a177::t_56ea9d27a2c5d2 1-61
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/native-open.json
+  s_34ce22b679a177::t_8e9478b1b80eac 1
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-53-01a23bfa-ad4b-79c1-8af4-31997cf0873a.jsonl
+  s_34ce22b679a177::t_757ac489e50759 1-26
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/manifest.json
+  s_34ce22b679a177::t_3379d7dd2f9746 1-34
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/material.json
+  s_34ce22b679a177::t_0f94ae2fb04bc9 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/plan.json
+  s_34ce22b679a177::t_f92edd6319ca50 1-28
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/raw/manifest.json
+  s_34ce22b679a177::t_46b419908936a0 1-22
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/raw/raw.jsonl
+  s_34ce22b679a177::t_a673c34e1d3aec 1-57
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/raw/transport.json
+  s_34ce22b679a177::t_7d6ac14d6dacc4 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/report.json
+  s_34ce22b679a177::t_71d2f0b685b203 1-11
+massd/tests/testdata/behavior-recordings/codex/config.switch-effort-between-turns/open/source-plan.json
+  s_34ce22b679a177::t_859799444bc226 1-17
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/index.json
+  s_34ce22b679a177::t_67ba545f9b929b 1-60
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/native-open.json
+  s_34ce22b679a177::t_89799b656bd7b1 1
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-27-01a23bfa-45f9-7b50-8962-7749e4cbedba.jsonl
+  s_34ce22b679a177::t_b1f49b22e147a8 1-27
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/manifest.json
+  s_34ce22b679a177::t_71add3db1d7294 1-34
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/material.json
+  s_34ce22b679a177::t_055603ce192708 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/plan.json
+  s_34ce22b679a177::t_f708f320e19cef 1-28
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/raw/manifest.json
+  s_34ce22b679a177::t_f288e12e8a664a 1-22
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/raw/raw.jsonl
+  s_34ce22b679a177::t_ee9b3b515c0f9f 1-73
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/raw/transport.json
+  s_34ce22b679a177::t_8b9d2466686936 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/report.json
+  s_34ce22b679a177::t_4d658e96c948ce 1-11
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-before-input/open/source-plan.json
+  s_34ce22b679a177::t_671f1da7eda215 1-17
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/index.json
+  s_34ce22b679a177::t_1966420df485ad 1-60
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/native-open.json
+  s_34ce22b679a177::t_10d3947d2937bf 1
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-29-01a23bfa-4fdd-7392-84a8-941c79180b6a.jsonl
+  s_34ce22b679a177::t_fcdc78d5989b18 1-33
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/manifest.json
+  s_34ce22b679a177::t_f13bcdfdf462a0 1-34
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/material.json
+  s_34ce22b679a177::t_83983c6eeeb81f 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/plan.json
+  s_34ce22b679a177::t_2469772c3d7e36 1-28
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/raw/manifest.json
+  s_34ce22b679a177::t_512f4667e08f32 1-22
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/raw/raw.jsonl
+  s_34ce22b679a177::t_30ded60d3f2a37 1-74
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/raw/transport.json
+  s_34ce22b679a177::t_5787d12620fa92 1-15
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/report.json
+  s_34ce22b679a177::t_f9fc121c2ab7a1 1-11
+massd/tests/testdata/behavior-recordings/codex/config.switch-model-between-turns/open/source-plan.json
+  s_34ce22b679a177::t_8cb8e879ba1106 1-17
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/index.json
+  s_34ce22b679a177::t_22ebaebb11ce37 1-59
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/native-open.json
+  s_34ce22b679a177::t_9f6a8c2893da0c 1
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-52-01a23c04-b881-7700-8329-58916944c2be.jsonl
+  s_34ce22b679a177::t_61938b8197dee4 1-25
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/manifest.json
+  s_34ce22b679a177::t_d58e23d2e0a327 1-34
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/material.json
+  s_34ce22b679a177::t_50bc8fb6c6ae4d 1-15
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/plan.json
+  s_34ce22b679a177::t_8ad89a302d97e2 1-28
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/raw/manifest.json
+  s_34ce22b679a177::t_aed1fcb8f6b1e5 1-22
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/raw/raw.jsonl
+  s_34ce22b679a177::t_0f0c783a251415 1-65
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/raw/transport.json
+  s_34ce22b679a177::t_93510800807a09 1-15
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/report.json
+  s_34ce22b679a177::t_29e34f28c3f753 1-11
+massd/tests/testdata/behavior-recordings/codex/conversation.append-during-execution/open/source-plan.json
+  s_34ce22b679a177::t_20936d5d9c9f38 1-17
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/index.json
+  s_34ce22b679a177::t_07d9e06944f4f7 1-59
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/native-open.json
+  s_34ce22b679a177::t_0ec75854f0863c 1
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-55-35-01a23bf9-7bc6-7992-a33c-b2ef1f9da229.jsonl
+  s_34ce22b679a177::t_0609c1bd5d5a5f 1-25
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/manifest.json
+  s_34ce22b679a177::t_069821f0b67beb 1-34
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/material.json
+  s_34ce22b679a177::t_00926e2558d191 1-15
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/plan.json
+  s_34ce22b679a177::t_f8195c5684232f 1-28
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/raw/manifest.json
+  s_34ce22b679a177::t_4509b674e158b9 1-22
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/raw/raw.jsonl
+  s_34ce22b679a177::t_21e8a0c600b1bc 1-54
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/raw/transport.json
+  s_34ce22b679a177::t_cc3b6677b1d90e 1-15
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/report.json
+  s_34ce22b679a177::t_6a72049b62ef0c 1-11
+massd/tests/testdata/behavior-recordings/codex/conversation.follow-up/open/source-plan.json
+  s_34ce22b679a177::t_2632f0344dca5b 1-17
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/index.json
+  s_34ce22b679a177::t_0829148bf671a6 1-56
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/native-open.json
+  s_34ce22b679a177::t_1b6096fb3b8b5c 1
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-55-58-01a23bf9-d3bb-75a0-88f4-59ca92199ef1.jsonl
+  s_34ce22b679a177::t_6b885bc568fce3 1-27
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/manifest.json
+  s_34ce22b679a177::t_4e9ab21cfb321a 1-34
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/material.json
+  s_34ce22b679a177::t_896c1f21e1064a 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/plan.json
+  s_34ce22b679a177::t_a9e558c5a8650f 1-28
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/raw/manifest.json
+  s_34ce22b679a177::t_815fa325c59248 1-22
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/raw/raw.jsonl
+  s_34ce22b679a177::t_8d8c09357c26fc 1-96
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/raw/transport.json
+  s_34ce22b679a177::t_d315e7ed28b3b0 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/report.json
+  s_34ce22b679a177::t_ded3defcabc71c 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.allow-file-write/open/source-plan.json
+  s_34ce22b679a177::t_c62f1e4b4a315b 1-17
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/index.json
+  s_34ce22b679a177::t_ee7bab41631a52 1-52
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/native-open.json
+  s_34ce22b679a177::t_c3414ff9986bc8 1
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-55-56-01a23bf9-cf26-74e0-8f1c-a527387c4418.jsonl
+  s_34ce22b679a177::t_3f336622a50539 1-23
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/manifest.json
+  s_34ce22b679a177::t_ee6184c4c0863d 1-34
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/material.json
+  s_34ce22b679a177::t_78496707ff6324 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/plan.json
+  s_34ce22b679a177::t_78d117bc60c96a 1-28
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/raw/manifest.json
+  s_34ce22b679a177::t_7bd8fc4b129bac 1-22
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/raw/raw.jsonl
+  s_34ce22b679a177::t_5f30f5a1588207 1-60
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/raw/stderr.raw
+  s_34ce22b679a177::t_cac85789852554 1
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/raw/transport.json
+  s_34ce22b679a177::t_9aa2dc31431138 1-15
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/report.json
+  s_34ce22b679a177::t_5977a95461271a 1-11
+massd/tests/testdata/behavior-recordings/codex/decision.deny-file-write/open/source-plan.json
+  s_34ce22b679a177::t_0afd0801092a4c 1-17
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/index.json
+  s_34ce22b679a177::t_6e09e2765949f5 1-51
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/native-open.json
+  s_34ce22b679a177::t_a065e8c4abe5d1 1
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-57-01-01a23bfa-c9d9-7e02-9b15-1b21236c24e1.jsonl
+  s_34ce22b679a177::t_c36b3e05b68b76 1-16
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/manifest.json
+  s_34ce22b679a177::t_1c62ef50976aa1 1-34
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/material.json
+  s_34ce22b679a177::t_cc4825322fb4de 1-15
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/plan.json
+  s_34ce22b679a177::t_b092a60116ca37 1-28
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/raw/manifest.json
+  s_34ce22b679a177::t_3e2fe3ebee3eaf 1-22
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/raw/raw.jsonl
+  s_34ce22b679a177::t_7f8891cddf0c4b 1-36
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/raw/transport.json
+  s_34ce22b679a177::t_d9dd1befcf4a50 1-15
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/report.json
+  s_34ce22b679a177::t_ca0e817b2579f0 1-11
+massd/tests/testdata/behavior-recordings/codex/session.close-and-release/open/source-plan.json
+  s_34ce22b679a177::t_b7f140b603225b 1-17
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/index.json
+  s_34ce22b679a177::t_d259ee723c0e91 1-51
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/native-open.json
+  s_34ce22b679a177::t_366f7e56df81e7 1
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-52-01a23c04-bbd2-70b0-be62-f742758fd9a7.jsonl
+  s_34ce22b679a177::t_a8e401e212a408 1-18
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/manifest.json
+  s_34ce22b679a177::t_54aeee4e2e146e 1-34
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/material.json
+  s_34ce22b679a177::t_efe5e3809d85ac 1-15
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/plan.json
+  s_34ce22b679a177::t_aa0d56172e1b6d 1-28
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/raw/manifest.json
+  s_34ce22b679a177::t_457680c76df551 1-22
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/raw/raw.jsonl
+  s_34ce22b679a177::t_0f1b9962a5e2a6 1-41
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/raw/transport.json
+  s_34ce22b679a177::t_db16090f9323a0 1-15
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/report.json
+  s_34ce22b679a177::t_74fc330d2cfafa 1-11
+massd/tests/testdata/behavior-recordings/codex/session.interrupt-after-progress/open/source-plan.json
+  s_34ce22b679a177::t_cbdbacb28bcffb 1-17
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/index.json
+  s_34ce22b679a177::t_70b7a9a55a1efe 1-59
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/native-open.json
+  s_34ce22b679a177::t_8d0656d43b73be 1
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-54-50-01a23bf8-cb23-7273-897a-c49dc2ff68c5.jsonl
+  s_34ce22b679a177::t_43d599e095118b 1-25
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/manifest.json
+  s_34ce22b679a177::t_8f5bd070e88f9b 1-34
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/material.json
+  s_34ce22b679a177::t_6ba20222e0da68 1-15
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/plan.json
+  s_34ce22b679a177::t_d8b92a76490bb5 1-28
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/raw/manifest.json
+  s_34ce22b679a177::t_dcf6ae41d7b9d6 1-22
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/raw/raw.jsonl
+  s_34ce22b679a177::t_c2e79acbbbf8c2 1-69
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/raw/transport.json
+  s_34ce22b679a177::t_e9b48a3b438bfa 1-15
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/report.json
+  s_34ce22b679a177::t_6277d29991e57b 1-11
+massd/tests/testdata/behavior-recordings/codex/session.resume-with-context/open/source-plan.json
+  s_34ce22b679a177::t_ea1402dd55fc99 1-17
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/index.json
+  s_34ce22b679a177::t_e23e5a05a26cd3 1-51
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/native-open.json
+  s_34ce22b679a177::t_2ba654b4b6c92f 1
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-57-22-01a23bfb-1d5f-7e80-aa8c-691037532335.jsonl
+  s_34ce22b679a177::t_6484d50a8afabb 1-18
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/manifest.json
+  s_34ce22b679a177::t_5200d483ceb93c 1-34
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/material.json
+  s_34ce22b679a177::t_8676caa15b8aaa 1-15
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/plan.json
+  s_34ce22b679a177::t_4d4bc41219487c 1-28
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/raw/manifest.json
+  s_34ce22b679a177::t_ba3d84116eac17 1-22
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/raw/raw.jsonl
+  s_34ce22b679a177::t_7e7e6430659507 1-45
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/raw/transport.json
+  s_34ce22b679a177::t_7694271ffa3ae0 1-15
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/report.json
+  s_34ce22b679a177::t_f83b689e108549 1-11
+massd/tests/testdata/behavior-recordings/codex/session.stop-core/open/source-plan.json
+  s_34ce22b679a177::t_b9b69cb66e88bf 1-17
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/index.json
+  s_34ce22b679a177::t_fc981dfd72c3a7 1-65
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/mcp-call.jsonl
+  s_34ce22b679a177::t_303aac44ca1db9 1
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/mcp-cleanup.json
+  s_34ce22b679a177::t_4391e488e373f9 1-4
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/native-open.json
+  s_34ce22b679a177::t_4311a59ac36a81 1
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2cbe-7742-b507-ef80d925253c.jsonl
+  s_34ce22b679a177::t_88f57836e90d7c 1-31
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/manifest.json
+  s_34ce22b679a177::t_266febbe09f7f3 1-34
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/material.json
+  s_34ce22b679a177::t_a9d03ff9efcde4 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/plan.json
+  s_34ce22b679a177::t_4b0e14c94f14e2 1-29
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/raw/manifest.json
+  s_34ce22b679a177::t_3a737daa10486d 1-22
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/raw/raw.jsonl
+  s_34ce22b679a177::t_88eb1912f3bb4c 1-85
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/raw/transport.json
+  s_34ce22b679a177::t_d22a3bfeff9f4d 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/report.json
+  s_34ce22b679a177::t_10887b31a09a31 1-11
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[stdio]/open/source-plan.json
+  s_34ce22b679a177::t_a333e48c1c2705 1-18
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/index.json
+  s_34ce22b679a177::t_4acdc83a1e5e95 1-65
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/mcp-call.jsonl
+  s_34ce22b679a177::t_e0e208d8dd938b 1
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/mcp-cleanup.json
+  s_34ce22b679a177::t_519bc177c64710 1-4
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/native-open.json
+  s_34ce22b679a177::t_407935b0b7edde 1
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-07-16-01a23c04-2ccb-79e3-8337-0e7716410754.jsonl
+  s_34ce22b679a177::t_86521e0e4e1976 1-29
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/manifest.json
+  s_34ce22b679a177::t_aa90c330ea9b47 1-34
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/material.json
+  s_34ce22b679a177::t_c51de2ce87482a 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/plan.json
+  s_34ce22b679a177::t_50e684de428e7f 1-29
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/raw/manifest.json
+  s_34ce22b679a177::t_22d5a3a5c10a95 1-22
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/raw/raw.jsonl
+  s_34ce22b679a177::t_7da751b97dcbbd 1-82
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/raw/transport.json
+  s_34ce22b679a177::t_6b3d1793004e9a 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/report.json
+  s_34ce22b679a177::t_95e633763f4243 1-11
+massd/tests/testdata/behavior-recordings/codex/tools.call-external-mcp[streamable-http]/open/source-plan.json
+  s_34ce22b679a177::t_76687f9b5f24f4 1-18
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/index.json
+  s_34ce22b679a177::t_4d91d6b7acd7eb 1-57
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/mass-behavior-result.txt
+  s_34ce22b679a177::t_467fff7e294ca6 1
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/native-open.json
+  s_34ce22b679a177::t_38e599dbcc3ebb 1
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T21-08-00-01a23c04-d7d6-7fe3-bed7-962aad8e1070.jsonl
+  s_34ce22b679a177::t_34d908b69ccac1 1-27
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/manifest.json
+  s_34ce22b679a177::t_4fe2d5880e153a 1-34
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/material.json
+  s_34ce22b679a177::t_0140a1500536f5 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/plan.json
+  s_34ce22b679a177::t_6ebb49fc9673c8 1-28
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/raw/manifest.json
+  s_34ce22b679a177::t_64920339dcf417 1-22
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/raw/raw.jsonl
+  s_34ce22b679a177::t_956173626fdd37 1-63
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/raw/transport.json
+  s_34ce22b679a177::t_c4e9beb2f21d75 1-15
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/report.json
+  s_34ce22b679a177::t_0f630506ed16ea 1-11
+massd/tests/testdata/behavior-recordings/codex/tools.use-file-tool/open/source-plan.json
+  s_34ce22b679a177::t_a09325e9bd68fb 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfedf931c8b6342273b04d9ed9f1c0ccf30826bb",
+  "prompts": {},
+  "sessions": {
+    "s_34ce22b679a177": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-a9a5-7fd3-b22f-8a695b27f36e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
