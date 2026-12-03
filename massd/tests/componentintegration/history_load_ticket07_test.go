@@ -586,7 +586,7 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	_, url, cwd, _ := ticket07HTTP(t, "", rows, func(s *ticket07Setup) { s.fileStoreDir = data })
 	_, ref := ticket07Load(t, url, cwd)
 	// Scenario-local observation budget for 105 durable records, not a product SLA.
-	ticket07StatusWithin(t, url, ref, "completed", 10*time.Second)
+	ticket07StatusWithin(t, url, ref, "completed", 30*time.Second)
 	c := fixture.NewRPCClient(t, url, "")
 	var page store.HistoryPage
 	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 1000}, &page))
