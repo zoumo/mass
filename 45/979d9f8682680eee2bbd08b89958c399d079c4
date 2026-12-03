@@ -1,0 +1,24 @@
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_eac773bc8ed0af::t_f3bddd73b84f3a 7,52,123-128,163,182-184,216-218,249,255-274,277
+  s_eac773bc8ed0af::t_4d9add53cf1796 133-143
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_eac773bc8ed0af::t_738f2e62332cbf 169-171,174-175
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_eac773bc8ed0af::t_5d59699194b2a9 447-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "45979d9f8682680eee2bbd08b89958c399d079c4",
+  "prompts": {},
+  "sessions": {
+    "s_eac773bc8ed0af": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b6f-9d8e-7e01-bfbb-a7991b2907ea",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}
