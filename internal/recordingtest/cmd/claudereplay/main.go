@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/internal/testpeer/rawjson"
 	"github.com/zoumo/mass/internal/testpeer/replay"
+	"github.com/zoumo/mass/internal/testpeer/scenario"
 )
 
 func main() {
@@ -46,6 +48,21 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	behavior := len(args) > 0 && args[0] == "--behavior"
 	if behavior {
 		args = args[1:]
+	}
+	if behavior && len(args) > 0 && args[0] == "--pace-permission-request" {
+		if len(args) < 2 || !filepath.IsAbs(args[1]) {
+			return errors.New("expected an absolute recording path for output timing")
+		}
+		file, err := os.Open(args[1])
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+		binding.outputDelays, err = recordedPermissionDelays(file)
+		if err != nil {
+			return err
+		}
+		args = args[2:]
 	}
 	if len(args) > 0 && args[0] == "--workspace" {
 		if len(args) < 5 || !filepath.IsAbs(args[1]) || (!behavior || args[2] != "") && !filepath.IsAbs(args[2]) || (!behavior || args[3] != "") && !filepath.IsAbs(args[3]) || (!behavior || args[4] != "") && !filepath.IsAbs(args[4]) {
@@ -117,6 +134,7 @@ type replayBinding struct {
 	settings          *json.Encoder
 	cwd               workspaceBinding
 	subscriptionReady string
+	outputDelays      []time.Duration
 }
 
 type workspaceBinding struct {
@@ -368,11 +386,55 @@ func withoutUUID(frame rawjson.Value) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
+func recordedPermissionDelays(source io.Reader) ([]time.Duration, error) {
+	recording, err := scenario.Read(source, "claude", scenario.Limits{})
+	if err != nil {
+		return nil, err
+	}
+	var delays []time.Duration
+	var previous int64
+	var streaming, permissionRequested bool
+	for _, frame := range recording.Frames {
+		if frame.Channel != "protocol" {
+			continue
+		}
+		if frame.ElapsedMS < previous || frame.ElapsedMS > math.MaxInt64/int64(time.Millisecond) {
+			return nil, fmt.Errorf("invalid elapsed time at recorded frame %d", frame.Ordinal)
+		}
+		if frame.Direction == scenario.ServerToClient {
+			var delay time.Duration
+			if streaming {
+				delay = time.Duration(frame.ElapsedMS-previous) * time.Millisecond
+			}
+			delays = append(delays, delay)
+			// Pace the burst from the first stream event through the request.
+			// Startup and the response tail keep the strict peer's usual speed.
+			switch memberString(frame.Wire, "type") {
+			case "stream_event":
+				streaming = !permissionRequested
+			case "control_request":
+				request, _ := frame.Wire.Member("request")
+				if streaming && memberString(request, "subtype") == "can_use_tool" {
+					streaming = false
+					permissionRequested = true
+				}
+			}
+		}
+		// The strict peer waits for inputs itself. Exclude recorded client delays.
+		previous = frame.ElapsedMS
+	}
+	if !permissionRequested {
+		return nil, errors.New("recording has no streamed Claude permission request to pace")
+	}
+	return delays, nil
+}
+
 func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) error {
-	if (len(b.captured) == 0 || len(b.captured) == 1 && b.captured[0] == "") && b.settings == nil && b.cwd.live == "" {
+	if b.outputDelays == nil && (len(b.captured) == 0 || len(b.captured) == 1 && b.captured[0] == "") && b.settings == nil && b.cwd.live == "" {
 		_, err := io.Copy(destination, source)
 		return err
 	}
+	delays := b.outputDelays
 	output := replaybridge.ProtocolLines(source)
 	for output.Scan() {
 		frame, err := parseFrame(output.Bytes())
@@ -404,11 +466,24 @@ func (b *replayBinding) forwardOutput(source io.Reader, destination io.Writer) e
 				}
 			}
 		}
+		if b.outputDelays != nil {
+			if len(delays) == 0 {
+				return errors.New("replay produced more output than the recording timing covers")
+			}
+			time.Sleep(delays[0])
+			delays = delays[1:]
+		}
 		if _, err := fmt.Fprintf(destination, "%s\n", frame.Raw()); err != nil {
 			return err
 		}
 	}
-	return output.Err()
+	if err := output.Err(); err != nil {
+		return err
+	}
+	if len(delays) != 0 {
+		return errors.New("replay ended before all recorded output timing was consumed")
+	}
+	return nil
 }
 
 func (b *replayBinding) mapServerUUID(frame rawjson.Value, field string) (rawjson.Value, error) {

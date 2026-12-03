@@ -540,10 +540,17 @@ func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, ses
 	}
 	program := filepath.Join(session, "claude-adapter")
 	args := []string{
-		adapter, "--behavior", "--workspace", project, capture.requestCWD, capture.responseCWD, capture.initCWD,
+		adapter, "--behavior",
+	}
+	if plan.Case == "decision.deny-command" {
+		// The native thinking stream takes seconds and can overflow the session
+		// queue before Answer if the mock delivers the entire burst at once.
+		args = append(args, "--pace-permission-request", filepath.Join(material, "raw", "raw.jsonl"))
+	}
+	args = append(args, "--workspace", project, capture.requestCWD, capture.responseCWD, capture.initCWD,
 		"--status-cwd", plan.Project,
 		strings.Join(capture.userUUIDs, ","), filepath.Join(session, claudeReplayReceipt), peer,
-	}
+	)
 	for i := range args {
 		args[i] = quote(args[i])
 	}

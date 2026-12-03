@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -16,6 +17,33 @@ const (
 	capturedUUID = "315f8b4d-081c-4dd6-ae01-db405e0f0d66"
 	clientUser   = `{"type":"user","uuid":"` + liveUUID + `","message":{"role":"user","content":"hello"},"extra":1.0}`
 )
+
+func TestRecordedPermissionDelaysPaceOnlyTheStreamThroughTheRequest(t *testing.T) {
+	const recording = `{"ordinal":1,"epoch":1,"direction":"c2s","channel":"protocol","elapsedMs":10,"wire":{}}
+{"ordinal":2,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":15,"wire":{}}
+{"ordinal":3,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":25,"wire":{"type":"stream_event"}}
+{"ordinal":4,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":30,"wire":{"type":"stream_event"}}
+{"ordinal":5,"epoch":1,"direction":"c2s","channel":"protocol","elapsedMs":1000,"wire":{}}
+{"ordinal":6,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":1003,"wire":{"type":"control_request","request":{"subtype":"can_use_tool"}}}
+{"ordinal":7,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":2000,"wire":{"type":"stream_event"}}
+{"ordinal":8,"epoch":1,"direction":"s2c","channel":"protocol","elapsedMs":3000,"wire":{}}
+`
+	delays, err := recordedPermissionDelays(strings.NewReader(recording))
+	require.NoError(t, err)
+	require.Equal(t, []time.Duration{0, 0, 5 * time.Millisecond, 3 * time.Millisecond, 0, 0}, delays)
+	_, err = recordedPermissionDelays(strings.NewReader(strings.Replace(recording, "1003", "999", 1)))
+	require.ErrorContains(t, err, "invalid elapsed time at recorded frame 6")
+}
+
+func TestTimedReplayRequiresOneDelayPerFrame(t *testing.T) {
+	binding := replayBinding{outputDelays: []time.Duration{0}}
+	const frame = `{"type":"system"}` + "\n"
+	var forwarded bytes.Buffer
+	require.NoError(t, binding.forwardOutput(strings.NewReader(frame), &forwarded))
+	require.Equal(t, frame, forwarded.String()) //nolint:testifylint // Compare the original line bytes, including the newline.
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(frame+frame), io.Discard), "more output")
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(""), io.Discard), "before all recorded output timing was consumed")
+}
 
 func TestLegacyInputChecksOnlyTheSubmissionUUID(t *testing.T) {
 	const control = `{"type":"control_request","request_id":"go_1","request":{"subtype":"initialize","hooks":null}}`
