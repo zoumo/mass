@@ -1,0 +1,59 @@
+superagent/internal/watchdogfixture/watchdog.go
+  s_13505b138459b3::t_88e7e007b8125d 9,41-54,67-88,174-183
+internal/testpeer/cmd/testpeer/main.go
+  s_13505b138459b3::t_88e7e007b8125d 119-122,135,156-193
+  s_13505b138459b3::t_ba72adf100e5c3 194
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_13505b138459b3::t_88e7e007b8125d 301-311,313-314
+internal/recordingtest/codex.go
+  s_13505b138459b3::t_88e7e007b8125d 137,150,1472
+scripts/build-offline-ci.sh
+  s_13505b138459b3::t_88e7e007b8125d 13,22
+mise.toml
+  s_13505b138459b3::t_88e7e007b8125d 114-121,159
+superagent/internal/watchdogfixture/watchdog_test.go
+  s_13505b138459b3::t_88e7e007b8125d 1-49
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_13505b138459b3::t_88e7e007b8125d 589
+superagent/pkg/core/server.go
+  s_13505b138459b3::t_88e7e007b8125d 7,221,225,231,238,242,244-253
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_13505b138459b3::t_88e7e007b8125d 56-59
+scripts/offline-ci-go.mjs
+  s_13505b138459b3::t_88e7e007b8125d 20,23-26,87-91,93-97,108,121,124,156-159
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_13505b138459b3::t_88e7e007b8125d 114-115,117-119
+internal/recordingtest/replay_peer_test.go
+  s_13505b138459b3::t_88e7e007b8125d 5,9,53-74
+scripts/offline-test-report.test.mjs
+  s_13505b138459b3::t_88e7e007b8125d 1-72
+superagent/internal/watchdogfixture/process.go
+  s_13505b138459b3::t_88e7e007b8125d 7,10,21-25,30-37,40,45-53,59-89,100-104,108-111,116,118,120-161,163-164,166,201,205,211
+massd/tests/componentintegration/lifecycle_test.go
+  s_13505b138459b3::t_88e7e007b8125d 12,144,150-153,162-164,201,204,207-213,219-224
+  s_13505b138459b3::t_b5bd82db8d4f81 225
+internal/recordingtest/versions.go
+  s_13505b138459b3::t_33a10709d01fbe 14-15
+massd/tests/testdata/integration/codex-lifecycle-create.json
+  s_13505b138459b3::t_88e7e007b8125d 359
+docs/development.md
+  s_13505b138459b3::t_88e7e007b8125d 139-142,221
+superagent/internal/watchdogfixture/process_test.go
+  s_13505b138459b3::t_88e7e007b8125d 1-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbfc976da1131c6e07ed34e72ba8be9582e42c29",
+  "prompts": {},
+  "sessions": {
+    "s_13505b138459b3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-7321-7031-a1b9-d9f416b0a87c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
