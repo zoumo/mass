@@ -1,0 +1,62 @@
+massd/pkg/service/lifecycle.go
+  s_d7185ac600d82c::t_63de08135f0637 546-550,552
+massd/tests/testdata/integration/claude-continuity/main.go
+  s_d7185ac600d82c::t_63de08135f0637 37,48-53,67,95,112-116,170-174
+internal/recordingtest/behavior_driver.go
+  s_d7185ac600d82c::t_63de08135f0637 46-49,265-267
+internal/recordingtest/versions.go
+  s_d7185ac600d82c::t_63de08135f0637 15-16
+internal/recordingtest/codex.go
+  s_d7185ac600d82c::t_63de08135f0637 319-322,325
+go.mod
+  s_d7185ac600d82c::t_63de08135f0637 25
+massd/pkg/runtime/claude/driver.go
+  s_d7185ac600d82c::t_63de08135f0637 178,186,190,194-198,215-220,281-283,285-294
+internal/recordingtest/cmd/claudereplay/main.go
+  s_d7185ac600d82c::t_63de08135f0637 30-39
+massd/pkg/runtime/runtime.go
+  s_d7185ac600d82c::t_63de08135f0637 142-148
+internal/recordingtest/behavior.go
+  s_d7185ac600d82c::t_63de08135f0637 34
+internal/testpeer/build.go
+  s_d7185ac600d82c::t_63de08135f0637 17
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_d7185ac600d82c::t_63de08135f0637 1-136
+internal/recordingtest/behavior_claude_effort.go
+  s_d7185ac600d82c::t_63de08135f0637 1-89
+internal/recordingtest/cmd/replaypeer/effort.go
+  s_d7185ac600d82c::t_63de08135f0637 1-80
+internal/recordingtest/replaybridge/effort.go
+  s_d7185ac600d82c::t_63de08135f0637 1-110
+internal/recordingtest/cmd/replaypeer/main.go
+  s_d7185ac600d82c::t_63de08135f0637 25-29,56,60,63-64,66,78-88
+  s_d7185ac600d82c::t_480c0e85daa2c5 89-90
+internal/recordingtest/replaybridge/effort_test.go
+  s_d7185ac600d82c::t_63de08135f0637 1-44
+internal/recordingtest/behavior_artifact.go
+  s_d7185ac600d82c::t_63de08135f0637 34-35,91-95,397-399,416-418,423-433
+  s_d7185ac600d82c::t_b660c99390bdcd 434-435
+internal/recordingtest/behavior_native.go
+  s_d7185ac600d82c::t_63de08135f0637 91,96-100,171-175
+  s_d7185ac600d82c::t_10180bffd61867 258
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_d7185ac600d82c::t_63de08135f0637 54-59,77-80
+go.sum
+  s_d7185ac600d82c::t_9c4e4f70e85cf1 158-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7989a946155d990a810589013f48885ae1209221",
+  "prompts": {},
+  "sessions": {
+    "s_d7185ac600d82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-66d5-7762-87fb-f16527d944a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
