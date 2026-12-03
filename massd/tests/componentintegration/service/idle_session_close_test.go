@@ -624,7 +624,7 @@ func TestIdlePromptSettlementUsesNativeWorkAssociation(t *testing.T) {
 				f.emitWork(t, events.StateUpdate{State: &observed.state}, observed.work, observed.terminal)
 				event, err := nextSubscription(subscription, ctx)
 				require.NoError(t, err)
-				require.Equal(t, events.StateUpdate{State: &observed.state}, event.Payload())
+				require.Equal(t, events.StateUpdate{PreviousState: events.Unknown, State: &observed.state}, event.Payload())
 				require.Eventually(t, func() bool {
 					current, err := f.svc.GetSession(f.ref)
 					return err == nil && current.Status.State == observed.state
