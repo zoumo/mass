@@ -129,10 +129,27 @@ description = "Check the directory boundary of local links in harness Markdown"
 env = { GOWORK = "off", GOPROXY = "off", GOSUMDB = "off" }
 run = "go run ./tools/validate-harness"
 
+[tasks."typespec:prepare"]
+description = "Install the locked TypeSpec compiler and SDK contracts"
+env = { GOWORK = "off" }
+run = """
+set -eu
+go mod download github.com/zoumo/agent-sdk-go
+sdk_contract_dir="$(go list -m -f '{% raw %}{{.Dir}}{% endraw %}' github.com/zoumo/agent-sdk-go)"
+npm install --prefix . --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "$sdk_contract_dir"
+npm ci --prefix tools/typespec --ignore-scripts --no-audit --no-fund
+"""
+
+[tasks."typespec:check"]
+description = "Compile TypeSpec contracts and check the committed event examples"
+env = { NPM_CONFIG_OFFLINE = "true" }
+run = "npm run check --prefix tools/typespec"
+
 [tasks."check:static"]
-description = "Check lint, vet, formatting, and release builds with the prepared Web assets"
+description = "Check TypeSpec, lint, vet, formatting, and release builds with the prepared Web assets"
 run = [
   { task = "validate-harness" },
+  { task = "typespec:check" },
   { task = "lint" },
   { task = "superagent:vet" },
   { task = "build:checked" },
