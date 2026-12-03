@@ -116,6 +116,10 @@ func run(args []string) int {
 	_ = os.Stdin.SetReadDeadline(deadline)
 	_ = os.Stdout.SetWriteDeadline(deadline)
 
+	var output io.Writer = os.Stdout
+	if path := os.Getenv("MASS_TESTPEER_UNSUBSCRIBE_GATE"); path != "" && *provider == "codex" && document.Provenance == "synthetic" {
+		output = &unsubscribeGate{Writer: output, ctx: ctx, path: path}
+	}
 	if claimSession || resumeSession {
 		cwd, cwdErr := os.Getwd()
 		if cwdErr != nil {
@@ -128,7 +132,7 @@ func run(args []string) int {
 			err = replay.RunClaim(ctx, document, limits, os.Stdin, os.Stdout, assignedSessionID, cwd)
 		}
 	} else {
-		err = replay.Run(ctx, document, limits, os.Stdin, os.Stdout, assignedSessionID)
+		err = replay.Run(ctx, document, limits, os.Stdin, output, assignedSessionID)
 	}
 	if err == nil {
 		if *receipt != "" {
@@ -146,6 +150,45 @@ func run(args []string) int {
 		return exitCanceled
 	default:
 		return exitFailure
+	}
+}
+
+type unsubscribeGate struct {
+	io.Writer
+	ctx  context.Context
+	path string
+}
+
+func (gate *unsubscribeGate) Write(frame []byte) (int, error) {
+	if gate.path == "" {
+		return gate.Writer.Write(frame)
+	}
+	var response struct {
+		Result struct{ Status string }
+	}
+	if err := json.Unmarshal(frame, &response); err != nil {
+		return 0, err
+	}
+	if response.Result.Status != "unsubscribed" {
+		return gate.Writer.Write(frame)
+	}
+	if err := os.WriteFile(gate.path+".ready", nil, 0o600); err != nil {
+		return 0, err
+	}
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := os.Stat(gate.path); err == nil {
+			gate.path = ""
+			return gate.Writer.Write(frame)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return 0, err
+		}
+		select {
+		case <-gate.ctx.Done():
+			return 0, fmt.Errorf("waiting to release Codex unsubscribe response: %w", gate.ctx.Err())
+		case <-ticker.C:
+		}
 	}
 }
 
