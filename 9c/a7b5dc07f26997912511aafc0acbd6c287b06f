@@ -1,0 +1,32 @@
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_4cc0f5eefc50db::t_1b221bdf1c25b5 114-115,117-119
+superagent/pkg/core/server.go
+  s_4cc0f5eefc50db::t_1b221bdf1c25b5 7,221,225,231,238,242,244-253
+superagent/internal/watchdogfixture/process_test.go
+  s_4cc0f5eefc50db::t_265799e7b87355 1-41,43-46
+  s_4cc0f5eefc50db::t_7eeafcff39e056 42
+superagent/internal/watchdogfixture/watchdog_test.go
+  s_4cc0f5eefc50db::t_265799e7b87355 1-49
+superagent/internal/watchdogfixture/process.go
+  s_4cc0f5eefc50db::t_7eeafcff39e056 130-132,136-140,205,211
+  s_4cc0f5eefc50db::t_1b221bdf1c25b5 7,10,21-25,30-37,40,45-53,59-89,100-104,108-111,116,118,120-129,133-135,141-161,163-164,166,201
+superagent/internal/watchdogfixture/watchdog.go
+  s_4cc0f5eefc50db::t_1b221bdf1c25b5 9,41-54,67-82,84-85,87-88,174-183
+  s_4cc0f5eefc50db::t_7eeafcff39e056 83,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ca7b5dc07f26997912511aafc0acbd6c287b06f",
+  "prompts": {},
+  "sessions": {
+    "s_4cc0f5eefc50db": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c38-91e7-7b83-9c22-c3238554c5ea",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
