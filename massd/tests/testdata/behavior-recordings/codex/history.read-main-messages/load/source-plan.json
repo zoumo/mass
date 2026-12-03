@@ -1,0 +1,17 @@
+{
+  "agentType": "codex",
+  "caseId": "history.read-main-messages",
+  "cliVersion": "codex-cli 0.172.0",
+  "consumerBehavior": {
+    "case": "history.read-main-messages",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-043",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "8a72beee9f07b3b4d8600a43226972b951dc59c7a9e9eee226664985cc8694a3"
+  },
+  "consumerPhase": "load",
+  "driverProfile": "consumer",
+  "model": "gpt-6.2-sol",
+  "project": "/private/var/tmp/mass-behavior-2918968554/project",
+  "version": 1
+}

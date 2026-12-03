@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -83,6 +84,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	if plan.Case == cancelCommandKey {
 		verifyNativeCommandCancellation(t, material, index)
 	}
+	if plan.Provider == "codex" && plan.Case == allowCommandKey {
+		verifyNativeCommandApproval(t, material, index)
+	}
 	var startup map[string]string
 	readJSON(t, startupPath, &startup)
 	count := 0
@@ -93,6 +97,11 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	claudeInitRequests := 0
 	var claudeSnapshot any
 	var starts, resumes []map[string]any
+	threadRequests := make(map[string]string)
+	threadReplies := make(map[string]map[string]any)
+	savedItemRequests := make(map[string]bool)
+	var mcpStarted, mcpCompleted, mcpReplied bool
+	var mcpTurn string
 	var config nativeConfigTrace
 	effort := claudeEffortTrace{requests: make(map[string]string)}
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
@@ -105,37 +114,78 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 				config.observe(direction, frame, plan)
 			}
 		}
-		if direction != "c2s" {
-			if direction == "s2c" && plan.Provider == "claude" {
-				var event struct {
-					Type      string `json:"type"`
-					Subtype   string `json:"subtype"`
-					SessionID string `json:"session_id"`
-					Model     string `json:"model"`
-					Cwd       string `json:"cwd"`
+		if direction == "s2c" && plan.Provider == "claude" {
+			var event struct {
+				Type      string `json:"type"`
+				Subtype   string `json:"subtype"`
+				SessionID string `json:"session_id"`
+				Model     string `json:"model"`
+				Cwd       string `json:"cwd"`
+			}
+			require.NoError(t, json.Unmarshal(raw, &event))
+			if event.Type == "result" {
+				claudeResults++
+			}
+			if event.Type == "system" && event.Subtype == "init" {
+				require.Equal(t, index.Facts.SessionID, event.SessionID)
+				require.True(t, sameNativePath(plan.Project, event.Cwd))
+				if plan.OtherModel == "" {
+					require.Equal(t, plan.Model, event.Model)
 				}
-				require.NoError(t, json.Unmarshal(raw, &event))
-				if event.Type == "result" {
-					claudeResults++
-				}
-				if event.Type == "system" && event.Subtype == "init" {
-					require.Equal(t, index.Facts.SessionID, event.SessionID)
-					require.True(t, sameNativePath(plan.Project, event.Cwd))
-					if plan.OtherModel == "" {
-						require.Equal(t, plan.Model, event.Model)
-					}
-					claudeInitialized = true
-				}
+				claudeInitialized = true
 			}
 			return
 		}
 		var wire struct {
+			ID      any            `json:"id"`
 			Type    string         `json:"type"`
 			Method  string         `json:"method"`
 			Params  map[string]any `json:"params"`
 			Request map[string]any `json:"request"`
+			Result  map[string]any `json:"result"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &wire))
+		if direction == "s2c" && plan.Provider == "codex" {
+			if request := threadRequests[nativeRequestID(wire.ID)]; request != "" {
+				require.Equal(t, index.Facts.SessionID, object(wire.Result, "thread")["id"], "native %s identity", request)
+				threadReplies[request] = wire.Result
+			}
+			if savedItemRequests[nativeRequestID(wire.ID)] {
+				items, _ := wire.Result["data"].([]any)
+				readEvidence = readEvidence || len(items) > 0
+			}
+			if plan.MCP != nil {
+				item := object(wire.Params, "item")
+				if item["type"] == "mcpToolCall" && item["id"] == index.Facts.ToolCallID {
+					require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+					require.Equal(t, plan.MCP.Name, item["server"])
+					require.Equal(t, behaviorToolName, item["tool"])
+					require.Equal(t, behaviorToolArgument, object(item, "arguments")["value"])
+					switch wire.Method {
+					case "item/started":
+						mcpTurn, _ = wire.Params["turnId"].(string)
+						require.NotEmpty(t, mcpTurn)
+						mcpStarted = true
+					case "item/completed":
+						require.True(t, mcpStarted)
+						require.Equal(t, mcpTurn, wire.Params["turnId"])
+						require.Equal(t, "completed", item["status"])
+						result, err := json.Marshal(item["result"])
+						require.NoError(t, err)
+						require.Contains(t, string(result), plan.Marker)
+						mcpCompleted = true
+					}
+				}
+				if mcpCompleted && wire.Method == "item/completed" && wire.Params["threadId"] == index.Facts.SessionID &&
+					wire.Params["turnId"] == mcpTurn && item["type"] == "agentMessage" {
+					reply, _ := item["text"].(string)
+					mcpReplied = mcpReplied || strings.Contains(reply, plan.Marker)
+				}
+			}
+		}
+		if direction != "c2s" {
+			return
+		}
 		if plan.Provider == "claude" && wire.Request["subtype"] == "initialize" {
 			claudeInitRequests++
 			claudeSnapshot = wire.Request["systemPromptSnapshot"]
@@ -143,13 +193,21 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		switch wire.Method {
 		case "thread/start":
 			starts = append(starts, wire.Params)
+			threadRequests[nativeRequestID(wire.ID)] = wire.Method
 		case "thread/resume":
 			resumes = append(resumes, wire.Params)
+			threadRequests[nativeRequestID(wire.ID)] = wire.Method
 		case "thread/read":
-			readEvidence = readEvidence || wire.Params["includeTurns"] == true
+			if wire.Params["includeTurns"] == true {
+				require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+				readEvidence = true
+			}
 		case "thread/turns/list":
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
 			readEvidence = true
+		case "thread/items/list":
+			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
+			savedItemRequests[nativeRequestID(wire.ID)] = true
 		case "turn/start", "turn/steer":
 			count++
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
@@ -225,11 +283,17 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	if phase == "open" {
 		require.Len(t, starts, 1)
 		require.Equal(t, plan.Model, starts[0]["model"])
+		require.Equal(t, plan.Model, threadReplies["thread/start"]["model"], "native model readback at open")
+		if plan.Effort != "" {
+			require.Equal(t, plan.Effort, object(starts[0], "config")["model_reasoning_effort"])
+			require.Equal(t, plan.Effort, threadReplies["thread/start"]["reasoningEffort"])
+		}
 	}
 	if phase == "load" || plan.Case == "session.resume-with-context" || plan.Case == "config.replace-system-instruction-at-resume" {
 		if plan.Case != "history.read-main-messages" || phase == "load" {
 			require.Len(t, resumes, 1)
 			require.Equal(t, index.Facts.SessionID, resumes[0]["threadId"])
+			require.NotEmpty(t, threadReplies["thread/resume"], "native resume reply")
 		}
 	}
 	if phase == "load" {
@@ -244,11 +308,74 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		}
 	}
 	if plan.MCP != nil {
+		require.NotEmpty(t, index.Facts.ToolCallID)
+		require.True(t, mcpStarted && mcpCompleted && mcpReplied, "native MCP call, result, and assistant reply must match the MASS tool ID and one native turn")
 		data, err := json.Marshal(starts[0])
 		require.NoError(t, err)
 		require.Contains(t, string(data), behaviorMCPName)
 		require.Contains(t, string(data), plan.MCP.Command+plan.MCP.URL)
 	}
+}
+
+func verifyNativeCommandApproval(t *testing.T, material string, index behaviorExport) {
+	t.Helper()
+	itemID := index.Facts.ToolCallID
+	require.NotEmpty(t, itemID)
+	var requestID, turnID string
+	var answered, resolved, result, response, completed bool
+	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
+		var frame map[string]any
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		kind := frame["method"]
+		params := object(frame, "params")
+		item := object(params, "item")
+		switch {
+		case direction == "s2c" && kind == "item/commandExecution/requestApproval":
+			require.Empty(t, requestID)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, itemID, params["itemId"])
+			cwd, _ := params["cwd"].(string)
+			require.True(t, sameNativePath(index.Plan.Project, cwd))
+			require.Contains(t, []any{allowCommand, "/bin/zsh -lc '" + allowCommand + "'", "/bin/bash -lc '" + allowCommand + "'"}, params["command"])
+			requestID = nativeRequestID(frame["id"])
+			require.NotEmpty(t, requestID)
+			turnID, _ = params["turnId"].(string)
+			require.NotEmpty(t, turnID)
+		case direction == "c2s" && kind == nil && requestID != "" && nativeRequestID(frame["id"]) == requestID:
+			require.Equal(t, "accept", object(frame, "result")["decision"])
+			answered = true
+		case direction == "s2c" && kind == "serverRequest/resolved":
+			require.True(t, answered)
+			require.Equal(t, requestID, nativeRequestID(params["requestId"]))
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			resolved = true
+		case direction == "s2c" && kind == "item/completed" && item["type"] == "commandExecution":
+			require.True(t, resolved)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, turnID, params["turnId"])
+			require.Equal(t, itemID, item["id"])
+			require.Equal(t, "completed", item["status"])
+			exitCode, ok := item["exitCode"].(float64)
+			require.True(t, ok)
+			require.Zero(t, exitCode)
+			output, _ := item["aggregatedOutput"].(string)
+			require.Equal(t, allowCommandMarker, strings.TrimSpace(output))
+			result = true
+		case direction == "s2c" && kind == "item/completed" && item["type"] == "agentMessage" && item["text"] == allowCommandReply:
+			require.True(t, result)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			require.Equal(t, turnID, params["turnId"])
+			response = true
+		case direction == "s2c" && kind == "turn/completed":
+			require.True(t, response)
+			require.Equal(t, index.Facts.SessionID, params["threadId"])
+			turn := object(params, "turn")
+			require.Equal(t, turnID, turn["id"])
+			require.Equal(t, "completed", turn["status"])
+			completed = true
+		}
+	})
+	require.True(t, completed, "approved command and final response must complete in the same native turn")
 }
 
 func verifyNativeCommandCancellation(t *testing.T, material string, index behaviorExport) {
@@ -288,7 +415,7 @@ func verifyNativeCommandCancellation(t *testing.T, material string, index behavi
 			require.LessOrEqual(t, inputs, 2)
 		case direction == "s2c" && frame.Method == "turn/started":
 			require.Equal(t, sessionID, p.ThreadID)
-			require.Equal(t, inputs-1, len(turns))
+			require.Len(t, turns, inputs-1)
 			require.NotEmpty(t, p.Turn.ID)
 			require.NotContains(t, turns, p.Turn.ID)
 			turns = append(turns, p.Turn.ID)

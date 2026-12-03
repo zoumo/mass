@@ -1,0 +1,15 @@
+{
+  "formatVersion": 3,
+  "sourcePlanSHA256": "91ce2e030ea239efd448e40deb4763ec508f2171a4828bb052860813dbec37a9",
+  "id": "b802a053f13f853e526621d4e018c34c",
+  "kind": "capture",
+  "action": "record",
+  "provenance": "consumer",
+  "planSHA256": "e44b7364e16a997480a85443cbce11318280dda13a343ecf9d3b40089c21c8bf",
+  "manifestSHA256": "d59edf1976ecebda61a8d0bf8c92534c7e63153be47e57373ecfafb29060ab3c",
+  "recordingSHA256": "a091b5ee3d0bf6d15f7876079d9ade5182586dd3dc0ca477977fc222a739ef75",
+  "connections": [
+    "main"
+  ],
+  "createdAt": "2026-12-03T13:07:52.367359Z"
+}

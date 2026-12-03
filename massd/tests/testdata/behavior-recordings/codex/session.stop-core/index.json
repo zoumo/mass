@@ -1,0 +1,51 @@
+{
+  "plan": {
+    "case": "session.stop-core",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-031",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-186622795/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "4cadd3a4cc7a432c1819caf85c55fe4206867ce5",
+  "recordedAt": "2026-12-03T12:57:41.855728Z",
+  "nativeVersion": "codex-cli 0.172.0",
+  "toolSHA256": {
+    "massd": "ef13d0f767e4d48d88d441758edf44da5eed8b88bcc04bdbc320013c2d88137c",
+    "native": "0e0c66f50074965a40cbd12f625b0a35963baf41bbd8c201a93e32fddbe2e073",
+    "replayPeer": "e5781ea17f8dfbadec0e1cb27bef3900aaa087d586e4acad2b243a78e7681790"
+  },
+  "files": {
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-57-22-01a23bfb-1d5f-7e80-aa8c-691037532335.jsonl": "059c90504e3418d8d70cbb479d2456aa729dbf7c16b0a6cd2b2d6828ace240a2",
+    "open/manifest.json": "a28c234e0182cced9d597c441e0229ceab107536cba82168d44720e8e1703667",
+    "open/material.json": "0f68a8cc43574b6c4e589a7123ae1193a49c5ee62dd2eb4a051d26bbfa5eedbf",
+    "open/plan.json": "e51c70828cdbc805a9f901fe136b5f2ea9ccf90d2566e5e7977c7ba632fc89e7",
+    "open/raw/manifest.json": "e5a05340743297cf3717f7d1e817137c12b661514e2712dccee30f87f3383a36",
+    "open/raw/raw.jsonl": "9d53a5d40e326e10e10b939b6e4af51a4311f89b192a0cf7033edea91af6643a",
+    "open/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "open/raw/transport.json": "4f55eabd1760d2c39b5d796755d5f52c7b30085906ea54a33a8878b3b750a199",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "20a309ae714ccee6dfc05707563fb950d44bbf1f0163fd54b64cdec34d2fa6f3"
+  },
+  "materials": {
+    "open": "e7501cd1da2b098d97aabdfd77b96003"
+  },
+  "facts": {
+    "sessionId": "01a23bfb-1d5f-7e80-aa8c-691037532335",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Reply exactly MASS_BEHAVIOR_FIRST_6784."
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_FIRST_6784"
+      }
+    ],
+    "inputs": 1
+  }
+}

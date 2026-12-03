@@ -1,0 +1,61 @@
+{
+  "plan": {
+    "case": "config.switch-effort-between-turns",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-027",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-3699281814/project",
+    "model": "auto/deepseek-v4.1-flash-1017",
+    "effort": "low",
+    "otherEffort": "medium"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "4cadd3a4cc7a432c1819caf85c55fe4206867ce5",
+  "recordedAt": "2026-12-03T12:57:17.500564Z",
+  "nativeVersion": "codex-cli 0.172.0",
+  "toolSHA256": {
+    "massd": "ef13d0f767e4d48d88d441758edf44da5eed8b88bcc04bdbc320013c2d88137c",
+    "native": "0e0c66f50074965a40cbd12f625b0a35963baf41bbd8c201a93e32fddbe2e073",
+    "replayPeer": "e5781ea17f8dfbadec0e1cb27bef3900aaa087d586e4acad2b243a78e7681790"
+  },
+  "files": {
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-56-53-01a23bfa-ad4b-79c1-8af4-31997cf0873a.jsonl": "e4705ebf5aa282ce35f63a01aa757836ca93d25c96c1687dc8fd6f4e33f00391",
+    "open/manifest.json": "3ec7be24ffebb61e285877db35dac5a1bed841e873210b3f1e92573c2a87a261",
+    "open/material.json": "cac208934809873f45c00262f7cbf436068d2015fc23a23fa92304bc8aedb69c",
+    "open/plan.json": "865f16f56c262f56939ef53b6bc3fe32d04d40e08f7b447acf1b65561fdcca2a",
+    "open/raw/manifest.json": "a50a9e76af0176a8f7d187e85a024f1d423f41109e931afb61af77dc58724db1",
+    "open/raw/raw.jsonl": "30f90df673eedc8903cf5990a8708c9a6e86e6583ddbdb74cc796607078856fd",
+    "open/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "open/raw/transport.json": "c93a865f17888c97062171fbd38a81eae68e9fce469d2bde42bcf35d2cb917d7",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "029daac8af4dca33526e416172ee59dd5575bec254a7317037ca53894c08b449"
+  },
+  "materials": {
+    "open": "211f22509585f1f082b76c233a865bf1"
+  },
+  "facts": {
+    "sessionId": "01a23bfa-ad4b-79c1-8af4-31997cf0873a",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Reply exactly MASS_BEHAVIOR_FIRST_6784."
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_FIRST_6784"
+      },
+      {
+        "role": "user",
+        "text": "Reply exactly MASS_BEHAVIOR_SECOND_413A."
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_SECOND_413A"
+      }
+    ],
+    "inputs": 2
+  }
+}

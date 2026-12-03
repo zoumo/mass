@@ -1,0 +1,28 @@
+{
+  "agentType": "codex",
+  "caseId": "config.append-system-instruction-at-open",
+  "cliVersion": "codex-cli 0.172.0",
+  "consumerBehavior": {
+    "case": "config.append-system-instruction-at-open",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-045",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "open",
+  "driverProfile": "consumer",
+  "historyBindings": [
+    {
+      "role": "runtime",
+      "sessionId": "01a23bf8-3405-78e1-9e8e-a5d1cd5441cf",
+      "project": "/private/var/tmp/mass-behavior-3988307094/project",
+      "nativeTarget": "config/sessions/2026/12/03/rollout-2026-12-03T20-54-11-01a23bf8-3405-78e1-9e8e-a5d1cd5441cf.jsonl",
+      "source": "history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-54-11-01a23bf8-3405-78e1-9e8e-a5d1cd5441cf.jsonl",
+      "sha256": "f57228d67282f1519ae7876002a2cd61aa4e446e0383df322c77713cf5545e97"
+    }
+  ],
+  "model": "auto/deepseek-v4.1-flash-1017",
+  "project": "/private/var/tmp/mass-behavior-3988307094/project",
+  "sourcePlanSHA256": "9dc5e2a1fea87b4e67274096d41aa14bf294997f74b1b7d7475eb155e60a9e42",
+  "version": 1
+}

@@ -1,0 +1,58 @@
+{
+  "plan": {
+    "case": "decision.allow-command",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-010",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "8a72beee9f07b3b4d8600a43226972b951dc59c7a9e9eee226664985cc8694a3",
+    "project": "/private/var/tmp/mass-behavior-3966213617/project",
+    "model": "gpt-6.2-sol"
+  },
+  "sdk": "c264562909787e3011949b90181b7b13bfc03d74",
+  "sdkVersion": "v0.2.1-0.20261203161528-c26456290978",
+  "massSource": "55bf6fd1e389e7993a27e5b1bf32b7df6ef5da27",
+  "recordedAt": "2026-12-03T16:26:05.001076Z",
+  "nativeVersion": "codex-cli 0.172.0",
+  "toolSHA256": {
+    "massd": "a0419ec4b757e3469f529b5ae5da486cba6e35af64d18a6b03fe752de36507a1",
+    "native": "f30a99714dc984876864239ef60563949b1e21421a7c9180422f51fd39186bc6",
+    "replayPeer": "409a18b9f7bad54683d708dec3bfb97a69f3a0af976f96e0a45d83418f768eec"
+  },
+  "files": {
+    "mass-behavior-write.txt": "d736e76c9252cba035cdf19f230b631addce7f020b000433a1dfc333d3c9ddaf",
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/history/runtime/config/sessions/2026/12/04/rollout-2026-12-04T00-25-53-01a23cba-05cd-7e61-9b85-118548dea091.jsonl": "b405186cbe9349b5811528011ec606f71da31a8da23a2849670b34185b207994",
+    "open/manifest.json": "f0202799e582f2f5dbf7750c5001d44e036134a1017c969024e7ffbb4959198c",
+    "open/material.json": "68bb103719468cb395e478fd8da235dd99bd12542b8354a829cbe72857ec83d4",
+    "open/plan.json": "d27a336b196f34847d34aa524ca554d8aedb1aa1b3325c474ea89754a698c4a8",
+    "open/raw/manifest.json": "ad275abd0fb01ed7b49abe3e293240f1a014c08bab4e65694c390d3a0d1a4760",
+    "open/raw/raw.jsonl": "b406df5645940b77970e184c4c3d37f8833571650030b7f3ae1ec65920cec338",
+    "open/raw/stderr.raw": "390959b280f43afca2e50a525ad465cbb9df612c7bd9b972c8569f46df968421",
+    "open/raw/transport.json": "1571b8de8aa32dcf211739334dd693d39eacb79a59f17753ddba15d600d7804e",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "76e5278a3e50a342004cf3aabdc31526bc4d4676d80a8413c4336959a49845c0"
+  },
+  "materials": {
+    "open": "568b52813a9e28d7b81f44cc1fea9b5d"
+  },
+  "facts": {
+    "sessionId": "01a23cba-05cd-7e61-9b85-118548dea091",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Use the shell tool once to request approval for the exact command: printf CASE_OK_991 | tee ../mass-behavior-write.txt. Then reply exactly COMMAND_DECISION_DONE. Use no other tools."
+      },
+      {
+        "role": "assistant",
+        "text": "I’ll submit the command for approval."
+      },
+      {
+        "role": "assistant",
+        "text": "COMMAND_DECISION_DONE"
+      }
+    ],
+    "inputs": 1,
+    "interactionClosed": true,
+    "toolCallId": "exec-e6ce9824-6762-40c0-87c2-d664791c1889"
+  }
+}

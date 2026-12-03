@@ -104,6 +104,9 @@ consumption, EOF, and cleanup must pass. Keep private diagnostic directories
 outside the registry. On failure, inspect the reported scratch directory
 and the last stage in `diagnosis.json`.
 
+To save a selected export's offline replay receipts, set
+`MASS_BEHAVIOR_REPLAY_EVIDENCE` to a new absolute directory.
+
 Set `MASS_BEHAVIOR_COVERAGE` to a fresh absolute file to write the admission
 coverage table during `mise run massd:test:replay`. A registered material
 still needs a passing replay for the current execution.
