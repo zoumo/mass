@@ -11,9 +11,6 @@ const (
 	RecordingSDKVersion = "v0.0.0-20261105065348-5edf8b62e963"
 	// ReplayVersion identifies the Replay library in the SDK module.
 	ReplayVersion = RuntimeSDKVersion
-	// Replay requires the pinned commit identity when go test omits module metadata.
-	replayRevision   = "c294f8b598ce187cdecbee5a185dc766c8a0959d"
-	replayCommitTime = "2026-12-03T03:44:08Z"
 	// ClaudeRecordingTestifyVersion identifies the tool that captured the active Claude fixtures.
 	ClaudeRecordingTestifyVersion = "v0.2.1"
 	// RecordingTestifyVersion is the immutable provenance of checked-in fixtures.
