@@ -82,7 +82,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
 | `session archive TARGET` | 无专属参数 | 设置 MASS 归档标记，返回 Session 快照 |
 | `session unarchive TARGET` | 无专属参数 | 清除 MASS 归档标记，返回 Session 快照 |
-| `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE` | 恢复原身份，可显式提交一次新输入；失败不新建替代 |
+| `session resume TARGET` | 可选互斥 `--text TEXT` 或 `--input-file FILE`，可选 `--system-prompt TEXT` | 恢复原身份，可显式提交一次新输入；失败不新建替代 |
 | `session close TARGET` | 无业务请求体 | 请求关闭目标并输出返回的 Session |
 | `session prompt TARGET` | 必填 `--text TEXT` | 首版只发送文本，返回 InputReceipt；不支持文件或 JSON 输入（已确认） |
 | `session cancel TARGET` | 无业务请求体 | 固定接纳时工作并请求取消，返回 CancelReceipt |
@@ -97,7 +97,7 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
-session resume 不提供 tools/mcpServers flag；服务端按[恢复合同](../service/session.md#恢复)处理配置。
+`session resume --system-prompt` 仅覆盖本次附着的追加指令，显式空字符串清空本次追加值。服务端按[恢复合同](../service/session.md#恢复)处理保存的配置。
 
 session prompt 的首版输入范围已确认：仅提供 --text TEXT，将文本构造为 SessionInput 中的一个 text ContentBlock；不提供 --input-file、--input-json、多模态内容输入或隐式 stdin 读取。此限制属于 CLI 首版范围，不缩减 Service/JSON-RPC 的 SessionInput 合同。answer 延后讨论，首版不暴露命令，不将先前建议的参数作为已确认合同。
 
@@ -213,7 +213,7 @@ load 成功退出表示[异步 load](../service/load.md) 已接纳，输出 load
 
 session create/load 增加可选 `--model VALUE` 与 `--effort VALUE`，映射到初始 config，
 非空值原样传递，显式空字符串按 SDK 省略；非法 UTF-8/NUL 在请求前拒绝。
-load 保存本次显式值；resume 使用持久初始值，不提供配置覆盖 flags。
+load 保存本次显式值。resume 使用持久的初始 model 和 effort。
 Runtime 不增加 model/effort 默认值。
 
 `session set-config TARGET --id model|effort --value VALUE` 使用既有 TARGET 寻址；

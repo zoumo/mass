@@ -124,6 +124,8 @@ type SessionCreated struct {
 }
 
 type SessionResume struct {
+	// SystemPrompt overrides the saved additional instructions for this attachment.
+	SystemPrompt *string        `json:"systemPrompt,omitempty"`
 	InitialInput *runtime.Input `json:"initialInput,omitempty"`
 }
 

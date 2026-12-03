@@ -40,7 +40,7 @@ func TestLegacyInputChecksOnlyTheSubmissionUUID(t *testing.T) {
 }
 
 func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
-	binding := replayBinding{captured: capturedUUID}
+	binding := replayBinding{captured: []string{capturedUUID}}
 	var input bytes.Buffer
 	require.NoError(t, binding.forwardInput(strings.NewReader(clientUser+"\n"), &input))
 	require.Equal(t, strings.ReplaceAll(clientUser, liveUUID, capturedUUID)+"\n", input.String())
@@ -55,7 +55,7 @@ func TestFreshReplayBindsOnlyProvenUserReferences(t *testing.T) {
 		strings.ReplaceAll(echo, capturedUUID, liveUUID) + "\n" + unrelated + "\n" + unlinked + "\n"
 	require.Equal(t, want, output.String())
 
-	unbound := replayBinding{captured: capturedUUID}
+	unbound := replayBinding{captured: []string{capturedUUID}}
 	require.ErrorContains(t, unbound.forwardOutput(strings.NewReader(echo+"\n"), io.Discard), "before user input")
 }
 
@@ -119,4 +119,22 @@ func TestAdapterRejectsInvalidTailEvenWhenChildAcceptsEOF(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBehaviorAdapterSupportsReadOnlyAndMultipleInputs(t *testing.T) {
+	readOnly := replayBinding{captured: []string{}}
+	require.NoError(t, readOnly.forwardInput(strings.NewReader(""), io.Discard))
+	require.ErrorContains(t, readOnly.forwardInput(strings.NewReader(clientUser+"\n"), io.Discard), "unexpected Claude user input")
+
+	const otherCaptured = "abcd1234-1234-4c30-816f-aabbccddeeff"
+	const otherLive = "ffff1234-1234-4c30-816f-aabbccddeeff"
+	binding := replayBinding{captured: []string{capturedUUID, otherCaptured}}
+	input := clientUser + "\n" + strings.ReplaceAll(clientUser, liveUUID, otherLive) + "\n"
+	require.NoError(t, binding.forwardInput(strings.NewReader(input), io.Discard))
+	// A late echo for the first turn still refers to the first live submission.
+	first := `{"type":"user","uuid":"` + capturedUUID + `"}` + "\n"
+	second := `{"type":"user","uuid":"` + otherCaptured + `"}` + "\n"
+	var output bytes.Buffer
+	require.NoError(t, binding.forwardOutput(strings.NewReader(second+first), &output))
+	require.Equal(t, strings.ReplaceAll(second, otherCaptured, otherLive)+strings.ReplaceAll(first, capturedUUID, liveUUID), output.String())
 }

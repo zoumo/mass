@@ -39,13 +39,15 @@ func TestSessionOnlyOptionsDoNotPinRecoveryTargeting(t *testing.T) {
 	address := runtime.Address{Namespace: "one", SessionName: "demo"}
 	empty := []runtime.MCPServer{}
 	initial := runtime.SessionSpec{
-		Cwd:        "/work",
-		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
-		MCPServers: &empty,
+		Cwd:          "/work",
+		SystemPrompt: "saved",
+		Tools:        &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
+		MCPServers:   &empty,
 	}
 	require.NoError(t, v.Save("native", address, initial, map[string]string{"id": "native"}))
 
 	changed := initial
+	changed.SystemPrompt = "override"
 	changed.Tools = &runtime.ToolOptions{Elicitation: runtime.Bool(true)}
 	changed.MCPServers = &[]runtime.MCPServer{{Name: "remote", Type: "http", URL: "https://example.invalid/mcp"}}
 	_, err := v.Load("native", address, changed)

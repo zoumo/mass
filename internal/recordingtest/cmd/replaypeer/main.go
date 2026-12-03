@@ -13,9 +13,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/zoumo/agent-sdk-go/replay"
 	"golang.org/x/sys/unix"
 
+	"github.com/zoumo/mass/internal/recordingtest/mcpfixture"
 	"github.com/zoumo/mass/internal/testpeer/rawjson"
 )
 
@@ -32,6 +34,15 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	if len(args) < 2 {
 		return errors.New("expected replay action and fixture directory")
+	}
+	if args[0] == "launch-native" {
+		return launchNative(args[1:])
+	}
+	if args[0] == "mcp-fixture" {
+		if len(args) != 3 {
+			return errors.New("expected MCP marker and evidence file")
+		}
+		return mcpfixture.New(args[1], args[2], "stdio").Run(ctx, &mcp.StdioTransport{})
 	}
 	fixture, err := replay.Open(args[1])
 	if err != nil {
@@ -57,13 +68,15 @@ func run(ctx context.Context, args []string) error {
 	case "mock":
 		// The daemon's native startup arguments are for a real Agent. The
 		// library checks the protocol frames sent to this peer.
-		return mock(ctx, fixture)
+		return mock(ctx, fixture, true)
+	case "strict-mock":
+		return mock(ctx, fixture, false)
 	default:
 		return fmt.Errorf("unknown replay action %q", args[0])
 	}
 }
 
-func mock(ctx context.Context, fixture *replay.Fixture) error {
+func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool) error {
 	input, err := pollablePipe(os.Stdin)
 	if err != nil {
 		return err
@@ -74,6 +87,16 @@ func mock(ctx context.Context, fixture *replay.Fixture) error {
 		return err
 	}
 	defer output.Close()
+	if !legacyConfigRead {
+		run, err := fixture.StartMockAgent(ctx, replay.MockAgentOptions{}, replay.StartMockAgentStreams{
+			Reader: input, Writer: output, Stderr: os.Stderr,
+		})
+		if run == nil {
+			return err
+		}
+		_, waitErr := run.Wait(ctx)
+		return errors.Join(err, waitErr)
+	}
 	streams := newConfigReadRelay(input, output)
 	defer streams.Close()
 	// StartRuntime uses the native client's process transport. Its shutdown

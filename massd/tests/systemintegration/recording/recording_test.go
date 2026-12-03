@@ -23,3 +23,5 @@ func TestRecordClaudeBasic(t *testing.T) {
 func TestRecordClaudePermission(t *testing.T) {
 	recordingtest.RunRecordClaudePermission(t)
 }
+
+func TestRecordBehavior(t *testing.T) { recordingtest.RunRecordBehavior(t) }

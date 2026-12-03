@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-03
+
+- **v0.3.15** [Session 恢复](modules/service/session.md#恢复)接受仅本次附着使用的 `systemPrompt`。省略使用已保存的追加指令。
+
 ## 2026-12-01
 
 - **v0.3.14** Runtime 与 Session 状态采用 SDK 的结构化 `capabilities`。使用 `tools` 请求内置工具配置，使用 `effectiveTools` 报告实际结果。[工具选项](modules/runtime/session-defaults.md#tools)按字段合并，并通过 [massctl](modules/massctl/design.md) 的 `--tools-json` 配置。
