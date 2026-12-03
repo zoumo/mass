@@ -22,7 +22,11 @@ import (
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if len(os.Args) > 1 && os.Args[1] == "record-claude-effort" {
+		signals = signals[:1] // The effort recorder handles TERM after client EOF.
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), signals...)
 	err := run(ctx, os.Args[1:])
 	stop()
 	if err != nil {
@@ -49,22 +53,17 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "record":
+	case "record", "record-claude-effort":
 		if len(args) < 3 {
 			return errors.New("expected native Agent executable")
 		}
-		result, err := fixture.RecordAgent(ctx, replay.RecordAgentOptions{
+		options := replay.RecordAgentOptions{
 			Command: args[2], NativeArgs: args[3:],
-		}, replay.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
-		if err != nil {
-			return err
 		}
-		if result.ConnectionStatus != replay.ConnectionStatusPassed ||
-			result.ExecutionStatus != replay.ExecutionStatusPassed ||
-			!result.ExecutionComplete || !result.PublicationCommitted {
-			return fmt.Errorf("recording %s did not publish a complete capture", result.ExecutionID)
+		if args[0] == "record-claude-effort" {
+			return recordClaudeEffort(ctx, fixture, options)
 		}
-		return nil
+		return record(ctx, fixture, options, replay.Streams{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
 	case "mock":
 		// The daemon's native startup arguments are for a real Agent. The
 		// library checks the protocol frames sent to this peer.
@@ -74,6 +73,19 @@ func run(ctx context.Context, args []string) error {
 	default:
 		return fmt.Errorf("unknown replay action %q", args[0])
 	}
+}
+
+func record(ctx context.Context, fixture *replay.Fixture, options replay.RecordAgentOptions, streams replay.Streams) error {
+	result, err := fixture.RecordAgent(ctx, options, streams)
+	if err != nil {
+		return err
+	}
+	if result.ConnectionStatus != replay.ConnectionStatusPassed ||
+		result.ExecutionStatus != replay.ExecutionStatusPassed ||
+		!result.ExecutionComplete || !result.PublicationCommitted {
+		return fmt.Errorf("recording %s did not publish a complete capture", result.ExecutionID)
+	}
+	return nil
 }
 
 func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool) error {
