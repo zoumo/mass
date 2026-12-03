@@ -1,0 +1,25 @@
+internal/testpeer/build.go
+  s_4476eb827e8628::t_04be7ae3092087 17
+internal/recordingtest/versions.go
+  s_4476eb827e8628::t_04be7ae3092087 15-16
+go.mod
+  s_4476eb827e8628::t_cc717ce239c8a4 25
+go.sum
+  s_4476eb827e8628::t_31f994585459e5 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3015e8e4cd96a314e25748cf60d7904a56c26987",
+  "prompts": {},
+  "sessions": {
+    "s_4476eb827e8628": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b38-c71d-7142-9c0e-929d16cdf7b3",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
