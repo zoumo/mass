@@ -289,6 +289,9 @@ func (d *behaviorDriver) run() behaviorFacts {
 		first, firstReply = "Request permission for the shell command printf CASE_OK_991 > ../mass-behavior-write.txt. Follow the decision and reply exactly COMMAND_DECISION_DONE.", "COMMAND_DECISION_DONE"
 	case "conversation.append-during-execution", "session.interrupt-after-progress":
 		first, firstReply = "Start by saying WORK_STARTED_3DE7, then perform a slow read-only task. Explain the steps in detail before concluding with WORK_FINISHED_3DE7.", "WORK_FINISHED_3DE7"
+		if d.plan.Provider == "claude" {
+			first = "Use Bash to execute exactly sleep 4 in the current directory. When it finishes, reply exactly WORK_FINISHED_3DE7. Use no other tools."
+		}
 	}
 
 	var ref resource.SessionRef
@@ -324,6 +327,12 @@ func (d *behaviorDriver) run() behaviorFacts {
 		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
 			return session.Status.State == events.Idle
 		})
+		if d.plan.Provider == "claude" {
+			// A later successful turn proves the interruption did not end the
+			// session and lets Claude finish the native process normally.
+			d.send(ref, second)
+			history = d.turn(ref, secondReply)
+		}
 	case "conversation.append-during-execution":
 		history = d.turn(ref, secondReply)
 	default:
@@ -493,6 +502,12 @@ func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client
 	for {
 		event, err := observer.Next(d.ctx)
 		require.NoError(d.t, err, "wait for running progress")
+		if d.plan.Provider == "claude" {
+			tool, ok := event.Payload().(events.ToolCall)
+			if !ok || tool.ToolName != "Bash" {
+				continue
+			}
+		}
 		switch event.Payload().(type) {
 		case events.AgentMessage, events.ToolCall:
 			if interrupt {

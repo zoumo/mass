@@ -84,6 +84,8 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	count := 0
 	readEvidence := false
 	claudeInitialized := false
+	claudeResults := 0
+	claudeInterrupted := false
 	var starts, resumes []map[string]any
 	var config nativeConfigTrace
 	readNativeProtocol(t, material, func(direction string, raw json.RawMessage) {
@@ -102,6 +104,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 					Cwd       string `json:"cwd"`
 				}
 				require.NoError(t, json.Unmarshal(raw, &event))
+				if event.Type == "result" {
+					claudeResults++
+				}
 				if event.Type == "system" && event.Subtype == "init" {
 					require.Equal(t, index.Facts.SessionID, event.SessionID)
 					require.True(t, sameNativePath(plan.Project, event.Cwd))
@@ -135,7 +140,15 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			require.Equal(t, index.Facts.SessionID, wire.Params["threadId"])
 		}
 		if wire.Type == "user" {
+			if plan.Provider == "claude" && plan.Case == "conversation.append-during-execution" && count == 1 {
+				require.Zero(t, claudeResults, "the second native input must arrive before the active turn result")
+			}
 			count++
+		}
+		if plan.Provider == "claude" && wire.Request["subtype"] == "interrupt" {
+			require.Equal(t, 1, count, "Claude must interrupt the first input")
+			require.Zero(t, claudeResults, "Claude must interrupt before the first result")
+			claudeInterrupted = true
 		}
 	})
 	want := index.Facts.Inputs
@@ -152,6 +165,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	require.Equal(t, want, count, "native business inputs in %s", phase)
 	config.assertChange(t, plan)
 	if plan.Provider == "claude" {
+		if plan.Case == "session.interrupt-after-progress" {
+			require.True(t, claudeInterrupted, "native Claude interrupt")
+		}
 		if want != 0 {
 			require.True(t, claudeInitialized, "native Claude session identity in %s", phase)
 		}
@@ -241,14 +257,15 @@ func (c *nativeConfigTrace) observe(direction string, wire map[string]any, plan 
 	}
 	response := object(wire, "response")
 	if c.request != "" && nativeRequestID(response["request_id"]) == c.request && response["subtype"] == "success" {
-		c.accepted = true
+		c.accepted = c.inputs == c.inputsAtRequest
 		if plan.OtherEffort != "" && object(response, "response")["applied"] == true {
 			c.observed = true
 		}
 	}
 	settings := object(params, "threadSettings")
 	if plan.OtherModel != "" {
-		if settings["model"] == plan.OtherModel || kind == "assistant" && object(wire, "message")["model"] == plan.OtherModel {
+		modelInitialized := kind == "system" && wire["subtype"] == "init" && wire["model"] == plan.OtherModel
+		if settings["model"] == plan.OtherModel || modelInitialized || kind == "assistant" && object(wire, "message")["model"] == plan.OtherModel {
 			c.observed = c.accepted && c.inputs > c.inputsAtRequest || c.accepted && settings["model"] == plan.OtherModel
 		}
 	}
