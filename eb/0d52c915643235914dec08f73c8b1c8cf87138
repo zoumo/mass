@@ -1,0 +1,27 @@
+massd/pkg/service/lifecycle.go
+  s_8e1fc0609a9e55::t_d61e80dcf38469 546-550,552
+massd/pkg/runtime/claude/driver.go
+  s_8e1fc0609a9e55::t_d61e80dcf38469 172,180,184,188-192,209-214,275-277,279-288
+massd/pkg/runtime/runtime.go
+  s_8e1fc0609a9e55::t_d61e80dcf38469 142-148
+massd/tests/testdata/integration/claude-continuity/main.go
+  s_8e1fc0609a9e55::t_6bc33329a6f977 37,48-50,64,92,109-112,166-170
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_8e1fc0609a9e55::t_6bc33329a6f977 1-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb0d52c915643235914dec08f73c8b1c8cf87138",
+  "prompts": {},
+  "sessions": {
+    "s_8e1fc0609a9e55": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-b095-7672-b81d-d93367a537f5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
