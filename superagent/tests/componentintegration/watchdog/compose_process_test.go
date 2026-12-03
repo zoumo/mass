@@ -107,22 +107,16 @@ func readWatchdogSnapshot(t *testing.T, endpoint string) core.WatchdogSnapshot {
 
 func startWatchdogCompose(t *testing.T, binary, path, peerDir string) (int, string, string, *watchdogfixture.Process) {
 	t.Helper()
-	stdout, err := os.CreateTemp(t.TempDir(), "startup-")
-	require.NoError(t, err)
-	defer stdout.Close()
-	stderr, err := os.CreateTemp(t.TempDir(), "logs-")
-	require.NoError(t, err)
-	defer stderr.Close()
 	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, "compose", "--config", path)
 	cmd.Env = append(os.Environ(), "PATH="+peerDir, "GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
-	cmd.Stdout, cmd.Stderr = stdout, stderr
 	process := watchdogfixture.StartProcess(t, cmd)
 	var ready struct{ Status, Endpoint string }
-	require.Eventually(t, func() bool {
-		data, _ := os.ReadFile(stdout.Name())
+	err := process.WaitReady(12*time.Second, 15*time.Millisecond, func() bool {
+		data, _ := os.ReadFile(process.StdoutPath)
 		return json.Unmarshal(data, &ready) == nil && ready.Status == "ready" && ready.Endpoint != ""
-	}, 12*time.Second, 15*time.Millisecond)
-	return cmd.Process.Pid, ready.Endpoint, stderr.Name(), process
+	})
+	require.NoError(t, err, "start Watchdog Compose")
+	return cmd.Process.Pid, ready.Endpoint, process.StderrPath, process
 }
 
 func awaitComposeTurn(t *testing.T, log string, count int) peerEvent {

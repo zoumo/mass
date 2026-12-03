@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -38,6 +39,20 @@ func BuildSuperagent(t *testing.T) string {
 
 func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	t.Helper()
+	config, server, served := startCore(t, external)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
+		defer cancel()
+		require.NoError(t, stopCore(ctx, server, served))
+	})
+	db, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close(), "close Watchdog fixture database connection") })
+	return server.Endpoint(), config.AdminTokenPath(), db
+}
+
+func startCore(t *testing.T, external bool) (core.Config, *core.Server, <-chan error) {
+	t.Helper()
 	dir := t.TempDir()
 	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
 	if external {
@@ -49,16 +64,28 @@ func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	require.NoError(t, err)
 	served := make(chan error, 1)
 	go func() { served <- server.Serve() }()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		require.NoError(t, server.Shutdown(ctx))
-		require.NoError(t, <-served)
-	})
-	db, err := sql.Open("sqlite", filepath.Join(dir, "core.sqlite")+"?_pragma=busy_timeout(5000)")
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return server.Endpoint(), config.AdminTokenPath(), db
+	return config, server, served
+}
+
+func stopCore(ctx context.Context, server *core.Server, served <-chan error) error {
+	shutdownErr := server.Shutdown(ctx)
+	var serveErr error
+	select {
+	case serveErr = <-served:
+	case <-ctx.Done():
+		select {
+		case serveErr = <-served:
+		default:
+			return errors.Join(shutdownErr, fmt.Errorf("wait for Watchdog fixture Core Serve to return: %w", ctx.Err()))
+		}
+	}
+	if serveErr != nil {
+		return errors.Join(shutdownErr, fmt.Errorf("watchdog fixture Core Serve returned: %w", serveErr))
+	}
+	if shutdownErr != nil {
+		return fmt.Errorf("watchdog fixture Core shutdown failed (Serve returned cleanly): %w", shutdownErr)
+	}
+	return nil
 }
 
 func SeedReports(t *testing.T, db *sql.DB) {
@@ -144,15 +171,16 @@ func Command(t *testing.T, binary, endpoint, tokenFile string, extra ...string) 
 
 func RunCLI(t *testing.T, binary, endpoint, tokenFile string, extra ...string) core.WatchdogResult {
 	t.Helper()
-	cmd := Command(t, binary, endpoint, tokenFile, extra...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
-	process := StartProcess(t, cmd)
-	require.NoError(t, process.Wait(150*time.Second))
-	require.Empty(t, stderr.String())
-	return DecodeResult(t, stdout.Bytes())
+	process := StartProcess(t, Command(t, binary, endpoint, tokenFile, extra...))
+	if err := process.Wait(150 * time.Second); err != nil {
+		t.Fatalf("wait for Watchdog CLI: %v%s", err, process.diagnostics())
+	}
+	stderr, err := os.ReadFile(process.StderrPath)
+	require.NoError(t, err)
+	require.Empty(t, string(stderr))
+	stdout, err := os.ReadFile(process.StdoutPath)
+	require.NoError(t, err)
+	return DecodeResult(t, stdout)
 }
 
 func DecodeResult(t *testing.T, output []byte) core.WatchdogResult {
