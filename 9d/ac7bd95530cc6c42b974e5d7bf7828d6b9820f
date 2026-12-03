@@ -1,0 +1,25 @@
+internal/recordingtest/versions.go
+  s_fed3a4e1d756c4::t_8492a28412a089 15-16
+go.mod
+  s_fed3a4e1d756c4::t_f5bc29950208c7 25
+internal/testpeer/build.go
+  s_fed3a4e1d756c4::t_8492a28412a089 17
+go.sum
+  s_fed3a4e1d756c4::t_e0421820c29668 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9dac7bd95530cc6c42b974e5d7bf7828d6b9820f",
+  "prompts": {},
+  "sessions": {
+    "s_fed3a4e1d756c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d1-feed-7f11-bfe4-d6284c2cf997",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
