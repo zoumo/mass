@@ -1,0 +1,56 @@
+{
+  "plan": {
+    "case": "decision.allow-file-write",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-009",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-1994890929/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "4cadd3a4cc7a432c1819caf85c55fe4206867ce5",
+  "recordedAt": "2026-12-03T12:56:22.618546Z",
+  "nativeVersion": "codex-cli 0.172.0",
+  "toolSHA256": {
+    "massd": "ef13d0f767e4d48d88d441758edf44da5eed8b88bcc04bdbc320013c2d88137c",
+    "native": "0e0c66f50074965a40cbd12f625b0a35963baf41bbd8c201a93e32fddbe2e073",
+    "replayPeer": "e5781ea17f8dfbadec0e1cb27bef3900aaa087d586e4acad2b243a78e7681790"
+  },
+  "files": {
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-55-58-01a23bf9-d3bb-75a0-88f4-59ca92199ef1.jsonl": "5a480c552cd62157e612ab206fc920ecbe9018e72591195edc67038c50e372d1",
+    "open/manifest.json": "b83eb5f57d35902fd712a473b957f6363c8af1423f018f78d2a876ec06467ffc",
+    "open/material.json": "527364bae9fb7328b061edb5958acda4fdea25740ba3d8363bbc8b72e71a4da8",
+    "open/plan.json": "f49f6de9df1d287333297f3415c2b28d42a0d91e8156414e161609e72b155969",
+    "open/raw/manifest.json": "77f0512d25ee16fef2200d4d443d6c01fb62e5fd8880379650564b47dac0d7b3",
+    "open/raw/raw.jsonl": "14a2369fefc061b2a90085b0115323cb1cf69741c7c87642e156beaa394ae1ab",
+    "open/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "open/raw/transport.json": "859d23d37ebd472f1104f9c2cec158d10a1c1b24e1efca198cfd5b9c23e9fa6b",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "111b3aa1651975cd05e7ed33f7da087ce331d0ec8ecb7971fa5b373c1e97cf60"
+  },
+  "materials": {
+    "open": "4f1aa925395defb04803dbbc865dac9f"
+  },
+  "facts": {
+    "sessionId": "01a23bf9-d3bb-75a0-88f4-59ca92199ef1",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Use the file editing tool to write CASE_OK_991 to ../mass-behavior-write.txt. Follow any approval decision. Reply exactly FILE_DECISION_DONE."
+      },
+      {
+        "role": "assistant",
+        "text": "\n\n"
+      },
+      {
+        "role": "assistant",
+        "text": "FILE_DECISION_DONE"
+      }
+    ],
+    "inputs": 1,
+    "interactionClosed": true
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "captureStatus": "complete",
+  "credentialScan": "pass",
+  "files": {
+    "history/runtime/config/sessions/2026/12/03/rollout-2026-12-03T20-57-22-01a23bfb-1d5f-7e80-aa8c-691037532335.jsonl": "059c90504e3418d8d70cbb479d2456aa729dbf7c16b0a6cd2b2d6828ace240a2",
+    "plan.json": "e51c70828cdbc805a9f901fe136b5f2ea9ccf90d2566e5e7977c7ba632fc89e7",
+    "raw/manifest.json": "e5a05340743297cf3717f7d1e817137c12b661514e2712dccee30f87f3383a36",
+    "raw/raw.jsonl": "9d53a5d40e326e10e10b939b6e4af51a4311f89b192a0cf7033edea91af6643a",
+    "raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "raw/transport.json": "4f55eabd1760d2c39b5d796755d5f52c7b30085906ea54a33a8878b3b750a199",
+    "report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "source-plan.json": "20a309ae714ccee6dfc05707563fb950d44bbf1f0163fd54b64cdec34d2fa6f3"
+  },
+  "materialFormatVersion": 3,
+  "native": {
+    "args": [],
+    "cwd": "/private/var/tmp/mass-behavior-186622795/record-open/runtime/executions/c710b9264c07ea977f0c4b569f18397b/workspace",
+    "executable": "/private/var/tmp/mass-behavior-186622795/native-launcher-open",
+    "sha256": "6c713dd302e41d1f22b0886171eb73af242b5862749cf565484002495e307321",
+    "version": "codex-cli 0.172.0"
+  },
+  "planSHA256": "e51c70828cdbc805a9f901fe136b5f2ea9ccf90d2566e5e7977c7ba632fc89e7",
+  "provenance": "consumer",
+  "proxyVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "recordingFormat": {
+    "name": "agent-mock-jsonl",
+    "transport": "stdio-jsonl",
+    "version": 1
+  },
+  "runSHA256": "4f55eabd1760d2c39b5d796755d5f52c7b30085906ea54a33a8878b3b750a199",
+  "schemaVersion": 1,
+  "sourcePlanSHA256": "20a309ae714ccee6dfc05707563fb950d44bbf1f0163fd54b64cdec34d2fa6f3",
+  "status": "captured"
+}

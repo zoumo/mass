@@ -1,0 +1,70 @@
+{
+  "plan": {
+    "case": "history.read-main-messages",
+    "provider": "codex",
+    "legacyCase": "SDK-CASE-043",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-3812295494/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "049ad60a42acf9fa8b6e2041741e9e46c23da6a4",
+  "recordedAt": "2026-12-03T13:11:51.458484Z",
+  "nativeVersion": "codex-cli 0.166.0",
+  "toolSHA256": {
+    "massd": "d0321cfb3c8d564b15decef8eb0e36b480bc3a617e08650e2846e418c82dfb5c",
+    "native": "39acf979729dd290f9a24ee38b2914e036c91b65952872e28ae2a6b88a7db7c1",
+    "replayPeer": "5af88abf0bc95c9b974ea09b6405867472d0551e7e2845d3fdafbbf7459e2a76"
+  },
+  "files": {
+    "load/manifest.json": "c30127622025ce9cf26e42a9079bdbf8d9bc741f5f7f2b3588fd2f37de339289",
+    "load/material.json": "bd4cdd86fdcdcdcdb1e6e7cd9cc93eb2eed81536c57c1e597017a0af80da209a",
+    "load/plan.json": "3da25b51afa54e8660fa0c8b611567f64021e091a5d78ca3d6f307fa52df02dc",
+    "load/raw/manifest.json": "47e694c07404bb2f3be1511e8554a99c67796ebbbbf23ad8fa5e1d43a97fd815",
+    "load/raw/raw.jsonl": "b35962a5a954e868464d0cba101517d98ae417a252191f0e749569c23b5ca7c8",
+    "load/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "load/raw/transport.json": "0be80f6e5bbc2fd36b347fdc618c34270aadfe4607a1e79b69122c37605541bb",
+    "load/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "load/source-plan.json": "d8e772cbba28d778e8bb8fdcc46aad0feb1f30ac284b0a57aba8094d6c535cb3",
+    "native-load.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "native-open.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "open/manifest.json": "3d0a00d532f16f5b6b74987ca7a9906af3ab3f0b9ec8afed25ec16f53f6f9509",
+    "open/material.json": "a02453b3b18d2409efaca8a922a30335d87b7bbcf611ea7d1301c9dcb85b6d2c",
+    "open/plan.json": "4487af034683a4bac834f744b1fcf90a45211a093a170b0569609469641aecc0",
+    "open/raw/manifest.json": "99da50afb16c289cadfa1a2f43469dc2c8531b02681af9a0e5401bb224ea094c",
+    "open/raw/raw.jsonl": "70506329617a4713e4e110c5259961ca4ef1e5e9b7c1f9d5c187478ecf3885c6",
+    "open/raw/stderr.raw": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "open/raw/transport.json": "f30177d4a6ae6a0742b6a1fa40d1c214a1258f960443d38c826cd67ce0e244a4",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "f1f68115d8be26f3de5bb2f702d32a38eae16cda6bda9b3797e3a61f77caa8ad"
+  },
+  "materials": {
+    "load": "c50cbf9817b1fd7b02d3ea5d1aee7a53",
+    "open": "60f0a1027d2d1f4659d4683b2afc1069"
+  },
+  "facts": {
+    "sessionId": "01a23c07-c2bd-7b02-b1d5-235169f449f5",
+    "messages": [
+      {
+        "role": "user",
+        "text": "Reply exactly MASS_HISTORY_ONE_F3CD."
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_HISTORY_ONE_F3CD"
+      },
+      {
+        "role": "user",
+        "text": "Reply exactly MASS_HISTORY_TWO_8B17."
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_HISTORY_TWO_8B17"
+      }
+    ],
+    "inputs": 2,
+    "loaded": true
+  }
+}
