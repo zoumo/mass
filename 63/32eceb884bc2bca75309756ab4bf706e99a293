@@ -1,0 +1,19 @@
+massd/tests/componentintegration/service/idle_session_close_test.go
+  s_fed3a4e1d756c4::t_fc1b1f6569efc0 627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6332eceb884bc2bca75309756ab4bf706e99a293",
+  "prompts": {},
+  "sessions": {
+    "s_fed3a4e1d756c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a239d1-feed-7f11-bfe4-d6284c2cf997",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
