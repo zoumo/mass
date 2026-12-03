@@ -298,8 +298,20 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				require.NoError(t, err)
 				opened, err := d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "healthy"}, runtime.SessionSpec{Cwd: work})
 				require.NoError(t, err)
-				_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+				if kind == "claude" {
+					readyCtx := fixture.Context(t)
+					for {
+						item, err := stream.Next(readyCtx)
+						require.NoError(t, err, "the startup idle event must precede the active submission")
+						if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+							break
+						}
+					}
+				}
+				submitted, err := d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 				require.NoError(t, err)
+				require.NotEmpty(t, submitted.Submission)
+				require.Equal(t, runtime.Bool(true), submitted.Acceptance.Sent)
 				// Known non-dispatch must allow an explicit, fresh attempt.
 				canceled, stop := context.WithCancel(context.Background())
 				stop()

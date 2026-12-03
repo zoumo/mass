@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -16,25 +18,74 @@ import (
 )
 
 type Process struct {
-	cmd     *exec.Cmd
-	done    chan struct{}
-	waitErr error // Published by closing done.
+	StdoutPath string
+	StderrPath string
+	cmd        *exec.Cmd
+	done       chan struct{}
+	waitErr    error // Published by closing done.
 }
 
 func StartProcess(t *testing.T, cmd *exec.Cmd) *Process {
 	t.Helper()
+	dir := t.TempDir()
+	stdout, err := os.Create(filepath.Join(dir, "stdout"))
+	require.NoError(t, err)
+	defer stdout.Close()
+	stderr, err := os.Create(filepath.Join(dir, "stderr"))
+	require.NoError(t, err)
+	defer stderr.Close()
+	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	require.NoError(t, cmd.Start())
-	process := &Process{cmd: cmd, done: make(chan struct{})}
+	process := &Process{StdoutPath: stdout.Name(), StderrPath: stderr.Name(), cmd: cmd, done: make(chan struct{})}
 	go func() {
 		process.waitErr = cmd.Wait()
 		close(process.done)
 	}()
-	t.Cleanup(func() { _ = process.Stop(t) })
+	t.Cleanup(func() {
+		select {
+		case <-process.done:
+		default:
+			if err := process.Stop(t); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	return process
 }
 
 var errFixtureWait = errors.New("fixture process wait timed out")
+
+func (p *Process) WaitReady(timeout, interval time.Duration, ready func() bool) error {
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-p.done:
+			return p.startupError(timeout)
+		case <-deadline.C:
+			return p.startupError(timeout)
+		case <-ticker.C:
+			if ready() {
+				return nil
+			}
+		}
+	}
+}
+
+func (p *Process) startupError(timeout time.Duration) error {
+	select {
+	case <-p.done:
+		if p.waitErr != nil {
+			return fmt.Errorf("fixture process exited before readiness: %w%s", p.waitErr, p.diagnostics())
+		}
+		return fmt.Errorf("fixture process exited before readiness: %s%s", p.cmd.ProcessState, p.diagnostics())
+	default:
+		return fmt.Errorf("fixture startup timed out after %s waiting for readiness%s", timeout, p.diagnostics())
+	}
+}
 
 func (p *Process) Wait(timeout time.Duration) error {
 	select {
@@ -47,26 +98,72 @@ func (p *Process) Wait(timeout time.Duration) error {
 
 func (p *Process) Stop(t *testing.T) error {
 	t.Helper()
+	return p.stop(t, 20*time.Second, 5*time.Second)
+}
+
+func (p *Process) stop(t *testing.T, termTimeout, killTimeout time.Duration) error {
+	t.Helper()
 	select {
 	case <-p.done:
-		return p.waitErr
+		if p.waitErr != nil {
+			return fmt.Errorf("fixture process already exited before SIGTERM: %w%s", p.waitErr, p.diagnostics())
+		}
+		return nil
 	default:
 	}
 	pids, err := fixtureProcessTree(p.cmd.Process.Pid)
 	if err != nil {
-		t.Errorf("cannot identify fixture descendants: %v", err)
+		t.Errorf("cannot identify fixture descendants before SIGTERM: %v%s", err, p.diagnostics())
 	}
-	defer ReleasePIDs(t, pids)
+	defer p.releasePIDs(t, pids)
 	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		t.Errorf("cannot stop fixture process: %v", err)
+		t.Errorf("cannot send SIGTERM to fixture process: %v%s", err, p.diagnostics())
 	}
-	if err := p.Wait(20 * time.Second); !errors.Is(err, errFixtureWait) {
-		return err
+	err = p.Wait(termTimeout)
+	if err == nil {
+		return nil
 	}
-	_ = p.cmd.Process.Kill()
-	err = p.Wait(5 * time.Second)
-	t.Errorf("fixture process exceeded shutdown timeout: %v", err)
-	return err
+	if !errors.Is(err, errFixtureWait) {
+		return fmt.Errorf("fixture process exited after SIGTERM: %w%s", err, p.diagnostics())
+	}
+	killErr := p.cmd.Process.Kill()
+	if killErr != nil && !errors.Is(killErr, os.ErrProcessDone) {
+		killErr = fmt.Errorf("send SIGKILL: %w", killErr)
+	} else {
+		killErr = nil
+	}
+	waitErr := p.Wait(killTimeout)
+	if waitErr != nil {
+		waitErr = fmt.Errorf("wait after SIGKILL: %w", waitErr)
+	}
+	return fmt.Errorf("fixture shutdown timed out after %s waiting for SIGTERM: %w%s",
+		termTimeout, errors.Join(err, killErr, waitErr), p.diagnostics())
+}
+
+func (p *Process) diagnostics() string {
+	return "\nstdout (last 8 KiB):\n" + diagnosticTail(p.StdoutPath) +
+		"\nstderr (last 8 KiB):\n" + diagnosticTail(p.StderrPath)
+}
+
+func diagnosticTail(path string) string {
+	const limit = 8 << 10
+	file, err := os.Open(path)
+	if err != nil {
+		return err.Error()
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err.Error()
+	}
+	output, err := io.ReadAll(io.NewSectionReader(file, max(0, info.Size()-limit), limit))
+	if err != nil {
+		return err.Error()
+	}
+	if len(output) == 0 {
+		return "(empty)"
+	}
+	return string(output)
 }
 
 func ParentPID(t *testing.T, pid int) int {
@@ -101,17 +198,17 @@ func fixtureProcessTree(root int) ([]int, error) {
 	return pids, nil
 }
 
-func ReleasePIDs(t *testing.T, pids []int) {
+func (p *Process) releasePIDs(t *testing.T, pids []int) {
 	t.Helper()
 	for _, pid := range pids {
 		if !fixturePIDReleased(pid) {
-			t.Errorf("fixture process %d remained after shutdown", pid)
+			t.Errorf("fixture process %d remained during descendant cleanup%s", pid, p.diagnostics())
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	}
 	for _, pid := range pids {
 		if !fixturePIDReleased(pid) {
-			t.Errorf("could not confirm release of fixture process %d", pid)
+			t.Errorf("could not confirm fixture process %d release after SIGKILL%s", pid, p.diagnostics())
 		}
 	}
 }

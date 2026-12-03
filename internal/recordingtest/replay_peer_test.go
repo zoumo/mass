@@ -2,9 +2,11 @@ package recordingtest
 
 import (
 	"context"
+	"debug/buildinfo"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -48,4 +50,26 @@ cat >/dev/null
 	require.NoError(t, err)
 	require.NotNil(t, fixture.Current)
 	require.Equal(t, fixture.Current.RecordingSHA256, hashFile(t, filepath.Join(output, "raw", "raw.jsonl")))
+	module := linkedSDKModule(t)
+	require.Equal(t, RuntimeSDKVersion, fixture.Tool.Version)
+	require.Equal(t, module.Version, fixture.Tool.Version)
+	require.Equal(t, module.Sum, fixture.Tool.ModuleSum)
+	require.Empty(t, fixture.Tool.ModuleRevision)
+	require.Empty(t, fixture.Tool.ModuleTime)
+}
+
+func linkedSDKModule(t *testing.T) *debug.Module {
+	t.Helper()
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	info, err := buildinfo.ReadFile(executable)
+	require.NoError(t, err)
+	for _, module := range info.Deps {
+		if module.Path == "github.com/zoumo/agent-sdk-go" {
+			require.Nil(t, module.Replace)
+			return module
+		}
+	}
+	t.Fatal("test binary does not link the Agent SDK")
+	return nil
 }

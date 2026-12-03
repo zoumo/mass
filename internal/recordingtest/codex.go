@@ -104,7 +104,6 @@ type harness struct {
 	t                  *testing.T
 	ctx                context.Context
 	root, peer, daemon string
-	replayIdentity     replay.EmbeddedIdentity
 	diagnostic         *diagnostic
 	phase              string
 }
@@ -135,7 +134,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, ctx: ctx, root: massdRoot(t), peer: filepath.Join(dir, "mass-replay-peer"), daemon: filepath.Join(dir, "massd")}
 	t.Cleanup(cancel)
 	h.buildFixture(h.peer, "mass-replay-peer", "../internal/recordingtest/cmd/replaypeer")
-	h.replayIdentity = requirePinnedSDK(t, h.peer)
+	requirePinnedSDK(t, h.peer)
 	h.buildFixture(h.daemon, "mass-integration/massd", "../cmd/massd")
 	requirePinnedSDK(t, h.daemon)
 	return h
@@ -148,7 +147,7 @@ func massdRoot(t *testing.T) string {
 	return filepath.Join(filepath.Dir(source), "..", "..", "massd")
 }
 
-func requirePinnedSDK(t *testing.T, executable string) replay.EmbeddedIdentity {
+func requirePinnedSDK(t *testing.T, executable string) {
 	t.Helper()
 	info, err := buildinfo.ReadFile(executable)
 	require.NoError(t, err)
@@ -165,10 +164,6 @@ func requirePinnedSDK(t *testing.T, executable string) replay.EmbeddedIdentity {
 	require.Equal(t, sdkModule, module.Path, "%s build info must include the Agent SDK", filepath.Base(executable))
 	require.Nil(t, module.Replace, "%s requires an unreplaced SDK module", filepath.Base(executable))
 	require.Equal(t, RuntimeSDKVersion, module.Version, "%s SDK version", filepath.Base(executable))
-	return replay.EmbeddedIdentity{
-		Version: module.Version, Sum: module.Sum, GoVersion: info.GoVersion,
-		Revision: replayRevision, Time: replayCommitTime,
-	}
 }
 
 func (h *harness) buildFixture(path, fixture, pkg string) {
@@ -289,7 +284,6 @@ func (h *harness) prepare(options replay.PrepareOptions, mode, expectedProject s
 	if h.diagnostic != nil {
 		h.diagnostic.phase("replay-prepare")
 	}
-	options.EmbeddedIdentity = &h.replayIdentity
 	fixture, err := replay.Prepare(options)
 	require.NoError(h.t, err)
 	require.Equal(h.t, replay.ToolSourceEmbedded, fixture.Tool.Source)
@@ -1475,7 +1469,7 @@ func RunRejectsInvalidMaterial(t *testing.T) {
 					}
 					session := filepath.Join(root, "session")
 					_, err = replay.Prepare(replay.PrepareOptions{
-						FixtureDir: session, Recording: material, EmbeddedIdentity: &h.replayIdentity,
+						FixtureDir: session, Recording: material,
 					})
 					require.Error(t, err)
 					if scenario == "hash-mismatch" {

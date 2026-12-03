@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
@@ -140,12 +141,16 @@ func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, in
 func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() {
 	t := lifecycleSuite.T()
 	dir := t.TempDir()
+	gate := filepath.Join(t.TempDir(), "release-unsubscribe")
 	svc, st := lifecycleService(t, dir)
 	createPath, work := fixture.NativeScenario(t, "codex", "lifecycle-create")
 	resumePath, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	// Both phases use the original workspace. Nothing is copied from personal data.
 	resumePath = fixture.ReplaceWorkspace(t, resumePath, work)
-	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": createPath}}
+	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+		"executable": mock, "scenario": createPath,
+		"env": testpeer.RuntimeEnv(map[string]string{"MASS_TESTPEER_UNSUBSCRIBE_GATE": gate}),
+	}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: spec})
 	require.NoError(t, err)
 	require.NoError(t, svc.DeleteRuntime("unused"))
@@ -154,6 +159,9 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	r, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: spec})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, r.Metadata.Generation)
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { assert.NoError(t, os.WriteFile(gate, nil, 0o600)) }) }
+	defer release()
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	// Service must reject deletion even without any Session references, without stopping.
@@ -190,19 +198,31 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	page2, err := svc.ListSessions(resource.SessionQuery{After: page.Next, Limit: 9})
 	require.NoError(t, err)
 	require.Equal(t, first.Status.SessionID, page2.Items[0].Status.SessionID)
-	// Delay the native unsubscribe response. "closing" is observable before offline.
+	closeCtx := fixture.Context(t)
 	closed := make(chan error, 1)
 	go func() {
-		_, e := svc.CloseSession(fixture.Context(t), resource.SessionRef{Namespace: "z", Name: "same"})
+		_, e := svc.CloseSession(closeCtx, resource.SessionRef{Namespace: "z", Name: "same"})
 		closed <- e
 	}()
-	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.State == "closing" }, time.Second, time.Millisecond)
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(gate + ".ready")
+		return err == nil
+	}, 5*time.Second, time.Millisecond, "native peer must receive thread/unsubscribe before replying")
+	closing, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("closing"), closing.Status.State)
 	select {
 	case e := <-closed:
 		t.Fatalf("close preceded native release: %v", e)
 	default:
 	}
-	require.NoError(t, <-closed)
+	release()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-closeCtx.Done():
+		t.Fatalf("close did not settle after native release: %v", closeCtx.Err())
+	}
 	saved, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), saved.Status.State)
