@@ -17,14 +17,28 @@ import (
 )
 
 func TestMassBehaviorSelection(t *testing.T) {
-	for _, provider := range []string{"codex", "claude"} {
-		for key := range behaviorOperations {
-			selected, err := massBehavior(provider, key, "")
-			require.NoError(t, err)
-			require.Equal(t, key, selected.BehaviorRef.String())
+	catalog, err := replay.BehaviorCatalog()
+	require.NoError(t, err)
+	counts := map[string]int{}
+	for _, item := range catalog.Admission.Items {
+		if item.Provider != "codex" && item.Provider != "claude" {
+			continue
 		}
+		selected, err := massBehavior(item.Provider, item.Case, item.Variant)
+		require.NoError(t, err)
+		require.Equal(t, item.BehaviorRef, selected.BehaviorRef)
+		counts[item.Provider]++
 	}
-	_, err := massBehavior("codex", "tools.call-external-mcp", "")
+	require.Equal(t, map[string]int{"codex": 21, "claude": 21}, counts)
+	_, err = massBehavior("codex", "decision.cancel-command", "")
+	require.NoError(t, err)
+	_, err = massBehavior("claude", "decision.deny-command", "")
+	require.NoError(t, err)
+	_, err = massBehavior("codex", "decision.deny-command", "")
+	require.ErrorContains(t, err, "outside the MASS admission checklist")
+	_, err = massBehavior("claude", "decision.cancel-command", "")
+	require.ErrorContains(t, err, "outside the MASS admission checklist")
+	_, err = massBehavior("codex", "tools.call-external-mcp", "")
 	require.ErrorContains(t, err, "[stdio]")
 	require.ErrorContains(t, err, "[streamable-http]")
 	_, err = massBehavior("claude", "tools.call-external-mcp", "stdio-http")
@@ -42,6 +56,15 @@ func TestBehaviorCaptureSDKProvenance(t *testing.T) {
 	require.False(t, matchesBehaviorCaptureSDK("codex", claudeBehaviorCaptureSHA, claudeBehaviorCaptureModule))
 	require.False(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, ReplayVersion))
 	require.False(t, matchesBehaviorCaptureSDK("claude", replayRevision, claudeBehaviorCaptureModule))
+	require.True(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, claudeBehaviorCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", claudeBehaviorCaptureSHA, claudeRecaptureModule))
+	require.True(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("claude", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, ReplayVersion))
+	require.False(t, matchesBehaviorCaptureSDK("codex", replayRevision, codexCancelCaptureModule))
+	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, "v0.2.1-0.20260101000000-534bce3b24ca"))
 }
 
 // The local peer exercises both native app-server attachments without running

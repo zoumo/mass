@@ -27,6 +27,7 @@ var behaviorOperations = map[string]behaviorOperation{
 	"decision.allow-file-write":                   {"session.answer for a file write", "approval closes the original interaction and the expected file is written"},
 	"decision.allow-command":                      {"session.answer for a shell command", "approval closes the original interaction and the command completes"},
 	"decision.deny-command":                       {"session.answer for a shell command", "denial closes the original interaction and the command does not run"},
+	"decision.cancel-command":                     {"session.answer with the offered cancel, then session.prompt", "cancellation closes the original interaction and interrupts the first turn without writing the marker, then a new turn succeeds on the same session"},
 	"config.select-model-at-open":                 {"session.create with spec.config.model", "selected model and completed output"},
 	"config.switch-model-before-input":            {"session.setSessionConfig before the first prompt", "config receipt precedes input and later turns use the selected model"},
 	"config.switch-model-between-turns":           {"session.setSessionConfig between prompts", "config receipt precedes the second turn and that turn uses the selected model"},
@@ -105,7 +106,7 @@ func RunBehaviorCoverage(t *testing.T) {
 		if _, err := os.Stat(path); err == nil {
 			var index behaviorExport
 			readJSON(t, path, &index)
-			require.Equal(t, selected.BehaviorIdentity, index.Plan.BehaviorIdentity)
+			require.True(t, replay.MatchesRecordedBehavior(selected, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 			var materials []string
 			for _, phase := range slices.Sorted(maps.Keys(index.Materials)) {
 				materials = append(materials, phase+"="+index.Materials[phase])

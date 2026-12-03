@@ -19,22 +19,27 @@ import (
 )
 
 type behaviorExport struct {
-	Plan          behaviorPlan      `json:"plan"`
-	SDK           string            `json:"sdk"`
-	SDKVersion    string            `json:"sdkVersion"`
-	MASSSource    string            `json:"massSource"`
-	RecordedAt    string            `json:"recordedAt"`
-	NativeVersion string            `json:"nativeVersion"`
-	ToolSHA256    map[string]string `json:"toolSHA256"`
-	Files         map[string]string `json:"files"`
-	Materials     map[string]string `json:"materials"`
-	Facts         behaviorFacts     `json:"facts"`
+	Plan                behaviorPlan      `json:"plan"`
+	SDK                 string            `json:"sdk"`
+	SDKVersion          string            `json:"sdkVersion"`
+	MASSSource          string            `json:"massSource"`
+	RecordedAt          string            `json:"recordedAt"`
+	NativeVersion       string            `json:"nativeVersion"`
+	ToolSHA256          map[string]string `json:"toolSHA256"`
+	Files               map[string]string `json:"files"`
+	Materials           map[string]string `json:"materials"`
+	Facts               behaviorFacts     `json:"facts"`
+	CommandMarkerAbsent bool              `json:"commandMarkerAbsent,omitempty"`
 }
 
 const (
+	codexCancelCaptureSHA       = "534bce3b24ca71bd20fffe17a41a011305615742"
+	codexCancelCaptureModule    = "v0.2.1-0.20261203153843-534bce3b24ca"
 	claudeEffortReceipt         = "claude-effort-observation.complete"
 	claudeBehaviorCaptureSHA    = "ee704257a0ee7040070c23dc859e84ca2695dc53"
 	claudeBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
+	claudeRecaptureSHA          = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
+	claudeRecaptureModule       = "v0.2.1-0.20261203143440-3726a68369f0"
 )
 
 func behaviorPhases(plan behaviorPlan) []string {
@@ -63,9 +68,16 @@ func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
 	if revision == replayRevision && version == ReplayVersion {
 		return true
 	}
-	// Existing Claude exports were captured before the history and resume fixes.
-	// Accept the exact recorded pair and replay it with the current SDK.
-	return provider == "claude" && revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule
+	// Match each provider's historical capture to its exact SDK revision and module version.
+	switch provider {
+	case "claude":
+		return (revision == claudeBehaviorCaptureSHA && version == claudeBehaviorCaptureModule) ||
+			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
+	case "codex":
+		return revision == codexCancelCaptureSHA && version == codexCancelCaptureModule
+	default:
+		return false
+	}
 }
 
 func RunRecordBehavior(t *testing.T) {
@@ -191,7 +203,7 @@ func RunRecordBehavior(t *testing.T) {
 		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
 		RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), NativeVersion: diagnosis.Version, Materials: materials,
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": diagnosis.SHA256},
-		Facts:      observed,
+		Facts:      observed, CommandMarkerAbsent: plan.Case == cancelCommandKey,
 	}
 	index.Files, err = hashTree(stage, "index.json")
 	require.NoError(t, err)
@@ -245,7 +257,7 @@ func verifyRecordedFileEffects(t *testing.T, plan behaviorPlan) {
 	}
 	path := filepath.Join(filepath.Dir(plan.Project), "mass-behavior-write.txt")
 	data, err := os.ReadFile(path)
-	if strings.HasPrefix(plan.Case, "decision.deny") {
+	if strings.HasPrefix(plan.Case, "decision.deny") || plan.Case == cancelCommandKey {
 		require.ErrorIs(t, err, os.ErrNotExist)
 	} else {
 		require.NoError(t, err)
@@ -362,10 +374,11 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	t.Helper()
 	var index behaviorExport
 	readJSON(t, filepath.Join(root, "index.json"), &index)
-	require.Equal(t, selection.BehaviorIdentity, index.Plan.BehaviorIdentity, "recorded behavior or variant does not match")
+	require.True(t, replay.MatchesRecordedBehavior(selection, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 	validateBehaviorMCP(t, index.Plan)
 	require.True(t, matchesBehaviorCaptureSDK(selection.Provider, index.SDK, index.SDKVersion),
 		"unverified capture SDK %s @ %s for %s", index.SDKVersion, index.SDK, selection.Provider)
+	require.Equal(t, index.Plan.Case == cancelCommandKey, index.CommandMarkerAbsent)
 	require.NotEmpty(t, index.NativeVersion)
 	require.True(t, isHexDigest(index.MASSSource, 40))
 	for _, tool := range []string{"massd", "replayPeer", "native"} {
@@ -390,6 +403,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	var env map[string]string
 	for _, phase := range phases {
 		material := filepath.Join(root, phase)
+		var manifest struct{ ProxyVersion string }
+		readJSON(t, filepath.Join(material, "manifest.json"), &manifest)
+		require.Equal(t, index.SDKVersion, manifest.ProxyVersion, "recorded SDK differs from the native material's proxy version")
 		verifyBehaviorNative(t, material, filepath.Join(root, "native-"+phase+".json"), index, phase)
 		var original struct {
 			capturePlan
