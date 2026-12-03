@@ -1,0 +1,46 @@
+{
+  "plan": {
+    "case": "conversation.append-during-execution",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-005",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-3366201656/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "ee704257a0ee7040070c23dc859e84ca2695dc53",
+  "sdkVersion": "v0.2.1-0.20261203121440-ee704257a0ee",
+  "massSource": "1bc9ecefef6087e7720a8b78a4aff7590e4342c7",
+  "recordedAt": "2026-12-03T13:07:57.751223Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "d6c5725adc0875dc9ae5449fcc0c0def7fb71b65b4d428dc6495127c0c3cde14",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "6957c727ed6ca47fb759137ab481fdd667be2ed0efc45beaf9fc87f30bbe1f24"
+  },
+  "files": {
+    "native-open.json": "27a72e2f3bd255915e2f014580f4446f4988d15e0981a26941e1ffdbe0313e3a",
+    "open/manifest.json": "fd48d827bb922679bd0560accaea6a93521ed838085268c66a4457d17372044c",
+    "open/material.json": "4c0def7c7057bfd49da01023a3d4e68fc17fc660f5179bcecc5956f5aa96a0bf",
+    "open/plan.json": "08c4ce052a922270f783f9847fa0c91e4330bb71f8a8d927c09d13ac5210a078",
+    "open/raw/manifest.json": "c7ce97d6cc65c2f7969d2256188ebae40f499312acd7f4ff8eac7348e6e4b96e",
+    "open/raw/raw.jsonl": "165b1e62aa1c3ef513c30e95e5d46717151e46c545c1738735e026a7a3fa3a39",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "5fb5a6a200e950c7b3cc9d92a0d793bfdf34b4e9595937e1b0137f8593bd811d",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "bedf3fa6eb0537be0ee406d2559c54d9cfb0950bfcf5ebd6f15d80bb5bca2793"
+  },
+  "materials": {
+    "open": "a881ec75298a9a72d65b69eec6c68646"
+  },
+  "facts": {
+    "sessionId": "fd8aaefc-a5f5-4886-b910-db3c79c5bd80",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_BEHAVIOR_SECOND_413A"
+      }
+    ],
+    "inputs": 2
+  }
+}

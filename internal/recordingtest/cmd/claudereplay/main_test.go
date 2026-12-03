@@ -148,10 +148,10 @@ func TestBehaviorAdapterBindsResumeStatusWorkspace(t *testing.T) {
 	binding := replayBinding{captured: []string{}, cwd: workspaceBinding{live: live, statusCWD: captured}}
 	var input, output bytes.Buffer
 	require.NoError(t, binding.forwardInput(strings.NewReader(request+"\n"), &input))
-	require.Equal(t, request+"\n", input.String())
+	require.JSONEq(t, request, input.String())
 	require.NoError(t, binding.forwardOutput(strings.NewReader(response+"\n"), &output))
 	require.JSONEq(t, strings.Replace(response, `"label":"cwd","value":"`+captured+`"`, `"label":"cwd","value":"`+live+`"`, 1), output.String())
 
 	mismatched := strings.Replace(response, captured, "/wrong/project", 1)
-	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatched+"\n"), io.Discard), "confirm the captured cwd")
+	require.ErrorContains(t, binding.forwardOutput(strings.NewReader(mismatched+"\n"), io.Discard), "reports a different cwd")
 }

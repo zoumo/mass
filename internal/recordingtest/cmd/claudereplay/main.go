@@ -155,6 +155,10 @@ func (b *workspaceBinding) bindStatus(frame, response rawjson.Value) (rawjson.Va
 	if err := json.Unmarshal(sectionData.Raw(), &sections); err != nil {
 		return rawjson.Value{}, errors.New("invalid captured Claude status sections")
 	}
+	liveCWD, err := json.Marshal(b.live)
+	if err != nil {
+		return rawjson.Value{}, err
+	}
 	matches := 0
 	for _, section := range sections {
 		var rows []map[string]json.RawMessage
@@ -172,14 +176,17 @@ func (b *workspaceBinding) bindStatus(frame, response rawjson.Value) (rawjson.Va
 			}
 			var cwd string
 			if err := json.Unmarshal(row["value"], &cwd); err != nil || cwd != b.statusCWD {
-				return rawjson.Value{}, errors.New("Claude status must confirm the captured cwd")
+				return rawjson.Value{}, errors.New("captured Claude status reports a different cwd")
 			}
-			row["value"], _ = json.Marshal(b.live)
+			row["value"] = liveCWD
 			matches++
 			updated = true
 		}
 		if updated {
-			section["rows"], _ = json.Marshal(rows)
+			section["rows"], err = json.Marshal(rows)
+			if err != nil {
+				return rawjson.Value{}, err
+			}
 		}
 	}
 	if matches != 1 {

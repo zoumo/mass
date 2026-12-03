@@ -1,0 +1,19 @@
+{
+  "agentType": "claude",
+  "caseId": "session.resume-with-context",
+  "cliVersion": "2.1.293 (Claude Code)",
+  "consumerBehavior": {
+    "case": "session.resume-with-context",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-044",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "resume",
+  "driverProfile": "consumer",
+  "historyBindings": [],
+  "model": "auto/deepseek-v4.1-flash-1017",
+  "project": "/private/var/tmp/mass-behavior-3540007961/project",
+  "sourcePlanSHA256": "96ee9f74ddda02170be5497231049ba1867f5641eaeefc970b985bbb93d0a341",
+  "version": 1
+}
