@@ -1,0 +1,36 @@
+massd/pkg/runtime/claude/driver.go
+  s_d7185ac600d82c::t_ef7673a889bd23 16
+  s_d7185ac600d82c::t_c20ee0256f5e7d 79-81,83-84
+  s_d7185ac600d82c::t_71156ca4bad5ee 32-35,82
+internal/recordingtest/codex.go
+  s_d7185ac600d82c::t_71156ca4bad5ee 180
+internal/recordingtest/behavior_artifact.go
+  s_d7185ac600d82c::t_c7ddcf1e248444 431
+  s_d7185ac600d82c::t_726c66e2792b35 111,116-120
+internal/recordingtest/cmd/claudereplay/main_test.go
+  s_d7185ac600d82c::t_1f312cdcae6c16 141-147,149-157
+  s_d7185ac600d82c::t_e52c937c7aa0bb 148
+internal/recordingtest/behavior_driver.go
+  s_d7185ac600d82c::t_726c66e2792b35 433,439-440
+  s_d7185ac600d82c::t_71156ca4bad5ee 281
+internal/recordingtest/cmd/claudereplay/main.go
+  s_d7185ac600d82c::t_c7ddcf1e248444 46-52,109-110,133-138,151-198,226-231
+internal/recordingtest/behavior_native.go
+  s_d7185ac600d82c::t_1f312cdcae6c16 86,96-113,155-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "164703fb6b0831dfad410f5c9fdd90828cc12d65",
+  "prompts": {},
+  "sessions": {
+    "s_d7185ac600d82c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b87-66d5-7762-87fb-f16527d944a0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
