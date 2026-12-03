@@ -1,0 +1,78 @@
+{
+  "plan": {
+    "case": "config.replace-system-instruction-at-resume",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-045",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e",
+    "project": "/private/var/tmp/mass-behavior-1302534329/project",
+    "model": "auto/deepseek-v4.1-flash-1017"
+  },
+  "sdk": "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1",
+  "sdkVersion": "v0.2.1-0.20261203143440-3726a68369f0",
+  "massSource": "18976d120452d2382425217c0e57ab9e51f3ec20",
+  "recordedAt": "2026-12-03T14:53:09.839074Z",
+  "nativeVersion": "2.1.293 (Claude Code)",
+  "toolSHA256": {
+    "massd": "421511ef9c9ae2f58d54d65cd27a8fab20c0dd74c36f6d4f06a7513bb2375a3d",
+    "native": "27d4e9aeb2335156c7859edb6e13f35c884fa09915fea2f9b8305f4b52aeaaa0",
+    "replayPeer": "630f0da264f5e7fa2522a810e3a72f47a90afb97701b848b20984b1e2f30eb09"
+  },
+  "files": {
+    "claude-history-restore.jsonl": "d8eacf77ba0f24cca730b6e82dad3c8301fe030e2754569f33bf7d837a8ef57e",
+    "claude-history.jsonl": "4b60cfdcba325728432fdcdc85a200626da4a8f28aa535d97d46039cf79badd5",
+    "native-open.json": "72af65eb3be5f9df1a96a348ef58933dab1346ce52513e1a327e24e141e5ac2b",
+    "native-restore.json": "3c077b452ecd9faa77b37e2d42a97cbbd496a3978b1d9ba9184fb24b7f8c8a64",
+    "native-resume.json": "ceb0983daa19d58ee56d96534ce2c45b533570dc15a7c415ae4ed08ba10403d7",
+    "open/manifest.json": "788683b28fdbe711f39205ad7fa4c117517d3b3901949a581666218d57511290",
+    "open/material.json": "4a0cbe6d1e708b7f56d02c0e13ac18f924be26f0572b2e04983c114de8db337e",
+    "open/plan.json": "7227c8e157b133c575cec4ce24428c8ff06d064e27b67ca85fb42c191a153e14",
+    "open/raw/manifest.json": "64ec038faade896a4fdba247ddcf7b4e0809c2feb6d6a7501f2afaeb98170f46",
+    "open/raw/raw.jsonl": "50e79b165ff6efad2fe637a35bd3ec5826d3c5e2fd2778156b8224d3af84c14c",
+    "open/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "open/raw/transport.json": "4af51a64071c820d239c00dac867763c8b2dacf6492c123491651f9c76868623",
+    "open/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "open/source-plan.json": "61e4634b0ce72235143dcc5514e0760b3ed8e31f5baf8e78f47db79be703eadd",
+    "restore/manifest.json": "4033aa975118987486def7d4e06d1a42c37368eedc1a82f7336e489fe1563295",
+    "restore/material.json": "ff7a7b9cb0936960395c4c7b8c4c70846ede369661987477d5f7b15a7f44a826",
+    "restore/plan.json": "5ff71f7246191c604928e836709b9367390cb77559972328ea188309cdae04c0",
+    "restore/raw/manifest.json": "f1110e6a688a3585582c161f0bbd4af7c44967b54b9157bda035b5e6a46d11ca",
+    "restore/raw/raw.jsonl": "afb5c251bd39c250eb5ae862ae7456c5ecbbfd8d28a9075a1901caa9ff630c64",
+    "restore/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "restore/raw/transport.json": "7716e325ac7e80d6e304bb35b2ab7773ab6cb9b3170bc39740cdef1d9fc493c3",
+    "restore/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "restore/source-plan.json": "e0f436c0c25252d62cf2482c9e6c02bb123fcea882d92a7bf827bbaa754d1ea5",
+    "resume/manifest.json": "a954bb2ccc02cecd8635e2cd9495e4e66850a88b9e238bdc45ded8ac0c01b167",
+    "resume/material.json": "7b0538a41c40e0ea30d7aeb5b026936efc5c5fa5ac95472cb6394e575997b933",
+    "resume/plan.json": "80a47528afc425239c88ce5ae2bee93ef89edc32ed24a05e20903e2912390f6f",
+    "resume/raw/manifest.json": "5d907b1900e878a4d20e6935322e9502c09d55b3f4bd95cfc97da25ec167286a",
+    "resume/raw/raw.jsonl": "cd8dac730a39e3ee1fac0219d04e18617697eab1b4c1f7cb122c1b17894217b0",
+    "resume/raw/stderr.raw": "09b1eaa3ba7f497d554db3d67dc7d4a10da3319014db4b04457db9806284728c",
+    "resume/raw/transport.json": "7fd048adb9147872ddf6c9805853bb5f67850508bd52dc82a186eeaab5ba51f7",
+    "resume/report.json": "58147e0f66718a085ae4a596ceff366ee8f2bf753e571900d01166e4facb1d41",
+    "resume/source-plan.json": "b82f4c1a84621149d4edfe3e83432fcff81f98f2ce9aee30afd017b61bdf9fa1"
+  },
+  "materials": {
+    "open": "55ec87e7003109ff4eb816b8676f383c",
+    "restore": "e23ec6801181bfeeb35008dcfb40e695",
+    "resume": "0efef844e0a3a9c27b9f07f11c17e081"
+  },
+  "facts": {
+    "sessionId": "14f6f129-4ef5-4281-bba8-5559ad024b84",
+    "messages": [
+      {
+        "role": "assistant",
+        "text": "MASS_OPEN_INSTRUCTION_7A91"
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_RESUME_INSTRUCTION_B619"
+      },
+      {
+        "role": "assistant",
+        "text": "MASS_OPEN_INSTRUCTION_7A91"
+      }
+    ],
+    "inputs": 3
+  }
+}

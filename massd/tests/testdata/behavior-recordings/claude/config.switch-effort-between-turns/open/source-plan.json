@@ -1,0 +1,17 @@
+{
+  "agentType": "claude",
+  "caseId": "config.switch-effort-between-turns",
+  "cliVersion": "2.1.293 (Claude Code)",
+  "consumerBehavior": {
+    "case": "config.switch-effort-between-turns",
+    "provider": "claude",
+    "legacyCase": "SDK-CASE-027",
+    "contractVersion": "1.0.0",
+    "admissionSHA256": "65c66cd1fa5eb85a075d78354f00e7b870c3cb35b1f759d8f52122d3f1d1057e"
+  },
+  "consumerPhase": "open",
+  "driverProfile": "consumer",
+  "model": "auto/gpt-6.2-sol",
+  "project": "/private/var/tmp/mass-behavior-3456715791/project",
+  "version": 1
+}
