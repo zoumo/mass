@@ -31,6 +31,8 @@ type behaviorExport struct {
 	Facts         behaviorFacts     `json:"facts"`
 }
 
+const claudeEffortReceipt = "claude-effort-observation.complete"
+
 func behaviorPhases(plan behaviorPlan) []string {
 	if plan.Case == "history.read-main-messages" {
 		return []string{"open", "load"}
@@ -86,7 +88,11 @@ func RunRecordBehavior(t *testing.T) {
 			env = maps.Clone(route.Env)
 		}
 		native := writeBehaviorNative(h, plan, diagnosis.Executable, scratch, nativeStore, phase)
-		programs[phase] = h.recordLauncher(filepath.Join(scratch, "capture-"+phase), session, native)
+		action := "record"
+		if plan.observesClaudeEffort() {
+			action = "record-claude-effort"
+		}
+		programs[phase] = h.recordLauncherWithAction(filepath.Join(scratch, "capture-"+phase), session, native, action)
 		recordings[phase] = session
 	}
 	require.NoError(t, makePrivateDir(nativeStore))
@@ -385,6 +391,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	}
 	for _, phase := range phases {
 		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase])
+		if plan.observesClaudeEffort() {
+			programs[phase] = h.claudeEffortLauncher(sessions[phase], programs[phase])
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
@@ -401,8 +410,24 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		if plan.Provider == "claude" {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))
 		}
+		if plan.observesClaudeEffort() {
+			require.FileExists(t, filepath.Join(sessions[phase], claudeEffortReceipt))
+		}
 	}
 	t.Logf("strict behavior replay %s/%s verified product facts and %d complete native connections with EOF and cleanup", selection.Provider, selection.BehaviorRef, len(phases))
+}
+
+func (h *harness) claudeEffortLauncher(session, next string) string {
+	h.t.Helper()
+	adapter := filepath.Join(session, "claude-replay")
+	if _, err := os.Stat(adapter); errors.Is(err, os.ErrNotExist) {
+		h.buildFixture(adapter, "claude-replay", "../internal/recordingtest/cmd/claudereplay")
+	}
+	launcher := filepath.Join(session, "observe-effort")
+	script := "#!/bin/sh\nexec " + quote(adapter) + " --observe-effort " +
+		quote(filepath.Join(session, claudeEffortReceipt)) + " " + quote(next) + " \"$@\"\n"
+	require.NoError(h.t, os.WriteFile(launcher, []byte(script), 0o700))
+	return launcher
 }
 
 func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, session string) string {
