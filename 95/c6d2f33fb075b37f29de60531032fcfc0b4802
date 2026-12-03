@@ -1,0 +1,22 @@
+internal/recordingtest/codex.go
+  s_51b30b810cfaf3::t_9c1c80cf053eaf 137,150,1468
+internal/recordingtest/replay_peer_test.go
+  s_51b30b810cfaf3::t_dae2f77b71f307 9
+  s_51b30b810cfaf3::t_970aa46faffc05 5,53-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95c6d2f33fb075b37f29de60531032fcfc0b4802",
+  "prompts": {},
+  "sessions": {
+    "s_51b30b810cfaf3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c3e-338e-7272-b08a-35863bfa1851",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
