@@ -444,7 +444,10 @@ func startStandaloneMassd(t *testing.T, binary, data string) (string, *client.Cl
 		_ = command.Process.Signal(syscall.SIGTERM)
 		select {
 		case err := <-done:
-			require.NoError(t, err, "%s", stderr.String())
+			// A fatal assertion inside OnceFunc would panic during cleanup.
+			if err != nil {
+				t.Errorf("standalone MASS exited with %v\n%s", err, stderr.String())
+			}
 		case <-time.After(20 * time.Second):
 			_ = command.Process.Kill()
 			<-done
