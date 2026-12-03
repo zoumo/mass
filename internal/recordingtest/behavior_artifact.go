@@ -40,6 +40,9 @@ const (
 	originalBehaviorCaptureModule = "v0.2.1-0.20261203121440-ee704257a0ee"
 	claudeRecaptureSHA            = "3726a68369f0981824a10e5bf3c9ce6aafd9a5a1"
 	claudeRecaptureModule         = "v0.2.1-0.20261203143440-3726a68369f0"
+
+	codexApprovalHistoryCaptureSHA    = "c264562909787e3011949b90181b7b13bfc03d74"
+	codexApprovalHistoryCaptureModule = "v0.2.1-0.20261203161528-c26456290978"
 )
 
 func behaviorPhases(plan behaviorPlan) []string {
@@ -75,7 +78,8 @@ func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
 			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
 	case "codex":
 		return (revision == originalBehaviorCaptureSHA && version == originalBehaviorCaptureModule) ||
-			(revision == codexCancelCaptureSHA && version == codexCancelCaptureModule)
+			(revision == codexCancelCaptureSHA && version == codexCancelCaptureModule) ||
+			(revision == codexApprovalHistoryCaptureSHA && version == codexApprovalHistoryCaptureModule)
 	default:
 		return false
 	}
