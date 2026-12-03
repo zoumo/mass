@@ -1,0 +1,57 @@
+internal/recordingtest/cmd/replaypeer/effort.go
+  s_022881cc8f18c7::t_9b1e90404960b1 7-10,37-44,48,60-79
+  s_022881cc8f18c7::t_e9411a5c5711f5 1-6,11-36,45-47,49-59,80
+internal/recordingtest/replaybridge/effort.go
+  s_022881cc8f18c7::t_ffe47fdfb6a85e 1-110
+internal/recordingtest/cmd/claudereplay/main.go
+  s_022881cc8f18c7::t_ffe47fdfb6a85e 31-38
+  s_022881cc8f18c7::t_cf842609c20f60 30,39
+internal/recordingtest/behavior_artifact.go
+  s_022881cc8f18c7::t_e9411a5c5711f5 91,93,95
+  s_022881cc8f18c7::t_d6b0eb5de867ad 34-35,414,428
+  s_022881cc8f18c7::t_cfd076cd11b0aa 92,94,394-396,413,415,420-427,429-430
+  s_f0126e0d27d44a::t_a0da713a6fb9de 431-432
+internal/recordingtest/behavior_claude_effort.go
+  s_022881cc8f18c7::t_1691abdd0f723d 31,60-65,79,87
+  s_022881cc8f18c7::t_cfd076cd11b0aa 1-14,16-30,32-59,66-78,80-86,88-89
+  s_022881cc8f18c7::t_3599b943d7db86 15
+internal/recordingtest/behavior.go
+  s_022881cc8f18c7::t_cfd076cd11b0aa 34
+internal/recordingtest/behavior_native.go
+  s_022881cc8f18c7::t_cfd076cd11b0aa 88,93-97,139-143
+internal/recordingtest/codex.go
+  s_022881cc8f18c7::t_e9411a5c5711f5 319-322,325
+  s_022881cc8f18c7::t_3617544df0df11 180
+internal/recordingtest/cmd/replaypeer/main.go
+  s_022881cc8f18c7::t_9b1e90404960b1 25-29
+  s_022881cc8f18c7::t_3681b6ce0134f4 89-90
+  s_022881cc8f18c7::t_e9411a5c5711f5 56,60,63-64,66,78-88
+internal/recordingtest/replaybridge/effort_test.go
+  s_022881cc8f18c7::t_ffe47fdfb6a85e 1-44
+internal/recordingtest/behavior_driver.go
+  s_022881cc8f18c7::t_cfd076cd11b0aa 46-49,265-267
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11c4252f344a99fa64f8eb40d61d8eb9d5a8a44c",
+  "prompts": {},
+  "sessions": {
+    "s_022881cc8f18c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-b8e4-7403-90a0-0eef00b9a675",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    },
+    "s_f0126e0d27d44a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c32-c14f-73c1-827d-5c7f8a4e966b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
