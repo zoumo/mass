@@ -1,0 +1,29 @@
+superagent/internal/watchdogfixture/process.go
+  s_3ead7be8f2bf09::t_afabac2ff8b0e2 7,10,21-25,30-37,40,45-53,59-89,100-104,108-111,116,118,120-161,163-164,166,201,205,211
+superagent/internal/watchdogfixture/process_test.go
+  s_3ead7be8f2bf09::t_f4d66557ec211f 1-46
+superagent/internal/watchdogfixture/watchdog.go
+  s_3ead7be8f2bf09::t_b25ddc7c28e16d 9,41-54,67-88,174-183
+superagent/internal/watchdogfixture/watchdog_test.go
+  s_3ead7be8f2bf09::t_ed867c23fe7603 1-49
+superagent/pkg/core/server.go
+  s_3ead7be8f2bf09::t_3d406de154746f 7,221,225,231,238,242,244-253
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_3ead7be8f2bf09::t_a129c59011262f 114-115,117-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5136df1827d80557e34b369a3a9aea73c201014e",
+  "prompts": {},
+  "sessions": {
+    "s_3ead7be8f2bf09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bef-0c1c-7460-a43d-0959b4a1fbc2",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
