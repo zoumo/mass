@@ -32,6 +32,31 @@ type Topic struct {
 	PullRequests []PullRequest `json:"pullRequests,omitempty"`
 }
 
+type IssueBlocker struct {
+	Kind              string `json:"kind"`
+	Reason            string `json:"reason"`
+	DependencyIssueID string `json:"dependencyIssueId,omitempty"`
+}
+
+type IssueReport struct {
+	Kind      string `json:"kind"`
+	CreatedAt string `json:"createdAt"`
+	Summary   string `json:"summary,omitempty"`
+}
+
+type Issue struct {
+	ID           string         `json:"id"`
+	TopicID      string         `json:"topicId"`
+	Title        string         `json:"title"`
+	Goal         string         `json:"goal,omitempty"`
+	Status       string         `json:"status"`
+	CreatedAt    string         `json:"createdAt"`
+	UpdatedAt    string         `json:"updatedAt"`
+	BlockerCount int            `json:"blockerCount"`
+	Blockers     []IssueBlocker `json:"blockers,omitempty"`
+	LatestReport *IssueReport   `json:"latestReport,omitempty"`
+}
+
 type changePage[T any] struct {
 	Items          []T    `json:"items"`
 	NextCursor     string `json:"nextCursor"`
@@ -56,6 +81,29 @@ func (c *CoreClient) Topic(ctx context.Context, id string) (Topic, error) {
 	var topic Topic
 	err := c.get(ctx, "/apis/core/v1/topics/"+url.PathEscape(id), nil, &topic)
 	return topic, err
+}
+
+func (c *CoreClient) ListIssues(ctx context.Context, updatedSince, topicCreatedAtFrom, cursor string, limit int) (changePage[Issue], error) {
+	var page changePage[Issue]
+	query := url.Values{"updatedSince": {updatedSince}, "limit": {strconv.Itoa(limit)}}
+	if topicCreatedAtFrom != "" {
+		query.Set("topicCreatedAtFrom", topicCreatedAtFrom)
+	}
+	if cursor != "" {
+		query.Set("cursor", cursor)
+	}
+	err := c.get(ctx, "/apis/core/v1/issues", query, &page)
+	return page, err
+}
+
+func (c *CoreClient) IssueSync(ctx context.Context, id string, includeSummaries bool) (Issue, error) {
+	var issue Issue
+	query := url.Values{"view": {"sync"}}
+	if includeSummaries {
+		query.Set("includeSummaries", "true")
+	}
+	err := c.get(ctx, "/apis/core/v1/issues/"+url.PathEscape(id), query, &issue)
+	return issue, err
 }
 
 func (c *CoreClient) get(ctx context.Context, path string, query url.Values, out any) error {

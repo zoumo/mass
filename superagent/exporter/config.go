@@ -1,4 +1,4 @@
-// Package exporter mirrors Superagent Topics into Multica.
+// Package exporter mirrors Superagent Topics and Issues into Multica.
 package exporter
 
 import (

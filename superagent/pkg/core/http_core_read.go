@@ -63,9 +63,10 @@ type topicReadInput struct {
 }
 
 type issueReadInput struct {
-	Trace string `query:"trace" hidden:"true"`
-	View  string `query:"view" doc:"Use summary or sync for bounded current Issue facts"`
-	ID    string `path:"issueId"`
+	Trace            string `query:"trace" hidden:"true"`
+	View             string `query:"view" doc:"Use summary or sync for bounded current Issue facts"`
+	IncludeSummaries bool   `query:"includeSummaries" doc:"Include bounded goal, blocker and current Report summaries in the sync view"`
+	ID               string `path:"issueId"`
 }
 
 type reportReadInput struct {
@@ -151,7 +152,10 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	registerCoreRecord(s, api, "topics/{topicId}", "Topic", topic, func(in *topicReadInput) (string, string) { return in.ID, "" })
 	registerJSONRead(s, api, huma.Operation{
 		Path: coreResourcePrefix + "issues/{issueId}", OperationID: "getIssue", Summary: "Read Issue",
-		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()},
+		Tags: []string{"Core"}, Parameters: []*huma.Param{
+			traceQuery(),
+			queryBoolean("includeSummaries", "Include bounded goal, blocker and current Report summaries in the sync view"),
+		},
 		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{issue, api.schema(reflect.TypeFor[IssueSummary]()), issueSync}}, true),
 	}, func(ctx context.Context, in *issueReadInput, head bool) (json.RawMessage, error) {
 		switch in.View {
@@ -160,7 +164,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		case "summary":
 			return s.store.issueSummary(ctx, in.ID)
 		case "sync":
-			return s.store.issueSync(ctx, in.ID)
+			return s.store.issueSync(ctx, in.ID, in.IncludeSummaries)
 		default:
 			return nil, problem("invalid_argument", "unknown Issue view")
 		}

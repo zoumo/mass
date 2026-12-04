@@ -115,6 +115,12 @@ and former top-level Reports paths return 404). The Issue summary exposes curren
 goal, revision, `currentSessionBindingId`, `blocked`, and `completed` (title and
 goal are limited to 1,500 characters each).
 
+`issueId?view=sync` returns bounded current visibility facts. Adding
+`includeSummaries=true` includes the bounded Issue goal, up to five current
+blocker summaries, and the summary of the same current Report in that SQL
+snapshot. Without the parameter, the response omits goals, blocker text, and
+Report summaries; Report history is never expanded.
+
 The in-memory Watchdog snapshot includes `enabled`, `running`, and the latest
 completed scheduled check. `POST /apis/core/v1/watchdog/check` runs one check
 through embedded MASS using the Core operator credential; optional `timeout`
