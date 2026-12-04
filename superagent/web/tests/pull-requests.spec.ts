@@ -23,7 +23,7 @@ test('PR links appear only on Topic detail and retain their source messages', as
  await expect(workContext.getByRole('link', { name: internal, exact: true })).toBeVisible()
  await expect(workContext.getByRole('link', { name: github, exact: true })).toHaveAttribute('href', github)
  await expect(workContext.locator('details').filter({ hasText: '关注的拉取请求' }).getByRole('link')).toHaveText([internal, github])
- await workContext.getByRole('link', { name: '所属 Issue' }).click()
+ await workContext.getByRole('link', { name: '所属 Ticket' }).click()
  await page.getByRole('complementary').getByRole('link', {name:/Verify sample build/}).click()
  await expect(workContext.getByRole('heading', { name: 'Verify sample build' })).toBeVisible()
  await expect(workContext.getByRole('link', { name: github, exact: true })).toHaveCount(0)

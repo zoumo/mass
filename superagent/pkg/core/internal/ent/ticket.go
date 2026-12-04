@@ -8,11 +8,11 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
-// Issue is the model entity for the Issue schema.
-type Issue struct {
+// Ticket is the model entity for the Ticket schema.
+type Ticket struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
@@ -36,15 +36,15 @@ type Issue struct {
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
-func (*Issue) scanValues(columns []string) ([]any, error) {
+func (*Ticket) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case issue.FieldBody:
+		case ticket.FieldBody:
 			values[i] = new([]byte)
-		case issue.FieldID, issue.FieldNumber:
+		case ticket.FieldID, ticket.FieldNumber:
 			values[i] = new(sql.NullInt64)
-		case issue.FieldTopicID, issue.FieldBusinessID, issue.FieldCreatedAt, issue.FieldCreationKey, issue.FieldCreationDigest, issue.FieldReportCreations:
+		case ticket.FieldTopicID, ticket.FieldBusinessID, ticket.FieldCreatedAt, ticket.FieldCreationKey, ticket.FieldCreationDigest, ticket.FieldReportCreations:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -54,62 +54,62 @@ func (*Issue) scanValues(columns []string) ([]any, error) {
 }
 
 // assignValues assigns the values that were returned from sql.Rows (after scanning)
-// to the Issue fields.
-func (_m *Issue) assignValues(columns []string, values []any) error {
+// to the Ticket fields.
+func (_m *Ticket) assignValues(columns []string, values []any) error {
 	if m, n := len(values), len(columns); m < n {
 		return fmt.Errorf("mismatch number of scan values: %d != %d", m, n)
 	}
 	for i := range columns {
 		switch columns[i] {
-		case issue.FieldID:
+		case ticket.FieldID:
 			value, ok := values[i].(*sql.NullInt64)
 			if !ok {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
-		case issue.FieldTopicID:
+		case ticket.FieldTopicID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field topic_id", values[i])
 			} else if value.Valid {
 				_m.TopicID = value.String
 			}
-		case issue.FieldNumber:
+		case ticket.FieldNumber:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field number", values[i])
 			} else if value.Valid {
 				_m.Number = value.Int64
 			}
-		case issue.FieldBusinessID:
+		case ticket.FieldBusinessID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field business_id", values[i])
 			} else if value.Valid {
 				_m.BusinessID = value.String
 			}
-		case issue.FieldCreatedAt:
+		case ticket.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
 				_m.CreatedAt = value.String
 			}
-		case issue.FieldBody:
+		case ticket.FieldBody:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field body", values[i])
 			} else if value != nil {
 				_m.Body = *value
 			}
-		case issue.FieldCreationKey:
+		case ticket.FieldCreationKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field creation_key", values[i])
 			} else if value.Valid {
 				_m.CreationKey = value.String
 			}
-		case issue.FieldCreationDigest:
+		case ticket.FieldCreationDigest:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field creation_digest", values[i])
 			} else if value.Valid {
 				_m.CreationDigest = value.String
 			}
-		case issue.FieldReportCreations:
+		case ticket.FieldReportCreations:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field report_creations", values[i])
 			} else if value.Valid {
@@ -122,34 +122,34 @@ func (_m *Issue) assignValues(columns []string, values []any) error {
 	return nil
 }
 
-// Value returns the ent.Value that was dynamically selected and assigned to the Issue.
+// Value returns the ent.Value that was dynamically selected and assigned to the Ticket.
 // This includes values selected through modifiers, order, etc.
-func (_m *Issue) Value(name string) (ent.Value, error) {
+func (_m *Ticket) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// Update returns a builder for updating this Issue.
-// Note that you need to call Issue.Unwrap() before calling this method if this Issue
+// Update returns a builder for updating this Ticket.
+// Note that you need to call Ticket.Unwrap() before calling this method if this Ticket
 // was returned from a transaction, and the transaction was committed or rolled back.
-func (_m *Issue) Update() *IssueUpdateOne {
-	return NewIssueClient(_m.config).UpdateOne(_m)
+func (_m *Ticket) Update() *TicketUpdateOne {
+	return NewTicketClient(_m.config).UpdateOne(_m)
 }
 
-// Unwrap unwraps the Issue entity that was returned from a transaction after it was closed,
+// Unwrap unwraps the Ticket entity that was returned from a transaction after it was closed,
 // so that all future queries will be executed through the driver which created the transaction.
-func (_m *Issue) Unwrap() *Issue {
+func (_m *Ticket) Unwrap() *Ticket {
 	_tx, ok := _m.config.driver.(*txDriver)
 	if !ok {
-		panic("ent: Issue is not a transactional entity")
+		panic("ent: Ticket is not a transactional entity")
 	}
 	_m.config.driver = _tx.drv
 	return _m
 }
 
 // String implements the fmt.Stringer.
-func (_m *Issue) String() string {
+func (_m *Ticket) String() string {
 	var builder strings.Builder
-	builder.WriteString("Issue(")
+	builder.WriteString("Ticket(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("topic_id=")
 	builder.WriteString(_m.TopicID)
@@ -178,5 +178,5 @@ func (_m *Issue) String() string {
 	return builder.String()
 }
 
-// Issues is a parsable slice of Issue.
-type Issues []*Issue
+// Tickets is a parsable slice of Ticket.
+type Tickets []*Ticket

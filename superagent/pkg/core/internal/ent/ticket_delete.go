@@ -8,30 +8,30 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
-// IssueDelete is the builder for deleting a Issue entity.
-type IssueDelete struct {
+// TicketDelete is the builder for deleting a Ticket entity.
+type TicketDelete struct {
 	config
 	hooks    []Hook
-	mutation *IssueMutation
+	mutation *TicketMutation
 }
 
-// Where appends a list predicates to the IssueDelete builder.
-func (_d *IssueDelete) Where(ps ...predicate.Issue) *IssueDelete {
+// Where appends a list predicates to the TicketDelete builder.
+func (_d *TicketDelete) Where(ps ...predicate.Ticket) *TicketDelete {
 	_d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query and returns how many vertices were deleted.
-func (_d *IssueDelete) Exec(ctx context.Context) (int, error) {
+func (_d *TicketDelete) Exec(ctx context.Context) (int, error) {
 	return withHooks(ctx, _d.sqlExec, _d.mutation, _d.hooks)
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *IssueDelete) ExecX(ctx context.Context) int {
+func (_d *TicketDelete) ExecX(ctx context.Context) int {
 	n, err := _d.Exec(ctx)
 	if err != nil {
 		panic(err)
@@ -39,8 +39,8 @@ func (_d *IssueDelete) ExecX(ctx context.Context) int {
 	return n
 }
 
-func (_d *IssueDelete) sqlExec(ctx context.Context) (int, error) {
-	_spec := sqlgraph.NewDeleteSpec(issue.Table, sqlgraph.NewFieldSpec(issue.FieldID, field.TypeInt64))
+func (_d *TicketDelete) sqlExec(ctx context.Context) (int, error) {
+	_spec := sqlgraph.NewDeleteSpec(ticket.Table, sqlgraph.NewFieldSpec(ticket.FieldID, field.TypeInt64))
 	if ps := _d.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -56,32 +56,32 @@ func (_d *IssueDelete) sqlExec(ctx context.Context) (int, error) {
 	return affected, err
 }
 
-// IssueDeleteOne is the builder for deleting a single Issue entity.
-type IssueDeleteOne struct {
-	_d *IssueDelete
+// TicketDeleteOne is the builder for deleting a single Ticket entity.
+type TicketDeleteOne struct {
+	_d *TicketDelete
 }
 
-// Where appends a list predicates to the IssueDelete builder.
-func (_d *IssueDeleteOne) Where(ps ...predicate.Issue) *IssueDeleteOne {
+// Where appends a list predicates to the TicketDelete builder.
+func (_d *TicketDeleteOne) Where(ps ...predicate.Ticket) *TicketDeleteOne {
 	_d._d.mutation.Where(ps...)
 	return _d
 }
 
 // Exec executes the deletion query.
-func (_d *IssueDeleteOne) Exec(ctx context.Context) error {
+func (_d *TicketDeleteOne) Exec(ctx context.Context) error {
 	n, err := _d._d.Exec(ctx)
 	switch {
 	case err != nil:
 		return err
 	case n == 0:
-		return &NotFoundError{issue.Label}
+		return &NotFoundError{ticket.Label}
 	default:
 		return nil
 	}
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_d *IssueDeleteOne) ExecX(ctx context.Context) {
+func (_d *TicketDeleteOne) ExecX(ctx context.Context) {
 	if err := _d.Exec(ctx); err != nil {
 		panic(err)
 	}

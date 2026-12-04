@@ -30,7 +30,7 @@ type InternalEvent struct {
 	Body           json.RawMessage         `json:"body,omitempty"`
 	Refs           []json.RawMessage       `json:"refs,omitempty"`
 	Truncated      bool                    `json:"truncated,omitempty"`
-	Issue          json.RawMessage         `json:"issue,omitempty"`
+	Ticket         json.RawMessage         `json:"ticket,omitempty"`
 	Report         json.RawMessage         `json:"report,omitempty"`
 	Messages       []json.RawMessage       `json:"messages,omitempty"`
 	MessageContent []AttachedMessage       `json:"messageContent,omitempty"`

@@ -4,7 +4,7 @@ import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { TraceLink, type TraceAssociation } from './TraceLinks'
 import './conversation-card.css'
 
-const icons = { router: GitBranch, topic: Hash, issue: ClipboardList, core: Network, "issue-session": Bot }
+const icons = { router: GitBranch, topic: Hash, ticket: ClipboardList, core: Network, "ticket-session": Bot }
 export type Participant = { kind: keyof typeof icons; label: string; href?: string; title?: string }
 
 export function ObjectAvatar({ kind, href, title }: Participant) {

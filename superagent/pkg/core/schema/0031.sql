@@ -24,20 +24,20 @@ CREATE TABLE topics (
  id TEXT GENERATED ALWAYS AS ('mass-t' || seq) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- issue_number INTEGER NOT NULL DEFAULT 0
+ ticket_number INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, UNIQUE(role,owner_id,generation));
 CREATE UNIQUE INDEX sole_router ON session_bindings(role) WHERE role='router' AND state<>'revoked';
-CREATE TABLE issues (
+CREATE TABLE tickets (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics(id),
  number INTEGER NOT NULL CHECK(number>0),
- id TEXT GENERATED ALWAYS AS (topic_id || '-i' || number) STORED NOT NULL UNIQUE,
+ id TEXT GENERATED ALWAYS AS (topic_id || '-t' || number) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
  report_creations TEXT NOT NULL DEFAULT '{}', UNIQUE(topic_id,number)
 );
-CREATE INDEX issues_topic ON issues(topic_id,created_at,id);
-CREATE UNIQUE INDEX current_issue_session_binding ON session_bindings(owner_id) WHERE role='issue' AND state<>'revoked';
+CREATE INDEX tickets_topic ON tickets(topic_id,created_at,id);
+CREATE UNIQUE INDEX current_ticket_session_binding ON session_bindings(owner_id) WHERE role='ticket' AND state<>'revoked';
 CREATE INDEX session_bindings_stop ON session_bindings(id) WHERE json_extract(body,'$.stop.status')='requested';
 CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,

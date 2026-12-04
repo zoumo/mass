@@ -34,10 +34,10 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	topic := corefixture.WaitBinding(t, p, "topic", route.Targets[0].TopicID, "ready")
 	topicToken := corefixture.RoleToken(t, f, topic)
 
-	create := corefixture.IssueInput(f.Dir, "session-chat")
+	create := corefixture.TicketInput(f.Dir, "session-chat")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
-	worker := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	worker := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, worker.StartEventID, "sent")
 
 	path := func(binding core.SessionBinding) string {
@@ -83,8 +83,8 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(topic), "", answer)
 	errorCode(t, status, data, http.StatusConflict, "conflict")
 
-	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+worker.OwnerID)
-	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_cancel", corefixture.IssueLifecycle("retire-session-chat", issue))
+	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+worker.OwnerID)
+	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_cancel", corefixture.TicketLifecycle("retire-session-chat", ticket))
 	status, data = corefixture.Request(t, http.MethodGet, p.Endpoint, path(worker)+"/history", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(worker), "", answer)

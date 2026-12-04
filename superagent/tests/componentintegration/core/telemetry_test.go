@@ -210,13 +210,13 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	topicID := decision.Targets[0].TopicID
 	topic := corefixture.WaitBinding(t, p, "topic", topicID, "ready")
 	topicToken := corefixture.RoleToken(t, f, topic)
-	start := corefixture.IssueInput(f.Dir, "http-mcp-issue")
+	start := corefixture.TicketInput(f.Dir, "http-mcp-ticket")
 	start.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", start)
-	retried := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", start)
-	require.Equal(t, work.Issue.ID, retried.Issue.ID)
-	issueBinding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-	issueToken := corefixture.RoleToken(t, f, issueBinding)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", start)
+	retried := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", start)
+	require.Equal(t, work.Ticket.ID, retried.Ticket.ID)
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
 
 	call := func(token, method string, id, params any) (int, []byte) {
 		t.Helper()
@@ -233,11 +233,11 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		}},
 		{topicToken, "topic", []string{
 			"get_internal_event", "get_message", "list_messages", "send_reply", "get_topic", "update_topic",
-			"create_issue", "get_issue", "list_issues", "start_issue", "update_issue", "get_report", "decline_message",
+			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "decline_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},
-		{issueToken, "issue", []string{
-			"get_internal_event", "get_issue", "get_message", "update_issue", "submit_report",
+		{ticketToken, "ticket", []string{
+			"get_internal_event", "get_ticket", "get_message", "update_ticket", "submit_report",
 		}},
 	} {
 		identity := initializeMCP(t, p.Endpoint, check.token)
@@ -330,11 +330,11 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	require.Len(t, redacted.Content, 1)
 	require.JSONEq(t, string(redacted.StructuredContent), redacted.Content[0].Text)
 
-	status, body = call(issueToken, "tools/call", 3, map[string]string{"name": "get_issue"})
+	status, body = call(ticketToken, "tools/call", 3, map[string]string{"name": "get_ticket"})
 	require.Equal(t, http.StatusOK, status)
 	response = corefixture.DecodeMCPResponse(t, body, "3")
 	require.Nil(t, response.Error)
-	require.Contains(t, string(response.Result), work.Issue.ID)
+	require.Contains(t, string(response.Result), work.Ticket.ID)
 	status, body = call(topicToken, "tools/call", 4, map[string]string{"name": "route_messages"})
 	require.Equal(t, http.StatusOK, status)
 	response = corefixture.DecodeMCPResponse(t, body, "4")
@@ -368,10 +368,10 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 
 	wanted := map[[3]string]uint64{
 		{"router", "route_messages", "ok"}:         1,
-		{"topic", "create_issue", "ok"}:            2,
+		{"topic", "create_ticket", "ok"}:           2,
 		{"topic", "get_message", "ok"}:             1,
 		{"topic", "get_topic", "ok"}:               1,
-		{"issue", "get_issue", "ok"}:               1,
+		{"ticket", "get_ticket", "ok"}:             1,
 		{"topic", "route_messages", "forbidden"}:   1,
 		{"topic", "_unknown", "forbidden"}:         1,
 		{"topic", "get_topic", "invalid_argument"}: 1,
@@ -417,9 +417,9 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			} else {
 				assert.Equal(c, topicID, gotID.AsString())
 			}
-			if labels[1] == "create_issue" {
-				issue, _ := attrs.Value("superagent.target.issue.id")
-				assert.Equal(c, work.Issue.ID, issue.AsString())
+			if labels[1] == "create_ticket" {
+				ticket, _ := attrs.Value("superagent.target.ticket.id")
+				assert.Equal(c, work.Ticket.ID, ticket.AsString())
 			}
 			spans[labels]++
 		}
@@ -459,29 +459,29 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	topicID := decision.Targets[0].TopicID
 	topicToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "topic", topicID, "ready"))
 	topicEvent := corefixture.WaitDelivered(t, p, message.MessageID, "topic", topicID)
-	start := corefixture.IssueInput(f.Dir, "usage-issue")
+	start := corefixture.TicketInput(f.Dir, "usage-ticket")
 	start.Start = true
-	created := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", start)
-	issue := created.Issue
-	issueBinding := corefixture.WaitBinding(t, p, "issue", created.SessionBinding.ID, "ready")
-	issueToken := corefixture.RoleToken(t, f, issueBinding)
+	created := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", start)
+	ticket := created.Ticket
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", created.SessionBinding.ID, "ready")
+	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
 	topicArgs := map[string]any{
-		"operationId": "topic-edit", "issueId": issue.ID, "expectedRevision": issue.Revision,
+		"operationId": "topic-edit", "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
 		"title": "Edited by Topic", "triggerEventId": topicEvent,
 	}
-	topicEdit := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "update_issue", topicArgs)
-	issueArgs := map[string]any{
-		"operationId": "issue-edit", "expectedRevision": topicEdit.Issue.Revision, "title": "Edited by Issue Agent",
+	topicEdit := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "update_ticket", topicArgs)
+	ticketArgs := map[string]any{
+		"operationId": "ticket-edit", "expectedRevision": topicEdit.Ticket.Revision, "title": "Edited by Ticket Agent",
 	}
-	issueEdit := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_issue", issueArgs)
-	require.Equal(t, "Edited by Issue Agent", issueEdit.Issue.Title)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "update_issue", topicToken, topicArgs)
+	ticketEdit := corefixture.RoleWork[core.WorkReceipt](t, p, ticketToken, "update_ticket", ticketArgs)
+	require.Equal(t, "Edited by Ticket Agent", ticketEdit.Ticket.Title)
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "update_ticket", topicToken, topicArgs)
 	errorCode(t, status, body, http.StatusConflict, "conflict")
 	// Reusing an operation ID with the current revision runs the update again.
-	topicArgs["expectedRevision"] = issueEdit.Issue.Revision
-	current := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "update_issue", topicArgs).Issue
+	topicArgs["expectedRevision"] = ticketEdit.Ticket.Revision
+	current := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "update_ticket", topicArgs).Ticket
 	require.Equal(t, "Edited by Topic", current.Title)
-	require.Equal(t, issueEdit.Issue.Revision+1, current.Revision)
+	require.Equal(t, ticketEdit.Ticket.Revision+1, current.Revision)
 
 	labels := func(attrs attribute.Set) [3]string {
 		role, _ := attrs.Value("superagent.role")
@@ -492,7 +492,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	wanted := map[[3]string]uint64{
 		{"topic", "ok", "edit"}:       2,
 		{"topic", "conflict", "edit"}: 1,
-		{"issue", "ok", "edit"}:       1,
+		{"ticket", "ok", "edit"}:      1,
 	}
 	var collected metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(t.Context(), &collected))
@@ -504,7 +504,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			}
 			for _, point := range sample.Data.(metricdata.Histogram[float64]).DataPoints {
 				tool, _ := point.Attributes.Value("superagent.tool")
-				if tool.AsString() == "update_issue" {
+				if tool.AsString() == "update_ticket" {
 					require.Positive(t, point.Sum)
 					require.Equal(t, 4, point.Attributes.Len())
 					recorded[labels(point.Attributes)] += point.Count
@@ -521,7 +521,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			}
 			attrs := attribute.NewSet(span.Attributes()...)
 			tool, _ := attrs.Value("superagent.tool")
-			if tool.AsString() != "update_issue" {
+			if tool.AsString() != "update_ticket" {
 				continue
 			}
 			key := labels(attrs)
@@ -530,13 +530,13 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 			if key[0] == "topic" {
 				want["superagent.caller.id"] = topicID
 				want["superagent.event.id"] = topicEvent
-				want["superagent.target.issue.id"] = issue.ID
+				want["superagent.target.ticket.id"] = ticket.ID
 				assert.True(c, span.Parent().IsValid())
 				assert.Equal(c, span.Parent().TraceID(), span.SpanContext().TraceID())
 			} else {
-				want["superagent.caller.id"] = issue.ID
-				want["superagent.issue.id"] = issue.ID
-				want["superagent.session_binding.id"] = issueBinding.ID
+				want["superagent.caller.id"] = ticket.ID
+				want["superagent.ticket.id"] = ticket.ID
+				want["superagent.session_binding.id"] = ticketBinding.ID
 			}
 			for key, value := range want {
 				got, _ := attrs.Value(key)

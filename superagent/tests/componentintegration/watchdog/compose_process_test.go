@@ -46,7 +46,7 @@ func TestWatchdogCompose(t *testing.T) {
 	}, 5*time.Second, 15*time.Millisecond)
 	require.True(t, snapshot.Enabled)
 	require.True(t, snapshot.Running)
-	require.Equal(t, "mass-t1-i9", snapshot.Latest.IssueID)
+	require.Equal(t, "mass-t1-t9", snapshot.Latest.TicketID)
 	require.Equal(t, "mass-t1", snapshot.Latest.TopicID)
 	require.Equal(t, "Fixture assessment.", snapshot.Latest.Judgment)
 	require.Equal(t, "Review the fixture report.", snapshot.Latest.Recommendation)

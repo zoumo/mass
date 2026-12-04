@@ -31,7 +31,7 @@ test('Core redirects to the console, serves built assets, and applies the HTTP b
   expect(code.status()).toBe(200)
   expect(code.headers()['content-type']).toContain('javascript')
   expect((await request.head(asset!)).status()).toBe(200)
-  for (const path of ['/console/', '/console/issue', '/console/topic', '/console/new/deep/page']) {
+  for (const path of ['/console/', '/console/ticket', '/console/topic', '/console/new/deep/page']) {
     const head = await request.head(path + '?id=fixture')
     expect(head.status(), path).toBe(200)
     expect(head.headers()['content-type']).toContain('text/html')
@@ -42,13 +42,13 @@ test('Core redirects to the console, serves built assets, and applies the HTTP b
   expect((await page.reload())?.status()).toBe(200)
   await expect(page.getByRole('link', { name: 'Superagent Web 首页' })).toBeVisible()
 
-  for (const path of ['/', '/console/issue', asset!]) {
+  for (const path of ['/', '/console/ticket', asset!]) {
     const result = await request.post(path)
     expect(result.status(), path).toBe(405)
     expect(result.headers()['allow']).toBe('GET, HEAD')
   }
   for (const path of ['/console/assets', '/console/assets/', '/console/assets/missing', '/console/assets/missing.js',
-    '/console/missing.css', '/console/index.html', '/assets/', '/assets/missing.js', '/issue', '/topic', '/unknown', '/superagent', '/superagent/',
+    '/console/missing.css', '/console/index.html', '/assets/', '/assets/missing.js', '/ticket', '/topic', '/unknown', '/superagent', '/superagent/',
     '/superagent/topic', '/v1/core/topics', '/massd/jsonrpc', '/apis', '/apis/unknown', '/apis/core/v1/unknown',
     '/apis/massd/unknown', '/status/unknown', '/livez/unknown', '/readyz/unknown']) {
     const result = await request.get(path)
@@ -74,15 +74,15 @@ test('Core redirects to the console, serves built assets, and applies the HTTP b
   }
 })
 
-test('direct Issue and Topic URLs retain query and selection after refresh', async ({ page, request }) => {
-  const issues = await request.get(routing + '/apis/core/v1/issues?limit=1')
-  expect(issues.ok()).toBe(true)
-  const { id, title, topicId } = (await issues.json()).items[0]
+test('direct Ticket and Topic URLs retain query and selection after refresh', async ({ page, request }) => {
+  const tickets = await request.get(routing + '/apis/core/v1/tickets?limit=1')
+  expect(tickets.ok()).toBe(true)
+  const { id, title, topicId } = (await tickets.json()).items[0]
   const topic = await request.get(routing + '/apis/core/v1/topics/' + topicId)
   expect(topic.ok()).toBe(true)
   const topicTitle = (await topic.json()).title
   for (const [path, name, heading] of [
-    [`/console/issue?id=${id}&topicId=${topicId}`, '当前 Issue', title],
+    [`/console/ticket?id=${id}&topicId=${topicId}`, '当前 Ticket', title],
     [`/console/topic?id=${topicId}&filter=message`, '当前 Topic', topicTitle],
   ]) {
     const url = routing + path

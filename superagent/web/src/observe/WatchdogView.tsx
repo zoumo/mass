@@ -30,7 +30,7 @@ type Check = {
   reason: string
   releaseUnconfirmed?: boolean
   topicId?: string
-  issueId?: string
+  ticketId?: string
   judgment?: string
   recommendation?: string
 }
@@ -69,12 +69,12 @@ export default function WatchdogView() {
         </div>}
         {latest.recommendation && <div><dt>建议</dt><dd>{latest.recommendation}</dd></div>}
       </dl>
-      {(latest.topicId || latest.issueId) && <footer className="watchdog-links">
+      {(latest.topicId || latest.ticketId) && <footer className="watchdog-links">
         {latest.topicId && <Button asChild variant="outline" size="sm">
           <a href={viewHref('topic', latest.topicId)}>查看 Topic <ArrowUpRight aria-hidden="true" /></a>
         </Button>}
-        {latest.issueId && <Button asChild variant="outline" size="sm">
-          <a href={viewHref('issue', latest.issueId)}>查看 Issue <ArrowUpRight aria-hidden="true" /></a>
+        {latest.ticketId && <Button asChild variant="outline" size="sm">
+          <a href={viewHref('ticket', latest.ticketId)}>查看 Ticket <ArrowUpRight aria-hidden="true" /></a>
         </Button>}
       </footer>}
     </section>}

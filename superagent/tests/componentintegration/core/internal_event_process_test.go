@@ -44,7 +44,7 @@ func internalRows(t *testing.T, f *corefixture.Fixture, where string, args ...an
 
 func dependencyEvents(t *testing.T, f *corefixture.Fixture) []internalEventRow {
 	t.Helper()
-	return internalRows(t, f, "json_extract(body,'$.type')='issue.dependency_changed'")
+	return internalRows(t, f, "json_extract(body,'$.type')='ticket.dependency_changed'")
 }
 
 func waitInternalEvent(t *testing.T, f *corefixture.Fixture, id, status string) internalEventRow {
@@ -161,7 +161,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	t.Log("Serialized count- and byte-limited batches through Inject and submitted mixed items with StartOrSteer. Full UTF-8 content remained available through MCP.")
 }
 
-func TestIssueReportBatchBudgetOnReplay(t *testing.T) {
+func TestTicketReportBatchBudgetOnReplay(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -191,7 +191,7 @@ func TestIssueReportBatchBudgetOnReplay(t *testing.T) {
 	notice := peer.next(t, "turn/start")
 	full := decodeInternalBatch(t, notice, saved.EventID)[0]
 	require.NotEmpty(t, full.Report)
-	require.NotEmpty(t, full.Issue)
+	require.NotEmpty(t, full.Ticket)
 	notice.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, saved.EventID, "sent")
 	p.Stop(t, false)
@@ -215,7 +215,7 @@ func TestIssueReportBatchBudgetOnReplay(t *testing.T) {
 	batch := decodeInternalBatch(t, replay, append(ids, saved.EventID)...)
 	last := batch[len(batch)-1]
 	require.True(t, last.Truncated)
-	require.Empty(t, last.Issue)
+	require.Empty(t, last.Ticket)
 	require.Empty(t, last.Report)
 	readNotifiedReport(t, topic, last, saved, true)
 	replay.answer <- nativeSubmitAnswer{complete: true}
@@ -223,7 +223,7 @@ func TestIssueReportBatchBudgetOnReplay(t *testing.T) {
 
 	// A second event pointing at the same Report is not its notification.
 	forged := corefixture.NewInternalEvent("duplicate-report-ref", "context_supplement", recipient)
-	forged.Sender = corefixture.EventParty{Kind: "issue", SessionBindingID: binding.ID}
+	forged.Sender = corefixture.EventParty{Kind: "ticket", SessionBindingID: binding.ID}
 	forged.Refs = last.Refs
 	corefixture.QueueInternal(t, p, forged)
 	corefixture.WaitWorkEvent(t, p, forged.ID, "superseded")
@@ -314,7 +314,7 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	work, old, start := startReminderWorker(t, f, p, peer, topic)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	recipient := corefixture.EventParty{Kind: "issue", SessionBindingID: work.SessionBinding.ID}
+	recipient := corefixture.EventParty{Kind: "ticket", SessionBindingID: work.SessionBinding.ID}
 	first := corefixture.NewInternalEvent("retire-dispatching", "context_supplement", recipient)
 	corefixture.QueueInternal(t, p, first)
 	held := peer.next(t, "thread/inject_items")
@@ -323,13 +323,13 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	pending := corefixture.NewInternalEvent("retire-pending", "context_supplement", recipient)
 	corefixture.QueueInternal(t, p, pending)
 	waitInternalEvent(t, f, pending.ID, "pending")
-	canceled := mcpWork[core.WorkReceipt](t, topic, "issue_cancel", corefixture.IssueLifecycle("retire", work.Issue))
+	canceled := mcpWork[core.WorkReceipt](t, topic, "ticket_cancel", corefixture.TicketLifecycle("retire", work.Ticket))
 	held.accept()
 	for _, id := range []string{first.ID, pending.ID} {
 		require.Empty(t, waitInternalEvent(t, f, id, "superseded").SentAt)
 	}
 	_ = corefixture.WaitObservedStop(t, p, "session-bindings", work.SessionBinding.ID)
-	release := corefixture.RecoveryFor("release-retired-issue", "replace", old.ID)
+	release := corefixture.RecoveryFor("release-retired-ticket", "replace", old.ID)
 	release.StopRuntime = true
 	require.Equal(t, "runtime_stopped", corefixture.RecoverRoleBinding(t, p, operatorFile, release).Close.Method)
 	p.Stop(t, false)
@@ -345,10 +345,10 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	require.NoError(t, db.Close())
 	p = f.Start()
 	waitInternalEvent(t, f, first.ID, "superseded")
-	reopened := mcpWork[core.WorkReceipt](t, topic, "issue_reopen", corefixture.IssueLifecycle("reopen", canceled.Issue))
-	replacement := mcpWork[core.WorkReceipt](t, topic, "start_issue", corefixture.StartRequest("replace", reopened.Issue))
+	reopened := mcpWork[core.WorkReceipt](t, topic, "ticket_reopen", corefixture.TicketLifecycle("reopen", canceled.Ticket))
+	replacement := mcpWork[core.WorkReceipt](t, topic, "start_ticket", corefixture.StartRequest("replace", reopened.Ticket))
 	require.NotEqual(t, work.SessionBinding.ID, replacement.SessionBinding.ID)
-	b := corefixture.WaitBinding(t, p, "issue", replacement.SessionBinding.ID, "ready")
+	b := corefixture.WaitBinding(t, p, "ticket", replacement.SessionBinding.ID, "ready")
 	require.NotEqual(t, old.SessionID, b.SessionID)
 	onlyStart := peer.next(t, "turn/start")
 	decodeInternalBatch(t, onlyStart, replacement.SessionBinding.StartEventID)
@@ -358,5 +358,5 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	for _, id := range []string{first.ID, pending.ID} {
 		waitInternalEvent(t, f, id, "superseded")
 	}
-	t.Log("A late acceptance kept the old row superseded. Startup independently fenced a stale dispatching fixture. Issue Session replacement replayed neither item from the retired SessionBinding.")
+	t.Log("A late acceptance kept the old row superseded. Startup independently fenced a stale dispatching fixture. Ticket Session replacement replayed neither item from the retired SessionBinding.")
 }

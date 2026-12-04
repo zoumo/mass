@@ -87,8 +87,8 @@ func permanentHandshakeRejection(err error) bool {
 }
 
 func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spec resource.SessionSpec, a Attempt,
-	method string, input runtime.Input, admit func(*issueWatch) (bool, error),
-) (Attempt, *issueWatch) {
+	method string, input runtime.Input, admit func(*ticketWatch) (bool, error),
+) (Attempt, *ticketWatch) {
 	c, err := s.massClient()
 	if err != nil {
 		a.Status, a.ErrorCode = "blocked", "massd_configuration_invalid"
@@ -109,7 +109,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	var session resource.Session
 	err = c.GetSession(ctx, ref, &session)
 	switch {
-	case b.Role == "issue" && errorCode(err) == "not_found":
+	case b.Role == "ticket" && errorCode(err) == "not_found":
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_resume_required"
 		return a, nil
 	case errorCode(err) == "not_found" || err == nil && !bindingMatches(b, spec, session):
@@ -119,16 +119,16 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		a.Status, a.ErrorCode = "pending", "massd_session_read_unavailable"
 		return a, nil
 	case session.Status.State == "offline" || session.Status.State == "closing" || session.Status.State == "opening" ||
-		(b.Role == "issue" && ownershipUnconfirmed(session)):
+		(b.Role == "ticket" && ownershipUnconfirmed(session)):
 		a.Status, a.ErrorCode, a.ErrorReason = "pending", "conflict", "session_resume_required"
 		return a, nil
 	}
-	var watch *issueWatch
+	var watch *ticketWatch
 	switch b.Role {
-	case "issue":
-		commitGate("issue_before_rpc")
+	case "ticket":
+		commitGate("ticket_before_rpc")
 		if method == "start_or_steer" {
-			watch = s.prepareIssueWatch(ctx, b, a)
+			watch = s.prepareTicketWatch(ctx, b, a)
 		}
 	case "topic":
 		commitGate("topic_before_rpc")
@@ -141,7 +141,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	}
 	if watch != nil {
 		if armed {
-			s.stopIssueWatch(b.ID)
+			s.stopTicketWatch(b.ID)
 		} else {
 			watch.close()
 			watch = nil

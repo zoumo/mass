@@ -24,29 +24,29 @@ const conversationEvents = `
   AND json_extract(d.sender,'$.kind') IN ('router','core') AND d.seq<=:internalEvents
   AND (:topic='' OR d.topic_id=:topic)
  UNION ALL
- SELECT i.topic_id,'issue_created',i.created_at,i.id,
- json_object('actor','topic','issueId',i.id,'title',json_extract(i.body,'$.title'))
- FROM issues i WHERE i.seq<=:issues AND (:topic='' OR i.topic_id=:topic)
+ SELECT i.topic_id,'ticket_created',i.created_at,i.id,
+ json_object('actor','topic','ticketId',i.id,'title',json_extract(i.body,'$.title'))
+ FROM tickets i WHERE i.seq<=:tickets AND (:topic='' OR i.topic_id=:topic)
  UNION ALL
- SELECT i.topic_id,'issue_session_dispatch',d.created_at,d.event_id,
- json_object('actor',json_extract(d.sender,'$.kind'),'recipient','issue','eventId',d.event_id,'issueId',i.id,
+ SELECT i.topic_id,'ticket_session_dispatch',d.created_at,d.event_id,
+ json_object('actor',json_extract(d.sender,'$.kind'),'recipient','ticket','eventId',d.event_id,'ticketId',i.id,
   'sessionBindingId',b.id,'title',json_extract(i.body,'$.title'),
   'summary',substr(coalesce(json_extract(d.content,'$.data.text'),json_extract(d.content,'$.data.prompt'),
     json_extract(d.body,'$.instruction')),1,240),
   'content',json(d.content),
   'status',d.status,
-  'dispatchKind',CASE WHEN d.kind='issue_session_update' AND d.event_id GLOB 'goal-update_*' THEN 'goal_notification' ELSE d.kind END)
+  'dispatchKind',CASE WHEN d.kind='ticket_session_update' AND d.event_id GLOB 'goal-update_*' THEN 'goal_notification' ELSE d.kind END)
  FROM internal_events d
- JOIN session_bindings b ON b.role='issue' AND b.id=json_extract(d.recipient,'$.session_binding_id')
- JOIN issues i ON i.id=b.owner_id AND i.id=json_extract(d.refs,'$[0].id')
- WHERE d.kind IN ('issue_session_started','issue_session_update','context_supplement')
+ JOIN session_bindings b ON b.role='ticket' AND b.id=json_extract(d.recipient,'$.session_binding_id')
+ JOIN tickets i ON i.id=b.owner_id AND i.id=json_extract(d.refs,'$[0].id')
+ WHERE d.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
   AND ((json_extract(d.sender,'$.kind')='topic' AND json_extract(d.sender,'$.topic_id')=i.topic_id)
-   OR (json_extract(d.sender,'$.kind')='core' AND d.kind='issue_session_started'))
-  AND json_extract(d.recipient,'$.kind')='issue' AND json_extract(d.refs,'$[0].kind')='issue'
-  AND d.rowid<=:internalEvents AND i.seq<=:issues AND (:topic='' OR i.topic_id=:topic)
+   OR (json_extract(d.sender,'$.kind')='core' AND d.kind='ticket_session_started'))
+  AND json_extract(d.recipient,'$.kind')='ticket' AND json_extract(d.refs,'$[0].kind')='ticket'
+  AND d.rowid<=:internalEvents AND i.seq<=:tickets AND (:topic='' OR i.topic_id=:topic)
  UNION ALL
  SELECT topic_id,'report',report->>'$.createdAt',report->>'$.id',
- json_object('actor','issue','recipient','topic','reportId',report->>'$.id','issueId',issue_id,
+ json_object('actor','ticket','recipient','topic','reportId',report->>'$.id','ticketId',ticket_id,
   'sessionBindingId',report->>'$.sessionBindingId','historical',json(report->'$.historical'),
   'title',title,'reportKind',report->>'$.kind','summary',substr(report->>'$.summary',1,240),
   'eventId',report->>'$.eventId') FROM report_facts`
@@ -65,17 +65,17 @@ const (
 )
 
 var (
-	issueCreationTracesSQL         = observerTraceList("issues", "page.ref")
+	ticketCreationTracesSQL        = observerTraceList("tickets", "page.ref")
 	conversationEventTracesSQL     = observerTraceList("internal-events", "json_extract(page.detail,'$.eventId')")
 	conversationTimelineWithTraces = conversationPage + `
  SELECT json_set(` + conversationBody + `,
-  '$.traceAssociations',json(CASE WHEN kind='issue_created' THEN ` + issueCreationTracesSQL + `
+  '$.traceAssociations',json(CASE WHEN kind='ticket_created' THEN ` + ticketCreationTracesSQL + `
   ELSE ` + conversationEventTracesSQL + ` END)),at,event_id
  FROM page ORDER BY at DESC,event_id DESC`
 )
 
 const conversationTopics = allReportFacts + conversationFacts + `,
- recent AS (SELECT topic_id,max(at) AS last_message_at FROM facts WHERE kind<>'issue_created' GROUP BY topic_id),
+ recent AS (SELECT topic_id,max(at) AS last_message_at FROM facts WHERE kind<>'ticket_created' GROUP BY topic_id),
  ranked AS (
   SELECT t.id,t.body,t.created_at,r.last_message_at,
    CASE WHEN r.last_message_at IS NULL THEN '0'||t.created_at ELSE '1'||r.last_message_at END AS sort_at
@@ -96,7 +96,7 @@ type conversationScope struct {
 type conversationCursor struct {
 	conversationScope
 	Topics         int64  `json:"topics"`
-	Issues         int64  `json:"issues"`
+	Tickets        int64  `json:"tickets"`
 	InternalEvents int64  `json:"internalEvents"`
 	Version        int    `json:"version"`
 	At             string `json:"at"`
@@ -112,7 +112,7 @@ func (s *Store) topicConversation(ctx context.Context, q url.Values) (Page, erro
 	event := q.Get("eventId")
 	cursorToken := q.Get("cursor")
 	switch scope.Filter {
-	case "all", "router_routed", "thread_direct", "issue_created", "issue_session_dispatch", "report":
+	case "all", "router_routed", "thread_direct", "ticket_created", "ticket_session_dispatch", "report":
 	default:
 		return p, problem("invalid_argument", "invalid Topic conversation filter")
 	}
@@ -146,13 +146,13 @@ func (s *Store) topicConversation(ctx context.Context, q url.Values) (Page, erro
 		c = next
 	} else if err := tx.QueryRowContext(ctx, `SELECT
  (SELECT coalesce(max(seq),0) FROM topics),
- (SELECT coalesce(max(seq),0) FROM issues),
- (SELECT coalesce(max(rowid),0) FROM internal_events)`).Scan(&c.Topics, &c.Issues, &c.InternalEvents); err != nil {
+ (SELECT coalesce(max(seq),0) FROM tickets),
+ (SELECT coalesce(max(rowid),0) FROM internal_events)`).Scan(&c.Topics, &c.Tickets, &c.InternalEvents); err != nil {
 		return p, storageError()
 	}
 	query := conversationTopics
 	args := []any{
-		sql.Named("topic", scope.Topic), sql.Named("issues", c.Issues), sql.Named("internalEvents", c.InternalEvents),
+		sql.Named("topic", scope.Topic), sql.Named("tickets", c.Tickets), sql.Named("internalEvents", c.InternalEvents),
 		sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1),
 	}
 	if scope.Topic == "" {

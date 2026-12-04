@@ -23,7 +23,7 @@ func seedCUABindings(t *testing.T, store *Store) {
 	count, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
-	for _, role := range []string{"topic", "issue"} {
+	for _, role := range []string{"topic", "ticket"} {
 		binding := SessionBinding{ID: role, Role: role, State: "ready"}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
@@ -90,11 +90,11 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 	}
 	topic := initializeCUA(t, endpoint, "topic")
 	secondTopic := initializeCUA(t, endpoint, "topic")
-	issue := initializeCUA(t, endpoint, "issue")
+	ticket := initializeCUA(t, endpoint, "ticket")
 	require.NotEqual(t, topic, secondTopic)
-	require.NotEqual(t, secondTopic, issue)
+	require.NotEqual(t, secondTopic, ticket)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		status, _, _ := sendCUA(t, endpoint, method, "issue", topic, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+		status, _, _ := sendCUA(t, endpoint, method, "ticket", topic, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
 		require.Equal(t, http.StatusForbidden, status, "%s", method)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -135,8 +135,8 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 	get, err := http.NewRequestWithContext(streamCtx, http.MethodGet, endpoint+cuaMCPPath, http.NoBody)
 	require.NoError(t, err)
 	get.Header.Set("Accept", "text/event-stream")
-	get.Header.Set(cuaSessionHeader, issue)
-	get.Header.Set("Authorization", "Bearer issue-fixture-token")
+	get.Header.Set(cuaSessionHeader, ticket)
+	get.Header.Set("Authorization", "Bearer ticket-fixture-token")
 	stream, err := http.DefaultClient.Do(get)
 	require.NoError(t, err)
 	defer stream.Body.Close()

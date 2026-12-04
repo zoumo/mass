@@ -118,13 +118,13 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 	require.Equal(t, second.MessageID, routerReply.MessageID)
 	require.Equal(t, routerReply, corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", routerArgs))
 
-	create := corefixture.IssueInput(f.Dir, "outbox-issue")
+	create := corefixture.TicketInput(f.Dir, "outbox-ticket")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
-	issue := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-	issueMCP := startRoleMCP(t, f, issue)
-	require.NotContains(t, string(issueMCP.call("tools/list", map[string]any{})["result"]), "send_reply")
-	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", corefixture.RoleToken(t, f, issue), args)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	ticketMCP := startRoleMCP(t, f, ticket)
+	require.NotContains(t, string(ticketMCP.call("tools/list", map[string]any{})["result"]), "send_reply")
+	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", corefixture.RoleToken(t, f, ticket), args)
 	errorCode(t, code, raw, 403, "forbidden")
 	own := corefixture.RoleWork[struct{ Replies []core.OutboxItem }](t, p, topicToken, "get_message", map[string]any{
 		"messageId": second.MessageID, "include": []string{"replies"},

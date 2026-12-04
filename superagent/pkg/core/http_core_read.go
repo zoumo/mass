@@ -26,7 +26,7 @@ func isTrustedResourceRead(path string) bool {
 	}
 	collection, suffix, _ := strings.Cut(rest, "/")
 	switch collection {
-	case "trigger-messages", "outbox-messages", "threads", "topics", "issues", "internal-events":
+	case "trigger-messages", "outbox-messages", "threads", "topics", "tickets", "internal-events":
 		return true
 	case "reports":
 		// The router returns 404 for retired Report URLs, including on trusted read hosts.
@@ -46,7 +46,7 @@ type coreListInput struct {
 	Trace     string `query:"trace" hidden:"true"`
 	ThreadID  string `query:"threadId" hidden:"true"`
 	TopicID   string `query:"topicId" hidden:"true"`
-	IssueID   string `query:"issueId" hidden:"true"`
+	TicketID  string `query:"ticketId" hidden:"true"`
 	MessageID string `query:"messageId" hidden:"true"`
 	View      string `query:"view" hidden:"true"`
 	Search    string `query:"search" hidden:"true"`
@@ -60,16 +60,16 @@ type topicReadInput struct {
 	ID string `path:"topicId"`
 }
 
-type issueReadInput struct {
+type ticketReadInput struct {
 	Trace string `query:"trace" hidden:"true"`
-	View  string `query:"view" doc:"Use summary for bounded current Issue facts"`
-	ID    string `path:"issueId"`
+	View  string `query:"view" doc:"Use summary for bounded current Ticket facts"`
+	ID    string `path:"ticketId"`
 }
 
 type reportReadInput struct {
-	IssueID string `path:"issueId"`
-	Trace   string `query:"trace" hidden:"true"`
-	ID      string `path:"reportId"`
+	TicketID string `path:"ticketId"`
+	Trace    string `query:"trace" hidden:"true"`
+	ID       string `path:"reportId"`
 }
 
 type internalEventReadInput struct {
@@ -85,7 +85,7 @@ type bindingReadInput struct {
 type topicActivityInput struct {
 	ID      string `path:"topicId"`
 	View    string `query:"view" doc:"Use conversation to read conversation events"`
-	Filter  string `query:"filter" doc:"Activity filters are all, message and issue. Conversation filters are all, router_routed, thread_direct, issue_created, issue_session_dispatch and report."`
+	Filter  string `query:"filter" doc:"Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report."`
 	EventID string `query:"eventId" doc:"Find one conversation event. Combine only with view=conversation and the default all filter."`
 	Order   string `query:"order" doc:"Activity uses newest order"`
 	Limit   string `query:"limit" hidden:"true"`
@@ -117,11 +117,11 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	topicList := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(topic.Ref)
 	topicList.Properties = maps.Clone(topicList.Properties)
 	delete(topicList.Properties, "pullRequests")
-	issue := api.projectionSchema(reflect.TypeFor[issueReadProjection]())
-	issuePreview := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(issue.Ref)
-	issuePreview.Properties = maps.Clone(issuePreview.Properties)
-	delete(issuePreview.Properties, "reports")
-	issuePreview.Required = slices.DeleteFunc(slices.Clone(issuePreview.Required), func(field string) bool { return field == "goal" })
+	ticket := api.projectionSchema(reflect.TypeFor[ticketReadProjection]())
+	ticketPreview := *api.huma.OpenAPI().Components.Schemas.SchemaFromRef(ticket.Ref)
+	ticketPreview.Properties = maps.Clone(ticketPreview.Properties)
+	delete(ticketPreview.Properties, "reports")
+	ticketPreview.Required = slices.DeleteFunc(slices.Clone(ticketPreview.Required), func(field string) bool { return field == "goal" })
 	report := api.projectionSchema(reflect.TypeFor[reportReadProjection]())
 	event := api.projectionSchema(reflect.TypeFor[internalEventReadProjection]())
 	binding := api.projectionSchema(reflect.TypeFor[bindingReadProjection]())
@@ -132,36 +132,36 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		queryString("view", "Use conversation for activity-ordered Topic summaries"),
 		queryString("search", "Case-insensitive Topic title or ID search for the conversation view"),
 	})
-	s.registerCoreList(api, "issues", "Issues", pageSchema(&issuePreview), []*huma.Param{
-		queryString("topicId", "Filter Issues by Topic"), queryString("messageId", "Filter Issues by a material referencing this Trigger Message"),
+	s.registerCoreList(api, "tickets", "Tickets", pageSchema(&ticketPreview), []*huma.Param{
+		queryString("topicId", "Filter Tickets by Topic"), queryString("messageId", "Filter Tickets by a material referencing this Trigger Message"),
 	})
 	s.registerCoreList(api, "internal-events", "InternalEvents", pageSchema(event), []*huma.Param{
-		queryString("issueId", "Filter Internal Events referencing this Issue"),
+		queryString("ticketId", "Filter Internal Events referencing this Ticket"),
 		queryString("messageId", "Filter routing events referencing this Trigger Message, including Topic titles in previews"),
 	})
-	s.registerCoreList(api, "session-bindings", "SessionBindings", pageSchema(binding), []*huma.Param{queryString("issueId", "Filter Session Bindings owned by an Issue")})
+	s.registerCoreList(api, "session-bindings", "SessionBindings", pageSchema(binding), []*huma.Param{queryString("ticketId", "Filter Session Bindings owned by a Ticket")})
 
 	registerCoreRecord(s, api, "threads/{threadId}", "Thread", thread, func(in *threadReadInput) (string, string) { return in.ID, "" })
 	registerCoreRecord(s, api, "topics/{topicId}", "Topic", topic, func(in *topicReadInput) (string, string) { return in.ID, "" })
 	registerJSONRead(s, api, huma.Operation{
-		Path: coreResourcePrefix + "issues/{issueId}", OperationID: "getIssue", Summary: "Read Issue",
+		Path: coreResourcePrefix + "tickets/{ticketId}", OperationID: "getTicket", Summary: "Read Ticket",
 		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()},
-		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{issue, api.schema(reflect.TypeFor[IssueSummary]())}}, true),
-	}, func(ctx context.Context, in *issueReadInput, head bool) (json.RawMessage, error) {
+		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{ticket, api.schema(reflect.TypeFor[TicketSummary]())}}, true),
+	}, func(ctx context.Context, in *ticketReadInput, head bool) (json.RawMessage, error) {
 		switch in.View {
 		case "":
-			return s.coreRecord(ctx, "issues", in.ID, in.Trace == "true", !head)
+			return s.coreRecord(ctx, "tickets", in.ID, in.Trace == "true", !head)
 		case "summary":
-			return s.store.issueSummary(ctx, in.ID)
+			return s.store.ticketSummary(ctx, in.ID)
 		default:
-			return nil, problem("invalid_argument", "unknown Issue view")
+			return nil, problem("invalid_argument", "unknown Ticket view")
 		}
 	})
 	registerJSONRead(s, api, huma.Operation{
-		Path: coreResourcePrefix + "issues/{issueId}/reports/{reportId}", OperationID: "getReport", Summary: "Read Issue Report",
+		Path: coreResourcePrefix + "tickets/{ticketId}/reports/{reportId}", OperationID: "getReport", Summary: "Read Ticket Report",
 		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()}, Responses: api.readResponses(report, true),
 	}, func(ctx context.Context, in *reportReadInput, _ bool) (json.RawMessage, error) {
-		return s.store.getIssueReport(ctx, in.IssueID, in.ID, nil, in.Trace == "true")
+		return s.store.getTicketReport(ctx, in.TicketID, in.ID, nil, in.Trace == "true")
 	})
 	registerCoreRecord(s, api, "internal-events/{eventId}", "InternalEvent", event, func(in *internalEventReadInput) (string, string) { return in.ID, in.Trace })
 	registerCoreRecord(s, api, "session-bindings/{bindingId}", "SessionBinding", binding, func(in *bindingReadInput) (string, string) { return in.ID, in.Trace })
@@ -198,7 +198,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 	}
 	params := append([]*huma.Param{limitParam}, filters...)
 	switch kind {
-	case "issues", "session-bindings", "internal-events":
+	case "tickets", "session-bindings", "internal-events":
 		params = append(params, queryBoolean("preview", "Return the resource preview projection"), traceQuery())
 	}
 	registerJSONRead(s, api, huma.Operation{
@@ -216,7 +216,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 			return Page{}, err
 		}
 		return s.store.listScoped(ctx, QueryRequest{
-			Collection: kind, ThreadID: in.ThreadID, TopicID: in.TopicID, IssueID: in.IssueID, MessageID: in.MessageID,
+			Collection: kind, ThreadID: in.ThreadID, TopicID: in.TopicID, TicketID: in.TicketID, MessageID: in.MessageID,
 			Cursor: in.Cursor, Limit: limit, preview: in.Preview == "true", newest: in.Order == "newest", observerTrace: in.Trace == "true",
 		}, nil, nil)
 	})

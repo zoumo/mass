@@ -24,7 +24,7 @@ core:
   # Omit stream for Tempo.
   # An optional private credential file holds the username and password on separate lines.
   # Relative paths are resolved from this YAML file.
-  # Omit sessions to use Claude for Router and Codex for Topic and the default Issue template.
+  # Omit sessions to use Claude for Router and Codex for Topic and the default Ticket template.
   # The Router workspace defaults to <dataDir>/router-workspace. Core creates it on startup.
   # Omitted model and effort use Agent defaults. A custom template list supplies the complete set.
   # Uncomment the fields you want to override.
@@ -39,13 +39,13 @@ core:
   #     runtimeRef: codex
   #     model: gpt-6.2-sol
   #     effort: medium
-  #   issue:
+  #   ticket:
   #     templates:
   #       - name: default
   #         runtimeRef: codex
   #         model: gpt-6.2-sol
   #         description: Implement and verify code changes.
-  # Optional static CUA Relay for Topic and Issue Sessions.
+  # Optional static CUA Relay for Topic and Ticket Sessions.
   # remoteComputer:
   #   cua:
   #     relayURL: https://relay.example.com

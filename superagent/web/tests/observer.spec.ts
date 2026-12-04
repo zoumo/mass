@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { fixtureTriggerHeaders, routing } from './endpoints.mjs'
 
-test('Watchdog shows the latest read-only result and links to Topic and Issue', async ({ page, request }) => {
- const issues = await (await request.get(routing + '/apis/core/v1/issues?limit=1')).json()
- const { id: issueId, topicId } = issues.items[0]
+test('Watchdog shows the latest read-only result and links to Topic and Ticket', async ({ page, request }) => {
+ const tickets = await (await request.get(routing + '/apis/core/v1/tickets?limit=1')).json()
+ const { id: ticketId, topicId } = tickets.items[0]
  const observedAt = '2026-11-24T02:34:00Z'
  await page.goto(routing + '/console/')
  const watchdog = page.getByRole('link', { name: 'Watchdog', exact: true })
@@ -21,7 +21,7 @@ test('Watchdog shows the latest read-only result and links to Topic and Issue', 
   expect(route.request().method()).toBe('GET')
   expect(route.request().headers()['authorization']).toBeUndefined()
   const latest = finding
-   ? { observedAt, status: 'finding', reason: 'suspected_missed_acceptance', topicId, issueId,
+   ? { observedAt, status: 'finding', reason: 'suspected_missed_acceptance', topicId, ticketId,
        judgment: 'Report 已送达，尚无验收记录。', recommendation: '请复核 Report。' }
    : { observedAt, status: 'no_finding', reason: 'no_candidate' }
   await route.fulfill({ json: { enabled: true, running, latest } })
@@ -36,9 +36,9 @@ test('Watchdog shows the latest read-only result and links to Topic and Issue', 
  await expect(page).toHaveURL(routing + `/console/topic?id=${topicId}`)
  await expect(page.getByRole('article', { name: '当前 Topic' }).locator('h2').first()).toBeVisible()
  await page.goBack()
- await page.getByRole('link', { name: '查看 Issue' }).click()
- await expect(page).toHaveURL(routing + `/console/issue?id=${issueId}`)
- await expect(page.getByRole('article', { name: '当前 Issue' })).toBeVisible()
+ await page.getByRole('link', { name: '查看 Ticket' }).click()
+ await expect(page).toHaveURL(routing + `/console/ticket?id=${ticketId}`)
+ await expect(page.getByRole('article', { name: '当前 Ticket' })).toBeVisible()
  await page.goBack()
  await expect(page).toHaveURL(routing + '/console/watchdog')
  await expect(page.getByText('有发现', { exact: true })).toBeVisible()
@@ -50,7 +50,7 @@ test('Watchdog shows the latest read-only result and links to Topic and Issue', 
  finding = false
  await page.getByRole('button', { name: '刷新', exact: true }).click()
  await expect(page.getByText('没有待巡检的 Report')).toBeVisible()
- await expect(page.getByRole('link', { name: '查看 Issue' })).toHaveCount(0)
+ await expect(page.getByRole('link', { name: '查看 Ticket' })).toHaveCount(0)
 })
 
 test('shows structured Message body and attachment types while retaining Thread navigation', async ({ page, request }) => {

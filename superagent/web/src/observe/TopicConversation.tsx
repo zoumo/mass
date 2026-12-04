@@ -15,7 +15,7 @@ const activity = (topicId: string, params: Record<string, string>) =>
 const recordHref = (view: string, id: string) => observerHome + '?' + new URLSearchParams({ view, id })
 const labels = {
   all: '全部', router_routed: 'Router 路由入群', thread_direct: 'Core Thread 直投',
-  issue_created: '创建 Issue', issue_session_dispatch: '任务派发', report: 'Issue Report',
+  ticket_created: '创建 Ticket', ticket_session_dispatch: '任务派发', report: 'Ticket Report',
 } as const
 type Filter = keyof typeof labels
 
@@ -25,24 +25,24 @@ type IngressEvent = EventIdentity & {
   kind: 'router_routed' | 'thread_direct'; actor: 'router' | 'core'; summary?: string; status: string
   messageId: string; eventId: string; threadId?: string
 }
-type IssueCreated = EventIdentity & { kind: 'issue_created'; issueId: string; title: string }
-type IssueSessionDispatch = EventIdentity & {
-  kind: 'issue_session_dispatch'; issueId: string; title: string; sessionBindingId: string
+type TicketCreated = EventIdentity & { kind: 'ticket_created'; ticketId: string; title: string }
+type TicketSessionDispatch = EventIdentity & {
+  kind: 'ticket_session_dispatch'; ticketId: string; title: string; sessionBindingId: string
   eventId: string; dispatchKind: keyof typeof dispatchLabels; summary?: string; status: string; content?: StructuredBody
 }
-type IssueReport = EventIdentity & {
-  kind: 'report'; issueId: string; title: string; sessionBindingId: string
+type TicketReport = EventIdentity & {
+  kind: 'report'; ticketId: string; title: string; sessionBindingId: string
   reportId: string; historical?: boolean; reportKind: keyof typeof reportLabels; summary: string; eventId: string
 }
-type ConversationEvent = IngressEvent | IssueCreated | IssueSessionDispatch | IssueReport
+type ConversationEvent = IngressEvent | TicketCreated | TicketSessionDispatch | TicketReport
 type RoutingEvent = { status: string; body?: string }
-type IssueEvent = {
+type TicketEvent = {
   status: string
   content?: StructuredBody
   body?: { instruction?: string; materials?: WorkbenchRow['materials'] }
   refs?: { kind: string; id: string; goal_revision?: number }[]
 }
-type Issue = {
+type Ticket = {
   id: string; title: string; status: string
   completion?: { reason: string; evidence: string[]; completedAt: string }
 }
@@ -50,7 +50,7 @@ type Report = { summary: string; details?: string; evidence?: string[]; question
 type SessionBinding = { startEventId?: string }
 
 const dispatchLabels = {
-  issue_session_started: '启动 Issue Session', issue_session_update: '发送指令',
+  ticket_session_started: '启动 Ticket Session', ticket_session_update: '发送指令',
   context_supplement: '补充上下文', goal_notification: '目标更新',
 } as const
 const reportLabels = { progress: '进展', ready: '申请验收', blocked: '受阻', failed: '失败' } as const
@@ -237,33 +237,33 @@ function topicParticipant(id: string): Participant {
   return { kind: 'topic', label: 'Topic Session', href: sessionChatHref('topic', id), title: '与 Topic Session 对话 · ' + id }
 }
 
-function issueParticipant(id: string, title: string): Participant {
-  return { kind: 'issue', label: 'Issue', href: sessionChatHref('issue', id), title: '与 Worker Session 对话 · ' + title }
+function ticketParticipant(id: string, title: string): Participant {
+  return { kind: 'ticket', label: 'Ticket', href: sessionChatHref('ticket', id), title: '与 Ticket Session 对话 · ' + title }
 }
 
 function EventCard({ event, href, selected }: { event: ConversationEvent; href: string; selected: boolean }) {
   const topic = topicParticipant(event.topicId)
   const common = { href, selected, at: event.at, time: clock.format(new Date(event.at)), traceAssociations: event.traceAssociations }
-  if (event.kind === 'issue_created') {
-    return <ConversationCard {...common} kind={labels.issue_created} recordId={event.issueId} preview={event.title}
-      sender={topic} recipient={issueParticipant(event.issueId, event.title)} facts={[]}/>
+  if (event.kind === 'ticket_created') {
+    return <ConversationCard {...common} kind={labels.ticket_created} recordId={event.ticketId} preview={event.title}
+      sender={topic} recipient={ticketParticipant(event.ticketId, event.title)} facts={[]}/>
   }
-  if (event.kind === 'issue_session_dispatch' || event.kind === 'report') {
-    const issue: Participant = { ...issueParticipant(event.issueId, event.title), kind: 'issue-session', label: 'Issue Session' }
-    const dispatch = event.kind === 'issue_session_dispatch'
+  if (event.kind === 'ticket_session_dispatch' || event.kind === 'report') {
+    const ticket: Participant = { ...ticketParticipant(event.ticketId, event.title), kind: 'ticket-session', label: 'Ticket Session' }
+    const dispatch = event.kind === 'ticket_session_dispatch'
     const content = dispatch ? event.content : undefined
     const facts: { label: string; value: ReactNode }[] = [
-      { label: 'Issue', value: <span className="conversation-card-issue">
-        <ObjectAvatar {...issueParticipant(event.issueId, event.title)}/>{event.title}
+      { label: 'Ticket', value: <span className="conversation-card-ticket">
+        <ObjectAvatar {...ticketParticipant(event.ticketId, event.title)}/>{event.title}
       </span> },
     ]
     if (dispatch) facts.push({ label: '投递', value: eventStatusLabel(event.status) })
     if (!dispatch && event.historical) facts.push({ label: '报告', value: '历史报告' })
     return <ConversationCard {...common}
-      kind={dispatch ? dispatchLabels[event.dispatchKind] : `Issue Report · ${reportLabels[event.reportKind]}`}
+      kind={dispatch ? dispatchLabels[event.dispatchKind] : `Ticket Report · ${reportLabels[event.reportKind]}`}
       recordId={dispatch ? event.eventId : event.reportId}
       preview={event.summary || event.title} content={content}
-      sender={dispatch ? topic : issue} recipient={dispatch ? issue : topic} facts={facts}/>
+      sender={dispatch ? topic : ticket} recipient={dispatch ? ticket : topic} facts={facts}/>
   }
   const sender: Participant = event.kind === 'router_routed'
     ? { kind: 'router', label: 'Router Session', href: viewHref('router', event.messageId), title: '查看 Router · ' + event.messageId }
@@ -282,8 +282,8 @@ function ThreadLink({ threadId }: { threadId: string }) {
 }
 
 function EventDetails({ event }: { event: ConversationEvent }) {
-  if (event.kind === 'issue_created') return <IssueCreatedDetails event={event}/>
-  if (event.kind === 'issue_session_dispatch') return <DispatchDetails event={event}/>
+  if (event.kind === 'ticket_created') return <TicketCreatedDetails event={event}/>
+  if (event.kind === 'ticket_session_dispatch') return <DispatchDetails event={event}/>
   if (event.kind === 'report') return <ReportDetails event={event}/>
   return <IngressDetails event={event}/>
 }
@@ -312,23 +312,23 @@ function IngressDetails({ event }: { event: IngressEvent }) {
   </>
 }
 
-function IssueCreatedDetails({ event }: { event: IssueCreated }) {
+function TicketCreatedDetails({ event }: { event: TicketCreated }) {
   return <section className="conversation-section">
-    <h3>创建 Issue</h3><p>{event.title}</p>
+    <h3>创建 Ticket</h3><p>{event.title}</p>
     <dl>
       <Fact label="创建时间"><time dateTime={event.at}>{formatTime(event.at)}</time></Fact>
-      <Fact label="Issue"><code>{event.issueId}</code></Fact>
+      <Fact label="Ticket"><code>{event.ticketId}</code></Fact>
     </dl>
-    <a href={viewHref('issue', event.issueId)}>查看 Issue →</a>
+    <a href={viewHref('ticket', event.ticketId)}>查看 Ticket →</a>
   </section>
 }
 
-function DispatchDetails({ event }: { event: IssueSessionDispatch }) {
-  const internalEvent = useRecord<IssueEvent>('internal-events/' + encodeURIComponent(event.eventId))
+function DispatchDetails({ event }: { event: TicketSessionDispatch }) {
+  const internalEvent = useRecord<TicketEvent>('internal-events/' + encodeURIComponent(event.eventId))
   const content = internalEvent.data?.content
   const body = internalEvent.data?.body
   const refs = internalEvent.data?.refs
-  const revision = refs?.find(ref => ref.kind === 'issue' && ref.id === event.issueId)?.goal_revision
+  const revision = refs?.find(ref => ref.kind === 'ticket' && ref.id === event.ticketId)?.goal_revision
   const materials = body?.materials || []
   const messageIds = new Set(refs?.filter(ref => ref.kind === 'trigger_message').map(ref => ref.id))
   for (const material of materials) if (material.messageId) messageIds.add(material.messageId)
@@ -348,7 +348,7 @@ function DispatchDetails({ event }: { event: IssueSessionDispatch }) {
         {revision && <Fact label="目标修订">{revision}</Fact>}
       </dl>
       <div className="conversation-links">
-        <a href={viewHref('issue', event.issueId)}>查看 Issue →</a>
+        <a href={viewHref('ticket', event.ticketId)}>查看 Ticket →</a>
         <a href={recordHref('session-bindings', event.sessionBindingId)}>查看 SessionBinding →</a>
         <a href={recordHref('internal-events', event.eventId)}>查看事件记录 →</a>
       </div>
@@ -365,33 +365,33 @@ function DispatchDetails({ event }: { event: IssueSessionDispatch }) {
   </>
 }
 
-function ReportDetails({ event }: { event: IssueReport }) {
-  const report = useRecord<Report>(reportPath(event.issueId, event.reportId))
-  const issue = useRecord<Issue>('issues/' + encodeURIComponent(event.issueId))
+function ReportDetails({ event }: { event: TicketReport }) {
+  const report = useRecord<Report>(reportPath(event.ticketId, event.reportId))
+  const ticket = useRecord<Ticket>('tickets/' + encodeURIComponent(event.ticketId))
   const binding = useRecord<SessionBinding>('session-bindings/' + encodeURIComponent(event.sessionBindingId))
   const current = report.data?.current ?? (event.historical ? false : undefined)
-  const completion = issue.data?.status === 'completed' ? issue.data.completion : undefined
+  const completion = ticket.data?.status === 'completed' ? ticket.data.completion : undefined
   return <>
-    {[report, issue, binding].map((result, index) =>
+    {[report, ticket, binding].map((result, index) =>
       result.error && <ReadError key={index} error={result.error} stale={!!result.data}/>)}
     <section className="conversation-section">
-      <h3>Issue Report · {reportLabels[event.reportKind]}</h3>
+      <h3>Ticket Report · {reportLabels[event.reportKind]}</h3>
       <p className="conversation-original">{report.data?.summary || event.summary}</p>
       {report.data?.details && <p className="conversation-original">{report.data.details}</p>}
     </section>
     <section className="conversation-section">
       <dl>
         <Fact label="提交时间"><time dateTime={event.at}>{formatTime(event.at)}</time></Fact>
-        <Fact label="Issue">{event.title}</Fact>
+        <Fact label="Ticket">{event.title}</Fact>
         <Fact label="SessionBinding"><code>{event.sessionBindingId}</code></Fact>
         {report.data?.goalRevision && <Fact label="目标修订">{report.data.goalRevision}</Fact>}
         {current !== undefined && <Fact label="报告状态">{current ? '当前报告' : '历史报告'}</Fact>}
-        {event.reportKind === 'ready' && current && issue.data && !completion && <Fact label="验收状态">待 Topic 验收</Fact>}
+        {event.reportKind === 'ready' && current && ticket.data && !completion && <Fact label="验收状态">待 Topic 验收</Fact>}
       </dl>
       <div className="conversation-links">
-        <a href={viewHref('issue', event.issueId)}>查看 Issue →</a>
+        <a href={viewHref('ticket', event.ticketId)}>查看 Ticket →</a>
         <a href={recordHref('session-bindings', event.sessionBindingId)}>查看 SessionBinding →</a>
-        <a href={reportHref(event.issueId, event.reportId)}>查看 Report →</a>
+        <a href={reportHref(event.ticketId, event.reportId)}>查看 Report →</a>
         <a href={recordHref('internal-events', event.eventId)}>查看通知事件 →</a>
         {binding.data?.startEventId && <a href={recordHref('internal-events', binding.data.startEventId)}>查看启动事件 →</a>}
       </div>
@@ -399,11 +399,11 @@ function ReportDetails({ event }: { event: IssueReport }) {
     <DetailList title="Report 证据" items={report.data?.evidence}/>
     <DetailList title="待确认问题" items={report.data?.questions}/>
     {completion && <section className="conversation-section">
-      <h3>Issue 已验收</h3>
+      <h3>Ticket 已验收</h3>
       <p className="conversation-original">{completion.reason}</p>
       <time dateTime={completion.completedAt}>{formatTime(completion.completedAt)}</time>
     </section>}
-    <DetailList title="Issue 验收证据" items={completion?.evidence}/>
+    <DetailList title="Ticket 验收证据" items={completion?.evidence}/>
   </>
 }
 
@@ -418,20 +418,20 @@ function DetailList({ title, items }: { title: string; items?: string[] }) {
 function GroupInfo({ topicId }: { topicId: string }) {
   const { online } = useRefresh()
   const params = new URLSearchParams({ topicId, preview: 'true', order: 'newest', limit: '10' })
-  const issues = usePages<Issue>('issues?' + params)
+  const tickets = usePages<Ticket>('tickets?' + params)
   return <>
     <section className="conversation-section">
-      <h3>关联 Issue</h3>
-      {issues.error && <ReadError error={issues.error} stale={!!issues.data}/>}
-      {issues.data?.length === 0 && <p className="conversation-muted">暂无 Issue</p>}
-      <ul className="conversation-references conversation-issues">
-        {issues.data?.map(issue => <li key={issue.id} className="conversation-group-issue">
-          <ObjectAvatar {...issueParticipant(issue.id, issue.title)}/>
-          <a href={viewHref('issue', issue.id)}><strong>{issue.title}</strong><small>{stateLabel(issue.status)}</small></a>
+      <h3>关联 Ticket</h3>
+      {tickets.error && <ReadError error={tickets.error} stale={!!tickets.data}/>}
+      {tickets.data?.length === 0 && <p className="conversation-muted">暂无 Ticket</p>}
+      <ul className="conversation-references conversation-tickets">
+        {tickets.data?.map(ticket => <li key={ticket.id} className="conversation-group-ticket">
+          <ObjectAvatar {...ticketParticipant(ticket.id, ticket.title)}/>
+          <a href={viewHref('ticket', ticket.id)}><strong>{ticket.title}</strong><small>{stateLabel(ticket.status)}</small></a>
         </li>)}
       </ul>
-      {issues.next && <Button size="sm" variant="ghost" disabled={!online || issues.loading}
-        onClick={() => void issues.more()}>加载更多 Issue</Button>}
+      {tickets.next && <Button size="sm" variant="ghost" disabled={!online || tickets.loading}
+        onClick={() => void tickets.more()}>加载更多 Ticket</Button>}
     </section>
     <section className="conversation-section observable-actions"><a href={viewHref('topic', topicId)}>查看 Topic 记录 →</a></section>
   </>

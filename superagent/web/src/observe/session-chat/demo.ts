@@ -3,7 +3,7 @@ import type { Binding, SessionEvent } from './protocol'
 
 export const demoBindings: Binding[] = [
   { id: 'demo-topic', role: 'topic', ownerId: 'topic-demo', sessionId: 'topic-demo', sessionUid: 'demo-topic', namespace: 'demo', name: 'release-review', state: 'ready' },
-  { id: 'demo-worker', role: 'issue', ownerId: 'issue-demo', sessionId: 'worker-demo', sessionUid: 'demo-worker', namespace: 'demo', name: 'check-readme', state: 'ready' },
+  { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'worker-demo', sessionUid: 'demo-worker', namespace: 'demo', name: 'check-readme', state: 'ready' },
 ]
 
 export function demoSession(binding: Binding, emit: (event: SessionEvent) => void, end: (reason: string) => void) {
@@ -42,7 +42,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   function reply() {
     emit(event('agent.message_chunk', { messageId: item, content: [{ type: 'text', text: '已收到。' }] }, item))
     timer = setTimeout(() => {
-      const message = binding.role === 'topic' ? '已收到。我会以 Topic Session 的上下文处理这条消息。' : '已收到。我会以当前 Issue Session 的上下文处理这条消息。'
+      const message = binding.role === 'topic' ? '已收到。我会以 Topic Session 的上下文处理这条消息。' : '已收到。我会以当前 Ticket Session 的上下文处理这条消息。'
       emit(event('agent.message', { messageId: item, content: [{ type: 'text', text: message }] }, item))
       finish()
     }, 2000)

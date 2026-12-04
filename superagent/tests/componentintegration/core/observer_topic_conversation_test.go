@@ -26,7 +26,7 @@ type conversationRow struct {
 	LastMessageAt    string `json:"lastMessageAt"`
 	DispatchKind     string `json:"dispatchKind"`
 	SessionBindingID string `json:"sessionBindingId"`
-	IssueID          string `json:"issueId"`
+	TicketID         string `json:"ticketId"`
 	At               string `json:"at"`
 	ReportID         string `json:"reportId"`
 	ReportKind       string `json:"reportKind"`
@@ -141,7 +141,7 @@ func TestObserverTopicConversationIngress(t *testing.T) {
 	}
 }
 
-func TestObserverTopicConversationIssueDispatch(t *testing.T) {
+func TestObserverTopicConversationTicketDispatch(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
@@ -155,51 +155,51 @@ func TestObserverTopicConversationIssueDispatch(t *testing.T) {
 	topic, ingress := createTopic("dispatch")
 	other, _ := createTopic("other")
 	token := corefixture.RoleToken(t, f, topic)
-	issue := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", corefixture.IssueInput(f.Dir, "dispatch")).Issue
+	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "dispatch")).Ticket
 
-	rows, _ := conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "filter": {"issue_session_dispatch"}})
+	rows, _ := conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "filter": {"ticket_session_dispatch"}})
 	require.Empty(t, rows)
-	rows, _ = conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "filter": {"issue_created"}})
+	rows, _ = conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "filter": {"ticket_created"}})
 	require.Len(t, rows, 1)
-	require.Equal(t, "issue_created/"+issue.ID, rows[0].ID)
+	require.Equal(t, "ticket_created/"+ticket.ID, rows[0].ID)
 	topics, _ := conversationPage(t, p, url.Values{})
-	require.Equal(t, other.OwnerID, topics[0].ID, "creating an Issue alone does not promote its Topic")
+	require.Equal(t, other.OwnerID, topics[0].ID, "creating a Ticket alone does not promote its Topic")
 
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "start_issue", corefixture.StartRequest("start", issue))
-	corefixture.WaitBinding(t, p, "issue", started.SessionBinding.ID, "ready")
+	started := corefixture.RoleWork[core.WorkReceipt](t, p, token, "start_ticket", corefixture.StartRequest("start", ticket))
+	corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	before, cursor := conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "limit": {"1"}})
 	require.Len(t, before, 1)
 	require.NotEmpty(t, cursor)
-	require.Equal(t, "issue_session_dispatch/"+started.SessionBinding.StartEventID, before[0].ID)
+	require.Equal(t, "ticket_session_dispatch/"+started.SessionBinding.StartEventID, before[0].ID)
 	topics, _ = conversationPage(t, p, url.Values{})
-	require.Equal(t, topic.OwnerID, topics[0].ID, "Issue Session startup is a conversation message")
+	require.Equal(t, topic.OwnerID, topics[0].ID, "Ticket Session startup is a conversation message")
 
-	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "supplement", IssueID: issue.ID, ExpectedRevision: started.Issue.Revision, Mode: "context_supplement",
-		Content:   &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Issue Session"}`)},
+	supplemented := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "supplement", TicketID: ticket.ID, ExpectedRevision: started.Ticket.Revision, Mode: "context_supplement",
+		Content:   &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Context for Ticket Session"}`)},
 		Materials: []core.Material{{Label: "Ingress", MessageID: ingress.MessageID}},
 	})
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "continue", IssueID: issue.ID, ExpectedRevision: supplemented.Issue.Revision, Mode: "continue",
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "continue", TicketID: ticket.ID, ExpectedRevision: supplemented.Ticket.Revision, Mode: "continue",
 		Content: &core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue the current work"}`)},
 	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "goal", IssueID: issue.ID, ExpectedRevision: continued.Issue.Revision, Goal: "Updated goal", NotifyIssueSession: true,
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_requirements", core.UpdateRequirementsRequest{
+		OperationID: "goal", TicketID: ticket.ID, ExpectedRevision: continued.Ticket.Revision, Goal: "Updated goal", NotifyTicketSession: true,
 	})
 	remainder, end := conversationPage(t, p, url.Values{"topicId": {topic.OwnerID}, "cursor": {cursor}})
 	require.Empty(t, end)
 	require.Len(t, remainder, 2)
-	require.Equal(t, "issue_created/"+issue.ID, remainder[0].ID)
+	require.Equal(t, "ticket_created/"+ticket.ID, remainder[0].ID)
 	require.Equal(t, ingress.MessageID, remainder[1].MessageID)
 
-	result := corefixture.Page(t, p, "topics/"+topic.OwnerID+"/activity?view=conversation&filter=issue_session_dispatch")
+	result := corefixture.Page(t, p, "topics/"+topic.OwnerID+"/activity?view=conversation&filter=ticket_session_dispatch")
 	want := []struct {
 		kind, id, sessionBindingID string
 	}{
 		{"goal_notification", updated.NotificationEventID, started.SessionBinding.ID},
-		{"issue_session_update", continued.NotificationEventID, started.SessionBinding.ID},
+		{"ticket_session_update", continued.NotificationEventID, started.SessionBinding.ID},
 		{"context_supplement", supplemented.NotificationEventID, started.SessionBinding.ID},
-		{"issue_session_started", started.SessionBinding.StartEventID, started.SessionBinding.ID},
+		{"ticket_session_started", started.SessionBinding.StartEventID, started.SessionBinding.ID},
 	}
 	require.Len(t, result.Items, len(want))
 	var latestDispatchAt string
@@ -208,15 +208,15 @@ func TestObserverTopicConversationIssueDispatch(t *testing.T) {
 			ID               string `json:"id"`
 			DispatchKind     string `json:"dispatchKind"`
 			SessionBindingID string `json:"sessionBindingId"`
-			IssueID          string `json:"issueId"`
+			TicketID         string `json:"ticketId"`
 			At               string `json:"at"`
 			Status           string `json:"status"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &dispatch))
-		require.Equal(t, "issue_session_dispatch/"+want[i].id, dispatch.ID)
+		require.Equal(t, "ticket_session_dispatch/"+want[i].id, dispatch.ID)
 		require.Equal(t, want[i].kind, dispatch.DispatchKind)
 		require.Equal(t, want[i].sessionBindingID, dispatch.SessionBindingID)
-		require.Equal(t, issue.ID, dispatch.IssueID)
+		require.Equal(t, ticket.ID, dispatch.TicketID)
 		require.NotEmpty(t, dispatch.Status)
 		if i == 0 {
 			latestDispatchAt = dispatch.At
@@ -242,11 +242,11 @@ func TestObserverTopicConversationReport(t *testing.T) {
 	require.Equal(t, f.Direct.ThreadID, first[0].ThreadID)
 	require.NotEmpty(t, timelineCursor)
 
-	report := corefixture.RoleWork[core.Report](t, p, f.IssueToken, "submit_report", f.Report)
-	require.Equal(t, report, corefixture.RoleWork[core.Report](t, p, f.IssueToken, "submit_report", f.Report))
+	report := corefixture.RoleWork[core.Report](t, p, f.TicketToken, "submit_report", f.Report)
+	require.Equal(t, report, corefixture.RoleWork[core.Report](t, p, f.TicketToken, "submit_report", f.Report))
 	notification := corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+report.EventID)
 	require.Equal(t, "report_submitted", notification.Kind)
-	require.Equal(t, report, corefixture.ReadRecord[core.Report](t, p, "issues/"+report.IssueID+"/reports/"+report.ID))
+	require.Equal(t, report, corefixture.ReadRecord[core.Report](t, p, "tickets/"+report.TicketID+"/reports/"+report.ID))
 
 	older, next := conversationPage(t, p, url.Values{"limit": {"1"}, "cursor": {sidebarCursor}})
 	require.Empty(t, next)
@@ -260,8 +260,8 @@ func TestObserverTopicConversationReport(t *testing.T) {
 
 	remainder, _ := conversationPage(t, p, url.Values{"topicId": {f.TopicID}, "cursor": {timelineCursor}})
 	require.Len(t, remainder, 3)
-	require.Equal(t, "issue_session_dispatch/"+f.Binding.StartEventID, remainder[0].ID)
-	require.Equal(t, "issue_created/"+f.Issue.ID, remainder[1].ID)
+	require.Equal(t, "ticket_session_dispatch/"+f.Binding.StartEventID, remainder[0].ID)
+	require.Equal(t, "ticket_created/"+f.Ticket.ID, remainder[1].ID)
 	require.Equal(t, "router_routed/"+f.RoutedEventID, remainder[2].ID)
 
 	all, _ := conversationPage(t, p, url.Values{"topicId": {f.TopicID}})
@@ -269,8 +269,8 @@ func TestObserverTopicConversationReport(t *testing.T) {
 	require.Equal(t, append(first, remainder...), all[1:])
 	want := conversationRow{
 		ID: "report/" + report.ID, TopicID: f.TopicID, Kind: "report",
-		Title: f.Issue.Title, Actor: "issue", Recipient: "topic", At: report.CreatedAt, ReportID: report.ID,
-		IssueID: f.Issue.ID, SessionBindingID: f.Binding.ID,
+		Title: f.Ticket.Title, Actor: "ticket", Recipient: "topic", At: report.CreatedAt, ReportID: report.ID,
+		TicketID: f.Ticket.ID, SessionBindingID: f.Binding.ID,
 		ReportKind: f.Report.Kind, Summary: f.Report.Summary, EventID: report.EventID,
 	}
 	require.Equal(t, want, all[0])

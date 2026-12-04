@@ -50,12 +50,12 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			assertDefaultSession(t, massd, topicBinding, "codex", f.Dir)
 			topic := startRoleMCPAt(t, f, topicBinding, p.Endpoint)
 			require.Equal(t, []map[string]string{{"name": "default", "description": ""}}, queryTemplates(t, topic))
-			issueRequest := corefixture.IssueInput(f.Dir, "default-issue")
-			issueRequest.Start = true
-			work := mcpWork[core.WorkReceipt](t, topic, "create_issue", issueRequest)
+			ticketRequest := corefixture.TicketInput(f.Dir, "default-ticket")
+			ticketRequest.Start = true
+			work := mcpWork[core.WorkReceipt](t, topic, "create_ticket", ticketRequest)
 			require.NotNil(t, work.SessionBinding)
-			issueBinding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-			assertDefaultSession(t, massd, issueBinding, "codex", f.Dir)
+			ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+			assertDefaultSession(t, massd, ticketBinding, "codex", f.Dir)
 			p.Stop(t, false)
 
 			p = f.StartCommand(entry, f.Config)

@@ -26,8 +26,8 @@ type Topic struct {
 	CreationKey string `json:"creation_key,omitempty"`
 	// CreationDigest holds the value of the "creation_digest" field.
 	CreationDigest string `json:"creation_digest,omitempty"`
-	// IssueNumber holds the value of the "issue_number" field.
-	IssueNumber  int64 `json:"issue_number,omitempty"`
+	// TicketNumber holds the value of the "ticket_number" field.
+	TicketNumber int64 `json:"ticket_number,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -38,7 +38,7 @@ func (*Topic) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case topic.FieldBody:
 			values[i] = new([]byte)
-		case topic.FieldID, topic.FieldIssueNumber:
+		case topic.FieldID, topic.FieldTicketNumber:
 			values[i] = new(sql.NullInt64)
 		case topic.FieldBusinessID, topic.FieldCreatedAt, topic.FieldCreationKey, topic.FieldCreationDigest:
 			values[i] = new(sql.NullString)
@@ -93,11 +93,11 @@ func (_m *Topic) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CreationDigest = value.String
 			}
-		case topic.FieldIssueNumber:
+		case topic.FieldTicketNumber:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
-				return fmt.Errorf("unexpected type %T for field issue_number", values[i])
+				return fmt.Errorf("unexpected type %T for field ticket_number", values[i])
 			} else if value.Valid {
-				_m.IssueNumber = value.Int64
+				_m.TicketNumber = value.Int64
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -150,8 +150,8 @@ func (_m *Topic) String() string {
 	builder.WriteString("creation_digest=")
 	builder.WriteString(_m.CreationDigest)
 	builder.WriteString(", ")
-	builder.WriteString("issue_number=")
-	builder.WriteString(fmt.Sprintf("%v", _m.IssueNumber))
+	builder.WriteString("ticket_number=")
+	builder.WriteString(fmt.Sprintf("%v", _m.TicketNumber))
 	builder.WriteByte(')')
 	return builder.String()
 }

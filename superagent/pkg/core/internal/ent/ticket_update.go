@@ -10,55 +10,55 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
-// IssueUpdate is the builder for updating Issue entities.
-type IssueUpdate struct {
+// TicketUpdate is the builder for updating Ticket entities.
+type TicketUpdate struct {
 	config
 	hooks    []Hook
-	mutation *IssueMutation
+	mutation *TicketMutation
 }
 
-// Where appends a list predicates to the IssueUpdate builder.
-func (_u *IssueUpdate) Where(ps ...predicate.Issue) *IssueUpdate {
+// Where appends a list predicates to the TicketUpdate builder.
+func (_u *TicketUpdate) Where(ps ...predicate.Ticket) *TicketUpdate {
 	_u.mutation.Where(ps...)
 	return _u
 }
 
 // SetBody sets the "body" field.
-func (_u *IssueUpdate) SetBody(v []byte) *IssueUpdate {
+func (_u *TicketUpdate) SetBody(v []byte) *TicketUpdate {
 	_u.mutation.SetBody(v)
 	return _u
 }
 
 // SetReportCreations sets the "report_creations" field.
-func (_u *IssueUpdate) SetReportCreations(v string) *IssueUpdate {
+func (_u *TicketUpdate) SetReportCreations(v string) *TicketUpdate {
 	_u.mutation.SetReportCreations(v)
 	return _u
 }
 
 // SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *IssueUpdate) SetNillableReportCreations(v *string) *IssueUpdate {
+func (_u *TicketUpdate) SetNillableReportCreations(v *string) *TicketUpdate {
 	if v != nil {
 		_u.SetReportCreations(*v)
 	}
 	return _u
 }
 
-// Mutation returns the IssueMutation object of the builder.
-func (_u *IssueUpdate) Mutation() *IssueMutation {
+// Mutation returns the TicketMutation object of the builder.
+func (_u *TicketUpdate) Mutation() *TicketMutation {
 	return _u.mutation
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
-func (_u *IssueUpdate) Save(ctx context.Context) (int, error) {
+func (_u *TicketUpdate) Save(ctx context.Context) (int, error) {
 	return withHooks(ctx, _u.sqlSave, _u.mutation, _u.hooks)
 }
 
 // SaveX is like Save, but panics if an error occurs.
-func (_u *IssueUpdate) SaveX(ctx context.Context) int {
+func (_u *TicketUpdate) SaveX(ctx context.Context) int {
 	affected, err := _u.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -67,20 +67,20 @@ func (_u *IssueUpdate) SaveX(ctx context.Context) int {
 }
 
 // Exec executes the query.
-func (_u *IssueUpdate) Exec(ctx context.Context) error {
+func (_u *TicketUpdate) Exec(ctx context.Context) error {
 	_, err := _u.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_u *IssueUpdate) ExecX(ctx context.Context) {
+func (_u *TicketUpdate) ExecX(ctx context.Context) {
 	if err := _u.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
 
-func (_u *IssueUpdate) sqlSave(ctx context.Context) (_node int, err error) {
-	_spec := sqlgraph.NewUpdateSpec(issue.Table, issue.Columns, sqlgraph.NewFieldSpec(issue.FieldID, field.TypeInt64))
+func (_u *TicketUpdate) sqlSave(ctx context.Context) (_node int, err error) {
+	_spec := sqlgraph.NewUpdateSpec(ticket.Table, ticket.Columns, sqlgraph.NewFieldSpec(ticket.FieldID, field.TypeInt64))
 	if ps := _u.mutation.predicates; len(ps) > 0 {
 		_spec.Predicate = func(selector *sql.Selector) {
 			for i := range ps {
@@ -89,17 +89,17 @@ func (_u *IssueUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 		}
 	}
 	if _u.mutation.BusinessIDCleared() {
-		_spec.ClearField(issue.FieldBusinessID, field.TypeString)
+		_spec.ClearField(ticket.FieldBusinessID, field.TypeString)
 	}
 	if value, ok := _u.mutation.Body(); ok {
-		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
+		_spec.SetField(ticket.FieldBody, field.TypeBytes, value)
 	}
 	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
+		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{issue.Label}
+			err = &NotFoundError{ticket.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}
@@ -109,59 +109,59 @@ func (_u *IssueUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	return _node, nil
 }
 
-// IssueUpdateOne is the builder for updating a single Issue entity.
-type IssueUpdateOne struct {
+// TicketUpdateOne is the builder for updating a single Ticket entity.
+type TicketUpdateOne struct {
 	config
 	fields   []string
 	hooks    []Hook
-	mutation *IssueMutation
+	mutation *TicketMutation
 }
 
 // SetBody sets the "body" field.
-func (_u *IssueUpdateOne) SetBody(v []byte) *IssueUpdateOne {
+func (_u *TicketUpdateOne) SetBody(v []byte) *TicketUpdateOne {
 	_u.mutation.SetBody(v)
 	return _u
 }
 
 // SetReportCreations sets the "report_creations" field.
-func (_u *IssueUpdateOne) SetReportCreations(v string) *IssueUpdateOne {
+func (_u *TicketUpdateOne) SetReportCreations(v string) *TicketUpdateOne {
 	_u.mutation.SetReportCreations(v)
 	return _u
 }
 
 // SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *IssueUpdateOne) SetNillableReportCreations(v *string) *IssueUpdateOne {
+func (_u *TicketUpdateOne) SetNillableReportCreations(v *string) *TicketUpdateOne {
 	if v != nil {
 		_u.SetReportCreations(*v)
 	}
 	return _u
 }
 
-// Mutation returns the IssueMutation object of the builder.
-func (_u *IssueUpdateOne) Mutation() *IssueMutation {
+// Mutation returns the TicketMutation object of the builder.
+func (_u *TicketUpdateOne) Mutation() *TicketMutation {
 	return _u.mutation
 }
 
-// Where appends a list predicates to the IssueUpdate builder.
-func (_u *IssueUpdateOne) Where(ps ...predicate.Issue) *IssueUpdateOne {
+// Where appends a list predicates to the TicketUpdate builder.
+func (_u *TicketUpdateOne) Where(ps ...predicate.Ticket) *TicketUpdateOne {
 	_u.mutation.Where(ps...)
 	return _u
 }
 
 // Select allows selecting one or more fields (columns) of the returned entity.
 // The default is selecting all fields defined in the entity schema.
-func (_u *IssueUpdateOne) Select(field string, fields ...string) *IssueUpdateOne {
+func (_u *TicketUpdateOne) Select(field string, fields ...string) *TicketUpdateOne {
 	_u.fields = append([]string{field}, fields...)
 	return _u
 }
 
-// Save executes the query and returns the updated Issue entity.
-func (_u *IssueUpdateOne) Save(ctx context.Context) (*Issue, error) {
+// Save executes the query and returns the updated Ticket entity.
+func (_u *TicketUpdateOne) Save(ctx context.Context) (*Ticket, error) {
 	return withHooks(ctx, _u.sqlSave, _u.mutation, _u.hooks)
 }
 
 // SaveX is like Save, but panics if an error occurs.
-func (_u *IssueUpdateOne) SaveX(ctx context.Context) *Issue {
+func (_u *TicketUpdateOne) SaveX(ctx context.Context) *Ticket {
 	node, err := _u.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -170,33 +170,33 @@ func (_u *IssueUpdateOne) SaveX(ctx context.Context) *Issue {
 }
 
 // Exec executes the query on the entity.
-func (_u *IssueUpdateOne) Exec(ctx context.Context) error {
+func (_u *TicketUpdateOne) Exec(ctx context.Context) error {
 	_, err := _u.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_u *IssueUpdateOne) ExecX(ctx context.Context) {
+func (_u *TicketUpdateOne) ExecX(ctx context.Context) {
 	if err := _u.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
 
-func (_u *IssueUpdateOne) sqlSave(ctx context.Context) (_node *Issue, err error) {
-	_spec := sqlgraph.NewUpdateSpec(issue.Table, issue.Columns, sqlgraph.NewFieldSpec(issue.FieldID, field.TypeInt64))
+func (_u *TicketUpdateOne) sqlSave(ctx context.Context) (_node *Ticket, err error) {
+	_spec := sqlgraph.NewUpdateSpec(ticket.Table, ticket.Columns, sqlgraph.NewFieldSpec(ticket.FieldID, field.TypeInt64))
 	id, ok := _u.mutation.ID()
 	if !ok {
-		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Issue.id" for update`)}
+		return nil, &ValidationError{Name: "id", err: errors.New(`ent: missing "Ticket.id" for update`)}
 	}
 	_spec.Node.ID.Value = id
 	if fields := _u.fields; len(fields) > 0 {
 		_spec.Node.Columns = make([]string, 0, len(fields))
-		_spec.Node.Columns = append(_spec.Node.Columns, issue.FieldID)
+		_spec.Node.Columns = append(_spec.Node.Columns, ticket.FieldID)
 		for _, f := range fields {
-			if !issue.ValidColumn(f) {
+			if !ticket.ValidColumn(f) {
 				return nil, &ValidationError{Name: f, err: fmt.Errorf("ent: invalid field %q for query", f)}
 			}
-			if f != issue.FieldID {
+			if f != ticket.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, f)
 			}
 		}
@@ -209,20 +209,20 @@ func (_u *IssueUpdateOne) sqlSave(ctx context.Context) (_node *Issue, err error)
 		}
 	}
 	if _u.mutation.BusinessIDCleared() {
-		_spec.ClearField(issue.FieldBusinessID, field.TypeString)
+		_spec.ClearField(ticket.FieldBusinessID, field.TypeString)
 	}
 	if value, ok := _u.mutation.Body(); ok {
-		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
+		_spec.SetField(ticket.FieldBody, field.TypeBytes, value)
 	}
 	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
+		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
 	}
-	_node = &Issue{config: _u.config}
+	_node = &Ticket{config: _u.config}
 	_spec.Assign = _node.assignValues
 	_spec.ScanValues = _node.scanValues
 	if err = sqlgraph.UpdateNode(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
-			err = &NotFoundError{issue.Label}
+			err = &NotFoundError{ticket.Label}
 		} else if sqlgraph.IsConstraintError(err) {
 			err = &ConstraintError{msg: err.Error(), wrap: err}
 		}

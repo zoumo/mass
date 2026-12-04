@@ -46,7 +46,7 @@ type ReplyRequest struct {
 }
 
 type BlockerRef struct {
-	IssueID   string `json:"issueId"`
+	TicketID  string `json:"ticketId"`
 	BlockerID string `json:"blockerId"`
 }
 
@@ -211,15 +211,15 @@ func validateBlockerReply(ctx context.Context, tx *sql.Tx, b SessionBinding, ref
 	if b.Role != "topic" {
 		return problem("forbidden", "only Topic can attach a blocker to a reply")
 	}
-	if ref.IssueID == "" || ref.BlockerID == "" {
-		return problem("invalid_argument", "blockerRef requires issueId and blockerId")
+	if ref.TicketID == "" || ref.BlockerID == "" {
+		return problem("invalid_argument", "blockerRef requires ticketId and blockerId")
 	}
-	issue, err := topicIssue(ctx, tx, b, ref.IssueID)
+	ticket, err := topicTicket(ctx, tx, b, ref.TicketID)
 	if err != nil {
 		return err
 	}
-	for _, blocker := range issue.Blockers {
-		if blocker.ID == ref.BlockerID && blocker.Kind == "human" && !terminal(issue.Status) {
+	for _, blocker := range ticket.Blockers {
+		if blocker.ID == ref.BlockerID && blocker.Kind == "human" && !terminal(ticket.Status) {
 			return nil
 		}
 	}

@@ -5,7 +5,7 @@ description: 定义 Superagent 的测试归属、离线门禁和真实依赖验�
 status: draft
 generated:
   by: "process:codex"
-  at: 2026-11-28T22:34:54+08:00
+  at: 2026-12-04T16:53:48+00:00
 sources:
   - id: istqb-test-levels
     resource: https://istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf#page=29
@@ -28,7 +28,7 @@ sources:
 
 运行真实 Core 和 massd，由 massd 使用生产 Driver 启动可执行的假 Agent。假 Agent 用原生协议接收实际输入，依据输入、运行时 ID 和工具响应，通过注入的 MCP URL 与角色凭据发出角色动作。测试控制器负责提交渠道输入、模拟渠道响应和读回结果。Trigger 夹具通过公开入口收发消息，通过公开 Outbox 接口观察并提供渠道回执。
 
-同一个 Core 到 massd 的交接在这里把业务输入送达 Agent 进程。Router Session 中的 Agent 收到消息后分派给 Topic。Topic Session 中的 Agent 创建 Issue，并根据 Issue Session 提交的阻塞 Report 向渠道发送问题。Trigger 夹具提交引用回复后，Topic Session 中的 Agent 用工具查得引用关系，结算对应的待答事项并通知当前 Issue Session。Issue Session 中的 Agent 继续执行并提交结果 Report，Topic Session 中的 Agent 验收并完成 Issue。通过公开接口用实际 ID 核对引用与待答事项、Issue 与当前 SessionBinding、继续执行、最终 Report、Issue 状态和出站回执。
+同一个 Core 到 massd 的交接在这里把业务输入送达 Agent 进程。Router Session 中的 Agent 收到消息后分派给 Topic。Topic Session 中的 Agent 创建 Ticket，并根据 Ticket Session 提交的阻塞 Report 向渠道发送问题。Trigger 夹具提交引用回复后，Topic Session 中的 Agent 用工具查得引用关系，结算对应的待答事项并通知当前 Ticket Session。Ticket Session 中的 Agent 继续执行并提交结果 Report，Topic Session 中的 Agent 验收并完成 Ticket。通过公开接口用实际 ID 核对引用与待答事项、Ticket 与当前 SessionBinding、继续执行、最终 Report、Ticket 状态和出站回执。
 
 场景使用回环服务、临时存储和测试凭据。记录实际 Driver、原生协议、进程实例、公开结果和己方进程与监听器的释放证据。由假 Agent 根据现场输入和工具结果发起角色调用，才能验证这条业务链。
 

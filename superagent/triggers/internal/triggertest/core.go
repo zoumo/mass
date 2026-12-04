@@ -61,12 +61,12 @@ sessions:
   topic:
     runtimeRef: test-runtime
     model: test-model
-  issue:
+  ticket:
     templates:
       - name: default
         runtimeRef: test-runtime
         model: test-model
-        description: Fixture Issue template
+        description: Fixture Ticket template
 `, dataDir, FreeAddress(t),
 		"ws"+strings.TrimPrefix(unavailable.URL, "http")+"/jsonrpc", massdTokenFile, f.Dir))
 	f.StartCore(clock)
