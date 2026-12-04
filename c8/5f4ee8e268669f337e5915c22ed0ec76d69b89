@@ -1,0 +1,52 @@
+superagent/pkg/core/mcp_mutations.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 163,177-180,269,287,302-305,332
+superagent/pkg/core/work_requirements.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 78-81,91,135
+superagent/pkg/core/work_blockers.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 55,195
+superagent/pkg/core/ent_store.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 85-86
+superagent/pkg/core/work_lifecycle.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 74-77,97-100,133-136
+superagent/pkg/core/updated_at_test.go
+  s_f1a8c26f668d0d::t_a81b1ff19ac884 10,27-28,51-79,81-91,96-124,170-215
+  s_f1a8c26f668d0d::t_14d11634a4e202 80
+  s_f1a8c26f668d0d::t_3a7e19eaa04c9d 92-95
+  s_1b33822ef0fa61::t_4614cc3e9815a0 216
+superagent/pkg/core/updated_at.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 152,163-166,168,174-175
+superagent/pkg/core/execution.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 390
+superagent/pkg/core/store.go
+  s_f1a8c26f668d0d::t_a81b1ff19ac884 739-747
+superagent/pkg/core/issue_session.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 260
+superagent/pkg/core/internal_event_recovery.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 537
+superagent/pkg/core/work.go
+  s_f1a8c26f668d0d::t_3f3a9bdeac67d8 384-387,443,463-464,522-525,556-559
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c85f4ee8e268669f337e5915c22ed0ec76d69b89",
+  "prompts": {},
+  "sessions": {
+    "s_1b33822ef0fa61": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24002-a08f-74d3-a725-a019cd2ddbce",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
