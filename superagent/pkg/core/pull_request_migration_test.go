@@ -51,8 +51,8 @@ func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
 	require.Equal(t, 29, version)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE name='work_pull_requests'").Scan(&views))
 	require.Equal(t, 1, views)
-	var issue, topic string
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM issues WHERE id='mass-t1-i1'").Scan(&issue))
+	var issue, issueUpdatedAt, topic string
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body,updated_at FROM issues WHERE id='mass-t1-i1'").Scan(&issue, &issueUpdatedAt))
 	require.Equal(t, originalIssue, issue)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM topics WHERE id='mass-t1'").Scan(&topic))
 	require.JSONEq(t, `{"id":"mass-t1","unrelated":7}`, topic)
@@ -72,8 +72,8 @@ func TestPullRequestMigrationRollsBackAtStorageMaxPages(t *testing.T) {
 	}
 	require.NoError(t, db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
 	require.Equal(t, schemaVersion, version)
-	require.NoError(t, db.QueryRowContext(ctx, "SELECT body FROM issues WHERE id='mass-t1-i1'").Scan(&issue))
-	require.JSONEq(t, `{"id":"mass-t1-i1","reports":[]}`, issue)
+	require.NoError(t, db.QueryRowContext(ctx, "SELECT body,updated_at FROM issues WHERE id='mass-t1-i1'").Scan(&issue, &issueUpdatedAt))
+	require.JSONEq(t, fmt.Sprintf(`{"id":"mass-t1-i1","reports":[],"updatedAt":%q}`, issueUpdatedAt), issue)
 	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	require.NoError(t, err)
 	loaded, err := readTopic(ctx, tx, "mass-t1")

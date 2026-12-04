@@ -26,7 +26,10 @@ var reportEventIndexes string
 //go:embed schema/outbox-delivery-indexes.sql
 var outboxDeliveryIndexes string
 
-var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryIndexes
+//go:embed schema/0031-query-indexes.sql
+var changeQueryIndexes string
+
+var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryIndexes + changeQueryIndexes
 
 // TestStartupQueryIndexNamesMatchSchema checks this list against queryIndexSchema.
 var queryIndexNames = []string{
@@ -39,4 +42,6 @@ var queryIndexNames = []string{
 	"internal_events_watchdog_sent",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",
+	"topics_updated_at",
+	"issues_updated_at",
 }

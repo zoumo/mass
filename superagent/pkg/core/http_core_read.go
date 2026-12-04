@@ -39,17 +39,19 @@ func isTrustedResourceRead(path string) bool {
 }
 
 type coreListInput struct {
-	Limit     string `query:"limit" hidden:"true"`
-	Cursor    string `query:"cursor" doc:"Opaque cursor returned by the preceding page"`
-	Order     string `query:"order" doc:"Use newest to read in reverse chronological order"`
-	Preview   string `query:"preview" hidden:"true"`
-	Trace     string `query:"trace" hidden:"true"`
-	ThreadID  string `query:"threadId" hidden:"true"`
-	TopicID   string `query:"topicId" hidden:"true"`
-	IssueID   string `query:"issueId" hidden:"true"`
-	MessageID string `query:"messageId" hidden:"true"`
-	View      string `query:"view" hidden:"true"`
-	Search    string `query:"search" hidden:"true"`
+	Limit              string `query:"limit" hidden:"true"`
+	Cursor             string `query:"cursor" doc:"Opaque cursor returned by the preceding page"`
+	Order              string `query:"order" doc:"Use newest to read in reverse chronological order"`
+	Preview            string `query:"preview" hidden:"true"`
+	Trace              string `query:"trace" hidden:"true"`
+	ThreadID           string `query:"threadId" hidden:"true"`
+	TopicID            string `query:"topicId" hidden:"true"`
+	IssueID            string `query:"issueId" hidden:"true"`
+	MessageID          string `query:"messageId" hidden:"true"`
+	View               string `query:"view" hidden:"true"`
+	Search             string `query:"search" hidden:"true"`
+	UpdatedSince       string `query:"updatedSince" hidden:"true"`
+	TopicCreatedAtFrom string `query:"topicCreatedAtFrom" hidden:"true"`
 }
 
 type threadReadInput struct {
@@ -62,7 +64,7 @@ type topicReadInput struct {
 
 type issueReadInput struct {
 	Trace string `query:"trace" hidden:"true"`
-	View  string `query:"view" doc:"Use summary for bounded current Issue facts"`
+	View  string `query:"view" doc:"Use summary or sync for bounded current Issue facts"`
 	ID    string `path:"issueId"`
 }
 
@@ -126,14 +128,18 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	event := api.projectionSchema(reflect.TypeFor[internalEventReadProjection]())
 	binding := api.projectionSchema(reflect.TypeFor[bindingReadProjection]())
 	topicSummary := api.schema(reflect.TypeFor[topicConversationSummary]())
+	issueSync := api.schema(reflect.TypeFor[issueSyncProjection]())
 
 	s.registerCoreList(api, "threads", "Threads", pageSchema(thread), nil)
 	s.registerCoreList(api, "topics", "Topics", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(&topicList), pageSchema(topicSummary)}}, []*huma.Param{
 		queryString("view", "Use conversation for activity-ordered Topic summaries"),
 		queryString("search", "Case-insensitive Topic title or ID search for the conversation view"),
+		queryString("updatedSince", "Read Topics changed after this RFC 3339 time"),
 	})
 	s.registerCoreList(api, "issues", "Issues", pageSchema(&issuePreview), []*huma.Param{
 		queryString("topicId", "Filter Issues by Topic"), queryString("messageId", "Filter Issues by a material referencing this Trigger Message"),
+		queryString("updatedSince", "Read Issues changed after this RFC 3339 time"),
+		queryString("topicCreatedAtFrom", "Include Issues whose parent Topic was created at or after this RFC 3339 time"),
 	})
 	s.registerCoreList(api, "internal-events", "InternalEvents", pageSchema(event), []*huma.Param{
 		queryString("issueId", "Filter Internal Events referencing this Issue"),
@@ -146,13 +152,15 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	registerJSONRead(s, api, huma.Operation{
 		Path: coreResourcePrefix + "issues/{issueId}", OperationID: "getIssue", Summary: "Read Issue",
 		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()},
-		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{issue, api.schema(reflect.TypeFor[IssueSummary]())}}, true),
+		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{issue, api.schema(reflect.TypeFor[IssueSummary]()), issueSync}}, true),
 	}, func(ctx context.Context, in *issueReadInput, head bool) (json.RawMessage, error) {
 		switch in.View {
 		case "":
 			return s.coreRecord(ctx, "issues", in.ID, in.Trace == "true", !head)
 		case "summary":
 			return s.store.issueSummary(ctx, in.ID)
+		case "sync":
+			return s.store.issueSync(ctx, in.ID)
 		default:
 			return nil, problem("invalid_argument", "unknown Issue view")
 		}
@@ -218,6 +226,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 		return s.store.listScoped(ctx, QueryRequest{
 			Collection: kind, ThreadID: in.ThreadID, TopicID: in.TopicID, IssueID: in.IssueID, MessageID: in.MessageID,
 			Cursor: in.Cursor, Limit: limit, preview: in.Preview == "true", newest: in.Order == "newest", observerTrace: in.Trace == "true",
+			UpdatedSince: in.UpdatedSince, TopicCreatedAtFrom: in.TopicCreatedAtFrom,
 		}, nil, nil)
 	})
 }
@@ -335,5 +344,6 @@ func coreListLimit(raw string, fallback int) (int, error) {
 func pageSchema(item *huma.Schema) *huma.Schema {
 	return &huma.Schema{Type: huma.TypeObject, Required: []string{"items"}, Properties: map[string]*huma.Schema{
 		"items": {Type: huma.TypeArray, Items: item}, "nextCursor": {Type: huma.TypeString},
+		"updatedThrough": {Type: huma.TypeString, Description: "Change-mode high-water timestamp for the next round"},
 	}}
 }

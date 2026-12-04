@@ -22,7 +22,7 @@ CREATE INDEX trigger_messages_source ON trigger_messages(source,accepted_at,id);
 CREATE TABLE topics (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-t' || seq) STORED NOT NULL UNIQUE,
- created_at TEXT NOT NULL, body BLOB NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
  issue_number INTEGER NOT NULL DEFAULT 0
 );
@@ -32,7 +32,7 @@ CREATE TABLE issues (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics(id),
  number INTEGER NOT NULL CHECK(number>0),
  id TEXT GENERATED ALWAYS AS (topic_id || '-i' || number) STORED NOT NULL UNIQUE,
- created_at TEXT NOT NULL, body BLOB NOT NULL,
+ created_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
  report_creations TEXT NOT NULL DEFAULT '{}', UNIQUE(topic_id,number)
 );

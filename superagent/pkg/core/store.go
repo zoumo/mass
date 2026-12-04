@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	schemaVersion       = 30
+	schemaVersion       = 31
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -153,6 +153,9 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if buildExistingIndexes {
 			budget += queryIndexTimeout
 		}
+		if version > 0 && version < schemaVersion {
+			budget += queryIndexTimeout
+		}
 		if version == 28 || version == 29 {
 			budget += prMigrationTimeout + storeStartupTimeout
 		}
@@ -205,6 +208,17 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		var cancelRecovery context.CancelFunc
 		ctx, cancelRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
 		defer cancelRecovery()
+	}
+	if version < schemaVersion {
+		migrationCtx, cancelMigration := context.WithTimeout(txCtx, queryIndexTimeout)
+		err := migrateUpdatedAt(migrationCtx, tx)
+		cancelMigration()
+		if err != nil {
+			return nil, err
+		}
+		var cancelMigrationRecovery context.CancelFunc
+		ctx, cancelMigrationRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
+		defer cancelMigrationRecovery()
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -339,7 +353,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != 28 && version != 29 && version != schemaVersion {
+	if version != 28 && version != 29 && version != 30 && version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
@@ -500,6 +514,7 @@ func upsertThread(ctx context.Context, tx *sql.Tx, threadID, createdAt, lastMess
 type cursor struct {
 	Scope           string `json:"s,omitempty"`
 	Kind            string `json:"k"`
+	Mode            string `json:"m,omitempty"`
 	Thread          string `json:"t,omitempty"`
 	Parent          string `json:"p,omitempty"`
 	Filter          string `json:"f,omitempty"`
@@ -509,6 +524,7 @@ type cursor struct {
 	OwnerID         string `json:"ownerId,omitempty"`
 	Newest          bool   `json:"n,omitempty"`
 	Upper           int64  `json:"u"`
+	UpperAt         string `json:"ua,omitempty"`
 	At              string `json:"a"`
 	ID              string `json:"i"`
 }
@@ -517,11 +533,18 @@ type cursor struct {
 func (c *cursor) resume(token string) error {
 	var next cursor
 	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || json.Unmarshal(raw, &next) != nil || next.Upper < 1 || next.At == "" || next.ID == "" {
+	if err != nil || json.Unmarshal(raw, &next) != nil || next.At == "" || next.ID == "" {
+		return problem("invalid_argument", "invalid or mismatched cursor")
+	}
+	if next.Mode == "change" {
+		if next.UpperAt == "" {
+			return problem("invalid_argument", "invalid or mismatched cursor")
+		}
+	} else if next.Upper < 1 {
 		return problem("invalid_argument", "invalid or mismatched cursor")
 	}
 	scope := next
-	scope.Upper, scope.At, scope.ID = 0, "", ""
+	scope.Upper, scope.UpperAt, scope.At, scope.ID = 0, "", "", ""
 	if scope != *c {
 		return problem("invalid_argument", "invalid or mismatched cursor")
 	}
@@ -576,6 +599,29 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		Kind: kind, Thread: thread, Parent: parent, Scope: scopeID, Newest: q.newest,
 		Source: q.Source, ScheduledTaskID: q.ScheduledTaskID, OwnerType: q.OwnerType, OwnerID: q.OwnerID,
 	}
+	changeMode := q.UpdatedSince != ""
+	if changeMode && kind != "topics" && kind != "issues" {
+		return p, problem("invalid_argument", "updatedSince filters Topics and Issues")
+	}
+	if q.TopicCreatedAtFrom != "" && (kind != "issues" || !changeMode) {
+		return p, problem("invalid_argument", "topicCreatedAtFrom requires an Issue updatedSince query")
+	}
+	if changeMode && q.newest {
+		return p, problem("invalid_argument", "updatedSince reads in ascending change order")
+	}
+	var changeSince, topicCreatedFrom string
+	if changeMode {
+		var err error
+		if changeSince, err = normalizeChangeTime(q.UpdatedSince); err != nil {
+			return p, err
+		}
+		if q.TopicCreatedAtFrom != "" {
+			if topicCreatedFrom, err = normalizeChangeTime(q.TopicCreatedAtFrom); err != nil {
+				return p, err
+			}
+		}
+		c.Mode = "change"
+	}
 	scope, scopeArgs, scopeErr := scopeSQL(kind, binding)
 	if scopeErr != nil {
 		return p, scopeErr
@@ -600,6 +646,9 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM outbox) AS outbox", "printf('%020d',outbox.seq)", "id"
 	case "topics", "issues":
 		table, timeCol, idCol = kind, "created_at", "id"
+		if changeMode {
+			timeCol = "updated_at"
+		}
 	case "scheduled-tasks":
 		// Keep the shared snapshot and cursor semantics for collection reads.
 		table, timeCol, idCol = "scheduled_tasks", "created_at", "id"
@@ -625,6 +674,12 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		}
 	}
 	c.Filter = parentColumn
+	if changeMode {
+		c.Filter += "updatedSince:" + changeSince
+		if topicCreatedFrom != "" {
+			c.Filter += "topicCreatedFrom:" + topicCreatedFrom
+		}
+	}
 	if q.search != "" {
 		c.Filter += "search:" + q.search
 	}
@@ -645,6 +700,10 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if token != "" {
 		if err := c.resume(token); err != nil {
 			return p, err
+		}
+	} else if changeMode {
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(updated_at),'') FROM "+table).Scan(&c.UpperAt); err != nil {
+			return p, storageError()
 		}
 	} else if err = tx.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM "+table).Scan(&c.Upper); err != nil {
 		return p, storageError()
@@ -674,8 +733,23 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if q.observerTrace && s.hasTraceAssociations && binding == nil {
 		projection = observerTraceProjection(kind, idCol, projection)
 	}
-	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table + " WHERE seq<=?"
-	args := append(projectionArgs(kind, binding), c.Upper)
+	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table
+	args := projectionArgs(kind, binding)
+	if changeMode {
+		lower := changeSince
+		if token != "" {
+			lower = c.At
+		}
+		query += " WHERE updated_at>? AND updated_at<=?"
+		args = append(args, lower, c.UpperAt)
+		if topicCreatedFrom != "" {
+			query += " AND EXISTS (SELECT 1 FROM topics t WHERE t.id=issues.topic_id AND t.created_at>=?)"
+			args = append(args, topicCreatedFrom)
+		}
+	} else {
+		query += " WHERE seq<=?"
+		args = append(args, c.Upper)
+	}
 	if kind == "scheduled-tasks" {
 		query += " AND deleted_at IS NULL"
 	}
@@ -696,7 +770,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		operator, order = "<", " DESC"
 	}
 	if token != "" {
-		if kind == "topics" || (kind == "issues" && q.status != "") {
+		if changeMode || kind == "topics" || (kind == "issues" && q.status != "") {
 			query += " AND (" + timeCol + "," + idCol + ")" + operator + "(?,?)"
 			args = append(args, c.At, c.ID)
 		} else {
@@ -735,7 +809,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (Page, error) {
-	p := Page{Items: []json.RawMessage{}}
+	p := Page{Items: []json.RawMessage{}, UpdatedThrough: c.UpperAt}
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return p, storageError()

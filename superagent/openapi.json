@@ -1356,6 +1356,65 @@
         ],
         "type": "object"
       },
+      "IssueSyncProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "blockerCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "latestReport": {
+            "$ref": "#/components/schemas/IssueSyncReport"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "topicId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "topicId",
+          "title",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "blockerCount"
+        ],
+        "type": "object"
+      },
+      "IssueSyncReport": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "JSONRPCError": {
         "additionalProperties": false,
         "properties": {
@@ -5514,6 +5573,10 @@
                     },
                     "nextCursor": {
                       "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -5801,6 +5864,22 @@
             }
           },
           {
+            "description": "Read Issues changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include Issues whose parent Topic was created at or after this RFC 3339 time",
+            "in": "query",
+            "name": "topicCreatedAtFrom",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Return the resource preview projection",
             "in": "query",
             "name": "preview",
@@ -5980,6 +6059,10 @@
                     },
                     "nextCursor": {
                       "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -6058,6 +6141,22 @@
             }
           },
           {
+            "description": "Read Issues changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include Issues whose parent Topic was created at or after this RFC 3339 time",
+            "in": "query",
+            "name": "topicCreatedAtFrom",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Return the resource preview projection",
             "in": "query",
             "name": "preview",
@@ -6127,12 +6226,12 @@
             }
           },
           {
-            "description": "Use summary for bounded current Issue facts",
+            "description": "Use summary or sync for bounded current Issue facts",
             "explode": false,
             "in": "query",
             "name": "view",
             "schema": {
-              "description": "Use summary for bounded current Issue facts",
+              "description": "Use summary or sync for bounded current Issue facts",
               "type": "string"
             }
           },
@@ -6156,6 +6255,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/IssueSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IssueSyncProjection"
                     }
                   ]
                 }
@@ -6221,12 +6323,12 @@
             }
           },
           {
-            "description": "Use summary for bounded current Issue facts",
+            "description": "Use summary or sync for bounded current Issue facts",
             "explode": false,
             "in": "query",
             "name": "view",
             "schema": {
-              "description": "Use summary for bounded current Issue facts",
+              "description": "Use summary or sync for bounded current Issue facts",
               "type": "string"
             }
           },
@@ -7159,6 +7261,10 @@
                       "type": "array"
                     },
                     "nextCursor": {
+                      "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
                       "type": "string"
                     }
                   },
@@ -8161,6 +8267,10 @@
                       "type": "array"
                     },
                     "nextCursor": {
+                      "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
                       "type": "string"
                     }
                   },
@@ -9745,6 +9855,10 @@
                     },
                     "nextCursor": {
                       "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -9987,6 +10101,14 @@
             }
           },
           {
+            "description": "Read Topics changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Opaque cursor returned by the preceding page",
             "explode": false,
             "in": "query",
@@ -10084,6 +10206,10 @@
                         },
                         "nextCursor": {
                           "type": "string"
+                        },
+                        "updatedThrough": {
+                          "description": "Change-mode high-water timestamp for the next round",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -10100,6 +10226,10 @@
                           "type": "array"
                         },
                         "nextCursor": {
+                          "type": "string"
+                        },
+                        "updatedThrough": {
+                          "description": "Change-mode high-water timestamp for the next round",
                           "type": "string"
                         }
                       },
@@ -10175,6 +10305,14 @@
             "description": "Case-insensitive Topic title or ID search for the conversation view",
             "in": "query",
             "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Read Topics changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
             "schema": {
               "type": "string"
             }
@@ -10412,6 +10550,10 @@
                       "type": "array"
                     },
                     "nextCursor": {
+                      "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
                       "type": "string"
                     }
                   },
