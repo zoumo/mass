@@ -1,0 +1,36 @@
+superagent/exporter/mirror/cli.go
+  s_6be8bd59118d6d::t_95c854219704a0 18,20-21,23,230-233,305,307,310
+  s_6be8bd59118d6d::t_74a9520c02cde6 75-77
+  s_6be8bd59118d6d::t_c1f8943e6b93de 1-17,19,22,24-74,78-229,234-304,306,308-309,311-336
+superagent/exporter/mirror/cli_test.go
+  s_6be8bd59118d6d::t_95c854219704a0 80
+  s_6be8bd59118d6d::t_357cd934dc8667 1-79,81-256
+superagent/exporter/mirror/render_test.go
+  s_6be8bd59118d6d::t_95c854219704a0 18,36,79
+  s_6be8bd59118d6d::t_387cee0610bb47 80
+  s_6be8bd59118d6d::t_99ce621da8a3c7 1-17,19-35,37-78,81-106,109-117,120-121
+  s_6be8bd59118d6d::t_5bf3d826a95900 107-108,118-119
+superagent/exporter/mirror/render.go
+  s_6be8bd59118d6d::t_a122b5233bede4 1-59,64-285,290-291,297-301,305-312,314-345,360
+  s_6be8bd59118d6d::t_14ca0ef849512c 288-289,302-304,313,346-359
+  s_6be8bd59118d6d::t_c1f8943e6b93de 60-63,292-296
+  s_6be8bd59118d6d::t_2914cd2e87abc2 286-287
+superagent/exporter/mirror/comments.go
+  s_6be8bd59118d6d::t_74a9520c02cde6 1-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9bd8ab4ea84faf447c06e833bcd252b4f8ca81a5",
+  "prompts": {},
+  "sessions": {
+    "s_6be8bd59118d6d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241a0-97d7-7b91-b8a4-d5a215811df5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
