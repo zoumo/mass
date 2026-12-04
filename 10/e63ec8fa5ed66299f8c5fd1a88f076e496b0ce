@@ -1,0 +1,54 @@
+superagent/pkg/core/store.go
+  s_f1a8c26f668d0d::t_e6762c36e7742a 31,156-158,212-218,222,356,517,527,536-543,547,602-624,649-651,677-682,704-707,736-752,773,812
+  s_f1a8c26f668d0d::t_c87274ed1efee1 219-221
+superagent/pkg/core/updated_at.go
+  s_f1a8c26f668d0d::t_8d3672149b5c09 14-15,163-165,171-173
+  s_f1a8c26f668d0d::t_e6762c36e7742a 1-13,16-162,166-170,174-186
+superagent/pkg/core/updated_at_test.go
+  s_f1a8c26f668d0d::t_e6762c36e7742a 1-173
+superagent/pkg/core/http_core_read.go
+  s_f1a8c26f668d0d::t_7ee81df78c4954 53-54
+  s_f1a8c26f668d0d::t_e6762c36e7742a 42-52,67,131,137,141-142,155,162-163,229,347
+superagent/openapi.json
+  s_f1a8c26f668d0d::t_69c8cb7055661e 1359-1417,5576-5579,5866-5881,6062-6065,6143-6158,6229,6234,6258-6260,6326,6331,7265-7268,8271-8274,9858-9861,10103-10110,10209-10212,10230-10233,10312-10319,10554-10557
+superagent/pkg/core/pull_request_migration_test.go
+  s_f1a8c26f668d0d::t_d23c31d3aa8020 54-55,75-76
+superagent/pkg/core/ent_store.go
+  s_f1a8c26f668d0d::t_468ef0f1e4e49a 86-90,95
+superagent/pkg/core/http_core_projections.go
+  s_f1a8c26f668d0d::t_0e38013e429b78 52-70
+superagent/pkg/core/issue_session.go
+  s_f1a8c26f668d0d::t_500ed1a13d1ec9 236,258-276
+superagent/pkg/core/model.go
+  s_f1a8c26f668d0d::t_df6749204c3941 84-86
+superagent/pkg/core/observer_queries.go
+  s_f1a8c26f668d0d::t_dfe36375128560 167-193
+superagent/pkg/core/pull_request_migration.go
+  s_f1a8c26f668d0d::t_947ed5b0c81cea 84
+superagent/pkg/core/roles.go
+  s_f1a8c26f668d0d::t_56c0596532d4a4 106-124,129
+superagent/pkg/core/schema.go
+  s_f1a8c26f668d0d::t_e144e494b0ea6f 29-32,45-46
+superagent/pkg/core/schema/0029.sql
+  s_f1a8c26f668d0d::t_c80a953b2b39ba 25,35
+superagent/pkg/core/schema/0031-query-indexes.sql
+  s_f1a8c26f668d0d::t_686940c6615af5 1-2
+superagent/pkg/core/work.go
+  s_f1a8c26f668d0d::t_59cd7464e0f361 461-465,470
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "10e63ec8fa5ed66299f8c5fd1a88f076e496b0ce",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
