@@ -1,0 +1,85 @@
+superagent/openapi.json
+  s_f1a8c26f668d0d::t_45019350617316 1359-1377,1385-1393,1438-1440,6259-6266,6364-6367,6371
+  s_f1a8c26f668d0d::t_852afd61dd8368 6368-6370
+superagent/exporter/core.go
+  s_f1a8c26f668d0d::t_79971eccdf3f68 35-47,56,58-59,86-98,100-101,105-107
+  s_f1a8c26f668d0d::t_fb38d8fef37db3 48-55,57
+  s_f1a8c26f668d0d::t_eee35a1a8cf519 99,102-104
+  s_f1a8c26f668d0d::t_02eedc45d49b4a 108
+superagent/pkg/core/observer_queries.go
+  s_f1a8c26f668d0d::t_79971eccdf3f68 179-180
+  s_f1a8c26f668d0d::t_eee35a1a8cf519 170,172,177-178,181-183,188-197
+superagent/exporter/sync_test.go
+  s_f1a8c26f668d0d::t_6b473d19d92570 145
+  s_f1a8c26f668d0d::t_eee238c030aa71 297-300,305-306,313-314
+  s_f1a8c26f668d0d::t_248166e84a03f8 301,311,315
+  s_f1a8c26f668d0d::t_6455ed699cf161 341,350-354,364-367,381-387,389-413
+  s_f1a8c26f668d0d::t_e741d8d888a6a8 192-296,302-304,307-310,312,316-340,342-349,355-363,368-380,388,414-426
+  s_f1a8c26f668d0d::t_d3d6428670c17b 18-25,48-63,65-71,79-85,88,92,104,142-144,146-147
+  s_f1a8c26f668d0d::t_eee35a1a8cf519 64
+superagent/exporter/main_test.go
+  s_f1a8c26f668d0d::t_a369879710d645 1-11
+superagent/pkg/core/http_core_read.go
+  s_f1a8c26f668d0d::t_eee35a1a8cf519 66-69,155-158,167
+superagent/exporter/sync.go
+  s_f1a8c26f668d0d::t_63f7f4550b4a86 73,91,95,299,305,350,354,357,359
+  s_f1a8c26f668d0d::t_f5f8482f6c6b55 8,23,42-44,60-62,64-72,74-90,92-94,96-97,139-147,149-163,167-168,178-180,197
+  s_f1a8c26f668d0d::t_e355bc4059b1dd 164,169,172-174,435,449-514,581-598
+  s_f1a8c26f668d0d::t_6041c8493645ad 177,199,276
+  s_f1a8c26f668d0d::t_eee35a1a8cf519 24,254
+  s_f1a8c26f668d0d::t_910c6245436a7e 148,261
+  s_f1a8c26f668d0d::t_f0050d61a40ca6 209-224,253,255-260,262-275,277-288,291,312-313,315,319,324,326-328,330,339,342,345
+  s_f1a8c26f668d0d::t_d558ca5243e686 165-166
+  s_f1a8c26f668d0d::t_92c79ddd65e9f7 170-171
+  s_f1a8c26f668d0d::t_b66acaedfe1881 175
+superagent/exporter/README.md
+  s_f1a8c26f668d0d::t_fff6ea57581714 1-42,45-50
+  s_f1a8c26f668d0d::t_7f061d2767a11a 43-44
+cmd/superagent-exporter/main.go
+  s_f1a8c26f668d0d::t_b017af3226f995 26,53,80,85
+superagent/exporter/process_test.go
+  s_f1a8c26f668d0d::t_ad375809fd61f8 199-206,289,413
+  s_f1a8c26f668d0d::t_c8756850acba05 18,416-529,536-538,540-571,573-575,579-583
+  s_f1a8c26f668d0d::t_604ffe16ba2cb4 397,401-403
+  s_f1a8c26f668d0d::t_fb38d8fef37db3 27
+  s_f1a8c26f668d0d::t_8a10bdc5b3a1ee 375-383,385-386
+  s_f1a8c26f668d0d::t_d4ffe7daf29e94 1-17,19-26,28-198,207-273,279-288,290-374,387-396,398-400,404-411,585-658
+  s_f1a8c26f668d0d::t_f425eb8d5a982d 384
+  s_f1a8c26f668d0d::t_f6a98e2663a627 412
+  s_f1a8c26f668d0d::t_b7cb285b2a3837 274-278
+  s_f1a8c26f668d0d::t_920a801de3e645 414-415,584
+  s_f1a8c26f668d0d::t_cba95c39cfaf6a 533
+  s_f1a8c26f668d0d::t_766804c75769be 530-532,534-535,539
+  s_f1a8c26f668d0d::t_d5ace99e2114ca 572,576-578
+superagent/exporter/config.go
+  s_f1a8c26f668d0d::t_b017af3226f995 1
+superagent/API.md
+  s_f1a8c26f668d0d::t_8d099b2166f3a0 118-123
+superagent/pkg/core/updated_at_test.go
+  s_f1a8c26f668d0d::t_24dd0489ecb5b3 236-253,257-260,262-265
+  s_f1a8c26f668d0d::t_8a4e309b54ce6d 227,254-256,261
+  s_f1a8c26f668d0d::t_19270431477f63 224,231-234
+superagent/exporter/state.go
+  s_f1a8c26f668d0d::t_9c0803955bead6 7,10,16,25,38-40,84,94-95,98-99,106-107,110-135,200-214
+  s_f1a8c26f668d0d::t_c4bac5941f6bef 215
+superagent/pkg/core/http_core_projections.go
+  s_f1a8c26f668d0d::t_fb38d8fef37db3 53,55-62,64
+  s_f1a8c26f668d0d::t_79971eccdf3f68 63,67-70,76
+  s_f1a8c26f668d0d::t_8cbdbafd44b2e3 65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a280fd6e8f20090fe58a5967b582825f21efb268",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
