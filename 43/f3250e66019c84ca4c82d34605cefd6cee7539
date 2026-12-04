@@ -1,0 +1,47 @@
+cmd/superagent-exporter/main.go
+  s_f1a8c26f668d0d::t_e2c3e0aab9905e 26,53,80,85
+superagent/API.md
+  s_f1a8c26f668d0d::t_1926f782ec80ba 118-123
+superagent/exporter/README.md
+  s_f1a8c26f668d0d::t_17a382e6a11a75 1-50
+superagent/exporter/config.go
+  s_f1a8c26f668d0d::t_32e43870878b2b 1
+superagent/exporter/core.go
+  s_f1a8c26f668d0d::t_39fedb8009b8be 35-59,86-108
+superagent/exporter/main_test.go
+  s_f1a8c26f668d0d::t_a387b44d03d2c6 1-11
+superagent/exporter/process_test.go
+  s_f1a8c26f668d0d::t_f523091cfbdef3 1-658
+superagent/exporter/state.go
+  s_f1a8c26f668d0d::t_86cf4a419b412a 7,10,16,25,38-40,84,94-95,98-99,106-107,110-135,200-215
+superagent/exporter/sync.go
+  s_f1a8c26f668d0d::t_50388df1512987 8,23-24,42-44,60-62,64-97,139-175,177-180,197,199,209-224,253-288,291,299,305,312-313,315,319,324,326-328,330,339,342,345,350,354,357,359,435,449-514,581-598
+superagent/exporter/sync_test.go
+  s_f1a8c26f668d0d::t_8a3794ee3221d0 18-25,48-71,79-85,88,92,104,142-147,192-426
+superagent/openapi.json
+  s_f1a8c26f668d0d::t_ca1abc54f0fb6a 1359-1377,1385-1393,1438-1440,6259-6266,6364-6371
+superagent/pkg/core/http_core_projections.go
+  s_f1a8c26f668d0d::t_3bf9475895b9e1 53,55-70,76
+superagent/pkg/core/http_core_read.go
+  s_f1a8c26f668d0d::t_79ebe2b16bc722 66-69,155-158,167
+superagent/pkg/core/observer_queries.go
+  s_f1a8c26f668d0d::t_c176b58b54f073 170,172,177-183,188-197
+superagent/pkg/core/updated_at_test.go
+  s_f1a8c26f668d0d::t_dbd6049e601ce7 224,227,231-234,236-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "43f3250e66019c84ca4c82d34605cefd6cee7539",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
