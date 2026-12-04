@@ -1,0 +1,25 @@
+docs/development.md
+  s_34cf4639b25195::t_23e05205978b3a 69,71-74,76-78,80
+  s_34cf4639b25195::t_ecc1fff689a70c 70,75
+scripts/offline-test-report.mjs
+  s_34cf4639b25195::t_23e05205978b3a 11,266,332,340,393-394,422-423,426
+.github/workflows/offline.yml
+  s_34cf4639b25195::t_23e05205978b3a 17,28,32,79-124
+  s_34cf4639b25195::t_1bd9fffeaa6f70 125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ef8c4844f6699417143921c6b49efbcbf7e585f3",
+  "prompts": {},
+  "sessions": {
+    "s_34cf4639b25195": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f0b-fe26-70c0-b2c6-406754a91752",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
