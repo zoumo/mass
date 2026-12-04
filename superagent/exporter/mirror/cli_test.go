@@ -1,0 +1,256 @@
+package mirror
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	workspaceID = "00000000-0000-4000-8000-000000000001"
+	projectID   = "00000000-0000-4000-8000-000000000002"
+	cardID      = "00000000-0000-4000-8000-000000000003"
+	parentID    = "00000000-0000-4000-8000-000000000004"
+	commentID   = "00000000-0000-4000-8000-000000000005"
+	otherID     = "00000000-0000-4000-8000-000000000006"
+	testServer  = "https://multica.example.test"
+)
+
+type cliStep struct {
+	args   []string
+	stdin  string
+	output string
+	stderr string
+	err    error
+}
+
+func sequence(t *testing.T, steps ...cliStep) func(context.Context, string, []string, string) ([]byte, []byte, error) {
+	t.Helper()
+	index := 0
+	t.Cleanup(func() { require.Equal(t, len(steps), index) })
+	return func(_ context.Context, binary string, args []string, stdin string) ([]byte, []byte, error) {
+		t.Helper()
+		require.Equal(t, "multica", binary)
+		require.Less(t, index, len(steps), "unexpected command %v", args)
+		step := steps[index]
+		index++
+		require.Equal(t, step.args, args)
+		require.Equal(t, step.stdin, stdin)
+		return []byte(step.output), []byte(step.stderr), step.err
+	}
+}
+
+func scoped(args ...string) []string {
+	return append([]string{"--debug", "--profile", "exporter", "--server-url", testServer, "--workspace-id", workspaceID}, args...)
+}
+
+func fixtureCLI() *CLI {
+	cli := NewCLI(Config{Profile: "exporter", ServerURL: testServer, Workspace: "workspace", Project: "project"})
+	cli.target = Target{WorkspaceID: workspaceID, ProjectID: projectID}
+	return cli
+}
+
+func projectStep() cliStep {
+	return cliStep{
+		args:   scoped("project", "get", projectID, "--output", "json"),
+		output: fmt.Sprintf(`{"id":%q,"workspace_id":%q}`, projectID, workspaceID),
+	}
+}
+
+func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		attested bool
+		version  string
+		allowed  bool
+	}{
+		{name: "unverified server"},
+		{name: "unknown binary", attested: true, version: "multica 0.9.1 (commit: newer,)"},
+		{name: "verified pair", attested: true, version: "multica 0.9.0 (commit: 8cd8a2db9, built: timestamp)", allowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := fixtureCLI()
+			cli.config.NoteSupportVerified = tc.attested
+			steps := []cliStep{
+				{args: []string{"--debug", "--profile", "exporter", "--server-url", testServer, "workspace", "get", "workspace", "--output", "json"}, output: fmt.Sprintf(`{"id":%q}`, workspaceID)},
+				{args: scoped("project", "list", "--output", "json"), output: fmt.Sprintf(`[{"id":%q,"title":"Project"}]`, projectID)},
+				projectStep(),
+			}
+			if tc.attested {
+				steps = append(steps, cliStep{args: []string{"version"}, output: tc.version})
+			}
+			cli.run = sequence(t, steps...)
+			target, err := cli.Prepare(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, Target{WorkspaceID: workspaceID, ProjectID: projectID}, target)
+			require.Equal(t, tc.allowed, cli.SilentNotesAvailable())
+			if !tc.allowed {
+				_, err = cli.AddReport(t.Context(), cardID, Report{ID: "report-a"})
+				require.ErrorIs(t, err, ErrSilentNotesUnavailable)
+			}
+		})
+	}
+}
+
+func TestCLICardCreateAndUpdateTrustIdentityReceipts(t *testing.T) {
+	cli := fixtureCLI()
+	card := Card{Key: "mass/issue/a", Title: "issue", Status: "in_progress", ParentID: parentID}
+	card.Description = cardMarker(card.Key) + "\n\nMarkdown \\n\n"
+	output := fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":%q,"description":"trimmed by server"}`, cardID, workspaceID, projectID)
+	cli.run = sequence(t, cliStep{
+		args: scoped("issue", "create", "--project", projectID, "--title", card.Title, "--description-stdin",
+			"--status", card.Status, "--pr-auto-complete", "off", "--allow-duplicate", "--output", "json", "--parent", parentID),
+		stdin: card.Description, output: output,
+	}, cliStep{
+		args: scoped("issue", "update", cardID, "--title", card.Title, "--description-stdin",
+			"--status", card.Status, "--parent", parentID, "--pr-auto-complete", "off", "--no-start", "--output", "json"),
+		stdin: card.Description, output: output,
+	})
+	created, err := cli.Create(t.Context(), card)
+	require.NoError(t, err)
+	require.Equal(t, cardID, created.ID)
+	updated, err := cli.Update(t.Context(), cardID, card)
+	require.NoError(t, err)
+	require.Equal(t, cardID, updated.ID)
+}
+
+func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
+	const key = "mass/topic/a"
+	list := func(offset string) []string {
+		return scoped("issue", "list", "--project", projectID, "--limit", "100", "--sort", "created_at", "--direction", "asc", "--offset", offset, "--output", "json")
+	}
+	card := func(id, description, legacy string) string {
+		return fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":%q,"description":%q,"metadata":{%s}}`, id, workspaceID, projectID, description, legacy)
+	}
+	unrelated := card(otherID, "quote\n"+cardMarker(key), "")
+	byMarker := card(cardID, cardMarker(key)+"\n", "")
+	legacy := card(cardID, "old", `"superagent_export_key":"mass/topic/a"`)
+	for _, tc := range []struct {
+		name   string
+		second string
+		want   error
+	}{
+		{name: "marker", second: byMarker},
+		{name: "metadata", second: legacy},
+		{name: "conflicting metadata", second: card(cardID, cardMarker(key), `"superagent_export_key":"another"`), want: ErrAmbiguous},
+		{name: "multiple distinct cards", second: byMarker + "," + card(parentID, cardMarker(key), ""), want: ErrAmbiguous},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := fixtureCLI()
+			cli.run = sequence(t,
+				cliStep{args: list("0"), output: `{"issues":[` + unrelated + `],"has_more":true}`},
+				cliStep{args: list("1"), output: `{"issues":[` + tc.second + `],"has_more":false}`},
+			)
+			result, err := cli.Find(t.Context(), key)
+			if tc.want != nil {
+				require.ErrorIs(t, err, tc.want)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, cardID, result.ID)
+		})
+	}
+}
+
+func TestCLICardMissingRequiresSpecific404AndAvailableProject(t *testing.T) {
+	specific := "[debug] http: GET /api/issues/" + cardID + ` status=404 body={"error":"issue not found"}`
+	get := scoped("issue", "get", cardID, "--output", "json")
+	for _, tc := range []struct {
+		name   string
+		stderr string
+		extra  []cliStep
+		want   error
+	}{
+		{name: "removed", stderr: specific, extra: []cliStep{projectStep()}, want: ErrCardMissing},
+		{name: "project failure", stderr: specific, extra: []cliStep{{args: projectStep().args, err: errors.New("exit 4")}}, want: ErrTarget},
+		{name: "wrong issue", stderr: strings.ReplaceAll(specific, cardID, otherID), want: ErrCommand},
+		{name: "workspace absent", stderr: strings.ReplaceAll(specific, "issue not found", "workspace not found"), want: ErrCommand},
+		{name: "permission denied", stderr: strings.ReplaceAll(specific, "404", "403"), want: ErrCommand},
+		{name: "phrase only", stderr: "issue not found and sensitive payload", want: ErrCommand},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := fixtureCLI()
+			steps := append([]cliStep{{args: get, stderr: tc.stderr, err: errors.New("exit 4")}}, tc.extra...)
+			cli.run = sequence(t, steps...)
+			_, err := cli.Get(t.Context(), cardID)
+			require.ErrorIs(t, err, tc.want)
+			require.NotContains(t, err.Error(), "sensitive payload")
+		})
+	}
+	card := Card{Key: "mass/topic/a", Title: "topic", Description: cardMarker("mass/topic/a"), Status: "todo"}
+	cli := fixtureCLI()
+	cli.run = sequence(t, cliStep{
+		args: scoped("issue", "update", cardID, "--title", card.Title, "--description-stdin", "--status", card.Status,
+			"--parent", "", "--pr-auto-complete", "off", "--no-start", "--output", "json"),
+		stdin: card.Description, stderr: strings.ReplaceAll(specific, "GET", "PATCH"), err: errors.New("exit 4"),
+	}, cliStep{args: get, stderr: specific, err: errors.New("exit 4")}, projectStep())
+	_, err := cli.Update(t.Context(), cardID, card)
+	require.ErrorIs(t, err, ErrCardMissing)
+}
+
+func TestCLIReportAddUsesTopLevelNoteAndTrustsReceipt(t *testing.T) {
+	cli := fixtureCLI()
+	cli.silentNote = true
+	report := Report{ID: "report-one", Summary: "literal \\n and [@agent](mention://agent/agent-id)"}
+	args := scoped("issue", "comment", "add", cardID, "--content-stdin", "--output", "json")
+	cli.run = sequence(t,
+		cliStep{args: args, stdin: renderReport(report), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":null}`, commentID, cardID)},
+		cliStep{args: args, stdin: renderReport(report), output: fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":%q}`, commentID, cardID, otherID)},
+		cliStep{args: args, stdin: renderReport(report), stderr: "sensitive payload", err: context.DeadlineExceeded},
+	)
+	result, err := cli.AddReport(t.Context(), cardID, report)
+	require.NoError(t, err)
+	require.Equal(t, commentID, result)
+	_, err = cli.AddReport(t.Context(), cardID, report)
+	require.ErrorIs(t, err, ErrReceipt)
+	_, err = cli.AddReport(t.Context(), cardID, report)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NotContains(t, err.Error(), "sensitive")
+}
+
+func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
+	const reportID = "report-one"
+	const before = "2026-12-01T01:02:03.123456Z"
+	list := scoped("issue", "comment", "list", cardID, "--recent", notePageSize, "--summary", "--output", "json")
+	next := append(slices.Clone(list), "--before", before, "--before-id", otherID)
+	cursor := "Next thread cursor: --before " + before + " --before-id " + otherID + "\n"
+	encode := func(id, parent, body string) string {
+		return fmt.Sprintf(`{"id":%q,"issue_id":%q,"parent_id":%q,"content":%q,"content_truncated":true}`, id, cardID, parent, body)
+	}
+	post := renderReport(Report{ID: reportID})
+	reply := encode(otherID, cardID, post)
+	quoted := encode(otherID, "", "manual quote\n"+post)
+	near := encode(otherID, "", renderReport(Report{ID: reportID + "more"}))
+	match := encode(commentID, "", post)
+	first := "[" + strings.Join([]string{reply, quoted, near}, ",") + "]"
+	for _, tc := range []struct {
+		name       string
+		first      string
+		second     string
+		nextCursor string
+		want       string
+		wantErr    error
+	}{
+		{name: "later page", first: first, second: "[" + match + "]", want: commentID},
+		{name: "no reliable match", first: first, second: "[]"},
+		{name: "ambiguous", first: "[" + match + "]", second: "[" + encode(otherID, "", post) + "]", wantErr: ErrAmbiguous},
+		{name: "looping cursor", first: first, second: first, nextCursor: cursor, wantErr: ErrReceipt},
+		{name: "malformed cursor", first: first, second: "[" + match + "]", nextCursor: "Next thread cursor: --before " + before, wantErr: ErrReceipt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cli := fixtureCLI()
+			cli.run = sequence(t,
+				cliStep{args: list, output: tc.first, stderr: cursor},
+				cliStep{args: next, output: tc.second, stderr: tc.nextCursor},
+			)
+			got, err := cli.FindReport(t.Context(), cardID, reportID)
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, tc.want, got)
+		})
+	}
+}

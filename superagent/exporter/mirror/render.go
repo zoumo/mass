@@ -1,0 +1,360 @@
+// Package mirror renders Core business records and mirrors them through Multica.
+package mirror
+
+import (
+	"errors"
+	"net"
+	"net/url"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+type Resource struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	Revision  int    `json:"revision"`
+	CreatedAt string `json:"createdAt"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+type Topic struct {
+	Resource
+	Description  string        `json:"description"`
+	Goal         string        `json:"goal"`
+	PullRequests []PullRequest `json:"pullRequests"`
+	Completion   *Completion   `json:"completion"`
+	Cancellation *Cancellation `json:"cancellation"`
+}
+
+type PullRequest struct {
+	CanonicalURL string `json:"canonicalUrl"`
+}
+
+type Completion struct {
+	Reason      string   `json:"reason"`
+	Evidence    []string `json:"evidence"`
+	CompletedAt string   `json:"completedAt"`
+}
+
+type Cancellation struct {
+	Reason string `json:"reason"`
+	At     string `json:"at"`
+}
+
+type Issue struct {
+	Resource
+	TopicID      string        `json:"topicId"`
+	Goal         string        `json:"goal"`
+	GoalRevision int           `json:"goalRevision"`
+	Blockers     []Blocker     `json:"blockers"`
+	Completion   *Completion   `json:"completion"`
+	Cancellation *Cancellation `json:"cancellation"`
+	Reports      []Report      `json:"reports"`
+}
+
+type Blocker struct {
+	Kind              string    `json:"kind"`
+	Reason            string    `json:"reason"`
+	DependencyIssueID string    `json:"dependencyIssueId"`
+	Resolution        *struct{} `json:"resolution"`
+}
+
+type Report struct {
+	ID           string   `json:"id"`
+	GoalRevision int      `json:"goalRevision"`
+	Kind         string   `json:"kind"`
+	Summary      string   `json:"summary"`
+	Details      string   `json:"details"`
+	Evidence     []string `json:"evidence"`
+	Questions    []string `json:"questions"`
+	CreatedAt    string   `json:"createdAt"`
+}
+
+type Card struct {
+	Key         string
+	Title       string
+	Description string
+	Status      string
+	ParentID    string
+}
+
+type Renderer struct {
+	CoreID        string
+	DetailBaseURL string
+}
+
+// SourceKey retains the source identity used by existing cards and metadata.
+func SourceKey(coreID, kind, id string) string {
+	return url.PathEscape(coreID) + "/" + kind + "/" + url.PathEscape(id)
+}
+
+func cardMarker(key string) string {
+	return "<!-- superagent-export:" + key + " -->"
+}
+
+func reportMarker(reportID string) string {
+	return "<!-- superagent-report:" + url.PathEscape(reportID) + " -->"
+}
+
+func (r Renderer) Topic(topic Topic) (Card, error) {
+	card, body, err := r.card("topic", topic.Resource, "")
+	if err != nil {
+		return Card{}, err
+	}
+	section(body, "描述", topic.Description)
+	section(body, "目标", topic.Goal)
+	var links []string
+	seen := make(map[string]bool)
+	for _, pr := range topic.PullRequests {
+		if safeURL(pr.CanonicalURL) && !seen[pr.CanonicalURL] {
+			links = append(links, "<"+pr.CanonicalURL+">")
+			seen[pr.CanonicalURL] = true
+		}
+	}
+	writeList(body, "已登记 PR", links)
+	writeLifecycle(body, topic.Completion, topic.Cancellation)
+	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
+	return card, nil
+}
+
+func (r Renderer) Issue(issue Issue, parentID string) (Card, error) {
+	if issue.TopicID == "" || parentID == "" {
+		return Card{}, errors.New("render Issue requires a source Topic and target parent")
+	}
+	card, body, err := r.card("issue", issue.Resource, issue.TopicID)
+	if err != nil {
+		return Card{}, err
+	}
+	card.ParentID = parentID
+	fact(body, "需求版本", strconv.Itoa(issue.GoalRevision))
+	section(body, "当前需求", issue.Goal)
+	var blockers []string
+	for _, blocker := range issue.Blockers {
+		if blocker.Resolution != nil {
+			continue
+		}
+		label := safeMarkdown(blocker.Kind)
+		if blocker.DependencyIssueID != "" {
+			label += " · 依赖 " + safeMarkdown(blocker.DependencyIssueID)
+		}
+		blockers = append(blockers, label+"\n"+safeMarkdown(blocker.Reason))
+	}
+	writeList(body, "未解阻塞与依赖", blockers)
+	writeLifecycle(body, issue.Completion, issue.Cancellation)
+	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
+	return card, nil
+}
+
+func (r Renderer) card(kind string, source Resource, parent string) (Card, *strings.Builder, error) {
+	if r.CoreID == "" || source.ID == "" {
+		return Card{}, nil, errors.New("render card requires source instance and ID")
+	}
+	status, err := targetStatus(source.Status)
+	if err != nil {
+		return Card{}, nil, err
+	}
+	key := SourceKey(r.CoreID, kind, source.ID)
+	title := strings.Join(strings.Fields(safeMarkdown(source.Title)), " ")
+	if title == "" {
+		title = safeMarkdown(source.ID)
+	}
+	card := Card{Key: key, Title: bounded(title, cardTitleLimit, " [已截断]"), Status: status}
+	body := &strings.Builder{}
+	body.WriteString(cardMarker(key) + "\n\n")
+	fact(body, "源 ID", source.ID)
+	fact(body, "父 Topic ID", parent)
+	fact(body, "Core 状态", source.Status)
+	fact(body, "创建时间", source.CreatedAt)
+	fact(body, "更新时间", source.UpdatedAt)
+	if detail := r.detailURL(kind, source.ID); detail != "" {
+		body.WriteString("- 详情: <" + detail + ">\n")
+	}
+	return card, body, nil
+}
+
+func (r Renderer) detailURL(kind, id string) string {
+	if !safeURL(r.DetailBaseURL) {
+		return ""
+	}
+	u, err := url.Parse(r.DetailBaseURL)
+	if err != nil || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	u.Path = path.Join(u.Path, "console", kind)
+	u.RawQuery = url.Values{"id": {id}}.Encode()
+	return u.String()
+}
+
+func renderReport(report Report) string {
+	var body strings.Builder
+	body.WriteString("/note\n\n" + reportMarker(report.ID) + "\n\n")
+	fact(&body, "Report ID", report.ID)
+	fact(&body, "需求版本", strconv.Itoa(report.GoalRevision))
+	fact(&body, "类型", report.Kind)
+	fact(&body, "提交时间", report.CreatedAt)
+	section(&body, "摘要", report.Summary)
+	section(&body, "详情", report.Details)
+	writeList(&body, "证据", safeList(report.Evidence))
+	writeList(&body, "问题", safeList(report.Questions))
+	return bounded(body.String(), commentBodyLimit, "\n\n[Report 正文已截断]\n")
+}
+
+func writeLifecycle(body *strings.Builder, completion *Completion, cancellation *Cancellation) {
+	if completion != nil {
+		section(body, "完成与验收结论", completion.Reason)
+		fact(body, "完成时间", completion.CompletedAt)
+		writeList(body, "验收证据", safeList(completion.Evidence))
+	}
+	if cancellation != nil {
+		section(body, "取消原因", cancellation.Reason)
+		fact(body, "取消时间", cancellation.At)
+	}
+}
+
+func section(body *strings.Builder, title, value string) {
+	if value = strings.TrimSpace(safeMarkdown(value)); value != "" {
+		body.WriteString("\n## " + title + "\n\n" + value + "\n")
+	}
+}
+
+func fact(body *strings.Builder, name, value string) {
+	if value = strings.Join(strings.Fields(safeMarkdown(value)), " "); value != "" {
+		body.WriteString("- " + name + ": " + value + "\n")
+	}
+}
+
+func writeList(body *strings.Builder, title string, values []string) {
+	if len(values) == 0 {
+		return
+	}
+	body.WriteString("\n## " + title + "\n\n")
+	for _, value := range values {
+		body.WriteString("- " + strings.ReplaceAll(strings.TrimSpace(value), "\n", "\n  ") + "\n")
+	}
+}
+
+func safeList(values []string) []string {
+	var result []string
+	for _, value := range values {
+		if value = strings.TrimSpace(safeMarkdown(value)); value != "" {
+			result = append(result, value)
+		}
+	}
+	return result
+}
+
+func targetStatus(status string) (string, error) {
+	switch status {
+	case "pending":
+		return "todo", nil
+	case "active":
+		return "in_progress", nil
+	case "blocked":
+		return "blocked", nil
+	case "completed":
+		return "done", nil
+	case "canceled":
+		//nolint:misspell // Multica uses this wire value.
+		return "cancelled", nil
+	default:
+		return "", errors.New("unsupported Core status")
+	}
+}
+
+const (
+	cardTitleLimit   = 240
+	cardBodyLimit    = 16 * 1024
+	commentBodyLimit = 64 * 1024
+)
+
+func bounded(value string, limit int, suffix string) string {
+	if len(value) <= limit {
+		return value
+	}
+	end := limit - len(suffix)
+	for !utf8.RuneStart(value[end]) {
+		end--
+	}
+	return value[:end] + suffix
+}
+
+var (
+	//nolint:gocritic // Both fences must start a line, including after the multiline body.
+	logBlock        = regexp.MustCompile("(?ms)^[ \\t]*(?:```|~~~)(?i:log|logs|console)[ \\t]*\\r?\\n.*?(?:^[ \\t]*(?:```|~~~)[ \\t]*(?:\\r?\\n|$)|$)")
+	logLine         = regexp.MustCompile(`(?mi)^[ \t]*\[?\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]+\]?[ \t]+\[?(?:DEBUG|INFO|WARN(?:ING)?|ERROR|TRACE|FATAL)\b[^\r\n]*`)
+	urlCredential   = regexp.MustCompile(`(?i)\b(?:authorization|[A-Z0-9_-]*(?:token|password|secret|api[_-]?key|credential)[A-Z0-9_-]*)[\x60"']?[ \t]*[:=][ \t]*https?://[^\s<>()\x60"']+`)
+	embeddedComment = regexp.MustCompile(`(?s)<!--.*?(?:-->|$)`)
+	privateKey      = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
+	credential      = regexp.MustCompile(`(?i)\b(?:authorization|[A-Z0-9_-]*(?:token|password|secret|api[_-]?key|credential)[A-Z0-9_-]*)[\x60"']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)|\b(?:bearer|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9_]{8,}|github_pat_[a-z0-9_]{8,}|xox[baprs]-[a-z0-9-]{8,})\b(?:[ \t]+[a-z0-9._~+/-]+=*)?`)
+	privateURI      = regexp.MustCompile(`(?i)(?:mention|file)://[^\s<>\x60)\]"']+`)
+	plainMention    = regexp.MustCompile(`(^|[\s(])@([\pL\pN][\pL\pN_.-]*)`)
+	httpURL         = regexp.MustCompile(`(?i)https?://[^\s<>()\x60"']+`)
+	localPath       = regexp.MustCompile(`(?m)(^|[\s(\[=:\x60"'])(?:(?:[A-Za-z]:\\|\\\\|~/|/)[^\s<>()\[\]{}\x60"']+)`)
+)
+
+func safeMarkdown(value string) string {
+	value = privateKey.ReplaceAllString(value, "[已隐藏凭据]")
+	value = embeddedComment.ReplaceAllString(value, "")
+	value = logBlock.ReplaceAllString(value, "[已隐藏运行日志]\n")
+	value = logLine.ReplaceAllString(value, "[已隐藏运行日志]")
+	value = urlCredential.ReplaceAllString(value, "[已隐藏凭据]")
+	value = privateURI.ReplaceAllString(value, "[已隐藏链接]")
+	value = plainMention.ReplaceAllString(value, "$1＠$2")
+	// Handle URLs separately so the local path filter does not touch their paths.
+	var result strings.Builder
+	last := 0
+	for _, loc := range httpURL.FindAllStringIndex(value, -1) {
+		result.WriteString(safePlain(value[last:loc[0]]))
+		raw := value[loc[0]:loc[1]]
+		if safeURL(raw) {
+			result.WriteString(raw)
+		} else {
+			result.WriteString("[已隐藏链接]")
+		}
+		last = loc[1]
+	}
+	result.WriteString(safePlain(value[last:]))
+	return result.String()
+}
+
+func safePlain(value string) string {
+	value = credential.ReplaceAllString(value, "[已隐藏凭据]")
+	return localPath.ReplaceAllString(value, "${1}[已隐藏本机路径]")
+}
+
+func safeURL(raw string) bool {
+	if strings.ContainsAny(raw, " \t\r\n\\<>`") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil ||
+		u.Hostname() == "" || u.Opaque != "" || credential.MatchString(raw) {
+		return false
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast()) {
+		return false
+	}
+	decoded, err := url.QueryUnescape(raw)
+	if err != nil || credential.MatchString(decoded) {
+		return false
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return false
+	}
+	for name := range query {
+		switch strings.ToLower(name) {
+		case "key", "sig", "signature", "x-amz-signature", "x-goog-signature":
+			return false
+		}
+	}
+	return true
+}
