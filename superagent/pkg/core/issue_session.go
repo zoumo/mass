@@ -257,7 +257,7 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 }
 
 func saveIssueReport(ctx context.Context, tx *sql.Tx, issue Issue, key, reportID, digest string) error {
-	at, err := nextUpdatedAt(ctx, tx)
+	at, err := nextUpdatedAt(ctx, tx, issue.CreatedAt)
 	if err != nil {
 		return err
 	}

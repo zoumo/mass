@@ -75,7 +75,10 @@ func updateRequirements(r UpdateRequirementsRequest) workMutation {
 			issue.RequirementsRevision++
 		}
 		if !r.NotifyIssueSession {
-			return WorkReceipt{Issue: issue}, saveIssue(ctx, tx, issue)
+			if err := saveIssue(ctx, tx, &issue); err != nil {
+				return nil, err
+			}
+			return WorkReceipt{Issue: issue}, nil
 		}
 		key := creationKey("goal-update", b.ID, r.OperationID)
 		id := creationID(key, r)
@@ -85,7 +88,7 @@ func updateRequirements(r UpdateRequirementsRequest) workMutation {
 			return WorkReceipt{Issue: issue, NotificationEventID: id}, nil
 		}
 		issue.LatestRequirementsEventID = id
-		if err := saveIssue(ctx, tx, issue); err != nil {
+		if err := saveIssue(ctx, tx, &issue); err != nil {
 			return nil, err
 		}
 		commitGate("requirements_before_notification")
@@ -129,7 +132,7 @@ func issueSessionInput(r IssueSessionInputRequest) workMutation {
 		if appendMaterials(&issue, r.Materials) {
 			issue.Revision++
 			issue.UpdatedAt = now()
-			if err := saveIssue(ctx, tx, issue); err != nil {
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 		}

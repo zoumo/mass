@@ -52,7 +52,7 @@ func updateBlockers(r UpdateBlockersRequest) workMutation {
 		}
 		issue.Revision++
 		issue.UpdatedAt = now()
-		if err := saveIssue(ctx, tx, issue); err != nil {
+		if err := saveIssue(ctx, tx, &issue); err != nil {
 			return nil, err
 		}
 		if r.NotifyIssueSession {
@@ -192,7 +192,7 @@ func validateBlocker(ctx context.Context, tx *sql.Tx, b SessionBinding, issueID 
 // saveIssueLifecycleTransition stores a completion, cancellation or reopening
 // and the corresponding dependency fact in the caller's work transaction.
 // It never changes dependent Issues or grants execution authority.
-func saveIssueLifecycleTransition(ctx context.Context, tx *sql.Tx, issue Issue, previousStatus string) error {
+func saveIssueLifecycleTransition(ctx context.Context, tx *sql.Tx, issue *Issue, previousStatus string) error {
 	if err := saveIssue(ctx, tx, issue); err != nil {
 		return err
 	}
