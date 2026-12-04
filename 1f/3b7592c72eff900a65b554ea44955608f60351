@@ -1,0 +1,32 @@
+docs/upgrading.md
+  s_f1a8c26f668d0d::t_40324ce60153dd 113-126
+superagent/tests/componentintegration/core/pull_request_migration_process_test.go
+  s_f1a8c26f668d0d::t_875ca84a1f4917 9,134,136
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_f1a8c26f668d0d::t_875ca84a1f4917 130,135
+superagent/README.md
+  s_f1a8c26f668d0d::t_1264fbd0a6736e 55-58
+  s_f1a8c26f668d0d::t_40324ce60153dd 52-54
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_f1a8c26f668d0d::t_875ca84a1f4917 25-29,49-51,58-59,87,143-146,168,187,192,240,255-256,274-275
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_f1a8c26f668d0d::t_875ca84a1f4917 63
+superagent/tests/componentintegration/core/topic_list_process_test.go
+  s_f1a8c26f668d0d::t_875ca84a1f4917 101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f3b7592c72eff900a65b554ea44955608f60351",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
