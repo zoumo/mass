@@ -8,6 +8,7 @@ import {
 import { privateGoTests } from './offline-test-private.mjs'
 
 const [directory, mode = 'offline'] = process.argv.slice(2)
+const stageOnly = mode === 'build' || mode === 'static'
 const job = Object.hasOwn(testJobs, mode) ? mode : undefined
 const aggregate = mode === 'offline' && existsSync(join(directory, 'test-plan.json'))
 const scale = 'massd/pkg/eventstore/file'
@@ -262,7 +263,7 @@ function stageTimings() {
     shellTime('massd-steady', 'massd-steady.log')
     shellTime('massd-stress', 'massd-stress.log')
     shellTime('superagent-load', 'superagent.log')
-  } else if (mode === 'build') {
+  } else if (stageOnly) {
     shellTime('massd-build', 'massd-build.log')
     shellTime('web-build', 'web-build.log')
     shellTime('static-checks-and-release-builds', 'static-checks.log')
@@ -328,7 +329,7 @@ function appendTimingSummary(summary, timings) {
     ? `Recorded stage wall time: **${seconds(timings.recordedStageWallSeconds)} s**. The total sums only measured outer stages.`
     : 'Recorded stage wall time is unavailable.'
   summary.push('', '### Timing', '', wall)
-  if (mode !== 'build') {
+  if (!stageOnly) {
     summary.push('Case time sums top-level Go tests and browser cases with elapsed times. Parallel cases can overlap.',
       'Go subtests appear in the ranking. Fixture lifetimes overlap the Playwright run.')
   }
@@ -336,7 +337,7 @@ function appendTimingSummary(summary, timings) {
   for (const stage of timings.stages) {
     summary.push(`| ${stage.id} | ${seconds(stage.seconds)} | ${stage.parent ?? ''} |`)
   }
-  if (mode === 'build') return
+  if (stageOnly) return
   summary.push('', '| ISTQB level | Timed cases | Case seconds |', '| --- | ---: | ---: |')
   for (const row of timings.levels) {
     summary.push(`| ${row.level} | ${row.timedCases} | ${seconds(row.caseSeconds)} |`)
@@ -389,8 +390,8 @@ if (mode === 'performance') {
   })
   readLoad('superagent-load', integration, superagentTest, passed,
     { package: performancePackage, seconds: terminal ? Number(terminal[2]) : undefined })
-} else if (mode === 'build') {
-  // The build job reports elapsed build stages and runs no tests.
+} else if (stageOnly) {
+  // These reports track stage timings without a test execution inventory.
 } else if (job) {
   check('Go race suite', () => readLayer(job))
   if (job === 'system') check('Playwright', readPlaywright)
@@ -418,10 +419,11 @@ writeJSON('packages.json', packages)
 const timings = timingReport(sourceSha)
 writeJSON('timings.json', timings)
 
-const title = mode === 'build' ? 'Build and static checks' :
+const title = mode === 'build' ? 'Build shared fixtures' :
+  mode === 'static' ? 'Static checks and release builds' :
   mode === 'performance' ? 'Offline performance' : job ? testJobs[job] : 'Offline tests'
 const summary = [`## ${title}`, '', `Commit \`${sourceSha}\`.`]
-if (mode !== 'build') {
+if (!stageOnly) {
   summary.push('Counts include test and subtest identities.', '',
     '| ISTQB level | Passed | Failed | Skipped | Incomplete |', '| --- | ---: | ---: | ---: | ---: |')
   for (const level of levels) {
