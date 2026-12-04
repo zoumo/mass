@@ -736,12 +736,16 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	query := "SELECT " + projection + "," + timeCol + "," + idCol + " FROM " + table
 	args := projectionArgs(kind, binding)
 	if changeMode {
-		lower := changeSince
-		if token != "" {
-			lower = c.At
+		if token == "" {
+			query += " WHERE updated_at>? AND updated_at<=?"
+			args = append(args, changeSince, c.UpperAt)
+		} else {
+			if c.At <= changeSince || c.At > c.UpperAt {
+				return p, problem("invalid_argument", "invalid or mismatched cursor")
+			}
+			query += " WHERE updated_at>=? AND updated_at<=?"
+			args = append(args, c.At, c.UpperAt)
 		}
-		query += " WHERE updated_at>? AND updated_at<=?"
-		args = append(args, lower, c.UpperAt)
 		if topicCreatedFrom != "" {
 			query += " AND EXISTS (SELECT 1 FROM topics t WHERE t.id=issues.topic_id AND t.created_at>=?)"
 			args = append(args, topicCreatedFrom)

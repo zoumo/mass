@@ -71,7 +71,10 @@ func changeIssueLifecycle(tool string, r IssueLifecycleRequest) workMutation {
 		}
 		issue.Revision++
 		commitGate("lifecycle_before_transition")
-		return WorkReceipt{Issue: issue}, saveIssueLifecycleTransition(ctx, tx, issue, prior)
+		if err := saveIssueLifecycleTransition(ctx, tx, &issue, prior); err != nil {
+			return nil, err
+		}
+		return WorkReceipt{Issue: issue}, nil
 	}
 }
 
@@ -91,7 +94,10 @@ func cancelIssue(ctx context.Context, tx *sql.Tx, issue Issue, change LifecycleC
 	issue.Status, issue.UpdatedAt, issue.CurrentSessionBindingID, issue.Cancellation = "canceled", change.At, "", &change
 	issue.Revision++
 	commitGate("lifecycle_before_transition")
-	return WorkReceipt{Issue: issue, SessionBinding: retired}, saveIssueLifecycleTransition(ctx, tx, issue, prior)
+	if err := saveIssueLifecycleTransition(ctx, tx, &issue, prior); err != nil {
+		return WorkReceipt{}, err
+	}
+	return WorkReceipt{Issue: issue, SessionBinding: retired}, nil
 }
 
 func changeTopicLifecycle(tool string, r LifecycleRequest) workMutation {
@@ -124,7 +130,10 @@ func changeTopicLifecycle(tool string, r LifecycleRequest) workMutation {
 		t.Revision++
 		t.LifecycleGeneration++
 		t.UpdatedAt = change.At
-		return t, saveTopic(ctx, tx, t)
+		if err := saveTopic(ctx, tx, &t); err != nil {
+			return nil, err
+		}
+		return t, nil
 	}
 }
 

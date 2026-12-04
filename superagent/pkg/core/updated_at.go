@@ -149,7 +149,7 @@ func hasColumn(ctx context.Context, tx *sql.Tx, table, column string) (bool, err
 // Topic and Issue change time. SQLite serializes Core writes, so the indexed
 // maxima plus a nanosecond step keep the change cursor monotonic even when the
 // wall clock repeats or moves backwards.
-func nextUpdatedAt(ctx context.Context, tx *sql.Tx) (string, error) {
+func nextUpdatedAt(ctx context.Context, tx *sql.Tx, createdAt string) (string, error) {
 	var latest string
 	for _, table := range []string{"topics", "issues"} {
 		var value sql.NullString
@@ -160,17 +160,19 @@ func nextUpdatedAt(ctx context.Context, tx *sql.Tx) (string, error) {
 			latest = value.String
 		}
 	}
-	wall := time.Now().UTC()
-	at := wall.Format(utcTimestamp)
+	at := time.Now().UTC()
+	if created, err := time.Parse(time.RFC3339Nano, createdAt); err == nil && created.After(at) {
+		at = created
+	}
 	if latest == "" {
-		return at, nil
+		return at.Format(utcTimestamp), nil
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, latest)
 	if err != nil {
 		return "", storageError()
 	}
-	if wall.After(parsed) {
-		return at, nil
+	if at.After(parsed) {
+		return at.Format(utcTimestamp), nil
 	}
 	return parsed.Add(time.Nanosecond).UTC().Format(utcTimestamp), nil
 }

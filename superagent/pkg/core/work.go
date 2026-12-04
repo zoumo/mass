@@ -381,7 +381,10 @@ func (s *Store) createIssue(r CreateIssueRequest) workMutation {
 		if r.Start {
 			return s.scheduleIssue(ctx, tx, issue, eventIdentity{Kind: "topic", TopicID: b.OwnerID})
 		}
-		return WorkReceipt{Issue: issue}, saveIssue(ctx, tx, issue)
+		if err := saveIssue(ctx, tx, &issue); err != nil {
+			return nil, err
+		}
+		return WorkReceipt{Issue: issue}, nil
 	}
 }
 
@@ -437,7 +440,7 @@ func (s *Store) scheduleIssue(ctx context.Context, tx *sql.Tx, issue Issue, send
 	issue.Status = "active"
 	issue.Revision++
 	issue.UpdatedAt, issue.CurrentSessionBindingID = at, b.ID
-	if err := saveIssue(ctx, tx, issue); err != nil {
+	if err := saveIssue(ctx, tx, &issue); err != nil {
 		return WorkReceipt{}, err
 	}
 	payload, err := json.Marshal(map[string]any{
@@ -457,8 +460,8 @@ func (s *Store) scheduleIssue(ctx context.Context, tx *sql.Tx, issue Issue, send
 	return WorkReceipt{Issue: issue, SessionBinding: &b}, err
 }
 
-func saveIssue(ctx context.Context, tx *sql.Tx, issue Issue) error {
-	at, err := nextUpdatedAt(ctx, tx)
+func saveIssue(ctx context.Context, tx *sql.Tx, issue *Issue) error {
+	at, err := nextUpdatedAt(ctx, tx, issue.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -516,7 +519,10 @@ func completeIssue(r CompleteIssueRequest) workMutation {
 		previousStatus := issue.Status
 		issue.Status, issue.UpdatedAt, issue.CurrentSessionBindingID = "completed", at, ""
 		issue.Revision++
-		return WorkReceipt{Issue: issue, SessionBinding: x}, saveIssueLifecycleTransition(ctx, tx, issue, previousStatus)
+		if err := saveIssueLifecycleTransition(ctx, tx, &issue, previousStatus); err != nil {
+			return nil, err
+		}
+		return WorkReceipt{Issue: issue, SessionBinding: x}, nil
 	}
 }
 
@@ -547,6 +553,9 @@ func completeTopic(r CompleteRequest) workMutation {
 			return nil, err
 		}
 
-		return t, saveTopic(ctx, tx, t)
+		if err := saveTopic(ctx, tx, &t); err != nil {
+			return nil, err
+		}
+		return t, nil
 	}
 }

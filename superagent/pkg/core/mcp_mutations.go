@@ -160,7 +160,7 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 			return nil, err
 		}
 		if r.Transition != nil {
-			if err := saveTopic(ctx, tx, topic); err != nil {
+			if err := saveTopic(ctx, tx, &topic); err != nil {
 				return nil, err
 			}
 			t := r.Transition
@@ -174,7 +174,10 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 		}
 		topic.Revision++
 		topic.UpdatedAt = now()
-		return topic, saveTopic(ctx, tx, topic)
+		if err := saveTopic(ctx, tx, &topic); err != nil {
+			return nil, err
+		}
+		return topic, nil
 	})
 	if err == nil && r.Transition != nil {
 		commitGate("lifecycle_after_commit")
@@ -263,7 +266,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		if len(topic.PullRequests) != beforeLinks {
 			topic.Revision++
 			topic.UpdatedAt = now()
-			if err := saveTopic(ctx, tx, topic); err != nil {
+			if err := saveTopic(ctx, tx, &topic); err != nil {
 				return nil, err
 			}
 		}
@@ -281,7 +284,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			}
 		}
 		if r.Transition != nil {
-			if err := saveIssue(ctx, tx, issue); err != nil {
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 			t := r.Transition
@@ -296,7 +299,10 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		issue.Revision++
 		issue.UpdatedAt = now()
 		if r.SessionInput == nil {
-			return WorkReceipt{Issue: issue, SessionBinding: retired}, saveIssue(ctx, tx, issue)
+			if err := saveIssue(ctx, tx, &issue); err != nil {
+				return nil, err
+			}
+			return WorkReceipt{Issue: issue, SessionBinding: retired}, nil
 		}
 		input := r.SessionInput
 		if input.Content != nil {
@@ -323,7 +329,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		if r.Goal != nil {
 			issue.LatestRequirementsEventID = id
 		}
-		if err := saveIssue(ctx, tx, issue); err != nil {
+		if err := saveIssue(ctx, tx, &issue); err != nil {
 			return nil, err
 		}
 		if r.Goal != nil {

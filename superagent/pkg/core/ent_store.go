@@ -82,8 +82,8 @@ func readTopic(ctx context.Context, tx *sql.Tx, id string) (Topic, error) {
 	return decodeEntityJSON[Topic](row.Body, nil)
 }
 
-func saveTopic(ctx context.Context, tx *sql.Tx, value Topic) error {
-	at, err := nextUpdatedAt(ctx, tx)
+func saveTopic(ctx context.Context, tx *sql.Tx, value *Topic) error {
+	at, err := nextUpdatedAt(ctx, tx, value.CreatedAt)
 	if err != nil {
 		return err
 	}

@@ -534,7 +534,7 @@ func (s *Store) replaceIssue(ctx context.Context, tx *sql.Tx, b SessionBinding, 
 	if !canContinueIssue(issue) {
 		issue.Revision++
 		issue.UpdatedAt = at
-		return saveIssue(ctx, tx, issue)
+		return saveIssue(ctx, tx, &issue)
 	}
 	next, err := s.scheduleIssue(ctx, tx, issue, eventIdentity{Kind: "core"})
 	if err != nil {
