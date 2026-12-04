@@ -1,0 +1,31 @@
+superagent/README.md
+  s_f1a8c26f668d0d::t_2af0023b336139 52-58
+superagent/tests/componentintegration/core/topic_list_process_test.go
+  s_f1a8c26f668d0d::t_2af0023b336139 101
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_f1a8c26f668d0d::t_2af0023b336139 25-29,49-51,58-59,87,143-146,168,187,192,240,255-256,274-275
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_f1a8c26f668d0d::t_2af0023b336139 63
+docs/upgrading.md
+  s_f1a8c26f668d0d::t_2af0023b336139 113-126
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_f1a8c26f668d0d::t_2af0023b336139 130,135
+superagent/tests/componentintegration/core/pull_request_migration_process_test.go
+  s_f1a8c26f668d0d::t_2af0023b336139 9,134,136
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "763c5570d01da81ad43134506593b005053ed2cc",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
