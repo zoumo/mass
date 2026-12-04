@@ -9,6 +9,9 @@ import (
 // InternalEvent is the predicate function for internalevent builders.
 type InternalEvent func(*sql.Selector)
 
+// Issue is the predicate function for issue builders.
+type Issue func(*sql.Selector)
+
 // Outbox is the predicate function for outbox builders.
 type Outbox func(*sql.Selector)
 
@@ -23,9 +26,6 @@ type Thread func(*sql.Selector)
 
 // Ticket is the predicate function for ticket builders.
 type Ticket func(*sql.Selector)
-
-// Topic is the predicate function for topic builders.
-type Topic func(*sql.Selector)
 
 // TriggerMessage is the predicate function for triggermessage builders.
 type TriggerMessage func(*sql.Selector)

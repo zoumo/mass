@@ -36,7 +36,7 @@ func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at stri
 	if err != nil {
 		return b, err
 	}
-	if b.State == "revoked" || b.OwnerID != ticket.ID || b.TopicID != ticket.TopicID {
+	if b.State == "revoked" || b.OwnerID != ticket.ID || b.IssueID != ticket.IssueID {
 		return b, problem("stale_binding", "Ticket Session no longer owns the current Ticket")
 	}
 	var dispatched bool

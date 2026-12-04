@@ -16,8 +16,8 @@ func ConversationInput(id, thread string) core.SubmitTriggerMessageRequest {
 type conversationFixture struct {
 	Process       *Process
 	TicketToken   string
-	TopicID       string
-	OtherTopicID  string
+	IssueID       string
+	OtherIssueID  string
 	Ticket        core.Ticket
 	Binding       core.SessionBinding
 	RoutedEventID string
@@ -25,7 +25,7 @@ type conversationFixture struct {
 	Report        core.ReportRequest
 }
 
-func SeedTopicConversation(t *testing.T, extraMessages int) conversationFixture {
+func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture {
 	t.Helper()
 	boundary := NewRouteBoundary(t)
 	f, _ := EventFixture(t, boundary.URL)
@@ -36,8 +36,8 @@ func SeedTopicConversation(t *testing.T, extraMessages int) conversationFixture 
 	route := NewRoute("conversation-main", []string{routed.MessageID}, f.Dir)
 	route.Targets[0].Create.Title = "Conversation pipeline"
 	target := Decide(t, p, routerToken, route).Targets[0]
-	topic := WaitBinding(t, p, "topic", target.TopicID, "ready")
-	token := RoleToken(t, f, topic)
+	issue := WaitBinding(t, p, "issue", target.IssueID, "ready")
+	token := RoleToken(t, f, issue)
 	create := TicketInput(f.Dir, "conversation-ticket")
 	create.Title = "Verify conversation build"
 	create.Start = true
@@ -51,10 +51,10 @@ func SeedTopicConversation(t *testing.T, extraMessages int) conversationFixture 
 	other := SubmitTriggerInput(t, p, f, ConversationInput("conversation-other", "conversation-other"))
 	otherRoute := NewRoute("conversation-other", []string{other.MessageID}, f.Dir)
 	otherRoute.Targets[0].Create.Title = "Other recent conversation"
-	otherTopicID := Decide(t, p, routerToken, otherRoute).Targets[0].TopicID
+	otherIssueID := Decide(t, p, routerToken, otherRoute).Targets[0].IssueID
 	return conversationFixture{
-		Process: p, TicketToken: RoleToken(t, f, ticket), TopicID: topic.OwnerID,
-		OtherTopicID: otherTopicID, Ticket: work.Ticket, Binding: *work.SessionBinding,
+		Process: p, TicketToken: RoleToken(t, f, ticket), IssueID: issue.OwnerID,
+		OtherIssueID: otherIssueID, Ticket: work.Ticket, Binding: *work.SessionBinding,
 		RoutedEventID: target.EventIDs[routed.MessageID], Direct: direct,
 		Report: core.ReportRequest{
 			OperationID: "conversation-report", Kind: "ready", Summary: "Conversation build verified",

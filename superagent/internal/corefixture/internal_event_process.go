@@ -12,7 +12,7 @@ import (
 
 type EventParty struct {
 	Kind             string `json:"kind"`
-	TopicID          string `json:"topic_id,omitempty"`
+	IssueID          string `json:"issue_id,omitempty"`
 	SessionBindingID string `json:"session_binding_id,omitempty"`
 }
 

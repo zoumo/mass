@@ -39,7 +39,7 @@ type mcpServer struct {
 type roleBinding struct {
 	ID       string `json:"id"`
 	Role     string `json:"role"`
-	TopicID  string `json:"topicId"`
+	IssueID  string `json:"issueId"`
 	TicketID string `json:"ticketId"`
 }
 
@@ -156,7 +156,7 @@ func main() {
 		return
 	}
 	binding := mcp.initialize()
-	tool := map[string]string{"router": "list_topics", "topic": "get_topic", "ticket": "get_ticket"}[mcp.binding.Role]
+	tool := map[string]string{"router": "list_issues", "issue": "get_issue", "ticket": "get_ticket"}[mcp.binding.Role]
 	if tool == "" {
 		check(errors.New("native HTTP MCP initialization returned an unexpected role"))
 	}

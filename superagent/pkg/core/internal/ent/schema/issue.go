@@ -8,10 +8,10 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Topic maps topics in core/schema/0031.sql.
-type Topic struct{ ent.Schema }
+// Issue maps issues in core/schema/0032.sql.
+type Issue struct{ ent.Schema }
 
-func (Topic) Fields() []ent.Field {
+func (Issue) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").StorageKey("seq"),
 		field.String("business_id").StorageKey("id").Unique().Optional().Immutable(),
@@ -23,16 +23,16 @@ func (Topic) Fields() []ent.Field {
 	}
 }
 
-func (Topic) Annotations() []schema.Annotation {
+func (Issue) Annotations() []schema.Annotation {
 	return []schema.Annotation{
-		entsql.Table("topics"),
+		entsql.Table("issues"),
 		// SQLite generates the business ID and increments the Ticket number in place.
 		entsql.Skip(),
 	}
 }
 
-func (Topic) Indexes() []ent.Index {
+func (Issue) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("created_at", "business_id").StorageKey("topics_created_at"),
+		index.Fields("created_at", "business_id").StorageKey("issues_created_at"),
 	}
 }

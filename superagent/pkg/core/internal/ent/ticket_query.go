@@ -262,12 +262,12 @@ func (_q *TicketQuery) Clone() *TicketQuery {
 // Example:
 //
 //	var v []struct {
-//		TopicID string `json:"topic_id,omitempty"`
+//		IssueID string `json:"issue_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Ticket.Query().
-//		GroupBy(ticket.FieldTopicID).
+//		GroupBy(ticket.FieldIssueID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *TicketQuery) GroupBy(field string, fields ...string) *TicketGroupBy {
@@ -285,11 +285,11 @@ func (_q *TicketQuery) GroupBy(field string, fields ...string) *TicketGroupBy {
 // Example:
 //
 //	var v []struct {
-//		TopicID string `json:"topic_id,omitempty"`
+//		IssueID string `json:"issue_id,omitempty"`
 //	}
 //
 //	client.Ticket.Query().
-//		Select(ticket.FieldTopicID).
+//		Select(ticket.FieldIssueID).
 //		Scan(ctx, &v)
 func (_q *TicketQuery) Select(fields ...string) *TicketSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

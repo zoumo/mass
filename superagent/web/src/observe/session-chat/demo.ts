@@ -2,7 +2,7 @@ import examples from '../../../../../massd/tests/testdata/session-events.json'
 import type { Binding, SessionEvent } from './protocol'
 
 export const demoBindings: Binding[] = [
-  { id: 'demo-topic', role: 'topic', ownerId: 'topic-demo', sessionId: 'topic-demo', sessionUid: 'demo-topic', namespace: 'demo', name: 'release-review', state: 'ready' },
+  { id: 'demo-issue', role: 'issue', ownerId: 'issue-demo', sessionId: 'issue-demo', sessionUid: 'demo-issue', namespace: 'demo', name: 'release-review', state: 'ready' },
   { id: 'demo-worker', role: 'ticket', ownerId: 'ticket-demo', sessionId: 'worker-demo', sessionUid: 'demo-worker', namespace: 'demo', name: 'check-readme', state: 'ready' },
 ]
 
@@ -17,16 +17,16 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
     sessionId: binding.sessionId!, sessionName: binding.name, namespace: binding.namespace,
   })
   const content = (text: string) => [{ type: 'text', text }]
-  const topic = binding.role === 'topic'
+  const issue = binding.role === 'issue'
   const tool = { id: 'demo-read', kind: 'read', provider: 'agent', toolName: 'read', title: '读取 README.md' }
   const history = [
-    event('user.message', { messageId: 'demo-prompt', content: content(topic
+    event('user.message', { messageId: 'demo-prompt', content: content(issue
       ? '帮我看下这次发布还有什么需要确认。' : '检查一下 README，新同事能照着跑起来吗？') }, 'demo-prompt'),
-    event('agent.thinking', { messageId: 'demo-thinking', content: content(topic
+    event('agent.thinking', { messageId: 'demo-thinking', content: content(issue
       ? '先核对 README 的启动步骤，再整理发布前需要确认的事项。' : '按新同事第一次启动的路径检查依赖、命令和预期输出。') }, 'demo-thinking'),
     event('agent.tool_call', { ...tool, rawInput: { path: 'README.md' }, status: 'in_progress' }, tool.id),
     event('agent.tool_result', { ...tool, content: content('## 本地开发\nnpm install\nnpm run dev'), status: 'completed' }, tool.id),
-    event('agent.message', { messageId: 'demo-reply', content: content(topic
+    event('agent.message', { messageId: 'demo-reply', content: content(issue
       ? '发布前还需要确认两项：\n\n1. **环境配置**。README 有启动命令，需要补上必填环境变量和示例值。\n2. **回滚路径**。确认上一版产物可用，以及回滚后如何检查服务状态。'
       : 'README 已经列出 `npm install` 和 `npm run dev`。新同事还需要两条信息：\n\n- **运行环境**。写明 Node.js 版本和必填环境变量。\n- **启动结果**。给出默认地址和启动成功时的输出，方便确认服务可用。') }, 'demo-reply'),
   ]
@@ -42,7 +42,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   function reply() {
     emit(event('agent.message_chunk', { messageId: item, content: [{ type: 'text', text: '已收到。' }] }, item))
     timer = setTimeout(() => {
-      const message = binding.role === 'topic' ? '已收到。我会以 Topic Session 的上下文处理这条消息。' : '已收到。我会以当前 Ticket Session 的上下文处理这条消息。'
+      const message = binding.role === 'issue' ? '已收到。我会以 Issue Session 的上下文处理这条消息。' : '已收到。我会以当前 Ticket Session 的上下文处理这条消息。'
       emit(event('agent.message', { messageId: item, content: [{ type: 'text', text: message }] }, item))
       finish()
     }, 2000)

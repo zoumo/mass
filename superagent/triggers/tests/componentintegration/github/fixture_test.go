@@ -268,45 +268,45 @@ func githubMessage(t *testing.T, f *triggertest.CoreFixture, repo, observation, 
 	return nil
 }
 
-func githubCreateTopic(t *testing.T, f *triggertest.CoreFixture, message map[string]any) string {
+func githubCreateIssue(t *testing.T, f *triggertest.CoreFixture, message map[string]any) string {
 	t.Helper()
 	id := message["id"].(string)
 	ids := []string{id}
 	body := map[string]any{
 		"operationId": "route-" + id, "messageIds": ids, "rounds": map[string]int{id: 1}, "kind": "route", "reason": "Fixture routing",
-		"targets": []map[string]any{{"create": map[string]string{"title": "Fixture Topic", "workspace": f.Dir}, "messageIds": ids}},
+		"targets": []map[string]any{{"create": map[string]string{"title": "Fixture Issue", "workspace": f.Dir}, "messageIds": ids}},
 	}
-	type decision struct{ Targets []struct{ TopicID string } }
+	type decision struct{ Targets []struct{ IssueID string } }
 	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_messages", body)
 	require.Len(t, reply.Targets, 1)
-	require.NotEmpty(t, reply.Targets[0].TopicID)
-	return reply.Targets[0].TopicID
+	require.NotEmpty(t, reply.Targets[0].IssueID)
+	return reply.Targets[0].IssueID
 }
 
-func githubRegisterFixturePR(t *testing.T, f *triggertest.CoreFixture, topicID, prURL string) {
+func githubRegisterFixturePR(t *testing.T, f *triggertest.CoreFixture, issueID, prURL string) {
 	t.Helper()
-	token := f.WaitRoleToken("topic", topicID)
-	type topicView struct {
+	token := f.WaitRoleToken("issue", issueID)
+	type issueView struct {
 		ID           string
 		Revision     int
-		PullRequests []struct{ CanonicalURL, ThreadID, TopicID string }
+		PullRequests []struct{ CanonicalURL, ThreadID, IssueID string }
 	}
-	before := triggertest.CallRoleTool[topicView](t, f.Endpoint, token, "get_topic", struct{}{})
+	before := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", struct{}{})
 	body := map[string]any{
-		"operationId":      "register-" + topicID + "-" + prURL,
+		"operationId":      "register-" + issueID + "-" + prURL,
 		"expectedRevision": before.Revision,
 		"pullRequests":     map[string][]string{"add": {prURL}},
 	}
-	topic := triggertest.CallRoleTool[topicView](t, f.Endpoint, token, "update_topic", body)
-	require.Equal(t, topicID, topic.ID)
-	require.Equal(t, before.Revision+1, topic.Revision)
-	require.Contains(t, topic.PullRequests, struct{ CanonicalURL, ThreadID, TopicID string }{prURL, prURL, topicID})
+	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "update_issue", body)
+	require.Equal(t, issueID, issue.ID)
+	require.Equal(t, before.Revision+1, issue.Revision)
+	require.Contains(t, issue.PullRequests, struct{ CanonicalURL, ThreadID, IssueID string }{prURL, prURL, issueID})
 }
 
-func githubAssertTopicDelivery(t *testing.T, f *triggertest.CoreFixture, message map[string]any, topic string) {
+func githubAssertIssueDelivery(t *testing.T, f *triggertest.CoreFixture, message map[string]any, issue string) {
 	t.Helper()
 	events := f.RoutingEvents(message)
 	require.Len(t, events, 1)
 	require.Equal(t, "routed_message", events[0].Kind)
-	require.Equal(t, topic, events[0].Recipient.TopicID)
+	require.Equal(t, issue, events[0].Recipient.IssueID)
 }

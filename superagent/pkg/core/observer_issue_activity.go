@@ -9,11 +9,11 @@ import (
 	"strconv"
 )
 
-// A Topic timeline reads several independent append sequences. Ticket lifecycle
+// An Issue timeline reads several independent append sequences. Ticket lifecycle
 // and blocker resolutions live inside mutable Ticket snapshots and have their
 // own action timestamps. Capture both fences in the first read transaction.
-type topicActivityCursor struct {
-	Topic           string `json:"topic"`
+type issueActivityCursor struct {
+	Issue           string `json:"issue"`
 	Filter          string `json:"filter"`
 	Cutoff          string `json:"cutoff"`
 	Tickets         int64  `json:"tickets"`
@@ -24,15 +24,15 @@ type topicActivityCursor struct {
 	ID              string `json:"id"`
 }
 
-const topicMessageEvents = `
+const issueMessageEvents = `
  SELECT d.kind, d.created_at, d.event_id, NULL, json_extract(d.sender,'$.kind'),
  json_object('messageId',d.message_id,'title',substr(` + observerMessagePreview + `,1,120),
   'status',d.status,'eventId',d.event_id,'returnedEventId',d.returned_event_id)
  FROM routing_events d LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id
- WHERE d.topic_id=:topic AND d.seq<=:internalEvents`
+ WHERE d.issue_id=:issue AND d.seq<=:internalEvents`
 
-const topicTicketEvents = `
- SELECT 'ticket_created', i.created_at, i.id AS ref, i.id AS ticket_id, 'topic', '{}'
+const issueTicketEvents = `
+ SELECT 'ticket_created', i.created_at, i.id AS ref, i.id AS ticket_id, 'issue', '{}'
  FROM owned i
  UNION ALL
  SELECT 'ticket_session_started', x.created_at, x.id, x.owner_id, json_extract(d.sender,'$.kind'),
@@ -55,11 +55,11 @@ const topicTicketEvents = `
   'eventId',report->>'$.eventId','summary',substr(report->>'$.summary',1,160))
  FROM report_facts
  UNION ALL
- SELECT 'blocker_resolved',json_extract(b.value,'$.resolution.at'),json_extract(b.value,'$.id'),i.id,'topic',
+ SELECT 'blocker_resolved',json_extract(b.value,'$.resolution.at'),json_extract(b.value,'$.id'),i.id,'issue',
  json_object('blockerId',json_extract(b.value,'$.id'))
  FROM owned i,json_each(i.body,'$.resolvedBlockers') b
  UNION ALL
- SELECT l.key,coalesce(json_extract(l.value,'$.completedAt'),json_extract(l.value,'$.at')),i.id AS ref,i.id AS ticket_id,'topic',
+ SELECT l.key,coalesce(json_extract(l.value,'$.completedAt'),json_extract(l.value,'$.at')),i.id AS ref,i.id AS ticket_id,'issue',
  json_object('sessionBindingId',json_extract(l.value,'$.sessionBindingId'))
  FROM owned i,json_each(i.body) l WHERE l.type='object' AND l.key IN ('completion','cancellation','reopening')
  UNION ALL
@@ -70,14 +70,14 @@ const topicTicketEvents = `
    OR (json_extract(i.body,'$.status')='completed' AND json_extract(i.body,'$.completion') IS NULL)
    OR (json_extract(i.body,'$.status')='canceled' AND json_extract(i.body,'$.cancellation') IS NULL))`
 
-func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
+func (s *Store) issueActivity(ctx context.Context, q url.Values) (Page, error) {
 	p := Page{Items: []json.RawMessage{}}
-	topic, filter := q.Get("topicId"), q.Get("filter")
+	issue, filter := q.Get("issueId"), q.Get("filter")
 	if filter == "" {
 		filter = "all"
 	}
-	if topic == "" || q.Get("messageId") != "" || q.Get("threadId") != "" || q.Get("ticketId") != "" || (filter != "all" && filter != "message" && filter != "ticket") || (q.Get("order") != "" && q.Get("order") != "newest") {
-		return p, problem("invalid_argument", "topic-activity requires a topicId, a valid filter and newest order")
+	if issue == "" || q.Get("messageId") != "" || q.Get("threadId") != "" || q.Get("ticketId") != "" || (filter != "all" && filter != "message" && filter != "ticket") || (q.Get("order") != "" && q.Get("order") != "newest") {
+		return p, problem("invalid_argument", "issue-activity requires an issueId, a valid filter and newest order")
 	}
 	limit := 20
 	if raw := q.Get("limit"); raw != "" {
@@ -93,38 +93,38 @@ func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	var exists bool
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM topics WHERE id=?)", topic).Scan(&exists); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM issues WHERE id=?)", issue).Scan(&exists); err != nil {
 		return p, storageError()
 	}
 	if !exists {
-		return p, problem("not_found", "Topic not found")
+		return p, problem("not_found", "Issue not found")
 	}
-	c := topicActivityCursor{Version: reportTimelineVersion, Topic: topic, Filter: filter, Cutoff: now()}
+	c := issueActivityCursor{Version: reportTimelineVersion, Issue: issue, Filter: filter, Cutoff: now()}
 	if raw := q.Get("cursor"); raw != "" {
 		data, err := base64.RawURLEncoding.DecodeString(raw)
-		var read topicActivityCursor
-		if err != nil || json.Unmarshal(data, &read) != nil || read.Topic != topic || read.Filter != filter || read.At == "" || read.ID == "" || read.Cutoff == "" {
-			return p, problem("invalid_argument", "invalid or mismatched Topic activity cursor")
+		var read issueActivityCursor
+		if err != nil || json.Unmarshal(data, &read) != nil || read.Issue != issue || read.Filter != filter || read.At == "" || read.ID == "" || read.Cutoff == "" {
+			return p, problem("invalid_argument", "invalid or mismatched Issue activity cursor")
 		}
 		if read.Version != reportTimelineVersion {
-			return p, problem("invalid_argument", "Topic activity cursor expired; restart from the first page")
+			return p, problem("invalid_argument", "Issue activity cursor expired; restart from the first page")
 		}
 		c = read
 	} else {
 		err = tx.QueryRowContext(ctx, `SELECT
- (SELECT coalesce(max(seq),0) FROM tickets WHERE topic_id=?1),
+ (SELECT coalesce(max(seq),0) FROM tickets WHERE issue_id=?1),
  (SELECT coalesce(max(seq),0) FROM session_bindings),
- (SELECT coalesce(max(rowid),0) FROM internal_events)`, topic).Scan(&c.Tickets, &c.SessionBindings, &c.InternalEvents)
+ (SELECT coalesce(max(rowid),0) FROM internal_events)`, issue).Scan(&c.Tickets, &c.SessionBindings, &c.InternalEvents)
 		if err != nil {
 			return p, storageError()
 		}
 	}
-	events := topicTicketEvents
+	events := issueTicketEvents
 	switch filter {
 	case "all":
-		events = topicMessageEvents + " UNION ALL " + topicTicketEvents
+		events = issueMessageEvents + " UNION ALL " + issueTicketEvents
 	case "message":
-		events = topicMessageEvents
+		events = issueMessageEvents
 	}
 	const body = `json_patch(json_object('id',event_id,'kind',kind,'at',at,'actor',actor,'ticketId',ticket_id,
   'title',title),extra)`
@@ -136,14 +136,14 @@ func (s *Store) topicActivity(ctx context.Context, q url.Values) (Page, error) {
  WHEN kind IN ('completion','cancellation','reopening') THEN ` + ticketLifecycleTraces("page.ticket_id", "page.at") + `
  ELSE ` + observerTraceList("internal-events", "json_extract(page.extra,'$.eventId')") + ` END))`
 	}
-	query := scopedReportFacts + `owned AS (SELECT id,body,created_at FROM tickets WHERE topic_id=:topic AND seq<=:tickets),
+	query := scopedReportFacts + `owned AS (SELECT id,body,created_at FROM tickets WHERE issue_id=:issue AND seq<=:tickets),
  events(kind,at,ref,ticket_id,actor,extra) AS (` + events + `),
  activity AS (SELECT *,kind||'/'||ref||'/'||at AS event_id FROM events),
  page AS (SELECT activity.*,json_extract(i.body,'$.title') AS title FROM activity LEFT JOIN owned i ON i.id=activity.ticket_id
  WHERE at IS NOT NULL AND at<>'' AND at<=:cutoff AND (:afterAt='' OR (at,event_id)<(:afterAt,:afterID))
  ORDER BY at DESC,event_id DESC LIMIT :limit)
  SELECT event_id,at,` + projection + ` FROM page ORDER BY at DESC,event_id DESC`
-	args := []any{sql.Named("topic", topic), sql.Named("tickets", c.Tickets), sql.Named("cutoff", c.Cutoff), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1), sql.Named("internalEvents", c.InternalEvents)}
+	args := []any{sql.Named("issue", issue), sql.Named("tickets", c.Tickets), sql.Named("cutoff", c.Cutoff), sql.Named("afterAt", c.At), sql.Named("afterID", c.ID), sql.Named("limit", limit+1), sql.Named("internalEvents", c.InternalEvents)}
 	if filter != "message" {
 		args = append(args, sql.Named("sessionBindings", c.SessionBindings))
 	}

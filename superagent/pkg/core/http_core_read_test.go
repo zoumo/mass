@@ -77,11 +77,11 @@ func TestThreadResourceEscapedID(t *testing.T) {
 func TestInternalEventResourceMessageFilter(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	_, err := s.store.db.ExecContext(t.Context(), `
-INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{"title":"Saved Topic"}','fixture','');
+INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{"title":"Saved Issue"}','fixture','');
 INSERT INTO internal_events(event_id,kind,sender,recipient,body,refs,created_at,status) VALUES
- ('original','routed_message','{"kind":"router"}','{"kind":"topic","topic_id":"mass-t1"}','{"text":"delivery"}',
+ ('original','routed_message','{"kind":"router"}','{"kind":"issue","issue_id":"mass-i1"}','{"text":"delivery"}',
  '[{"kind":"trigger_message","id":"message-1"}]','2026-01-02','sent'),
- ('returned','route_request','{"kind":"topic","topic_id":"mass-t1"}','{"kind":"router"}','{"reason":"re-route"}',
+ ('returned','route_request','{"kind":"issue","issue_id":"mass-i1"}','{"kind":"router"}','{"reason":"re-route"}',
  '[{"kind":"trigger_message","id":"message-1"},{"kind":"internal_event","id":"original"}]','2026-01-03','pending'),
  ('independent','context_supplement','{"kind":"core"}','{"kind":"router"}',NULL,'[]','2026-01-04','pending');
 INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01','','2026-01-03');`)
@@ -95,7 +95,7 @@ INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'
 	require.Len(t, first.Items, 1)
 	require.NotEmpty(t, first.NextCursor)
 	require.Contains(t, string(first.Items[0]), `"event_id":"returned"`)
-	require.Contains(t, string(first.Items[0]), `"topicTitle":"Saved Topic"`)
+	require.Contains(t, string(first.Items[0]), `"issueTitle":"Saved Issue"`)
 	require.Contains(t, string(first.Items[0]), `"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"`)
 
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet, collection+filter+"&cursor="+url.QueryEscape(first.NextCursor))
@@ -108,7 +108,7 @@ INSERT INTO trace_associations VALUES('internal-events','returned','enqueue',0,'
 
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet, collection+"/returned?trace=true")
 	require.Equal(t, http.StatusOK, status, "%s", body)
-	require.Contains(t, string(body), `"topicId":"mass-t1"`)
+	require.Contains(t, string(body), `"issueId":"mass-i1"`)
 	require.Contains(t, string(body), `"returnedEventId":"original"`)
 	require.Contains(t, string(body), `"traceId":"4bf92f3577b34da6a3ce929d0e0e4736"`)
 	status, _, body = resourceRequest(t, server.URL, http.MethodGet, collection+"/original")

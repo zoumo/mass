@@ -4,12 +4,12 @@ package ent
 
 import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/internalevent"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/schema"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -22,12 +22,18 @@ func init() {
 	internaleventDescRefs := internaleventFields[6].Descriptor()
 	// internalevent.DefaultRefs holds the default value on creation for the refs field.
 	internalevent.DefaultRefs = internaleventDescRefs.Default.(string)
+	issueFields := schema.Issue{}.Fields()
+	_ = issueFields
+	// issueDescTicketNumber is the schema descriptor for ticket_number field.
+	issueDescTicketNumber := issueFields[6].Descriptor()
+	// issue.DefaultTicketNumber holds the default value on creation for the ticket_number field.
+	issue.DefaultTicketNumber = issueDescTicketNumber.Default.(int64)
 	scheduledtaskFields := schema.ScheduledTask{}.Fields()
 	_ = scheduledtaskFields
-	// scheduledtaskDescTopicGeneration is the schema descriptor for topic_generation field.
-	scheduledtaskDescTopicGeneration := scheduledtaskFields[4].Descriptor()
-	// scheduledtask.DefaultTopicGeneration holds the default value on creation for the topic_generation field.
-	scheduledtask.DefaultTopicGeneration = scheduledtaskDescTopicGeneration.Default.(int)
+	// scheduledtaskDescIssueGeneration is the schema descriptor for issue_generation field.
+	scheduledtaskDescIssueGeneration := scheduledtaskFields[4].Descriptor()
+	// scheduledtask.DefaultIssueGeneration holds the default value on creation for the issue_generation field.
+	scheduledtask.DefaultIssueGeneration = scheduledtaskDescIssueGeneration.Default.(int)
 	sessionbindingFields := schema.SessionBinding{}.Fields()
 	_ = sessionbindingFields
 	// sessionbindingDescNextAttemptAt is the schema descriptor for next_attempt_at field.
@@ -50,10 +56,4 @@ func init() {
 	ticketDescReportCreations := ticketFields[8].Descriptor()
 	// ticket.DefaultReportCreations holds the default value on creation for the report_creations field.
 	ticket.DefaultReportCreations = ticketDescReportCreations.Default.(string)
-	topicFields := schema.Topic{}.Fields()
-	_ = topicFields
-	// topicDescTicketNumber is the schema descriptor for ticket_number field.
-	topicDescTicketNumber := topicFields[6].Descriptor()
-	// topic.DefaultTicketNumber holds the default value on creation for the ticket_number field.
-	topic.DefaultTicketNumber = topicDescTicketNumber.Default.(int64)
 }

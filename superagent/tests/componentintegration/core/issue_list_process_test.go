@@ -15,13 +15,13 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func TestRouterTopicListPaginationAcrossIndexInstall(t *testing.T) {
+func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	r := startRoleMCP(t, f, router)
-	createTopic := func(op, title string) string {
+	createIssue := func(op, title string) string {
 		t.Helper()
 		in := corefixture.TriggerInput(op)
 		in.Message.ThreadID = corefixture.FixtureThreadID(op)
@@ -29,16 +29,16 @@ func TestRouterTopicListPaginationAcrossIndexInstall(t *testing.T) {
 		message := corefixture.SubmitTriggerInput(t, p, f, in)
 		request := corefixture.NewRoute(op, []string{message.MessageID}, f.Dir)
 		request.Targets[0].Create.Title = title
-		return corefixture.Decide(t, p, r.token, request).Targets[0].TopicID
+		return corefixture.Decide(t, p, r.token, request).Targets[0].IssueID
 	}
-	first := createTopic("topic-list-first", "Project Deployment")
-	second := createTopic("topic-list-second", "Deployment Checklist")
-	third := createTopic("topic-list-third", "Separate work")
-	secondBinding := corefixture.WaitBinding(t, p, "topic", second, "ready")
-	topic := startRoleMCP(t, f, secondBinding)
-	completed := mcpWork[core.Topic](t, topic, "topic_complete", acceptance("topic-list-complete", 1, "Reviewed"))
+	first := createIssue("issue-list-first", "Project Deployment")
+	second := createIssue("issue-list-second", "Deployment Checklist")
+	third := createIssue("issue-list-third", "Separate work")
+	secondBinding := corefixture.WaitBinding(t, p, "issue", second, "ready")
+	issue := startRoleMCP(t, f, secondBinding)
+	completed := mcpWork[core.Issue](t, issue, "issue_complete", acceptance("issue-list-complete", 1, "Reviewed"))
 	require.Equal(t, "completed", completed.Status)
-	mcpWorkError(t, topic, "list_topics", "forbidden", struct{}{})
+	mcpWorkError(t, issue, "list_issues", "forbidden", struct{}{})
 
 	var listed struct {
 		Tools []struct {
@@ -50,20 +50,20 @@ func TestRouterTopicListPaginationAcrossIndexInstall(t *testing.T) {
 	names := make([]string, 0, len(listed.Tools))
 	for _, tool := range listed.Tools {
 		names = append(names, tool.Name)
-		if tool.Name == "list_topics" {
+		if tool.Name == "list_issues" {
 			require.JSONEq(t, `{"type":"object","required":[],"additionalProperties":false,"properties":{
  "query":{"type":"string","minLength":1},"cursor":{"type":"string","minLength":1},
  "limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(tool.InputSchema))
 		}
 	}
-	require.ElementsMatch(t, []string{"get_internal_event", "get_message", "list_messages", "send_reply", "list_topics", "route_messages"}, names)
+	require.ElementsMatch(t, []string{"get_internal_event", "get_message", "list_messages", "send_reply", "list_issues", "route_messages"}, names)
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	setCreatedAt := func(id, at string) {
 		t.Helper()
-		_, err := db.ExecContext(t.Context(), `UPDATE topics SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, at, at, id)
+		_, err := db.ExecContext(t.Context(), `UPDATE issues SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, at, at, id)
 		require.NoError(t, err)
 	}
 	const tied = "2026-01-01T00:00:00.000000000Z"
@@ -71,55 +71,55 @@ func TestRouterTopicListPaginationAcrossIndexInstall(t *testing.T) {
 	setCreatedAt(first, tied)
 	setCreatedAt(second, tied)
 	setCreatedAt(third, later)
-	_, err = db.ExecContext(t.Context(), "DROP INDEX topics_created_at")
+	_, err = db.ExecContext(t.Context(), "DROP INDEX issues_created_at")
 	require.NoError(t, err)
 
-	checkPage := func(result core.Page, ids ...string) []core.Topic {
+	checkPage := func(result core.Page, ids ...string) []core.Issue {
 		t.Helper()
 		require.Len(t, result.Items, len(ids))
-		topics := make([]core.Topic, len(ids))
+		issues := make([]core.Issue, len(ids))
 		for i, id := range ids {
-			require.NoError(t, json.Unmarshal(result.Items[i], &topics[i]))
-			require.Equal(t, id, topics[i].ID)
+			require.NoError(t, json.Unmarshal(result.Items[i], &issues[i]))
+			require.Equal(t, id, issues[i].ID)
 		}
-		return topics
+		return issues
 	}
 	// Match the cursor bytes before startup installs the index.
-	cursor := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"s":%q,"k":"topics","u":3,"a":%q,"i":%q}`, router.ID, tied, first))
-	oldest := mcpWork[core.Page](t, r, "list_topics", map[string]any{"limit": 1})
+	cursor := base64.RawURLEncoding.EncodeToString(fmt.Appendf(nil, `{"s":%q,"k":"issues","u":3,"a":%q,"i":%q}`, router.ID, tied, first))
+	oldest := mcpWork[core.Page](t, r, "list_issues", map[string]any{"limit": 1})
 	checkPage(oldest, first)
 	require.Equal(t, cursor, oldest.NextCursor)
-	newest := corefixture.Page(t, p, "topics?order=newest&limit=1")
+	newest := corefixture.Page(t, p, "issues?order=newest&limit=1")
 	checkPage(newest, third)
 	require.NotEmpty(t, newest.NextCursor)
 
-	fourth := createTopic("topic-list-fourth", "New Deployment")
+	fourth := createIssue("issue-list-fourth", "New Deployment")
 	setCreatedAt(fourth, tied) // The new row sorts within both cursor ranges.
 	p.Stop(t, false)
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 31, version)
+	require.Equal(t, 32, version)
 
 	p = f.Start()
 	var indexSQL string
-	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE name='topics_created_at'").Scan(&indexSQL))
-	require.Contains(t, indexSQL, "ON topics(created_at,id)")
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT sql FROM sqlite_schema WHERE name='issues_created_at'").Scan(&indexSQL))
+	require.Contains(t, indexSQL, "ON issues(created_at,id)")
 	r = startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	continued := mcpWork[core.Page](t, r, "list_topics", map[string]string{"cursor": cursor})
+	continued := mcpWork[core.Page](t, r, "list_issues", map[string]string{"cursor": cursor})
 	checkPage(continued, second, third)
 	require.Empty(t, continued.NextCursor)
-	mcpWorkError(t, r, "list_topics", "invalid_argument", map[string]string{"cursor": cursor, "query": "deploy"})
+	mcpWorkError(t, r, "list_issues", "invalid_argument", map[string]string{"cursor": cursor, "query": "deploy"})
 
-	continued = corefixture.Page(t, p, "topics?order=newest&limit=1&cursor="+url.QueryEscape(newest.NextCursor))
+	continued = corefixture.Page(t, p, "issues?order=newest&limit=1&cursor="+url.QueryEscape(newest.NextCursor))
 	checkPage(continued, second)
 	require.NotEmpty(t, continued.NextCursor)
-	end := corefixture.Page(t, p, "topics?order=newest&cursor="+url.QueryEscape(continued.NextCursor))
+	end := corefixture.Page(t, p, "issues?order=newest&cursor="+url.QueryEscape(continued.NextCursor))
 	checkPage(end, first)
 	require.Empty(t, end.NextCursor)
 
-	matches := mcpWork[core.Page](t, r, "list_topics", map[string]string{"query": "pLoYmEnT"})
+	matches := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "pLoYmEnT"})
 	summaries := checkPage(matches, first, second, fourth)
 	require.Equal(t, "completed", summaries[1].Status)
-	idMatch := mcpWork[core.Page](t, r, "list_topics", map[string]string{"query": "SS-T2"})
+	idMatch := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "SS-T2"})
 	checkPage(idMatch, second)
 }

@@ -11,8 +11,8 @@ const (
 	Label = "ticket"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "seq"
-	// FieldTopicID holds the string denoting the topic_id field in the database.
-	FieldTopicID = "topic_id"
+	// FieldIssueID holds the string denoting the issue_id field in the database.
+	FieldIssueID = "issue_id"
 	// FieldNumber holds the string denoting the number field in the database.
 	FieldNumber = "number"
 	// FieldBusinessID holds the string denoting the business_id field in the database.
@@ -34,7 +34,7 @@ const (
 // Columns holds all SQL columns for ticket fields.
 var Columns = []string{
 	FieldID,
-	FieldTopicID,
+	FieldIssueID,
 	FieldNumber,
 	FieldBusinessID,
 	FieldCreatedAt,
@@ -69,9 +69,9 @@ func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
 }
 
-// ByTopicID orders the results by the topic_id field.
-func ByTopicID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTopicID, opts...).ToFunc()
+// ByIssueID orders the results by the issue_id field.
+func ByIssueID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIssueID, opts...).ToFunc()
 }
 
 // ByNumber orders the results by the number field.

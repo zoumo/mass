@@ -8,7 +8,7 @@ const apiCollections = new Set([
   'messages',
   'outbox',
   'threads',
-  'topics',
+  'issues',
   'watchdog',
 ])
 

@@ -12,7 +12,7 @@ type CoreStatus struct {
 	Ingress             string         `json:"ingress"`
 	SchemaVersion       int            `json:"schemaVersion"`
 	Router              string         `json:"router"`
-	TopicStates         map[string]int `json:"topicStates"`
+	IssueStates         map[string]int `json:"issueStates"`
 	TicketStates        map[string]int `json:"ticketStates"`
 	EventStates         map[string]int `json:"eventStates"`
 	OutboxStates        map[string]int `json:"outboxStates"`
@@ -38,7 +38,7 @@ func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
 		counts *map[string]int
 		query  string
 	}{
-		{&health.TopicStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM topics GROUP BY state`},
+		{&health.IssueStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM issues GROUP BY state`},
 		{&health.TicketStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM tickets GROUP BY state`},
 		{&health.EventStates, `SELECT status,count(*) FROM internal_events GROUP BY status`},
 		{&health.OutboxStates, `SELECT status AS state,count(*) FROM outbox GROUP BY status`},
@@ -149,7 +149,7 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
 	var body []byte
 	// Project from the stored Ticket without expanding its Report or event history.
 	err := s.db.QueryRowContext(ctx, `SELECT json_object(
- 'id',id,'topicId',topic_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
+ 'id',id,'issueId',issue_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
  'goal',substr(coalesce(body->>'$.goal',''),1,1500),'goalRevision',coalesce(body->>'$.goalRevision',0),
  'currentSessionBindingId',coalesce(body->>'$.currentSessionBindingId',''),
  'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),

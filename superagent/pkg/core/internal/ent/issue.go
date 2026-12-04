@@ -8,11 +8,11 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 )
 
-// Topic is the model entity for the Topic schema.
-type Topic struct {
+// Issue is the model entity for the Issue schema.
+type Issue struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
@@ -32,15 +32,15 @@ type Topic struct {
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
-func (*Topic) scanValues(columns []string) ([]any, error) {
+func (*Issue) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case topic.FieldBody:
+		case issue.FieldBody:
 			values[i] = new([]byte)
-		case topic.FieldID, topic.FieldTicketNumber:
+		case issue.FieldID, issue.FieldTicketNumber:
 			values[i] = new(sql.NullInt64)
-		case topic.FieldBusinessID, topic.FieldCreatedAt, topic.FieldCreationKey, topic.FieldCreationDigest:
+		case issue.FieldBusinessID, issue.FieldCreatedAt, issue.FieldCreationKey, issue.FieldCreationDigest:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -50,50 +50,50 @@ func (*Topic) scanValues(columns []string) ([]any, error) {
 }
 
 // assignValues assigns the values that were returned from sql.Rows (after scanning)
-// to the Topic fields.
-func (_m *Topic) assignValues(columns []string, values []any) error {
+// to the Issue fields.
+func (_m *Issue) assignValues(columns []string, values []any) error {
 	if m, n := len(values), len(columns); m < n {
 		return fmt.Errorf("mismatch number of scan values: %d != %d", m, n)
 	}
 	for i := range columns {
 		switch columns[i] {
-		case topic.FieldID:
+		case issue.FieldID:
 			value, ok := values[i].(*sql.NullInt64)
 			if !ok {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
-		case topic.FieldBusinessID:
+		case issue.FieldBusinessID:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field business_id", values[i])
 			} else if value.Valid {
 				_m.BusinessID = value.String
 			}
-		case topic.FieldCreatedAt:
+		case issue.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
 				_m.CreatedAt = value.String
 			}
-		case topic.FieldBody:
+		case issue.FieldBody:
 			if value, ok := values[i].(*[]byte); !ok {
 				return fmt.Errorf("unexpected type %T for field body", values[i])
 			} else if value != nil {
 				_m.Body = *value
 			}
-		case topic.FieldCreationKey:
+		case issue.FieldCreationKey:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field creation_key", values[i])
 			} else if value.Valid {
 				_m.CreationKey = value.String
 			}
-		case topic.FieldCreationDigest:
+		case issue.FieldCreationDigest:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field creation_digest", values[i])
 			} else if value.Valid {
 				_m.CreationDigest = value.String
 			}
-		case topic.FieldTicketNumber:
+		case issue.FieldTicketNumber:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field ticket_number", values[i])
 			} else if value.Valid {
@@ -106,34 +106,34 @@ func (_m *Topic) assignValues(columns []string, values []any) error {
 	return nil
 }
 
-// Value returns the ent.Value that was dynamically selected and assigned to the Topic.
+// Value returns the ent.Value that was dynamically selected and assigned to the Issue.
 // This includes values selected through modifiers, order, etc.
-func (_m *Topic) Value(name string) (ent.Value, error) {
+func (_m *Issue) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
 }
 
-// Update returns a builder for updating this Topic.
-// Note that you need to call Topic.Unwrap() before calling this method if this Topic
+// Update returns a builder for updating this Issue.
+// Note that you need to call Issue.Unwrap() before calling this method if this Issue
 // was returned from a transaction, and the transaction was committed or rolled back.
-func (_m *Topic) Update() *TopicUpdateOne {
-	return NewTopicClient(_m.config).UpdateOne(_m)
+func (_m *Issue) Update() *IssueUpdateOne {
+	return NewIssueClient(_m.config).UpdateOne(_m)
 }
 
-// Unwrap unwraps the Topic entity that was returned from a transaction after it was closed,
+// Unwrap unwraps the Issue entity that was returned from a transaction after it was closed,
 // so that all future queries will be executed through the driver which created the transaction.
-func (_m *Topic) Unwrap() *Topic {
+func (_m *Issue) Unwrap() *Issue {
 	_tx, ok := _m.config.driver.(*txDriver)
 	if !ok {
-		panic("ent: Topic is not a transactional entity")
+		panic("ent: Issue is not a transactional entity")
 	}
 	_m.config.driver = _tx.drv
 	return _m
 }
 
 // String implements the fmt.Stringer.
-func (_m *Topic) String() string {
+func (_m *Issue) String() string {
 	var builder strings.Builder
-	builder.WriteString("Topic(")
+	builder.WriteString("Issue(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
 	builder.WriteString("business_id=")
 	builder.WriteString(_m.BusinessID)
@@ -156,5 +156,5 @@ func (_m *Topic) String() string {
 	return builder.String()
 }
 
-// Topics is a parsable slice of Topic.
-type Topics []*Topic
+// Issues is a parsable slice of Issue.
+type Issues []*Issue

@@ -17,10 +17,10 @@ type UpdateRequirementsRequest struct {
 }
 
 func editableTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string, expected int) (Ticket, error) {
-	if _, err := currentTopic(ctx, tx, b); err != nil {
+	if _, err := currentIssue(ctx, tx, b); err != nil {
 		return Ticket{}, err
 	}
-	ticket, err := topicTicket(ctx, tx, b, id)
+	ticket, err := issueTicket(ctx, tx, b, id)
 	if err != nil {
 		return ticket, err
 	}
@@ -105,7 +105,7 @@ func ticketSessionInput(r TicketSessionInputRequest) workMutation {
 		if existing, err := existingCreation(ctx, tx, "internal_events", "event_id", key, id); err != nil {
 			return nil, err
 		} else if existing {
-			ticket, err := topicTicket(ctx, tx, b, r.TicketID)
+			ticket, err := issueTicket(ctx, tx, b, r.TicketID)
 			return WorkReceipt{Ticket: ticket, NotificationEventID: id}, err
 		}
 		ticket, err := editableTicket(ctx, tx, b, r.TicketID, r.ExpectedRevision)
@@ -123,7 +123,7 @@ func ticketSessionInput(r TicketSessionInputRequest) workMutation {
 		default:
 			return nil, problem("invalid_argument", "mode must be continue or context_supplement")
 		}
-		if err := validateMaterials(ctx, tx, ticket.TopicID, r.Materials); err != nil {
+		if err := validateMaterials(ctx, tx, ticket.IssueID, r.Materials); err != nil {
 			return nil, err
 		}
 		if appendMaterials(&ticket, r.Materials) {
@@ -162,7 +162,7 @@ func notifyTicketSession(ctx context.Context, tx *sql.Tx, ticket Ticket, id, kin
 	if err != nil {
 		return WorkReceipt{}, err
 	}
-	if binding.State == "revoked" || binding.OwnerID != ticket.ID || binding.TopicID != ticket.TopicID {
+	if binding.State == "revoked" || binding.OwnerID != ticket.ID || binding.IssueID != ticket.IssueID {
 		return WorkReceipt{}, problem("failed_precondition", "Ticket Session update requires a current SessionBinding")
 	}
 	refs := []eventReference{ticketGoalRef(ticket)}
@@ -183,7 +183,7 @@ func notifyTicketSession(ctx context.Context, tx *sql.Tx, ticket Ticket, id, kin
 	}
 	err = enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: id, Kind: kind,
-		Sender:    eventIdentity{Kind: "topic", TopicID: ticket.TopicID},
+		Sender:    eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
 		Recipient: eventIdentity{Kind: "ticket", SessionBindingID: binding.ID},
 		Content:   content,
 		Body:      body,

@@ -77,7 +77,7 @@ func (s *Server) serveCUA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !cuaRole(binding.Role) {
-		s.fail(w, problem("forbidden", "CUA requires a Topic or Ticket binding"))
+		s.fail(w, problem("forbidden", "CUA requires an Issue or Ticket binding"))
 		return
 	}
 	if binding.State == "revoked" {

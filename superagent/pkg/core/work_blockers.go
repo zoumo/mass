@@ -131,7 +131,7 @@ func resolveBlockers(ctx context.Context, tx *sql.Tx, ticket *Ticket, resolution
 		}
 		if item.MessageID != "" {
 			materials := []Material{{MessageID: item.MessageID}}
-			if err := validateMaterials(ctx, tx, ticket.TopicID, materials); err != nil {
+			if err := validateMaterials(ctx, tx, ticket.IssueID, materials); err != nil {
 				return err
 			}
 			if err := checkQuotedBlocker(ctx, tx, item.MessageID, ticket.ID, item.BlockerID); err != nil {
@@ -167,7 +167,7 @@ func validateBlocker(ctx context.Context, tx *sql.Tx, b SessionBinding, ticketID
 	default:
 		return problem("invalid_argument", "blocker kind must be human or dependency")
 	}
-	if _, err := topicTicket(ctx, tx, b, input.DependencyTicketID); err != nil {
+	if _, err := issueTicket(ctx, tx, b, input.DependencyTicketID); err != nil {
 		return err
 	}
 	// The mutation changes only edges leaving ticketID. A path back to ticketID
@@ -178,7 +178,7 @@ func validateBlocker(ctx context.Context, tx *sql.Tx, b SessionBinding, ticketID
  UNION
  SELECT json_extract(blocker.value,'$.dependencyTicketId')
  FROM reachable JOIN tickets ON tickets.id=reachable.id, json_each(tickets.body,'$.blockers') blocker
- WHERE tickets.topic_id=?2 AND reachable.id<>?3 AND json_extract(blocker.value,'$.kind')='dependency'
+ WHERE tickets.issue_id=?2 AND reachable.id<>?3 AND json_extract(blocker.value,'$.kind')='dependency'
 ) SELECT EXISTS (SELECT 1 FROM reachable WHERE id=?3)`, input.DependencyTicketID, b.OwnerID, ticketID).Scan(&cycle)
 	if err != nil {
 		return storageError()
@@ -204,11 +204,11 @@ func saveTicketLifecycleTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	}
 	var raw string
 	if err := tx.QueryRowContext(ctx, `SELECT json_group_array(id) FROM (
- SELECT id FROM tickets WHERE topic_id=? AND EXISTS (
+ SELECT id FROM tickets WHERE issue_id=? AND EXISTS (
   SELECT 1 FROM json_each(tickets.body,'$.blockers') blocker
   WHERE json_extract(blocker.value,'$.kind')='dependency' AND json_extract(blocker.value,'$.dependencyTicketId')=?
  ) ORDER BY seq
-)`, ticket.TopicID, ticket.ID).Scan(&raw); err != nil {
+)`, ticket.IssueID, ticket.ID).Scan(&raw); err != nil {
 		return storageError()
 	}
 	if raw == "[]" {
@@ -216,18 +216,18 @@ func saveTicketLifecycleTransition(ctx context.Context, tx *sql.Tx, ticket Ticke
 	}
 	payload, err := json.Marshal(struct {
 		Type               string          `json:"type"`
-		TopicID            string          `json:"topicId"`
+		IssueID            string          `json:"issueId"`
 		DependencyTicketID string          `json:"dependencyTicketId"`
 		PreviousStatus     string          `json:"previousStatus"`
 		Status             string          `json:"status"`
 		DependentTicketIDs json.RawMessage `json:"dependentTicketIds"`
-	}{"ticket.dependency_changed", ticket.TopicID, ticket.ID, previousStatus, ticket.Status, json.RawMessage(raw)})
+	}{"ticket.dependency_changed", ticket.IssueID, ticket.ID, previousStatus, ticket.Status, json.RawMessage(raw)})
 	if err != nil {
 		return err
 	}
 	if err := enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: newID("evt"), Kind: contextSupplement,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "topic", TopicID: ticket.TopicID},
+		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
 		Body: payload, Refs: []eventReference{{Kind: "ticket", ID: ticket.ID}},
 	}); err != nil {
 		return err

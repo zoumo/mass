@@ -13,8 +13,8 @@ import (
 )
 
 // Both lifecycle reads must seek the partial index built at startup. SQLite
-// can otherwise prefer scanning the Topic's full status index for EXISTS.
-const unfinishedTicketsInTopic = "FROM tickets INDEXED BY tickets_unfinished WHERE topic_id=? AND " + unfinishedTicket
+// can otherwise prefer scanning the Issue's full status index for EXISTS.
+const unfinishedTicketsInIssue = "FROM tickets INDEXED BY tickets_unfinished WHERE issue_id=? AND " + unfinishedTicket
 
 type LifecycleRequest struct {
 	OperationID      string `json:"operationId"`
@@ -44,10 +44,10 @@ type BindingClose struct {
 
 func changeTicketLifecycle(tool string, r TicketLifecycleRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		if _, err := currentTopic(ctx, tx, b); err != nil {
+		if _, err := currentIssue(ctx, tx, b); err != nil {
 			return nil, err
 		}
-		ticket, err := topicTicket(ctx, tx, b, r.TicketID)
+		ticket, err := issueTicket(ctx, tx, b, r.TicketID)
 		if err != nil {
 			return nil, err
 		}
@@ -94,9 +94,9 @@ func cancelTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, change Lifecyc
 	return WorkReceipt{Ticket: ticket, SessionBinding: retired}, saveTicketLifecycleTransition(ctx, tx, ticket, prior)
 }
 
-func changeTopicLifecycle(tool string, r LifecycleRequest) workMutation {
+func changeIssueLifecycle(tool string, r LifecycleRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		t, err := readTopic(ctx, tx, b.OwnerID)
+		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return nil, err
 		}
@@ -107,33 +107,33 @@ func changeTopicLifecycle(tool string, r LifecycleRequest) workMutation {
 		if strings.TrimSpace(change.Reason) == "" {
 			return nil, problem("invalid_argument", "a lifecycle reason is required")
 		}
-		if tool == "topic_cancel" {
+		if tool == "issue_cancel" {
 			if terminal(t.Status) {
-				return nil, problem("failed_precondition", "Topic is already terminal")
+				return nil, problem("failed_precondition", "Issue is already terminal")
 			}
 			t.Status, t.Cancellation = "canceled", &change
-			if err := cancelTopicWork(ctx, tx, b, t.LifecycleGeneration, change); err != nil {
+			if err := cancelIssueWork(ctx, tx, b, t.LifecycleGeneration, change); err != nil {
 				return nil, err
 			}
 		} else {
 			if !terminal(t.Status) {
-				return nil, problem("failed_precondition", "Topic must be terminal before reopening")
+				return nil, problem("failed_precondition", "Issue must be terminal before reopening")
 			}
 			t.Status, t.Reopening = "active", &change
 		}
 		t.Revision++
 		t.LifecycleGeneration++
 		t.UpdatedAt = change.At
-		return t, saveTopic(ctx, tx, t)
+		return t, saveIssue(ctx, tx, t)
 	}
 }
 
-func cancelTopicWork(ctx context.Context, tx *sql.Tx, b SessionBinding, topicGeneration int, change LifecycleChange) error {
-	if err := closeTopicScheduledTasks(ctx, tx, b.OwnerID, topicGeneration, change.At); err != nil {
+func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, issueGeneration int, change LifecycleChange) error {
+	if err := closeIssueScheduledTasks(ctx, tx, b.OwnerID, issueGeneration, change.At); err != nil {
 		return err
 	}
 	// Fence lifecycle commands immediately. Undelivered source and report facts
-	// remain available for the next Topic binding.
+	// remain available for the next Issue binding.
 	if err := revokeBinding(ctx, tx, b.ID); err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func cancelTopicWork(ctx context.Context, tx *sql.Tx, b SessionBinding, topicGen
 		return err
 	}
 	var items []Ticket
-	rows, err := tx.QueryContext(ctx, "SELECT body "+unfinishedTicketsInTopic+" ORDER BY seq", b.OwnerID)
+	rows, err := tx.QueryContext(ctx, "SELECT body "+unfinishedTicketsInIssue+" ORDER BY seq", b.OwnerID)
 	if err != nil {
 		return storageError()
 	}

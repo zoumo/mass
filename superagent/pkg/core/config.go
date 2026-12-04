@@ -179,7 +179,7 @@ const routerWorkspaceDir = "router-workspace"
 func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 	sessions := SessionsConfig{
 		Router: RouterSessionConfig{ExecutionProfile: ExecutionProfile{RuntimeRef: "claude"}},
-		Topic:  ExecutionProfile{RuntimeRef: "codex"},
+		Issue:  ExecutionProfile{RuntimeRef: "codex"},
 	}
 	var found bool
 	for name, raw := range fields {

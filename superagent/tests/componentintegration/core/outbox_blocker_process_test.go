@@ -21,9 +21,9 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	routerToken := corefixture.RoleToken(t, f, router)
 	origin := corefixture.TriggerInput("questions-origin")
 	source := corefixture.SubmitTriggerInput(t, p, f, origin)
-	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("questions-topic", []string{source.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", route.Targets[0].TopicID, "ready")
-	role := corefixture.RoleToken(t, f, topic)
+	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("questions-issue", []string{source.MessageID}, f.Dir))
+	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
+	role := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "question-a")
 	create.Start = true
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", create)
@@ -37,9 +37,9 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	}
 	a := add(work.Ticket, "wait-a", corefixture.Human("Confirm the region"), corefixture.Human("Confirm the date"))
 	b := add(second, "wait-b", corefixture.Human("Confirm the owner"))
-	require.Equal(t, "mass-t1-t1-b1", a.Blockers[0].ID)
-	require.Equal(t, "mass-t1-t1-b2", a.Blockers[1].ID)
-	require.Equal(t, "mass-t1-t2-b1", b.Blockers[0].ID)
+	require.Equal(t, "mass-i1-t1-b1", a.Blockers[0].ID)
+	require.Equal(t, "mass-i1-t1-b2", a.Blockers[1].ID)
+	require.Equal(t, "mass-i1-t2-b1", b.Blockers[0].ID)
 	ask := func(ticket core.Ticket, blocker core.Blocker, id string) core.OutboxItem {
 		ref := &core.BlockerRef{TicketID: ticket.ID, BlockerID: blocker.ID}
 		req := core.ReplyRequest{OperationID: "ask-" + id, MessageID: source.MessageID, Content: corefixture.MarkdownReply(blocker.Reason), BlockerRef: ref}
@@ -123,8 +123,8 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	p.Stop(t, true)
 	stage := "internal_event_before_settlement"
 	p = f.Start("SUPERAGENT_TEST_GATE_DIR="+f.Dir, "SUPERAGENT_TEST_GATE_STAGE="+stage)
-	topic = corefixture.WaitBinding(t, p, "topic", topic.OwnerID, "ready")
-	role = corefixture.RoleToken(t, f, topic)
+	issue = corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
+	role = corefixture.RoleToken(t, f, issue)
 	require.Equal(t, *date.BlockerRef, match(final).QuotedReply.BlockerRef)
 	continued := corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", continueWork)
 	require.Equal(t, work.SessionBinding.ID, continued.Ticket.CurrentSessionBindingID)
@@ -146,7 +146,7 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
 
 	reblocked := add(continued.Ticket, "new-region-blocker", corefixture.Human("Confirm the region"))
-	require.Equal(t, "mass-t1-t1-b3", reblocked.Blockers[0].ID)
+	require.Equal(t, "mass-i1-t1-b3", reblocked.Blockers[0].ID)
 	late := corefixture.SubmitTriggerInput(t, p, f, quote("late-region", region.ID, "The region is still east"))
 	require.Equal(t, *region.BlockerRef, match(late).QuotedReply.BlockerRef)
 	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role,

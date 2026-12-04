@@ -167,8 +167,8 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 			return nil, err
 		}
 		identity := map[string]any{"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "generation": b.Generation}
-		if b.TopicID != "" {
-			identity["topicId"] = b.TopicID
+		if b.IssueID != "" {
+			identity["issueId"] = b.IssueID
 		}
 		if b.TicketID != "" {
 			identity["ticketId"] = b.TicketID
@@ -202,7 +202,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 
 var mcpToolsByRole = map[string][]mcp.Tool{
 	"router": roleTools("router"),
-	"topic":  roleTools("topic"),
+	"issue":  roleTools("issue"),
 	"ticket": roleTools("ticket"),
 }
 

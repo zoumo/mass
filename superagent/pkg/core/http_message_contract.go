@@ -94,14 +94,14 @@ type routerMessageRecord struct {
 	ActivityKind       string                `json:"activityKind"`
 	ActivityReason     *string               `json:"activityReason"`
 	ReturnedEventID    *string               `json:"returnedEventId"`
-	ActivityTopicID    *string               `json:"activityTopicId"`
-	ActivityTopicTitle *string               `json:"activityTopicTitle"`
+	ActivityIssueID    *string               `json:"activityIssueId"`
+	ActivityIssueTitle *string               `json:"activityIssueTitle"`
 	Targets            []routerMessageTarget `json:"targets"`
 }
 
 type routerMessageTarget struct {
 	ID      string  `json:"id"`
-	TopicID string  `json:"topicId"`
+	IssueID string  `json:"issueId"`
 	Title   *string `json:"title"`
 	Reason  *string `json:"reason"`
 }
@@ -205,7 +205,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 	}})
 	list.Parameters = append(messageListParams(), delivery,
 		messageQueryParam("messageId", "Exact Trigger Message ID in the history view", &huma.Schema{Type: huma.TypeString}),
-		messageQueryParam("topicId", "Topic routing history filter in the history view", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("issueId", "Issue routing history filter in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the history view", &huma.Schema{Type: huma.TypeString}),
 	)
 	list.Description = "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor."

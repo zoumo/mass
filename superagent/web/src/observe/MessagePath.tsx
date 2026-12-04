@@ -5,16 +5,16 @@ import { observerHome, usePages, useRecord, viewHref, type MessageRecord } from 
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './message-path.css'
 
-type Party = { kind: string, topic_id?: string }
+type Party = { kind: string, issue_id?: string }
 type InternalEvent = {
   event_id: string, kind: string, createdAt: string, sentAt?: string, status: string,
-  sender: Party, recipient: Party, topicId?: string, topicTitle?: string, returnedEventId?: string,
+  sender: Party, recipient: Party, issueId?: string, issueTitle?: string, returnedEventId?: string,
   traceAssociations?: TraceAssociation[]
   body?: string, refs?: { kind: string, id: string }[]
 }
-type Ticket = WorkbenchRow & { id: string, topicId: string, topicTitle?: string }
+type Ticket = WorkbenchRow & { id: string, issueId: string, issueTitle?: string }
 type Reply = { traceAssociations?: TraceAssociation[]; createdAt?: string; id: string, status: string, preview: string, receipt?: { taskId?: string, errorCode?: string } }
-type Selection = { kind: 'channel' | 'core' | 'router' | 'topic' | 'ticket' | 'event', id: string }
+type Selection = { kind: 'channel' | 'core' | 'router' | 'issue' | 'ticket' | 'event', id: string }
 type Toggle = (event: MouseEvent<HTMLButtonElement>, kind: Selection['kind'], id?: string) => void
 
 function action(row: InternalEvent) {
@@ -23,7 +23,7 @@ function action(row: InternalEvent) {
   return row.sender.kind === 'core' ? '直投' : '分发'
 }
 function partyLabel(party: Party) {
-  return ({ core: 'Core', router: 'Router', topic: 'Topic' }[party.kind] || party.kind) + (party.topic_id ? ' · ' + party.topic_id : '')
+  return ({ core: 'Core', router: 'Router', issue: 'Issue' }[party.kind] || party.kind) + (party.issue_id ? ' · ' + party.issue_id : '')
 }
 function Fields({ fields }: { fields: [string, ReactNode][] }) {
   return <dl className="path-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || '未记录'}</dd></div>)}</dl>
@@ -36,12 +36,12 @@ function PageStatus({ page, name }: { page: ReturnType<typeof usePages>, name: s
 function Node({ kind, id = '', label, selected, toggle }: {
   kind: Exclude<Selection['kind'], 'event'>, id?: string, label: string, selected: Selection | null, toggle: Toggle
 }) {
-  const icons = { channel: Mail, core: CircuitBoard, router: Route, topic: Layers, ticket: FileCheck2 }
+  const icons = { channel: Mail, core: CircuitBoard, router: Route, issue: Layers, ticket: FileCheck2 }
   const Icon = icons[kind]
   return <button type="button" className={'path-node path-' + kind} onClick={e => toggle(e, kind, id)}
-    aria-label={kind === 'topic' ? 'Topic ' + label : kind === 'ticket' ? 'Ticket ' + label : label}
+    aria-label={kind === 'issue' ? 'Issue ' + label : kind === 'ticket' ? 'Ticket ' + label : label}
     aria-expanded={selected?.kind === kind && selected.id === id} aria-controls="path-selection">
-    <Icon size={16} aria-hidden="true"/><span>{(kind === 'topic' || kind === 'ticket') && <small>{kind === 'topic' ? 'Topic ' : 'Ticket '}</small>}{label}</span>
+    <Icon size={16} aria-hidden="true"/><span>{(kind === 'issue' || kind === 'ticket') && <small>{kind === 'issue' ? 'Issue ' : 'Ticket '}</small>}{label}</span>
   </button>
 }
 function Edge({ row, selected, toggle }: { row: InternalEvent, selected: Selection | null, toggle: Toggle }) {
@@ -83,18 +83,18 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
     const previous = batches[batches.length - 1]
     if (previous?.sender === target.sender.kind) previous.targets.push(target)
     else batches.push({ sender: target.sender.kind, targets: [target] })
-    if (target.topicId) latestTarget.set(target.topicId, target.event_id)
+    if (target.issueId) latestTarget.set(target.issueId, target.event_id)
   }
   const returnByOrigin = new Map(rows.filter(row => row.returnedEventId).map(row => [row.returnedEventId!, row]))
-  const ticketsByTopic = new Map<string, Ticket[]>()
+  const ticketsByIssue = new Map<string, Ticket[]>()
   for (const ticket of tickets.data || []) {
-    const group = ticketsByTopic.get(ticket.topicId) || []
+    const group = ticketsByIssue.get(ticket.issueId) || []
     group.push(ticket)
-    ticketsByTopic.set(ticket.topicId, group)
+    ticketsByIssue.set(ticket.issueId, group)
   }
-  const evidencedTopics = new Set((message.relations || []).filter(rel => rel.action === 'received').map(rel => rel.topicId))
-  for (const row of targets) if (row.topicId) evidencedTopics.add(row.topicId)
-  const materialOnly = [...ticketsByTopic].filter(([id]) => !evidencedTopics.has(id))
+  const evidencedIssues = new Set((message.relations || []).filter(rel => rel.action === 'received').map(rel => rel.issueId))
+  for (const row of targets) if (row.issueId) evidencedIssues.add(row.issueId)
+  const materialOnly = [...ticketsByIssue].filter(([id]) => !evidencedIssues.has(id))
   const source = sourceLabel(message.source)
   function references(items: Ticket[]) {
     return <ul className="path-references">{items.map(ticket => <li key={ticket.id}>
@@ -123,36 +123,36 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
         <div className="path-sender">{index === 0 && batch.sender === inletSender ? inlet :
           batch.sender === 'router' ? node('router', 'Router') : node('core', 'Core')}</div>
         <ol className="path-branches">{batch.targets.map(row => {
-          const topicID = row.recipient.topic_id
-          const refs = topicID && latestTarget.get(topicID) === row.event_id && ticketsByTopic.get(topicID)
+          const issueID = row.recipient.issue_id
+          const refs = issueID && latestTarget.get(issueID) === row.event_id && ticketsByIssue.get(issueID)
           const back = returnByOrigin.get(row.event_id)
           return <li key={row.event_id} data-target-event={row.event_id}>
-            <div className="path-leg">{edge(row)}{topicID && node('topic', row.topicTitle || topicID, topicID)}</div>
+            <div className="path-leg">{edge(row)}{issueID && node('issue', row.issueTitle || issueID, issueID)}</div>
             {back && returned(back)}
             {refs && references(refs)}
           </li>
         })}</ol>
       </div>)}
       {rows.filter(row => row.returnedEventId && !targets.some(target => target.event_id === row.returnedEventId)).map(row =>
-        <div className="path-leg" key={row.event_id}>{row.sender.topic_id && node('topic', row.topicTitle || row.sender.topic_id, row.sender.topic_id)}{returned(row)}</div>)}
+        <div className="path-leg" key={row.event_id}>{row.sender.issue_id && node('issue', row.issueTitle || row.sender.issue_id, row.sender.issue_id)}{returned(row)}</div>)}
       <PageStatus page={internalEvents} name="路由事件"/>
       {internalEvents.data?.length === 0 && !internalEvents.next && !internalEvents.error && <p className="path-muted">暂无路由事件记录</p>}
-      {internalEvents.data && !internalEvents.next && !internalEvents.error && materialOnly.length > 0 && <section className="path-materials"><h3>材料引用 · 缺少对应 Topic 事件记录</h3>
-        {materialOnly.map(([id, items]) => <div key={id}>{node('topic', items[0].topicTitle || id, id)}{references(items)}</div>)}</section>}
+      {internalEvents.data && !internalEvents.next && !internalEvents.error && materialOnly.length > 0 && <section className="path-materials"><h3>材料引用 · 缺少对应 Issue 事件记录</h3>
+        {materialOnly.map(([id, items]) => <div key={id}>{node('issue', items[0].issueTitle || id, id)}{references(items)}</div>)}</section>}
       <PageStatus page={tickets} name="Ticket 引用"/>
       {tickets.data?.length === 0 && !tickets.error && !tickets.next && <p className="path-muted">尚无 Ticket 材料引用本消息</p>}
     </div>
     <div className="path-tools"><button onClick={e => toggle(e, 'core')} aria-controls="path-selection" aria-expanded={selected?.kind === 'core'}><CheckCheck size={16}/>Core 接收记录</button></div>
     {selected && <section id="path-selection" className="path-selection" role="region" aria-label="路径详情" tabIndex={-1} ref={detail}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close() } }}>
-      <div className="path-detail-title"><h3>{{ core: 'Core 接收记录', channel: '来源渠道', router: 'Router 处理记录', ticket: 'Ticket 材料引用', topic: '目标 Topic', event: '事件详情' }[selected.kind]}</h3>
+      <div className="path-detail-title"><h3>{{ core: 'Core 接收记录', channel: '来源渠道', router: 'Router 处理记录', ticket: 'Ticket 材料引用', issue: '目标 Issue', event: '事件详情' }[selected.kind]}</h3>
         <button onClick={close} aria-label="收起路径详情"><X size={17}/></button></div>
       {selected.kind === 'event' && <InternalEventDetail id={selected.id}/>}
       {selected.kind === 'core' && <Fields fields={[['消息 ID', message.id], ['渠道消息 ID', message.sourceMessageId], ['接收状态', stateLabel(message.acceptance)], ['登记时间', message.receivedAt], ['Thread', message.threadId], ['Trace', <TraceLinks associations={message.traceAssociations} at={message.receivedAt}/>]]}/>}
       {selected.kind === 'channel' && <Fields fields={[['渠道', source], ['渠道消息 ID', message.sourceMessageId], ['原文', messageBody(message)]]}/>}
       {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result === 'pending' ? '待决策' : result === 'ignored' ? '已忽略 · 原因未记录' : stateLabel(result)], ['当前轮次', message.routing?.round]]}/>
         <a className="path-link" href={viewHref('router', message.id)}>查看 Router<ArrowRight size={14}/></a></>}
-      {(selected.kind === 'topic' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByTopic.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
+      {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
     </section>}
     {(replies.data?.length || replies.next || replies.error) ? <section className="path-outbox"><h3><ArrowDownRight size={16}/>渠道回执 · {source}</h3>
       {replies.data?.map(row => <details key={row.id}><summary><span>{row.preview}</span><b>{row.status === 'sent' ? '渠道已发送' : '渠道 · ' + stateLabel(row.status)}</b></summary>
@@ -174,13 +174,13 @@ function InternalEventDetail({ id }: { id: string }) {
 }
 
 function ObjectDetail({ kind, id, messageID, references = [], incomplete }: {
-  kind: 'topic' | 'ticket', id: string, messageID: string, references?: Ticket[], incomplete: boolean
+  kind: 'issue' | 'ticket', id: string, messageID: string, references?: Ticket[], incomplete: boolean
 }) {
-  const read = useRecord<WorkbenchRow>((kind === 'topic' ? 'topics/' : 'tickets/') + encodeURIComponent(id))
+  const read = useRecord<WorkbenchRow>((kind === 'issue' ? 'issues/' : 'tickets/') + encodeURIComponent(id))
   const row = read.data
   return <>{read.error && <p className="path-error">{read.error}{row && ' · 快照已过时'}</p>}
     {row ? <><Fields fields={[['名称', row.title], ['ID', id], ['状态', stateLabel(row.status)], ['目标', row.goal], ...(kind === 'ticket'
-      ? [['所属 Topic', row.topicId], ['材料', row.materials?.filter(m => m.messageId === messageID).map(m => [m.label, m.messageId].filter(Boolean).join(' · ')).join('\n')]] as [string, ReactNode][]
+      ? [['所属 Issue', row.issueId], ['材料', row.materials?.filter(m => m.messageId === messageID).map(m => [m.label, m.messageId].filter(Boolean).join(' · ')).join('\n')]] as [string, ReactNode][]
       : [['引用本消息的 Ticket', references.length ? references.map(ticket => <p key={ticket.id}><a href={viewHref('ticket', ticket.id)}>{ticket.title}</a></p>) : incomplete ? '正在核对当前范围' : '暂无引用']] as [string, ReactNode][])]}/>
-      <a className="path-link" href={viewHref(kind, id)}>查看此 {kind === 'topic' ? 'Topic' : 'Ticket'}<ArrowRight size={14}/></a></> : !read.error && <p className="path-muted">正在读取记录…</p>}</>
+      <a className="path-link" href={viewHref(kind, id)}>查看此 {kind === 'issue' ? 'Issue' : 'Ticket'}<ArrowRight size={14}/></a></> : !read.error && <p className="path-muted">正在读取记录…</p>}</>
 }

@@ -8,13 +8,13 @@ test('routing, preparation and returns are visible through read-only navigation'
  const errors: string[] = []
  page.on('pageerror', e => errors.push(e.message))
  page.on('request', r => { if (r.url().includes('/v1/')) { methods.push(r.method()); expect(r.headers()['authorization']).toBeUndefined() } })
- await page.goto('/console/?view=topics&mode=records')
+ await page.goto('/console/?view=issues&mode=records')
  await expect(page.getByText('核心服务已就绪', { exact: true })).toBeVisible()
- await page.getByRole('button', { name: 'Observer routing Topic', exact: true }).click()
+ await page.getByRole('button', { name: 'Observer routing Issue', exact: true }).click()
  await expect(page.getByRole('dialog').getByText('进行中', { exact: true })).toBeVisible()
  await page.getByRole('button', { name: '查看 SessionBinding', exact: true }).click()
  await expect(page.getByRole('dialog').getByText('已就绪', { exact: true })).toBeVisible()
- await expect(page.getByRole('dialog').getByText(/topic-g1/).first()).toBeVisible()
+ await expect(page.getByRole('dialog').getByText(/issue-g1/).first()).toBeVisible()
  await expect(page.getByRole('dialog')).toHaveCSS('transform', /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/)
  await page.screenshot({ path: testInfo.outputPath('routing-preparation.png'), fullPage: true, animations: 'disabled' })
  await page.getByRole('button', { name: '关闭', exact: true }).click()
@@ -29,7 +29,7 @@ test('routing, preparation and returns are visible through read-only navigation'
  await expect(page.getByTestId('routing-record')).toContainText('Observer return reason')
  await expect(page.getByTestId('routing-record')).toContainText('"returnedEventId": "evt_')
  await page.screenshot({ path: testInfo.outputPath('routing-return.png'), fullPage: true, animations: 'disabled' })
- for (const collection of ['topics', 'internal-events', 'session-bindings']) {
+ for (const collection of ['issues', 'internal-events', 'session-bindings']) {
   expect((await request.get(`/apis/core/v1/${collection}`)).status()).toBe(200)
   expect((await request.head(`/apis/core/v1/${collection}`)).status()).toBe(200)
   expect((await request.post(`/apis/core/v1/${collection}`, { data: {} })).status()).toBe(405)

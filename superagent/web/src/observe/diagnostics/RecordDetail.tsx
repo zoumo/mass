@@ -79,18 +79,18 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
         >{`查看线程 ${detail.threadId}`}</button>
       )}
       <ChannelEvidence kind={kind} detail={detail} navigate={navigate} />
-      {detail.topicId && (
+      {detail.issueId && (
         <button
-          onClick={() => showRecord('topics', String(detail.topicId))}
+          onClick={() => showRecord('issues', String(detail.issueId))}
           type="button"
-        >{`查看 Topic ${detail.topicId}`}</button>
+        >{`查看 Issue ${detail.issueId}`}</button>
       )}
       {detail.sessionBindingId && (
         <button onClick={() => showRecord('session-bindings', String(detail.sessionBindingId))} type="button">
           查看 SessionBinding
         </button>
       )}
-      {kind === 'topics' && (
+      {kind === 'issues' && (
         <>
           {detail.description && <p>{detail.description}</p>}
           <dl>
@@ -104,9 +104,9 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           查看来源消息
         </button>
       )}
-      {kind === 'topics' && (
-        <button onClick={() => navigate('tickets', identity(detail), 'topicId')} type="button">
-          查看 Topic 下的 Ticket
+      {kind === 'issues' && (
+        <button onClick={() => navigate('tickets', identity(detail), 'issueId')} type="button">
+          查看 Issue 下的 Ticket
         </button>
       )}
       {detail.ticketId && (
@@ -134,12 +134,12 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           )}
         </dl>
       )}
-      {kind === 'topics' && detail.cancellation?.sessionBindingId && detail.cancellation.sessionBindingId !== detail.sessionBindingId && (
+      {kind === 'issues' && detail.cancellation?.sessionBindingId && detail.cancellation.sessionBindingId !== detail.sessionBindingId && (
         <button onClick={() => showRecord('session-bindings', detail.cancellation!.sessionBindingId)} type="button">
-          已停用的 Topic Session
+          已停用的 Issue Session
         </button>
       )}
-      {kind === 'topics' && detail.goal && <p>{detail.goal}</p>}
+      {kind === 'issues' && detail.goal && <p>{detail.goal}</p>}
       {kind === 'tickets' && (
         <>
           <h2>目标</h2>
@@ -279,7 +279,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
             </ul>
           )}
           <button onClick={() => showRecord('internal-events', String(detail.eventId))} type="button">
-            Topic 通知
+            Issue 通知
           </button>
         </>
       )}

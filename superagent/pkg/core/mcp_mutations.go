@@ -23,7 +23,7 @@ type changeTransition struct {
 	Evidence []string `json:"evidence,omitempty"`
 }
 
-type updateTopicArgs struct {
+type updateIssueArgs struct {
 	mutationRevision
 	Title        *string           `json:"title,omitempty"`
 	Description  *string           `json:"description,omitempty"`
@@ -113,8 +113,8 @@ func validateMCPPRs(input *addPullRequests) ([]string, error) {
 	return input.Add, nil
 }
 
-func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
-	var r updateTopicArgs
+func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
+	var r updateIssueArgs
 	if err := decodeStrict(raw, &r); err != nil {
 		return nil, err
 	}
@@ -127,54 +127,54 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 		return nil, err
 	}
 	if r.Title == nil && r.Description == nil && r.Goal == nil && len(urls) == 0 && r.Transition == nil {
-		return nil, problem("invalid_argument", "provide at least one Topic update")
+		return nil, problem("invalid_argument", "provide at least one Issue update")
 	}
-	result, err := s.commitWork(ctx, b, "update_topic", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		topic, err := readTopic(ctx, tx, b.OwnerID)
+	result, err := s.commitWork(ctx, b, "update_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+		issue, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRevision(topic.ID, r.ExpectedRevision, topic.Revision); err != nil {
+		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
 			return nil, err
 		}
-		if terminal(topic.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
-			return nil, problem("failed_precondition", "reopen a terminal Topic before editing")
+		if terminal(issue.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
+			return nil, problem("failed_precondition", "reopen a terminal Issue before editing")
 		}
-		before := creationDigest(topic)
+		before := creationDigest(issue)
 		if r.Title != nil {
 			if strings.TrimSpace(*r.Title) == "" {
 				return nil, problem("invalid_argument", "title must not be blank")
 			}
-			topic.Title = *r.Title
+			issue.Title = *r.Title
 		}
 		if r.Description != nil {
-			topic.Description = *r.Description
+			issue.Description = *r.Description
 		}
 		if r.Goal != nil {
 			if err := validateGoal(*r.Goal); err != nil {
 				return nil, err
 			}
-			topic.Goal = *r.Goal
+			issue.Goal = *r.Goal
 		}
-		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+		if err := addIssuePullRequests(ctx, tx, &issue, urls); err != nil {
 			return nil, err
 		}
 		if r.Transition != nil {
-			if err := saveTopic(ctx, tx, topic); err != nil {
+			if err := saveIssue(ctx, tx, issue); err != nil {
 				return nil, err
 			}
 			t := r.Transition
 			if t.Action == "complete" {
-				return completeTopic(CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence})(ctx, tx, b)
+				return completeIssue(CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence})(ctx, tx, b)
 			}
-			return changeTopicLifecycle("topic_"+t.Action, LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason})(ctx, tx, b)
+			return changeIssueLifecycle("issue_"+t.Action, LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason})(ctx, tx, b)
 		}
-		if before == creationDigest(topic) {
-			return topic, nil
+		if before == creationDigest(issue) {
+			return issue, nil
 		}
-		topic.Revision++
-		topic.UpdatedAt = now()
-		return topic, saveTopic(ctx, tx, topic)
+		issue.Revision++
+		issue.UpdatedAt = now()
+		return issue, saveIssue(ctx, tx, issue)
 	})
 	if err == nil && r.Transition != nil {
 		commitGate("lifecycle_after_commit")
@@ -210,17 +210,17 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 	}
 	result, err := s.commitWork(ctx, b, "update_ticket", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		var ticket Ticket
-		var topic Topic
+		var issue Issue
 		if b.Role == "ticket" {
 			ticket, _, err = currentBoundTicket(ctx, tx, b)
 			if err == nil && len(urls) > 0 {
-				topic, err = readTopic(ctx, tx, ticket.TopicID)
+				issue, err = readIssue(ctx, tx, ticket.IssueID)
 			}
 		} else {
-			ticket, err = topicTicket(ctx, tx, b, r.TicketID)
+			ticket, err = issueTicket(ctx, tx, b, r.TicketID)
 			if err == nil {
 				markMCPTicketTarget(ctx, ticket.ID)
-				topic, err = currentTopic(ctx, tx, b)
+				issue, err = currentIssue(ctx, tx, b)
 			}
 		}
 		if err != nil {
@@ -251,19 +251,19 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 		var materials []Material
 		if r.Materials != nil {
 			materials = r.Materials.Add
-			if err := validateMaterials(ctx, tx, ticket.TopicID, materials); err != nil {
+			if err := validateMaterials(ctx, tx, ticket.IssueID, materials); err != nil {
 				return nil, err
 			}
 			appendMaterials(&ticket, materials)
 		}
-		beforeLinks := len(topic.PullRequests)
-		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+		beforeLinks := len(issue.PullRequests)
+		if err := addIssuePullRequests(ctx, tx, &issue, urls); err != nil {
 			return nil, err
 		}
-		if len(topic.PullRequests) != beforeLinks {
-			topic.Revision++
-			topic.UpdatedAt = now()
-			if err := saveTopic(ctx, tx, topic); err != nil {
+		if len(issue.PullRequests) != beforeLinks {
+			issue.Revision++
+			issue.UpdatedAt = now()
+			if err := saveIssue(ctx, tx, issue); err != nil {
 				return nil, err
 			}
 		}

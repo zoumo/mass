@@ -96,25 +96,25 @@ func TestObserverTicketReportReads(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	db, ctx := s.store.db, t.Context()
 	_, err := db.ExecContext(ctx, `
-INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','topic','');
-INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest) VALUES
- ('mass-t1',1,'2026-01-02','{"goalRevision":2,"currentSessionBindingId":"binding","reports":[
- {"id":"mass-t1-t1-r1","eventId":"report-event","sessionBindingId":"binding","goalRevision":2,"summary":"Report evidence","historical":false,"sequence":17},
- {"id":"mass-t1-t1-r2","sessionBindingId":"earlier","goalRevision":2,"historical":false},
- {"id":"mass-t1-t1-r3","sessionBindingId":"binding","goalRevision":1,"historical":false},
- {"id":"mass-t1-t1-r4","sessionBindingId":"binding","goalRevision":2,"historical":true}
+INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','issue','');
+INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
+ ('mass-i1',1,'2026-01-02','{"goalRevision":2,"currentSessionBindingId":"binding","reports":[
+ {"id":"mass-i1-t1-r1","eventId":"report-event","sessionBindingId":"binding","goalRevision":2,"summary":"Report evidence","historical":false,"sequence":17},
+ {"id":"mass-i1-t1-r2","sessionBindingId":"earlier","goalRevision":2,"historical":false},
+ {"id":"mass-i1-t1-r3","sessionBindingId":"binding","goalRevision":1,"historical":false},
+ {"id":"mass-i1-t1-r4","sessionBindingId":"binding","goalRevision":2,"historical":true}
  ]}','first',''),
- ('mass-t1',2,'2026-01-02','{"reports":[{"id":"mass-t1-t2-r1","summary":"Other evidence"}]}','second','');`)
+ ('mass-i1',2,'2026-01-02','{"reports":[{"id":"mass-i1-t2-r1","summary":"Other evidence"}]}','second','');`)
 	require.NoError(t, err)
 	const traceID = "db64663e60fb444b8a93ea9c06c24413"
 	_, err = db.ExecContext(ctx, `INSERT INTO trace_associations VALUES('internal-events','report-event','enqueue',0,?,'',?)`, "00-"+traceID+"-5b147a1058d5e09f-01", now())
 	require.NoError(t, err)
 	_, err = s.store.List(ctx, "reports", "", "", 1)
 	require.Equal(t, "not_found", errorCode(err))
-	_, err = s.store.Get(ctx, "reports", "mass-t1-t1-r1")
+	_, err = s.store.Get(ctx, "reports", "mass-i1-t1-r1")
 	require.Equal(t, "not_found", errorCode(err))
-	const ticketPath = APIPrefix + "/tickets/mass-t1-t1"
-	const reportPath = ticketPath + "/reports/mass-t1-t1-r1"
+	const ticketPath = APIPrefix + "/tickets/mass-i1-t1"
+	const reportPath = ticketPath + "/reports/mass-i1-t1-r1"
 	for _, trace := range []string{"", "?trace=true"} {
 		status, _, body := resourceRequest(t, server.URL, http.MethodGet, ticketPath+trace)
 		require.Equal(t, http.StatusOK, status, "%s", body)
@@ -122,7 +122,7 @@ INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest
 		require.NoError(t, json.Unmarshal(body, &ticket))
 		require.Len(t, ticket.Reports, 4)
 		for i, r := range ticket.Reports {
-			require.Equal(t, fmt.Sprintf("mass-t1-t1-r%d", i+1), r["id"])
+			require.Equal(t, fmt.Sprintf("mass-i1-t1-r%d", i+1), r["id"])
 			require.Equal(t, i == 0, r["current"])
 			require.Equal(t, i == 3, r["historical"])
 			require.NotContains(t, r, "sequence")
@@ -143,7 +143,7 @@ INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest
 		require.Equal(t, http.StatusOK, status)
 		require.Empty(t, body)
 	}
-	for _, path := range []string{ticketPath + "/reports/mass-t1-t2-r1", ticketPath + "/reports/absent", APIPrefix + "/tickets/absent/reports/mass-t1-t1-r1"} {
+	for _, path := range []string{ticketPath + "/reports/mass-i1-t2-r1", ticketPath + "/reports/absent", APIPrefix + "/tickets/absent/reports/mass-i1-t1-r1"} {
 		status, _, body := resourceRequest(t, server.URL, http.MethodGet, path)
 		require.Equal(t, http.StatusNotFound, status)
 		require.Contains(t, string(body), "not_found")

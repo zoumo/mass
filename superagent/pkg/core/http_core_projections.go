@@ -32,13 +32,13 @@ type ticketReadProjection struct {
 	LatestRequirementsNotification *internalEventReadProjection            `json:"latestRequirementsNotification,omitempty"`
 	LifecycleTraces                map[string][]traceAssociationProjection `json:"lifecycleTraces,omitempty"`
 	SessionObservation             *ticketSessionObservation               `json:"ticketSession,omitempty"`
-	TopicTitle                     *string                                 `json:"topicTitle,omitempty" nullable:"true"`
+	IssueTitle                     *string                                 `json:"issueTitle,omitempty" nullable:"true"`
 }
 
 // TicketSummary contains current Ticket facts for bounded resource reads.
 type TicketSummary struct {
 	ID                      string `json:"id"`
-	TopicID                 string `json:"topicId"`
+	IssueID                 string `json:"issueId"`
 	Title                   string `json:"title"`
 	Goal                    string `json:"goal"`
 	GoalRevision            int    `json:"goalRevision"`
@@ -78,21 +78,21 @@ type internalEventReadProjection struct {
 	Body            json.RawMessage  `json:"body,omitempty"`
 	Revision        *int             `json:"revision,omitempty" nullable:"true"`
 	MessageID       *string          `json:"messageId,omitempty" nullable:"true"`
-	TopicID         *string          `json:"topicId,omitempty" nullable:"true"`
-	TopicTitle      *string          `json:"topicTitle,omitempty" nullable:"true"`
+	IssueID         *string          `json:"issueId,omitempty" nullable:"true"`
+	IssueTitle      *string          `json:"issueTitle,omitempty" nullable:"true"`
 	ReturnedEventID *string          `json:"returnedEventId,omitempty" nullable:"true"`
 	Returned        bool             `json:"returned,omitempty"`
 	GoalUpdate      bool             `json:"goalUpdate,omitempty"`
 }
 
-type topicActivityProjection struct {
+type issueActivityProjection struct {
 	traceReadProjection
 	ID               string          `json:"id"`
 	Kind             string          `json:"kind"`
 	At               string          `json:"at"`
 	Actor            *string         `json:"actor,omitempty" nullable:"true"`
 	Recipient        string          `json:"recipient,omitempty"`
-	TopicID          string          `json:"topicId,omitempty"`
+	IssueID          string          `json:"issueId,omitempty"`
 	TicketID         *string         `json:"ticketId,omitempty" nullable:"true"`
 	MessageID        *string         `json:"messageId,omitempty" nullable:"true"`
 	ThreadID         string          `json:"threadId,omitempty"`

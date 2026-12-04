@@ -46,7 +46,7 @@ func TestOpenObserveTraceQueriesProjectSpans(t *testing.T) {
 		assert.Equal(t, 3, body.Query.Size)
 		fmt.Fprintf(w, `{"total":7,"hits":[
 {"span_id":%q,"trace_id":%q,"start_time":%d},
-{"span_id":%q,"trace_id":%q,"start_time":%d,"reference_parent_span_id":%q,"operation_name":"tool","service_name":"superagent-core","status_code":2,"duration":123,"superagent_role":"topic","superagent_tool":"private-for-this-query"},
+{"span_id":%q,"trace_id":%q,"start_time":%d,"reference_parent_span_id":%q,"operation_name":"tool","service_name":"superagent-core","status_code":2,"duration":123,"superagent_role":"issue","superagent_tool":"private-for-this-query"},
 {"span_id":%q,"trace_id":%q,"start_time":%d},
 {"span_id":%q,"trace_id":%q,"start_time":%d},
 {"span_id":%q,"trace_id":%q,"start_time":%d},
@@ -73,7 +73,7 @@ func TestOpenObserveTraceQueriesProjectSpans(t *testing.T) {
 		{ID: root, TraceID: traceID, Start: start},
 		{
 			ID: child, TraceID: traceID, Start: start, Duration: 123 * time.Microsecond,
-			ParentID: root, Name: "tool", Service: "superagent-core", Status: 2, Attributes: map[string]string{"superagent.role": "topic"},
+			ParentID: root, Name: "tool", Service: "superagent-core", Status: 2, Attributes: map[string]string{"superagent.role": "issue"},
 		},
 	}, result.Spans)
 }

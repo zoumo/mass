@@ -268,7 +268,7 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) error {
 	var recipient eventIdentity
 	err := tx.QueryRowContext(ctx, `SELECT b.role,b.owner_id FROM outbox JOIN session_bindings b
- ON b.id=`+outboxAuthorID+` WHERE outbox.id=?`, item.ID).Scan(&recipient.Kind, &recipient.TopicID)
+ ON b.id=`+outboxAuthorID+` WHERE outbox.id=?`, item.ID).Scan(&recipient.Kind, &recipient.IssueID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

@@ -104,7 +104,7 @@ func (s *Server) stackStatus(ctx context.Context) stackStatus {
 	} else {
 		status.Core = coreComponentStatus{
 			Status: "unavailable", Ingress: "unavailable",
-			TopicStates: map[string]int{}, TicketStates: map[string]int{}, EventStates: map[string]int{},
+			IssueStates: map[string]int{}, TicketStates: map[string]int{}, EventStates: map[string]int{},
 			OutboxStates: map[string]int{}, ScheduledTaskStates: map[string]int{},
 		}
 	}

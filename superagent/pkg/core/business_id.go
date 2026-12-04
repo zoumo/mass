@@ -9,8 +9,8 @@ import (
 	"errors"
 
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 )
 
 // Scope the operation ID to its creator. The request digest detects changed
@@ -55,8 +55,8 @@ func checkCreationReplay(id, savedDigest, digest string) (string, error) {
 	return id, nil
 }
 
-func topicCreationReplay(ctx context.Context, topics *coreent.TopicClient, key, digest string) (string, error) {
-	row, err := topics.Query().Where(topic.CreationKeyEQ(key)).Select(topic.FieldBusinessID, topic.FieldCreationDigest).Only(ctx)
+func issueCreationReplay(ctx context.Context, issues *coreent.IssueClient, key, digest string) (string, error) {
+	row, err := issues.Query().Where(issue.CreationKeyEQ(key)).Select(issue.FieldBusinessID, issue.FieldCreationDigest).Only(ctx)
 	if coreent.IsNotFound(err) {
 		return "", nil
 	}

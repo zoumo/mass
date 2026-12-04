@@ -47,7 +47,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, messages, "", nil)
 	require.Equal(t, http.StatusOK, status, string(data))
 	call(http.MethodGet, messages+"?view=router&"+sourceFilter, nil, http.StatusBadRequest)
-	call(http.MethodGet, tasks+"?ownerType=topic", nil, http.StatusBadRequest)
+	call(http.MethodGet, tasks+"?ownerType=issue", nil, http.StatusBadRequest)
 	call(http.MethodGet, tasks+"/missing/trigger-messages", nil, http.StatusNotFound)
 	require.NoError(t, json.Unmarshal(call(http.MethodPost, tasks, create, http.StatusOK), &task))
 	require.Empty(t, task.Owner)
@@ -58,7 +58,7 @@ func TestScheduledTaskOperatorHTTPAndCLI(t *testing.T) {
 	call(http.MethodHead, tasks, nil, http.StatusOK)
 	call(http.MethodHead, taskPath, nil, http.StatusOK)
 	call(http.MethodHead, taskPath+"/trigger-messages", nil, http.StatusOK)
-	require.JSONEq(t, `{"items":[]}`, string(call(http.MethodGet, tasks+"?ownerType=topic&ownerId=missing", nil, http.StatusOK)))
+	require.JSONEq(t, `{"items":[]}`, string(call(http.MethodGet, tasks+"?ownerType=issue&ownerId=missing", nil, http.StatusOK)))
 
 	trigger := func(operationID string) core.Receipt {
 		t.Helper()

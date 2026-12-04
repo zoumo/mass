@@ -16,8 +16,8 @@ type Ticket struct {
 	config `json:"-"`
 	// ID of the ent.
 	ID int64 `json:"id,omitempty"`
-	// TopicID holds the value of the "topic_id" field.
-	TopicID string `json:"topic_id,omitempty"`
+	// IssueID holds the value of the "issue_id" field.
+	IssueID string `json:"issue_id,omitempty"`
 	// Number holds the value of the "number" field.
 	Number int64 `json:"number,omitempty"`
 	// BusinessID holds the value of the "business_id" field.
@@ -44,7 +44,7 @@ func (*Ticket) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case ticket.FieldID, ticket.FieldNumber:
 			values[i] = new(sql.NullInt64)
-		case ticket.FieldTopicID, ticket.FieldBusinessID, ticket.FieldCreatedAt, ticket.FieldCreationKey, ticket.FieldCreationDigest, ticket.FieldReportCreations:
+		case ticket.FieldIssueID, ticket.FieldBusinessID, ticket.FieldCreatedAt, ticket.FieldCreationKey, ticket.FieldCreationDigest, ticket.FieldReportCreations:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -67,11 +67,11 @@ func (_m *Ticket) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field id", value)
 			}
 			_m.ID = int64(value.Int64)
-		case ticket.FieldTopicID:
+		case ticket.FieldIssueID:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field topic_id", values[i])
+				return fmt.Errorf("unexpected type %T for field issue_id", values[i])
 			} else if value.Valid {
-				_m.TopicID = value.String
+				_m.IssueID = value.String
 			}
 		case ticket.FieldNumber:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
@@ -151,8 +151,8 @@ func (_m *Ticket) String() string {
 	var builder strings.Builder
 	builder.WriteString("Ticket(")
 	builder.WriteString(fmt.Sprintf("id=%v, ", _m.ID))
-	builder.WriteString("topic_id=")
-	builder.WriteString(_m.TopicID)
+	builder.WriteString("issue_id=")
+	builder.WriteString(_m.IssueID)
 	builder.WriteString(", ")
 	builder.WriteString("number=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Number))

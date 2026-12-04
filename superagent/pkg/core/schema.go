@@ -4,7 +4,7 @@ import _ "embed"
 
 // schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0031.sql
+//go:embed schema/0032.sql
 var schema string
 
 const (
@@ -32,10 +32,10 @@ var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryInd
 var queryIndexNames = []string{
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
-	"topics_created_at",
-	"tickets_topic_status",
+	"issues_created_at",
+	"tickets_issue_status",
 	"tickets_unfinished",
-	"internal_events_report_topics",
+	"internal_events_report_issues",
 	"internal_events_watchdog_sent",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",

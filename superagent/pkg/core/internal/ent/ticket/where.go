@@ -52,9 +52,9 @@ func IDLTE(id int64) predicate.Ticket {
 	return predicate.Ticket(sql.FieldLTE(FieldID, id))
 }
 
-// TopicID applies equality check predicate on the "topic_id" field. It's identical to TopicIDEQ.
-func TopicID(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEQ(FieldTopicID, v))
+// IssueID applies equality check predicate on the "issue_id" field. It's identical to IssueIDEQ.
+func IssueID(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldEQ(FieldIssueID, v))
 }
 
 // Number applies equality check predicate on the "number" field. It's identical to NumberEQ.
@@ -92,69 +92,69 @@ func ReportCreations(v string) predicate.Ticket {
 	return predicate.Ticket(sql.FieldEQ(FieldReportCreations, v))
 }
 
-// TopicIDEQ applies the EQ predicate on the "topic_id" field.
-func TopicIDEQ(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEQ(FieldTopicID, v))
+// IssueIDEQ applies the EQ predicate on the "issue_id" field.
+func IssueIDEQ(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldEQ(FieldIssueID, v))
 }
 
-// TopicIDNEQ applies the NEQ predicate on the "topic_id" field.
-func TopicIDNEQ(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldNEQ(FieldTopicID, v))
+// IssueIDNEQ applies the NEQ predicate on the "issue_id" field.
+func IssueIDNEQ(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldNEQ(FieldIssueID, v))
 }
 
-// TopicIDIn applies the In predicate on the "topic_id" field.
-func TopicIDIn(vs ...string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldIn(FieldTopicID, vs...))
+// IssueIDIn applies the In predicate on the "issue_id" field.
+func IssueIDIn(vs ...string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldIn(FieldIssueID, vs...))
 }
 
-// TopicIDNotIn applies the NotIn predicate on the "topic_id" field.
-func TopicIDNotIn(vs ...string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldNotIn(FieldTopicID, vs...))
+// IssueIDNotIn applies the NotIn predicate on the "issue_id" field.
+func IssueIDNotIn(vs ...string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldNotIn(FieldIssueID, vs...))
 }
 
-// TopicIDGT applies the GT predicate on the "topic_id" field.
-func TopicIDGT(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldGT(FieldTopicID, v))
+// IssueIDGT applies the GT predicate on the "issue_id" field.
+func IssueIDGT(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldGT(FieldIssueID, v))
 }
 
-// TopicIDGTE applies the GTE predicate on the "topic_id" field.
-func TopicIDGTE(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldGTE(FieldTopicID, v))
+// IssueIDGTE applies the GTE predicate on the "issue_id" field.
+func IssueIDGTE(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldGTE(FieldIssueID, v))
 }
 
-// TopicIDLT applies the LT predicate on the "topic_id" field.
-func TopicIDLT(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldLT(FieldTopicID, v))
+// IssueIDLT applies the LT predicate on the "issue_id" field.
+func IssueIDLT(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldLT(FieldIssueID, v))
 }
 
-// TopicIDLTE applies the LTE predicate on the "topic_id" field.
-func TopicIDLTE(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldLTE(FieldTopicID, v))
+// IssueIDLTE applies the LTE predicate on the "issue_id" field.
+func IssueIDLTE(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldLTE(FieldIssueID, v))
 }
 
-// TopicIDContains applies the Contains predicate on the "topic_id" field.
-func TopicIDContains(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldContains(FieldTopicID, v))
+// IssueIDContains applies the Contains predicate on the "issue_id" field.
+func IssueIDContains(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldContains(FieldIssueID, v))
 }
 
-// TopicIDHasPrefix applies the HasPrefix predicate on the "topic_id" field.
-func TopicIDHasPrefix(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldHasPrefix(FieldTopicID, v))
+// IssueIDHasPrefix applies the HasPrefix predicate on the "issue_id" field.
+func IssueIDHasPrefix(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldHasPrefix(FieldIssueID, v))
 }
 
-// TopicIDHasSuffix applies the HasSuffix predicate on the "topic_id" field.
-func TopicIDHasSuffix(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldHasSuffix(FieldTopicID, v))
+// IssueIDHasSuffix applies the HasSuffix predicate on the "issue_id" field.
+func IssueIDHasSuffix(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldHasSuffix(FieldIssueID, v))
 }
 
-// TopicIDEqualFold applies the EqualFold predicate on the "topic_id" field.
-func TopicIDEqualFold(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldEqualFold(FieldTopicID, v))
+// IssueIDEqualFold applies the EqualFold predicate on the "issue_id" field.
+func IssueIDEqualFold(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldEqualFold(FieldIssueID, v))
 }
 
-// TopicIDContainsFold applies the ContainsFold predicate on the "topic_id" field.
-func TopicIDContainsFold(v string) predicate.Ticket {
-	return predicate.Ticket(sql.FieldContainsFold(FieldTopicID, v))
+// IssueIDContainsFold applies the ContainsFold predicate on the "issue_id" field.
+func IssueIDContainsFold(v string) predicate.Ticket {
+	return predicate.Ticket(sql.FieldContainsFold(FieldIssueID, v))
 }
 
 // NumberEQ applies the EQ predicate on the "number" field.

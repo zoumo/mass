@@ -15,7 +15,7 @@ import (
 
 type Report struct {
 	ID               string   `json:"id"`
-	TopicID          string   `json:"topicId"`
+	IssueID          string   `json:"issueId"`
 	TicketID         string   `json:"ticketId"`
 	SessionBindingID string   `json:"sessionBindingId"`
 	Revision         int      `json:"goalRevision,omitempty"`
@@ -32,7 +32,7 @@ type Report struct {
 
 func (i Ticket) findReport(id string) (Report, bool) {
 	for _, r := range i.Reports {
-		if r.ID == id && r.TicketID == i.ID && r.TopicID == i.TopicID {
+		if r.ID == id && r.TicketID == i.ID && r.IssueID == i.IssueID {
 			return r, true
 		}
 	}
@@ -47,7 +47,7 @@ func (r Report) matchesEvent(d internalEvent) bool {
 	return (d.Kind == reportSubmittedKind || d.Kind == contextSupplement) &&
 		d.ID == r.EventID &&
 		d.Sender == (eventIdentity{Kind: "ticket", SessionBindingID: r.SessionBindingID}) &&
-		d.Recipient == (eventIdentity{Kind: "topic", TopicID: r.TopicID}) &&
+		d.Recipient == (eventIdentity{Kind: "issue", IssueID: r.IssueID}) &&
 		len(d.Refs) == 1 && d.Refs[0] == r.reference()
 }
 
@@ -96,7 +96,7 @@ func boundTicket(ctx context.Context, tx *sql.Tx, b SessionBinding) (Ticket, err
 	if b.Role != "ticket" || b.OwnerID != b.TicketID {
 		return ticket, problem("forbidden", "SessionBinding does not own a Ticket")
 	}
-	return readTicket(ctx, tx, b.OwnerID, entticket.TopicIDEQ(b.TopicID))
+	return readTicket(ctx, tx, b.OwnerID, entticket.IssueIDEQ(b.IssueID))
 }
 
 func ticketForBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) (Ticket, error) {
@@ -228,7 +228,7 @@ func (s *Store) submitTicketReport(ctx context.Context, b SessionBinding, raw []
 			return nil, problem("invalid_argument", "goalRevision is outside the SessionBinding's goal revisions")
 		}
 		report := Report{
-			ID: ticket.ID + "-r" + strconv.Itoa(len(ticket.Reports)+1), TopicID: ticket.TopicID, TicketID: ticket.ID, SessionBindingID: stored.ID,
+			ID: ticket.ID + "-r" + strconv.Itoa(len(ticket.Reports)+1), IssueID: ticket.IssueID, TicketID: ticket.ID, SessionBindingID: stored.ID,
 			Revision: r.GoalRevision, Kind: r.Kind, Summary: r.Summary, Details: r.Details,
 			Evidence: r.Evidence, Questions: r.Questions, CreatedAt: now(), EventID: newID("evt"), Historical: historical,
 		}
@@ -251,7 +251,7 @@ func (s *Store) submitTicketReport(ctx context.Context, b SessionBinding, raw []
 		err = enqueueInternalEvent(ctx, tx, internalEvent{
 			ID: report.EventID, Kind: kind,
 			Sender:    eventIdentity{Kind: "ticket", SessionBindingID: stored.ID},
-			Recipient: eventIdentity{Kind: "topic", TopicID: ticket.TopicID},
+			Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
 			Refs:      []eventReference{report.reference()},
 		})
 		return report, err

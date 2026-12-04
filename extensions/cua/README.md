@@ -1,7 +1,7 @@
 # CUA tools
 
 Superagent Core exposes these tools through its `cua-mcp` HTTP MCP in managed
-Topic and Ticket Sessions.
+Issue and Ticket Sessions.
 [Configure CUA and migrate an existing deployment](../../superagent/README.md#enable-a-remote-computer)
 
 ## Select a computer

@@ -4,10 +4,10 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 
 type Message = { id: string, sourceMessageId: string }
 type InternalEvent = {
-  event_id: string, kind: string, status: string, topicId?: string, sender: { kind: string }, recipient: { kind: string },
+  event_id: string, kind: string, status: string, issueId?: string, sender: { kind: string }, recipient: { kind: string },
   createdAt: string, sentAt?: string, body: string, returnedEventId?: string
 }
-type Ticket = { id: string, title: string, topicId: string, materials: { messageId?: string }[] }
+type Ticket = { id: string, title: string, issueId: string, materials: { messageId?: string }[] }
 async function get<T>(request: APIRequestContext, url: string): Promise<T> {
   const response = await request.get(url)
   expect(response.ok(), url).toBeTruthy()
@@ -29,8 +29,8 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   const returned = routes.find(row => row.returnedEventId)!
   const original = routes.find(row => row.event_id === returned.returnedEventId)!
   expect(original.status).toBe('superseded')
-  const redispatched = routes.filter(row => row.sender.kind === 'router' && row.recipient.kind === 'topic')
-  expect(new Set(redispatched.map(row => row.topicId)).size).toBe(2)
+  const redispatched = routes.filter(row => row.sender.kind === 'router' && row.recipient.kind === 'issue')
+  expect(new Set(redispatched.map(row => row.issueId)).size).toBe(2)
   await page.setViewportSize({ width: 1380, height: 960 })
   await page.goto(origin + '/console/message?id=' + msg.id)
   const graph = page.getByRole('region', { name: '消息路径' })
@@ -46,7 +46,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
     await expect(panel).toContainText(d.event_id)
     await expect(panel).toContainText(d.createdAt)
     await expect(panel).toContainText(d.body)
-    await expect(panel).toContainText(d.sender.kind === 'core' ? 'Core' : d.sender.kind === 'router' ? 'Router' : 'Topic')
+    await expect(panel).toContainText(d.sender.kind === 'core' ? 'Core' : d.sender.kind === 'router' ? 'Router' : 'Issue')
     if (d.sentAt) await expect(panel).toContainText(d.sentAt)
     await expect(edge).toHaveText(new RegExp(d.status === 'sent' ? 'Session 已受理' : '已被替代'))
     if (d.event_id === returned.event_id) await expect(panel).toContainText(original.event_id)
@@ -67,7 +67,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   for (const hit of hits) {
     const branch = graph.locator('li[data-target-event]').filter({ has: page.getByRole('button', { name: 'Ticket ' + hit.title, exact: true }) })
     const id = await branch.getAttribute('data-target-event')
-    expect(routes.find(d => d.event_id === id)!.topicId).toBe(hit.topicId)
+    expect(routes.find(d => d.event_id === id)!.issueId).toBe(hit.issueId)
   }
   await expect(graph.getByText('归档旧版本日志')).toHaveCount(0)
   await graph.getByRole('button', { name: 'Ticket ' + next.items[0].title, exact: true }).click()
@@ -76,10 +76,10 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   await expect(page).toHaveURL(new RegExp('/console/ticket\\?id=' + next.items[0].id))
   await page.goBack()
   const target = redispatched[0]
-  await graph.locator('[data-target-event="' + target.event_id + '"] .path-topic').click()
-  await expect(panel).toContainText(target.topicId!)
-  await panel.getByRole('link', { name: '查看此 Topic' }).click()
-  await expect(page).toHaveURL(new RegExp('/console/topic\\?id=' + target.topicId))
+  await graph.locator('[data-target-event="' + target.event_id + '"] .path-issue').click()
+  await expect(panel).toContainText(target.issueId!)
+  await panel.getByRole('link', { name: '查看此 Issue' }).click()
+  await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + target.issueId))
   await page.goBack()
   await graph.locator('[data-event-id="' + returned.event_id + '"]').click()
   await expect(panel).toContainText(returned.body)
@@ -89,7 +89,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({ path: testInfo.outputPath('message-branches-narrow.png'), animations: 'disabled', fullPage: true })
   const evidence = testInfo.outputPath('route-evidence.json')
-  await writeFile(evidence, JSON.stringify({ message: msg.id, routes, references: hits.map(({ id, topicId }) => ({ id, topicId })) }, null, 2))
+  await writeFile(evidence, JSON.stringify({ message: msg.id, routes, references: hits.map(({ id, issueId }) => ({ id, issueId })) }, null, 2))
   await testInfo.attach('route-evidence', { path: evidence, contentType: 'application/json' })
 })
 
@@ -104,7 +104,7 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
 
   const missingRoute = await findMessage(request, extra, 'observer-path-material-only')
   await page.goto(extra + '/console/message?id=' + missingRoute.id)
-  await expect(graph.getByRole('heading', { name: '材料引用 · 缺少对应 Topic 事件记录' })).toBeVisible()
+  await expect(graph.getByRole('heading', { name: '材料引用 · 缺少对应 Issue 事件记录' })).toBeVisible()
   await expect(graph.locator('[data-target-event]')).toHaveCount(0)
   await graph.getByRole('button', { name: 'Ticket 留存材料核对' }).click()
   await expect(page.getByRole('region', { name: '路径详情' })).toContainText(missingRoute.id)
@@ -113,7 +113,7 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   await page.goto(standard + '/console/message?id=' + pending.id)
   await expect(graph.getByText('待决策', { exact: true })).toBeVisible()
   await expect(graph.getByRole('button', { name: 'Router', exact: true })).toBeVisible()
-  await expect(graph.locator('.path-topic')).toHaveCount(0)
+  await expect(graph.locator('.path-issue')).toHaveCount(0)
   const replies = graph.locator('.path-outbox')
   await expect(replies.getByRole('heading')).toContainText('渠道回执 · DWS')
   await replies.getByText('渠道已发送').click()

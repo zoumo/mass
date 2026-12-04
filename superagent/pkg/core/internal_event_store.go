@@ -15,23 +15,23 @@ const contextSupplement = "context_supplement"
 
 const (
 	eventRecipientKind  = `json_extract(recipient,'$.kind')`
-	eventRecipientOwner = `COALESCE(json_extract(recipient,'$.topic_id'),json_extract(recipient,'$.session_binding_id'),'')`
+	eventRecipientOwner = `COALESCE(json_extract(recipient,'$.issue_id'),json_extract(recipient,'$.session_binding_id'),'')`
 )
 
 type eventIdentity struct {
 	Kind             string `json:"kind"`
-	TopicID          string `json:"topic_id,omitempty"`
+	IssueID          string `json:"issue_id,omitempty"`
 	SessionBindingID string `json:"session_binding_id,omitempty"`
 }
 
 func (r eventIdentity) valid() bool {
 	switch r.Kind {
 	case "core", "router":
-		return r.TopicID == "" && r.SessionBindingID == ""
-	case "topic":
-		return r.TopicID != "" && len(r.TopicID) <= 512 && r.SessionBindingID == ""
+		return r.IssueID == "" && r.SessionBindingID == ""
+	case "issue":
+		return r.IssueID != "" && len(r.IssueID) <= 512 && r.SessionBindingID == ""
 	case "ticket":
-		return r.SessionBindingID != "" && len(r.SessionBindingID) <= 512 && r.TopicID == ""
+		return r.SessionBindingID != "" && len(r.SessionBindingID) <= 512 && r.IssueID == ""
 	default:
 		return false
 	}
@@ -63,7 +63,7 @@ type internalEvent struct {
 	threadID             string
 	routing              json.RawMessage
 	quotedReply          json.RawMessage
-	topic                *Topic
+	issue                *Issue
 	ticket               *Ticket
 	report               *Report
 	reportTicketRevision int
@@ -100,7 +100,7 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 		switch d.Recipient.Kind {
 		case "ticket":
 			bodyKeys = []string{"materials"}
-		case "topic":
+		case "issue":
 			refKind = "report"
 			bodyKeys = []string{"type", "dependencyTicketId", "dependentTicketIds", "recovery", "previousStatus", "status"}
 		}
@@ -143,10 +143,10 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	if len(d.quotedReply) != 0 {
 		event["quotedReply"] = d.quotedReply
 	}
-	if d.topic != nil {
-		event["topic"] = map[string]any{
-			"id": d.topic.ID, "title": d.topic.Title, "workspace": d.topic.Workspace,
-			"status": d.topic.Status, "revision": d.topic.Revision,
+	if d.issue != nil {
+		event["issue"] = map[string]any{
+			"id": d.issue.ID, "title": d.issue.Title, "workspace": d.issue.Workspace,
+			"status": d.issue.Status, "revision": d.issue.Revision,
 		}
 	}
 	if d.ticket != nil {
@@ -242,8 +242,8 @@ func enqueueInternalEvent(ctx context.Context, tx *sql.Tx, d internalEvent) erro
 
 func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipient bool) error {
 	switch r.Kind {
-	case "topic":
-		_, err := readTopic(ctx, tx, r.TopicID)
+	case "issue":
+		_, err := readIssue(ctx, tx, r.IssueID)
 		return err
 	case "ticket":
 		binding, err := loadTicketBinding(ctx, tx, r.SessionBindingID)

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { routing as routingURL } from './endpoints.mjs'
 
 
-test('Topic, Ticket and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
+test('Issue, Ticket and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
   page,
   request,
 }, testInfo) => {
@@ -14,17 +14,17 @@ test('Topic, Ticket and Trigger workspaces preserve cross-view links and explici
       expect(r.headers()['authorization']).toBeUndefined()
     }
   })
-  const { items: topics } = await (await request.get(routingURL + '/apis/core/v1/topics')).json()
-  const { id: topicID } = topics.find((record: { title: string }) => record.title === 'Observer routing Topic')
-  const otherTopic = topics.find((record: { id: string }) => record.id !== topicID).id
-  const topicURL = routingURL + '/console/topic?id=' + topicID
-  await page.goto(topicURL)
+  const { items: issues } = await (await request.get(routingURL + '/apis/core/v1/issues')).json()
+  const { id: issueID } = issues.find((record: { title: string }) => record.title === 'Observer routing Issue')
+  const otherIssue = issues.find((record: { id: string }) => record.id !== issueID).id
+  const issueURL = routingURL + '/console/issue?id=' + issueID
+  await page.goto(issueURL)
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
-  const topic = page.getByRole('article', { name: '当前 Topic' })
+  const issue = page.getByRole('article', { name: '当前 Issue' })
   const nav = page.getByRole('navigation', { name: '观察视角' })
-  await expect(nav.getByRole('link', { name: 'Topic', exact: true })).toHaveAttribute('aria-current', 'page')
-  await topic.getByRole('link', { name: '消息', exact: true }).click()
-  const returned = topic.locator('li[data-kind="route_request"]')
+  await expect(nav.getByRole('link', { name: 'Issue', exact: true })).toHaveAttribute('aria-current', 'page')
+  await issue.getByRole('link', { name: '消息', exact: true }).click()
+  const returned = issue.locator('li[data-kind="route_request"]')
   await returned.locator('summary').click()
   await expect(returned).toContainText('Observer return reason')
   await expect(returned).toContainText('Session 已受理')
@@ -37,7 +37,7 @@ test('Topic, Ticket and Trigger workspaces preserve cross-view links and explici
   await expect(message.getByText('当前轮次').locator('xpath=following-sibling::dd[1]')).toHaveText('2')
   await expect(page.getByRole('textbox', { name: '按线程 ID 筛选' })).toHaveValue(/^dws:/)
   await page.goBack()
-  await topic.getByRole('link', { name: '所属 Ticket' }).click()
+  await issue.getByRole('link', { name: '所属 Ticket' }).click()
   await page
     .getByRole('complementary')
     .getByRole('link', { name: /Verify sample build/ })
@@ -52,22 +52,22 @@ test('Topic, Ticket and Trigger workspaces preserve cross-view links and explici
   await page.goto(routingURL + '/console/ticket?id=' + ticketID)
   await page.reload()
   await expect(nav.getByRole('link', { name: 'Ticket' })).toHaveAttribute('aria-current', 'page')
-  await ticket.getByRole('button', { name: 'Topic 已验收' }).click()
+  await ticket.getByRole('button', { name: 'Issue 已验收' }).click()
   await expect(ticket).toContainText('Reviewed the sample build log')
   await expect(ticket).toContainText('artifacts/build.log')
-  await ticket.getByRole('link', { name: 'Observer routing Topic', exact:true }).click()
-  await topic.getByRole('link', { name: '查看 Session' }).click()
+  await ticket.getByRole('link', { name: 'Observer routing Issue', exact:true }).click()
+  await issue.getByRole('link', { name: '查看 Session' }).click()
   const binding = page.getByRole('dialog')
   await expect(binding).toContainText('MASS Session')
   await expect(binding.getByText('运行时', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('agent')
-  await expect(binding.getByText('模型', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('topic-model')
+  await expect(binding.getByText('模型', { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText('issue-model')
   await expect(binding.getByText('推理强度', { exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
-  const topicEvents = `${routingURL}/apis/core/v1/topics/${topicID}/activity?filter=message`
-  const first = await (await request.get(`${topicEvents}&limit=1&order=newest`)).json()
+  const issueEvents = `${routingURL}/apis/core/v1/issues/${issueID}/activity?filter=message`
+  const first = await (await request.get(`${issueEvents}&limit=1&order=newest`)).json()
   expect(first.items.map((row: { kind: string }) => row.kind)).toEqual(['routed_message'])
   const cursor = encodeURIComponent(first.nextCursor)
-  const next = await (await request.get(`${topicEvents}&limit=1&order=newest&cursor=${cursor}`)).json()
+  const next = await (await request.get(`${issueEvents}&limit=1&order=newest&cursor=${cursor}`)).json()
   expect(next.items.map((row: { kind: string }) => row.kind)).toEqual(['routed_message'])
   const scheduledMessage = await (
     await request.get(`${routingURL}/apis/core/v1/trigger-messages/${next.items[0].messageId}`)
@@ -77,14 +77,14 @@ test('Topic, Ticket and Trigger workspaces preserve cross-view links and explici
   expect(scheduledMessage.eventId).toBe(next.items[0].eventId)
   expect(next.nextCursor).toBeTruthy()
   const third = await (
-    await request.get(`${topicEvents}&limit=1&order=newest&cursor=${encodeURIComponent(next.nextCursor)}`)
+    await request.get(`${issueEvents}&limit=1&order=newest&cursor=${encodeURIComponent(next.nextCursor)}`)
   ).json()
   expect(third.items.map((row: { kind: string }) => row.kind)).toEqual(['route_request'])
-  expect((await request.get(`${topicEvents}&limit=1&order=oldest&cursor=${cursor}`)).status()).toBe(400)
+  expect((await request.get(`${issueEvents}&limit=1&order=oldest&cursor=${cursor}`)).status()).toBe(400)
   expect(
     (
       await request.get(
-        `${routingURL}/apis/core/v1/topics/${otherTopic}/activity?filter=message&order=newest&cursor=${cursor}`,
+        `${routingURL}/apis/core/v1/issues/${otherIssue}/activity?filter=message&order=newest&cursor=${cursor}`,
       )
     ).status(),
   ).toBe(400)

@@ -52,7 +52,7 @@ func (s *Server) registerScheduledTaskResources(api *httpAPI) {
 	list.Parameters = []*huma.Param{
 		pageLimit(50), queryString("cursor", "Opaque continuation for the same filters"),
 		queryString("order", "Use newest for newest-first order"),
-		queryString("ownerType", "Owner type. Use topic with ownerId"), queryString("ownerId", "Owner ID. Supply with ownerType"),
+		queryString("ownerType", "Owner type. Use issue with ownerId"), queryString("ownerId", "Owner ID. Supply with ownerType"),
 	}
 	registerRead(list, s.listScheduledTasks)
 
@@ -104,8 +104,8 @@ func (s *Server) listScheduledTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if (q.Has("ownerType") != q.Has("ownerId")) || (q.Has("ownerType") && q.Get("ownerType") != "topic") {
-		s.fail(w, problem("invalid_argument", "ownerType=topic and ownerId must be supplied together"))
+	if (q.Has("ownerType") != q.Has("ownerId")) || (q.Has("ownerType") && q.Get("ownerType") != "issue") {
+		s.fail(w, problem("invalid_argument", "ownerType=issue and ownerId must be supplied together"))
 		return
 	}
 	if order := q.Get("order"); order != "" && order != "newest" {

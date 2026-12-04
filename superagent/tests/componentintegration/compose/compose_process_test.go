@@ -662,7 +662,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
       auth: {mode: static, adminTokenFile: ./relay-admin.token, accessTokenFile: ./relay-access.token}
   sessions:
     router: {workspace: ., runtimeRef: codex, model: fixture-router, effort: low}
-    topic: {runtimeRef: codex, model: fixture-topic}
+    issue: {runtimeRef: codex, model: fixture-issue}
     ticket:
       templates:
         - {name: default, runtimeRef: codex, model: fixture-model, description: Fixture Ticket}

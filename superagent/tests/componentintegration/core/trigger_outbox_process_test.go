@@ -78,8 +78,8 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", []string{message.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", decision.Targets[0].TopicID, "ready")
-	role := corefixture.RoleToken(t, f, topic)
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	role := corefixture.RoleToken(t, f, issue)
 	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-outbox")).Ticket
 	addBlocker := func(ticket core.Ticket, id string) core.Ticket {
 		t.Helper()
@@ -191,7 +191,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
-		for _, input := range boundary.Driver.Inputs[topic.SessionID] {
+		for _, input := range boundary.Driver.Inputs[issue.SessionID] {
 			var batch struct {
 				Events []map[string]json.RawMessage
 			}
@@ -202,7 +202,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 				}
 			}
 		}
-		t.Fatalf("Topic Session did not receive event %s", receipt.EventID)
+		t.Fatalf("Issue Session did not receive event %s", receipt.EventID)
 		return nil
 	}
 	event := promptEvent(accepted)
@@ -252,6 +252,6 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
 	notices := corefixture.WorkEvents(t, p, "outbox_failed")
 	require.Len(t, notices, 1)
-	require.Equal(t, topic.OwnerID, notices[0].Recipient.TopicID)
+	require.Equal(t, issue.OwnerID, notices[0].Recipient.IssueID)
 	corefixture.WaitWorkEvent(t, p, notices[0].ID, "sent")
 }

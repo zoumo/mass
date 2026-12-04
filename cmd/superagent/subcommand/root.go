@@ -94,7 +94,7 @@ func New() *cobra.Command {
 			return encoder.Encode(core.OpenAPI())
 		},
 	})
-	var endpoint, cursor, thread, topic, ticket, message, activityFilter string
+	var endpoint, cursor, thread, issue, ticket, message, activityFilter string
 	var limit int
 	var newest bool
 	observe := &cobra.Command{Use: "observe", Short: "Read Core snapshots without write credentials"}
@@ -102,11 +102,11 @@ func New() *cobra.Command {
 	observe.Flags().StringVar(&cursor, "cursor", "", "Opaque continuation cursor")
 	observe.Flags().StringVar(&thread, "thread-id", "", "Filter Trigger Messages or Outbox Messages by exact Thread ID")
 	observe.Flags().StringVar(&message, "message-id", "", "Filter Ticket materials, Outbox Messages, Router Messages or Internal Events by Message ID")
-	observe.Flags().StringVar(&topic, "topic-id", "", "Filter Tickets or Outbox Messages by Topic ID")
+	observe.Flags().StringVar(&issue, "issue-id", "", "Filter Tickets or Outbox Messages by Issue ID")
 	observe.Flags().StringVar(&ticket, "ticket-id", "", "Filter Session Bindings or Internal Events by Ticket ID")
 	observe.Flags().IntVar(&limit, "limit", 50, "Page size (1–200)")
 	observe.Flags().BoolVar(&newest, "newest", false, "List newest records first")
-	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "topics", "tickets", "router-messages", "topic-activity", "session-bindings", "status", "outbox-messages"} {
+	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "issues", "tickets", "router-messages", "issue-activity", "session-bindings", "status", "outbox-messages"} {
 		cmd := &cobra.Command{Use: kind + " [id]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			path := core.APIPrefix + "/" + kind
 			q := url.Values{}
@@ -116,8 +116,8 @@ func New() *cobra.Command {
 			case "router-messages":
 				path = core.APIPrefix + "/trigger-messages"
 				q.Set("view", "router")
-			case "topic-activity":
-				path = core.APIPrefix + "/topics/" + url.PathEscape(args[0]) + "/activity"
+			case "issue-activity":
+				path = core.APIPrefix + "/issues/" + url.PathEscape(args[0]) + "/activity"
 				if activityFilter != "" {
 					q.Set("filter", activityFilter)
 				}
@@ -141,8 +141,8 @@ func New() *cobra.Command {
 			if message != "" {
 				q.Set("messageId", message)
 			}
-			if topic != "" {
-				q.Set("topicId", topic)
+			if issue != "" {
+				q.Set("issueId", issue)
 			}
 			if ticket != "" {
 				q.Set("ticketId", ticket)
@@ -151,8 +151,8 @@ func New() *cobra.Command {
 		}}
 		cmd.Flags().AddFlagSet(observe.Flags())
 		switch kind {
-		case "topic-activity":
-			cmd.Use, cmd.Args = kind+" TOPIC_ID", cobra.ExactArgs(1)
+		case "issue-activity":
+			cmd.Use, cmd.Args = kind+" ISSUE_ID", cobra.ExactArgs(1)
 			cmd.Flags().StringVar(&activityFilter, "filter", "", "Show all, message or ticket activity")
 		case "router-messages", "status":
 			cmd.Use, cmd.Args = kind, cobra.NoArgs
