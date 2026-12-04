@@ -19,9 +19,9 @@ type TicketCreate struct {
 	hooks    []Hook
 }
 
-// SetTopicID sets the "topic_id" field.
-func (_c *TicketCreate) SetTopicID(v string) *TicketCreate {
-	_c.mutation.SetTopicID(v)
+// SetIssueID sets the "issue_id" field.
+func (_c *TicketCreate) SetIssueID(v string) *TicketCreate {
+	_c.mutation.SetIssueID(v)
 	return _c
 }
 
@@ -132,8 +132,8 @@ func (_c *TicketCreate) defaults() {
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *TicketCreate) check() error {
-	if _, ok := _c.mutation.TopicID(); !ok {
-		return &ValidationError{Name: "topic_id", err: errors.New(`ent: missing required field "Ticket.topic_id"`)}
+	if _, ok := _c.mutation.IssueID(); !ok {
+		return &ValidationError{Name: "issue_id", err: errors.New(`ent: missing required field "Ticket.issue_id"`)}
 	}
 	if _, ok := _c.mutation.Number(); !ok {
 		return &ValidationError{Name: "number", err: errors.New(`ent: missing required field "Ticket.number"`)}
@@ -190,9 +190,9 @@ func (_c *TicketCreate) createSpec() (*Ticket, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
-	if value, ok := _c.mutation.TopicID(); ok {
-		_spec.SetField(ticket.FieldTopicID, field.TypeString, value)
-		_node.TopicID = value
+	if value, ok := _c.mutation.IssueID(); ok {
+		_spec.SetField(ticket.FieldIssueID, field.TypeString, value)
+		_node.IssueID = value
 	}
 	if value, ok := _c.mutation.Number(); ok {
 		_spec.SetField(ticket.FieldNumber, field.TypeInt64, value)

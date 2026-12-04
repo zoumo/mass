@@ -39,8 +39,8 @@ func TestCutoverDefaultAndSchema(t *testing.T) {
 const dropStartupQueryIndexes = dropTicketQueryIndexes + `
 DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
-DROP INDEX topics_created_at;
-DROP INDEX internal_events_report_topics;
+DROP INDEX issues_created_at;
+DROP INDEX internal_events_report_issues;
 DROP INDEX internal_events_watchdog_sent;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
@@ -48,7 +48,7 @@ func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'topics_created_at','tickets_topic_status','tickets_unfinished','internal_events_report_topics','internal_events_watchdog_sent')`).Scan(&count))
+ 'issues_created_at','tickets_issue_status','tickets_unfinished','internal_events_report_issues','internal_events_watchdog_sent')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -85,7 +85,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -126,7 +126,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	require.EqualValues(t, 31, encodingbinary.BigEndian.Uint32(header[60:64]))
+	require.EqualValues(t, 32, encodingbinary.BigEndian.Uint32(header[60:64]))
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
@@ -141,7 +141,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	defer func() { require.NoError(t, db.Close()) }()
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 31, version)
+	require.Equal(t, 32, version)
 	assertStartupQueryIndexes(t, db, 7)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
@@ -158,14 +158,14 @@ func assertCutoverSchema(t *testing.T, path string) {
 		t.Logf("%s -> %v", query, values)
 	}
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-		[]string{"internal_events", "outbox", "scheduled_tasks", "session_bindings", "threads", "tickets", "topics", "trigger_messages"})
+		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "threads", "tickets", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"event_id", "kind", "sender", "recipient", "content", "body", "refs", "created_at", "status", "sent_at"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
 		[]string{
-			"seq:0", "id:3", "owner_type:0", "owner_id:0", "topic_generation:0", "created_at:0", "schedule_anchor:0",
+			"seq:0", "id:3", "owner_type:0", "owner_id:0", "issue_generation:0", "created_at:0", "schedule_anchor:0",
 			"deleted_at:0", "body:0", "status:3", "next_run_at:3", "creation_key:0", "creation_digest:0",
 		})
 	check(`SELECT name||':'||partial FROM pragma_index_list('scheduled_tasks') WHERE origin='c' ORDER BY name`,
@@ -173,7 +173,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check(`SELECT m.name||'.'||f."from"||' -> '||f."table"||'.'||f."to"
  FROM sqlite_schema m,pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY 1`,
 		[]string{
-			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> topics.id", "tickets.topic_id -> topics.id",
+			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> issues.id", "tickets.issue_id -> issues.id",
 			"trigger_messages.scheduled_task_id -> scheduled_tasks.id", "trigger_messages.thread_id -> threads.id",
 		})
 	check(`SELECT "table" FROM pragma_foreign_key_check`, nil)
@@ -203,7 +203,7 @@ func assertScheduledTaskConstraints(t *testing.T, tx *sql.Tx) {
 	var seq, generation int
 	var id, status, nextRunAt, bodyType string
 	err := tx.QueryRowContext(t.Context(),
-		insert+` RETURNING seq,id,topic_generation,status,next_run_at,typeof(body)`, nil, nil, at, active, "key").
+		insert+` RETURNING seq,id,issue_generation,status,next_run_at,typeof(body)`, nil, nil, at, active, "key").
 		Scan(&seq, &id, &generation, &status, &nextRunAt, &bodyType)
 	require.NoError(t, err)
 	require.Equal(t, "mass-st"+strconv.Itoa(seq), id)
@@ -214,9 +214,9 @@ func assertScheduledTaskConstraints(t *testing.T, tx *sql.Tx) {
 
 	_, err = tx.ExecContext(t.Context(), insert, nil, nil, at, active, "key")
 	require.ErrorContains(t, err, "UNIQUE constraint failed: scheduled_tasks.creation_key")
-	_, err = tx.ExecContext(t.Context(), insert, "topic", "mass-t0", at, active, "missing-topic")
+	_, err = tx.ExecContext(t.Context(), insert, "issue", "mass-i0", at, active, "missing-issue")
 	require.ErrorContains(t, err, "FOREIGN KEY constraint failed")
-	_, err = tx.ExecContext(t.Context(), insert, "topic", nil, at, active, "unpaired-owner")
+	_, err = tx.ExecContext(t.Context(), insert, "issue", nil, at, active, "unpaired-owner")
 	require.ErrorContains(t, err, "CHECK constraint failed")
 	_, err = tx.ExecContext(t.Context(), insert, nil, nil, at, []byte(`{}`), "missing-status")
 	require.ErrorContains(t, err, "NOT NULL constraint failed: scheduled_tasks.status")
@@ -285,15 +285,15 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	}
 	first := awaitMessage(firstNative)
 	accept(routerBinding.SessionID, first.EventID, "cutover-router")
-	route := corefixture.NewRoute("cutover-topic", []string{first.ID}, f.Dir)
+	route := corefixture.NewRoute("cutover-issue", []string{first.ID}, f.Dir)
 	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
 	target := decision.Targets[0]
-	topicBinding := corefixture.WaitBinding(t, p, "topic", target.TopicID, "ready")
-	accept(topicBinding.SessionID, target.EventIDs[first.ID], "cutover-topic")
-	topic := startRoleMCP(t, f, topicBinding)
+	issueBinding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
+	accept(issueBinding.SessionID, target.EventIDs[first.ID], "cutover-issue")
+	issue := startRoleMCP(t, f, issueBinding)
 	create := corefixture.TicketInput(f.Dir, "cutover-ticket")
 	create.Start = true
-	work := mcpWork[core.WorkReceipt](t, topic, "create_ticket", create)
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
 	x := work.SessionBinding
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", x.ID, "ready")
 	ticket := startRoleMCP(t, f, ticketBinding)
@@ -312,11 +312,11 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	blockedReport := report("cutover-blocked", "blocked", "Region required", []string{question})
 	firstWork.end("cutover-start")
 	firstWork.idle()
-	accept(topicBinding.SessionID, blockedReport.EventID, "cutover-blocked-report")
-	waiting := blockers(t, topic, work.Ticket, "cutover-human-blocker", corefixture.Human(question))
+	accept(issueBinding.SessionID, blockedReport.EventID, "cutover-blocked-report")
+	waiting := blockers(t, issue, work.Ticket, "cutover-human-blocker", corefixture.Human(question))
 	require.Equal(t, "blocked", waiting.Status)
 	ref := &core.BlockerRef{TicketID: waiting.ID, BlockerID: waiting.Blockers[0].ID}
-	reply := mcpWork[core.OutboxItem](t, topic, "send_reply", core.ReplyRequest{
+	reply := mcpWork[core.OutboxItem](t, issue, "send_reply", core.ReplyRequest{
 		OperationID: "cutover-question", MessageID: first.ID, Content: corefixture.MarkdownReply(question), BlockerRef: ref,
 	})
 	var task string
@@ -358,12 +358,12 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 
 	feed(2, "cutover-answer", "Use the east region.", questionNative)
 	answer := awaitMessage("cutover-answer")
-	accept(topicBinding.SessionID, answer.EventID, "cutover-answer")
-	quoted := mcpWork[corefixture.QuotedReplyRecord](t, topic, "get_message", map[string]string{"messageId": answer.ID})
+	accept(issueBinding.SessionID, answer.EventID, "cutover-answer")
+	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
 	require.Equal(t, *ref, quoted.QuotedReply.BlockerRef)
-	continued := mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", core.UpdateBlockersRequest{
+	continued := mcpWork[core.WorkReceipt](t, issue, "ticket_update_blockers", core.UpdateBlockersRequest{
 		OperationID: "cutover-resolve", TicketID: waiting.ID, ExpectedRevision: waiting.Revision,
 		Resolve:             []core.BlockerResolution{{BlockerID: ref.BlockerID, Reason: "User confirmed the region", MessageID: answer.ID}},
 		NotifyTicketSession: true,
@@ -381,9 +381,9 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	ready := report("cutover-ready", "ready", "East region checked.", nil)
 	next.end("cutover-continue")
 	next.idle()
-	accept(topicBinding.SessionID, ready.EventID, "cutover-ready-report")
+	accept(issueBinding.SessionID, ready.EventID, "cutover-ready-report")
 	complete := core.CompleteTicketRequest{TicketID: waiting.ID, CompleteRequest: acceptance("cutover-complete", continued.Ticket.Revision, ready.ID)}
-	outcome := mcpWork[core.WorkReceipt](t, topic, "ticket_complete", complete)
+	outcome := mcpWork[core.WorkReceipt](t, issue, "ticket_complete", complete)
 	require.Equal(t, "completed", outcome.Ticket.Status)
 	require.Len(t, outcome.Ticket.Reports, 2)
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+waiting.ID).Items, 1)

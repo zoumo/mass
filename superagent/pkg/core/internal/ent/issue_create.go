@@ -9,24 +9,24 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 )
 
-// TopicCreate is the builder for creating a Topic entity.
-type TopicCreate struct {
+// IssueCreate is the builder for creating a Issue entity.
+type IssueCreate struct {
 	config
-	mutation *TopicMutation
+	mutation *IssueMutation
 	hooks    []Hook
 }
 
 // SetBusinessID sets the "business_id" field.
-func (_c *TopicCreate) SetBusinessID(v string) *TopicCreate {
+func (_c *IssueCreate) SetBusinessID(v string) *IssueCreate {
 	_c.mutation.SetBusinessID(v)
 	return _c
 }
 
 // SetNillableBusinessID sets the "business_id" field if the given value is not nil.
-func (_c *TopicCreate) SetNillableBusinessID(v *string) *TopicCreate {
+func (_c *IssueCreate) SetNillableBusinessID(v *string) *IssueCreate {
 	if v != nil {
 		_c.SetBusinessID(*v)
 	}
@@ -34,37 +34,37 @@ func (_c *TopicCreate) SetNillableBusinessID(v *string) *TopicCreate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *TopicCreate) SetCreatedAt(v string) *TopicCreate {
+func (_c *IssueCreate) SetCreatedAt(v string) *IssueCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetBody sets the "body" field.
-func (_c *TopicCreate) SetBody(v []byte) *TopicCreate {
+func (_c *IssueCreate) SetBody(v []byte) *IssueCreate {
 	_c.mutation.SetBody(v)
 	return _c
 }
 
 // SetCreationKey sets the "creation_key" field.
-func (_c *TopicCreate) SetCreationKey(v string) *TopicCreate {
+func (_c *IssueCreate) SetCreationKey(v string) *IssueCreate {
 	_c.mutation.SetCreationKey(v)
 	return _c
 }
 
 // SetCreationDigest sets the "creation_digest" field.
-func (_c *TopicCreate) SetCreationDigest(v string) *TopicCreate {
+func (_c *IssueCreate) SetCreationDigest(v string) *IssueCreate {
 	_c.mutation.SetCreationDigest(v)
 	return _c
 }
 
 // SetTicketNumber sets the "ticket_number" field.
-func (_c *TopicCreate) SetTicketNumber(v int64) *TopicCreate {
+func (_c *IssueCreate) SetTicketNumber(v int64) *IssueCreate {
 	_c.mutation.SetTicketNumber(v)
 	return _c
 }
 
 // SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
-func (_c *TopicCreate) SetNillableTicketNumber(v *int64) *TopicCreate {
+func (_c *IssueCreate) SetNillableTicketNumber(v *int64) *IssueCreate {
 	if v != nil {
 		_c.SetTicketNumber(*v)
 	}
@@ -72,24 +72,24 @@ func (_c *TopicCreate) SetNillableTicketNumber(v *int64) *TopicCreate {
 }
 
 // SetID sets the "id" field.
-func (_c *TopicCreate) SetID(v int64) *TopicCreate {
+func (_c *IssueCreate) SetID(v int64) *IssueCreate {
 	_c.mutation.SetID(v)
 	return _c
 }
 
-// Mutation returns the TopicMutation object of the builder.
-func (_c *TopicCreate) Mutation() *TopicMutation {
+// Mutation returns the IssueMutation object of the builder.
+func (_c *IssueCreate) Mutation() *IssueMutation {
 	return _c.mutation
 }
 
-// Save creates the Topic in the database.
-func (_c *TopicCreate) Save(ctx context.Context) (*Topic, error) {
+// Save creates the Issue in the database.
+func (_c *IssueCreate) Save(ctx context.Context) (*Issue, error) {
 	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
 // SaveX calls Save and panics if Save returns an error.
-func (_c *TopicCreate) SaveX(ctx context.Context) *Topic {
+func (_c *IssueCreate) SaveX(ctx context.Context) *Issue {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -98,47 +98,47 @@ func (_c *TopicCreate) SaveX(ctx context.Context) *Topic {
 }
 
 // Exec executes the query.
-func (_c *TopicCreate) Exec(ctx context.Context) error {
+func (_c *IssueCreate) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *TopicCreate) ExecX(ctx context.Context) {
+func (_c *IssueCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
 
 // defaults sets the default values of the builder before save.
-func (_c *TopicCreate) defaults() {
+func (_c *IssueCreate) defaults() {
 	if _, ok := _c.mutation.TicketNumber(); !ok {
-		v := topic.DefaultTicketNumber
+		v := issue.DefaultTicketNumber
 		_c.mutation.SetTicketNumber(v)
 	}
 }
 
 // check runs all checks and user-defined validators on the builder.
-func (_c *TopicCreate) check() error {
+func (_c *IssueCreate) check() error {
 	if _, ok := _c.mutation.CreatedAt(); !ok {
-		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Topic.created_at"`)}
+		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Issue.created_at"`)}
 	}
 	if _, ok := _c.mutation.Body(); !ok {
-		return &ValidationError{Name: "body", err: errors.New(`ent: missing required field "Topic.body"`)}
+		return &ValidationError{Name: "body", err: errors.New(`ent: missing required field "Issue.body"`)}
 	}
 	if _, ok := _c.mutation.CreationKey(); !ok {
-		return &ValidationError{Name: "creation_key", err: errors.New(`ent: missing required field "Topic.creation_key"`)}
+		return &ValidationError{Name: "creation_key", err: errors.New(`ent: missing required field "Issue.creation_key"`)}
 	}
 	if _, ok := _c.mutation.CreationDigest(); !ok {
-		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Topic.creation_digest"`)}
+		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Issue.creation_digest"`)}
 	}
 	if _, ok := _c.mutation.TicketNumber(); !ok {
-		return &ValidationError{Name: "ticket_number", err: errors.New(`ent: missing required field "Topic.ticket_number"`)}
+		return &ValidationError{Name: "ticket_number", err: errors.New(`ent: missing required field "Issue.ticket_number"`)}
 	}
 	return nil
 }
 
-func (_c *TopicCreate) sqlSave(ctx context.Context) (*Topic, error) {
+func (_c *IssueCreate) sqlSave(ctx context.Context) (*Issue, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
@@ -158,63 +158,63 @@ func (_c *TopicCreate) sqlSave(ctx context.Context) (*Topic, error) {
 	return _node, nil
 }
 
-func (_c *TopicCreate) createSpec() (*Topic, *sqlgraph.CreateSpec) {
+func (_c *IssueCreate) createSpec() (*Issue, *sqlgraph.CreateSpec) {
 	var (
-		_node = &Topic{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(topic.Table, sqlgraph.NewFieldSpec(topic.FieldID, field.TypeInt64))
+		_node = &Issue{config: _c.config}
+		_spec = sqlgraph.NewCreateSpec(issue.Table, sqlgraph.NewFieldSpec(issue.FieldID, field.TypeInt64))
 	)
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
 	if value, ok := _c.mutation.BusinessID(); ok {
-		_spec.SetField(topic.FieldBusinessID, field.TypeString, value)
+		_spec.SetField(issue.FieldBusinessID, field.TypeString, value)
 		_node.BusinessID = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(topic.FieldCreatedAt, field.TypeString, value)
+		_spec.SetField(issue.FieldCreatedAt, field.TypeString, value)
 		_node.CreatedAt = value
 	}
 	if value, ok := _c.mutation.Body(); ok {
-		_spec.SetField(topic.FieldBody, field.TypeBytes, value)
+		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
 		_node.Body = value
 	}
 	if value, ok := _c.mutation.CreationKey(); ok {
-		_spec.SetField(topic.FieldCreationKey, field.TypeString, value)
+		_spec.SetField(issue.FieldCreationKey, field.TypeString, value)
 		_node.CreationKey = value
 	}
 	if value, ok := _c.mutation.CreationDigest(); ok {
-		_spec.SetField(topic.FieldCreationDigest, field.TypeString, value)
+		_spec.SetField(issue.FieldCreationDigest, field.TypeString, value)
 		_node.CreationDigest = value
 	}
 	if value, ok := _c.mutation.TicketNumber(); ok {
-		_spec.SetField(topic.FieldTicketNumber, field.TypeInt64, value)
+		_spec.SetField(issue.FieldTicketNumber, field.TypeInt64, value)
 		_node.TicketNumber = value
 	}
 	return _node, _spec
 }
 
-// TopicCreateBulk is the builder for creating many Topic entities in bulk.
-type TopicCreateBulk struct {
+// IssueCreateBulk is the builder for creating many Issue entities in bulk.
+type IssueCreateBulk struct {
 	config
 	err      error
-	builders []*TopicCreate
+	builders []*IssueCreate
 }
 
-// Save creates the Topic entities in the database.
-func (_c *TopicCreateBulk) Save(ctx context.Context) ([]*Topic, error) {
+// Save creates the Issue entities in the database.
+func (_c *IssueCreateBulk) Save(ctx context.Context) ([]*Issue, error) {
 	if _c.err != nil {
 		return nil, _c.err
 	}
 	specs := make([]*sqlgraph.CreateSpec, len(_c.builders))
-	nodes := make([]*Topic, len(_c.builders))
+	nodes := make([]*Issue, len(_c.builders))
 	mutators := make([]Mutator, len(_c.builders))
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
 			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
-				mutation, ok := m.(*TopicMutation)
+				mutation, ok := m.(*IssueMutation)
 				if !ok {
 					return nil, fmt.Errorf("unexpected mutation type %T", m)
 				}
@@ -261,7 +261,7 @@ func (_c *TopicCreateBulk) Save(ctx context.Context) ([]*Topic, error) {
 }
 
 // SaveX is like Save, but panics if an error occurs.
-func (_c *TopicCreateBulk) SaveX(ctx context.Context) []*Topic {
+func (_c *IssueCreateBulk) SaveX(ctx context.Context) []*Issue {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -270,13 +270,13 @@ func (_c *TopicCreateBulk) SaveX(ctx context.Context) []*Topic {
 }
 
 // Exec executes the query.
-func (_c *TopicCreateBulk) Exec(ctx context.Context) error {
+func (_c *IssueCreateBulk) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *TopicCreateBulk) ExecX(ctx context.Context) {
+func (_c *IssueCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}

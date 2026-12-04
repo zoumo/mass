@@ -24,7 +24,7 @@ type watchdogEvent struct {
 	SentAt    time.Time `json:"sentAt"`
 	Recipient struct {
 		Kind    string `json:"kind"`
-		TopicID string `json:"topic_id"`
+		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
 	Refs []struct {
 		Kind         string `json:"kind"`
@@ -52,17 +52,17 @@ type watchdogEvidence struct {
 	Ticket        TicketSummary      `json:"ticket"`
 	Report        Report             `json:"report"`
 	Notification  watchdogEvent      `json:"notification"`
-	TopicActivity []watchdogActivity `json:"recentTopicActivity"`
+	IssueActivity []watchdogActivity `json:"recentIssueActivity"`
 }
 
 // Scan delivery references only. SQLite's date function provides a coarse
 // cutoff for RFC3339 timestamps with variable fractional precision. Use the
 // parsed instant for the exact age and priority before consulting any Ticket.
-const watchdogNoticesSQL = `SELECT event_id,recipient->>'$.topic_id',refs->>'$[0].ticket_id',
+const watchdogNoticesSQL = `SELECT event_id,recipient->>'$.issue_id',refs->>'$[0].ticket_id',
  refs->>'$[0].id',refs->>'$[0].goal_revision',sent_at FROM internal_events
- WHERE kind='report_submitted' AND status='sent' AND recipient->>'$.kind'='topic'
+ WHERE kind='report_submitted' AND status='sent' AND recipient->>'$.kind'='issue'
  AND refs->>'$[0].kind'='report' AND julianday(sent_at)<=julianday(?)
- AND recipient->>'$.topic_id'<>'' AND refs->>'$[0].ticket_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
+ AND recipient->>'$.issue_id'<>'' AND refs->>'$[0].ticket_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
 	rows, err := s.db.QueryContext(ctx, watchdogNoticesSQL, cutoff.UTC().Format(utcTimestamp))
@@ -74,7 +74,7 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]Wat
 	for rows.Next() {
 		var d WatchdogDelivery
 		var at string
-		if err := rows.Scan(&d.EventID, &d.TopicID, &d.TicketID, &d.ReportID, &d.GoalRevision, &at); err != nil {
+		if err := rows.Scan(&d.EventID, &d.IssueID, &d.TicketID, &d.ReportID, &d.GoalRevision, &at); err != nil {
 			return nil, err
 		}
 		d.SentAt, err = time.Parse(time.RFC3339Nano, at)
@@ -101,7 +101,7 @@ const watchdogReadyEventsSQL = `SELECT d.event_id FROM tickets i ` + reportEvent
  AND r.value->>'$.kind'='ready' AND r.value->>'$.historical'=0
  AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision'
  AND r.value->>'$.sessionBindingId'=i.body->>'$.currentSessionBindingId'
- AND d.kind='report_submitted' AND d.status='sent' AND d.recipient->>'$.kind'='topic' AND d.refs->>'$[0].kind'='report'`
+ AND d.kind='report_submitted' AND d.status='sent' AND d.recipient->>'$.kind'='issue' AND d.refs->>'$[0].kind'='report'`
 
 func (s *Store) watchdogReadyEvents(ctx context.Context, ticketID string, ready map[string]bool) error {
 	rows, err := s.db.QueryContext(ctx, watchdogReadyEventsSQL, ticketID)
@@ -155,14 +155,14 @@ func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Tim
 		return nil, err
 	}
 	if !report.eligible() || report.ID != delivery.ReportID || report.EventID != delivery.EventID ||
-		report.TicketID != delivery.TicketID || report.TopicID != delivery.TopicID || report.Revision != delivery.GoalRevision {
+		report.TicketID != delivery.TicketID || report.IssueID != delivery.IssueID || report.Revision != delivery.GoalRevision {
 		return nil, nil
 	}
 	ticket, err := s.watchdogTicket(ctx, delivery.TicketID)
 	if err != nil || !ticketMatches(ticket, report) {
 		return nil, err
 	}
-	activity, err := s.store.topicActivity(ctx, url.Values{"topicId": {delivery.TopicID}, "limit": {"10"}})
+	activity, err := s.store.issueActivity(ctx, url.Values{"issueId": {delivery.IssueID}, "limit": {"10"}})
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Tim
 	}
 	selected := &watchdogEvidence{
 		Delivery: delivery, ObservedAt: observed, Ticket: ticket, Report: report.Report,
-		Notification: *notification, TopicActivity: recent,
+		Notification: *notification, IssueActivity: recent,
 	}
 	selected.boundText()
 	return selected, nil
@@ -217,7 +217,7 @@ func (s *Server) watchdogNotification(ctx context.Context, report watchdogReport
 		return nil, err
 	}
 	if event.ID != report.EventID || event.Kind != "report_submitted" || event.Status != "sent" ||
-		event.Recipient.Kind != "topic" || event.Recipient.TopicID != report.TopicID ||
+		event.Recipient.Kind != "issue" || event.Recipient.IssueID != report.IssueID ||
 		event.SentAt.IsZero() || event.SentAt.After(observed.Add(-watchdogReportAge)) {
 		return nil, nil
 	}
@@ -232,11 +232,11 @@ func (s *Server) watchdogNotification(ctx context.Context, report watchdogReport
 
 func (r watchdogReport) eligible() bool {
 	return r.Current && !r.Historical && r.Kind == "ready" && r.Revision > 0 &&
-		r.ID != "" && r.TicketID != "" && r.TopicID != "" && r.EventID != "" && r.SessionBindingID != ""
+		r.ID != "" && r.TicketID != "" && r.IssueID != "" && r.EventID != "" && r.SessionBindingID != ""
 }
 
 func ticketMatches(i TicketSummary, r watchdogReport) bool {
-	return i.ID == r.TicketID && i.TopicID == r.TopicID && i.GoalRevision == r.Revision &&
+	return i.ID == r.TicketID && i.IssueID == r.IssueID && i.GoalRevision == r.Revision &&
 		i.CurrentSessionBindingID == r.SessionBindingID && i.Status == "active" && !i.Completed && !i.Blocked
 }
 
@@ -250,8 +250,8 @@ func (e *watchdogEvidence) boundText() {
 	e.Report.Summary, e.Report.Details = excerpt(e.Report.Summary), excerpt(e.Report.Details)
 	e.Report.Evidence = boundItems(e.Report.Evidence)
 	e.Report.Questions = boundItems(e.Report.Questions)
-	for i := range e.TopicActivity {
-		entry := &e.TopicActivity[i]
+	for i := range e.IssueActivity {
+		entry := &e.IssueActivity[i]
 		entry.Title, entry.Summary = excerpt(entry.Title), excerpt(entry.Summary)
 	}
 }

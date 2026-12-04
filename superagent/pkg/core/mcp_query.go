@@ -20,7 +20,7 @@ func validIncludes(includes []string, allowed ...string) error {
 
 func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	switch tool {
-	case "list_messages", "list_topics", "list_tickets":
+	case "list_messages", "list_issues", "list_tickets":
 		return s.mcpList(ctx, b, tool, raw)
 	case "get_message":
 		if b.Role == "ticket" {
@@ -63,7 +63,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			}
 		}
 		return value, nil
-	case "get_topic":
+	case "get_issue":
 		var q struct {
 			Include []string `json:"include,omitempty"`
 		}
@@ -73,7 +73,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		if err := validIncludes(q.Include, "executionTemplates", "scheduledTasks", "pullRequests"); err != nil {
 			return nil, err
 		}
-		value, err := s.store.mcpRecord(ctx, b, "topics", b.OwnerID)
+		value, err := s.store.mcpRecord(ctx, b, "issues", b.OwnerID)
 		if err != nil {
 			return nil, err
 		}
@@ -203,7 +203,7 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 		if r.Limit != nil {
 			q.Limit = *r.Limit
 		}
-	case "list_topics":
+	case "list_issues":
 		var r struct {
 			Query  string `json:"query,omitempty"`
 			Cursor string `json:"cursor,omitempty"`
@@ -212,7 +212,7 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 		if err := decodeStrict(raw, &r); err != nil {
 			return nil, err
 		}
-		q = QueryRequest{Collection: "topics", search: r.Query, Cursor: r.Cursor, Limit: 50}
+		q = QueryRequest{Collection: "issues", search: r.Query, Cursor: r.Cursor, Limit: 50}
 		if r.Limit != nil {
 			q.Limit = *r.Limit
 		}

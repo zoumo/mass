@@ -19,7 +19,7 @@ type Report = {
 }
 type InternalEvent = { traceAssociations?: TraceAssociation[]; event_id: string; createdAt: string; status: string; kind?: string; revision?: number; goalUpdate?: boolean; recipient?: { kind?: string; session_binding_id?: string } }
 type Ticket = WorkbenchRow & {
-  id: string; title: string; topicId: string; createdAt: string
+  id: string; title: string; issueId: string; createdAt: string
   reports?: Report[]
   lifecycleTraces?: Record<string, TraceAssociation[]>
   latestRequirementsNotification?: InternalEvent
@@ -47,7 +47,7 @@ function sessionLabel(ticket: Ticket, sessionBindingId: string) {
 }
 
 function collectEvents(ticket: Ticket, sessionBindings: SessionBinding[], internalEvents: InternalEvent[]): Event[] {
-  const events: Event[] = [{ id: 'created', at: ticket.createdAt, title: 'Topic 创建 Ticket', traces: ticket.traceAssociations }]
+  const events: Event[] = [{ id: 'created', at: ticket.createdAt, title: 'Issue 创建 Ticket', traces: ticket.traceAssociations }]
   for (const binding of sessionBindings) {
     events.push({ id: binding.id, at: binding.createdAt, traces: binding.traceAssociations, title: '启动 Ticket Session', detail: <>
       <p>{sessionLabel(ticket, binding.id)} · {stateLabel(binding.state)}{binding.startGoalRevision ? ' · 启动时目标版本 ' + binding.startGoalRevision : ''}</p>
@@ -73,7 +73,7 @@ function collectEvents(ticket: Ticket, sessionBindings: SessionBinding[], intern
   const recent = ticket.latestRequirementsNotification
   if (recent?.event_id && !updates.has(recent.event_id)) updates.set(recent.event_id, { ...recent, goalUpdate: true })
   for (const event of updates.values()) {
-    const title = event.goalUpdate ? 'Topic 发出目标修订通知' : event.kind === 'context_supplement' ? '补充 Ticket Session 上下文' : 'Topic 向 Ticket Session 发送指令'
+    const title = event.goalUpdate ? 'Issue 发出目标修订通知' : event.kind === 'context_supplement' ? '补充 Ticket Session 上下文' : 'Issue 向 Ticket Session 发送指令'
     const sessionBindingId = event.recipient?.session_binding_id
     if (event.createdAt) events.push({ id: event.event_id, at: event.createdAt, traces: event.traceAssociations, title,
       detail: <><p>{event.revision ? `目标版本 ${event.revision} · ` : ''}{eventStatusLabel(event.status)}</p>
@@ -86,19 +86,19 @@ function collectEvents(ticket: Ticket, sessionBindings: SessionBinding[], intern
     if (r) events.push({ id: b.id, at: r.at, title: '解除阻塞 · ' + b.reason,
       detail: <><p>{r.reason}</p>{r.messageId && <a href={viewHref('message', r.messageId)}>查看解除依据</a>}</> })
   }
-  if (ticket.cancellation) events.push({ id: 'cancel', at: ticket.cancellation.at, traces: ticket.lifecycleTraces?.cancellation, title: 'Topic 取消 Ticket', detail: ticket.cancellation.reason })
-  if (ticket.reopening) events.push({ id: 'reopen', at: ticket.reopening.at, traces: ticket.lifecycleTraces?.reopening, title: 'Topic 重开 Ticket', detail: ticket.reopening.reason })
-  if (ticket.completion) events.push({ id: 'accepted', at: ticket.completion.completedAt, traces: ticket.lifecycleTraces?.completion, title: 'Topic 已验收',
+  if (ticket.cancellation) events.push({ id: 'cancel', at: ticket.cancellation.at, traces: ticket.lifecycleTraces?.cancellation, title: 'Issue 取消 Ticket', detail: ticket.cancellation.reason })
+  if (ticket.reopening) events.push({ id: 'reopen', at: ticket.reopening.at, traces: ticket.lifecycleTraces?.reopening, title: 'Issue 重开 Ticket', detail: ticket.reopening.reason })
+  if (ticket.completion) events.push({ id: 'accepted', at: ticket.completion.completedAt, traces: ticket.lifecycleTraces?.completion, title: 'Issue 已验收',
     detail: <><p>{ticket.completion.reason}</p><Evidence items={ticket.completion.evidence}/></> })
   return events.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id))
 }
 
-function TicketFlow({ ticket, topicTitle, sessionBindings }: { ticket: Ticket; topicTitle?: string; sessionBindings: SessionBinding[] }) {
+function TicketFlow({ ticket, issueTitle, sessionBindings }: { ticket: Ticket; issueTitle?: string; sessionBindings: SessionBinding[] }) {
   const reports = ticket.reports || []
   const current: FlowNode = { kind: 'ticket', label: ticket.title || ticket.id }
-  const topic: FlowNode = { kind: 'topic', label: topicTitle || ticket.topicId, href: viewHref('topic', ticket.topicId) }
+  const issue: FlowNode = { kind: 'issue', label: issueTitle || ticket.issueId, href: viewHref('issue', ticket.issueId) }
   const lanes: FlowLane[] = [{
-    id: ticket.id, nodes: [topic, current, { kind: 'state', label: stateLabel(ticket.status) }],
+    id: ticket.id, nodes: [issue, current, { kind: 'state', label: stateLabel(ticket.status) }],
     edges: ['创建', '当前状态'], detail: <>{ticket.goal}<p>创建于 {formatTime(ticket.createdAt)}</p>
       {ticket.blockers?.map(b => <p key={b.id}>{b.reason}</p>)}</>,
   }]
@@ -113,7 +113,7 @@ function TicketFlow({ ticket, topicTitle, sessionBindings }: { ticket: Ticket; t
     lanes.push({ id: report.id, nodes: [current, sessionNode(report.sessionBindingId), { kind: 'report', label: report.summary, href: reportHref(ticket.id, report.id) }],
       edges: ['启动', 'Ticket Session 提交'], detail: <p>{formatTime(report.createdAt)} · {report.details || report.summary}</p> })
   }
-  if (ticket.completion) lanes.splice(1, 0, { id: 'accepted', nodes: [topic, current], edges: ['业务验收'],
+  if (ticket.completion) lanes.splice(1, 0, { id: 'accepted', nodes: [issue, current], edges: ['业务验收'],
     detail: <><p>{ticket.completion.reason}</p><Evidence items={ticket.completion.evidence}/></> })
   for (const [index, material] of (ticket.materials || []).entries()) {
     if (material.messageId) lanes.push({ id: 'material-' + index, nodes: [current, {
@@ -126,7 +126,7 @@ function TicketFlow({ ticket, topicTitle, sessionBindings }: { ticket: Ticket; t
 function TicketDetail({ id, scope }: { id: string; scope: string }) {
   const record = useRecord<Ticket>('tickets/' + encodeURIComponent(id) + '?trace=true')
   const ticket = record.data
-  const topic = useRecord<WorkbenchRow>(ticket?.topicId ? 'topics/' + encodeURIComponent(ticket.topicId) : '')
+  const issue = useRecord<WorkbenchRow>(ticket?.issueId ? 'issues/' + encodeURIComponent(ticket.issueId) : '')
   const params = new URLSearchParams({ ticketId: id, order: 'newest', limit: '20', trace: 'true' })
   const sessionBindings = usePages<SessionBinding>('session-bindings?' + params + '&preview=true')
   const internalEvents = usePages<InternalEvent>('internal-events?' + new URLSearchParams({ ticketId: id, order: 'newest', preview: 'true', limit: '20', trace: 'true' }))
@@ -139,8 +139,8 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
     <section className="panel ticket-overview">
       <div className="source-line"><ObjectAvatar kind="ticket" label="Ticket" href={sessionChatHref('ticket', id)} title="与当前 Ticket Session 对话"/>
         <span className="ticket-status"><CircleDot size={14}/>{stateLabel(ticket.status)}</span>
-        <a href={viewHref('topic', ticket.topicId)}>{topic.data?.title || ticket.topicId}<ChevronRight size={14}/></a></div>
-      <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{topicId:scope})}/></div>
+        <a href={viewHref('issue', ticket.issueId)}>{issue.data?.title || ticket.issueId}<ChevronRight size={14}/></a></div>
+      <div className="observable-actions"><CopyLink href={viewHref('ticket',id,{issueId:scope})}/></div>
       <h2>{ticket.title}</h2><p className="ticket-goal">{ticket.goal || '目标未记录'}</p>
       {ticket.currentSessionBindingId && <div className="ticket-links">
         <a href={recordLink('session-bindings', ticket.currentSessionBindingId)}>查看当前会话 →</a>
@@ -156,7 +156,7 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
       <div className="panel-heading"><h2 id="ticket-profile">执行配置</h2></div>
       <dl><ExecutionProfileFields profile={ticket.executionProfile}/></dl>
     </section>}
-    <TicketFlow ticket={ticket} topicTitle={topic.data?.title} sessionBindings={sessionBindings.data || []}/>
+    <TicketFlow ticket={ticket} issueTitle={issue.data?.title} sessionBindings={sessionBindings.data || []}/>
     <section className="panel"><div className="panel-heading"><h2>进展记录</h2><span>目标版本 {ticket.goalRevision ?? '未记录'}</span></div>
       {sessionBindings.error && <p role="alert" className="read-error">会话记录读取失败 · {sessionBindings.error}</p>}
       {!sessionBindings.data && !sessionBindings.error && <p className="empty">正在读取进展…</p>}
@@ -177,5 +177,5 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
   </article>
 }
 export default function TicketView({ query }: ViewProps) {
-  return <ObjectWorkspace view="ticket" query={query}>{id => <TicketDetail key={id} id={id} scope={query.get('topicId') || ''}/>}</ObjectWorkspace>
+  return <ObjectWorkspace view="ticket" query={query}>{id => <TicketDetail key={id} id={id} scope={query.get('issueId') || ''}/>}</ObjectWorkspace>
 }

@@ -114,7 +114,7 @@ test('selects and groups MCP metrics with matching filters', async ({ page }) =>
   const query = new URL(route.request().url()).searchParams
   requests.push(query)
   const id = query.get('metric')
-  const dimensions = query.get('groupBy') === 'tool' ? { tool: 'update_topic' } : { role: 'topic' }
+  const dimensions = query.get('groupBy') === 'tool' ? { tool: 'update_issue' } : { role: 'issue' }
   const result = id === 'process'
    ? defaultMetrics
    : [{ id, series: [{ dimensions, points: [[t(0), id === 'mcp_failure_rate' ? 0.25 : 0.5]] }] }]
@@ -132,19 +132,19 @@ test('selects and groups MCP metrics with matching filters', async ({ page }) =>
  await expect(page.getByRole('region', { name: 'MCP 调用率' })).toBeVisible()
  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ metric: 'mcp_rate', window: '1h', groupBy: 'role' })
  await page.getByRole('combobox', { name: '分组' }).selectOption('tool')
- await page.getByRole('combobox', { name: '角色' }).selectOption('topic')
- await page.getByRole('textbox', { name: '工具' }).fill('update_topic')
+ await page.getByRole('combobox', { name: '角色' }).selectOption('issue')
+ await page.getByRole('textbox', { name: '工具' }).fill('update_issue')
  await page.getByRole('textbox', { name: '结果' }).fill('ok')
  await page.getByRole('button', { name: '应用筛选' }).click()
- await expect(page.getByRole('list', { name: 'MCP 调用率时序' })).toContainText('update_topic')
+ await expect(page.getByRole('list', { name: 'MCP 调用率时序' })).toContainText('update_issue')
  await expect.poll(() => Object.fromEntries(requests.at(-1)!)).toEqual({
-  metric: 'mcp_rate', window: '1h', groupBy: 'tool', role: 'topic', tool: 'update_topic', outcome: 'ok',
+  metric: 'mcp_rate', window: '1h', groupBy: 'tool', role: 'issue', tool: 'update_issue', outcome: 'ok',
  })
  await selected.selectOption('mcp_failure_rate')
  await expect(page.getByLabel('MCP 失败率样本')).toContainText('25 %')
  await expect(page.getByRole('textbox', { name: '结果' })).toHaveCount(0)
  expect(Object.fromEntries(requests.at(-1)!)).toEqual({
-  metric: 'mcp_failure_rate', window: '1h', groupBy: 'tool', role: 'topic', tool: 'update_topic',
+  metric: 'mcp_failure_rate', window: '1h', groupBy: 'tool', role: 'issue', tool: 'update_issue',
  })
  await selected.selectOption('mcp_p95')
  await expect(page.getByLabel('MCP P95 耗时样本')).toContainText('0.5 秒')

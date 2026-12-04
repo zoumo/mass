@@ -152,7 +152,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	retired := b.State == "revoked"
 	if retired {
 		if req.Mode == "retry" || b.Role == "router" {
-			return r, b, spec, problem("failed_precondition", "retired bindings permit only Ticket Session or Topic settlement")
+			return r, b, spec, problem("failed_precondition", "retired bindings permit only Ticket Session or Issue settlement")
 		}
 		stopping := b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching")
 		if stopping {
@@ -427,13 +427,13 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 }
 
 func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
-	if b.Role == "topic" {
-		t, err := readTopic(ctx, tx, b.OwnerID)
+	if b.Role == "issue" {
+		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}
 		if t.SessionBindingID != b.ID {
-			return problem("stale_binding", "Topic has a newer binding")
+			return problem("stale_binding", "Issue has a newer binding")
 		}
 	}
 	if err := revokeBinding(ctx, tx, b.ID); err != nil {
@@ -445,15 +445,15 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		return err
 	}
 	r.ReplacementSessionBindingID = next.ID
-	if b.Role == "topic" {
-		if _, err := tx.ExecContext(ctx, "UPDATE topics SET body=json_set(body,'$.sessionBindingId',?) WHERE id=?", next.ID, b.OwnerID); err != nil {
+	if b.Role == "issue" {
+		if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=json_set(body,'$.sessionBindingId',?) WHERE id=?", next.ID, b.OwnerID); err != nil {
 			return storageError()
 		}
 	}
-	recipient := eventIdentity{Kind: b.Role, TopicID: b.OwnerID}
+	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
-	if b.Role == "topic" {
-		t, err := readTopic(ctx, tx, b.OwnerID)
+	if b.Role == "issue" {
+		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}

@@ -86,7 +86,7 @@ business errors and retries. Initialization and tool discovery contribute to
 the HTTP request metrics.
 
 Filter `POST /apis/mcp/core_tools` spans by `superagent.caller.id` and `superagent.role`.
-For a Ticket, use its Topic and SessionBinding IDs to follow role calls.
+For a Ticket, use its Issue and SessionBinding IDs to follow role calls.
 Tool attempt metrics are independent of trace sampling.
 
 ## Query process and Go runtime metrics

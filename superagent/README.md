@@ -1,7 +1,8 @@
 # Superagent
 
-Superagent Core routes Messages to Topics and coordinates Ticket Sessions through
-MASS. The DWS and GitHub Triggers collect Messages. Superagent Web reads Core state.
+Superagent Core routes Messages to Issues. Each Issue Session can execute work in
+its workspace, delegate parts to Ticket Sessions, and verify the overall result.
+The DWS and GitHub Triggers collect Messages. Superagent Web reads Core state.
 
 ## Start Core
 
@@ -31,7 +32,7 @@ MASS. The DWS and GitHub Triggers collect Messages. Superagent Web reads Core st
    Core lists the built-in Triggers as `not_managed`. Run
    `bin/superagent observe --help` for Core record queries.
 
-Omit `sessions` to use Claude for the Router Session, Codex for Topic Sessions,
+Omit `sessions` to use Claude for the Router Session, Codex for Issue Sessions,
 and a Codex Ticket template named `default`. Each Agent chooses its configured
 model and effort when those fields are omitted. Core creates the Router
 workspace at `<dataDir>/router-workspace` unless you specify a different path.
@@ -49,13 +50,13 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 31 in an empty `dataDir`. Earlier schemas require a fresh
-data directory. To restart a schema 31 instance,
+Core creates schema 32 in an empty `dataDir`. Earlier schemas require a fresh
+data directory. To restart a schema 32 instance,
 stop its current owner and start Core with the same `dataDir`. After `/readyz`
 succeeds, read a previously accepted receipt by `sourceMessageId` with the
 original Source and Account ID. If two Core installations share `massd`, give
 them distinct `sessions.namespace` values.
-For this contract upgrade, follow [Cut over to Tickets](../docs/upgrading.md#cut-over-to-tickets).
+For this contract upgrade, follow [Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
 For earlier releases, see [Core upgrades](../docs/upgrading.md#superagent-core-upgrades).
 
 For a fresh Trigger database or a restart, follow the
@@ -75,7 +76,7 @@ for the configuration below.
 
 ```mermaid
 flowchart LR
-    session["Topic or Ticket Session"]
+    session["Issue or Ticket Session"]
     subgraph coreHost["Core host · Superagent"]
         core["Core · embedded CUA MCP"]
     end
@@ -165,10 +166,10 @@ set `caFile` to the PEM certificate and configure the target to trust the CA.
 Relative file paths start at the Core or Compose YAML directory.
 
 Core injects the `superagent` HTTP MCP at `/apis/mcp/core_tools` for Router,
-Topic, and Ticket Sessions. With CUA enabled, Core injects the `cua-mcp` HTTP
-MCP at `/apis/mcp/cua` for Topic and Ticket. Call `list_computers` in a Topic or
+Issue, and Ticket Sessions. With CUA enabled, Core injects the `cua-mcp` HTTP
+MCP at `/apis/mcp/cua` for Issue and Ticket. Call `list_computers` in an Issue or
 Ticket Session and confirm the target ID appears. While CUA is enabled,
-Core sets `tools.restrictLocal` to `true` for Router, Topic, and Ticket
+Core sets `tools.restrictLocal` to `true` for Router, Issue, and Ticket
 Sessions. Check `status.effectiveTools.restrictLocal` on the attached MASS
 Session. Codex keeps the `apply_patch` exception when the native model
 exposes the tool.
@@ -178,7 +179,7 @@ See the [CUA tool reference](../extensions/cua/README.md). Upgrading from
 
 ## Scheduled tasks
 
-Topic Sessions manage their own scheduled tasks through MCP. For independent
+Issue Sessions manage their own scheduled tasks through MCP. For independent
 tasks and triggering from a local script or CLI, use the Core admin token
 and connect directly to Core. Independent schedules produce Router events.
 Events remain pending while the Router is unavailable.
@@ -257,7 +258,7 @@ shutdown, Core cancels the active check and closes its Session before
 stopping embedded MASS.
 
 Open **Watchdog** at `/console/watchdog` to see the latest scheduled check.
-Use the Topic and Ticket links to review the result in context. Core starts
+Use the Issue and Ticket links to review the result in context. Core starts
 with an empty snapshot after a restart.
 
 ## Run the stack with Compose
@@ -346,9 +347,9 @@ bin/superagent observe status
 bin/superagent observe trigger-messages --thread-id 'dws:example'
 bin/superagent observe router-messages --message-id mass-m1
 bin/superagent observe outbox-messages --message-id mass-m1
-bin/superagent observe topic-activity mass-t1 --filter message
-bin/superagent observe tickets mass-t1-t1
-bin/superagent observe reports mass-t1-t1-r1 --ticket-id mass-t1-t1
+bin/superagent observe issue-activity mass-i1 --filter message
+bin/superagent observe tickets mass-i1-t1
+bin/superagent observe reports mass-i1-t1-r1 --ticket-id mass-i1-t1
 ```
 
 See [the Core API](API.md) for the HTTP resource contract and

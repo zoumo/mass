@@ -3,23 +3,23 @@ import { routing as endpoint } from './endpoints.mjs'
 
 type Event = { id: string; kind: string; ticketId?: string; reportId?: string; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
 
-test('Topic activity opens source facts, pages both categories and restores the filter', async ({ page, request }, info) => {
-  const topics = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
-  const topic = topics.items.find((t: {title: string}) => t.title === 'Observer routing Topic')
-  const activityURL = endpoint + `/apis/core/v1/topics/${topic.id}/activity?`
+test('Issue activity opens source facts, pages both categories and restores the filter', async ({ page, request }, info) => {
+  const issues = await (await request.get(endpoint + '/apis/core/v1/issues')).json()
+  const issue = issues.items.find((t: {title: string}) => t.title === 'Observer routing Issue')
+  const activityURL = endpoint + `/apis/core/v1/issues/${issue.id}/activity?`
   const all: Event[] = (await (await request.get(activityURL + '&limit=200')).json()).items
   const pageSize = 10
   expect(all.length).toBeGreaterThan(pageSize)
   const methods = new Set<string>()
   page.on('request', req => { if (req.url().includes('/v1/')) methods.add(req.method()) })
   await page.setViewportSize({width:1360,height:900})
-  await page.goto(endpoint + '/console/topic?id=' + topic.id)
+  await page.goto(endpoint + '/console/issue?id=' + issue.id)
   await page.getByRole('button', {name:'暂停自动刷新'}).click()
-  const detail = page.getByRole('article', {name:'当前 Topic'})
+  const detail = page.getByRole('article', {name:'当前 Issue'})
   const feed = detail.getByRole('region', {name:'活动流',exact:true})
-  const rows = feed.locator('.topic-feed > li')
-  await expect(detail.getByRole('heading', {name:topic.title})).toBeVisible()
-  await expect(detail.locator('.topic-goal')).toContainText(topic.goal)
+  const rows = feed.locator('.issue-feed > li')
+  await expect(detail.getByRole('heading', {name:issue.title})).toBeVisible()
+  await expect(detail.locator('.issue-goal')).toContainText(issue.goal)
   await expect(rows).toHaveCount(pageSize)
   await expect(rows.locator('time')).toHaveCount(pageSize)
   expect(await rows.locator('time').evaluateAll(nodes => nodes.map(n => n.getAttribute('datetime')))).toEqual(all.slice(0,pageSize).map(e => e.at))
@@ -27,11 +27,11 @@ test('Topic activity opens source facts, pages both categories and restores the 
   await expect(rows).toHaveCount(all.length)
   expect(await rows.evaluateAll(nodes => nodes.map(n => n.getAttribute('data-kind')))).toEqual(all.map(e => e.kind))
   await page.evaluate(() => window.scrollTo(0,0))
-  await page.screenshot({path:info.outputPath('topic-mixed-desktop.png'),animations:'disabled'})
+  await page.screenshot({path:info.outputPath('issue-mixed-desktop.png'),animations:'disabled'})
 
   const filter = feed.getByRole('navigation', {name:'筛选活动'})
   await filter.getByRole('link', {name:'消息',exact:true}).click()
-  const returned = rows.filter({has: page.locator('summary strong', {hasText:'Topic 退回'})})
+  const returned = rows.filter({has: page.locator('summary strong', {hasText:'Issue 退回'})})
   await returned.locator('summary').focus()
   await page.keyboard.press('Enter')
   await expect(returned.getByText('Observer return reason')).toBeVisible()
@@ -39,7 +39,7 @@ test('Topic activity opens source facts, pages both categories and restores the 
   const messageId = all.find(e=>e.kind==='route_request')!.messageId
   await expect(returned.getByRole('link',{name:'查看此消息'})).toHaveAttribute('href',new RegExp(messageId!))
   await expect(returned.getByRole('link',{name:'查看原事件'})).toBeVisible()
-  await page.screenshot({path:info.outputPath('topic-return.png'),fullPage:true,animations:'disabled'})
+  await page.screenshot({path:info.outputPath('issue-return.png'),fullPage:true,animations:'disabled'})
   await expect(rows.filter({hasText:'Session 已受理'}).first()).toBeVisible()
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect(returned.getByText('Observer return reason')).toBeVisible()
@@ -80,32 +80,32 @@ test('Topic activity opens source facts, pages both categories and restores the 
   await expect(feed.locator('li[data-kind=report_submitted]').first()).toBeVisible()
   await page.evaluate(() => window.scrollTo(0,0))
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
-  await page.screenshot({path:info.outputPath('topic-ticket-narrow.png'),animations:'disabled'})
+  await page.screenshot({path:info.outputPath('issue-ticket-narrow.png'),animations:'disabled'})
   await detail.getByRole('link',{name:'查看 Session'}).click()
   await expect(page.getByRole('dialog')).toContainText('MASS Session')
   expect([...methods]).toEqual(['GET'])
 })
 
-test('Topic activity retries a failed read without reporting an empty history', async ({page,request}) => {
-  const {items:[topic]} = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
-  await page.route('**/apis/core/v1/topics/*/activity?**', route=>route.fulfill({status:503,body:'{}'}))
-  await page.goto(endpoint + '/console/topic?id=' + topic.id)
+test('Issue activity retries a failed read without reporting an empty history', async ({page,request}) => {
+  const {items:[issue]} = await (await request.get(endpoint + '/apis/core/v1/issues')).json()
+  await page.route('**/apis/core/v1/issues/*/activity?**', route=>route.fulfill({status:503,body:'{}'}))
+  await page.goto(endpoint + '/console/issue?id=' + issue.id)
   const feed = page.getByRole('region',{name:'活动流',exact:true})
   await expect(feed.getByRole('alert')).toContainText('503')
   await expect(feed.getByText('暂无活动记录')).toHaveCount(0)
-  await page.unroute('**/apis/core/v1/topics/*/activity?**')
+  await page.unroute('**/apis/core/v1/issues/*/activity?**')
   await page.getByRole('button',{name:'刷新',exact:true}).click()
-  await expect(feed.locator('.topic-feed li').first()).toBeVisible()
+  await expect(feed.locator('.issue-feed li').first()).toBeVisible()
   await expect(feed.getByRole('alert')).toHaveCount(0)
 })
 
 
 for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] as const) {
-  test(`Topic navigation shows persisted delivery and Ticket flows (${screen})`, async ({ page,request },info) => {
-    const topics = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
-    const topic = topics.items.find((item: {title:string}) => item.title === 'Observer routing Topic')
+  test(`Issue navigation shows persisted delivery and Ticket flows (${screen})`, async ({ page,request },info) => {
+    const issues = await (await request.get(endpoint + '/apis/core/v1/issues')).json()
+    const issue = issues.items.find((item: {title:string}) => item.title === 'Observer routing Issue')
     const facts = async (filter: string): Promise<Event[]> => {
-      const response = await request.get(endpoint + `/apis/core/v1/topics/${topic.id}/activity?` + new URLSearchParams({filter,limit:'10'}))
+      const response = await request.get(endpoint + `/apis/core/v1/issues/${issue.id}/activity?` + new URLSearchParams({filter,limit:'10'}))
       expect(response.ok()).toBe(true)
       return (await response.json()).items
     }
@@ -116,7 +116,7 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     const observed = new Set<string>()
     page.on('request', req => {
       const url = new URL(req.url())
-      if (url.pathname === `/apis/core/v1/topics/${topic.id}/activity` && !url.searchParams.has('view')) {
+      if (url.pathname === `/apis/core/v1/issues/${issue.id}/activity` && !url.searchParams.has('view')) {
         observed.add(url.searchParams.get('filter') || 'all')
         expect(req.method()).toBe('GET')
         expect(Number(url.searchParams.get('limit'))).toBeLessThanOrEqual(10)
@@ -124,12 +124,12 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     })
     await page.setViewportSize({width,height})
     await page.goto(endpoint + '/console/')
-    await page.getByRole('navigation',{name:'观察视角'}).getByRole('link',{name:'Topic',exact:true}).click()
-    const list = page.getByRole('complementary',{name:'最近的 Topic'})
-    await expect(page.getByRole('region',{name:'Topic 活动流程'})).toBeVisible()
-    if (screen === 'narrow') await page.getByRole('link',{name:'返回 Topic 列表'}).click()
-    await list.getByRole('link',{name:new RegExp(topic.title)}).click()
-    const graph = page.getByRole('region',{name:'Topic 活动流程'})
+    await page.getByRole('navigation',{name:'观察视角'}).getByRole('link',{name:'Issue',exact:true}).click()
+    const list = page.getByRole('complementary',{name:'最近的 Issue'})
+    await expect(page.getByRole('region',{name:'Issue 活动流程'})).toBeVisible()
+    if (screen === 'narrow') await page.getByRole('link',{name:'返回 Issue 列表'}).click()
+    await list.getByRole('link',{name:new RegExp(issue.title)}).click()
+    const graph = page.getByRole('region',{name:'Issue 活动流程'})
     const lane = (event: Event) => graph.locator('[data-flow-id="' + event.id + '"]')
     await expect(lane(received).locator('.flow-edge')).toContainText('投递')
     await expect(lane(received).locator('.flow-message')).toHaveAttribute('href',new RegExp(received.messageId!))
@@ -144,7 +144,7 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     await expect(lane(report).locator('.flow-report')).toHaveAttribute('href', `/console/?view=reports&id=${report.reportId}&ticketId=${report.ticketId}`)
     await expect(lane(report).locator('.flow-ticket')).toHaveAttribute('href',new RegExp(report.ticketId!))
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
-    await graph.screenshot({path:info.outputPath('topic-graph-' + screen + '.png'),animations:'disabled'})
+    await graph.screenshot({path:info.outputPath('issue-graph-' + screen + '.png'),animations:'disabled'})
     await lane(returned).getByText('展开记录').focus()
     await page.keyboard.press('Enter')
     await expect(lane(returned).getByText('Observer return reason')).toBeVisible()
@@ -163,17 +163,17 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
   })
 }
 
-test('Topic diagram retains the working category when a preview read fails', async ({page,request}) => {
-  const {items} = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
-  const topic = items.find((item: {title:string}) => item.title === 'Observer routing Topic')
-  await page.route('**/apis/core/v1/topics/*/activity?**', route => new URL(route.request().url()).searchParams.get('filter') === 'message'
+test('Issue diagram retains the working category when a preview read fails', async ({page,request}) => {
+  const {items} = await (await request.get(endpoint + '/apis/core/v1/issues')).json()
+  const issue = items.find((item: {title:string}) => item.title === 'Observer routing Issue')
+  await page.route('**/apis/core/v1/issues/*/activity?**', route => new URL(route.request().url()).searchParams.get('filter') === 'message'
     ? route.fulfill({status:503,body:'{}'}) : route.continue())
-  await page.goto(endpoint + '/console/topic?id=' + topic.id)
-  const graph = page.getByRole('region',{name:'Topic 活动流程'})
+  await page.goto(endpoint + '/console/issue?id=' + issue.id)
+  const graph = page.getByRole('region',{name:'Issue 活动流程'})
   await expect(graph).toContainText('消息 读取失败（HTTP 503）')
   await expect(graph.locator('.flow-ticket').first()).toBeVisible()
   await expect(graph.getByText('暂无消息活动记录')).toHaveCount(0)
-  await page.unroute('**/apis/core/v1/topics/*/activity?**')
+  await page.unroute('**/apis/core/v1/issues/*/activity?**')
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect(graph.locator('.flow-message').first()).toBeVisible()
   await expect(graph).not.toContainText('HTTP 503')

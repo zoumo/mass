@@ -99,15 +99,15 @@ func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	const total = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_topic"}[5m]))`
-	const failed = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_topic",superagent_outcome!="ok"}[5m]))`
+	const total = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_issue"}[5m]))`
+	const failed = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_issue",superagent_outcome!="ok"}[5m]))`
 	cases := []struct {
 		name, query, expression, id string
 		dimensions                  map[string]string
 	}{
 		{"cpu by service", "metric=cpu&groupBy=service&service=massd&instance=first", `sum by (service_name) (rate(process_cpu_time{service_name="massd",service_instance_id="first"}[5m]))`, "cpu", map[string]string{"service": "massd"}},
-		{"action rate", "metric=mcp_rate&groupBy=action&role=topic&tool=update_topic&outcome=ok", `sum by (superagent_action) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_role="topic",superagent_tool="update_topic",superagent_outcome="ok"}[5m]))`, "mcp_rate", map[string]string{"action": "edit"}},
-		{"failure denominator", "metric=mcp_failure_rate&groupBy=role&tool=update_topic", "(" + failed + " or (0 * " + total + ")) / (" + total + " > 0)", "mcp_failure_rate", map[string]string{"role": "topic"}},
+		{"action rate", "metric=mcp_rate&groupBy=action&role=issue&tool=update_issue&outcome=ok", `sum by (superagent_action) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_role="issue",superagent_tool="update_issue",superagent_outcome="ok"}[5m]))`, "mcp_rate", map[string]string{"action": "edit"}},
+		{"failure denominator", "metric=mcp_failure_rate&groupBy=role&tool=update_issue", "(" + failed + " or (0 * " + total + ")) / (" + total + " > 0)", "mcp_failure_rate", map[string]string{"role": "issue"}},
 		{"histogram P95", "metric=mcp_p95&groupBy=outcome&action=edit", `histogram_quantile(0.95, sum by (le, superagent_outcome) (rate(superagent_mcp_tool_duration_bucket{service_name="superagent-core",superagent_action="edit"}[5m])))`, "mcp_p95", map[string]string{"outcome": "ok"}},
 		{"total", "metric=mcp_rate&groupBy=all", `sum(rate(superagent_mcp_tool_duration_count{service_name="superagent-core"}[5m]))`, "mcp_rate", map[string]string{}},
 	}
@@ -119,7 +119,7 @@ func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
 				}
 				start := r.URL.Query().Get("start")
 				_, _ = fmt.Fprintf(w, `{"status":"success","data":{"resultType":"matrix","result":[
-{"metric":{"service_name":"massd","service_instance_id":"first","superagent_role":"topic","superagent_action":"edit","superagent_outcome":"ok","trace_id":"private"},"values":[[%s,"0.5"]]}
+{"metric":{"service_name":"massd","service_instance_id":"first","superagent_role":"issue","superagent_action":"edit","superagent_outcome":"ok","trace_id":"private"},"values":[[%s,"0.5"]]}
 ]}}`, start)
 			}))
 			t.Cleanup(upstream.Close)

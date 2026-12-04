@@ -23,7 +23,7 @@ func seedCUABindings(t *testing.T, store *Store) {
 	count, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, count)
-	for _, role := range []string{"topic", "ticket"} {
+	for _, role := range []string{"issue", "ticket"} {
 		binding := SessionBinding{ID: role, Role: role, State: "ready"}
 		body, err := json.Marshal(binding)
 		require.NoError(t, err)
@@ -88,13 +88,13 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 		require.Equal(t, tc.code, status)
 		require.Empty(t, session)
 	}
-	topic := initializeCUA(t, endpoint, "topic")
-	secondTopic := initializeCUA(t, endpoint, "topic")
+	issue := initializeCUA(t, endpoint, "issue")
+	secondIssue := initializeCUA(t, endpoint, "issue")
 	ticket := initializeCUA(t, endpoint, "ticket")
-	require.NotEqual(t, topic, secondTopic)
-	require.NotEqual(t, secondTopic, ticket)
+	require.NotEqual(t, issue, secondIssue)
+	require.NotEqual(t, secondIssue, ticket)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		status, _, _ := sendCUA(t, endpoint, method, "ticket", topic, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+		status, _, _ := sendCUA(t, endpoint, method, "ticket", issue, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
 		require.Equal(t, http.StatusForbidden, status, "%s", method)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -104,8 +104,8 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(cuaSessionHeader, topic)
-	req.Header.Set("Authorization", "Bearer topic-fixture-token")
+	req.Header.Set(cuaSessionHeader, issue)
+	req.Header.Set("Authorization", "Bearer issue-fixture-token")
 	httpFinished := make(chan error, 1)
 	go func() {
 		response, err := http.DefaultClient.Do(req)
@@ -119,7 +119,7 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("CUA tool call did not reach the Relay")
 	}
-	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "topic", topic, "")
+	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "issue", issue, "")
 	require.Equal(t, http.StatusNoContent, status, "%s", body)
 	select {
 	case <-callCanceled:
@@ -127,7 +127,7 @@ func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
 		t.Fatal("closing the MCP session did not cancel the Relay request")
 	}
 	require.NoError(t, <-httpFinished)
-	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "topic", topic, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "issue", issue, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
 	require.Equal(t, http.StatusNotFound, status)
 
 	streamCtx, cancelStream := context.WithTimeout(t.Context(), 3*time.Second)

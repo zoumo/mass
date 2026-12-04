@@ -3,8 +3,8 @@ import { fixtureOrigin, fixtureTriggerHeaders, routing } from './endpoints.mjs'
 
 
 type Message = { id: string; sourceMessageId: string; eventId: string }
-type InternalEvent = { event_id: string; createdAt: string; kind: string; topicId?: string; returnedEventId?: string; body?: string }
-type RouterRow = { id: string; state: string; activityAt: string; activityId: string; targets: { id: string; topicId: string; reason: string }[] }
+type InternalEvent = { event_id: string; createdAt: string; kind: string; issueId?: string; returnedEventId?: string; body?: string }
+type RouterRow = { id: string; state: string; activityAt: string; activityId: string; targets: { id: string; issueId: string; reason: string }[] }
 async function list<T>(request: APIRequestContext, url: string): Promise<T[]> {
   const result = await request.get(url)
   expect(result.ok()).toBeTruthy()
@@ -24,7 +24,7 @@ test('Router lists distinct Messages with a stable cursor while a new Message ar
   await expect(rows.first()).toContainText('待决策')
   const flow = page.getByRole('region', { name: 'Router 处理流程' })
   await expect(flow.locator('.flow-state').first()).toHaveText(/待决策/)
-  await expect(flow.locator('.flow-topic')).toHaveCount(0)
+  await expect(flow.locator('.flow-issue')).toHaveCount(0)
   const insert = await request.post('/apis/core/v1/trigger-messages', {
     headers: fixtureTriggerHeaders,
     data: { operationId: 'router-browser-insert', message: {
@@ -78,10 +78,10 @@ test('Router connects each target and return reason to its source event', async 
   await expect(row).toContainText('已分发')
   await expect(row.locator('.router-brief')).toHaveCount(2)
   for (const target of summary.targets) {
-    const branch = row.locator('.router-brief').filter({ has: page.locator(`a[href*="${target.topicId}"]`) })
+    const branch = row.locator('.router-brief').filter({ has: page.locator(`a[href*="${target.issueId}"]`) })
     const fact = internalEvents.find(d => d.event_id === target.id)!
     await expect(branch).toContainText(fact.body!)
-    expect(fact.topicId).toBe(target.topicId)
+    expect(fact.issueId).toBe(target.issueId)
   }
   await expect(row.locator('time')).toHaveAttribute('datetime', internalEvents.find(d => d.event_id === summary.activityId)!.createdAt)
   expect(requests.filter(path => path.endsWith('/routing-events'))).toHaveLength(0)
@@ -112,13 +112,13 @@ test('Router connects each target and return reason to its source event', async 
   await page.goBack()
   await expect(history).toBeVisible()
   await row.locator('.router-brief a').first().click()
-  await expect(page).toHaveURL(new RegExp('/console/topic\\?id=' + summary.targets[0].topicId))
+  await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + summary.targets[0].issueId))
   await page.goBack()
   await expect(history).toBeVisible()
   await page.reload()
   await expect(history).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(row).toContainText('两个 Topic 各自核对')
+  await expect(row).toContainText('两个 Issue 各自核对')
   await page.screenshot({ path: testInfo.outputPath('router-narrow.png'), animations: 'disabled' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await toggle.focus()
@@ -170,7 +170,7 @@ for (const [size, width, height] of [['desktop', 1360, 900], ['narrow', 390, 844
     if (await expand.count()) await expand.click()
     for (const target of record.targets) {
       const lane = flow.locator(`[data-flow-id="${target.id}"]`)
-      await expect(lane.locator('.flow-topic')).toHaveAttribute('href', new RegExp(target.topicId))
+      await expect(lane.locator('.flow-issue')).toHaveAttribute('href', new RegExp(target.issueId))
       await expect(lane.locator('.flow-edge').last()).toContainText(target.reason)
     }
     const row = page.locator(`[data-message-id="${partial.id}"]`)
@@ -181,8 +181,8 @@ for (const [size, width, height] of [['desktop', 1360, 900], ['narrow', 390, 844
     await lane.getByText('展开记录', { exact: true }).click()
     await expect(lane.getByRole('link', { name: /事件记录/ })).toHaveAttribute('href', new RegExp(record.targets[1].id))
     await expect(flow.locator('.flow-message').first()).toHaveAttribute('href', new RegExp(partial.id))
-    await lane.locator('.flow-topic').click()
-    await expect(page).toHaveURL(new RegExp('/console/topic\\?id=' + record.targets[1].topicId))
+    await lane.locator('.flow-issue').click()
+    await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + record.targets[1].issueId))
     await page.goBack()
     await expect(flow).toContainText('当前消息')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)

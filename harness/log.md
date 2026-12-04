@@ -2,6 +2,8 @@
 
 ## 2026-12-05
 
+- [Superagent 测试分层](adr/0005-superagent-test-layers.md)中的引用回复示例由 Issue 接收路由、管理 Ticket 并验收 Report。
+
 - [Superagent 测试分层](adr/0005-superagent-test-layers.md)中的引用回复示例使用 Ticket 表示 Topic 委派的工作。
 
 ## 2026-12-03

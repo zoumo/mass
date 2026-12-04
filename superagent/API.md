@@ -48,7 +48,7 @@ schemas.
   Event commit together. The receipt's `eventId` is readable at
   `GET /apis/core/v1/internal-events/{eventId}`. Zero or multiple Thread
   subscriptions enqueue `route_request` to Router; exactly one enqueues
-  `routed_message` to that Topic. Initial status is `pending` and becomes `sent`
+  `routed_message` to that Issue. Initial status is `pending` and becomes `sent`
   after `massd` accepts the Session input.
 - **Deduplication**: Admission deduplicates by `(Source, Account ID, sourceMessageId)`.
   Duplicate intake returns the original receipt with `duplicate: true`. Changing
@@ -91,8 +91,8 @@ schemas):
 | Router view | `/apis/core/v1/trigger-messages?view=router` |
 | Outbox history | `/apis/core/v1/outbox-messages[/{outboxId}]` |
 | Threads | `/apis/core/v1/threads[/{threadId}]` |
-| Topics | `/apis/core/v1/topics[/{topicId}]` |
-| Topic activity and conversation | `/apis/core/v1/topics/{topicId}/activity` |
+| Issues | `/apis/core/v1/issues[/{issueId}]` |
+| Issue activity and conversation | `/apis/core/v1/issues/{issueId}/activity` |
 | Tickets | `/apis/core/v1/tickets[/{ticketId}]` |
 | Current Ticket facts | `/apis/core/v1/tickets/{ticketId}?view=summary` |
 | Ticket Report | `/apis/core/v1/tickets/{ticketId}/reports/{reportId}` |
@@ -104,7 +104,7 @@ schemas):
 | Performance | `/apis/core/v1/telemetry/performance` |
 | Watchdog | `/apis/core/v1/watchdog` |
 
-Percent-encode `threadId` as one path segment. Topic and Ticket details include PR
+Percent-encode `threadId` as one path segment. Issue and Ticket details include PR
 links, Thread details include subscriptions, and Trigger Message details include
 routing relations.
 
@@ -128,7 +128,7 @@ Core redirects `/` to `/console/` and serves Superagent Web assets under
 
 ### Session chat
 
-Topic and Ticket avatars open their current Session; anyone able to
+Issue and Ticket avatars open their current Session; anyone able to
 reach Superagent Web can use Session chat. Core verifies the current binding and
 MASS Session identity through its configured MASS client on each request.
 
@@ -149,7 +149,7 @@ credential redaction to chat responses.
 ### Telemetry and resource associations
 
 `trace=true` includes saved Trace associations on supported Core resource reads.
-Topic activity timelines include associations per event, and Tickets carry a
+Issue activity timelines include associations per event, and Tickets carry a
 creation Trace link when saved.
 
 - `GET /apis/core/v1/telemetry/traces/{traceId}` queries `traceQuery` for a
@@ -178,24 +178,24 @@ creation Trace link when saved.
   and forward filtered browser data using Core's exporter settings. See
   [Enable Superagent Web telemetry](telemetry/README.md#enable-superagent-web-telemetry).
 
-### Topic activity and conversation
+### Issue activity and conversation
 
-`GET /apis/core/v1/topics/{topicId}/activity` merges routing events and saved
+`GET /apis/core/v1/issues/{issueId}/activity` merges routing events and saved
 Ticket facts in descending `(at, id)` order (`filter=all|message|ticket`, `limit`
-1–200 default 20, `nextCursor` bound to Topic, filter, and watermark). Each row
+1–200 default 20, `nextCursor` bound to Issue, filter, and watermark). Each row
 identifies its source record; `ticket_snapshot` reflects saved state at
 `updatedAt`, and lifecycle entries use saved transition timestamps.
 
-`GET /apis/core/v1/topics?view=conversation` orders Topics by latest conversation
-message (newest first, then Topics without messages by creation time newest
-first, tie-breaking by Topic ID descending) and supports `search` on title or ID.
-`GET /apis/core/v1/topics/{topicId}/activity?view=conversation` lists the
+`GET /apis/core/v1/issues?view=conversation` orders Issues by latest conversation
+message (newest first, then Issues without messages by creation time newest
+first, tie-breaking by Issue ID descending) and supports `search` on title or ID.
+`GET /apis/core/v1/issues/{issueId}/activity?view=conversation` lists the
 conversation timeline in descending `(at, id)` order with `filter` in `all`,
 `router_routed`, `thread_direct`, `ticket_created`, `ticket_session_dispatch`, or
 `report`:
 
 - Ingress rows identify the saved Message, event, and optional `threadId`. Ticket
-  creation appears on the timeline while Topic list ordering uses conversation
+  creation appears on the timeline while Issue list ordering uses conversation
   messages.
 - Dispatch rows identify the event, Ticket, recipient `sessionBindingId`, and
   `dispatchKind` (startup, continuation, goal notification, context supplement).
@@ -208,7 +208,7 @@ conversation timeline in descending `(at, id)` order with `filter` in `all`,
 
 `GET /livez` checks Core liveness; `GET /readyz` checks admission and database
 access (`503` when admission is closed). `GET /status` returns Core (Router
-preparation, Topic/Ticket states, unknown native stops/echoes, Internal Event and
+preparation, Issue/Ticket states, unknown native stops/echoes, Internal Event and
 Outbox counts, `core.scheduledTaskStates`), `massd`, and built-in GitHub/DWS
 Trigger states (`not_managed` in standalone Core; observed in Compose). An
 unavailable component can make `/status` report `degraded` while `/readyz` stays
@@ -223,8 +223,8 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 
 - **Projections**: Router is `not_started` (when execution is omitted) or its
   persisted `pending`/`ready`/`blocked` preparation state. Messages expose
-  `routing: {round,state}` plus source reception/return relations (Topic-role
-  queries omit other Topics' relations). Thread details expose `id`, `createdAt`,
+  `routing: {round,state}` plus source reception/return relations (Issue-role
+  queries omit other Issues' relations). Thread details expose `id`, `createdAt`,
   and `lastMessageAt` (`null` before first source input). SessionBindings expose
   role, owner, generation, workspace, namespace/name, `runtimeRef`, `model`,
   optional `effort`, Session IDs, preparation state/error, and next attempt time
@@ -232,9 +232,9 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   recipient, content references, status, and Session acceptance timestamp.
 - **Pagination and filters**: Lists return `{"items":[...],"nextCursor":"opaque"}`
   with default `limit` 50 (range 1–200). Supply one parent filter at a time:
-  `threadId` (Trigger Messages, Outbox), `topicId` (Tickets, Outbox), `ticketId`
-  (SessionBindings, Internal Events), or `messageId` (Tickets across Topics,
-  Internal Events, Outbox). Message-filtered Ticket/Event previews include Topic
+  `threadId` (Trigger Messages, Outbox), `issueId` (Tickets, Outbox), `ticketId`
+  (SessionBindings, Internal Events), or `messageId` (Tickets across Issues,
+  Internal Events, Outbox). Message-filtered Ticket/Event previews include Issue
   names, and Event previews mark goal updates with `goalUpdate` and target
   revision. Supported lists accept `preview=true` (240-char Message/reply
   previews). Cursors bind collection, filter, order, and first-page sequence
@@ -283,15 +283,15 @@ token from `<dataDir>/credentials/admin.token`:
 
 Recovery modes:
 
-- `retry`: Targets a current blocked Router, Topic, or Ticket binding after the
+- `retry`: Targets a current blocked Router, Issue, or Ticket binding after the
   operator records checked facts and accepts possible duplication. Core verifies
   Session identity/spec through `massd`, closes an applied online owner and
   verifies offline readback before resuming (or resumes an already offline/unknown
   Session on the same authority without recording a close; unconfirmed prior
   ownership fences future replacement), and reschedules unknown input under
   normal `massd` admission. Seeing `idle` alone is insufficient.
-- `settle`: Releases a retired Ticket or Topic binding so the next explicit Ticket
-  start or Topic generation can proceed. On macOS/Linux, Core prefers reusing an
+- `settle`: Releases a retired Ticket or Issue binding so the next explicit Ticket
+  start or Issue generation can proceed. On macOS/Linux, Core prefers reusing an
   identity-checked local Claude Session after verified offline close, atomically
   publishing the next-generation credential at the same path before resuming.
   During normal Ticket dispatch, if `massd` reports `session_recovery_missing`
@@ -300,7 +300,7 @@ Recovery modes:
 - `replace`: Requests a fresh Session after verified release (retiring a current
   Ticket binding and scheduling a fresh one, recording release policy for a
   retired Ticket binding, or preserving valid unsubmitted facts and enqueuing a
-  recovery notification for Router/Topic). Sent Internal Events keep their
+  recovery notification for Router/Issue). Sent Internal Events keep their
   original IDs and timestamps.
 
 For Codex Sessions, closing releases only the SDK attachment to the shared app
@@ -340,7 +340,7 @@ IANA time zones; Core skips missing DST wall-clock times and uses the first
 occurrence of repeated times. A valid past `once.runAt` is eligible on the next
 scan when created online. `active` tasks carry `nextRunAt`; pausing clears it,
 and restart/resume skips elapsed times. One-time tasks become `completed` when
-accepted, skipped, or when their Topic closes (`completed` reflects scheduling;
+accepted, skipped, or when their Issue closes (`completed` reflects scheduling;
 follow the Internal Event for delivery).
 
 ### Operator HTTP API
@@ -352,7 +352,7 @@ tasks immediately:
 
 | Method and path | Behavior |
 | --- | --- |
-| `GET`/`HEAD /apis/core/v1/scheduled-tasks` | List tasks; filter by `ownerType=topic` with `ownerId`. |
+| `GET`/`HEAD /apis/core/v1/scheduled-tasks` | List tasks; filter by `ownerType=issue` with `ownerId`. |
 | `POST /apis/core/v1/scheduled-tasks` | Create a task with `operationId`, `schedule`, and `content`. |
 | `GET`/`HEAD /apis/core/v1/scheduled-tasks/{scheduledTaskId}` | Read a task definition. |
 | `PATCH /apis/core/v1/scheduled-tasks/{scheduledTaskId}` | Supply `expectedRevision` and `schedule`, `content`, or `status`. |
@@ -361,21 +361,21 @@ tasks immediately:
 | `GET`/`HEAD /apis/core/v1/scheduled-tasks/{scheduledTaskId}/trigger-messages` | List task messages (including for deleted tasks; unknown ID returns 404). |
 | `GET`/`HEAD /apis/core/v1/trigger-messages?scheduledTaskId=…` | Filter Trigger Messages by task (combinable with `source=core:scheduled-task`). |
 
-For Topic MCP task tools, see [Scheduled tasks (Topic MCP)](docs/role-mcp.md#scheduled-tasks-topic-mcp).
+For Issue MCP task tools, see [Scheduled tasks (Issue MCP)](docs/role-mcp.md#scheduled-tasks-issue-mcp).
 For CLI usage, run `bin/superagent scheduled-tasks --help` or see
 [Scheduled tasks](README.md#scheduled-tasks).
 
 ## Pull request registration and subscriptions
 
-Register PR URLs with a Topic through `update_topic.pullRequests.add` or with
-the owning Topic through `update_ticket.pullRequests.add`. Core checks the
-caller's scope and commits links, Threads, Topic subscriptions, and any Ticket
-changes in one transaction. A registration by itself only changes the Topic.
-Each new link gets the next Topic-local ID (for example, `mass-t2-pr1`).
-Repeating a canonical URL in a Topic reuses its link and subscription.
+Register PR URLs with an Issue through `update_issue.pullRequests.add` or with
+the owning Issue through `update_ticket.pullRequests.add`. Core checks the
+caller's scope and commits links, Threads, Issue subscriptions, and any Ticket
+changes in one transaction. A registration by itself only changes the Issue.
+Each new link gets the next Issue-local ID (for example, `mass-i2-pr1`).
+Repeating a canonical URL in an Issue reuses its link and subscription.
 
-Read links in registration order in `GET /apis/core/v1/topics/{topicId}` or
-in Topic MCP with `get_topic(include: ["pullRequests"])`.
+Read links in registration order in `GET /apis/core/v1/issues/{issueId}` or
+in Issue MCP with `get_issue(include: ["pullRequests"])`.
 
 Each entry must be an absolute HTTP(S) PR URL without embedded credentials; Core
 stores it verbatim as both `canonicalUrl` and `threadId`, so callers must match
@@ -384,10 +384,10 @@ the Trigger's Thread ID normalization. For public GitHub, use
 decimal without leading zeros, no trailing slash, port, query, fragment, or
 comment permalink).
 
-Admission with one subscription routes directly to that Topic; zero or multiple
+Admission with one subscription routes directly to that Issue; zero or multiple
 subscriptions route to Router. Registering after earlier Messages reuses their
 Thread and preserves prior routing history. PR registration does not scan
-Reports, source updates do not implicitly change Ticket/Topic states, and
+Reports, source updates do not implicitly change Ticket/Issue states, and
 cancellation leaves PR links and subscriptions intact.
 
 ## Message replies
@@ -395,24 +395,24 @@ cancellation leaves PR links and subscriptions intact.
 `send_reply` atomically creates one pending Outbox item (`markdown` or `options`
 content; retry with the same `operationId` and parameters to retrieve the same
 item). Router supplies one explicit `messageId` or the distinct `messageIds` of
-its current routing input; Topic supplies an explicit associated Message or omits
+its current routing input; Issue supplies an explicit associated Message or omits
 it to target its oldest associated Message (ordered by `receivedAt` then SQLite
 acceptance sequence). Ticket Sessions cannot send replies. Missing/out-of-scope
 targets or Messages without a `replyTarget` fail.
 
 An Outbox item carries `id`, `messageId`, `content`, `status` (`pending`, `sent`,
-or `failed`), and optional `receipt` and `blockerRef`. A Topic (not Router) may
+or `failed`), and optional `receipt` and `blockerRef`. An Issue (not Router) may
 set `blockerRef: {ticketId, blockerId}` for one open human blocker in its own
 Ticket. The default Outbox history view (`GET /apis/core/v1/outbox-messages`)
-exposes pending, failed, and sent replies by `messageId`, `topicId`, or
+exposes pending, failed, and sent replies by `messageId`, `issueId`, or
 `threadId`. For Trigger Outbox delivery pulls and result writes, see
 [Trigger Outbox](docs/role-mcp.md#trigger-outbox).
 
 ### Quoted answers
 
-`inReplyToOutboxId` records the adapter's quote match at admission so Topic
+`inReplyToOutboxId` records the adapter's quote match at admission so Issue
 `get_message` can return `quotedReply: {outboxId, blockerRef?}` and supply
-related blocker context while that blocker remains open in the Topic.
+related blocker context while that blocker remains open in the Issue.
 
 When resolving a blocker via `update_ticket.blockers.resolve` with a reply Message
 ID as basis, Core rejects a matched quoted Message as the basis for any other

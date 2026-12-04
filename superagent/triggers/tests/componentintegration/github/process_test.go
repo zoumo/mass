@@ -264,8 +264,8 @@ func TestGitHubNotificationsFilterAndReadPullDiscussion(t *testing.T) {
 	require.Contains(t, githubFixtureMessageText(t, fallback), "Review SDK compatibility")
 	githubAssertMessageLinks(t, fallback, prURL)
 	f.AssertRouted(fallback, 1)
-	topic := githubCreateTopic(t, f, fallback)
-	githubRegisterFixturePR(t, f, topic, prURL)
+	issue := githubCreateIssue(t, f, fallback)
+	githubRegisterFixturePR(t, f, issue, prURL)
 	phase.Store(2)
 	triggertest.Wait(t, "all discussion changes in the next Notifications version reach Core", func() bool {
 		return len(triggertest.ReadMessages(t, f.Endpoint)) == 4
@@ -283,7 +283,7 @@ func TestGitHubNotificationsFilterAndReadPullDiscussion(t *testing.T) {
 		require.Contains(t, text, comment.text)
 		require.NotContains(t, text, prURL)
 		githubAssertMessageLinks(t, msg, prURL, prURL+comment.fragment)
-		githubAssertTopicDelivery(t, f, msg, topic)
+		githubAssertIssueDelivery(t, f, msg, issue)
 	}
 	require.Zero(t, outsideReads.Load())
 	require.Nil(t, githubMessage(t, f, repo, "comment_created", "601"))

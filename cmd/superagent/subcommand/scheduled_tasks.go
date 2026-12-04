@@ -13,7 +13,7 @@ import (
 func newScheduledTasks() *cobra.Command {
 	const collection = core.APIPrefix + "/scheduled-tasks"
 	var operator operatorTarget
-	var operationID, topic string
+	var operationID, issue string
 	var limit int
 	var cursor string
 	var newest bool
@@ -23,14 +23,14 @@ func newScheduledTasks() *cobra.Command {
 		Use: "list", Short: "List scheduled tasks", Args: cobra.NoArgs,
 		RunE: func(command *cobra.Command, _ []string) error {
 			q := url.Values{}
-			if topic != "" {
-				q.Set("ownerType", "topic")
-				q.Set("ownerId", topic)
+			if issue != "" {
+				q.Set("ownerType", "issue")
+				q.Set("ownerId", issue)
 			}
 			return operator.request(command, http.MethodGet, collection+encodeRecordPage(command, q, limit, cursor, newest), nil)
 		},
 	}
-	list.Flags().StringVar(&topic, "topic-id", "", "Filter by owning Topic ID")
+	list.Flags().StringVar(&issue, "issue-id", "", "Filter by owning Issue ID")
 	get := &cobra.Command{
 		Use: "get TASK_ID", Short: "Read a scheduled task", Args: cobra.ExactArgs(1),
 		RunE: func(command *cobra.Command, args []string) error {

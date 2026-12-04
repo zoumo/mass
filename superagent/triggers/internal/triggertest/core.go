@@ -58,7 +58,7 @@ sessions:
     workspace: %q
     runtimeRef: test-runtime
     model: test-model
-  topic:
+  issue:
     runtimeRef: test-runtime
     model: test-model
   ticket:
@@ -234,7 +234,7 @@ func CallRoleTool[T any](t *testing.T, endpoint, token, name string, arguments a
 type routingEvent struct {
 	Kind      string `json:"kind"`
 	Recipient struct {
-		TopicID string `json:"topic_id"`
+		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
 }
 

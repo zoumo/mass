@@ -46,7 +46,7 @@ button:disabled { cursor: default }
 .tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
 [data-view=message], [data-view=diagnostics] { --object: var(--teal) }
 [data-view=router] { --object: #c4a8ff }
-[data-view=topic] { --object: #88dfa7 }
+[data-view=issue] { --object: #88dfa7 }
 [data-view=ticket] { --object: #a7bfdf }
 [data-view=watchdog] { --object: var(--amber) }
 .tab-inner a svg { color: var(--object) }

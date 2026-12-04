@@ -11,12 +11,12 @@ import './router.css'
 type RouterMessage = {
   id: string; text: string; source: string; state: string
   activityAt: string; activityId: string; activityKind: string; activityReason?: string
-  returnedEventId?: string; activityTopicId?: string; activityTopicTitle?: string
-  targets: { id: string; topicId: string; title?: string; reason?: string }[]
+  returnedEventId?: string; activityIssueId?: string; activityIssueTitle?: string
+  targets: { id: string; issueId: string; title?: string; reason?: string }[]
 }
 type InternalEvent = {
   event_id: string; kind: string; status: string; createdAt: string; sentAt?: string
-  sender: { kind: string }; recipient: { kind: string }; topicId?: string
+  sender: { kind: string }; recipient: { kind: string }; issueId?: string
   returnedEventId?: string; returned: boolean; body?: string; traceAssociations?: TraceAssociation[]
 }
 const outcomes: Record<string, string> = { pending: '待决策', routed: '已分发', ignored: '已忽略' }
@@ -27,8 +27,8 @@ function activity(kind: string, returned?: string, sender?: string) {
   return sender === 'core' ? '直投' : '分发'
 }
 
-function TopicLink({ id, title }: { id: string; title?: string }) {
-  return <a className="router-topic" href={viewHref('topic', id)}>{title || id}<ArrowUpRight size={12}/></a>
+function IssueLink({ id, title }: { id: string; title?: string }) {
+  return <a className="router-issue" href={viewHref('issue', id)}>{title || id}<ArrowUpRight size={12}/></a>
 }
 
 function EventFacts({ row }: { row: InternalEvent }) {
@@ -62,9 +62,9 @@ function RouterHistory({ message, copyHref }: { message: RouterMessage; copyHref
     {list.data?.length === 0 && <p className="empty">事件记录缺失</p>}
     <ol>{list.data?.map(row => {
       const action = activity(row.kind, row.returnedEventId, row.sender.kind)
-      const title = message.targets.find(t => t.topicId === row.topicId)?.title || (message.activityTopicId === row.topicId ? message.activityTopicTitle : undefined)
-      const topic = row.topicId && <TopicLink id={row.topicId} title={title}/>
-      const label = (kind: string) => kind === 'topic' ? topic || 'Topic' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
+      const title = message.targets.find(t => t.issueId === row.issueId)?.title || (message.activityIssueId === row.issueId ? message.activityIssueTitle : undefined)
+      const issue = row.issueId && <IssueLink id={row.issueId} title={title}/>
+      const label = (kind: string) => kind === 'issue' ? issue || 'Issue' : kind === 'router' ? 'Router' : kind === 'core' ? 'Core' : kind
       return <li key={row.event_id}>
         <div className="router-event"><strong>{action}</strong><span>{label(row.sender.kind)} → {label(row.recipient.kind)}</span><span className="router-status">{eventStatusLabel(row.status)}{row.returned && ' · 已退回'}</span></div>
         <EventFacts row={row}/>
@@ -91,13 +91,13 @@ function routerLanes(row: RouterMessage, limit: string): FlowLane[] {
     const chars = Array.from(text)
     return action + ' · ' + (chars.length > 24 ? chars.slice(0, 24).join('') + '…' : text)
   }
-  if (row.returnedEventId && row.activityTopicId) {
-    const topic: FlowNode = { kind: 'topic', label: row.activityTopicTitle || row.activityTopicId, href: viewHref('topic', row.activityTopicId) }
-    lanes.push({ id: row.activityId, nodes: [message, topic, router], edges: ['原事件目标', edge('退回', row.activityReason)],
+  if (row.returnedEventId && row.activityIssueId) {
+    const issue: FlowNode = { kind: 'issue', label: row.activityIssueTitle || row.activityIssueId, href: viewHref('issue', row.activityIssueId) }
+    lanes.push({ id: row.activityId, nodes: [message, issue, router], edges: ['原事件目标', edge('退回', row.activityReason)],
       detail: <>{evidence(row.activityId, row.activityReason)}<OriginalRoutingEvent id={row.returnedEventId}/></> })
   }
   for (const target of row.targets) {
-    lanes.push({ id: target.id, nodes: [message, router, { kind: 'topic', label: target.title || target.topicId, href: viewHref('topic', target.topicId) }],
+    lanes.push({ id: target.id, nodes: [message, router, { kind: 'issue', label: target.title || target.issueId, href: viewHref('issue', target.issueId) }],
       edges: ['进入路由', edge('分发', target.reason)], detail: evidence(target.id, target.reason) })
   }
   // A Message can be pending again while another branch still has an active target.
@@ -132,8 +132,8 @@ function RouterRow({ row, open, toggle, copyHref }: { row: RouterMessage; open: 
       <div><span className={'router-outcome ' + row.state}>{outcomes[row.state] || '状态未记录'}</span></div>
       <div className="router-reasons">
         {row.state === 'ignored' && <span>原因未记录</span>}
-        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityTopicId && <> · <TopicLink id={row.activityTopicId} title={row.activityTopicTitle}/></>}</small><span>{row.activityReason || '原因未记录'}</span></div>}
-        {row.targets.map(target => <div key={target.id} className="router-brief"><TopicLink id={target.topicId} title={target.title}/><span>{target.reason || '原因未记录'}</span></div>)}
+        {row.returnedEventId && <div className="router-brief"><small>退回{row.activityIssueId && <> · <IssueLink id={row.activityIssueId} title={row.activityIssueTitle}/></>}</small><span>{row.activityReason || '原因未记录'}</span></div>}
+        {row.targets.map(target => <div key={target.id} className="router-brief"><IssueLink id={target.issueId} title={target.title}/><span>{target.reason || '原因未记录'}</span></div>)}
         {!row.targets.length && row.state === 'routed' && <span className="router-muted">目标事件记录缺失</span>}
         {!row.targets.length && !row.returnedEventId && row.state === 'pending' && <span className="router-muted">等待 Router 选择目标</span>}
       </div>

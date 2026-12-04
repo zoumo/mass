@@ -1,4 +1,4 @@
-[data-view=topic-conversation] { --object: var(--teal) }
+[data-view=issue-conversation] { --object: var(--teal) }
 .conversation-workspace {
   display: grid;
   grid-template-columns: minmax(214px, .8fr) minmax(0, 2.7fr) minmax(225px, .9fr);
@@ -16,17 +16,17 @@
   min-width: 0; width: 100%; padding: 4px 8px;
   background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; font-size: 12px;
 }
-.conversation-topics { list-style: none; padding: 6px; margin: 0; max-height: max(380px, calc(100dvh - 320px)); overflow: auto }
-.conversation-topics li { display: flex; gap: 8px; padding: 5px 8px; align-items: center; border: 1px solid transparent; border-radius: 7px }
-.conversation-topics li:hover { background: #112131 }
-.conversation-topics li[data-selected=true] { background: #10272e; border-color: #2a515b }
-.conversation-topic-link { flex: 1; min-width: 0; padding-block: 5px }
-.conversation-topic-name { min-width: 0; flex: 1; display: grid }
-.conversation-topic-name strong, .conversation-topic-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.conversation-topic-name strong { font-size: 13px }
-.conversation-topic-meta { display: flex; align-items: baseline; gap: 5px; min-width: 0 }
-.conversation-topic-name small { flex: 1; min-width: 0; color: var(--muted); font: 11px ui-monospace, monospace }
-.conversation-topics time { color: var(--muted); font-size: 10px; white-space: nowrap }
+.conversation-issues { list-style: none; padding: 6px; margin: 0; max-height: max(380px, calc(100dvh - 320px)); overflow: auto }
+.conversation-issues li { display: flex; gap: 8px; padding: 5px 8px; align-items: center; border: 1px solid transparent; border-radius: 7px }
+.conversation-issues li:hover { background: #112131 }
+.conversation-issues li[data-selected=true] { background: #10272e; border-color: #2a515b }
+.conversation-issue-link { flex: 1; min-width: 0; padding-block: 5px }
+.conversation-issue-name { min-width: 0; flex: 1; display: grid }
+.conversation-issue-name strong, .conversation-issue-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.conversation-issue-name strong { font-size: 13px }
+.conversation-issue-meta { display: flex; align-items: baseline; gap: 5px; min-width: 0 }
+.conversation-issue-name small { flex: 1; min-width: 0; color: var(--muted); font: 11px ui-monospace, monospace }
+.conversation-issues time { color: var(--muted); font-size: 10px; white-space: nowrap }
 .conversation-group { display: flex; align-items: center; gap: 12px; padding: 14px 16px 11px }
 .conversation-group h2 { font-size: clamp(17px, 2vw, 21px); font-weight: 670; letter-spacing: -.025em }
 .conversation-group code { color: var(--muted); font-size: 11px }
@@ -50,7 +50,7 @@
 .conversation-group .conversation-avatar { width: 42px; height: 42px }
 .conversation-workspace [data-actor=router] { --actor: #c4a8ff }
 .conversation-workspace [data-actor=core] { --actor: #a8c9ff }
-.conversation-workspace [data-actor=topic] { --actor: var(--teal) }
+.conversation-workspace [data-actor=issue] { --actor: var(--teal) }
 .conversation-workspace [data-actor=ticket-session] { --actor: #f4ca80 }
 .conversation-thread {
   display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0 5px;
@@ -77,7 +77,7 @@
 .conversation-workspace .read-error { margin: 8px }
 @media (max-width: 1120px) {
   .conversation-workspace { grid-template-columns: minmax(175px, .8fr) minmax(0, 2fr) minmax(172px, .8fr); gap: 10px }
-  .conversation-topics time { display: none }
+  .conversation-issues time { display: none }
 }
 @media (max-width: 850px) {
   .conversation-workspace { grid-template-columns: minmax(165px, .75fr) minmax(0, 2fr) }
@@ -90,8 +90,8 @@
   .observer .tab-inner a svg { width: 13px }
   .conversation-workspace { grid-template-columns: minmax(0, 1fr) }
   .conversation-sidebar, .conversation-context { grid-row: auto; grid-column: 1 }
-  .conversation-topics { display: flex; max-height: 160px; gap: 4px }
-  .conversation-topics li { flex: 0 0 auto; max-width: 100% }
-  .conversation-topics a { padding: 5px 7px }
+  .conversation-issues { display: flex; max-height: 160px; gap: 4px }
+  .conversation-issues li { flex: 0 0 auto; max-width: 100% }
+  .conversation-issues a { padding: 5px 7px }
   .conversation-scroll { min-height: 230px }
 }

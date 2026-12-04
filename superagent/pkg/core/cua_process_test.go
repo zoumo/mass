@@ -25,11 +25,11 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 	fixture := startCUAProcessRelay(t)
 	server, closeCore := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", 0)
 	endpoint := server.Endpoint()
-	topic := initializeCUA(t, endpoint, "topic")
-	topic2 := initializeCUA(t, endpoint, "topic")
+	issue := initializeCUA(t, endpoint, "issue")
+	issue2 := initializeCUA(t, endpoint, "issue")
 	ticket := initializeCUA(t, endpoint, "ticket")
 
-	bash := callCUAProcess(t, endpoint, "topic", topic, "space_bash", map[string]any{"command": "printf ok"})
+	bash := callCUAProcess(t, endpoint, "issue", issue, "space_bash", map[string]any{"command": "printf ok"})
 	require.False(t, bash.IsError, "%+v", bash.Content[0].(*mcp.TextContent).Text)
 	require.Equal(t, "ok", bash.StructuredContent.(map[string]any)["stdout"])
 	require.EqualValues(t, 0, bash.StructuredContent.(map[string]any)["exit_code"])
@@ -38,8 +38,8 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 		name, role, session, handle, tag string
 	}
 	sessions := []sessionProcess{
-		{name: "first-topic", role: "topic", session: topic},
-		{name: "second-topic", role: "topic", session: topic2},
+		{name: "first-issue", role: "issue", session: issue},
+		{name: "second-issue", role: "issue", session: issue2},
 		{name: "ticket", role: "ticket", session: ticket},
 	}
 	for i := range sessions {
@@ -69,18 +69,18 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 			})
 		}
 	})
-	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "ticket", topic, "")
+	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "ticket", issue, "")
 	require.Equal(t, http.StatusForbidden, status)
-	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "topic", topic, "")
+	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "issue", issue, "")
 	require.Equal(t, http.StatusNoContent, status, "%s", body)
 	require.Equal(t, sessions[0].tag, waitForRelayProcess(t, fixture.exited))
 
 	tx, err := server.store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
-	require.NoError(t, revokeBinding(t.Context(), tx, "topic"))
+	require.NoError(t, revokeBinding(t.Context(), tx, "issue"))
 	require.NoError(t, tx.Commit())
 	require.Equal(t, sessions[1].tag, waitForRelayProcess(t, fixture.exited))
-	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "topic", topic2, cuaInitializeRequest)
+	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "issue", issue2, cuaInitializeRequest)
 	require.Equal(t, http.StatusConflict, status)
 	result := callCUAProcess(t, endpoint, "ticket", ticket, "pty_read", map[string]any{
 		"handle": sessions[2].handle, "cursor": 0, "wait_ms": 0,
@@ -96,8 +96,8 @@ func TestCUAHTTPNativePTYIdleCleanup(t *testing.T) {
 	fixture := startCUAProcessRelay(t)
 	server, _ := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", time.Second)
 	endpoint := server.Endpoint()
-	session := initializeCUA(t, endpoint, "topic")
-	startCUATestPTY(t, endpoint, "topic", session)
+	session := initializeCUA(t, endpoint, "issue")
+	startCUATestPTY(t, endpoint, "issue", session)
 	tag := waitForRelayProcess(t, fixture.started)
 	require.Equal(t, tag, waitForRelayProcess(t, fixture.exited))
 	require.Eventually(t, func() bool {
@@ -105,7 +105,7 @@ func TestCUAHTTPNativePTYIdleCleanup(t *testing.T) {
 		defer server.cua.mu.Unlock()
 		return server.cua.sessions[session] == nil
 	}, 3*time.Second, 10*time.Millisecond)
-	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "topic", session, "")
+	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "issue", session, "")
 	require.Equal(t, http.StatusNotFound, status)
 }
 

@@ -119,7 +119,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	require.NoError(t, emit(t.Context(), "Stored before browsing <b>plain text</b> "+f.Token+" "+roleToken, true))
 
 	pathCore := seedMessagePathObserver(t)
-	conversation := corefixture.SeedTopicConversation(t, 22)
+	conversation := corefixture.SeedIssueConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
 	mux := http.NewServeMux()
 	for signal, endpoint := range telemetryEndpoints {
@@ -132,11 +132,11 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": pathCore})
 	})
-	mux.HandleFunc("GET /topic-conversation-fixture", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /issue-conversation-fixture", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": conversation.Process.Endpoint})
 	})
-	mux.HandleFunc("POST /topic-conversation-fixture/report", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /issue-conversation-fixture/report", func(w http.ResponseWriter, r *http.Request) {
 		if err := corefixture.PostReport(r.Context(), conversation.Process, conversation.TicketToken, conversation.Report); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -253,11 +253,11 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("reuse-ticket-session", "reuse-ticket-session"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("reuse-ticket-session", []string{message.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", route.Targets[0].TopicID, "ready")
-	topicToken := corefixture.RoleToken(t, f, topic)
+	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
+	issueToken := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "reuse-ticket-session")
 	create.Title, create.Start = "Resume the sample Ticket Session", true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	original := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, original.StartEventID, "sent")
 	state := events.Idle
@@ -275,12 +275,12 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	oldReport := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, original), "submit_report", core.ReportRequest{
 		OperationID: "before-reuse", Kind: "progress", Summary: "Report before Session reuse", GoalRevision: original.StartGoalRevision,
 	})
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_cancel", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
+	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", original.ID)
 	settled := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("settle-reuse", "settle", original.ID))
 	require.True(t, settled.Close.Reusable)
-	reopened := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_reopen", corefixture.TicketLifecycle("reopen-reuse", canceled.Ticket))
-	started := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "start_ticket", corefixture.StartRequest("start-reuse", reopened.Ticket))
+	reopened := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_reopen", corefixture.TicketLifecycle("reopen-reuse", canceled.Ticket))
+	started := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "start_ticket", corefixture.StartRequest("start-reuse", reopened.Ticket))
 	current := corefixture.WaitBinding(t, p, "ticket", started.SessionBinding.ID, "ready")
 	require.NotEqual(t, original.ID, current.ID)
 	require.Equal(t, original.SessionID, current.SessionID)

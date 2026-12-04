@@ -38,18 +38,18 @@ func waitTicketObservation(t *testing.T, p *corefixture.Process, x *core.Session
 	return observed
 }
 
-func startReminderTopic(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer) (*roleMCPClient, core.SessionBinding) {
+func startReminderIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer) (*roleMCPClient, core.SessionBinding) {
 	t.Helper()
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
-	b, _ := nativeWorkTopic(t, f, p, peer, router, "missing-report")
+	b, _ := nativeWorkIssue(t, f, p, peer, router, "missing-report")
 	return startRoleMCP(t, f, b), b
 }
 
-func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, topic *roleMCPClient) (core.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
+func startReminderWorker(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, issue *roleMCPClient) (core.WorkReceipt, core.SessionBinding, nativeSubmitCall) {
 	t.Helper()
 	req := corefixture.TicketInput(f.Dir, "work")
 	req.Start = true
-	work := mcpWork[core.WorkReceipt](t, topic, "create_ticket", req)
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", req)
 	b := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	first := peer.next(t, "turn/start")
 	require.Equal(t, b.SessionID, first.session)
@@ -94,9 +94,9 @@ func checkReminderCall(t *testing.T, peer *nativeSubmitPeer, b core.SessionBindi
 	return call
 }
 
-func updateReminderWork(t *testing.T, topic *roleMCPClient, work core.WorkReceipt) core.WorkReceipt {
+func updateReminderWork(t *testing.T, issue *roleMCPClient, work core.WorkReceipt) core.WorkReceipt {
 	t.Helper()
-	return mcpWork[core.WorkReceipt](t, topic, "ticket_update_requirements", core.UpdateRequirementsRequest{
+	return mcpWork[core.WorkReceipt](t, issue, "ticket_update_requirements", core.UpdateRequirementsRequest{
 		OperationID: "update", TicketID: work.Ticket.ID, ExpectedRevision: work.Ticket.Revision,
 		Goal: "Also verify the amended sample.", NotifyTicketSession: true,
 	})
@@ -108,8 +108,8 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
-	topic, topicBinding := startReminderTopic(t, f, p, peer)
-	work, b, first := startReminderWorker(t, f, p, peer, topic)
+	issue, issueBinding := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
 	first.idle()
 	nextNativeMethod(t, sub, "thread/status/changed")
@@ -122,7 +122,7 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	require.Equal(t, "awaiting_correlated_end", corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID).ReminderEligibility)
 	peer.quiet(t, 300*time.Millisecond)
 
-	update := updateReminderWork(t, topic, work)
+	update := updateReminderWork(t, issue, work)
 	second := peer.next(t, "turn/start")
 	require.Equal(t, b.SessionID, second.session)
 	decodeInternalBatch(t, second, update.NotificationEventID)
@@ -200,7 +200,7 @@ func TestReportReminderTicketIdle(t *testing.T) {
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
 	require.Equal(t, update.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
-	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+topicBinding.OwnerID).Status)
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
 	t.Log("Ticket observation continued after the unsupported item. Current Session idle scheduled one reminder.")
 }
 
@@ -213,8 +213,8 @@ func TestReportReminderAfterCrashAndDuplicate(t *testing.T) {
 	release := filepath.Join(gate, "release")
 	corefixture.WriteFile(t, release, "")
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=ticket_before_claim", "SUPERAGENT_TEST_GATE_DIR="+gate)
-	topic, _ := startReminderTopic(t, f, p, peer)
-	work, b, first := startReminderWorker(t, f, p, peer, topic)
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
 	require.NoError(t, os.Remove(release))
 	first.answer <- nativeSubmitAnswer{workID: "early-finish", endBeforeReply: true}
@@ -259,8 +259,8 @@ func TestReportReminderObservationGaps(t *testing.T) {
 	}, func() {})
 	f, _ := corefixture.EventFixture(t, proxy)
 	p := f.Start()
-	topic, _ := startReminderTopic(t, f, p, peer)
-	work, b, first := startReminderWorker(t, f, p, peer, topic)
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
 	first.answer <- nativeSubmitAnswer{workID: "work-before-disconnect"}
 	waitTicketObservation(t, p, work.SessionBinding, "observing")
@@ -284,7 +284,7 @@ func TestReportReminderObservationGaps(t *testing.T) {
 	default:
 	}
 
-	update := updateReminderWork(t, topic, work)
+	update := updateReminderWork(t, issue, work)
 	second := peer.next(t, "turn/start")
 	decodeInternalBatch(t, second, update.NotificationEventID)
 	second.answer <- nativeSubmitAnswer{workID: "work-before-offline"}
@@ -321,8 +321,8 @@ func TestReportReminderReportAndCancellationFences(t *testing.T) {
 			}
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { _ = os.WriteFile(release, nil, 0o600) })
-			topic, topicBinding := startReminderTopic(t, f, p, peer)
-			work, b, first := startReminderWorker(t, f, p, peer, topic)
+			issue, issueBinding := startReminderIssue(t, f, p, peer)
+			work, b, first := startReminderWorker(t, f, p, peer, issue)
 			sub := watchNative(t, massd, b)
 			first.answer <- nativeSubmitAnswer{workID: "work-with-report-race"}
 			waitTicketObservation(t, p, work.SessionBinding, "observing")
@@ -330,12 +330,12 @@ func TestReportReminderReportAndCancellationFences(t *testing.T) {
 			token := corefixture.RoleToken(t, f, b)
 			if scenario == "report-first" {
 				report := submitConcurrentReport(t, p, token, req, gate, release, first, sub)
-				deliverReminderTestReport(t, p, peer, topicBinding)
+				deliverReminderTestReport(t, p, peer, issueBinding)
 				ended := waitTicketObservation(t, p, work.SessionBinding, "ended")
 				require.False(t, ended.ReminderScheduled)
 				require.Equal(t, "report_received", ended.ReminderEligibility)
 				require.Empty(t, corefixture.WorkEvents(t, p, reportReminder))
-				done := mcpWork[core.WorkReceipt](t, topic, "ticket_complete", core.CompleteTicketRequest{
+				done := mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{
 					TicketID: work.Ticket.ID, CompleteRequest: acceptance("accept", work.Ticket.Revision, report.ID),
 				})
 				require.Equal(t, "completed", done.Ticket.Status)
@@ -362,9 +362,9 @@ func TestReportReminderReportAndCancellationFences(t *testing.T) {
 				report := corefixture.RoleWork[core.Report](t, p, token, "submit_report", req)
 				require.Equal(t, b.ID, report.SessionBindingID)
 				require.False(t, report.Historical)
-				deliverReminderTestReport(t, p, peer, topicBinding)
+				deliverReminderTestReport(t, p, peer, issueBinding)
 			} else {
-				canceled := mcpWork[core.WorkReceipt](t, topic, "ticket_cancel", corefixture.TicketLifecycle("cancel-reminder", work.Ticket))
+				canceled := mcpWork[core.WorkReceipt](t, issue, "ticket_cancel", corefixture.TicketLifecycle("cancel-reminder", work.Ticket))
 				require.Equal(t, "canceled", canceled.Ticket.Status)
 				require.Equal(t, "revoked", canceled.SessionBinding.State)
 			}
@@ -393,10 +393,10 @@ func submitConcurrentReport(t *testing.T, p *corefixture.Process, token string, 
 	return corefixture.RoleWork[core.Report](t, p, token, "submit_report", req)
 }
 
-func deliverReminderTestReport(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, topic core.SessionBinding) {
+func deliverReminderTestReport(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, issue core.SessionBinding) {
 	t.Helper()
 	report := peer.next(t, "turn/start")
-	require.Equal(t, topic.SessionID, report.session)
+	require.Equal(t, issue.SessionID, report.session)
 	ev := decodeInternalBatch(t, report)[0]
 	require.Equal(t, "report_submitted", ev.Kind)
 	report.answer <- nativeSubmitAnswer{workID: "review-ticket-report", complete: true}

@@ -168,7 +168,7 @@ func TestPublicAuthenticationAndReadOnly(t *testing.T) {
 	r := corefixture.TriggerInput("one")
 	for _, path := range []string{
 		"/v1/channel/messages", "/v1/channel/outbox/result", "/v1/observer/health", "/v1/operator/input-recovery",
-		"/v1/core/topics", "/v1/core/trigger-messages", "/v1/core/outbox-messages", "/v1/core/scheduled-tasks", "/v1/mcp",
+		"/v1/core/issues", "/v1/core/trigger-messages", "/v1/core/outbox-messages", "/v1/core/scheduled-tasks", "/v1/mcp",
 		"/v1/telemetry/performance", "/v1/telemetry/traces", "/v1/telemetry/metrics",
 		"/massd/livez", "/massd/readyz", "/massd/jsonrpc", "/superagent/", "/apis/unknown",
 		"/apis/core/v1/pull-requests", "/apis/core/v1/subscriptions", "/apis/core/v1/relations", "/apis/core/v1/routing-events", "/apis/core/v1/trigger-message-receipts",

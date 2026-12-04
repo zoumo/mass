@@ -8,14 +8,14 @@ const message = (sessionId: string, number: number) => ({
 
 test('Session chat keeps paged and live durable messages across reconnect and isolates the next binding', async ({ page }) => {
   const stored = Array.from({ length: 101 }, (_, i) => message('first', i + 1))
-  await page.route('**/apis/core/v1/topics/*', route => {
+  await page.route('**/apis/core/v1/issues/*', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!
     return route.fulfill({ json: { title: id, sessionBindingId: id } })
   })
   await page.route('**/apis/core/v1/session-bindings/*', route => {
     const id = new URL(route.request().url()).pathname.split('/').at(-1)!
     return route.fulfill({ json: {
-      id, name: id, namespace: 'fixture', role: 'topic', ownerId: id,
+      id, name: id, namespace: 'fixture', role: 'issue', ownerId: id,
       sessionId: id, sessionUid: id, state: 'ready',
     } })
   })
@@ -48,7 +48,7 @@ test('Session chat keeps paged and live durable messages across reconnect and is
     }
   })
 
-  await page.goto('/console/?chat=topic&id=first')
+  await page.goto('/console/?chat=issue&id=first')
   const more = page.getByRole('button', { name: '继续读取历史' })
   await more.click()
   const messages = page.locator('.sc-prompt .sc-text')
@@ -75,7 +75,7 @@ test('Session chat keeps paged and live durable messages across reconnect and is
   await expect(page.getByText('103 条事件', { exact: true })).toBeVisible()
 
   await page.evaluate(() => {
-    history.pushState(null, '', '?chat=topic&id=second')
+    history.pushState(null, '', '?chat=issue&id=second')
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
   await expect(messages).toHaveText(['second message 1'])

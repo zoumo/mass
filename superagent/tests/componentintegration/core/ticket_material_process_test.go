@@ -42,15 +42,15 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	mixed := []events.ContentBlock{events.Text("Check the attached log."), attachment}
 	first := submitMaterial("initial-context", mixed...)
 	corefixture.WaitDelivered(t, p, first.MessageID, "router", "")
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("material-topic", []string{first.MessageID}, f.Dir))
-	topicID := route.Targets[0].TopicID
-	topic := corefixture.WaitBinding(t, p, "topic", topicID, "ready")
-	topicToken := corefixture.RoleToken(t, f, topic)
-	routedID := corefixture.WaitDelivered(t, p, first.MessageID, "topic", topicID)
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("material-issue", []string{first.MessageID}, f.Dir))
+	issueID := route.Targets[0].IssueID
+	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
+	issueToken := corefixture.RoleToken(t, f, issue)
+	routedID := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issueID)
 	second := submitMaterial("attachment-only", attachment)
 	bigContent := []events.ContentBlock{events.Text(strings.Repeat("界", 800)), attachment}
 	oversize := submitMaterial("over-budget", bigContent...)
-	unlinked := submitMaterial("unlinked", events.Text("For the Topic only."))
+	unlinked := submitMaterial("unlinked", events.Text("For the Issue only."))
 	nearLimit := events.Text(strings.Repeat("x", 1970))
 	receivedMaterials := []core.Receipt{second, oversize, unlinked}
 	var extraMaterials []core.Material
@@ -60,7 +60,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 		extraMaterials = append(extraMaterials, core.Material{MessageID: extra.MessageID})
 	}
 	for _, message := range receivedMaterials {
-		corefixture.WaitDelivered(t, p, message.MessageID, "topic", topicID)
+		corefixture.WaitDelivered(t, p, message.MessageID, "issue", issueID)
 	}
 
 	firstMaterial := core.Material{MessageID: first.MessageID}
@@ -69,7 +69,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	create := corefixture.TicketInput(f.Dir, "structured-materials")
 	create.Start = true
 	create.Materials = append([]core.Material{firstMaterial, largeMaterial, secondMaterial}, extraMaterials...)
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticket)
 	received := func(id string) (corefixture.InternalEvent, []events.ContentBlock, int) {
@@ -115,7 +115,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_message", ticketToken, map[string]string{"messageId": unlinked.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
 		OperationID: "continue", ExpectedRevision: work.Ticket.Revision, TicketID: work.Ticket.ID, Mode: "continue",
 	})
 	event, blocks, injects = received(continued.NotificationEventID)
@@ -124,7 +124,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	require.Equal(t, startBlocks, blocks)
 	require.Zero(t, injects)
 
-	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
 		OperationID: "supplement", ExpectedRevision: continued.Ticket.Revision, TicketID: work.Ticket.ID,
 		Mode: "context_supplement", Materials: []core.Material{secondMaterial, largeMaterial},
 	})
@@ -144,7 +144,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 		{"trigger-messages?preview=true", "text", first.MessageID, "Check the attached log."},
 		{"trigger-messages?preview=true", "text", second.MessageID, "[resource_link]"},
 		{"trigger-messages?view=router&messageId=" + first.MessageID, "text", first.MessageID, "Check the attached log."},
-		{"topics/" + topicID + "/activity?view=conversation", "summary", "router_routed/" + routedID, "Check the attached log."},
+		{"issues/" + issueID + "/activity?view=conversation", "summary", "router_routed/" + routedID, "Check the attached log."},
 	} {
 		found := false
 		for _, raw := range corefixture.Page(t, p, preview.path).Items {

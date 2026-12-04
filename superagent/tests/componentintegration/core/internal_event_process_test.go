@@ -166,11 +166,11 @@ func TestTicketReportBatchBudgetOnReplay(t *testing.T) {
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
-	topic, target := startReminderTopic(t, f, p, peer)
-	work, binding, start := startReminderWorker(t, f, p, peer, topic)
+	issue, target := startReminderIssue(t, f, p, peer)
+	work, binding, start := startReminderWorker(t, f, p, peer, issue)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	recipient := corefixture.EventParty{Kind: "topic", TopicID: target.OwnerID}
+	recipient := corefixture.EventParty{Kind: "issue", IssueID: target.OwnerID}
 	var fillers []corefixture.InternalEvent
 	var ids []string
 	for i := range 8 {
@@ -217,7 +217,7 @@ func TestTicketReportBatchBudgetOnReplay(t *testing.T) {
 	require.True(t, last.Truncated)
 	require.Empty(t, last.Ticket)
 	require.Empty(t, last.Report)
-	readNotifiedReport(t, topic, last, saved, true)
+	readNotifiedReport(t, issue, last, saved, true)
 	replay.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, saved.EventID, "sent")
 
@@ -310,8 +310,8 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
 	p := f.Start("SUPERAGENT_TEST_EVENTS=" + corefixture.TestProducerToken)
-	topic, _ := startReminderTopic(t, f, p, peer)
-	work, old, start := startReminderWorker(t, f, p, peer, topic)
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, old, start := startReminderWorker(t, f, p, peer, issue)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	recipient := corefixture.EventParty{Kind: "ticket", SessionBindingID: work.SessionBinding.ID}
@@ -323,7 +323,7 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	pending := corefixture.NewInternalEvent("retire-pending", "context_supplement", recipient)
 	corefixture.QueueInternal(t, p, pending)
 	waitInternalEvent(t, f, pending.ID, "pending")
-	canceled := mcpWork[core.WorkReceipt](t, topic, "ticket_cancel", corefixture.TicketLifecycle("retire", work.Ticket))
+	canceled := mcpWork[core.WorkReceipt](t, issue, "ticket_cancel", corefixture.TicketLifecycle("retire", work.Ticket))
 	held.accept()
 	for _, id := range []string{first.ID, pending.ID} {
 		require.Empty(t, waitInternalEvent(t, f, id, "superseded").SentAt)
@@ -345,8 +345,8 @@ func TestInternalEventRetiredSessionBinding(t *testing.T) {
 	require.NoError(t, db.Close())
 	p = f.Start()
 	waitInternalEvent(t, f, first.ID, "superseded")
-	reopened := mcpWork[core.WorkReceipt](t, topic, "ticket_reopen", corefixture.TicketLifecycle("reopen", canceled.Ticket))
-	replacement := mcpWork[core.WorkReceipt](t, topic, "start_ticket", corefixture.StartRequest("replace", reopened.Ticket))
+	reopened := mcpWork[core.WorkReceipt](t, issue, "ticket_reopen", corefixture.TicketLifecycle("reopen", canceled.Ticket))
+	replacement := mcpWork[core.WorkReceipt](t, issue, "start_ticket", corefixture.StartRequest("replace", reopened.Ticket))
 	require.NotEqual(t, work.SessionBinding.ID, replacement.SessionBinding.ID)
 	b := corefixture.WaitBinding(t, p, "ticket", replacement.SessionBinding.ID, "ready")
 	require.NotEqual(t, old.SessionID, b.SessionID)

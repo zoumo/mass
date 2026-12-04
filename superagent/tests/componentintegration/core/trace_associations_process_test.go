@@ -60,7 +60,7 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 		t.Helper()
 		require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&schemaVersion))
 		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&tables))
-		require.Equal(t, 31, schemaVersion)
+		require.Equal(t, 32, schemaVersion)
 		require.Equal(t, expectedTables, tables)
 	}
 	checkSchema(8)
@@ -214,15 +214,15 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	internalEvent := target.EventIDs[source.MessageID]
 	waitInternalEvent(t, f, internalEvent, "sent")
 
-	topic := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "topic", target.TopicID, "ready"))
+	issue := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready"))
 	create := struct {
 		core.CreateTicketRequest
 		TriggerEventID string `json:"triggerEventId,omitempty"`
 	}{corefixture.TicketInput(f.Dir, "ticket-trace"), source.EventID}
-	mcpWorkError(t, topic, "create_ticket", "not_found", create)
+	mcpWorkError(t, issue, "create_ticket", "not_found", create)
 	create.TriggerEventID = internalEvent
-	created := mcpWork[core.WorkReceipt](t, topic, "create_ticket", create)
-	replay := mcpWork[core.WorkReceipt](t, topic, "create_ticket", create.CreateTicketRequest)
+	created := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	replay := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create.CreateTicketRequest)
 	require.Equal(t, created, replay, "trace metadata does not change the operation's business digest")
 	p.Stop(t, false)
 

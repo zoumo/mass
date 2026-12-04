@@ -10,11 +10,11 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
 
@@ -74,20 +74,20 @@ func readThreadRecord(ctx context.Context, tx *sql.Tx, id string) (json.RawMessa
 	return raw, nil
 }
 
-func readTopic(ctx context.Context, tx *sql.Tx, id string) (Topic, error) {
-	row, err := entClientForTx(tx).Topic.Query().Where(topic.BusinessIDEQ(id)).Select(topic.FieldBody).Only(ctx)
+func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
+	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Topic](nil, err)
+		return decodeEntityJSON[Issue](nil, err)
 	}
-	return decodeEntityJSON[Topic](row.Body, nil)
+	return decodeEntityJSON[Issue](row.Body, nil)
 }
 
-func saveTopic(ctx context.Context, tx *sql.Tx, value Topic) error {
+func saveIssue(ctx context.Context, tx *sql.Tx, value Issue) error {
 	body, err := json.Marshal(value)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Topic.Update().Where(topic.BusinessIDEQ(value.ID)).SetBody(body).Exec(ctx); err != nil {
+	if err := entClientForTx(tx).Issue.Update().Where(issue.BusinessIDEQ(value.ID)).SetBody(body).Exec(ctx); err != nil {
 		return storageError()
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
@@ -27,7 +28,7 @@ type Completion struct {
 
 type Ticket struct {
 	ID                        string           `json:"id"`
-	TopicID                   string           `json:"topicId"`
+	IssueID                   string           `json:"issueId"`
 	Title                     string           `json:"title"`
 	Requirements              string           `json:"goal"`
 	RequirementsRevision      int              `json:"goalRevision"`
@@ -128,8 +129,8 @@ type WorkReceipt struct {
 }
 
 func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
-	if b.Role != "topic" {
-		return nil, problem("forbidden", "only Topic can manage its work")
+	if b.Role != "issue" {
+		return nil, problem("forbidden", "only Issue can manage its work")
 	}
 	switch tool {
 	case "create_ticket":
@@ -152,8 +153,8 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateBlockersRequest) string { return r.OperationID }, updateBlockers)
 	case "ticket_complete":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteTicketRequest) string { return r.OperationID }, completeTicket)
-	case "topic_complete":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteRequest) string { return r.OperationID }, completeTopic)
+	case "issue_complete":
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteRequest) string { return r.OperationID }, completeIssue)
 	case "create_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CreateScheduledTaskRequest) string { return r.OperationID }, createScheduledTask)
 	case "update_scheduled_task":
@@ -163,9 +164,9 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "ticket_cancel", "ticket_reopen":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r TicketLifecycleRequest) string { return r.OperationID },
 			func(r TicketLifecycleRequest) workMutation { return changeTicketLifecycle(tool, r) })
-	case "topic_cancel", "topic_reopen":
+	case "issue_cancel", "issue_reopen":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r LifecycleRequest) string { return r.OperationID },
-			func(r LifecycleRequest) workMutation { return changeTopicLifecycle(tool, r) })
+			func(r LifecycleRequest) workMutation { return changeIssueLifecycle(tool, r) })
 	default:
 		return nil, problem("forbidden", "tool is outside current role capability")
 	}
@@ -222,7 +223,7 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 		commitGate("report_after_commit")
 	case "ticket_update_requirements":
 		commitGate("requirements_after_commit")
-	case "ticket_cancel", "ticket_reopen", "topic_cancel", "topic_reopen":
+	case "ticket_cancel", "ticket_reopen", "issue_cancel", "issue_reopen":
 		commitGate("lifecycle_after_commit")
 	}
 	return json.Marshal(result)
@@ -238,12 +239,12 @@ func workTraceOperation(tool string) string {
 		return "report.submit"
 	case "update_ticket":
 		return "ticket.update"
-	case "update_topic":
-		return "topic.update"
+	case "update_issue":
+		return "issue.update"
 	case "ticket_complete":
 		return "ticket.complete"
-	case "topic_complete":
-		return "topic.complete"
+	case "issue_complete":
+		return "issue.complete"
 	case "create_scheduled_task":
 		return "scheduled_task.create"
 	case "update_scheduled_task":
@@ -255,23 +256,23 @@ func workTraceOperation(tool string) string {
 	}
 }
 
-func currentTopic(ctx context.Context, tx *sql.Tx, b SessionBinding) (Topic, error) {
-	t, err := readTopic(ctx, tx, b.OwnerID)
+func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, error) {
+	t, err := readIssue(ctx, tx, b.OwnerID)
 	if err != nil {
 		return t, err
 	}
 	if t.Status != "active" {
-		return t, problem("failed_precondition", "Topic must be active")
+		return t, problem("failed_precondition", "Issue must be active")
 	}
 	return t, nil
 }
 
-func topicTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Ticket, error) {
+func issueTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Ticket, error) {
 	var ticket Ticket
 	if id == "" {
 		return ticket, problem("invalid_argument", "ticketId is required")
 	}
-	ticket, err := readTicket(ctx, tx, id, entticket.TopicIDEQ(b.OwnerID))
+	ticket, err := readTicket(ctx, tx, id, entticket.IssueIDEQ(b.OwnerID))
 	if err == nil {
 		markMCPTicketTarget(ctx, ticket.ID)
 	}
@@ -292,18 +293,18 @@ func terminal(status string) bool {
 	return status == "completed" || status == "canceled"
 }
 
-func validateMaterials(ctx context.Context, tx *sql.Tx, topicID string, materials []Material) error {
+func validateMaterials(ctx context.Context, tx *sql.Tx, issueID string, materials []Material) error {
 	for _, m := range materials {
 		if (m.URI == "") == (m.MessageID == "") || (m.URI != "" && strings.TrimSpace(m.URI) == "") || (m.MessageID != "" && strings.TrimSpace(m.MessageID) == "") {
 			return problem("invalid_argument", "each material requires exactly one of uri or messageId")
 		}
 		if m.MessageID != "" {
 			var scoped bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM topic_message_history WHERE topic_id=? AND message_id=?)", topicID, m.MessageID).Scan(&scoped); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM issue_message_history WHERE issue_id=? AND message_id=?)", issueID, m.MessageID).Scan(&scoped); err != nil {
 				return storageError()
 			}
 			if !scoped {
-				return problem("not_found", "material Message not found in Topic scope")
+				return problem("not_found", "material Message not found in Issue scope")
 			}
 		}
 	}
@@ -318,7 +319,7 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 		if id, err := ticketCreationReplay(ctx, tickets, key, digest); err != nil {
 			return nil, err
 		} else if id != "" {
-			ticket, err := topicTicket(ctx, tx, b, id)
+			ticket, err := issueTicket(ctx, tx, b, id)
 			if err != nil || !r.Start {
 				return WorkReceipt{Ticket: ticket}, err
 			}
@@ -326,7 +327,7 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 				sessionbinding.RoleEQ("ticket"), sessionbinding.OwnerIDEQ(id), sessionbinding.GenerationEQ(1))
 			return WorkReceipt{Ticket: ticket, SessionBinding: &original}, err
 		}
-		t, err := currentTopic(ctx, tx, b)
+		t, err := currentIssue(ctx, tx, b)
 		if err != nil {
 			return nil, err
 		}
@@ -352,19 +353,19 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 		}
 		at := now()
 		ticket := Ticket{
-			TopicID: t.ID, Title: r.Title, Requirements: r.Goal, Workspace: filepath.Clean(workspace),
+			IssueID: t.ID, Title: r.Title, Requirements: r.Goal, Workspace: filepath.Clean(workspace),
 			Template: r.Template, ExecutionProfile: profile, Materials: r.Materials, Status: "pending", Revision: 1, RequirementsRevision: 1, CreatedAt: at, UpdatedAt: at,
 		}
 		if err := checkWorkspace(ticket.Workspace); err != nil {
 			return nil, err
 		}
-		// Allocate and return the per-Topic number in one SQLite statement.
+		// Allocate and return the per-Issue number in one SQLite statement.
 		var number int64
-		if err := tx.QueryRowContext(ctx, `UPDATE topics SET ticket_number=ticket_number+1
+		if err := tx.QueryRowContext(ctx, `UPDATE issues SET ticket_number=ticket_number+1
  WHERE id=? RETURNING ticket_number`, t.ID).Scan(&number); err != nil {
 			return nil, storageError()
 		}
-		row, err := tickets.Create().SetTopicID(t.ID).SetNumber(number).SetCreatedAt(at).SetBody([]byte("{}")).
+		row, err := tickets.Create().SetIssueID(t.ID).SetNumber(number).SetCreatedAt(at).SetBody([]byte("{}")).
 			SetCreationKey(key).SetCreationDigest(digest).Save(ctx)
 		if err != nil {
 			return nil, storageError()
@@ -379,7 +380,7 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 		}
 		markMCPTicketTarget(ctx, ticket.ID)
 		if r.Start {
-			return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "topic", TopicID: b.OwnerID})
+			return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 		}
 		return WorkReceipt{Ticket: ticket}, saveTicket(ctx, tx, ticket)
 	}
@@ -414,7 +415,7 @@ func (s *Store) startTicket(r StartTicketRequest) workMutation {
 		if err := resolveBlockers(ctx, tx, &ticket, r.Resolve); err != nil {
 			return nil, err
 		}
-		return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "topic", TopicID: b.OwnerID})
+		return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 	}
 }
 
@@ -441,7 +442,7 @@ func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, s
 		return WorkReceipt{}, err
 	}
 	payload, err := json.Marshal(map[string]any{
-		"topicId": ticket.TopicID, "ticketId": ticket.ID,
+		"issueId": ticket.IssueID, "ticketId": ticket.ID,
 		"materials": ticket.Materials, "completion": ticket.Completion,
 		"instruction": "Use get_ticket to read the current goal and materials as needed. Check existing workspace results before repeating work. Verify the result and submit a Report.",
 	})
@@ -480,12 +481,15 @@ func (r CompleteRequest) completion(b SessionBinding, at string) (*Completion, e
 	return &Completion{Reason: r.Reason, Evidence: r.Evidence, SessionBindingID: b.ID, CompletedAt: at}, nil
 }
 
+// Report IDs in completion evidence identify a specific Ticket and goal.
+var reportIDPattern = regexp.MustCompile(`^mass-i[1-9]\d*-t[1-9]\d*-r[1-9]\d*$`)
+
 func completeTicket(r CompleteTicketRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		if _, err := currentTopic(ctx, tx, b); err != nil {
+		if _, err := currentIssue(ctx, tx, b); err != nil {
 			return nil, err
 		}
-		ticket, err := topicTicket(ctx, tx, b, r.TicketID)
+		ticket, err := issueTicket(ctx, tx, b, r.TicketID)
 		if err != nil {
 			return nil, err
 		}
@@ -499,6 +503,14 @@ func completeTicket(r CompleteTicketRequest) workMutation {
 		ticket.Completion, err = r.completion(b, at)
 		if err != nil {
 			return nil, err
+		}
+		for _, ref := range r.Evidence {
+			if reportIDPattern.MatchString(ref) {
+				report, ok := ticket.findReport(ref)
+				if !ok || !reportIsCurrent(report, ticket) {
+					return nil, problem("failed_precondition", "Report evidence must belong to this Ticket's current Session and goal")
+				}
+			}
 		}
 		var x *SessionBinding
 		if ticket.CurrentSessionBindingID != "" {
@@ -515,9 +527,9 @@ func completeTicket(r CompleteTicketRequest) workMutation {
 	}
 }
 
-func completeTopic(r CompleteRequest) workMutation {
+func completeIssue(r CompleteRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		t, err := currentTopic(ctx, tx, b)
+		t, err := currentIssue(ctx, tx, b)
 		if err != nil {
 			return nil, err
 		}
@@ -530,18 +542,18 @@ func completeTopic(r CompleteRequest) workMutation {
 			return nil, err
 		}
 		var unfinished bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInTopic+")", t.ID).Scan(&unfinished); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", t.ID).Scan(&unfinished); err != nil {
 			return nil, storageError()
 		}
 		if unfinished {
-			return nil, problem("failed_precondition", "every Ticket must be terminal before Topic completion")
+			return nil, problem("failed_precondition", "every Ticket must be terminal before Issue completion")
 		}
 		t.Status, t.UpdatedAt = "completed", at
 		t.Revision++
-		if err := closeTopicScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
+		if err := closeIssueScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
 			return nil, err
 		}
 
-		return t, saveTopic(ctx, tx, t)
+		return t, saveIssue(ctx, tx, t)
 	}
 }

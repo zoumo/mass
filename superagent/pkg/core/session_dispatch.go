@@ -130,8 +130,8 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		if method == "start_or_steer" {
 			watch = s.prepareTicketWatch(ctx, b, a)
 		}
-	case "topic":
-		commitGate("topic_before_rpc")
+	case "issue":
+		commitGate("issue_before_rpc")
 	}
 	armed, err := admit(watch)
 	if err != nil {

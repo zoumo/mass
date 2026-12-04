@@ -30,7 +30,7 @@ request, response, and relevant failure to verify before running the case.
 | Agent, model, or proxy | Use the [Agent smoke procedure](#agent-smoke-with-controlled-ingress) with the selected CLI and account. Inspect the SessionBinding, the dispatched Internal Event, and the MASS-backed Session history. Compare the actual input acceptance, result, or error with the Driver contract. |
 | Watchdog with real Claude Code | Run `mise run test:system-integration -- superagent-watchdog-claude` following [Watchdog with real Claude Code](#watchdog-with-real-claude-code). |
 | Trigger or channel | Use the matching [Trigger CLI](../triggers/README.md) to check configuration, start the Trigger, and inspect its status. For intake, look up the [Core receipt](../API.md#submit-message) using the original `sourceMessageId`, Source, and Account ID. For egress, match the Outbox item to the native send result and verify the message in the intended conversation. Check the selected error or retry against the [Outbox contract](role-mcp.md#trigger-outbox). |
-| CUA Relay or target | In an authorized Topic or Ticket Session, call `list_computers` through the injected `cua-mcp` and verify the selected online `computer_id`. Call the [changed tool](../../extensions/cua/README.md) on that ID and verify its result or the expected error. For a command path, use `space_bash` with `printf cua-check` and require exit code 0 and stdout `cua-check`. For a desktop read, use `list_windows` and verify a known test window. |
+| CUA Relay or target | In an authorized Issue or Ticket Session, call `list_computers` through the injected `cua-mcp` and verify the selected online `computer_id`. Call the [changed tool](../../extensions/cua/README.md) on that ID and verify its result or the expected error. For a command path, use `space_bash` with `printf cua-check` and require exit code 0 and stdout `cua-check`. For a desktop read, use `list_windows` and verify a known test window. |
 
 Reuse an acceptance run's evidence when it used the same candidate, external
 instance, and configuration and captured the required interface assertion.
@@ -66,7 +66,7 @@ Run the smallest smoke case that covers the release condition.
 | --- | --- |
 | Agent CLI, Driver, Runtime, model, or proxy | Run the [Agent smoke](#agent-smoke-with-controlled-ingress). Read back the same Message, completed Session turn, and reply in Core. |
 | Real Trigger or reply-capable channel | Start the candidate with the [selected Trigger](../triggers/README.md). Wait for its intake to be ready. Use one authorized test message and follow the [DWS readback checklist](#final-end-to-end-test-with-dws) for a reply-capable DWS deployment. For an ingress-only Trigger such as GitHub, use one qualifying event and require its Core receipt, Session execution, and expected Core result. |
-| CUA | Start the candidate with the [CUA configuration](../README.md#enable-a-remote-computer). In a Topic or Ticket Session, ask the Agent to run the selected CUA check and report its result. Verify the tool call, target, and output in the Session evidence, then read back the Agent's result. For a PTY case, read its terminal status. |
+| CUA | Start the candidate with the [CUA configuration](../README.md#enable-a-remote-computer). In an Issue or Ticket Session, ask the Agent to run the selected CUA check and report its result. Verify the tool call, target, and output in the Session evidence, then read back the Agent's result. For a PTY case, read its terminal status. |
 | Deployment or ingress change | Start the selected [Core or Compose configuration](../README.md#run-the-stack-with-compose). Verify readiness on the effective Core and MASS addresses. Then complete one selected message flow through the changed deployment path and read back its result. |
 
 ### Agent smoke with controlled ingress
@@ -149,19 +149,19 @@ configure the exact native conversation ID and an intake rule that matches the
 test input. Check the DWS Trigger's `consumerReady` status before sending.
 
 Send one message from the selected conversation. Include a unique check ID,
-ask the Topic to calculate `17 + 25`, and ask for one reply containing the
-check ID and the result. For a fresh Thread, give Router the test Topic title
+ask the Issue to calculate `17 + 25`, and ask for one reply containing the
+check ID and the result. For a fresh Thread, give Router the test Issue title
 and an existing absolute test workspace. If the release requires Ticket
-execution, ask the Topic to start a Ticket, accept its ready Report, and reply
+execution, ask the Issue to start a Ticket, accept its ready Report, and reply
 with the accepted result.
 
 - [ ] **Core admission.** Look up the native input ID through the
   [Trigger receipt API](../API.md#submit-message) using the Trigger's Source
   and Account ID. Match the returned Message ID, Thread ID, and initial event
   to the test input. In `superagent observe trigger-messages MESSAGE_ID`, record
-  the routing relation and its Topic.
+  the routing relation and its Issue.
 - [ ] **Session execution.** Run `superagent observe internal-events
-  --message-id MESSAGE_ID`. Verify the event sent to the Topic and, if Router
+  --message-id MESSAGE_ID`. Verify the event sent to the Issue and, if Router
   handled the input, the sent route request. Read the corresponding
   SessionBinding and its [stored history](../API.md#trusted-resource-reads). Verify the
   selected Runtime and an Agent turn for the check ID.

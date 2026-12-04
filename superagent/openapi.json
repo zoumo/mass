@@ -62,6 +62,9 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "lastError": {
             "type": "string"
           },
@@ -166,9 +169,6 @@
             "$ref": "#/components/schemas/StopRequest"
           },
           "ticketId": {
-            "type": "string"
-          },
-          "topicId": {
             "type": "string"
           },
           "workObservation": {
@@ -377,6 +377,13 @@
           "ingress": {
             "type": "string"
           },
+          "issueStates": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "object"
+          },
           "observedAt": {
             "format": "date-time",
             "type": "string"
@@ -416,13 +423,6 @@
             },
             "type": "object"
           },
-          "topicStates": {
-            "additionalProperties": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "type": "object"
-          },
           "unknownStops": {
             "format": "int64",
             "type": "integer"
@@ -433,7 +433,7 @@
           "ingress",
           "schemaVersion",
           "router",
-          "topicStates",
+          "issueStates",
           "ticketStates",
           "eventStates",
           "outboxStates",
@@ -934,13 +934,13 @@
       "EventIdentity": {
         "additionalProperties": false,
         "properties": {
+          "issue_id": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
           },
           "session_binding_id": {
-            "type": "string"
-          },
-          "topic_id": {
             "type": "string"
           }
         },
@@ -1069,6 +1069,18 @@
           "goalUpdate": {
             "type": "boolean"
           },
+          "issueId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issueTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -1117,18 +1129,6 @@
           },
           "status": {
             "type": "string"
-          },
-          "topicId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "topicTitle": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         },
         "required": [
@@ -1140,6 +1140,193 @@
           "sender",
           "recipient",
           "refs"
+        ],
+        "type": "object"
+      },
+      "Issue": {
+        "additionalProperties": false,
+        "properties": {
+          "cancellation": {
+            "$ref": "#/components/schemas/LifecycleChange"
+          },
+          "completion": {
+            "$ref": "#/components/schemas/Completion"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lifecycleGeneration": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pullRequests": {
+            "items": {
+              "$ref": "#/components/schemas/PullRequest"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reopening": {
+            "$ref": "#/components/schemas/LifecycleChange"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionBindingId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "stop": {
+            "$ref": "#/components/schemas/StopRequest"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "goal",
+          "workspace",
+          "status",
+          "revision",
+          "sessionBindingId",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "IssueActivityProjection": {
+        "additionalProperties": true,
+        "properties": {
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "content": {},
+          "dispatchKind": {
+            "type": "string"
+          },
+          "eventId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "historical": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "messageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "reportId": {
+            "type": "string"
+          },
+          "reportKind": {
+            "type": "string"
+          },
+          "returnedEventId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sessionBindingId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "threadId": {
+            "type": "string"
+          },
+          "ticketId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "at"
+        ],
+        "type": "object"
+      },
+      "IssueConversationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastMessageAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "createdAt"
         ],
         "type": "object"
       },
@@ -1616,20 +1803,20 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "subscriptionId": {
             "type": "string"
           },
           "threadId": {
-            "type": "string"
-          },
-          "topicId": {
             "type": "string"
           }
         },
         "required": [
           "id",
           "canonicalUrl",
-          "topicId",
+          "issueId",
           "threadId",
           "subscriptionId",
           "createdAt"
@@ -1776,6 +1963,9 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "messageId": {
             "type": "string"
           },
@@ -1791,15 +1981,12 @@
           },
           "status": {
             "type": "string"
-          },
-          "topicId": {
-            "type": "string"
           }
         },
         "required": [
           "id",
           "messageId",
-          "topicId",
+          "issueId",
           "action",
           "round",
           "reason",
@@ -1859,6 +2046,9 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "kind": {
             "type": "string"
           },
@@ -1880,9 +2070,6 @@
           "ticketId": {
             "type": "string"
           },
-          "topicId": {
-            "type": "string"
-          },
           "traceAssociations": {
             "items": {
               "$ref": "#/components/schemas/TraceAssociationProjection"
@@ -1896,7 +2083,7 @@
         "required": [
           "current",
           "id",
-          "topicId",
+          "issueId",
           "ticketId",
           "sessionBindingId",
           "kind",
@@ -1943,22 +2130,22 @@
           "activityId": {
             "type": "string"
           },
+          "activityIssueId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activityIssueTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "activityKind": {
             "type": "string"
           },
           "activityReason": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "activityTopicId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "activityTopicTitle": {
             "type": [
               "string",
               "null"
@@ -2005,8 +2192,8 @@
           "activityKind",
           "activityReason",
           "returnedEventId",
-          "activityTopicId",
-          "activityTopicTitle",
+          "activityIssueId",
+          "activityIssueTitle",
           "targets"
         ],
         "type": "object"
@@ -2015,6 +2202,9 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "type": "string"
+          },
+          "issueId": {
             "type": "string"
           },
           "reason": {
@@ -2028,14 +2218,11 @@
               "string",
               "null"
             ]
-          },
-          "topicId": {
-            "type": "string"
           }
         },
         "required": [
           "id",
-          "topicId",
+          "issueId",
           "title",
           "reason"
         ],
@@ -2568,7 +2755,7 @@
           },
           "type": {
             "enum": [
-              "topic"
+              "issue"
             ],
             "type": "string"
           }
@@ -3580,6 +3767,9 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "lastError": {
             "type": "string"
           },
@@ -3658,9 +3848,6 @@
             "$ref": "#/components/schemas/StopRequest"
           },
           "ticketId": {
-            "type": "string"
-          },
-          "topicId": {
             "type": "string"
           },
           "workObservation": {
@@ -4016,6 +4203,9 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "messageId": {
             "type": "string"
           },
@@ -4024,14 +4214,11 @@
           },
           "threadId": {
             "type": "string"
-          },
-          "topicId": {
-            "type": "string"
           }
         },
         "required": [
           "id",
-          "topicId",
+          "issueId",
           "threadId",
           "createdAt"
         ],
@@ -4227,6 +4414,15 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
+          "issueTitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "latestRequirementsEventId": {
             "type": "string"
           },
@@ -4291,15 +4487,6 @@
           "title": {
             "type": "string"
           },
-          "topicId": {
-            "type": "string"
-          },
-          "topicTitle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "traceAssociations": {
             "items": {
               "$ref": "#/components/schemas/TraceAssociationProjection"
@@ -4318,7 +4505,7 @@
         },
         "required": [
           "id",
-          "topicId",
+          "issueId",
           "title",
           "goal",
           "goalRevision",
@@ -4376,13 +4563,13 @@
           "id": {
             "type": "string"
           },
+          "issueId": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
           "title": {
-            "type": "string"
-          },
-          "topicId": {
             "type": "string"
           },
           "updatedAt": {
@@ -4391,7 +4578,7 @@
         },
         "required": [
           "id",
-          "topicId",
+          "issueId",
           "title",
           "goal",
           "goalRevision",
@@ -4400,193 +4587,6 @@
           "updatedAt",
           "blocked",
           "completed"
-        ],
-        "type": "object"
-      },
-      "Topic": {
-        "additionalProperties": false,
-        "properties": {
-          "cancellation": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
-          "completion": {
-            "$ref": "#/components/schemas/Completion"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "goal": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "lifecycleGeneration": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "pullRequests": {
-            "items": {
-              "$ref": "#/components/schemas/PullRequest"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "reopening": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
-          "revision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "sessionBindingId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "stop": {
-            "$ref": "#/components/schemas/StopRequest"
-          },
-          "title": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          },
-          "workspace": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "goal",
-          "workspace",
-          "status",
-          "revision",
-          "sessionBindingId",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object"
-      },
-      "TopicActivityProjection": {
-        "additionalProperties": true,
-        "properties": {
-          "actor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "at": {
-            "type": "string"
-          },
-          "content": {},
-          "dispatchKind": {
-            "type": "string"
-          },
-          "eventId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "historical": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "messageId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "recipient": {
-            "type": "string"
-          },
-          "reportId": {
-            "type": "string"
-          },
-          "reportKind": {
-            "type": "string"
-          },
-          "returnedEventId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "sessionBindingId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "threadId": {
-            "type": "string"
-          },
-          "ticketId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "topicId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "at"
-        ],
-        "type": "object"
-      },
-      "TopicConversationSummary": {
-        "additionalProperties": false,
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "lastMessageAt": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "status",
-          "createdAt"
         ],
         "type": "object"
       },
@@ -5211,6 +5211,9 @@
       "WatchdogCheck": {
         "additionalProperties": false,
         "properties": {
+          "issueId": {
+            "type": "string"
+          },
           "judgment": {
             "type": "string"
           },
@@ -5237,9 +5240,6 @@
           },
           "ticketId": {
             "type": "string"
-          },
-          "topicId": {
-            "type": "string"
           }
         },
         "required": [
@@ -5258,6 +5258,9 @@
           "goalRevision": {
             "format": "int64",
             "type": "integer"
+          },
+          "issueId": {
+            "type": "string"
           },
           "judgment": {
             "type": "string"
@@ -5292,9 +5295,6 @@
           },
           "ticketId": {
             "type": "string"
-          },
-          "topicId": {
-            "type": "string"
           }
         },
         "required": [
@@ -5302,7 +5302,7 @@
           "status",
           "reason",
           "ticketId",
-          "topicId",
+          "issueId",
           "goalRevision",
           "reportId",
           "eventId",
@@ -5456,7 +5456,7 @@
             }
           },
           {
-            "description": "Filter routing events referencing this Trigger Message, including Topic titles in previews",
+            "description": "Filter routing events referencing this Trigger Message, including Issue titles in previews",
             "in": "query",
             "name": "messageId",
             "schema": {
@@ -5584,7 +5584,7 @@
             }
           },
           {
-            "description": "Filter routing events referencing this Trigger Message, including Topic titles in previews",
+            "description": "Filter routing events referencing this Trigger Message, including Issue titles in previews",
             "in": "query",
             "name": "messageId",
             "schema": {
@@ -5769,6 +5769,616 @@
         ]
       }
     },
+    "/apis/core/v1/issues": {
+      "get": {
+        "operationId": "listIssues",
+        "parameters": [
+          {
+            "description": "Maximum records per page. Defaults to 50 for Issues and 20 for the conversation view.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Use conversation for activity-ordered Issue summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive Issue title or ID search for the conversation view",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use newest to read in reverse chronological order",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Use newest to read in reverse chronological order",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cancellation": {
+                                "$ref": "#/components/schemas/LifecycleChange"
+                              },
+                              "completion": {
+                                "$ref": "#/components/schemas/Completion"
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "description": {
+                                "type": "string"
+                              },
+                              "goal": {
+                                "type": "string"
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "lifecycleGeneration": {
+                                "format": "int64",
+                                "type": "integer"
+                              },
+                              "reopening": {
+                                "$ref": "#/components/schemas/LifecycleChange"
+                              },
+                              "revision": {
+                                "format": "int64",
+                                "type": "integer"
+                              },
+                              "sessionBindingId": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string"
+                              },
+                              "stop": {
+                                "$ref": "#/components/schemas/StopRequest"
+                              },
+                              "title": {
+                                "type": "string"
+                              },
+                              "updatedAt": {
+                                "type": "string"
+                              },
+                              "workspace": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "goal",
+                              "workspace",
+                              "status",
+                              "revision",
+                              "sessionBindingId",
+                              "createdAt",
+                              "updatedAt"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/IssueConversationSummary"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "List issues",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "listIssuesHead",
+        "parameters": [
+          {
+            "description": "Maximum records per page. Defaults to 50 for Issues and 20 for the conversation view.",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Use conversation for activity-ordered Issue summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive Issue title or ID search for the conversation view",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use newest to read in reverse chronological order",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Use newest to read in reverse chronological order",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "List issues",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/issues/{issueId}": {
+      "get": {
+        "operationId": "getIssue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Issue"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read Issue",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "getIssueHead",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read Issue",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/issues/{issueId}/activity": {
+      "get": {
+        "operationId": "listIssueActivity",
+        "parameters": [
+          {
+            "description": "Maximum records per page",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use conversation to read conversation events",
+            "explode": false,
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "description": "Use conversation to read conversation events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+            "explode": false,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+            "explode": false,
+            "in": "query",
+            "name": "eventId",
+            "schema": {
+              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity uses newest order",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Activity uses newest order",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/IssueActivityProjection"
+                      },
+                      "type": "array"
+                    },
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "List Issue activity",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "listIssueActivityHead",
+        "parameters": [
+          {
+            "description": "Maximum records per page",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use conversation to read conversation events",
+            "explode": false,
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "description": "Use conversation to read conversation events",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+            "explode": false,
+            "in": "query",
+            "name": "filter",
+            "schema": {
+              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+            "explode": false,
+            "in": "query",
+            "name": "eventId",
+            "schema": {
+              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Activity uses newest order",
+            "explode": false,
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "description": "Activity uses newest order",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque cursor returned by the preceding page",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Opaque cursor returned by the preceding page",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "404": {
+            "description": "Resource not found"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "List Issue activity",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
     "/apis/core/v1/outbox-messages": {
       "get": {
         "description": "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor.",
@@ -5839,9 +6449,9 @@
             }
           },
           {
-            "description": "Topic routing history filter in the history view",
+            "description": "Issue routing history filter in the history view",
             "in": "query",
-            "name": "topicId",
+            "name": "issueId",
             "schema": {
               "type": "string"
             }
@@ -6033,9 +6643,9 @@
             }
           },
           {
-            "description": "Topic routing history filter in the history view",
+            "description": "Issue routing history filter in the history view",
             "in": "query",
-            "name": "topicId",
+            "name": "issueId",
             "schema": {
               "type": "string"
             }
@@ -6500,7 +7110,7 @@
             }
           },
           {
-            "description": "Owner type. Use topic with ownerId",
+            "description": "Owner type. Use issue with ownerId",
             "in": "query",
             "name": "ownerType",
             "schema": {
@@ -6634,7 +7244,7 @@
             }
           },
           {
-            "description": "Owner type. Use topic with ownerId",
+            "description": "Owner type. Use issue with ownerId",
             "in": "query",
             "name": "ownerType",
             "schema": {
@@ -7852,7 +8462,7 @@
                 }
               }
             },
-            "description": "Current Topic or Ticket binding not found"
+            "description": "Current Issue or Ticket binding not found"
           },
           "409": {
             "content": {
@@ -7875,7 +8485,7 @@
             "description": "Session operation unavailable or outcome unconfirmed"
           }
         },
-        "summary": "Send, cancel or answer in a Topic or Ticket chat",
+        "summary": "Send, cancel or answer in an Issue or Ticket chat",
         "tags": [
           "Core"
         ]
@@ -7941,7 +8551,7 @@
                 }
               }
             },
-            "description": "Current Topic or Ticket binding not found"
+            "description": "Current Issue or Ticket binding not found"
           },
           "409": {
             "content": {
@@ -7964,7 +8574,7 @@
             "description": "Session operation unavailable or outcome unconfirmed"
           }
         },
-        "summary": "Read Topic or Ticket chat history",
+        "summary": "Read Issue or Ticket chat history",
         "tags": [
           "Core"
         ]
@@ -8025,7 +8635,7 @@
                 }
               }
             },
-            "description": "Current Topic or Ticket binding not found"
+            "description": "Current Issue or Ticket binding not found"
           },
           "409": {
             "content": {
@@ -8048,7 +8658,7 @@
             "description": "Session operation unavailable or outcome unconfirmed"
           }
         },
-        "summary": "Stream Topic or Ticket chat events",
+        "summary": "Stream Issue or Ticket chat events",
         "tags": [
           "Core"
         ]
@@ -9342,9 +9952,9 @@
             }
           },
           {
-            "description": "Filter Tickets by Topic",
+            "description": "Filter Tickets by Issue",
             "in": "query",
-            "name": "topicId",
+            "name": "issueId",
             "schema": {
               "type": "string"
             }
@@ -9438,6 +10048,15 @@
                           "id": {
                             "type": "string"
                           },
+                          "issueId": {
+                            "type": "string"
+                          },
+                          "issueTitle": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "latestRequirementsEventId": {
                             "type": "string"
                           },
@@ -9493,15 +10112,6 @@
                           "title": {
                             "type": "string"
                           },
-                          "topicId": {
-                            "type": "string"
-                          },
-                          "topicTitle": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
                           "traceAssociations": {
                             "items": {
                               "$ref": "#/components/schemas/TraceAssociationProjection"
@@ -9520,7 +10130,7 @@
                         },
                         "required": [
                           "id",
-                          "topicId",
+                          "issueId",
                           "title",
                           "goalRevision",
                           "workspace",
@@ -9599,9 +10209,9 @@
             }
           },
           {
-            "description": "Filter Tickets by Topic",
+            "description": "Filter Tickets by Issue",
             "in": "query",
-            "name": "topicId",
+            "name": "issueId",
             "schema": {
               "type": "string"
             }
@@ -9951,616 +10561,6 @@
           }
         },
         "summary": "Read Ticket Report",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/topics": {
-      "get": {
-        "operationId": "listTopics",
-        "parameters": [
-          {
-            "description": "Maximum records per page. Defaults to 50 for Topics and 20 for the conversation view.",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Use conversation for activity-ordered Topic summaries",
-            "in": "query",
-            "name": "view",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Case-insensitive Topic title or ID search for the conversation view",
-            "in": "query",
-            "name": "search",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use newest to read in reverse chronological order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Use newest to read in reverse chronological order",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "properties": {
-                        "items": {
-                          "items": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "cancellation": {
-                                "$ref": "#/components/schemas/LifecycleChange"
-                              },
-                              "completion": {
-                                "$ref": "#/components/schemas/Completion"
-                              },
-                              "createdAt": {
-                                "type": "string"
-                              },
-                              "description": {
-                                "type": "string"
-                              },
-                              "goal": {
-                                "type": "string"
-                              },
-                              "id": {
-                                "type": "string"
-                              },
-                              "lifecycleGeneration": {
-                                "format": "int64",
-                                "type": "integer"
-                              },
-                              "reopening": {
-                                "$ref": "#/components/schemas/LifecycleChange"
-                              },
-                              "revision": {
-                                "format": "int64",
-                                "type": "integer"
-                              },
-                              "sessionBindingId": {
-                                "type": "string"
-                              },
-                              "status": {
-                                "type": "string"
-                              },
-                              "stop": {
-                                "$ref": "#/components/schemas/StopRequest"
-                              },
-                              "title": {
-                                "type": "string"
-                              },
-                              "updatedAt": {
-                                "type": "string"
-                              },
-                              "workspace": {
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "title",
-                              "goal",
-                              "workspace",
-                              "status",
-                              "revision",
-                              "sessionBindingId",
-                              "createdAt",
-                              "updatedAt"
-                            ],
-                            "type": "object"
-                          },
-                          "type": "array"
-                        },
-                        "nextCursor": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "items"
-                      ],
-                      "type": "object"
-                    },
-                    {
-                      "properties": {
-                        "items": {
-                          "items": {
-                            "$ref": "#/components/schemas/TopicConversationSummary"
-                          },
-                          "type": "array"
-                        },
-                        "nextCursor": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "items"
-                      ],
-                      "type": "object"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List topics",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "listTopicsHead",
-        "parameters": [
-          {
-            "description": "Maximum records per page. Defaults to 50 for Topics and 20 for the conversation view.",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Use conversation for activity-ordered Topic summaries",
-            "in": "query",
-            "name": "view",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Case-insensitive Topic title or ID search for the conversation view",
-            "in": "query",
-            "name": "search",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use newest to read in reverse chronological order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Use newest to read in reverse chronological order",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List topics",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/topics/{topicId}": {
-      "get": {
-        "operationId": "getTopic",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "topicId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Topic"
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource not found"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Topic",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "getTopicHead",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "topicId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "description": "Resource not found"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Topic",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/topics/{topicId}/activity": {
-      "get": {
-        "operationId": "listTopicActivity",
-        "parameters": [
-          {
-            "description": "Maximum records per page",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "path",
-            "name": "topicId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use conversation to read conversation events",
-            "explode": false,
-            "in": "query",
-            "name": "view",
-            "schema": {
-              "description": "Use conversation to read conversation events",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
-            "explode": false,
-            "in": "query",
-            "name": "filter",
-            "schema": {
-              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
-            "explode": false,
-            "in": "query",
-            "name": "eventId",
-            "schema": {
-              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Activity uses newest order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Activity uses newest order",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "$ref": "#/components/schemas/TopicActivityProjection"
-                      },
-                      "type": "array"
-                    },
-                    "nextCursor": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "items"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource not found"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List Topic activity",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "listTopicActivityHead",
-        "parameters": [
-          {
-            "description": "Maximum records per page",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "default": 20,
-              "maximum": 200,
-              "minimum": 1,
-              "type": "integer"
-            }
-          },
-          {
-            "in": "path",
-            "name": "topicId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Use conversation to read conversation events",
-            "explode": false,
-            "in": "query",
-            "name": "view",
-            "schema": {
-              "description": "Use conversation to read conversation events",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
-            "explode": false,
-            "in": "query",
-            "name": "filter",
-            "schema": {
-              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
-            "explode": false,
-            "in": "query",
-            "name": "eventId",
-            "schema": {
-              "description": "Find one conversation event. Combine only with view=conversation and the default all filter.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Activity uses newest order",
-            "explode": false,
-            "in": "query",
-            "name": "order",
-            "schema": {
-              "description": "Activity uses newest order",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Opaque cursor returned by the preceding page",
-            "explode": false,
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "description": "Opaque cursor returned by the preceding page",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "description": "Resource not found"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "List Topic activity",
         "tags": [
           "Core"
         ]

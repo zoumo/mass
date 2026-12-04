@@ -10,9 +10,9 @@ const recordedReplyProjection = `(SELECT json_patch(json_object('outboxId',o.id)
  json_object('blockerRef',json(o.blocker_ref))) FROM outbox o
  WHERE o.id=trigger_messages.body->>'$.inReplyToOutboxId')`
 
-const quotedReplyForTopic = `(SELECT candidate FROM (SELECT ` + recordedReplyProjection + ` AS candidate)
+const quotedReplyForIssue = `(SELECT candidate FROM (SELECT ` + recordedReplyProjection + ` AS candidate)
  WHERE json_extract(candidate,'$.blockerRef') IS NULL
- OR EXISTS(SELECT 1 FROM tickets WHERE tickets.id=json_extract(candidate,'$.blockerRef.ticketId') AND tickets.topic_id=?))`
+ OR EXISTS(SELECT 1 FROM tickets WHERE tickets.id=json_extract(candidate,'$.blockerRef.ticketId') AND tickets.issue_id=?))`
 
 type quotedReply struct {
 	BlockerRef *BlockerRef `json:"blockerRef"`

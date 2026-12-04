@@ -14,15 +14,23 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-// TestSystemTicketQuotedReply owns the offline Superagent system scenario.
-// Its controller acts only as the Trigger and a public observer.
-func TestSystemTicketQuotedReply(t *testing.T) {
+type peerSystem struct {
+	f        *corefixture.Fixture
+	p        *corefixture.Process
+	mass     *client.Client
+	runtime  resource.Runtime
+	traceDir string
+}
+
+func startPeerSystem(t *testing.T) peerSystem {
+	t.Helper()
 	f := corefixture.New(t)
 	launcher := corefixture.BuildClaudeMCPPeer(t, f.Dir)
 	f.Executable = corefixture.BuildCore(t)
@@ -47,6 +55,13 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	t.Logf("Core pid=%d endpoint=%s binary=%s; massd endpoint=%s binary=%s; Runtime=%s Driver=%s agent=%s",
 		p.Cmd.Process.Pid, p.Endpoint, f.Executable, endpoint, massd, agent.Metadata.UID, agent.Spec.Type, launcher)
 
+	return peerSystem{f: f, p: p, mass: mass, runtime: agent, traceDir: traceDir}
+}
+
+func TestSystemTicketQuotedReply(t *testing.T) {
+	sys := startPeerSystem(t)
+	f, p, mass, agent, traceDir := sys.f, sys.p, sys.mass, sys.runtime, sys.traceDir
+
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	firstInput := corefixture.TriggerInput("system-region-request")
 	firstInput.Message.Content[0].Text.Text = "Check the selected region and report the result."
@@ -59,7 +74,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		if assert.Len(c, items, 1) {
 			assert.NoError(c, json.Unmarshal(items[0], &question))
 		}
-	}, 15*time.Second, 50*time.Millisecond, "Topic should queue the blocker question")
+	}, 15*time.Second, 50*time.Millisecond, "Issue should queue the blocker question")
 	require.NotNil(t, question.BlockerRef)
 	ref := *question.BlockerRef
 	blocked := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ref.TicketID)
@@ -69,20 +84,20 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.Equal(t, ref.BlockerID, blocked.Blockers[0].ID)
 	require.Equal(t, "human", blocked.Blockers[0].Kind)
 	require.Equal(t, "Which region should I check?", blocked.Blockers[0].Reason)
-	topic := corefixture.WaitBinding(t, p, "topic", blocked.TopicID, "ready")
+	issue := corefixture.WaitBinding(t, p, "issue", blocked.IssueID, "ready")
 	ticket := corefixture.WaitBinding(t, p, "ticket", blocked.CurrentSessionBindingID, "ready")
 	require.Equal(t, blocked.ID, ticket.TicketID)
-	require.Equal(t, blocked.TopicID, ticket.TopicID)
+	require.Equal(t, blocked.IssueID, ticket.IssueID)
 	require.Len(t, blocked.Reports, 1)
 	blockedReport := blocked.Reports[0]
 	require.Equal(t, "blocked", blockedReport.Kind)
 	require.Equal(t, ticket.ID, blockedReport.SessionBindingID)
 	require.Equal(t, []string{blocked.Blockers[0].Reason}, blockedReport.Questions)
 	require.Equal(t, corefixture.MarkdownReply(blocked.Blockers[0].Reason), question.Content)
-	topicInput := corefixture.WaitDelivered(t, p, first.MessageID, "topic", topic.OwnerID)
+	issueInput := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issue.OwnerID)
 	corefixture.WaitWorkEvent(t, p, ticket.StartEventID, "sent")
 	corefixture.WaitWorkEvent(t, p, blockedReport.EventID, "sent")
-	for _, binding := range []core.SessionBinding{router, topic, ticket} {
+	for _, binding := range []core.SessionBinding{router, issue, ticket} {
 		var session resource.Session
 		require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
 		require.Equal(t, binding.SessionUID, session.Metadata.UID)
@@ -102,7 +117,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, question.ID, quoted.QuotedReply.OutboxID)
 	require.Equal(t, ref, quoted.QuotedReply.BlockerRef)
-	corefixture.WaitDelivered(t, p, answer.MessageID, "topic", topic.OwnerID)
+	corefixture.WaitDelivered(t, p, answer.MessageID, "issue", issue.OwnerID)
 
 	var completed core.Ticket
 	require.Eventually(t, func() bool {
@@ -121,7 +136,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	require.False(t, ready.Historical)
 	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "tickets/"+ready.TicketID+"/reports/"+ready.ID))
 	require.NotNil(t, completed.Completion)
-	require.Equal(t, topic.ID, completed.Completion.SessionBindingID)
+	require.Equal(t, issue.ID, completed.Completion.SessionBindingID)
 	require.Equal(t, []string{ready.ID}, completed.Completion.Evidence)
 	updates := corefixture.WorkEvents(t, p, "ticket_session_update")
 	require.Len(t, updates, 1)
@@ -134,7 +149,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	var final core.OutboxItem
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		items := corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items
-		if assert.Len(c, items, 1, "Topic should queue the final channel reply") {
+		if assert.Len(c, items, 1, "Issue should queue the final channel reply") {
 			assert.NoError(c, json.Unmarshal(items[0], &final))
 		}
 	}, 7*time.Second, 50*time.Millisecond)
@@ -150,12 +165,12 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		binding       core.SessionBinding
 	}{
 		{first.EventID, "route_messages", router},
-		{topicInput, "create_ticket", topic},
+		{issueInput, "create_ticket", issue},
 		{ticket.StartEventID, "submit_blocked_report", ticket},
-		{blockedReport.EventID, "ask_channel", topic},
-		{answer.EventID, "resolve_blocker", topic},
+		{blockedReport.EventID, "ask_channel", issue},
+		{answer.EventID, "resolve_blocker", issue},
 		{update.ID, "submit_ready_report", ticket},
-		{ready.EventID, "complete_ticket", topic},
+		{ready.EventID, "complete_ticket", issue},
 	}
 	agentPIDs := map[string]int{}
 	for _, step := range steps {
@@ -165,7 +180,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		}
 		agentPIDs[step.binding.Role] = pid
 	}
-	require.Len(t, map[int]bool{agentPIDs["router"]: true, agentPIDs["topic"]: true, agentPIDs["ticket"]: true}, 3)
+	require.Len(t, map[int]bool{agentPIDs["router"]: true, agentPIDs["issue"]: true, agentPIDs["ticket"]: true}, 3)
 	t.Logf("Ticket=%s binding=%s continued via %s; Reports=%s,%s; Outbox=%s,%s sent; Agent PIDs=%v",
 		blocked.ID, ticket.ID, update.ID, blockedReport.ID, ready.ID, question.ID, final.ID, agentPIDs)
 }

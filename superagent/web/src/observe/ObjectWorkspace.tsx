@@ -6,15 +6,15 @@ import { usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
 type Props = {
-  view: 'ticket' | 'topic'
+  view: 'ticket' | 'issue'
   query: URLSearchParams
   children: (id: string) => ReactNode
 }
 export default function ObjectWorkspace({ view, query, children }: Props) {
-  const name = view === 'ticket' ? 'Ticket' : 'Topic'
-  const scope = view === 'ticket' ? query.get('topicId') || '' : ''
+  const name = view === 'ticket' ? 'Ticket' : 'Issue'
+  const scope = view === 'ticket' ? query.get('issueId') || '' : ''
   const params = new URLSearchParams({ order: 'newest', limit: '50', preview: 'true' })
-  if (scope) params.set('topicId', scope)
+  if (scope) params.set('issueId', scope)
   const path = view + 's?' + params
   const list = usePages<ObjectRow>(path)
   const requested = query.get('id') || ''
@@ -25,7 +25,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
     else if (first && initial.path !== path) setInitial({ path, id: first })
   }, [first, requested, path, initial.path])
   const id = requested || (initial.path === path ? initial.id : first)
-  const filters: Record<string, string> = scope ? { topicId: scope } : {}
+  const filters: Record<string, string> = scope ? { issueId: scope } : {}
   const listHref = viewHref(view, '', scope ? filters : { list: '1' })
   const listOnly = !requested && (query.get('list') === '1' || Boolean(scope))
   const detailId = requested || (listOnly ? '' : id)
@@ -57,7 +57,7 @@ export default function ObjectWorkspace({ view, query, children }: Props) {
   }, [list.data, path])
   return <div className={'split-view message-layout object-workspace' + (detailId ? ' has-selection' : '')}>
     <aside className="panel object-list" aria-label={'最近的 ' + name}>
-      <header className="panel-heading"><h2>最近的 {name}</h2>{scope && <a href={viewHref(view)}>清除 Topic 筛选</a>}</header>
+      <header className="panel-heading"><h2>最近的 {name}</h2>{scope && <a href={viewHref(view)}>清除 Issue 筛选</a>}</header>
       {list.error && <p className="read-error" role="alert">{list.error}{list.data && ' · 快照已过时'}</p>}
       <div className="object-scroll" ref={scroll} onScroll={e => {
         if (e.currentTarget.clientHeight) history.replaceState({ ...history.state, observerScroll: { ...history.state?.observerScroll, [path]: e.currentTarget.scrollTop } }, '')

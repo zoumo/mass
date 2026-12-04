@@ -21,7 +21,7 @@ type Counts = Record<string, number>
 type Health = {
   ingress: string
   router: string
-  topicStates: Counts
+  issueStates: Counts
   ticketStates: Counts
   eventStates: Counts
   outboxStates: Counts
@@ -32,8 +32,8 @@ const statusCounts = (counts: Counts | null, labels: Record<string, string> = {}
   Object.entries(counts || {})
     .map(([k, v]) => v + ' ' + (labels[k] || stateLabel(k)))
     .join(' · ') || '无'
-const workViews = { messages: 'message', tickets: 'ticket', topics: 'topic' } as const
-function href(view: Kind, filterId = '', scope: Filter = 'topicId', id = '') {
+const workViews = { messages: 'message', tickets: 'ticket', issues: 'issue' } as const
+function href(view: Kind, filterId = '', scope: Filter = 'issueId', id = '') {
   const q = new URLSearchParams({ view })
   if (id) q.set('id', id)
   if (filterId) q.set(scope, filterId)
@@ -56,7 +56,7 @@ function columns(kind: Kind): Column[] {
   switch (kind) {
     case 'messages':
       return [['来源', (r) => r.source]]
-    case 'topics':
+    case 'issues':
     case 'tickets':
       return [['业务状态', (r) => stateLabel(r.status)]]
     case 'outbox':
@@ -90,8 +90,8 @@ function Overview({ stack }: { stack: StackStatus }) {
         <dd>{stateLabel(health.router)}</dd>
       </dl>
       <dl>
-        <dt>Topic</dt>
-        <dd>{statusCounts(health.topicStates)}</dd>
+        <dt>Issue</dt>
+        <dd>{statusCounts(health.issueStates)}</dd>
         <dt>Ticket</dt>
         <dd>{statusCounts(health.ticketStates)}</dd>
       </dl>
@@ -124,7 +124,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
   const kind: Kind = report ? 'reports' : kinds.find(k => k === query.get('view')) || 'messages'
   const ticketId = query.get('ticketId') || ''
   const id = query.get('id') || ''
-  const scope = (['threadId', 'topicId', 'messageId', 'ticketId'] as const).find((key) => query.has(key))
+  const scope = (['threadId', 'issueId', 'messageId', 'ticketId'] as const).find((key) => query.has(key))
   const filter = scope ? query.get(scope) || '' : ''
   const params = new URLSearchParams({ limit: '50', preview: 'true' })
   if (scope && filter) params.set(scope, filter)

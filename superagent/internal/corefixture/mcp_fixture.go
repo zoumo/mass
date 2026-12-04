@@ -9,7 +9,7 @@ import (
 // lifecycle crash and recovery fixtures on the real MCP endpoint.
 func MutationFixture(tool string, args any) (string, any) {
 	switch tool {
-	case "ticket_update_requirements", "ticket_update_blockers", "ticket_session_input", "ticket_complete", "ticket_cancel", "ticket_reopen", "topic_complete", "topic_cancel", "topic_reopen":
+	case "ticket_update_requirements", "ticket_update_blockers", "ticket_session_input", "ticket_complete", "ticket_cancel", "ticket_reopen", "issue_complete", "issue_cancel", "issue_reopen":
 	default:
 		return tool, args
 	}
@@ -54,8 +54,8 @@ func MutationFixture(tool string, args any) (string, any) {
 		role, action, _ := strings.Cut(tool, "_")
 		trans["action"] = action
 		fields["transition"] = trans
-		if role == "topic" {
-			return "update_topic", fields
+		if role == "issue" {
+			return "update_issue", fields
 		}
 	}
 	return "update_ticket", fields
