@@ -26,7 +26,10 @@ func isTrustedResourceRead(path string) bool {
 	}
 	collection, suffix, _ := strings.Cut(rest, "/")
 	switch collection {
-	case "trigger-messages", "outbox-messages", "threads", "topics", "issues", "internal-events":
+	case "topics", "issues":
+		_, subresource, _ := strings.Cut(suffix, "/")
+		return !strings.HasPrefix(subresource, "meta/")
+	case "trigger-messages", "outbox-messages", "threads", "internal-events":
 		return true
 	case "reports":
 		// The router returns 404 for retired Report URLs, including on trusted read hosts.

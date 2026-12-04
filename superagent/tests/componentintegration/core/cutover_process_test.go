@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	currentCoreSchemaVersion = 31
+	currentCoreSchemaVersion = 32
 	startupQueryIndexCount   = 9
 )
 
@@ -140,9 +140,10 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 		require.Equal(t, views, actual)
 		assertStartupQueryIndexes(t, db, indexes)
 	}
-	const dropUpdatedAtSchema = `DROP INDEX topics_updated_at; DROP INDEX issues_updated_at;
- ALTER TABLE topics DROP COLUMN updated_at; ALTER TABLE issues DROP COLUMN updated_at;`
-	execSQL(`PRAGMA wal_autocheckpoint=0;` + dropUpdatedAtSchema + `PRAGMA user_version=30; PRAGMA wal_checkpoint(TRUNCATE);`)
+	const dropChangeAndMetaColumns = `DROP INDEX topics_updated_at; DROP INDEX issues_updated_at;
+ ALTER TABLE topics DROP COLUMN updated_at; ALTER TABLE issues DROP COLUMN updated_at;
+ ALTER TABLE topics DROP COLUMN meta; ALTER TABLE issues DROP COLUMN meta;`
+	execSQL(`PRAGMA wal_autocheckpoint=0;` + dropChangeAndMetaColumns + `PRAGMA user_version=30; PRAGMA wal_checkpoint(TRUNCATE);`)
 	execSQL(`DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent;
  PRAGMA user_version=28;` + reportView)
 	_, err = db.ExecContext(t.Context(), "UPDATE issues SET body=json_set(body,'$.reports[0].sequence',17) WHERE id=?", work.Issue.ID)
@@ -184,7 +185,7 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	p.Stop(t, false)
 
 	// Simulate a schema 28 file with no checkpoint of the successful migration.
-	execSQL(dropUpdatedAtSchema + "DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent; PRAGMA user_version=28;" + reportView)
+	execSQL(dropChangeAndMetaColumns + "DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent; PRAGMA user_version=28;" + reportView)
 	execSQL("PRAGMA wal_checkpoint(TRUNCATE)")
 	require.EqualValues(t, 28, headerVersion())
 	for range 2 {

@@ -269,6 +269,30 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 
 For CLI read commands, see [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input).
 
+## Topic and Issue metadata
+
+Use an operator connection to Core with the bearer token from
+`<dataDir>/credentials/admin.token`. Both methods require the token.
+
+| Method | Path | Success |
+| --- | --- | --- |
+| `GET` | `/apis/core/v1/topics/{id}/meta/{namespace}` | `200` with the stored JSON object or `{}` |
+| `PUT` | `/apis/core/v1/topics/{id}/meta/{namespace}` | `204` after Core saves the object |
+| `GET` | `/apis/core/v1/issues/{id}/meta/{namespace}` | `200` with the stored JSON object or `{}` |
+| `PUT` | `/apis/core/v1/issues/{id}/meta/{namespace}` | `204` after Core saves the object |
+
+A namespace is one to 64 ASCII characters. Start with a lowercase letter.
+Use lowercase letters, digits, underscores, or hyphens for the remaining
+characters. A missing Topic or Issue returns `404`.
+
+Send a JSON object of up to 64 KiB with `PUT`. An invalid namespace or JSON
+object returns `400`. A larger body returns `413`. Each successful `PUT`
+atomically replaces that namespace. Concurrent writes to distinct namespaces
+preserve both values. Keep credentials out of metadata.
+
+Core stores metadata in its database across restarts. A metadata write leaves
+the business revision, `updatedAt`, change-feed cursors, and work state unchanged.
+
 ## Operator reconciliation
 
 Operator endpoints require a direct non-browser connection to Core with the admin

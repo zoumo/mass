@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"sort"
 	"time"
 )
@@ -98,9 +97,6 @@ func migrateUpdatedAt(ctx context.Context, tx *sql.Tx) error {
 			return storageError()
 		}
 		previous = at
-	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
-		return storageError()
 	}
 	return nil
 }
