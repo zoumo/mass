@@ -81,6 +81,7 @@ type Receipt struct {
 	EventID    string `json:"eventId,omitempty"`
 }
 type Page struct {
-	Items      []json.RawMessage `json:"items"`
-	NextCursor string            `json:"nextCursor,omitempty"`
+	Items          []json.RawMessage `json:"items"`
+	NextCursor     string            `json:"nextCursor,omitempty"`
+	UpdatedThrough string            `json:"updatedThrough,omitempty"`
 }

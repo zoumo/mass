@@ -233,9 +233,7 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 			Evidence: r.Evidence, Questions: r.Questions, CreatedAt: now(), EventID: newID("evt"), Historical: historical,
 		}
 		issue.Reports = append(issue.Reports, report)
-		if err := putJSON(ctx, tx, `UPDATE issues SET body=?5,
- report_creations=json_set(report_creations,?2,json_object('id',?3,'digest',?4))
- WHERE id=?1`, issue, issue.ID, key, report.ID, digest); err != nil {
+		if err := saveIssueReport(ctx, tx, issue, key, report.ID, digest); err != nil {
 			return nil, err
 		}
 		if reportIsCurrent(report, issue) && stored.ReminderEventID != "" {
@@ -256,4 +254,23 @@ func (s *Store) submitIssueReport(ctx context.Context, b SessionBinding, raw []b
 		})
 		return report, err
 	})
+}
+
+func saveIssueReport(ctx context.Context, tx *sql.Tx, issue Issue, key, reportID, digest string) error {
+	at, err := nextUpdatedAt(ctx, tx)
+	if err != nil {
+		return err
+	}
+	issue.UpdatedAt = at
+	body, err := json.Marshal(issue)
+	if err != nil {
+		return storageError()
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE issues SET body=?5,updated_at=?6,
+ report_creations=json_set(report_creations,?2,json_object('id',?3,'digest',?4))
+ WHERE id=?1`, issue.ID, key, reportID, digest, body, at)
+	if err != nil {
+		return storageError()
+	}
+	return nil
 }

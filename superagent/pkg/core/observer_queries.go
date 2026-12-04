@@ -164,3 +164,30 @@ func (s *Store) issueSummary(ctx context.Context, id string) (json.RawMessage, e
 	}
 	return body, nil
 }
+
+// issueSync reads the bounded current facts a visibility mirror needs without
+// expanding every Report on the Issue.
+func (s *Store) issueSync(ctx context.Context, id string) (json.RawMessage, error) {
+	var body []byte
+	err := s.db.QueryRowContext(ctx, `SELECT json_object(
+ 'id',id,'topicId',topic_id,'title',coalesce(body->>'$.title',''),
+ 'goal',substr(coalesce(body->>'$.goal',''),1,1000),
+ 'status',coalesce(body->>'$.status',''),'createdAt',created_at,
+ 'updatedAt',coalesce(nullif(updated_at,''),body->>'$.updatedAt',''),
+ 'blockerCount',coalesce(json_array_length(body,'$.blockers'),0),
+ 'latestReport',json((SELECT json_object('kind',coalesce(r.value->>'$.kind',''),
+  'createdAt',coalesce(r.value->>'$.createdAt',''))
+  FROM json_each(body,'$.reports') r
+  WHERE r.value->>'$.sessionBindingId'=coalesce(body->>'$.currentSessionBindingId','')
+   AND CAST(coalesce(r.value->>'$.goalRevision','0') AS INTEGER)=CAST(coalesce(body->>'$.goalRevision','0') AS INTEGER)
+   AND coalesce(json_extract(r.value,'$.historical'),0)=0
+  ORDER BY CAST(r.key AS INTEGER) DESC LIMIT 1)))
+ FROM issues WHERE id=?`, id).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, problem("not_found", "resource not found in current scope")
+	}
+	if err != nil {
+		return nil, storageError()
+	}
+	return body, nil
+}

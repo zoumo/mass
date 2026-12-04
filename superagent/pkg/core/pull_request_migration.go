@@ -81,7 +81,7 @@ func migrateTopicPullRequests(ctx context.Context, tx *sql.Tx) error {
 	if issueLinksRemain {
 		return problem("failed_precondition", "legacy Issue PR links remain after migration")
 	}
-	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", 30)); err != nil {
 		return storageError()
 	}
 	return nil

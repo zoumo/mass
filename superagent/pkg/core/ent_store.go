@@ -83,11 +83,16 @@ func readTopic(ctx context.Context, tx *sql.Tx, id string) (Topic, error) {
 }
 
 func saveTopic(ctx context.Context, tx *sql.Tx, value Topic) error {
+	at, err := nextUpdatedAt(ctx, tx)
+	if err != nil {
+		return err
+	}
+	value.UpdatedAt = at
 	body, err := json.Marshal(value)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Topic.Update().Where(topic.BusinessIDEQ(value.ID)).SetBody(body).Exec(ctx); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE topics SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
 		return storageError()
 	}
 	return nil

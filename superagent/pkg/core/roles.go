@@ -103,28 +103,30 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 }
 
 type QueryRequest struct {
-	Collection      string `json:"collection"`
-	ID              string `json:"id,omitempty"`
-	ThreadID        string `json:"threadId,omitempty"`
-	TopicID         string `json:"topicId,omitempty"`
-	IssueID         string `json:"issueId,omitempty"`
-	MessageID       string `json:"messageId,omitempty"`
-	OwnerType       string `json:"ownerType,omitempty"`
-	OwnerID         string `json:"ownerId,omitempty"`
-	Source          string `json:"source,omitempty"`
-	ScheduledTaskID string `json:"scheduledTaskId,omitempty"`
-	Cursor          string `json:"cursor,omitempty"`
-	Limit           int    `json:"limit,omitempty"`
-	preview         bool
-	observerTrace   bool
-	newest          bool
-	search          string
-	status          string
+	Collection         string `json:"collection"`
+	ID                 string `json:"id,omitempty"`
+	ThreadID           string `json:"threadId,omitempty"`
+	TopicID            string `json:"topicId,omitempty"`
+	IssueID            string `json:"issueId,omitempty"`
+	MessageID          string `json:"messageId,omitempty"`
+	OwnerType          string `json:"ownerType,omitempty"`
+	OwnerID            string `json:"ownerId,omitempty"`
+	Source             string `json:"source,omitempty"`
+	ScheduledTaskID    string `json:"scheduledTaskId,omitempty"`
+	UpdatedSince       string `json:"updatedSince,omitempty"`
+	TopicCreatedAtFrom string `json:"topicCreatedAtFrom,omitempty"`
+	Cursor             string `json:"cursor,omitempty"`
+	Limit              int    `json:"limit,omitempty"`
+	preview            bool
+	observerTrace      bool
+	newest             bool
+	search             string
+	status             string
 }
 
 func (s *Store) RoleQuery(ctx context.Context, b SessionBinding, q QueryRequest) (any, error) {
 	if q.ID != "" {
-		if q.Cursor != "" || q.ThreadID != "" || q.TopicID != "" || q.IssueID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.Limit != 0 {
+		if q.Cursor != "" || q.ThreadID != "" || q.TopicID != "" || q.IssueID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.UpdatedSince != "" || q.TopicCreatedAtFrom != "" || q.Limit != 0 {
 			return nil, problem("invalid_argument", "detail query cannot have list parameters")
 		}
 		return s.getScoped(ctx, q.Collection, q.ID, &b, nil)

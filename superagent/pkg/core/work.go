@@ -458,11 +458,16 @@ func (s *Store) scheduleIssue(ctx context.Context, tx *sql.Tx, issue Issue, send
 }
 
 func saveIssue(ctx context.Context, tx *sql.Tx, issue Issue) error {
+	at, err := nextUpdatedAt(ctx, tx)
+	if err != nil {
+		return err
+	}
+	issue.UpdatedAt = at
 	body, err := json.Marshal(issue)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Issue.Update().Where(entissue.BusinessIDEQ(issue.ID)).SetBody(body).Exec(ctx); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=?,updated_at=? WHERE id=?", body, at, issue.ID); err != nil {
 		return storageError()
 	}
 	return nil
