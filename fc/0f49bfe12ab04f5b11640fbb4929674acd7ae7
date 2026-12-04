@@ -1,0 +1,24 @@
+superagent/tests/componentintegration/core/observer_issue_activity_test.go
+  s_c6f18136c68d03::t_7ec1572decb02e 105-111,183-184,186
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_c6f18136c68d03::t_7ec1572decb02e 123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc0f49bfe12ab04f5b11640fbb4929674acd7ae7",
+  "prompts": {},
+  "sessions": {
+    "s_c6f18136c68d03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241d5-4bfc-7932-be61-76f8dfad4873",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7ec1572decb02e": 4
+  }
+}
