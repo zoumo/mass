@@ -5,14 +5,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	_ "modernc.org/sqlite"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
@@ -188,9 +191,7 @@ func flagValue(args []string, name string) (string, bool) {
 func cloneProcessIssue(issue *MirrorIssue) *MirrorIssue {
 	result := *issue
 	result.Metadata = map[string]any{}
-	for key, value := range issue.Metadata {
-		result.Metadata[key] = value
-	}
+	maps.Copy(result.Metadata, issue.Metadata)
 	return &result
 }
 
@@ -258,9 +259,9 @@ func TestIssueExporterUsesRealCoreProcessAndCLIFixture(t *testing.T) {
 	cli := NewMulticaCLI(config.Multica)
 	cli.runner = multica
 	recorder := &recordingTransport{base: http.DefaultTransport}
-	core := NewCoreClient(config.Endpoint())
-	core.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: recorder}
-	sync := New(config, state, core, cli)
+	coreClient := NewCoreClient(config.Endpoint())
+	coreClient.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: recorder}
+	sync := New(config, state, coreClient, cli)
 
 	require.NoError(t, sync.RunOnce(t.Context()))
 	require.Equal(t, []string{"create topic", "create issue", "create issue"}, multica.events[:3])
@@ -378,7 +379,7 @@ func TestIssueExporterUsesRealCoreProcessAndCLIFixture(t *testing.T) {
 	summaryState, err := OpenState(summaryConfig.StateFile, summaryConfig)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, summaryState.Close()) })
-	require.NoError(t, New(summaryConfig, summaryState, core, cli).RunOnce(t.Context()))
+	require.NoError(t, New(summaryConfig, summaryState, coreClient, cli).RunOnce(t.Context()))
 	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i1").Description, "- 目标摘要: Private goal")
 	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i1").Description, "- Report 摘要: Private report")
 	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i2").Description, "**阻塞摘要**")
@@ -533,14 +534,12 @@ func TestIssueExporterReadsRoleReportsAndLifecycle(t *testing.T) {
 			Resolve:         []core.BlockerResolution{{BlockerID: blocked.Issue.Blockers[0].ID, Reason: "Role check passed"}},
 			UnblockedStatus: "pending",
 		})
+	completion := core.CompleteRequest{
+		OperationID: "role-complete", ExpectedRevision: resolved.Issue.Revision,
+		Reason: "Verified Role lifecycle", Evidence: []string{"tests/export"},
+	}
 	completed := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_complete",
-		core.CompleteIssueRequest{
-			CompleteRequest: core.CompleteRequest{
-				OperationID: "role-complete", ExpectedRevision: resolved.Issue.Revision,
-				Reason: "Verified Role lifecycle", Evidence: []string{"tests/export"},
-			},
-			IssueID: first.Issue.ID,
-		})
+		core.CompleteIssueRequest{CompleteRequest: completion, IssueID: first.Issue.ID})
 	require.NoError(t, sync.RunOnce(t.Context()))
 	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
 	require.Equal(t, "done", firstCard.Status)
@@ -585,12 +584,7 @@ func TestIssueExporterReadsRoleReportsAndLifecycle(t *testing.T) {
 }
 
 func hasFlag(args []string, name string) bool {
-	for _, arg := range args {
-		if arg == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(args, name)
 }
 
 func openProcessIssueDB(t *testing.T, path string) *sql.DB {
@@ -622,13 +616,14 @@ func seedProcessIssueRows(t *testing.T, db *sql.DB, first, second, outside map[s
 			"createdAt": "2025-02-01T00:00:00.000000000Z", "updatedAt": "2026-11-06T00:00:00.000000000Z",
 		},
 	}
-	tx, err := db.Begin()
+	ctx := t.Context()
+	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
 	for index, topic := range topics {
 		raw, err := json.Marshal(topic)
 		require.NoError(t, err)
-		_, err = tx.Exec(`INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
+		_, err = tx.ExecContext(ctx, `INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(?,?,?,?,?,?)`, index+1, topic["createdAt"], topic["updatedAt"], raw, fmt.Sprintf("topic-%d", index+1), "")
 		require.NoError(t, err)
 	}
@@ -640,7 +635,7 @@ func seedProcessIssueRows(t *testing.T, db *sql.DB, first, second, outside map[s
 	} {
 		raw, err := json.Marshal(issue.body)
 		require.NoError(t, err)
-		_, err = tx.Exec(`INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
+		_, err = tx.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(?,?,?,?,?,?,?)`, issue.body["topicId"], issue.number, issue.body["createdAt"], issue.body["updatedAt"],
 			raw, fmt.Sprintf("issue-%s-%d", issue.body["topicId"], issue.number), "")
 		require.NoError(t, err)
@@ -653,6 +648,6 @@ func updateProcessIssue(t *testing.T, db *sql.DB, issue map[string]any, updatedA
 	issue["updatedAt"] = updatedAt
 	raw, err := json.Marshal(issue)
 	require.NoError(t, err)
-	_, err = db.Exec(`UPDATE issues SET body=?,updated_at=? WHERE id=?`, raw, updatedAt, issue["id"])
+	_, err = db.ExecContext(t.Context(), `UPDATE issues SET body=?,updated_at=? WHERE id=?`, raw, updatedAt, issue["id"])
 	require.NoError(t, err)
 }

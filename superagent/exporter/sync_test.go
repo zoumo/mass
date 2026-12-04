@@ -45,7 +45,7 @@ func (f *fakeCore) Topic(_ context.Context, id string) (Topic, error) {
 	return topic, nil
 }
 
-func (f *fakeCore) ListIssues(_ context.Context, _, _ string, cursor string, _ int) (changePage[Issue], error) {
+func (f *fakeCore) ListIssues(_ context.Context, _, _, cursor string, _ int) (changePage[Issue], error) {
 	f.requestedIssues = append(f.requestedIssues, cursor)
 	if f.issuePages != nil {
 		return f.issuePages[cursor], nil
@@ -223,7 +223,7 @@ func TestIssueBeforeParentCreatesOneParentWithoutOrphans(t *testing.T) {
 
 	require.NoError(t, sync.RunOnce(t.Context()))
 	require.Len(t, mirror.issues, 3)
-	require.Len(t, mirror.updates, 0)
+	require.Empty(t, mirror.updates)
 }
 
 func TestIssueOutsideParentCreationRangeIsSkipped(t *testing.T) {
@@ -341,8 +341,8 @@ func TestIssueReplayKeepsCursorAndManualFields(t *testing.T) {
 	sync, state, config := testExporter(t, core, mirror)
 
 	require.ErrorContains(t, sync.RunOnce(t.Context()), "receipt lost")
-	require.Equal(t, "", state.IssueCursor)
-	require.Equal(t, "", state.IssueUpper)
+	require.Empty(t, state.IssueCursor)
+	require.Empty(t, state.IssueUpper)
 	require.Equal(t, initialSince, state.IssueSince)
 	require.NotNil(t, state.Pending)
 	require.Equal(t, "issue", state.Pending.Kind)
@@ -373,6 +373,7 @@ func TestIssueReplayKeepsCursorAndManualFields(t *testing.T) {
 func TestIssueStatusMapping(t *testing.T) {
 	for input, expected := range map[string]string{
 		"pending": "todo", "active": "in_progress", "blocked": "blocked",
+		//nolint:misspell // Multica wire status.
 		"completed": "done", "canceled": "cancelled",
 	} {
 		actual, err := issueStatus(input)
