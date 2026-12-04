@@ -22,6 +22,11 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
+const (
+	currentCoreSchemaVersion = 31
+	startupQueryIndexCount   = 9
+)
+
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
 	config, err := os.ReadFile(f.Config)
@@ -41,14 +46,17 @@ DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
 DROP INDEX topics_created_at;
 DROP INDEX internal_events_report_topics;
-DROP INDEX internal_events_watchdog_sent;`
+DROP INDEX internal_events_watchdog_sent;
+DROP INDEX topics_updated_at;
+DROP INDEX issues_updated_at;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'topics_created_at','issues_topic_status','issues_unfinished','internal_events_report_topics','internal_events_watchdog_sent')`).Scan(&count))
+ 'topics_created_at','issues_topic_status','issues_unfinished','internal_events_report_topics',
+ 'internal_events_watchdog_sent','topics_updated_at','issues_updated_at')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -76,7 +84,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 	f.Configure(0)
 	for range 2 {
 		p = f.Start()
-		assertStartupQueryIndexes(t, db, 7)
+		assertStartupQueryIndexes(t, db, startupQueryIndexCount)
 		retained := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("retained-before-index-install"))
 		require.True(t, retained.Duplicate)
 		require.Equal(t, message.MessageID, retained.MessageID)
@@ -132,8 +140,10 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 		require.Equal(t, views, actual)
 		assertStartupQueryIndexes(t, db, indexes)
 	}
-	execSQL(`PRAGMA wal_autocheckpoint=0;
- DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent;
+	const dropUpdatedAtSchema = `DROP INDEX topics_updated_at; DROP INDEX issues_updated_at;
+ ALTER TABLE topics DROP COLUMN updated_at; ALTER TABLE issues DROP COLUMN updated_at;`
+	execSQL(`PRAGMA wal_autocheckpoint=0;` + dropUpdatedAtSchema + `PRAGMA user_version=30; PRAGMA wal_checkpoint(TRUNCATE);`)
+	execSQL(`DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent;
  PRAGMA user_version=28;` + reportView)
 	_, err = db.ExecContext(t.Context(), "UPDATE issues SET body=json_set(body,'$.reports[0].sequence',17) WHERE id=?", work.Issue.ID)
 	require.NoError(t, err)
@@ -155,7 +165,7 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	execSQL("DROP TABLE internal_events_watchdog_sent")
 	// First open must migrate despite the schema 30 main-file header.
 	p = f.Start()
-	assertSchema(30, 0, 7)
+	assertSchema(currentCoreSchemaVersion, 0, startupQueryIndexCount)
 	body, keys := readIssueRow()
 	require.Equal(t, legacyBody, body)
 	require.Equal(t, legacyKeys, keys)
@@ -174,12 +184,12 @@ func TestCutoverUpgradesIssueReportsInWAL(t *testing.T) {
 	p.Stop(t, false)
 
 	// Simulate a schema 28 file with no checkpoint of the successful migration.
-	execSQL("DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent; PRAGMA user_version=28;" + reportView)
+	execSQL(dropUpdatedAtSchema + "DROP INDEX internal_events_report_topics; DROP INDEX internal_events_watchdog_sent; PRAGMA user_version=28;" + reportView)
 	execSQL("PRAGMA wal_checkpoint(TRUNCATE)")
 	require.EqualValues(t, 28, headerVersion())
 	for range 2 {
 		p = f.Start()
-		assertSchema(30, 0, 7)
+		assertSchema(currentCoreSchemaVersion, 0, startupQueryIndexCount)
 		p.Stop(t, false)
 		require.EqualValues(t, 28, headerVersion())
 	}
@@ -227,7 +237,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	require.EqualValues(t, 30, encodingbinary.BigEndian.Uint32(header[60:64]))
+	require.EqualValues(t, currentCoreSchemaVersion, encodingbinary.BigEndian.Uint32(header[60:64]))
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
@@ -242,8 +252,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	defer func() { require.NoError(t, db.Close()) }()
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 30, version)
-	assertStartupQueryIndexes(t, db, 7)
+	require.Equal(t, currentCoreSchemaVersion, version)
+	assertStartupQueryIndexes(t, db, startupQueryIndexCount)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
 		require.NoError(t, err)
@@ -261,6 +271,8 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "threads", "topics", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
+	check("SELECT name FROM pragma_index_info('topics_updated_at') ORDER BY seqno", []string{"updated_at", "id"})
+	check("SELECT name FROM pragma_index_info('issues_updated_at') ORDER BY seqno", []string{"updated_at", "id"})
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"event_id", "kind", "sender", "recipient", "content", "body", "refs", "created_at", "status", "sent_at"})

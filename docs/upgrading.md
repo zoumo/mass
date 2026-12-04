@@ -110,6 +110,20 @@ version. See [Configure Runtime and Session defaults](../massd/README.md#configu
 
 ## Superagent Core upgrades
 
+### Upgrade Core SQLite schema 30 to 31
+
+1. Stop the Core that owns the directory. Back up the entire `dataDir`,
+   including SQLite sidecar files.
+2. Start the new Core with the same `dataDir`. Core adds indexed Topic and Issue
+   change timestamps, backfills existing resources, and creates the new query
+   indexes in one transaction.
+3. Verify existing Topics and Issues through the Core read API before resuming
+   writes. If startup fails, correct the reported error and retry with the same
+   directory.
+
+To roll back, stop Core and start the previous binary with the saved schema 30
+directory. Writes after the backup stay in the upgraded directory.
+
 ### Upgrade Core SQLite schema 29 to 30
 
 1. Stop the Core that owns the directory. Back up the entire `dataDir`,

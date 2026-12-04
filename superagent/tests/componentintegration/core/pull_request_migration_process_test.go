@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -130,9 +131,9 @@ func TestPullRequestLegacyProcessUpgrade(t *testing.T) {
 	topicWant = append(topicWant, issueLinks[1:]...)
 	started := time.Now()
 	p = f.Start()
-	t.Logf("Core v29 to v30 startup took %s", time.Since(started))
+	t.Logf("Core v29 to v%d startup took %s", currentCoreSchemaVersion, time.Since(started))
 	for range 2 {
-		require.Equal(t, "30", readText("PRAGMA user_version"))
+		require.Equal(t, strconv.Itoa(currentCoreSchemaVersion), readText("PRAGMA user_version"))
 		require.Equal(t, "0", readText("SELECT count(*) FROM sqlite_schema WHERE name='work_pull_requests'"))
 		require.Equal(t, "0", readText(`SELECT count(*) FROM topics,json_each(body,'$.pullRequests') AS link
  WHERE json_type(link.value,'$.sequence') IS NOT NULL OR json_type(link.value,'$.issueId') IS NOT NULL
