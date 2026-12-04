@@ -1,0 +1,16 @@
+{
+  "coreEndpoint": "http://core.example.invalid",
+  "coreId": "mass",
+  "topicCreatedAtFrom": "2026-12-01T00:00:00+08:00",
+  "stateFile": "./exporter-state/state.json",
+  "interval": "1m",
+  "pageSize": 50,
+  "includeSummaries": false,
+  "multica": {
+    "binary": "multica",
+    "profile": "",
+    "serverUrl": "https://antmultica.alipay.com",
+    "workspace": "zoumo-zj",
+    "project": "mass"
+  }
+}
