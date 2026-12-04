@@ -120,6 +120,6 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	matches := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "pLoYmEnT"})
 	summaries := checkPage(matches, first, second, fourth)
 	require.Equal(t, "completed", summaries[1].Status)
-	idMatch := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "SS-T2"})
+	idMatch := mcpWork[core.Page](t, r, "list_issues", map[string]string{"query": "SS-I2"})
 	checkPage(idMatch, second)
 }

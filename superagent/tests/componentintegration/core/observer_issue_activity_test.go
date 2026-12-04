@@ -102,12 +102,13 @@ func TestObserverIssueActivityWatermark(t *testing.T) {
 		token = cursor
 	}
 	require.Len(t, all, 4)
-	require.Equal(t, []string{"routed_message", "ticket_created", "ticket_created"}, []string{all[1].Kind, all[2].Kind, all[3].Kind})
-	require.Equal(t, "mass-i1-t2", all[2].TicketID)
-	require.Equal(t, "mass-i1-t1", all[3].TicketID)
-	require.Empty(t, all[2].MessageID)
-	require.Equal(t, "router", all[1].Actor)
-	require.Equal(t, "sent", all[1].Status)
+	// Rows tied at the same timestamp are ordered by descending activity ID.
+	require.Equal(t, []string{"ticket_created", "ticket_created", "routed_message"}, []string{all[1].Kind, all[2].Kind, all[3].Kind})
+	require.Equal(t, "mass-i1-t2", all[1].TicketID)
+	require.Equal(t, "mass-i1-t1", all[2].TicketID)
+	require.Empty(t, all[1].MessageID)
+	require.Equal(t, "router", all[3].Actor)
+	require.Equal(t, "sent", all[3].Status)
 	msg, _ := issueEvents(t, p, "issueId=mass-i1&filter=message")
 	require.Len(t, msg, 2)
 	tickets, _ := issueEvents(t, p, "issueId=mass-i1&filter=ticket")
@@ -179,9 +180,10 @@ func TestObserverReportNotifications(t *testing.T) {
 		require.NoError(t, err)
 	}
 	const issue, ticket, at = "mass-i1", "mass-i1-t1", "2025-01-01T00:00:00.000000000Z"
-	exec(`INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES (?,'{}','one',''),(?,'{}','two','')`, at, at)
+	const createdAt = "2024-12-31T23:59:59.000000000Z"
+	exec(`INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES (?,'{}','one',''),(?,'{}','two','')`, createdAt, createdAt)
 	exec(`INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
- VALUES(?,1,?,'{"title":"Report history","reports":[]}','ticket','')`, issue, at)
+ VALUES(?,1,?,'{"title":"Report history","reports":[]}','ticket','')`, issue, createdAt)
 	add := func(n int, kind, status, recipient, refTicket, refReport, refKind string, historical bool) {
 		t.Helper()
 		id, event := fmt.Sprintf("%s-r%d", ticket, n), fmt.Sprintf("event-%d", n)
