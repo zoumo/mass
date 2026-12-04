@@ -1,0 +1,393 @@
+package exporter
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+)
+
+type Exporter struct {
+	config Config
+	core   CoreReader
+	mirror Mirror
+	state  *StateStore
+}
+
+type CoreReader interface {
+	ListTopics(context.Context, string, string, int) (changePage[Topic], error)
+	Topic(context.Context, string) (Topic, error)
+}
+
+func New(config Config, state *StateStore, core CoreReader, mirror Mirror) *Exporter {
+	return &Exporter{config: config, core: core, mirror: mirror, state: state}
+}
+
+func (e *Exporter) RunOnce(ctx context.Context) error {
+	target, err := e.mirror.Prepare(ctx)
+	if err != nil {
+		return err
+	}
+	if err := e.state.bindTarget(target); err != nil {
+		return err
+	}
+	if err := e.recoverPending(ctx); err != nil {
+		return err
+	}
+	return e.syncTopics(ctx)
+}
+
+func (e *Exporter) recoverPending(ctx context.Context) error {
+	pending := e.state.Pending
+	if pending == nil {
+		return nil
+	}
+	issue, err := e.mirror.Find(ctx, pending.Key, true)
+	if err != nil {
+		return err
+	}
+	if issue == nil {
+		return fmt.Errorf("pending Multica write for %s at phase %s has no confirmed result", pending.Key, pending.Phase)
+	}
+	suffix, ok := strings.CutPrefix(pending.Key, e.sourceKey("topic", ""))
+	id, err := url.PathUnescape(suffix)
+	if !ok || err != nil || id == "" {
+		return errors.New("invalid pending Topic source key in state file")
+	}
+	request, err := e.topicMirrorRequest(ctx, id)
+	if err != nil {
+		return err
+	}
+	if request == nil || request.Key != pending.Key {
+		return fmt.Errorf("pending Topic %s is outside the current sync scope", id)
+	}
+	if err := e.syncExisting(ctx, issue, *request); err != nil {
+		return err
+	}
+	return e.savePending(nil)
+}
+
+func (e *Exporter) syncTopics(ctx context.Context) error {
+	for {
+		page, err := e.core.ListTopics(ctx, e.state.TopicSince, e.state.TopicCursor, e.config.PageSize)
+		if err != nil {
+			return err
+		}
+		if page.UpdatedThrough == "" && len(page.Items) != 0 {
+			return errors.New("change page from Core has items without a high-water timestamp")
+		}
+		if err := validatePageBounds(e.state.TopicSince, e.state.TopicUpper, e.state.TopicCursor, page.UpdatedThrough, page.NextCursor); err != nil {
+			return err
+		}
+		for _, item := range page.Items {
+			if err := e.syncTopic(ctx, item.ID); err != nil {
+				return err
+			}
+		}
+		next := e.state.State
+		next.TopicCursor = page.NextCursor
+		next.TopicUpper = page.UpdatedThrough
+		if next.TopicCursor == "" {
+			if next.TopicUpper != "" {
+				next.TopicSince = next.TopicUpper
+			}
+			next.TopicUpper = ""
+		}
+		if next != e.state.State {
+			if err := e.state.save(next); err != nil {
+				return err
+			}
+		}
+		if page.NextCursor == "" {
+			return nil
+		}
+	}
+}
+
+func validatePageBounds(since, savedUpper, cursor, upper, nextCursor string) error {
+	switch {
+	case cursor != "" && cursor == nextCursor:
+		return errors.New("repeated change cursor from Core")
+	case savedUpper != "" && savedUpper != upper:
+		return errors.New("high-water timestamp from Core changed while paging")
+	case upper == "" && nextCursor != "":
+		return errors.New("change page from Core has a cursor without a high-water timestamp")
+	case upper == "" && since == initialSince:
+		return nil
+	case upper == "":
+		return errors.New("change data from Core is older than the saved checkpoint")
+	}
+	bound, boundErr := time.Parse(time.RFC3339Nano, upper)
+	checkpoint, checkpointErr := time.Parse(time.RFC3339Nano, since)
+	switch {
+	case boundErr != nil || checkpointErr != nil:
+		return errors.New("invalid Core change timestamp")
+	case bound.Before(checkpoint):
+		return errors.New("change data from Core is older than the saved checkpoint")
+	}
+	return nil
+}
+
+func (e *Exporter) syncTopic(ctx context.Context, id string) error {
+	request, err := e.topicMirrorRequest(ctx, id)
+	if err != nil || request == nil {
+		return err
+	}
+	return e.syncMirrorIssue(ctx, *request)
+}
+
+func (e *Exporter) topicMirrorRequest(ctx context.Context, id string) (*CreateIssue, error) {
+	topic, err := e.core.Topic(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if topic.ID == "" || topic.ID != id {
+		return nil, fmt.Errorf("unexpected Topic returned by Core for %s", id)
+	}
+	createdAt, createdErr := time.Parse(time.RFC3339Nano, topic.CreatedAt)
+	_, updatedErr := time.Parse(time.RFC3339Nano, topic.UpdatedAt)
+	if createdErr != nil || updatedErr != nil {
+		return nil, fmt.Errorf("invalid timestamps from Core for Topic %s", id)
+	}
+	if !e.topicInScope(createdAt) {
+		return nil, nil
+	}
+	status, err := topicStatus(topic.Status)
+	if err != nil {
+		return nil, fmt.Errorf("Topic %s: %w", topic.ID, err)
+	}
+	return &CreateIssue{
+		Key: e.sourceKey("topic", topic.ID), Kind: "topic", SourceID: topic.ID, UpdatedAt: topic.UpdatedAt,
+		Title: topic.Title, Description: e.topicDescription(topic), Status: status,
+	}, nil
+}
+
+func (e *Exporter) syncMirrorIssue(ctx context.Context, request CreateIssue) error {
+	existing, err := e.mirror.Find(ctx, request.Key, false)
+	if err != nil {
+		return err
+	}
+	if existing == nil {
+		return e.create(ctx, request)
+	}
+	return e.syncExisting(ctx, existing, request)
+}
+
+func (e *Exporter) syncExisting(ctx context.Context, existing *MirrorIssue, request CreateIssue) error {
+	if !matchesIssue(existing, request) {
+		_, err := e.mirror.Update(ctx, existing.ID, UpdateIssue{
+			Title: request.Title, Description: request.Description, Status: request.Status, ParentID: request.ParentID,
+		})
+		if err != nil {
+			return err
+		}
+		return e.confirmWrite(ctx, existing.ID, request)
+	}
+	return e.confirmIssue(ctx, existing, request)
+}
+
+func (e *Exporter) create(ctx context.Context, request CreateIssue) error {
+	pending := PendingWrite{Key: request.Key, Phase: pendingPhaseCreate}
+	if err := e.savePending(&pending); err != nil {
+		return err
+	}
+	created, err := e.mirror.Create(ctx, request)
+	if err != nil {
+		return err
+	}
+	received := pending
+	received.Phase = pendingPhaseMetadata
+	if err := e.savePending(&received); err != nil {
+		return err
+	}
+	if err := e.confirmWrite(ctx, created.ID, request); err != nil {
+		return err
+	}
+	return e.savePending(nil)
+}
+
+func (e *Exporter) savePending(pending *PendingWrite) error {
+	next := e.state.State
+	next.Pending = pending
+	return e.state.save(next)
+}
+
+func (e *Exporter) confirmWrite(ctx context.Context, id string, request CreateIssue) error {
+	issue, err := e.mirror.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !matchesIssue(issue, request) {
+		return fmt.Errorf("readback differs for Multica issue %s and source %s", id, request.Key)
+	}
+	return e.confirmIssue(ctx, issue, request)
+}
+
+func (e *Exporter) confirmIssue(ctx context.Context, issue *MirrorIssue, request CreateIssue) error {
+	expected := e.sourceMetadata(request.Key, request.Kind, request.SourceID, request.UpdatedAt)
+	confirmed, err := e.ensureMetadata(ctx, issue, expected)
+	if err != nil {
+		return err
+	}
+	if !matchesIssue(confirmed, request) {
+		return fmt.Errorf("readback differs for Multica issue %s and source %s", issue.ID, request.Key)
+	}
+	return nil
+}
+
+func matchesIssue(issue *MirrorIssue, request CreateIssue) bool {
+	return issue.Title == request.Title && issue.Description == request.Description &&
+		issue.Status == request.Status && issue.ParentID == request.ParentID
+}
+
+type metadataValue struct {
+	key   string
+	value string
+}
+
+func (e *Exporter) sourceMetadata(key, kind, sourceID, updatedAt string) []metadataValue {
+	return []metadataValue{
+		{coreMetadata, e.config.CoreID},
+		{sourceIDMetadata, sourceID},
+		{sourceKindMetadata, kind},
+		{sourceTimeMetadata, updatedAt},
+		{sourceKeyMetadata, key},
+	}
+}
+
+func (e *Exporter) ensureMetadata(ctx context.Context, issue *MirrorIssue, expected []metadataValue) (*MirrorIssue, error) {
+	changed := false
+	for _, entry := range expected {
+		if issue.Metadata[entry.key] != entry.value {
+			if err := e.mirror.SetMetadata(ctx, issue.ID, entry.key, entry.value); err != nil {
+				return nil, fmt.Errorf("set metadata key %s for Multica issue %s: %w", entry.key, issue.ID, err)
+			}
+			changed = true
+		}
+	}
+	if !changed {
+		return issue, nil
+	}
+	confirmed, err := e.mirror.Get(ctx, issue.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range expected {
+		if confirmed.Metadata[entry.key] != entry.value {
+			return nil, fmt.Errorf("readback differs for metadata key %s on Multica issue %s", entry.key, issue.ID)
+		}
+	}
+	return confirmed, nil
+}
+
+func (e *Exporter) sourceKey(kind, id string) string {
+	return url.PathEscape(e.config.CoreID) + "/" + kind + "/" + url.PathEscape(id)
+}
+
+func (e *Exporter) topicInScope(createdAt time.Time) bool {
+	if e.state.TopicCreatedAtFrom == "" {
+		return true
+	}
+	from, _ := time.Parse(time.RFC3339Nano, e.state.TopicCreatedAtFrom)
+	return !createdAt.Before(from)
+}
+
+func (e *Exporter) topicDescription(topic Topic) string {
+	var text strings.Builder
+	text.WriteString(descriptionMarker(e.sourceKey("topic", topic.ID)))
+	text.WriteString("\n\n**Superagent Topic** `")
+	text.WriteString(topic.ID)
+	text.WriteString("`\n\n")
+	writeFact(&text, "Core 状态", topic.Status)
+	writeFact(&text, "创建时间", topic.CreatedAt)
+	writeFact(&text, "更新时间", topic.UpdatedAt)
+	writeFact(&text, "详情", e.config.DetailURL("topic", topic.ID))
+	if e.config.IncludeSummaries {
+		summary := strings.Join(strings.Fields(topic.Goal), " ")
+		if summary == "" {
+			summary = strings.Join(strings.Fields(topic.Description), " ")
+		}
+		if summary != "" {
+			escaped := strings.NewReplacer("\\", "\\\\", "[", "\\[", "<", "\\<", "@", "\\@")
+			writeFact(&text, "目标摘要", escaped.Replace(truncate(summary, 1000)))
+		}
+	}
+	if links := allowedPullRequestURLs(topic.PullRequests); len(links) != 0 {
+		text.WriteString("\n**Pull Requests**\n")
+		for _, link := range links {
+			text.WriteString("- <")
+			text.WriteString(link)
+			text.WriteString(">\n")
+		}
+	}
+	return strings.TrimSpace(text.String()) + "\n"
+}
+
+func allowedPullRequestURLs(links []PullRequest) []string {
+	seen := make(map[string]bool, len(links))
+	allowed := make([]string, 0, len(links))
+	for _, link := range links {
+		raw := link.CanonicalURL
+		if seen[raw] || !validPullRequestURL(raw) {
+			continue
+		}
+		seen[raw] = true
+		allowed = append(allowed, raw)
+	}
+	return allowed
+}
+
+func validPullRequestURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		parsed.Hostname() == "" || parsed.Opaque != "" || parsed.User != nil ||
+		strings.ContainsAny(raw, " \t\r\n\\<>`") {
+		return false
+	}
+	_, err = url.QueryUnescape(parsed.RawQuery)
+	return err == nil
+}
+
+func descriptionMarker(key string) string {
+	return "<!-- superagent-export:" + key + " -->"
+}
+
+func hasDescriptionMarker(description, key string) bool {
+	line, _, _ := strings.Cut(description, "\n")
+	return line == descriptionMarker(key)
+}
+
+func writeFact(text *strings.Builder, name, value string) {
+	if value == "" {
+		return
+	}
+	text.WriteString("- ")
+	text.WriteString(name)
+	text.WriteString(": ")
+	text.WriteString(value)
+	text.WriteString("\n")
+}
+
+func truncate(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
+}
+
+func topicStatus(status string) (string, error) {
+	switch status {
+	case "active":
+		return "in_progress", nil
+	case "completed":
+		return "done", nil
+	case "canceled":
+		//nolint:misspell // Multica wire status.
+		return "cancelled", nil
+	default:
+		return "", fmt.Errorf("unsupported Topic status %q", status)
+	}
+}
