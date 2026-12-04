@@ -1,0 +1,21 @@
+superagent/exporter/process_test.go
+  s_f1a8c26f668d0d::t_8c7677685e9a5a 8,11,18-19,194,262-264,382,537-540,542,587,619-620,626,638,651
+superagent/exporter/sync_test.go
+  s_f1a8c26f668d0d::t_8c7677685e9a5a 48,226,344-345,376
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d57529c985a037a2bac2fd4c1b6c7123353d9db2",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
