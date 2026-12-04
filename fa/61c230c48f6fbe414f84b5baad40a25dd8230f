@@ -1,0 +1,19 @@
+superagent/pkg/core/pull_request_migration_test.go
+  s_16924648b983d7::t_e4d25de218314d 17,22-30,55,58-59,62-67,74,79,88-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa61c230c48f6fbe414f84b5baad40a25dd8230f",
+  "prompts": {},
+  "sessions": {
+    "s_16924648b983d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241bf-91a0-76a1-ab4d-a8e4350bffc5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
