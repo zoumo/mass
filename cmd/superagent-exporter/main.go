@@ -1,12 +1,10 @@
 package main
 
 import (
-	"context"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -34,27 +32,9 @@ func newCommand() *cobra.Command {
 			if intervalOverride != "" {
 				config.Interval = intervalOverride
 			}
-			interval, err := config.PollInterval()
-			if err != nil {
-				return err
-			}
-			state, err := exporter.OpenState(config.StateFile, config)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = state.Close() }()
-			sync := exporter.New(config, state, exporter.NewCoreClient(config.Endpoint()), exporter.NewMulticaCLI(config.Multica))
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			if once {
-				if err := sync.RunOnce(ctx); err != nil {
-					return err
-				}
-				slog.Info("sync round complete", "topic_since", state.TopicSince, "issue_since", state.IssueSince)
-				return nil
-			}
-			runContinuously(ctx, sync, state, interval)
-			return nil
+			return exporter.Run(ctx, config, once)
 		},
 	}
 	run.Flags().StringVar(&configPath, "config", "", "JSON configuration file")
@@ -62,32 +42,4 @@ func newCommand() *cobra.Command {
 	run.Flags().BoolVar(&once, "once", false, "Run one sync round and exit")
 	root.AddCommand(run)
 	return root
-}
-
-func runContinuously(ctx context.Context, sync *exporter.Exporter, state *exporter.StateStore, interval time.Duration) {
-	var lastSuccess time.Time
-	retryDelay := interval
-	maxDelay := max(interval, 5*time.Minute)
-	for ctx.Err() == nil {
-		err := sync.RunOnce(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		delay := interval
-		if err != nil {
-			delay = retryDelay
-			retryDelay += min(retryDelay, maxDelay-retryDelay)
-			slog.Error("sync round failed", "error", err, "topic_since", state.TopicSince, "issue_since", state.IssueSince,
-				"last_success_at", lastSuccess, "retry_in", delay)
-		} else {
-			lastSuccess = time.Now().UTC()
-			retryDelay = interval
-			slog.Info("sync round complete", "topic_since", state.TopicSince, "issue_since", state.IssueSince)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-	}
 }
