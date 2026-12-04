@@ -1,0 +1,72 @@
+superagent/pkg/core/model.go
+  s_f1a8c26f668d0d::t_288118d47bff6c 84-86
+superagent/pkg/core/schema/0029.sql
+  s_f1a8c26f668d0d::t_fbf46bcf16b5e1 25,35
+superagent/pkg/core/observer_queries.go
+  s_f1a8c26f668d0d::t_6fcaa59f19d260 167-173,175-177,179-182,185-193
+  s_f1a8c26f668d0d::t_ad198de8c3f433 174
+  s_f1a8c26f668d0d::t_a32953d804a5e6 183
+  s_f1a8c26f668d0d::t_8f90d18906a2a4 178,184
+superagent/pkg/core/schema/0031-query-indexes.sql
+  s_f1a8c26f668d0d::t_bc25a03e052ada 1-2
+superagent/pkg/core/http_core_read.go
+  s_f1a8c26f668d0d::t_6fcaa59f19d260 131,155,162-163
+  s_f1a8c26f668d0d::t_288118d47bff6c 347
+  s_f1a8c26f668d0d::t_9339d784118157 53-54,137,141-142,229
+  s_f1a8c26f668d0d::t_e92ce5ee97ee94 42-52,67
+superagent/pkg/core/store.go
+  s_f1a8c26f668d0d::t_bc25a03e052ada 31,156-158,212-222,356
+  s_f1a8c26f668d0d::t_288118d47bff6c 812
+  s_f1a8c26f668d0d::t_f176decd7f7d99 602-624,649-651,677-682,704-707,736-752,773
+  s_f1a8c26f668d0d::t_aa1d6d7c4b258f 536-543
+  s_f1a8c26f668d0d::t_f1e63cf5f965ea 517,527,547
+superagent/pkg/core/ent_store.go
+  s_f1a8c26f668d0d::t_e8148ae1e9b872 86-90,95
+superagent/pkg/core/updated_at_test.go
+  s_f1a8c26f668d0d::t_bff89a043a4330 33-39
+  s_f1a8c26f668d0d::t_a32953d804a5e6 62,67,72,76-77
+  s_f1a8c26f668d0d::t_9d1fef6787dd5f 79
+  s_f1a8c26f668d0d::t_251088db3201a4 1-17,22-32,40-52,59-61,63-66,68-71,73-75,78,80-93,98-108,139-148
+  s_f1a8c26f668d0d::t_c9b485bae37559 109-138,149
+  s_f1a8c26f668d0d::t_185ca3a15d0a0c 18-21,53-58,94-97
+  s_f1a8c26f668d0d::t_3cc713af30b437 150-173
+superagent/pkg/core/roles.go
+  s_f1a8c26f668d0d::t_f1e63cf5f965ea 116-124,129
+  s_f1a8c26f668d0d::t_1ebfba85e32e48 106-115
+superagent/pkg/core/updated_at.go
+  s_f1a8c26f668d0d::t_f176decd7f7d99 86-94
+  s_f1a8c26f668d0d::t_84e0a99259da48 1-85
+  s_f1a8c26f668d0d::t_62dc838c41d459 95-186
+superagent/pkg/core/pull_request_migration.go
+  s_f1a8c26f668d0d::t_bc25a03e052ada 84
+superagent/pkg/core/http_core_projections.go
+  s_f1a8c26f668d0d::t_6fcaa59f19d260 52-57,59-70
+  s_f1a8c26f668d0d::t_ad198de8c3f433 58
+superagent/pkg/core/schema.go
+  s_f1a8c26f668d0d::t_bc25a03e052ada 29-32,45-46
+superagent/pkg/core/work.go
+  s_f1a8c26f668d0d::t_e8148ae1e9b872 461-465,470
+superagent/pkg/core/issue_session.go
+  s_f1a8c26f668d0d::t_166160e78606aa 236,258-275
+  s_f1a8c26f668d0d::t_f37118b55d829b 276
+superagent/openapi.json
+  s_f1a8c26f668d0d::t_c6ba22cdb62d2c 1359-1417,5576-5579,5866-5881,6062-6065,6143-6158,6229,6234,6258-6260,6326,6331,7265-7268,8271-8274,9858-9861,10103-10110,10209-10212,10230-10233,10312-10319,10554-10557
+superagent/pkg/core/pull_request_migration_test.go
+  s_f1a8c26f668d0d::t_1ce6eaa58a93ef 54-55,75-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7172e7d1df7761c83288b3e18ecdfb8e17d09068",
+  "prompts": {},
+  "sessions": {
+    "s_f1a8c26f668d0d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f14-9919-7f31-8949-c49b5e004fee",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
