@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	schemaVersion       = 31
+	schemaVersion       = resourceMetaSchemaVersion
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
@@ -153,7 +153,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if buildExistingIndexes {
 			budget += queryIndexTimeout
 		}
-		if version > 0 && version < schemaVersion {
+		if version > 0 && version < changeTimestampSchemaVersion {
 			budget += queryIndexTimeout
 		}
 		if version == 28 || version == 29 {
@@ -184,7 +184,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	case !hasHeader && version == 0 && app == 0:
 		// Put the schema identity in the main file before enabling WAL. Startup
 		// can then reject earlier databases without touching their sidecars.
-		if _, err = tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA application_id=%d; PRAGMA user_version=%d;", applicationID, schemaVersion)); err != nil {
+		if _, err = tx.ExecContext(ctx, schema+fmt.Sprintf("PRAGMA application_id=%d;", applicationID)); err != nil {
 			return nil, storageError()
 		}
 	default:
@@ -209,7 +209,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		ctx, cancelRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
 		defer cancelRecovery()
 	}
-	if version < schemaVersion {
+	if version < changeTimestampSchemaVersion {
 		migrationCtx, cancelMigration := context.WithTimeout(txCtx, queryIndexTimeout)
 		err := migrateUpdatedAt(migrationCtx, tx)
 		cancelMigration()
@@ -219,6 +219,16 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		var cancelMigrationRecovery context.CancelFunc
 		ctx, cancelMigrationRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
 		defer cancelMigrationRecovery()
+	}
+	if version < resourceMetaSchemaVersion {
+		if _, err := tx.ExecContext(ctx, resourceMetaSchema); err != nil {
+			return nil, storageError()
+		}
+	}
+	if version != schemaVersion {
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
+			return nil, storageError()
+		}
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -353,7 +363,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != 28 && version != 29 && version != 30 && version != schemaVersion {
+	if version != 28 && version != 29 && version != 30 && version != changeTimestampSchemaVersion && version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil

@@ -49,12 +49,11 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 31 in an empty `dataDir`. It migrates supported schemas 28
-through 30 in place by consolidating PR links under their Topics when needed and
-backfilling indexed Topic and Issue change timestamps. To restart an existing
-instance, stop its current owner and start Core with the same `dataDir`. After
-`/readyz` succeeds, read a previously accepted receipt by `sourceMessageId` with
-the original Source and Account ID. If two Core installations share `massd`,
+Core creates schema 32 in an empty `dataDir`. It migrates supported schemas 28
+through 31 in place. Schema 32 adds metadata storage to Topics and Issues.
+To restart an existing instance, stop its current owner and start Core with
+the same `dataDir`. After `/readyz` succeeds, read a previously accepted receipt
+by `sourceMessageId` with the original Source and Account ID. If two Core installations share `massd`,
 give them distinct `sessions.namespace` values.
 For this contract upgrade, follow [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools).
 For earlier releases, see [Core upgrades](../docs/upgrading.md#superagent-core-upgrades).

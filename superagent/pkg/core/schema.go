@@ -2,7 +2,7 @@ package core
 
 import _ "embed"
 
-// schema initializes a fresh Core store with the current physical format.
+// schema creates the base Core tables. Startup applies later migrations.
 //
 //go:embed schema/0029.sql
 var schema string
@@ -45,3 +45,14 @@ var queryIndexNames = []string{
 	"topics_updated_at",
 	"issues_updated_at",
 }
+
+const (
+	changeTimestampSchemaVersion = 31
+	resourceMetaSchemaVersion    = 32
+)
+
+// Meta is separate from the business JSON that Core replaces on mutations.
+const resourceMetaSchema = `
+ALTER TABLE topics ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE issues ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+`

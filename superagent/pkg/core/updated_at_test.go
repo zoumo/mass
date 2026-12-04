@@ -279,6 +279,8 @@ DROP INDEX topics_updated_at;
 DROP INDEX issues_updated_at;
 ALTER TABLE topics DROP COLUMN updated_at;
 ALTER TABLE issues DROP COLUMN updated_at;
+ALTER TABLE topics DROP COLUMN meta;
+ALTER TABLE issues DROP COLUMN meta;
 PRAGMA user_version=30;
 INSERT INTO topics(seq,created_at,body,creation_key,creation_digest) VALUES
  (1,'2026-01-01T00:00:00.000000000Z','{"title":"Preferred","updatedAt":"2026-03-01T00:00:00.000000000Z"}','legacy-1',''),
