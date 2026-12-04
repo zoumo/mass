@@ -1,50 +1,64 @@
 # Superagent Exporter
 
-`superagent-exporter` mirrors selected Superagent Topics and their Issues into a
-Multica project. Core remains authoritative; the exporter only reads Core over
-HTTP and writes the managed fields of the mirror cards through the `multica` CLI.
+The exporter mirrors selected Superagent Topics as Multica parent cards and
+their Issues as child cards. Each Report becomes a top-level note on its Issue
+card. The exporter updates card titles, descriptions, status, and parent
+relationships. Multica retains human comments, labels, assignees, and
+subscriptions.
 
-## Configure
+## Configure and run
 
-Start from `config.example.json`. The state file is bound to `coreId`, the
-Multica workspace/project, `topicCreatedAtFrom`, and `includeSummaries`.
-Changing one of those bindings requires a new state file.
+Copy [config.example.json](config.example.json). Set `coreEndpoint` and point
+`operatorTokenFile` to the Core instance's private `credentials/admin.token`
+file. Use a stable `coreId` for the source. Existing mirrors use this ID in
+their card markers.
 
-`topicCreatedAtFrom` limits the parent Topics by creation time. Issues inherit
-that range: an Issue whose parent Topic is older is skipped even when the Issue
-itself is new. `includeSummaries` is off by default. When enabled, Core returns
-bounded Issue goals, current blocker summaries, and the current Report summary
-in the same `view=sync` read. Report history, messages, Sessions, tool logs,
-attachments, credentials, and local paths are never exported.
+Set `multica.serverUrl`, `multica.workspace`, and `multica.project` for the
+destination. The project accepts a UUID or a unique title in the workspace.
+An empty `multica.profile` selects the CLI's base profile. To use a named
+profile, set its exact name. Authenticate the profile with the Multica CLI.
 
-## Run
-
-Use an explicit Multica profile and verify the configured workspace and project
-before the first run.
+`topicCreatedAtFrom` selects Topics created at or after the given RFC 3339
+timestamp. Issues inherit their Topic's scope. Omit the field to include all
+Topics.
 
 ```sh
-go run ./cmd/superagent-exporter run --config /path/to/config.json --once
-go run ./cmd/superagent-exporter run --config /path/to/config.json --interval 1m
+go build -o bin/superagent-exporter ./cmd/superagent-exporter
+bin/superagent-exporter run --config /path/to/config.json --once
+bin/superagent-exporter run --config /path/to/config.json
 ```
 
-The continuous runner retains process state and backs off after errors. A
-single successful round leaves both Topic and Issue cursors durable. Stop it
-with `SIGINT` or `SIGTERM`.
+The continuous command polls every `interval` and retries failed candidates
+with per-object backoff. Stop it with `SIGINT` or `SIGTERM`. The `--once` command
+returns a nonzero status if a scan fails or candidates remain pending.
 
-## Recover
+Use one exporter instance and one SQLite `stateFile` per Core deployment.
+The process locks this file and binds it to the Core endpoint and ID, the
+resolved Multica target, and the Topic scope. Keep the database across
+restarts. Coordinate changes to the destination with the Core metadata
+before moving a source to another project.
 
-The fixed-size state file contains only the configuration binding, Topic and
-Issue cursor/high-water pairs, and at most one pending write. On restart the
-exporter first resolves that pending write:
+## Enable Report notes
 
-- a pending Topic or Issue is looked up by exporter metadata and its description
-  marker;
-- a pending Issue also requires its already-confirmed parent card;
-- if the result cannot be confirmed, the pending write and the affected page
-  cursor remain unchanged and the run stops instead of creating another card.
+Set `multica.noteSupportVerified` only after confirming that the configured
+server handles `/note` before it dispatches mentions or assignee work. The
+exporter also checks the CLI build for the verified stdin behavior. If
+either check is missing, it leaves Reports pending and continues to
+reconcile other cards.
 
-After recovery, pages are replayed from the last durable cursor. Card writes are
-idempotent by source key, so replay updates the same cards without duplicating
-them. Multica comments, labels, assignees, subscribers, and other user-managed
-fields are left untouched. New cards do not start an Agent, and updates use
-`--no-start`.
+The exporter publishes Reports in Core order. `meta.multica.issueId` stores the
+card ID on each Core Topic or Issue. An Issue can also have
+`meta.multica.lastPublishedReportId`. A replacement child card starts its
+Report history from the beginning. The exporter checks exact markers to
+recover card or note writes with an uncertain result.
+
+## Recover a pending write
+
+Keep the SQLite database when troubleshooting. Candidate logs identify the
+Core source ID, operation stage, and error category. An unknown result remains
+pending if the exporter cannot find an exact marker. Check the configured
+project, the card or note, and the writer's access. Restoring access lets the
+exporter resume recovery on its next retry.
+
+See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
+for existing JSON state.

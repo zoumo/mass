@@ -24,15 +24,15 @@ var (
 )
 
 type Config struct {
-	Binary    string
-	Profile   string
-	ServerURL string
-	Workspace string
-	Project   string
+	Binary    string `json:"binary,omitempty"`
+	Profile   string `json:"profile,omitempty"`
+	ServerURL string `json:"serverUrl,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+	Project   string `json:"project,omitempty"`
 
 	// NoteSupportVerified attests that this ServerURL implements /note before
 	// mention and assignee dispatch. A CLI version alone cannot attest a server.
-	NoteSupportVerified bool
+	NoteSupportVerified bool `json:"noteSupportVerified,omitempty"`
 }
 
 type Target struct {

@@ -1,16 +1,17 @@
 {
-  "coreEndpoint": "http://core.example.invalid",
+  "coreEndpoint": "http://127.0.0.1:24370",
+  "operatorTokenFile": "/path/to/core/data/credentials/admin.token",
   "coreId": "mass",
   "topicCreatedAtFrom": "2026-12-01T00:00:00+08:00",
-  "stateFile": "./exporter-state/state.json",
+  "stateFile": "./exporter-state/state.sqlite",
   "interval": "1m",
   "pageSize": 50,
-  "includeSummaries": false,
   "multica": {
     "binary": "multica",
     "profile": "",
     "serverUrl": "https://antmultica.alipay.com",
     "workspace": "zoumo-zj",
-    "project": "mass"
+    "project": "mass",
+    "noteSupportVerified": false
   }
 }

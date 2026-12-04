@@ -9,35 +9,30 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/zoumo/mass/superagent/exporter/mirror"
 )
 
 type Config struct {
 	CoreEndpoint       string        `json:"coreEndpoint,omitempty"`
+	OperatorTokenFile  string        `json:"operatorTokenFile,omitempty"`
 	CoreID             string        `json:"coreId,omitempty"`
 	TopicCreatedAtFrom string        `json:"topicCreatedAtFrom,omitempty"`
 	StateFile          string        `json:"stateFile,omitempty"`
 	Interval           string        `json:"interval,omitempty"`
 	PageSize           int           `json:"pageSize,omitempty"`
-	IncludeSummaries   bool          `json:"includeSummaries,omitempty"`
-	Multica            MulticaConfig `json:"multica,omitzero"`
-}
-
-type MulticaConfig struct {
-	Binary    string `json:"binary,omitempty"`
-	Profile   string `json:"profile,omitempty"`
-	ServerURL string `json:"serverUrl,omitempty"`
-	Workspace string `json:"workspace,omitempty"`
-	Project   string `json:"project,omitempty"`
+	LegacyStateFile    string        `json:"legacyStateFile,omitempty"`
+	Multica            mirror.Config `json:"multica,omitzero"`
 }
 
 func DefaultConfig() Config {
 	return Config{
 		CoreEndpoint: "http://127.0.0.1:24370",
 		CoreID:       "mass",
-		StateFile:    "~/.local/state/superagent-exporter/state.json",
+		StateFile:    "~/.local/state/superagent-exporter/state.sqlite",
 		Interval:     "1m",
 		PageSize:     50,
-		Multica: MulticaConfig{
+		Multica: mirror.Config{
 			Binary:    "multica",
 			ServerURL: "https://antmultica.alipay.com",
 			Workspace: "zoumo-zj",
@@ -64,6 +59,16 @@ func LoadConfig(path string) (Config, error) {
 		config.StateFile = DefaultConfig().StateFile
 	}
 	config.StateFile = expandHome(config.StateFile)
+	config.LegacyStateFile = expandHome(config.LegacyStateFile)
+	config.OperatorTokenFile = expandHome(config.OperatorTokenFile)
+	if config.LegacyStateFile == "" && config.StateFile == expandHome(DefaultConfig().StateFile) {
+		legacy := filepath.Join(filepath.Dir(config.StateFile), "state.json")
+		if _, err := os.Stat(legacy); err == nil {
+			config.LegacyStateFile = legacy
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return Config{}, errors.New("cannot inspect default legacy exporter state")
+		}
+	}
 	if err := config.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -74,13 +79,15 @@ func (c Config) Validate() error {
 	switch {
 	case !validEndpoint(c.CoreEndpoint):
 		return errors.New("coreEndpoint must be an HTTP(S) URL without credentials, query, or fragment")
+	case strings.TrimSpace(c.OperatorTokenFile) == "":
+		return errors.New("operatorTokenFile is required")
 	case strings.TrimSpace(c.CoreID) == "":
 		return errors.New("coreId is required")
 	case strings.TrimSpace(c.StateFile) == "":
 		return errors.New("stateFile is required")
 	case strings.TrimSpace(c.Multica.Binary) == "":
 		return errors.New("multica.binary is required")
-	case c.Multica.ServerURL != "" && !validEndpoint(c.Multica.ServerURL):
+	case !validEndpoint(c.Multica.ServerURL):
 		return errors.New("multica.serverUrl must be an HTTP(S) URL without credentials, query, or fragment")
 	case strings.TrimSpace(c.Multica.Workspace) == "":
 		return errors.New("multica.workspace is required")
@@ -120,10 +127,6 @@ func (c Config) PollInterval() (time.Duration, error) {
 
 func (c Config) Endpoint() string {
 	return strings.TrimRight(c.CoreEndpoint, "/")
-}
-
-func (c Config) DetailURL(kind, id string) string {
-	return c.Endpoint() + "/console/" + kind + "?id=" + url.QueryEscape(id)
 }
 
 func expandHome(path string) string {

@@ -294,18 +294,25 @@ func enqueueCandidate(ctx context.Context, tx *sql.Tx, c Candidate, now time.Tim
 // Enqueue ensures that work exists, including a parent required by a child.
 // A duplicate or newer discovery preserves an existing candidate's retry time.
 func (q *CandidateQueue) Enqueue(ctx context.Context, candidate Candidate) error {
+	return q.enqueue(ctx, candidate, time.Now())
+}
+
+func (q *CandidateQueue) enqueue(ctx context.Context, candidate Candidate, readyAt time.Time) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		return enqueueCandidate(ctx, tx, candidate, time.Now(), 0)
+		return enqueueCandidate(ctx, tx, candidate, readyAt, 0)
 	})
 }
 
 // Requeue schedules a bounded set again even at the same business version,
 // such as children of a rebuilt parent. A running claim cannot consume it.
 func (q *CandidateQueue) Requeue(ctx context.Context, candidates []Candidate) error {
+	return q.requeue(ctx, candidates, time.Now())
+}
+
+func (q *CandidateQueue) requeue(ctx context.Context, candidates []Candidate, readyAt time.Time) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		now := time.Now()
 		for _, candidate := range candidates {
-			if err := enqueueCandidate(ctx, tx, candidate, now, 1); err != nil {
+			if err := enqueueCandidate(ctx, tx, candidate, readyAt, 1); err != nil {
 				return err
 			}
 		}

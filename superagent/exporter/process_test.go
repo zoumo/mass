@@ -1,653 +1,385 @@
 package exporter
 
 import (
-	"context"
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"maps"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
-
-	_ "modernc.org/sqlite"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/superagent/exporter/mirror"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
-	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-type processCLICall struct {
-	args  []string
-	stdin string
+const (
+	fixtureParent = "mass-t1"
+	fixtureFirst  = "mass-t1-i1"
+	fixtureSecond = "mass-t1-i2"
+	fixtureOther  = "mass-t2-i1"
+	fixtureThird  = "mass-t3-i1"
+	firstTime     = "2026-02-01T00:00:00.000000000Z"
+	outsideTime   = "2025-02-01T00:00:00.000000000Z"
+)
+
+type exportProcess struct {
+	binary               string
+	target               string
+	configPath           string
+	multicaPath          string
+	admin                string
+	config               Config
+	source               *sql.DB
+	rejectMeta           atomic.Bool
+	dropMetaBeforeCommit atomic.Bool
 }
 
-type processMultica struct {
-	t           *testing.T
-	workspaceID string
-	projectID   string
-	issues      map[string]*MirrorIssue
-	manual      map[string]map[string]any
-	calls       []processCLICall
-	events      []string
-	next        int
-}
-
-func newProcessMultica(t *testing.T) *processMultica {
+func newExportProcess(t *testing.T) *exportProcess {
 	t.Helper()
-	return &processMultica{
-		t:           t,
-		workspaceID: testWorkspaceID,
-		projectID:   testProjectID,
-		issues:      map[string]*MirrorIssue{},
-		manual:      map[string]map[string]any{},
-	}
-}
-
-func (f *processMultica) Run(_ context.Context, binary string, args []string, stdin string) ([]byte, error) {
-	f.t.Helper()
-	require.Equal(f.t, "fixture-multica", binary)
-	f.calls = append(f.calls, processCLICall{args: append([]string(nil), args...), stdin: stdin})
-	service := multicaServiceArgs(args)
-	require.NotEmpty(f.t, service)
-	switch service[0] {
-	case "workspace":
-		require.Equal(f.t, []string{"workspace", "get", "zoumo-zj", "--output", "json"}, service)
-		return json.Marshal(map[string]string{"id": f.workspaceID})
-	case "project":
-		require.Equal(f.t, []string{"project", "list", "--output", "json"}, service)
-		return json.Marshal([]map[string]string{
-			{"id": "4548b0e9-c0b0-4288-b34d-e4e4aefb1189", "title": "unrelated"},
-			{"id": f.projectID, "title": "mass"},
-		})
-	case "issue":
-		return f.runIssue(service, stdin)
-	default:
-		require.FailNow(f.t, "unexpected Multica command", "%v", service)
-		return nil, nil
-	}
-}
-
-func (f *processMultica) runIssue(args []string, stdin string) ([]byte, error) {
-	f.t.Helper()
-	require.GreaterOrEqual(f.t, len(args), 2)
-	switch args[1] {
-	case "list":
-		key, ok := flagValue(args, "--metadata")
-		require.True(f.t, ok)
-		key = strings.TrimPrefix(key, sourceKeyMetadata+"=")
-		var matches []MirrorIssue
-		for _, issue := range f.issues {
-			if issue.Metadata[sourceKeyMetadata] == key {
-				matches = append(matches, *cloneProcessIssue(issue))
-			}
-		}
-		return json.Marshal(map[string]any{"issues": matches, "has_more": false})
-	case "search":
-		require.GreaterOrEqual(f.t, len(args), 3)
-		key := args[2]
-		var matches []MirrorIssue
-		for _, issue := range f.issues {
-			if hasDescriptionMarker(issue.Description, key) {
-				matches = append(matches, *cloneProcessIssue(issue))
-			}
-		}
-		return json.Marshal(map[string]any{"issues": matches})
-	case "create":
-		return f.createIssue(args, stdin)
-	case "get":
-		require.GreaterOrEqual(f.t, len(args), 3)
-		issue, ok := f.issues[args[2]]
-		require.True(f.t, ok, args[2])
-		return json.Marshal(cloneProcessIssue(issue))
-	case "update":
-		return f.updateIssue(args, stdin)
-	case "metadata":
-		return f.setMetadata(args)
-	default:
-		require.FailNow(f.t, "unexpected issue command", "%v", args)
-		return nil, nil
-	}
-}
-
-func (f *processMultica) createIssue(args []string, description string) ([]byte, error) {
-	f.t.Helper()
-	title, ok := flagValue(args, "--title")
-	require.True(f.t, ok)
-	parent, _ := flagValue(args, "--parent")
-	status, _ := flagValue(args, "--status")
-	f.next++
-	id := fmt.Sprintf("00000000-0000-4000-8000-%012d", f.next)
-	issue := &MirrorIssue{
-		ID: id, WorkspaceID: f.workspaceID, ProjectID: f.projectID,
-		Title: title, Description: description, Status: status, ParentID: parent,
-		Metadata: map[string]any{},
-	}
-	kind := "issue"
-	if parent == "" {
-		kind = "topic"
-	}
-	f.events = append(f.events, "create "+kind)
-	f.issues[id] = issue
-	f.manual[id] = map[string]any{
-		"comments":    []string{"human comment"},
-		"labels":      []string{"human-label"},
-		"assignee_id": "human-owner",
-	}
-	return json.Marshal(cloneProcessIssue(issue))
-}
-
-func (f *processMultica) updateIssue(args []string, description string) ([]byte, error) {
-	f.t.Helper()
-	require.GreaterOrEqual(f.t, len(args), 3)
-	issue, ok := f.issues[args[2]]
-	require.True(f.t, ok, args[2])
-	issue.Title, _ = flagValue(args, "--title")
-	issue.Description = description
-	issue.ParentID, _ = flagValue(args, "--parent")
-	issue.Status, _ = flagValue(args, "--status")
-	f.events = append(f.events, "update issue")
-	return json.Marshal(cloneProcessIssue(issue))
-}
-
-func (f *processMultica) setMetadata(args []string) ([]byte, error) {
-	f.t.Helper()
-	require.GreaterOrEqual(f.t, len(args), 7)
-	require.Equal(f.t, "set", args[2])
-	issue, ok := f.issues[args[3]]
-	require.True(f.t, ok, args[3])
-	key, keyOK := flagValue(args, "--key")
-	value, valueOK := flagValue(args, "--value")
-	require.True(f.t, keyOK && valueOK)
-	issue.Metadata[key] = value
-	return json.Marshal(map[string]string{key: value})
-}
-
-func multicaServiceArgs(args []string) []string {
-	for index := 0; index < len(args); {
-		switch args[index] {
-		case "--profile", "--server-url", "--workspace-id":
-			index += 2
-		default:
-			return args[index:]
-		}
-	}
-	return nil
-}
-
-func flagValue(args []string, name string) (string, bool) {
-	for index := 0; index+1 < len(args); index++ {
-		if args[index] == name {
-			return args[index+1], true
-		}
-	}
-	return "", false
-}
-
-func cloneProcessIssue(issue *MirrorIssue) *MirrorIssue {
-	result := *issue
-	result.Metadata = map[string]any{}
-	maps.Copy(result.Metadata, issue.Metadata)
-	return &result
-}
-
-func (f *processMultica) byKey(t *testing.T, key string) *MirrorIssue {
-	t.Helper()
-	issue := f.lookupByKey(key)
-	if issue == nil {
-		require.FailNow(t, "missing Multica issue", key)
-	}
-	return issue
-}
-
-func (f *processMultica) lookupByKey(key string) *MirrorIssue {
-	for _, issue := range f.issues {
-		if issue.Metadata[sourceKeyMetadata] == key || hasDescriptionMarker(issue.Description, key) {
-			return issue
-		}
-	}
-	return nil
-}
-
-func (f *processMultica) countKind(t *testing.T, kind string) int {
-	t.Helper()
-	count := 0
-	for _, issue := range f.issues {
-		if issue.Metadata[sourceKindMetadata] == kind {
-			count++
-		}
-	}
-	return count
-}
-
-type recordingTransport struct {
-	base    http.RoundTripper
-	methods []string
-	paths   []string
-}
-
-func (r *recordingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	r.methods = append(r.methods, request.Method)
-	r.paths = append(r.paths, request.URL.RequestURI())
-	return r.base.RoundTrip(request)
-}
-
-func TestIssueExporterUsesRealCoreProcessAndCLIFixture(t *testing.T) {
-	fixtureCore := corefixture.New(t)
-	process := fixtureCore.Start()
-
-	db := openProcessIssueDB(t, filepath.Join(fixtureCore.Data, "core.sqlite"))
-	first := processIssueFixture("mass-t1-i1", "mass-t1", "Issue one", "pending", "2026-11-02T00:00:00.000000000Z", "2026-11-02T00:00:00.000000000Z")
-	second := processIssueFixture("mass-t1-i2", "mass-t1", "Issue two", "active", "2026-11-03T00:00:00.000000000Z", "2026-11-03T00:00:00.000000000Z")
-	outside := processIssueFixture("mass-t2-i1", "mass-t2", "Outside issue", "active", "2025-11-02T00:00:00.000000000Z", "2026-11-04T00:00:00.000000000Z")
-	seedProcessIssueRows(t, db, first, second, outside)
-
-	config := DefaultConfig()
-	config.CoreEndpoint = process.Endpoint
-	config.TopicCreatedAtFrom = "2026-01-01T00:00:00Z"
-	config.StateFile = filepath.Join(t.TempDir(), "state.json")
-	config.Multica.Binary = "fixture-multica"
-	state, err := OpenState(config.StateFile, config)
+	core := corefixture.New(t)
+	initial := core.Start()
+	dir := t.TempDir()
+	binary := filepath.Join(dir, "superagent-exporter")
+	build := exec.CommandContext(t.Context(), "go", "build", "-race", "-o", binary, "github.com/zoumo/mass/cmd/superagent-exporter")
+	build.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
+	output, err := build.CombinedOutput()
+	require.NoError(t, err, "%s", output)
+	adminPath := filepath.Join(core.Data, "credentials", "admin.token")
+	token, err := os.ReadFile(adminPath)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, state.Close()) })
-
-	multica := newProcessMultica(t)
-	cli := NewMulticaCLI(config.Multica)
-	cli.runner = multica
-	recorder := &recordingTransport{base: http.DefaultTransport}
-	coreClient := NewCoreClient(config.Endpoint())
-	coreClient.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: recorder}
-	sync := New(config, state, coreClient, cli)
-
-	require.NoError(t, sync.RunOnce(t.Context()))
-	require.Equal(t, []string{"create topic", "create issue", "create issue"}, multica.events[:3])
-	require.Equal(t, 1, multica.countKind(t, "topic"))
-	require.Equal(t, 2, multica.countKind(t, "issue"))
-	parent := multica.byKey(t, "mass/topic/mass-t1")
-	firstCard := multica.byKey(t, "mass/issue/mass-t1-i1")
-	secondCard := multica.byKey(t, "mass/issue/mass-t1-i2")
-	require.Equal(t, parent.ID, firstCard.ParentID)
-	require.Equal(t, parent.ID, secondCard.ParentID)
-	require.Equal(t, "mass", firstCard.Metadata[coreMetadata])
-	require.Equal(t, "mass-t1-i1", firstCard.Metadata[sourceIDMetadata])
-	require.Equal(t, "issue", firstCard.Metadata[sourceKindMetadata])
-	require.Equal(t, "mass/issue/mass-t1-i1", firstCard.Metadata[sourceKeyMetadata])
-	require.NotEmpty(t, firstCard.Metadata[sourceTimeMetadata])
-	require.Equal(t, "todo", firstCard.Status)
-	require.Equal(t, "in_progress", secondCard.Status)
-	require.Contains(t, firstCard.Description, "- 源 ID: mass-t1-i1")
-	require.Contains(t, firstCard.Description, "- 父 Topic ID: mass-t1")
-	require.Contains(t, firstCard.Description, "- Core 状态: pending")
-	require.Contains(t, firstCard.Description, "- 阻塞数量: 0")
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "Private goal")
-	require.NotContains(t, firstCard.Description, "Private report")
-	require.NotContains(t, firstCard.Description, "Private blocker")
-	require.Nil(t, multica.lookupByKey("mass/topic/mass-t2"))
-
-	first["title"] = "Issue one updated"
-	first["status"] = "active"
-	first["currentSessionBindingId"] = "binding-progress"
-	first["goalRevision"] = 1
-	first["reports"] = []any{map[string]any{
-		"id": "mass-t1-i1-r1", "kind": "progress", "summary": "Private report",
-		"createdAt": "2026-11-05T01:00:00.000000000Z", "sessionBindingId": "binding-progress",
-		"goalRevision": 1, "historical": false,
-	}}
-	updateProcessIssue(t, db, first, "2026-11-05T01:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Equal(t, "Issue one updated", firstCard.Title)
-	require.Equal(t, "in_progress", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- 最近 Report 类型: progress")
-	require.Contains(t, firstCard.Description, "- 最近 Report 提交时间: 2026-11-05T01:00:00.000000000Z")
-	require.NotContains(t, firstCard.Description, "Private report")
-	require.Equal(t, 1, multica.countKind(t, "topic"))
-
-	second["status"] = "blocked"
-	second["blockers"] = []any{map[string]any{
-		"id": "mass-t1-i2-b1", "kind": "human", "reason": "Private blocker",
-	}}
-	second["updatedAt"] = "2026-11-06T00:00:00.000000000Z"
-	updateProcessIssue(t, db, second, "2026-11-06T00:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	secondCard = multica.byKey(t, "mass/issue/mass-t1-i2")
-	require.Equal(t, "blocked", secondCard.Status)
-	require.Contains(t, secondCard.Description, "- 阻塞数量: 1")
-	require.NotContains(t, secondCard.Description, "Private blocker")
-
-	first["status"] = "completed"
-	first["currentSessionBindingId"] = ""
-	first["completion"] = map[string]any{
-		"reason": "Verified", "evidence": []string{"check"}, "completedAt": "2026-11-07T00:00:00.000000000Z",
-		"sessionBindingId": "binding-progress",
-	}
-	updateProcessIssue(t, db, first, "2026-11-07T00:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Equal(t, "done", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "progress")
-
-	first["status"] = "pending"
-	first["reopening"] = map[string]any{
-		"reason": "Reopened", "at": "2026-11-08T00:00:00.000000000Z", "sessionBindingId": "topic-binding",
-	}
-	updateProcessIssue(t, db, first, "2026-11-08T00:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Equal(t, "todo", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-
-	first["status"] = "active"
-	first["currentSessionBindingId"] = "binding-new"
-	first["goalRevision"] = 2
-	updateProcessIssue(t, db, first, "2026-11-09T00:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Equal(t, "in_progress", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-
-	first["reports"] = []any{map[string]any{
-		"id": "mass-t1-i1-r2", "kind": "ready", "summary": "Private report",
-		"createdAt": "2026-11-10T01:00:00.000000000Z", "sessionBindingId": "binding-new",
-		"goalRevision": 1, "historical": false,
-	}}
-	updateProcessIssue(t, db, first, "2026-11-10T01:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "ready")
-
-	first["reports"] = []any{map[string]any{
-		"id": "mass-t1-i1-r3", "kind": "ready", "summary": "Private report",
-		"createdAt": "2026-11-11T01:00:00.000000000Z", "sessionBindingId": "binding-new",
-		"goalRevision": 2, "historical": false,
-	}}
-	updateProcessIssue(t, db, first, "2026-11-11T01:00:00.000000000Z")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/mass-t1-i1")
-	require.Contains(t, firstCard.Description, "- 最近 Report 类型: ready")
-
-	summaryConfig := config
-	summaryConfig.StateFile = filepath.Join(t.TempDir(), "summary-state.json")
-	summaryConfig.IncludeSummaries = true
-	summaryState, err := OpenState(summaryConfig.StateFile, summaryConfig)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(core.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, summaryState.Close()) })
-	require.NoError(t, New(summaryConfig, summaryState, coreClient, cli).RunOnce(t.Context()))
-	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i1").Description, "- 目标摘要: Private goal")
-	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i1").Description, "- Report 摘要: Private report")
-	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i2").Description, "**阻塞摘要**")
-	require.Contains(t, multica.byKey(t, "mass/issue/mass-t1-i2").Description, "human: Private blocker")
-
-	for id, values := range multica.manual {
-		require.Equal(t, []string{"human comment"}, values["comments"], id)
-		require.Equal(t, []string{"human-label"}, values["labels"], id)
-		require.Equal(t, "human-owner", values["assignee_id"], id)
-	}
-	for _, call := range multica.calls {
-		service := multicaServiceArgs(call.args)
-		if len(service) >= 2 && service[0] == "issue" && service[1] == "create" {
-			require.False(t, hasFlag(call.args, "--assignee"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--agent"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--labels"), "%v", call.args)
-		}
-		if len(service) >= 2 && service[0] == "issue" && service[1] == "update" {
-			require.True(t, hasFlag(call.args, "--no-start"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--assignee"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--agent"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--labels"), "%v", call.args)
-		}
-	}
-	require.NotEmpty(t, recorder.methods)
-	for _, method := range recorder.methods {
-		require.Equal(t, http.MethodGet, method)
-	}
-	require.Contains(t, strings.Join(recorder.paths, "\n"), "/apis/core/v1/issues?")
-	require.Contains(t, strings.Join(recorder.paths, "\n"), "view=sync")
-	require.Contains(t, strings.Join(recorder.paths, "\n"), "includeSummaries=true")
-	require.Nil(t, multica.lookupByKey("mass/topic/mass-t2"))
-	for _, issue := range multica.issues {
-		require.NotEqual(t, "mass/issue/mass-t2-i1", issue.Metadata[sourceKeyMetadata])
-	}
-}
-
-func TestIssueExporterReadsRoleReportsAndLifecycle(t *testing.T) {
-	boundary := corefixture.NewRouteBoundary(t)
-	fixtureCore := corefixture.New(t)
-	fixtureCore.ConfigureExecution(boundary.URL)
-	process := fixtureCore.Start()
-
-	router := corefixture.WaitBinding(t, process, "router", "", "ready")
-	input := corefixture.SubmitTriggerInput(t, process, fixtureCore, corefixture.TriggerInput("exporter-role-lifecycle"))
-	decision := corefixture.Decide(t, process, corefixture.RoleToken(t, fixtureCore, router),
-		corefixture.NewRoute("exporter-role-lifecycle", []string{input.MessageID}, fixtureCore.Dir))
-	topicBinding := corefixture.WaitBinding(t, process, "topic", decision.Targets[0].TopicID, "ready")
-	topicToken := corefixture.RoleToken(t, fixtureCore, topicBinding)
-
-	firstInput := corefixture.IssueInput(fixtureCore.Dir, "role-issue-one")
-	firstInput.Title = "Role Issue one"
-	firstInput.Goal = "Private Role goal"
-	first := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "create_issue", firstInput)
-	secondInput := corefixture.IssueInput(fixtureCore.Dir, "role-issue-two")
-	secondInput.Title = "Role Issue two"
-	secondInput.Goal = "Private second goal"
-	second := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "create_issue", secondInput)
-	require.Equal(t, "pending", first.Issue.Status)
-	require.Equal(t, "pending", second.Issue.Status)
-
-	config := DefaultConfig()
-	config.CoreEndpoint = process.Endpoint
-	config.TopicCreatedAtFrom = "2020-01-01T00:00:00Z"
-	config.StateFile = filepath.Join(t.TempDir(), "role-state.json")
-	config.Multica.Binary = "fixture-multica"
-	state, err := OpenState(config.StateFile, config)
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, state.Close()) })
-	multica := newProcessMultica(t)
-	cli := NewMulticaCLI(config.Multica)
-	cli.runner = multica
-	recorder := &recordingTransport{base: http.DefaultTransport}
-	coreClient := NewCoreClient(config.Endpoint())
-	coreClient.HTTP = &http.Client{Timeout: 30 * time.Second, Transport: recorder}
-	sync := New(config, state, coreClient, cli)
-
-	require.NoError(t, sync.RunOnce(t.Context()))
-	require.Equal(t, 1, multica.countKind(t, "topic"))
-	require.Equal(t, 2, multica.countKind(t, "issue"))
-	firstCard := multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	secondCard := multica.byKey(t, "mass/issue/"+second.Issue.ID)
-	parent := multica.byKey(t, "mass/topic/"+topicBinding.OwnerID)
-	require.Equal(t, parent.ID, firstCard.ParentID)
-	require.Equal(t, parent.ID, secondCard.ParentID)
-	require.Equal(t, "todo", firstCard.Status)
-	require.Equal(t, "todo", secondCard.Status)
-
-	edited := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "update_issue", map[string]any{
-		"operationId": "role-edit-one", "issueId": first.Issue.ID, "expectedRevision": first.Issue.Revision,
-		"title": "Role Issue one updated",
-	})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Equal(t, "Role Issue one updated", firstCard.Title)
-
-	started := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "start_issue",
-		corefixture.StartRequest("role-start-one", edited.Issue))
-	require.NotNil(t, started.SessionBinding)
-	issueBinding := corefixture.WaitBinding(t, process, "issue", started.SessionBinding.ID, "ready")
-	issueToken := corefixture.RoleToken(t, fixtureCore, issueBinding)
-	corefixture.WaitWorkEvent(t, process, started.SessionBinding.StartEventID, "sent")
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Equal(t, "in_progress", firstCard.Status)
-
-	firstReport := corefixture.RoleWork[core.Report](t, process, issueToken, "submit_report", core.ReportRequest{
-		OperationID: "role-progress", Kind: "progress", Summary: "Private Role report",
-		GoalRevision: issueBinding.StartGoalRevision,
-	})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Contains(t, firstCard.Description, "- 最近 Report 类型: progress")
-	require.Contains(t, firstCard.Description, "- 最近 Report 提交时间: "+firstReport.CreatedAt)
-	require.NotContains(t, firstCard.Description, "Private Role report")
-
-	goalChanged := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_update_requirements",
-		core.UpdateRequirementsRequest{
-			OperationID: "role-goal-change", IssueID: first.Issue.ID, ExpectedRevision: started.Issue.Revision,
-			Goal: "Updated private Role goal",
-		})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "progress")
-
-	ready := corefixture.RoleWork[core.Report](t, process, issueToken, "submit_report", core.ReportRequest{
-		OperationID: "role-ready", Kind: "ready", Summary: "Private Role ready report",
-		GoalRevision: goalChanged.Issue.RequirementsRevision,
-	})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Contains(t, firstCard.Description, "- 最近 Report 类型: ready")
-	require.Contains(t, firstCard.Description, "- 最近 Report 提交时间: "+ready.CreatedAt)
-
-	blocked := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_update_blockers",
-		core.UpdateBlockersRequest{
-			OperationID: "role-block", IssueID: first.Issue.ID, ExpectedRevision: goalChanged.Issue.Revision,
-			Add: []core.BlockerInput{corefixture.Human("Private Role blocker")},
-		})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Equal(t, "blocked", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- Core 状态: blocked")
-	require.Contains(t, firstCard.Description, "- 阻塞数量: 1")
-	require.NotContains(t, firstCard.Description, "Private Role blocker")
-	require.Contains(t, firstCard.Description, "- 最近 Report 类型: ready")
-
-	resolved := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_update_blockers",
-		core.UpdateBlockersRequest{
-			OperationID: "role-resolve", IssueID: first.Issue.ID, ExpectedRevision: blocked.Issue.Revision,
-			Resolve:         []core.BlockerResolution{{BlockerID: blocked.Issue.Blockers[0].ID, Reason: "Role check passed"}},
-			UnblockedStatus: "pending",
-		})
-	completion := core.CompleteRequest{
-		OperationID: "role-complete", ExpectedRevision: resolved.Issue.Revision,
-		Reason: "Verified Role lifecycle", Evidence: []string{"tests/export"},
-	}
-	completed := corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_complete",
-		core.CompleteIssueRequest{CompleteRequest: completion, IssueID: first.Issue.ID})
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Equal(t, "done", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- Core 状态: completed")
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "ready")
-
-	corefixture.RoleWork[core.WorkReceipt](t, process, topicToken, "issue_reopen",
-		corefixture.IssueLifecycle("role-reopen", completed.Issue))
-	require.NoError(t, sync.RunOnce(t.Context()))
-	firstCard = multica.byKey(t, "mass/issue/"+first.Issue.ID)
-	require.Equal(t, "todo", firstCard.Status)
-	require.Contains(t, firstCard.Description, "- Core 状态: pending")
-	require.Contains(t, firstCard.Description, "- 最近 Report: 无")
-	require.NotContains(t, firstCard.Description, "ready")
-	require.Equal(t, 1, multica.countKind(t, "topic"))
-	require.Equal(t, 2, multica.countKind(t, "issue"))
-
-	for id, values := range multica.manual {
-		require.Equal(t, []string{"human comment"}, values["comments"], id)
-		require.Equal(t, []string{"human-label"}, values["labels"], id)
-		require.Equal(t, "human-owner", values["assignee_id"], id)
-	}
-	for _, call := range multica.calls {
-		service := multicaServiceArgs(call.args)
-		if len(service) >= 2 && service[0] == "issue" && service[1] == "create" {
-			require.False(t, hasFlag(call.args, "--assignee"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--agent"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--labels"), "%v", call.args)
-		}
-		if len(service) >= 2 && service[0] == "issue" && service[1] == "update" {
-			require.True(t, hasFlag(call.args, "--no-start"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--assignee"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--agent"), "%v", call.args)
-			require.False(t, hasFlag(call.args, "--labels"), "%v", call.args)
-		}
-	}
-	require.NotEmpty(t, recorder.methods)
-	for _, method := range recorder.methods {
-		require.Equal(t, http.MethodGet, method)
-	}
-}
-
-func hasFlag(args []string, name string) bool {
-	return slices.Contains(args, name)
-}
-
-func openProcessIssueDB(t *testing.T, path string) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
-	require.NoError(t, err)
-	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
-	return db
-}
+	db.SetMaxOpenConns(1)
 
-func processIssueFixture(id, topicID, title, status, createdAt, updatedAt string) map[string]any {
-	return map[string]any{
-		"id": id, "topicId": topicID, "title": title, "goal": "Private goal",
-		"status": status, "revision": 1, "createdAt": createdAt, "updatedAt": updatedAt,
-		"goalRevision": 0, "blockers": []any{}, "resolvedBlockers": []any{}, "reports": []any{},
-	}
-}
-
-func seedProcessIssueRows(t *testing.T, db *sql.DB, first, second, outside map[string]any) {
-	t.Helper()
-	topics := []map[string]any{
-		{
-			"id": "mass-t1", "title": "Parent", "status": "active", "revision": 1,
-			"createdAt": "2026-02-01T00:00:00.000000000Z", "updatedAt": "2026-11-05T00:00:00.000000000Z",
-		},
-		{
-			"id": "mass-t2", "title": "Outside", "status": "active", "revision": 1,
-			"createdAt": "2025-02-01T00:00:00.000000000Z", "updatedAt": "2026-11-06T00:00:00.000000000Z",
-		},
-	}
-	ctx := t.Context()
-	tx, err := db.BeginTx(ctx, nil)
+	mockCLI, err := os.Executable()
 	require.NoError(t, err)
-	defer func() { _ = tx.Rollback() }()
-	for index, topic := range topics {
-		raw, err := json.Marshal(topic)
+	f := &exportProcess{
+		binary: binary, configPath: filepath.Join(dir, "config.json"), multicaPath: filepath.Join(dir, "multica.json"),
+		admin: strings.TrimSpace(string(token)), source: db,
+	}
+	f.config = DefaultConfig()
+	f.config.OperatorTokenFile = adminPath
+	f.config.StateFile = filepath.Join(dir, "state.sqlite")
+	f.config.LegacyStateFile = filepath.Join(dir, "state.json")
+	f.config.TopicCreatedAtFrom = "2026-01-01T00:00:00Z"
+	f.config.PageSize = 1
+	f.config.Multica = mirror.Config{
+		Binary: mockCLI, ServerURL: "https://multica.example.test",
+		Workspace: "fixture", Project: "mass", NoteSupportVerified: true,
+	}
+
+	initial.Stop(t, false)
+	// Restart the Core on its own data before the exporter starts, as in a
+	// deployment with existing Topic and Issue history.
+	f.seed(t)
+	process := core.Start()
+	f.target = process.Endpoint
+	target, err := url.Parse(process.Endpoint)
+	require.NoError(t, err)
+	proxy := &httputil.ReverseProxy{
+		Rewrite: func(request *httputil.ProxyRequest) {
+			request.SetURL(target)
+		},
+	}
+	proxy.ModifyResponse = func(response *http.Response) error {
+		request := response.Request
+		if request.Method == http.MethodPut && strings.HasSuffix(request.URL.Path, "/issues/"+fixtureFirst+"/meta/multica") &&
+			response.StatusCode == http.StatusNoContent && f.rejectMeta.CompareAndSwap(true, false) {
+			// Core already saved the body. Simulate losing the successful
+			// response so only readback can settle the write.
+			response.StatusCode = http.StatusServiceUnavailable
+			response.Status = "503 Service Unavailable"
+			_ = response.Body.Close()
+			response.Body = io.NopCloser(strings.NewReader(""))
+			response.ContentLength = 0
+		}
+		return nil
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPut && strings.HasSuffix(request.URL.Path, "/issues/"+fixtureFirst+"/meta/multica") &&
+			f.dropMetaBeforeCommit.CompareAndSwap(true, false) {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		proxy.ServeHTTP(writer, request)
+	}))
+	t.Cleanup(server.Close)
+	f.config.CoreEndpoint = server.URL
+	return f
+}
+
+func (f *exportProcess) seed(t *testing.T) {
+	t.Helper()
+	for index, created := range []string{firstTime, firstTime, outsideTime} {
+		id := fmt.Sprintf("mass-t%d", index+1)
+		raw, err := json.Marshal(mirror.Topic{
+			ID: id, Title: "Topic " + id, Status: "active", Revision: 1, CreatedAt: created, UpdatedAt: firstTime,
+			Goal: "Topic goal", Description: "Topic description",
+		})
 		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(?,?,?,?,?,?)`, index+1, topic["createdAt"], topic["updatedAt"], raw, fmt.Sprintf("topic-%d", index+1), "")
+		_, err = f.source.ExecContext(t.Context(), `INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
+VALUES(?,?,?,?,?,?)`, index+1, created, firstTime, raw, id, "")
 		require.NoError(t, err)
 	}
 	for _, issue := range []struct {
-		number int
-		body   map[string]any
+		topic, id, title string
+		number           int
+		reports          []mirror.Report
 	}{
-		{1, first}, {2, second}, {1, outside},
+		{fixtureParent, fixtureFirst, "Issue one", 1, []mirror.Report{report("r1"), report("r2")}},
+		{fixtureParent, fixtureSecond, "Issue two", 2, nil},
+		{"mass-t2", fixtureOther, "Other Issue", 1, nil},
+		{"mass-t3", fixtureThird, "Outside Issue", 1, nil},
 	} {
-		raw, err := json.Marshal(issue.body)
+		reports := issue.reports
+		if reports == nil {
+			reports = []mirror.Report{}
+		}
+		raw, err := json.Marshal(mirror.Issue{
+			ID: issue.id, Title: issue.title, Status: "pending", Revision: 1, CreatedAt: firstTime, UpdatedAt: firstTime,
+			TopicID: issue.topic, Goal: "Issue goal", GoalRevision: 1, Reports: reports,
+		})
 		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(?,?,?,?,?,?,?)`, issue.body["topicId"], issue.number, issue.body["createdAt"], issue.body["updatedAt"],
-			raw, fmt.Sprintf("issue-%s-%d", issue.body["topicId"], issue.number), "")
+		_, err = f.source.ExecContext(t.Context(), `INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
+VALUES(?,?,?,?,?,?,?)`, issue.topic, issue.number, firstTime, firstTime, raw, issue.id, "")
 		require.NoError(t, err)
 	}
-	require.NoError(t, tx.Commit())
 }
 
-func updateProcessIssue(t *testing.T, db *sql.DB, issue map[string]any, updatedAt string) {
+func report(id string) mirror.Report {
+	return mirror.Report{ID: id, Kind: "progress", Summary: "Report " + id, CreatedAt: firstTime, GoalRevision: 1}
+}
+
+func (f *exportProcess) run(t *testing.T, want ...string) fixtureMultica {
 	t.Helper()
-	issue["updatedAt"] = updatedAt
-	raw, err := json.Marshal(issue)
+	raw, err := json.Marshal(f.config)
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `UPDATE issues SET body=?,updated_at=? WHERE id=?`, raw, updatedAt, issue["id"])
+	require.NoError(t, os.WriteFile(f.configPath, raw, 0o600))
+
+	cmd := exec.CommandContext(t.Context(), f.binary, "run", "--config", f.configPath, "--once")
+	cmd.Env = append(os.Environ(), fixtureCLIEnv+"="+f.multicaPath, "GORACE=atexit_sleep_ms=0")
+	output, err := cmd.CombinedOutput()
+	if len(want) == 0 {
+		require.NoError(t, err, "%s", output)
+	} else {
+		require.Error(t, err, "%s", output)
+		for _, part := range want {
+			require.Contains(t, string(output), part)
+		}
+	}
+	require.NotContains(t, string(output), f.admin)
+	state, err := loadMulticaFixture(f.multicaPath)
 	require.NoError(t, err)
+	return state
+}
+
+func (f *exportProcess) retryNow(t *testing.T) {
+	t.Helper()
+	db, err := sql.Open("sqlite", f.config.StateFile)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	_, err = db.ExecContext(t.Context(), "UPDATE candidate SET ready_at = 0")
+	require.NoError(t, err)
+}
+
+func (f *exportProcess) checkBinding(t *testing.T, key CandidateKey, cardID, reportID string) {
+	t.Helper()
+	path := resourcePath(key) + "/meta/" + multicaNamespace
+	status, body := corefixture.Request(t, http.MethodGet, f.target, path, f.admin, nil)
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	expected := map[string]string{}
+	if cardID != "" {
+		expected["issueId"] = cardID
+	}
+	if reportID != "" {
+		expected["lastPublishedReportId"] = reportID
+	}
+	raw, err := json.Marshal(expected)
+	require.NoError(t, err)
+	require.JSONEq(t, string(raw), string(body))
+}
+
+func (f *exportProcess) patchSource(t *testing.T, table, id, stamp, jsonPatch string) {
+	t.Helper()
+	// Only the fixed fixture table names are passed here.
+	result, err := f.source.ExecContext(t.Context(),
+		"UPDATE "+table+" SET body = json_patch(body, ?), updated_at = ? WHERE id = ?", jsonPatch, stamp, id)
+	require.NoError(t, err)
+	count, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+}
+
+func fixtureByTitle(t *testing.T, state fixtureMultica, title string) *fixtureCard {
+	t.Helper()
+	var match *fixtureCard
+	for _, card := range state.Cards {
+		if card.Title == title {
+			require.Nil(t, match, "duplicate card for %s", title)
+			match = card
+		}
+	}
+	require.NotNil(t, match, "missing card for %s", title)
+	return match
+}
+
+func assertReportNotes(t *testing.T, card *fixtureCard, ids ...string) {
+	t.Helper()
+	require.Len(t, card.Notes, len(ids))
+	for index, id := range ids {
+		note := card.Notes[index]
+		require.Equal(t, card.ID, note.IssueID)
+		require.True(t, strings.HasPrefix(note.Content, "/note\n\n<!-- superagent-report:"+id+" -->\n"), note.Content)
+		require.Contains(t, note.Content, "Report "+id)
+	}
+}
+
+func TestExporterProcessRecovery(t *testing.T) {
+	f := newExportProcess(t)
+	parentKey := CandidateKey{Kind: TopicCandidate, ID: fixtureParent}
+	firstKey := CandidateKey{Kind: IssueCandidate, ID: fixtureFirst}
+	secondKey := CandidateKey{Kind: IssueCandidate, ID: fixtureSecond}
+	sourceKey := mirror.SourceKey("mass", TopicCandidate, fixtureParent)
+	legacyJSON := fmt.Sprintf(`{"version":2,"coreId":"mass","topicCreatedAtFrom":"2026-01-01T00:00:00Z",
+		"target":{"workspaceId":%q,"projectId":%q},"pending":{"key":%q,"kind":"topic","phase":"metadata"}}`,
+		testWorkspaceID, testProjectID, sourceKey)
+	require.NoError(t, os.WriteFile(f.config.LegacyStateFile, []byte(legacyJSON), 0o600))
+	blockedTopic := CandidateKey{Kind: TopicCandidate, ID: "mass-t2"}
+	status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(blockedTopic)+"/meta/multica", f.admin,
+		multicaBinding{IssueID: testBlockedCard})
+	require.Equal(t, http.StatusNoContent, status, "%s", body)
+
+	legacy := &fixtureCard{
+		ID: testLegacyCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID,
+		Metadata: map[string]any{"superagent_export_key": sourceKey},
+		Assignee: "human-owner", Labels: []string{"human-label"},
+		Notes: []fixtureComment{{ID: "existing", Content: "human comment"}},
+	}
+	blocked := &fixtureCard{ID: testBlockedCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID}
+	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{
+		Cards:  map[string]*fixtureCard{testLegacyCard: legacy, testBlockedCard: blocked},
+		Denied: testBlockedCard, LoseCreate: "Issue two", LoseComment: true,
+	}))
+
+	state := f.run(t, "publish_report", "create_card", "parent_pending", "multica_command")
+	first := fixtureByTitle(t, state, "Issue one")
+	second := fixtureByTitle(t, state, "Issue two")
+	require.Equal(t, testLegacyCard, first.ParentID)
+	require.Equal(t, testLegacyCard, second.ParentID)
+	require.Contains(t, first.Description, "Issue goal")
+	require.Equal(t, "todo", first.Status)
+	assertReportNotes(t, first, "r1")
+	f.checkBinding(t, parentKey, testLegacyCard, "")
+	f.checkBinding(t, firstKey, first.ID, "")
+	f.checkBinding(t, secondKey, "", "")
+	f.checkBinding(t, blockedTopic, testBlockedCard, "")
+	f.checkBinding(t, CandidateKey{Kind: IssueCandidate, ID: fixtureOther}, "", "")
+	require.Len(t, state.Cards, 4)
+
+	// Recover the committed comment and card from exact markers. Lose the
+	// first successful meta response, then settle it by a Core read on restart.
+	f.rejectMeta.Store(true)
+	// Lack of a definite marker match keeps the unknown create pending.
+	state.HideFromList = second.ID
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	f.retryNow(t)
+	state = f.run(t, "write_report_meta", "core_http", "find_card", "unconfirmed_write")
+	first = fixtureByTitle(t, state, "Issue one")
+	assertReportNotes(t, first, "r1")
+	f.checkBinding(t, firstKey, first.ID, "r1")
+	f.checkBinding(t, secondKey, "", "")
+	require.Len(t, state.Cards, 4)
+	state.HideFromList = ""
+	state.Cards[testBlockedCard].ProjectID = testOtherProject
+	state.Denied = ""
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+
+	f.retryNow(t)
+	state = f.run(t, "multica_target")
+	first = fixtureByTitle(t, state, "Issue one")
+	assertReportNotes(t, first, "r1", "r2")
+	require.Empty(t, state.Cards[testBlockedCard].Title, "out-of-project card must not be updated")
+	f.checkBinding(t, firstKey, first.ID, "r2")
+	f.checkBinding(t, secondKey, second.ID, "")
+	state.Cards[testBlockedCard].ProjectID = testProjectID
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	f.retryNow(t)
+	state = f.run(t)
+	require.Len(t, state.Cards, 5)
+	require.Equal(t, testBlockedCard, fixtureByTitle(t, state, "Other Issue").ParentID)
+	require.Equal(t, legacy.Assignee, state.Cards[testLegacyCard].Assignee)
+	require.Equal(t, legacy.Labels, state.Cards[testLegacyCard].Labels)
+	require.Equal(t, legacy.Notes, state.Cards[testLegacyCard].Notes)
+	raw, err := os.ReadFile(f.config.LegacyStateFile)
+	require.NoError(t, err)
+	require.True(t, bytes.Equal([]byte(legacyJSON), raw), "legacy file bytes changed")
+
+	const incrementalTime = "2026-03-01T00:00:00.000000000Z"
+	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
+	require.NoError(t, err)
+	f.patchSource(t, "issues", fixtureFirst, incrementalTime,
+		fmt.Sprintf(`{"status":"active","updatedAt":%q,"reports":%s}`, incrementalTime, reports))
+	f.patchSource(t, "issues", fixtureSecond, incrementalTime,
+		fmt.Sprintf(`{"status":"completed","updatedAt":%q,"completion":{"reason":"Verified"}}`, incrementalTime))
+	f.config.Multica.NoteSupportVerified = false
+	state = f.run(t, "silent_notes_unverified")
+	first = fixtureByTitle(t, state, "Issue one")
+	assertReportNotes(t, first, "r1", "r2")
+	require.Equal(t, "in_progress", first.Status)
+	second = fixtureByTitle(t, state, "Issue two")
+	require.Equal(t, "done", second.Status)
+	require.Contains(t, second.Description, "Verified")
+	f.config.Multica.NoteSupportVerified = true
+	f.dropMetaBeforeCommit.Store(true)
+	f.retryNow(t)
+	state = f.run(t, "write_report_meta", "core_http")
+	first = fixtureByTitle(t, state, "Issue one")
+	assertReportNotes(t, first, "r1", "r2", "r3")
+	f.checkBinding(t, firstKey, first.ID, "r2")
+	f.retryNow(t)
+	state = f.run(t)
+	first = fixtureByTitle(t, state, "Issue one")
+	assertReportNotes(t, first, "r1", "r2", "r3")
+	f.checkBinding(t, firstKey, first.ID, "r3")
+
+	// Delete a parent and its first child. Touch only the Topic so both
+	// children rely on the parent-rebuild queue path, including its second page.
+	delete(state.Cards, testLegacyCard)
+	delete(state.Cards, first.ID)
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	const rebuildTime = "2026-04-01T00:00:00.000000000Z"
+	f.patchSource(t, "topics", fixtureParent, rebuildTime, fmt.Sprintf(`{"updatedAt":%q}`, rebuildTime))
+	state = f.run(t)
+	rebuilt := fixtureByTitle(t, state, "Topic mass-t1")
+	rebuiltFirst := fixtureByTitle(t, state, "Issue one")
+	require.NotEqual(t, testLegacyCard, rebuilt.ID)
+	require.NotEqual(t, first.ID, rebuiltFirst.ID)
+	require.Equal(t, rebuilt.ID, rebuiltFirst.ParentID)
+	secondAfter := fixtureByTitle(t, state, "Issue two")
+	require.Equal(t, second.ID, secondAfter.ID)
+	require.Equal(t, rebuilt.ID, secondAfter.ParentID)
+	assertReportNotes(t, rebuiltFirst, "r1", "r2", "r3")
+	f.checkBinding(t, parentKey, rebuilt.ID, "")
+	f.checkBinding(t, firstKey, rebuiltFirst.ID, "r3")
+	f.checkBinding(t, secondKey, second.ID, "")
+	f.checkBinding(t, CandidateKey{Kind: IssueCandidate, ID: fixtureThird}, "", "")
+	rerun := f.run(t)
+	require.Equal(t, state.Cards, rerun.Cards)
+	require.Equal(t, [][]string{
+		{"workspace", "get", "fixture", "--output", "json"},
+		{"project", "list", "--output", "json"},
+		{"project", "get", testProjectID, "--output", "json"},
+	}, rerun.Calls[len(state.Calls):])
 }

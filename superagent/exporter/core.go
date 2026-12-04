@@ -1,8 +1,10 @@
 package exporter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,51 +12,37 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/zoumo/mass/superagent/exporter/mirror"
 )
 
-type CoreClient struct {
-	BaseURL string
-	HTTP    *http.Client
-}
-
-type PullRequest struct {
-	CanonicalURL string `json:"canonicalUrl"`
-}
-
 type Topic struct {
-	ID           string        `json:"id"`
-	Title        string        `json:"title"`
-	Description  string        `json:"description,omitempty"`
-	Goal         string        `json:"goal,omitempty"`
-	Status       string        `json:"status"`
-	CreatedAt    string        `json:"createdAt"`
-	UpdatedAt    string        `json:"updatedAt"`
-	PullRequests []PullRequest `json:"pullRequests,omitempty"`
-}
-
-type IssueBlocker struct {
-	Kind              string `json:"kind"`
-	Reason            string `json:"reason"`
-	DependencyIssueID string `json:"dependencyIssueId,omitempty"`
-}
-
-type IssueReport struct {
-	Kind      string `json:"kind"`
+	ID        string `json:"id"`
 	CreatedAt string `json:"createdAt"`
-	Summary   string `json:"summary,omitempty"`
+	UpdatedAt string `json:"updatedAt"`
 }
 
 type Issue struct {
-	ID           string         `json:"id"`
-	TopicID      string         `json:"topicId"`
-	Title        string         `json:"title"`
-	Goal         string         `json:"goal,omitempty"`
-	Status       string         `json:"status"`
-	CreatedAt    string         `json:"createdAt"`
-	UpdatedAt    string         `json:"updatedAt"`
-	BlockerCount int            `json:"blockerCount"`
-	Blockers     []IssueBlocker `json:"blockers,omitempty"`
-	LatestReport *IssueReport   `json:"latestReport,omitempty"`
+	ID        string `json:"id"`
+	TopicID   string `json:"topicId"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+const multicaNamespace = "multica"
+
+// multicaBinding belongs to the exporter. The configured target is verified
+// separately, and Report progress belongs to the current Issue card.
+type multicaBinding struct {
+	IssueID               string `json:"issueId,omitempty"`
+	LastPublishedReportID string `json:"lastPublishedReportId,omitempty"`
+}
+
+type CoreClient struct {
+	baseURL string
+	token   string
+	http    *http.Client
 }
 
 type changePage[T any] struct {
@@ -63,72 +51,162 @@ type changePage[T any] struct {
 	UpdatedThrough string `json:"updatedThrough"`
 }
 
-func NewCoreClient(baseURL string) *CoreClient {
-	return &CoreClient{BaseURL: strings.TrimRight(baseURL, "/"), HTTP: &http.Client{Timeout: 30 * time.Second}}
+func NewCoreClient(baseURL, operatorToken string) *CoreClient {
+	return &CoreClient{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		token:   operatorToken,
+		http: &http.Client{
+			Timeout: 30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+	}
 }
 
 func (c *CoreClient) ListTopics(ctx context.Context, updatedSince, cursor string, limit int) (changePage[Topic], error) {
 	var page changePage[Topic]
-	query := url.Values{"updatedSince": {updatedSince}, "limit": {strconv.Itoa(limit)}}
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
-	err := c.get(ctx, "/apis/core/v1/topics", query, &page)
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/topics", pageQuery(updatedSince, cursor, limit), nil, &page)
 	return page, err
-}
-
-func (c *CoreClient) Topic(ctx context.Context, id string) (Topic, error) {
-	var topic Topic
-	err := c.get(ctx, "/apis/core/v1/topics/"+url.PathEscape(id), nil, &topic)
-	return topic, err
 }
 
 func (c *CoreClient) ListIssues(ctx context.Context, updatedSince, topicCreatedAtFrom, cursor string, limit int) (changePage[Issue], error) {
 	var page changePage[Issue]
-	query := url.Values{"updatedSince": {updatedSince}, "limit": {strconv.Itoa(limit)}}
+	query := pageQuery(updatedSince, cursor, limit)
 	if topicCreatedAtFrom != "" {
 		query.Set("topicCreatedAtFrom", topicCreatedAtFrom)
+	}
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/issues", query, nil, &page)
+	return page, err
+}
+
+func (c *CoreClient) Children(ctx context.Context, topicID, cursor string, limit int) (changePage[Issue], error) {
+	var page changePage[Issue]
+	query := pageQuery("", cursor, limit)
+	query.Set("topicId", topicID)
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/issues", query, nil, &page)
+	return page, err
+}
+
+func pageQuery(since, cursor string, limit int) url.Values {
+	query := url.Values{"limit": {strconv.Itoa(limit)}}
+	if since != "" {
+		query.Set("updatedSince", since)
 	}
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
-	err := c.get(ctx, "/apis/core/v1/issues", query, &page)
-	return page, err
+	return query
 }
 
-func (c *CoreClient) IssueSync(ctx context.Context, id string, includeSummaries bool) (Issue, error) {
-	var issue Issue
-	query := url.Values{"view": {"sync"}}
-	if includeSummaries {
-		query.Set("includeSummaries", "true")
-	}
-	err := c.get(ctx, "/apis/core/v1/issues/"+url.PathEscape(id), query, &issue)
+func (c *CoreClient) Topic(ctx context.Context, id string) (mirror.Topic, error) {
+	var topic mirror.Topic
+	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: TopicCandidate, ID: id}), nil, nil, &topic)
+	return topic, err
+}
+
+func (c *CoreClient) Issue(ctx context.Context, id string) (mirror.Issue, error) {
+	var issue mirror.Issue
+	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: IssueCandidate, ID: id}), nil, nil, &issue)
 	return issue, err
 }
 
-func (c *CoreClient) get(ctx context.Context, path string, query url.Values, out any) error {
-	target := c.BaseURL + path
-	if len(query) != 0 {
-		target += "?" + query.Encode()
+func resourcePath(key CandidateKey) string {
+	return "/apis/core/v1/" + key.Kind + "s/" + url.PathEscape(key.ID)
+}
+
+var errBinding = errors.New("invalid Multica binding in Core")
+
+func (c *CoreClient) binding(ctx context.Context, key CandidateKey) (multicaBinding, error) {
+	var fields map[string]json.RawMessage
+	if err := c.request(ctx, http.MethodGet, resourcePath(key)+"/meta/"+multicaNamespace, nil, nil, &fields); err != nil {
+		return multicaBinding{}, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
+	if fields == nil {
+		return multicaBinding{}, errBinding
+	}
+	if len(fields) == 0 {
+		return multicaBinding{}, nil
+	}
+	var binding multicaBinding
+	if json.Unmarshal(fields["issueId"], &binding.IssueID) != nil || len(binding.IssueID) != 36 || uuid.Validate(binding.IssueID) != nil {
+		return multicaBinding{}, errBinding
+	}
+	delete(fields, "issueId")
+	if progress, ok := fields["lastPublishedReportId"]; ok {
+		if key.Kind != IssueCandidate || json.Unmarshal(progress, &binding.LastPublishedReportID) != nil || binding.LastPublishedReportID == "" {
+			return multicaBinding{}, errBinding
+		}
+		delete(fields, "lastPublishedReportId")
+	}
+	if len(fields) != 0 {
+		return multicaBinding{}, errBinding
+	}
+	return binding, nil
+}
+
+func (c *CoreClient) saveBinding(ctx context.Context, key CandidateKey, binding multicaBinding) error {
+	body, err := json.Marshal(binding)
 	if err != nil {
 		return err
 	}
-	response, err := c.HTTP.Do(request)
+	return c.request(ctx, http.MethodPut, resourcePath(key)+"/meta/"+multicaNamespace, nil, body, nil)
+}
+
+type coreStatusError int
+
+func (e coreStatusError) Error() string {
+	return fmt.Sprintf("Core HTTP status %d", e)
+}
+
+var (
+	errCoreRequest = errors.New("request to Core failed")
+	errCoreReceipt = errors.New("invalid Core response")
+)
+
+func (c *CoreClient) request(ctx context.Context, method, path string, query url.Values, body []byte, out any) error {
+	target := c.baseURL + path
+	if len(query) != 0 {
+		target += "?" + query.Encode()
+	}
+	request, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("read Core %s: %w", path, err)
+		return errCoreRequest
+	}
+	request.Header.Set("Authorization", "Bearer "+c.token)
+	expected := http.StatusOK
+	if method == http.MethodPut {
+		request.Header.Set("Content-Type", "application/json")
+		expected = http.StatusNoContent
+	}
+	response, err := c.http.Do(request)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return ctxError(err)
+		}
+		return errCoreRequest
 	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("read Core %s: HTTP status %d", path, response.StatusCode)
+	if response.StatusCode != expected {
+		return coreStatusError(response.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<20))
-	if err != nil {
-		return fmt.Errorf("read Core %s: %w", path, err)
+	if out == nil {
+		return nil
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode Core %s: %w", path, err)
+	decoder := json.NewDecoder(response.Body)
+	if err := decoder.Decode(out); err != nil {
+		return errCoreReceipt
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errCoreReceipt
 	}
 	return nil
+}
+
+func ctxError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return context.Canceled
+	}
+	return context.DeadlineExceeded
 }

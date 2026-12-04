@@ -305,3 +305,21 @@ Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
 configuration file for standalone Triggers) for SQLite schema v5. Keep the
 previous state directory if you need its history. See
 [DWS discussion threading and state](../superagent/triggers/README.md#dws-discussion-threading-and-state).
+
+## Upgrade the Superagent Exporter
+
+Stop the previous exporter before switching from JSON state to SQLite. Keep
+the original JSON file and the source ID, Multica server, workspace, project,
+and Topic filter used by the previous configuration.
+
+1. Copy the [current configuration example](../superagent/exporter/config.example.json).
+2. Set `stateFile` to a new SQLite path. Set `legacyStateFile` to the original
+   JSON path. With the default state directory, the exporter picks up its
+   original `state.json` automatically.
+3. Set `operatorTokenFile` to the Core operator credential and run the
+   [current exporter](../superagent/exporter/README.md#configure-and-run).
+
+The exporter reads the original file, imports its pending write, and scans
+the configured scope to register existing cards and backfill Reports. Keep
+the original file available if `legacyStateFile` remains configured. If a
+pending create has no exact match in Multica, it stays pending for recovery.
