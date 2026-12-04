@@ -6,7 +6,7 @@ import MessageView from './MessageView'
 import RouterView from './RouterView'
 import TopicView from './TopicView'
 import TopicConversation from './TopicConversation'
-import IssueView from './IssueView'
+import TicketView from './TicketView'
 import Diagnostics from './diagnostics/Diagnostics'
 import TraceView from './TraceView'
 import MetricsView from './MetricsView'
@@ -19,7 +19,7 @@ const views = {
   message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
   router: { title: 'Router', subtitle: '路由', icon: GitBranch, component: RouterView },
   topic: { title: 'Topic', subtitle: '主题', icon: Boxes, component: TopicView },
-  issue: { title: 'Issue', subtitle: '事项', icon: CircleDot, component: IssueView },
+  ticket: { title: 'Ticket', subtitle: '事项', icon: CircleDot, component: TicketView },
   trace: { title: 'Trace', subtitle: '调用链', icon: ListTree, component: TraceView },
   metrics: { title: 'Metrics', subtitle: '', icon: BarChart3, component: MetricsView },
   watchdog: { title: 'Watchdog', subtitle: '', icon: ShieldCheck, component: WatchdogView },
@@ -30,7 +30,7 @@ export default function App() {
   const query = route.searchParams
   const chat = query.get('chat')
   const demo = import.meta.env.DEV && query.get('prototype') === 'session-chat'
-  if (route.pathname === observerHome && (chat === 'topic' || chat === 'issue' || demo)) {
+  if (route.pathname === observerHome && (chat === 'topic' || chat === 'ticket' || demo)) {
     return <Suspense fallback={null}><SessionChat query={query}/></Suspense>
   }
   return <ObserverApp route={route}/>

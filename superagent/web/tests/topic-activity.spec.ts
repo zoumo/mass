@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { routing as endpoint } from './endpoints.mjs'
 
-type Event = { id: string; kind: string; issueId?: string; reportId?: string; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
+type Event = { id: string; kind: string; ticketId?: string; reportId?: string; messageId?: string; eventId?: string; at: string; status?: string; title?: string; summary?: string; sessionBindingId?: string }
 
 test('Topic activity opens source facts, pages both categories and restores the filter', async ({ page, request }, info) => {
   const topics = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
@@ -44,18 +44,18 @@ test('Topic activity opens source facts, pages both categories and restores the 
   await page.getByRole('button',{name:'刷新',exact:true}).click()
   await expect(returned.getByText('Observer return reason')).toBeVisible()
 
-  await filter.getByRole('link',{name:'Issue',exact:true}).click()
+  await filter.getByRole('link',{name:'Ticket',exact:true}).click()
   await feed.getByRole('button', {name:'加载更多活动'}).click()
   const report = feed.locator('li[data-kind=report_submitted]').filter({hasText:'Sample build verified'})
   await report.locator('summary').click()
-  await expect(report.getByText('Issue Session',{exact:true})).toBeVisible()
+  await expect(report.getByText('Ticket Session',{exact:true})).toBeVisible()
   await expect(report.getByText('Build exited with code 0.')).toBeVisible()
   await expect(report.getByRole('link',{name:'查看此消息'})).toHaveCount(0)
   const acceptance = feed.locator('li[data-kind=completion]').first()
   await acceptance.locator('summary').click()
   await expect(acceptance.getByText('Reviewed the sample build log')).toBeVisible()
   await expect(acceptance.getByText('artifacts/build.log')).toBeVisible()
-  const snapshot = feed.locator('li[data-kind=issue_snapshot]').first()
+  const snapshot = feed.locator('li[data-kind=ticket_snapshot]').first()
   await snapshot.locator('summary').click()
   await expect(snapshot.getByText('Confirm the archive with the reviewer')).toBeVisible()
   const requirement = feed.locator('li[data-kind=goal_notification]').first()
@@ -68,19 +68,19 @@ test('Topic activity opens source facts, pages both categories and restores the 
   await expect(content.getByRole('listitem')).toHaveText(['Current build', 'Previous build'])
   const filtersURL = page.url()
   await page.reload()
-  await expect(filter.getByRole('link',{name:'Issue',exact:true})).toHaveAttribute('aria-current','true')
+  await expect(filter.getByRole('link',{name:'Ticket',exact:true})).toHaveAttribute('aria-current','true')
   await report.locator('summary').click()
-  await report.getByRole('link',{name:'查看此 Issue'}).click()
-  await expect(page).toHaveURL(/\/console\/issue/)
+  await report.getByRole('link',{name:'查看此 Ticket'}).click()
+  await expect(page).toHaveURL(/\/console\/ticket/)
   await page.goBack()
   await expect(page).toHaveURL(filtersURL)
-  await expect(filter.getByRole('link',{name:'Issue',exact:true})).toHaveAttribute('aria-current','true')
+  await expect(filter.getByRole('link',{name:'Ticket',exact:true})).toHaveAttribute('aria-current','true')
   await page.setViewportSize({width:390,height:844})
   await expect(detail).toBeVisible()
   await expect(feed.locator('li[data-kind=report_submitted]').first()).toBeVisible()
   await page.evaluate(() => window.scrollTo(0,0))
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
-  await page.screenshot({path:info.outputPath('topic-issue-narrow.png'),animations:'disabled'})
+  await page.screenshot({path:info.outputPath('topic-ticket-narrow.png'),animations:'disabled'})
   await detail.getByRole('link',{name:'查看 Session'}).click()
   await expect(page.getByRole('dialog')).toContainText('MASS Session')
   expect([...methods]).toEqual(['GET'])
@@ -101,7 +101,7 @@ test('Topic activity retries a failed read without reporting an empty history', 
 
 
 for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] as const) {
-  test(`Topic navigation shows persisted delivery and Issue flows (${screen})`, async ({ page,request },info) => {
+  test(`Topic navigation shows persisted delivery and Ticket flows (${screen})`, async ({ page,request },info) => {
     const topics = await (await request.get(endpoint + '/apis/core/v1/topics')).json()
     const topic = topics.items.find((item: {title:string}) => item.title === 'Observer routing Topic')
     const facts = async (filter: string): Promise<Event[]> => {
@@ -109,10 +109,10 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
       expect(response.ok()).toBe(true)
       return (await response.json()).items
     }
-    const [messages,issues] = await Promise.all([facts('message'),facts('issue')])
+    const [messages,tickets] = await Promise.all([facts('message'),facts('ticket')])
     const received = messages.find(row => row.kind === 'routed_message')!
     const returned = messages.find(row => row.kind === 'route_request')!
-    const report = issues.find(row => row.kind === 'report_submitted')!
+    const report = tickets.find(row => row.kind === 'report_submitted')!
     const observed = new Set<string>()
     page.on('request', req => {
       const url = new URL(req.url())
@@ -134,15 +134,15 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     await expect(lane(received).locator('.flow-edge')).toContainText('投递')
     await expect(lane(received).locator('.flow-message')).toHaveAttribute('href',new RegExp(received.messageId!))
     await expect(lane(returned).locator('.flow-router')).toHaveAttribute('href',new RegExp(returned.messageId!))
-    await expect(graph.locator('.flow-issue').first()).toBeVisible()
-    await expect(lane(received).locator('.flow-issue')).toHaveCount(0)
-    await expect(lane(returned).locator('.flow-issue')).toHaveCount(0)
-    expect(observed).toEqual(new Set(['all','message','issue']))
+    await expect(graph.locator('.flow-ticket').first()).toBeVisible()
+    await expect(lane(received).locator('.flow-ticket')).toHaveCount(0)
+    await expect(lane(returned).locator('.flow-ticket')).toHaveCount(0)
+    expect(observed).toEqual(new Set(['all','message','ticket']))
     await graph.getByRole('button',{name:/再看/}).click()
     await expect(lane(report).locator('.flow-session')).toHaveAttribute('href', `/console/?view=session-bindings&id=${report.sessionBindingId}`)
     await expect(lane(report).locator('.flow-report')).toContainText(report.summary!)
-    await expect(lane(report).locator('.flow-report')).toHaveAttribute('href', `/console/?view=reports&id=${report.reportId}&issueId=${report.issueId}`)
-    await expect(lane(report).locator('.flow-issue')).toHaveAttribute('href',new RegExp(report.issueId!))
+    await expect(lane(report).locator('.flow-report')).toHaveAttribute('href', `/console/?view=reports&id=${report.reportId}&ticketId=${report.ticketId}`)
+    await expect(lane(report).locator('.flow-ticket')).toHaveAttribute('href',new RegExp(report.ticketId!))
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await graph.screenshot({path:info.outputPath('topic-graph-' + screen + '.png'),animations:'disabled'})
     await lane(returned).getByText('展开记录').focus()
@@ -151,15 +151,15 @@ for (const [screen, width, height] of [['desktop',1360,900],['narrow',390,844]] 
     const filters = page.getByRole('navigation',{name:'筛选活动'})
     await filters.getByRole('link',{name:'消息',exact:true}).click()
     await expect(lane(received)).toBeVisible()
-    await expect(graph.locator('.flow-issue')).toHaveCount(0)
-    await filters.getByRole('link',{name:'Issue',exact:true}).click()
+    await expect(graph.locator('.flow-ticket')).toHaveCount(0)
+    await filters.getByRole('link',{name:'Ticket',exact:true}).click()
     await expect(lane(report).locator('.flow-report')).toBeVisible()
     await expect(graph.locator('.flow-message')).toHaveCount(0)
-    await lane(report).locator('.flow-issue').click()
-    await expect(page).toHaveURL(new RegExp('/console/issue.*' + report.issueId))
+    await lane(report).locator('.flow-ticket').click()
+    await expect(page).toHaveURL(new RegExp('/console/ticket.*' + report.ticketId))
     await page.goBack()
     await expect(graph).toBeVisible()
-    await expect(filters.getByRole('link',{name:'Issue',exact:true})).toHaveAttribute('aria-current','true')
+    await expect(filters.getByRole('link',{name:'Ticket',exact:true})).toHaveAttribute('aria-current','true')
   })
 }
 
@@ -171,7 +171,7 @@ test('Topic diagram retains the working category when a preview read fails', asy
   await page.goto(endpoint + '/console/topic?id=' + topic.id)
   const graph = page.getByRole('region',{name:'Topic 活动流程'})
   await expect(graph).toContainText('消息 读取失败（HTTP 503）')
-  await expect(graph.locator('.flow-issue').first()).toBeVisible()
+  await expect(graph.locator('.flow-ticket').first()).toBeVisible()
   await expect(graph.getByText('暂无消息活动记录')).toHaveCount(0)
   await page.unroute('**/apis/core/v1/topics/*/activity?**')
   await page.getByRole('button',{name:'刷新',exact:true}).click()

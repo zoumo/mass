@@ -1,7 +1,7 @@
 # Superagent Role MCP and Orchestration
 
 This reference covers Core's Session preparation, Role MCP (`/apis/mcp/core_tools`),
-CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Issue orchestration,
+CUA MCP (`/apis/mcp/cua`) integration boundaries, routing and Ticket orchestration,
 Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 
 - HTTP intake, trusted resource reads, telemetry queries, Operator reconciliation,
@@ -14,31 +14,31 @@ Internal Event dispatch, Trigger Outbox delivery, and DWS outbound echoes.
 ## Session configuration and preparation
 
 See [the Core configuration example](../config.example.yaml) for Session profiles
-and Issue templates, [Start Core](../README.md#start-core) for default role
+and Ticket templates, [Start Core](../README.md#start-core) for default role
 runtimes and Router workspace creation, [Running MASS inside Core](../README.md#running-mass-inside-core)
 for data ownership, and the [WebSocket binding](../../harness/bindings/websocket.md)
 for the optional host mount and token boundary.
 
 Core validates Runtime availability when it prepares a Session. Topic selects an
-Issue template by its unique `name` in `sessions.issue.templates`. Each template
+Ticket template by its unique `name` in `sessions.ticket.templates`. Each template
 specifies a `runtimeRef` and can specify `model`, `effort`, and `description`.
 Core sends the configured execution values to MASS; an omitted `model` or
 `effort` leaves that setting to the Agent.
 
-New and replacement Router, Topic, and Issue Sessions use
+New and replacement Router, Topic, and Ticket Sessions use
 `config.permissionPreset: fullAccess` and `tools.elicitation: false`.
 This tool option overrides the Runtime default for built-in Agent questions.
 The SDK handles MCP form and URL elicitation through their own capabilities.
 An existing Session keeps its saved spec when resumed or reused.
 Router and Topic use the Outbox to
-request clarification and receive answers through incoming Messages; Issue
+request clarification and receive answers through incoming Messages; Ticket
 Sessions submit a `blocked` Report when they need user input, and Topic follows
 up through the Outbox.
 
 `sessions.namespace` is a DNS label of at most 24 bytes. The Router is unique
 per Core store in `<namespace>-router/router-g1`. Each Topic uses a stable
-namespace derived from its ID with Session `topic-g1`, and each Issue Session
-uses its Topic namespace with `issue-<issueId>-g<generation>`. Configure distinct
+namespace derived from its ID with Session `topic-g1`, and each Ticket Session
+uses its Topic namespace with `ticket-<ticketId>-g<generation>`. Configure distinct
 execution namespaces for Core stores that share one `massd`. Each binding stores
 its selected Runtime, model, optional effort, workspace, and preparation
 parameters. Core reads custom templates and descriptions from the startup YAML.
@@ -58,10 +58,10 @@ resuming dispatch.
 ## Role MCP and source scope
 
 The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
-Topic, and Issue bindings send JSON-RPC 2.0 messages via `POST` with
+Topic, and Ticket bindings send JSON-RPC 2.0 messages via `POST` with
 `Authorization: Bearer TOKEN`. Core authenticates each request against its
 binding: `tools/list` advertises that binding's tools and `tools/call` enforces
-its permissions. A revoked Issue SessionBinding can still discover and call
+its permissions. A revoked Ticket SessionBinding can still discover and call
 `submit_report` for historical work. A revoked Router or Topic cannot discover
 or call its former tools. Channel tokens cannot authenticate as role bindings.
 
@@ -82,7 +82,7 @@ return HTTP 401.
 
 `initialize` returns binding metadata under `_meta["mass.dev/session-binding"]`
 with `id`, `role`, `ownerId`, `generation`, and the applicable `topicId` and
-`issueId`. Topic and Issue Agents use `get_topic` and `get_issue` for scoped
+`ticketId`. Topic and Ticket Agents use `get_topic` and `get_ticket` for scoped
 business state. External Message text, metadata, tool arguments, and
 native-subagent suggestions cannot select permissions.
 
@@ -103,14 +103,14 @@ role-specific input schemas from [`roleTools`](../pkg/core/mcp_tools.go). Core
 assembles role instructions from [`bindingSystemPrompt`](../pkg/core/execution.go).
 
 Router can read source Messages and routing rounds. Topic reads follow its
-routing associations even when several Topics subscribe to the Thread. Issue
-Sessions can read Messages listed in their Issue materials. In-scope callers can
+routing associations even when several Topics subscribe to the Thread. Ticket
+Sessions can read Messages listed in their Ticket materials. In-scope callers can
 read Internal Events addressed to their binding. Cursor scope includes the role
 and filters, and an unavailable scoped record returns `not_found`.
 
 ### CUA MCP
 
-When CUA is enabled, Topic and Issue bindings use the stateful `/apis/mcp/cua`
+When CUA is enabled, Topic and Ticket bindings use the stateful `/apis/mcp/cua`
 endpoint. `POST initialize` returns a `Mcp-Session-Id`; include it and the same
 binding `Authorization` on subsequent `POST`, `GET` (event stream), and `DELETE`
 (session close) requests. Core also closes sessions after 30 minutes without MCP
@@ -169,16 +169,16 @@ The Internal Events resource exposes saved routing deliveries.
 
 Subscription selection includes completed and canceled Topics. Receiving,
 preparing, or waking a Topic preserves its business status. Use `update_topic`
-with the `complete` transition to record acceptance. Routing keeps Issue
+with the `complete` transition to record acceptance. Routing keeps Ticket
 ownership within its original Topic.
 
-## Issue, SessionBinding, Report and acceptance
+## Ticket, SessionBinding, Report and acceptance
 
-Core resource IDs stay fixed after creation, including when an Issue or Topic
+Core resource IDs stay fixed after creation, including when a Ticket or Topic
 reopens. Treat SessionBinding IDs as opaque. A Report has its own ID and
 references its Topic notification with `eventId`.
 
-All mutations require an `operationId`. Creation tools (`create_issue`,
+All mutations require an `operationId`. Creation tools (`create_ticket`,
 `create_scheduled_task`, etc.) scope it to the authenticated SessionBinding to
 return the same resource on an identical retry; reusing a creation key with
 different parameters returns `conflict`.
@@ -191,96 +191,96 @@ resource and any associated Internal Event before submitting another mutation.
 
 ### Topic tools
 
-Call `get_report` with both `issueId` and `reportId` to read a Report. The Topic
-must own the Issue and the Report must belong to that Issue; an unmatched pair or
-external Issue returns `not_found`. To read an Issue's Report history in
-submission order, call `get_issue` with `issueId` and `include: ["reports"]`.
+Call `get_report` with both `ticketId` and `reportId` to read a Report. The Topic
+must own the Ticket and the Report must belong to that Ticket; an unmatched pair or
+external Ticket returns `not_found`. To read a Ticket's Report history in
+submission order, call `get_ticket` with `ticketId` and `include: ["reports"]`.
 Read the Topic's PR links in registration order with
-`get_topic(include: ["pullRequests"])`. Both Topic and Issue Sessions can
-register a PR with the owning Topic via `update_issue.pullRequests.add`.
-The call checks the Issue revision and advances the Topic revision when it
-adds a link. The Issue revision advances when the call also changes the Issue.
+`get_topic(include: ["pullRequests"])`. Both Topic and Ticket Sessions can
+register a PR with the owning Topic via `update_ticket.pullRequests.add`.
+The call checks the Ticket revision and advances the Topic revision when it
+adds a link. The Ticket revision advances when the call also changes the Ticket.
 
 For tool arguments, use [Role MCP discovery](#role-mcp-and-source-scope). A new
-Topic uses `create.goal` or falls back to the description or title. An Issue
+Topic uses `create.goal` or falls back to the description or title. A Ticket
 inherits the Topic workspace unless the request supplies an existing absolute
 path. Message materials must belong to the Topic's reception history. A stale
 `expectedRevision` returns `conflict` with `resource` and `currentRevision`.
 
 Topic Session instructions and `get_topic(include: ["executionTemplates"])` list
 each template's `name` and `description` (omitted descriptions appear as `""`).
-`create_issue` requires a template name in `template`, even when `default` is
+`create_ticket` requires a template name in `template`, even when `default` is
 the only template; a missing, blank, or unlisted name returns `invalid_argument`.
 
-Core saves the template name and execution profile on the Issue. `start_issue`
+Core saves the template name and execution profile on the Ticket. `start_ticket`
 can select a different template by name before creating a new SessionBinding;
 omitting `template` reuses the saved profile even if the template changed or was
-removed. Issue reads include `template` and
+removed. Ticket reads include `template` and
 `executionProfile: {runtimeRef, model, effort?}`. An identical create retry
-returns the original Issue identity and, for `start: true`, its initial
+returns the original Ticket identity and, for `start: true`, its initial
 SessionBinding.
 
-`start: true` uses the same scheduling transaction as `start_issue`: Core saves
-the Issue's profile and `currentSessionBindingId`, creates the SessionBinding,
-and registers an `issue_session_started` event atomically (`start_issue` also
-resolves any supplied blockers in that transaction). Starting an Issue that
+`start: true` uses the same scheduling transaction as `start_ticket`: Core saves
+the Ticket's profile and `currentSessionBindingId`, creates the SessionBinding,
+and registers an `ticket_session_started` event atomically (`start_ticket` also
+resolves any supplied blockers in that transaction). Starting a Ticket that
 already has a current SessionBinding returns `conflict`. Each SessionBinding
 retains its starting goal revision, Runtime, model, and effort, and its detail
 includes the `startup` event state.
 
 Topic verifies results and records acceptance with a reason and evidence; Core
-saves the author and timestamp. Topic completion requires all Issues to be
+saves the author and timestamp. Topic completion requires all Tickets to be
 terminal. Topic cancellation requests stops for its Sessions and cancels its
-nonterminal Issues. A reopened Issue requires an explicit start.
+nonterminal Tickets. A reopened Ticket requires an explicit start.
 
-### Goal, blockers and Issue Session inputs
+### Goal, blockers and Ticket Session inputs
 
-`expectedRevision` compares with `issue.revision`. `goalRevision` starts at 1
-and advances only when the goal text changes, whereas `issue.revision` also
+`expectedRevision` compares with `ticket.revision`. `goalRevision` starts at 1
+and advances only when the goal text changes, whereas `ticket.revision` also
 tracks blockers, materials, and lifecycle changes.
 
 An `add` entry is `{kind:"human",reason}` or
-`{kind:"dependency",reason,dependencyIssueId}` (targets must exist in the same
+`{kind:"dependency",reason,dependencyTicketId}` (targets must exist in the same
 Topic and remain acyclic). Each `resolve` entry is
-`{blockerId,reason,messageId?}`. Core validates the current Issue and open
+`{blockerId,reason,messageId?}`. Core validates the current Ticket and open
 blocker IDs and retains the basis in `resolvedBlockers`; an associated Message
-becomes Issue material. Any remaining blocker keeps the Issue blocked. On the
+becomes Ticket material. Any remaining blocker keeps the Ticket blocked. On the
 final resolution, Topic chooses `pending` (retires the current SessionBinding
 for a later start) or `active` (requires a current SessionBinding). To continue
-the active Issue in the same Session, pass `sessionInput` in the same operation
+the active Ticket in the same Session, pass `sessionInput` in the same operation
 or a later update.
 
 Use `mode: "context_supplement"` with structured `content` or a material to send
-background to the current Issue Session via `session.inject`. Use
-`mode: "continue"` on an active Issue with all blockers resolved to send
-`issue_session_update` via StartOrSteer (including inside a goal or blocker edit).
+background to the current Ticket Session via `session.inject`. Use
+`mode: "continue"` on an active Ticket with all blockers resolved to send
+`ticket_session_update` via StartOrSteer (including inside a goal or blocker edit).
 Core rechecks the target SessionBinding, goal revision, and blockers before
 admitting the update. `notificationEventId` holds the stable Internal Event ID.
 
-When an Issue completes, cancels, or reopens, Core can register an
-`issue.dependency_changed` fact in a `context_supplement` for its Topic. Issue
+When a Ticket completes, cancels, or reopens, Core can register an
+`ticket.dependency_changed` fact in a `context_supplement` for its Topic. Ticket
 detail includes `latestRequirementsNotification` (event status and goal version)
-and, when a current SessionBinding exists, a read-only MASS `issueSession`
+and, when a current SessionBinding exists, a read-only MASS `ticketSession`
 observation with observation time or an unknown-state reason.
 
-### Issue Session tools
+### Ticket Session tools
 
-Call `tools/list` for the Issue Session tool schemas. `get_issue` resolves the
-bound Issue; `get_message` returns the complete `content` array for a Message in
-the Issue's materials; `submit_report` takes the `goalRevision` used during work.
+Call `tools/list` for the Ticket Session tool schemas. `get_ticket` resolves the
+bound Ticket; `get_message` returns the complete `content` array for a Message in
+the Ticket's materials; `submit_report` takes the `goalRevision` used during work.
 
 Report kinds are `progress`, `ready`, `blocked`, and `failed`. Core records the
 authenticated `sessionBindingId` as the source and appends the Report to
-`issue.reports` atomically with its Topic notification. Current Reports (matching
+`ticket.reports` atomically with its Topic notification. Current Reports (matching
 binding and goal revision, submitted before binding retirement) register
-`report_submitted` referencing the Issue and Report. A Report from a retired
+`report_submitted` referencing the Ticket and Report. A Report from a retired
 binding uses its saved goal revision bounds and is marked `historical`. Both
 historical Reports and Reports for a prior goal revision send
 `context_supplement`. Core computes `current` at read time. Topic owns acceptance.
 
-### Issue Session observation and report reminder
+### Ticket Session observation and report reminder
 
-Core opens a live Session subscription before dispatching an Issue Session
+Core opens a live Session subscription before dispatching a Ticket Session
 StartOrSteer. Both Codex and Claude emit the unified `session.state_update`
 event. A transition to `idle` after activity in the dispatch window qualifies
 once the input receipt confirms delivery (steering receipts can use that work's
@@ -296,7 +296,7 @@ establishes fresh observation.
 
 When the current goal has no Report from the current SessionBinding, the
 observed `idle` and one `report_reminder` commit together, targeting the same
-SessionBinding and requesting a Report (the Issue Session can reuse the event ID
+SessionBinding and requesting a Report (the Ticket Session can reuse the event ID
 as its Report `operationId`). The marker persists across delivery, supersession,
 and replay. A current Report supersedes an unconfirmed reminder atomically. Core
 rechecks SessionBinding and eligibility before dispatch, and retries preserve the
@@ -308,12 +308,12 @@ optional diagnostic work reference, continuity, observed `end` or gap) along wit
 
 ### Retirement and stop observation
 
-Issue completion and cancellation supersede pending Issue Session input and
+Ticket completion and cancellation supersede pending Ticket Session input and
 revoke the current SessionBinding in the business transaction. Cancellation also
 persists a stop request on the retired binding; completion requests a stop when
 admitted input is found. A late acceptance leaves an already-superseded internal
 delivery in that state. Topic cancellation applies these changes to each
-unfinished Issue, retires the Topic binding, and requests a stop for it.
+unfinished Ticket, retires the Topic binding, and requests a stop for it.
 Acceptance evidence, Reports, workspaces, and Session history remain accessible;
 cancellation does not undo external effects.
 
@@ -329,7 +329,7 @@ latest work end before the stop request and cancel returns `noActiveWork`,
 and EOF leave work state unknown. A verified resource release appears as `close`
 on the retired SessionBinding with its method, time, and `massd` resource version.
 
-Reopening preserves historical acceptance and blocker records and moves an Issue
+Reopening preserves historical acceptance and blocker records and moves a Ticket
 to `pending` (or keeps it blocked by open blockers). A later explicit start
 creates a fresh SessionBinding and credential after Core verifies that prior
 preparation never began or the original native owner was released. When a
@@ -378,12 +378,12 @@ reference is present, call `get_message(include: ["routing"])`.
 ```
 
 For a Topic `routed_message`, Core may inline short content, matched quoted
-answers, and associated Issue context; call `get_message` for full content,
+answers, and associated Ticket context; call `get_message` for full content,
 source facts, and quote associations. For `report_submitted`, pass the reference's
-`issue_id` as `issueId` and `id` as `reportId` to `get_report`, and compare
-`goal_revision` against `get_issue`.
+`ticket_id` as `ticketId` and `id` as `reportId` to `get_report`, and compare
+`goal_revision` against `get_ticket`.
 
-Issue Session startup and update events may inline the Issue snapshot (goal,
+Ticket Session startup and update events may inline the Ticket snapshot (goal,
 `goalRevision`, blockers, material references); `context_supplement` attaches
 only material Messages linked to that event. If `truncated` is true, call
 `get_internal_event` with `event_id` for the complete Agent view. See

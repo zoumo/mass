@@ -33,24 +33,24 @@ func (_u *TopicUpdate) SetBody(v []byte) *TopicUpdate {
 	return _u
 }
 
-// SetIssueNumber sets the "issue_number" field.
-func (_u *TopicUpdate) SetIssueNumber(v int64) *TopicUpdate {
-	_u.mutation.ResetIssueNumber()
-	_u.mutation.SetIssueNumber(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_u *TopicUpdate) SetTicketNumber(v int64) *TopicUpdate {
+	_u.mutation.ResetTicketNumber()
+	_u.mutation.SetTicketNumber(v)
 	return _u
 }
 
-// SetNillableIssueNumber sets the "issue_number" field if the given value is not nil.
-func (_u *TopicUpdate) SetNillableIssueNumber(v *int64) *TopicUpdate {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_u *TopicUpdate) SetNillableTicketNumber(v *int64) *TopicUpdate {
 	if v != nil {
-		_u.SetIssueNumber(*v)
+		_u.SetTicketNumber(*v)
 	}
 	return _u
 }
 
-// AddIssueNumber adds value to the "issue_number" field.
-func (_u *TopicUpdate) AddIssueNumber(v int64) *TopicUpdate {
-	_u.mutation.AddIssueNumber(v)
+// AddTicketNumber adds value to the "ticket_number" field.
+func (_u *TopicUpdate) AddTicketNumber(v int64) *TopicUpdate {
+	_u.mutation.AddTicketNumber(v)
 	return _u
 }
 
@@ -101,11 +101,11 @@ func (_u *TopicUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(topic.FieldBody, field.TypeBytes, value)
 	}
-	if value, ok := _u.mutation.IssueNumber(); ok {
-		_spec.SetField(topic.FieldIssueNumber, field.TypeInt64, value)
+	if value, ok := _u.mutation.TicketNumber(); ok {
+		_spec.SetField(topic.FieldTicketNumber, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedIssueNumber(); ok {
-		_spec.AddField(topic.FieldIssueNumber, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedTicketNumber(); ok {
+		_spec.AddField(topic.FieldTicketNumber, field.TypeInt64, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -133,24 +133,24 @@ func (_u *TopicUpdateOne) SetBody(v []byte) *TopicUpdateOne {
 	return _u
 }
 
-// SetIssueNumber sets the "issue_number" field.
-func (_u *TopicUpdateOne) SetIssueNumber(v int64) *TopicUpdateOne {
-	_u.mutation.ResetIssueNumber()
-	_u.mutation.SetIssueNumber(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_u *TopicUpdateOne) SetTicketNumber(v int64) *TopicUpdateOne {
+	_u.mutation.ResetTicketNumber()
+	_u.mutation.SetTicketNumber(v)
 	return _u
 }
 
-// SetNillableIssueNumber sets the "issue_number" field if the given value is not nil.
-func (_u *TopicUpdateOne) SetNillableIssueNumber(v *int64) *TopicUpdateOne {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_u *TopicUpdateOne) SetNillableTicketNumber(v *int64) *TopicUpdateOne {
 	if v != nil {
-		_u.SetIssueNumber(*v)
+		_u.SetTicketNumber(*v)
 	}
 	return _u
 }
 
-// AddIssueNumber adds value to the "issue_number" field.
-func (_u *TopicUpdateOne) AddIssueNumber(v int64) *TopicUpdateOne {
-	_u.mutation.AddIssueNumber(v)
+// AddTicketNumber adds value to the "ticket_number" field.
+func (_u *TopicUpdateOne) AddTicketNumber(v int64) *TopicUpdateOne {
+	_u.mutation.AddTicketNumber(v)
 	return _u
 }
 
@@ -231,11 +231,11 @@ func (_u *TopicUpdateOne) sqlSave(ctx context.Context) (_node *Topic, err error)
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(topic.FieldBody, field.TypeBytes, value)
 	}
-	if value, ok := _u.mutation.IssueNumber(); ok {
-		_spec.SetField(topic.FieldIssueNumber, field.TypeInt64, value)
+	if value, ok := _u.mutation.TicketNumber(); ok {
+		_spec.SetField(topic.FieldTicketNumber, field.TypeInt64, value)
 	}
-	if value, ok := _u.mutation.AddedIssueNumber(); ok {
-		_spec.AddField(topic.FieldIssueNumber, field.TypeInt64, value)
+	if value, ok := _u.mutation.AddedTicketNumber(); ok {
+		_spec.AddField(topic.FieldTicketNumber, field.TypeInt64, value)
 	}
 	_node = &Topic{config: _u.config}
 	_spec.Assign = _node.assignValues

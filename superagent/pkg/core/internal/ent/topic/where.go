@@ -77,9 +77,9 @@ func CreationDigest(v string) predicate.Topic {
 	return predicate.Topic(sql.FieldEQ(FieldCreationDigest, v))
 }
 
-// IssueNumber applies equality check predicate on the "issue_number" field. It's identical to IssueNumberEQ.
-func IssueNumber(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldEQ(FieldIssueNumber, v))
+// TicketNumber applies equality check predicate on the "ticket_number" field. It's identical to TicketNumberEQ.
+func TicketNumber(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldEQ(FieldTicketNumber, v))
 }
 
 // BusinessIDEQ applies the EQ predicate on the "business_id" field.
@@ -392,44 +392,44 @@ func CreationDigestContainsFold(v string) predicate.Topic {
 	return predicate.Topic(sql.FieldContainsFold(FieldCreationDigest, v))
 }
 
-// IssueNumberEQ applies the EQ predicate on the "issue_number" field.
-func IssueNumberEQ(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldEQ(FieldIssueNumber, v))
+// TicketNumberEQ applies the EQ predicate on the "ticket_number" field.
+func TicketNumberEQ(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldEQ(FieldTicketNumber, v))
 }
 
-// IssueNumberNEQ applies the NEQ predicate on the "issue_number" field.
-func IssueNumberNEQ(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldNEQ(FieldIssueNumber, v))
+// TicketNumberNEQ applies the NEQ predicate on the "ticket_number" field.
+func TicketNumberNEQ(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldNEQ(FieldTicketNumber, v))
 }
 
-// IssueNumberIn applies the In predicate on the "issue_number" field.
-func IssueNumberIn(vs ...int64) predicate.Topic {
-	return predicate.Topic(sql.FieldIn(FieldIssueNumber, vs...))
+// TicketNumberIn applies the In predicate on the "ticket_number" field.
+func TicketNumberIn(vs ...int64) predicate.Topic {
+	return predicate.Topic(sql.FieldIn(FieldTicketNumber, vs...))
 }
 
-// IssueNumberNotIn applies the NotIn predicate on the "issue_number" field.
-func IssueNumberNotIn(vs ...int64) predicate.Topic {
-	return predicate.Topic(sql.FieldNotIn(FieldIssueNumber, vs...))
+// TicketNumberNotIn applies the NotIn predicate on the "ticket_number" field.
+func TicketNumberNotIn(vs ...int64) predicate.Topic {
+	return predicate.Topic(sql.FieldNotIn(FieldTicketNumber, vs...))
 }
 
-// IssueNumberGT applies the GT predicate on the "issue_number" field.
-func IssueNumberGT(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldGT(FieldIssueNumber, v))
+// TicketNumberGT applies the GT predicate on the "ticket_number" field.
+func TicketNumberGT(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldGT(FieldTicketNumber, v))
 }
 
-// IssueNumberGTE applies the GTE predicate on the "issue_number" field.
-func IssueNumberGTE(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldGTE(FieldIssueNumber, v))
+// TicketNumberGTE applies the GTE predicate on the "ticket_number" field.
+func TicketNumberGTE(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldGTE(FieldTicketNumber, v))
 }
 
-// IssueNumberLT applies the LT predicate on the "issue_number" field.
-func IssueNumberLT(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldLT(FieldIssueNumber, v))
+// TicketNumberLT applies the LT predicate on the "ticket_number" field.
+func TicketNumberLT(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldLT(FieldTicketNumber, v))
 }
 
-// IssueNumberLTE applies the LTE predicate on the "issue_number" field.
-func IssueNumberLTE(v int64) predicate.Topic {
-	return predicate.Topic(sql.FieldLTE(FieldIssueNumber, v))
+// TicketNumberLTE applies the LTE predicate on the "ticket_number" field.
+func TicketNumberLTE(v int64) predicate.Topic {
+	return predicate.Topic(sql.FieldLTE(FieldTicketNumber, v))
 }
 
 // And groups predicates with the AND operator between them.

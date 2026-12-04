@@ -9,23 +9,23 @@ import { root, smoke } from './offline-test-levels.mjs'
 
 const reportScript = fileURLToPath(new URL('./offline-test-report.mjs', import.meta.url))
 const coreIntegration = 'superagent/tests/componentintegration/core'
-const legacyTest = 'TestPullRequestLegacyProcessUpgrade'
-const legacyReason = 'set SUPERAGENT_V29_CORE to the Core binary built from b09c80ef'
+const deploymentTest = 'TestOperatorAndEmbeddedMASSViaDeploymentAddress'
+const interfaceReason = 'no non-loopback IPv4 interface available'
 const required = {
-  [coreIntegration]: ['TestCutoverTriggerIssueAcrossRestart', 'TestTriggerDispatchPressure'],
+  [coreIntegration]: ['TestCutoverTriggerTicketAcrossRestart', 'TestTriggerDispatchPressure'],
   'massd/tests/componentintegration': ['TestTicket08ContinuousInputWithApproval'],
   [smoke]: ['TestControlledCandidateSmoke'],
   'massd/examples/sdkprobe': ['TestProbeSuite'],
 }
 
 const scenarios = [
-  { name: 'accepts the registered SUPERAGENT_V29_CORE skip', testName: legacyTest, status: 'skip',
-    reason: legacyReason, expectedReason: legacyReason, exitCode: 0 },
+  { name: 'accepts the registered deployment interface skip', testName: deploymentTest, status: 'skip',
+    reason: interfaceReason, expectedReason: interfaceReason, exitCode: 0 },
   { name: 'rejects an unregistered optional skip', testName: 'TestUnregisteredOptionalSkip', status: 'skip',
-    reason: legacyReason, exitCode: 1 },
-  { name: 'rejects a registered skip with a different reason', testName: legacyTest, status: 'skip',
-    reason: 'set SUPERAGENT_V29_CORE to a different build', exitCode: 1 },
-  { name: 'accepts a passing run when SUPERAGENT_V29_CORE is available', testName: legacyTest, status: 'pass',
+    reason: interfaceReason, exitCode: 1 },
+  { name: 'rejects a registered skip with a different reason', testName: deploymentTest, status: 'skip',
+    reason: 'a different interface error', exitCode: 1 },
+  { name: 'accepts a passing run when a deployment interface is available', testName: deploymentTest, status: 'pass',
     exitCode: 0 },
 ]
 
@@ -46,7 +46,7 @@ for (const { name, testName, status, reason, expectedReason, exitCode } of scena
           return [
             { Package, Test, Action: 'run' },
             ...(isScenario && reason ? [
-              { Package, Test, Action: 'output', Output: `    pull_request_migration_process_test.go:21: ${reason}\n` },
+              { Package, Test, Action: 'output', Output: `    massd_mount_process_test.go:171: ${reason}\n` },
             ] : []),
             { Package, Test, Action: isScenario ? status : 'pass', Elapsed: 0 },
           ]

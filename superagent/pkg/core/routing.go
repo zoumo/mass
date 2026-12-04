@@ -47,7 +47,7 @@ type SessionBinding struct {
 	LastError                string           `json:"lastError,omitempty"`
 	NextAttemptAt            string           `json:"nextAttemptAt,omitempty"`
 	TopicID                  string           `json:"topicId,omitempty"`
-	IssueID                  string           `json:"issueId,omitempty"`
+	TicketID                 string           `json:"ticketId,omitempty"`
 	PreparationStarted       bool             `json:"preparationStarted"`
 	CapabilityFileID         string           `json:"capabilityFileId,omitempty"`
 	PreviousSessionBindingID string           `json:"previousSessionBindingId,omitempty"`
@@ -64,7 +64,7 @@ type SessionBinding struct {
 }
 
 func (b SessionBinding) eventRecipientID() string {
-	if b.Role == "issue" {
+	if b.Role == "ticket" {
 		return b.ID
 	}
 	return b.OwnerID

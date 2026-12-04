@@ -24,24 +24,24 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("questions-topic", []string{source.MessageID}, f.Dir))
 	topic := corefixture.WaitBinding(t, p, "topic", route.Targets[0].TopicID, "ready")
 	role := corefixture.RoleToken(t, f, topic)
-	create := corefixture.IssueInput(f.Dir, "question-a")
+	create := corefixture.TicketInput(f.Dir, "question-a")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_issue", create)
-	corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", create)
+	corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	second := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_issue", corefixture.IssueInput(f.Dir, "question-b")).Issue
-	add := func(issue core.Issue, operation string, reasons ...core.BlockerInput) core.Issue {
-		return corefixture.RoleWork[core.WorkReceipt](t, p, role, "issue_update_blockers", core.UpdateBlockersRequest{
-			OperationID: operation, IssueID: issue.ID, ExpectedRevision: issue.Revision, Add: reasons,
-		}).Issue
+	second := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", corefixture.TicketInput(f.Dir, "question-b")).Ticket
+	add := func(ticket core.Ticket, operation string, reasons ...core.BlockerInput) core.Ticket {
+		return corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", core.UpdateBlockersRequest{
+			OperationID: operation, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Add: reasons,
+		}).Ticket
 	}
-	a := add(work.Issue, "wait-a", corefixture.Human("Confirm the region"), corefixture.Human("Confirm the date"))
+	a := add(work.Ticket, "wait-a", corefixture.Human("Confirm the region"), corefixture.Human("Confirm the date"))
 	b := add(second, "wait-b", corefixture.Human("Confirm the owner"))
-	require.Equal(t, "mass-t1-i1-b1", a.Blockers[0].ID)
-	require.Equal(t, "mass-t1-i1-b2", a.Blockers[1].ID)
-	require.Equal(t, "mass-t1-i2-b1", b.Blockers[0].ID)
-	ask := func(issue core.Issue, blocker core.Blocker, id string) core.OutboxItem {
-		ref := &core.BlockerRef{IssueID: issue.ID, BlockerID: blocker.ID}
+	require.Equal(t, "mass-t1-t1-b1", a.Blockers[0].ID)
+	require.Equal(t, "mass-t1-t1-b2", a.Blockers[1].ID)
+	require.Equal(t, "mass-t1-t2-b1", b.Blockers[0].ID)
+	ask := func(ticket core.Ticket, blocker core.Blocker, id string) core.OutboxItem {
+		ref := &core.BlockerRef{TicketID: ticket.ID, BlockerID: blocker.ID}
 		req := core.ReplyRequest{OperationID: "ask-" + id, MessageID: source.MessageID, Content: corefixture.MarkdownReply(blocker.Reason), BlockerRef: ref}
 		item := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", req)
 		require.Equal(t, ref, item.BlockerRef)
@@ -90,35 +90,35 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	foreign := quote("foreign-account", date.ID, "Date")
 	code, raw = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, foreign, otherSource)
 	errorCode(t, code, raw, http.StatusConflict, "failed_precondition")
-	require.Equal(t, a, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
-	require.Equal(t, b, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.ID))
-	require.Empty(t, corefixture.WorkEvents(t, p, "issue_session_update"))
+	require.Equal(t, a, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
+	require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_session_update"))
 
-	resolve := func(operation string, issue core.Issue, blockerID string, msg core.Receipt) core.UpdateBlockersRequest {
+	resolve := func(operation string, ticket core.Ticket, blockerID string, msg core.Receipt) core.UpdateBlockersRequest {
 		return core.UpdateBlockersRequest{
-			OperationID: operation, IssueID: issue.ID, ExpectedRevision: issue.Revision,
+			OperationID: operation, TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
 			Resolve: []core.BlockerResolution{{BlockerID: blockerID, Reason: "Confirmed by the user", MessageID: msg.MessageID}},
 		}
 	}
 	for _, wrong := range []core.UpdateBlockersRequest{
-		resolve("wrong-issue", b, b.Blockers[0].ID, partial),
+		resolve("wrong-ticket", b, b.Blockers[0].ID, partial),
 		resolve("wrong-part", a, a.Blockers[1].ID, partial),
 	} {
-		code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "issue_update_blockers", role, wrong)
+		code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role, wrong)
 		errorCode(t, code, raw, http.StatusConflict, "failed_precondition")
 	}
-	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, role, "issue_update_blockers", resolve("resolve-region", a, a.Blockers[0].ID, partial))
-	require.Equal(t, "blocked", resolved.Issue.Status)
-	require.Equal(t, a.Blockers[1:], resolved.Issue.Blockers)
-	require.Equal(t, partial.MessageID, resolved.Issue.ResolvedBlockers[0].Resolution.MessageID)
+	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", resolve("resolve-region", a, a.Blockers[0].ID, partial))
+	require.Equal(t, "blocked", resolved.Ticket.Status)
+	require.Equal(t, a.Blockers[1:], resolved.Ticket.Blockers)
+	require.Equal(t, partial.MessageID, resolved.Ticket.ResolvedBlockers[0].Resolution.MessageID)
 	require.Empty(t, resolved.NotificationEventID)
-	a = resolved.Issue
+	a = resolved.Ticket
 
 	final := corefixture.SubmitTriggerInput(t, p, f, quote("date-answer", date.ID, "Tuesday UTC"))
 	corefixture.WaitRouteStatus(t, p, final.EventID, "sent")
 	require.Equal(t, *date.BlockerRef, match(final).QuotedReply.BlockerRef)
 	continueWork := resolve("resolve-date-and-continue", a, a.Blockers[0].ID, final)
-	continueWork.NotifyIssueSession = true
+	continueWork.NotifyTicketSession = true
 	continueWork.UnblockedStatus = "active"
 	p.Stop(t, true)
 	stage := "internal_event_before_settlement"
@@ -126,31 +126,31 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	topic = corefixture.WaitBinding(t, p, "topic", topic.OwnerID, "ready")
 	role = corefixture.RoleToken(t, f, topic)
 	require.Equal(t, *date.BlockerRef, match(final).QuotedReply.BlockerRef)
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, role, "issue_update_blockers", continueWork)
-	require.Equal(t, work.SessionBinding.ID, continued.Issue.CurrentSessionBindingID)
-	require.Equal(t, "active", continued.Issue.Status)
-	require.Empty(t, continued.Issue.Blockers)
-	require.Equal(t, region.BlockerRef.BlockerID, continued.Issue.ResolvedBlockers[0].ID)
-	require.Equal(t, date.BlockerRef.BlockerID, continued.Issue.ResolvedBlockers[1].ID)
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", continueWork)
+	require.Equal(t, work.SessionBinding.ID, continued.Ticket.CurrentSessionBindingID)
+	require.Equal(t, "active", continued.Ticket.Status)
+	require.Empty(t, continued.Ticket.Blockers)
+	require.Equal(t, region.BlockerRef.BlockerID, continued.Ticket.ResolvedBlockers[0].ID)
+	require.Equal(t, date.BlockerRef.BlockerID, continued.Ticket.ResolvedBlockers[1].ID)
 	require.NotEmpty(t, continued.NotificationEventID)
 	waitWorkGate(t, f.Dir, stage)
 	p.Stop(t, true)
 	p = f.Start()
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "issue_update_blockers", role, continueWork)
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role, continueWork)
 	errorCode(t, status, body, http.StatusConflict, "conflict")
-	require.Equal(t, continued.Issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
+	require.Equal(t, continued.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
 	delivered := corefixture.WaitWorkEvent(t, p, continued.NotificationEventID, "sent")
-	require.Equal(t, "issue_session_update", delivered.Kind)
+	require.Equal(t, "ticket_session_update", delivered.Kind)
 	require.Equal(t, work.SessionBinding.ID, delivered.Recipient.SessionBindingID)
-	require.Len(t, corefixture.WorkEvents(t, p, "issue_session_update"), 1)
-	require.Equal(t, b, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.ID))
+	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 1)
+	require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
 
-	reblocked := add(continued.Issue, "new-region-blocker", corefixture.Human("Confirm the region"))
-	require.Equal(t, "mass-t1-i1-b3", reblocked.Blockers[0].ID)
+	reblocked := add(continued.Ticket, "new-region-blocker", corefixture.Human("Confirm the region"))
+	require.Equal(t, "mass-t1-t1-b3", reblocked.Blockers[0].ID)
 	late := corefixture.SubmitTriggerInput(t, p, f, quote("late-region", region.ID, "The region is still east"))
 	require.Equal(t, *region.BlockerRef, match(late).QuotedReply.BlockerRef)
-	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "issue_update_blockers", role,
+	code, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role,
 		resolve("late-is-old", reblocked, reblocked.Blockers[0].ID, late))
 	errorCode(t, code, raw, http.StatusConflict, "failed_precondition")
-	require.Equal(t, reblocked, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
+	require.Equal(t, reblocked, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
 }

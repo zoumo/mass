@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// SessionBinding maps session_bindings in core/schema/0029.sql.
+// SessionBinding maps session_bindings in core/schema/0031.sql.
 type SessionBinding struct{ ent.Schema }
 
 func (SessionBinding) Fields() []ent.Field {
@@ -40,8 +40,8 @@ func (SessionBinding) Indexes() []ent.Index {
 		index.Fields("role", "owner_id", "generation").Unique(),
 		index.Fields("role").Unique().StorageKey("sole_router").
 			Annotations(entsql.IndexWhere("role='router' AND state<>'revoked'")),
-		index.Fields("owner_id").Unique().StorageKey("current_issue_session_binding").
-			Annotations(entsql.IndexWhere("role='issue' AND state<>'revoked'")),
+		index.Fields("owner_id").Unique().StorageKey("current_ticket_session_binding").
+			Annotations(entsql.IndexWhere("role='ticket' AND state<>'revoked'")),
 		index.Fields("business_id").StorageKey("session_bindings_stop").
 			Annotations(entsql.IndexWhere("json_extract(body,'$.stop.status')='requested'")),
 		index.Fields("next_attempt_at", "business_id").StorageKey("session_bindings_pending").

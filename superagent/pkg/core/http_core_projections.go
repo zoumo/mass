@@ -25,18 +25,18 @@ type traceAssociationProjection struct {
 	TraceID string `json:"traceId"`
 }
 
-type issueReadProjection struct {
-	Issue
+type ticketReadProjection struct {
+	Ticket
 	TraceAssociations              []traceAssociationProjection            `json:"traceAssociations,omitempty"`
 	Reports                        []reportReadProjection                  `json:"reports,omitempty"`
 	LatestRequirementsNotification *internalEventReadProjection            `json:"latestRequirementsNotification,omitempty"`
 	LifecycleTraces                map[string][]traceAssociationProjection `json:"lifecycleTraces,omitempty"`
-	SessionObservation             *issueSessionObservation                `json:"issueSession,omitempty"`
+	SessionObservation             *ticketSessionObservation               `json:"ticketSession,omitempty"`
 	TopicTitle                     *string                                 `json:"topicTitle,omitempty" nullable:"true"`
 }
 
-// IssueSummary contains current Issue facts for bounded resource reads.
-type IssueSummary struct {
+// TicketSummary contains current Ticket facts for bounded resource reads.
+type TicketSummary struct {
 	ID                      string `json:"id"`
 	TopicID                 string `json:"topicId"`
 	Title                   string `json:"title"`
@@ -93,7 +93,7 @@ type topicActivityProjection struct {
 	Actor            *string         `json:"actor,omitempty" nullable:"true"`
 	Recipient        string          `json:"recipient,omitempty"`
 	TopicID          string          `json:"topicId,omitempty"`
-	IssueID          *string         `json:"issueId,omitempty" nullable:"true"`
+	TicketID         *string         `json:"ticketId,omitempty" nullable:"true"`
 	MessageID        *string         `json:"messageId,omitempty" nullable:"true"`
 	ThreadID         string          `json:"threadId,omitempty"`
 	Title            *string         `json:"title,omitempty" nullable:"true"`

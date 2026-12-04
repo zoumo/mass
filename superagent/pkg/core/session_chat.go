@@ -49,7 +49,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 			"200": success,
 			"400": api.coreError("Invalid command or cursor"),
 			"403": api.coreError("Request is outside the trusted Host or Origin boundary"),
-			"404": api.coreError("Current Topic or Worker binding not found"),
+			"404": api.coreError("Current Topic or Ticket binding not found"),
 			"409": api.coreError("Session state or identity conflict"),
 			"503": api.coreError("Session operation unavailable or outcome unconfirmed"),
 		}
@@ -59,13 +59,13 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 	}
 	register(huma.Operation{
 		Method: http.MethodGet, Path: path + "/history", OperationID: "getSessionChatHistory",
-		Summary: "Read Topic or Worker chat history", Tags: []string{"Core"},
+		Summary: "Read Topic or Ticket chat history", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page")},
 		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[massstore.HistoryPage]()))),
 	}, s.readSessionChatHistory)
 	register(huma.Operation{
 		Method: http.MethodGet, Path: path + "/live", OperationID: "streamSessionChat",
-		Summary: "Stream Topic or Worker chat events", Tags: []string{"Core"},
+		Summary: "Stream Topic or Ticket chat events", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam},
 		Responses: responses(&huma.Response{Description: "Connection state, Session events and heartbeats", Content: map[string]*huma.MediaType{
 			"application/x-ndjson": {Schema: &huma.Schema{Type: huma.TypeString, Extensions: map[string]any{
@@ -75,7 +75,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 	}, s.streamSessionChat)
 	register(huma.Operation{
 		Method: http.MethodPost, Path: path, OperationID: "controlSessionChat",
-		Summary:     "Send, cancel or answer in a Topic or Worker chat",
+		Summary:     "Send, cancel or answer in a Topic or Ticket chat",
 		Description: "A prompt resumes a verified offline Session with the submitted input.",
 		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[sessionChatCommand]()))},
@@ -107,15 +107,15 @@ func (s *Store) sessionChatBinding(ctx context.Context, id string) (SessionBindi
 			return b, err
 		}
 		current = topic.SessionBindingID
-	case "issue":
-		issue, err := readIssue(ctx, tx, b.OwnerID)
+	case "ticket":
+		ticket, err := readTicket(ctx, tx, b.OwnerID)
 		if err != nil {
 			return b, err
 		}
-		current = issue.CurrentSessionBindingID
+		current = ticket.CurrentSessionBindingID
 	}
 	if current == "" || current != b.ID || b.RetiredAt != "" {
-		return b, problem("not_found", "Current Topic or Worker Session binding not found")
+		return b, problem("not_found", "Current Topic or Ticket Session binding not found")
 	}
 	if b.State != "ready" || b.SessionID == "" || b.SessionUID == "" {
 		return b, problem("conflict", "Session binding is not ready")

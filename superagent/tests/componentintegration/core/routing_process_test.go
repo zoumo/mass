@@ -24,11 +24,11 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func issueBindings(t *testing.T, p *corefixture.Process) []core.SessionBinding {
+func ticketBindings(t *testing.T, p *corefixture.Process) []core.SessionBinding {
 	t.Helper()
 	var result []core.SessionBinding
 	for _, b := range corefixture.Bindings(t, p) {
-		if b.Role == "issue" {
+		if b.Role == "ticket" {
 			result = append(result, b)
 		}
 	}
@@ -93,7 +93,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, status, string(data))
 	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_report", token, map[string]any{})
 	require.Equal(t, http.StatusForbidden, status, string(data))
-	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "list_topics", token, map[string]string{"query": topicID, "role": "issue"})
+	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "list_topics", token, map[string]string{"query": topicID, "role": "ticket"})
 	require.Equal(t, http.StatusBadRequest, status, string(data))
 	summary := corefixture.RoleCall(t, p, token, "list_topics", map[string]string{"query": topicID})
 	require.NotContains(t, string(summary), "sessionBindingId")
@@ -500,9 +500,9 @@ func TestRoutingPreviousSchemaRefused(t *testing.T) {
 	db, err := sql.Open("sqlite", path)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()
-	_, err = db.ExecContext(t.Context(), "PRAGMA application_id=1398096210; PRAGMA user_version=23;")
+	_, err = db.ExecContext(t.Context(), "PRAGMA application_id=1398096210; PRAGMA user_version=30;")
 	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), "PRAGMA journal_mode=WAL; CREATE TABLE executions (id TEXT PRIMARY KEY);")
+	_, err = db.ExecContext(t.Context(), "PRAGMA journal_mode=WAL; CREATE TABLE issues (id TEXT PRIMARY KEY);")
 	require.NoError(t, err)
 	before := make(map[string][]byte)
 	for _, file := range []string{path, path + "-wal", path + "-shm"} {
@@ -656,9 +656,9 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 		require.Empty(t, original.ReplyTarget)
 	}
 
-	issue := mcpWork[core.WorkReceipt](t, topic, "create_issue", corefixture.IssueInput(f.Dir, "quoted-work")).Issue
-	issue = blockers(t, topic, issue, "wait-for-date", corefixture.Human("Confirm the release date"))
-	blocker := core.BlockerRef{IssueID: issue.ID, BlockerID: issue.Blockers[0].ID}
+	ticket := mcpWork[core.WorkReceipt](t, topic, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-work")).Ticket
+	ticket = blockers(t, topic, ticket, "wait-for-date", corefixture.Human("Confirm the release date"))
+	blocker := core.BlockerRef{TicketID: ticket.ID, BlockerID: ticket.Blockers[0].ID}
 	question := mcpWork[core.OutboxItem](t, topic, "send_reply", core.ReplyRequest{
 		OperationID: "ask-date", MessageID: msg.MessageID, Content: corefixture.MarkdownReply("Which date?"), BlockerRef: &blocker,
 	})
@@ -671,16 +671,16 @@ func TestRoutedMessageAgentPromptView(t *testing.T) {
 	answer := corefixture.SubmitTriggerInput(t, p, f, reply)
 	call := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, call.session)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}],"quotedReply":{"outboxId":%q,"blockerRef":{"issueId":%q,"blockerId":%q}},"issue":{"id":%q,"revision":%d,"status":"blocked","blockers":[{"id":%q,"kind":"human","reason":"Confirm the release date"}]}}]}`, answer.EventID, answer.MessageID, topicView, answer.MessageID, question.ID, issue.ID, blocker.BlockerID, issue.ID, issue.Revision, blocker.BlockerID), dwsPolicyView(call.text, "use send_reply with the Message ID to answer or ask for clarification"))
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"topic":%s,"messageContent":[{"messageId":%q,"blockCount":1}],"quotedReply":{"outboxId":%q,"blockerRef":{"ticketId":%q,"blockerId":%q}},"ticket":{"id":%q,"revision":%d,"status":"blocked","blockers":[{"id":%q,"kind":"human","reason":"Confirm the release date"}]}}]}`, answer.EventID, answer.MessageID, topicView, answer.MessageID, question.ID, ticket.ID, blocker.BlockerID, ticket.ID, ticket.Revision, blocker.BlockerID), dwsPolicyView(call.text, "use send_reply with the Message ID to answer or ask for clarification"))
 	view := decodeInternalBatch(t, call, answer.EventID)[0]
-	var quotedIssue core.Issue
-	require.NoError(t, json.Unmarshal(view.Issue, &quotedIssue))
+	var quotedTicket core.Ticket
+	require.NoError(t, json.Unmarshal(view.Ticket, &quotedTicket))
 	call.answer <- nativeSubmitAnswer{complete: true}
-	resolved := mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "resolve-date", IssueID: quotedIssue.ID, ExpectedRevision: quotedIssue.Revision, UnblockedStatus: "pending",
-		Resolve: []core.BlockerResolution{{BlockerID: quotedIssue.Blockers[0].ID, Reason: reply.Message.Content[0].Text.Text, MessageID: answer.MessageID}},
+	resolved := mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", core.UpdateBlockersRequest{
+		OperationID: "resolve-date", TicketID: quotedTicket.ID, ExpectedRevision: quotedTicket.Revision, UnblockedStatus: "pending",
+		Resolve: []core.BlockerResolution{{BlockerID: quotedTicket.Blockers[0].ID, Reason: reply.Message.Content[0].Text.Text, MessageID: answer.MessageID}},
 	})
-	require.Empty(t, resolved.Issue.Blockers)
+	require.Empty(t, resolved.Ticket.Blockers)
 
 	long := corefixture.TriggerInput("long-router")
 	long.Message.ThreadID, long.ReplyTarget = corefixture.FixtureThreadID("unsubscribed"), nil

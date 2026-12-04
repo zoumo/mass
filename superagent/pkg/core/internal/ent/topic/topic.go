@@ -21,8 +21,8 @@ const (
 	FieldCreationKey = "creation_key"
 	// FieldCreationDigest holds the string denoting the creation_digest field in the database.
 	FieldCreationDigest = "creation_digest"
-	// FieldIssueNumber holds the string denoting the issue_number field in the database.
-	FieldIssueNumber = "issue_number"
+	// FieldTicketNumber holds the string denoting the ticket_number field in the database.
+	FieldTicketNumber = "ticket_number"
 	// Table holds the table name of the topic in the database.
 	Table = "topics"
 )
@@ -35,7 +35,7 @@ var Columns = []string{
 	FieldBody,
 	FieldCreationKey,
 	FieldCreationDigest,
-	FieldIssueNumber,
+	FieldTicketNumber,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -49,8 +49,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
-	// DefaultIssueNumber holds the default value on creation for the "issue_number" field.
-	DefaultIssueNumber int64
+	// DefaultTicketNumber holds the default value on creation for the "ticket_number" field.
+	DefaultTicketNumber int64
 )
 
 // OrderOption defines the ordering options for the Topic queries.
@@ -81,7 +81,7 @@ func ByCreationDigest(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreationDigest, opts...).ToFunc()
 }
 
-// ByIssueNumber orders the results by the issue_number field.
-func ByIssueNumber(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldIssueNumber, opts...).ToFunc()
+// ByTicketNumber orders the results by the ticket_number field.
+func ByTicketNumber(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTicketNumber, opts...).ToFunc()
 }

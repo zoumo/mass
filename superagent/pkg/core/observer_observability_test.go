@@ -47,7 +47,7 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 		start := time.UnixMicro(request.Query.EndTime).Add(-time.Second).UnixNano()
 		_, _ = fmt.Fprintf(w, `{"hits":[
  {"trace_id":%q,"span_id":%q,"operation_name":"request","start_time":%d,"duration":1000},
- {"trace_id":%q,"span_id":%q,"reference_parent_span_id":%q,"operation_name":"update_issue","start_time":%d,"duration":42,"status_code":2,"service_name":"superagent-core","superagent_role":"issue","superagent_tool":"update_issue","superagent_action":"edit","superagent_outcome":"error","superagent_caller_id":"fixture-caller","superagent_event_id":"fixture-event","private_input":"secret"},
+ {"trace_id":%q,"span_id":%q,"reference_parent_span_id":%q,"operation_name":"update_ticket","start_time":%d,"duration":42,"status_code":2,"service_name":"superagent-core","superagent_role":"ticket","superagent_tool":"update_ticket","superagent_action":"edit","superagent_outcome":"error","superagent_caller_id":"fixture-caller","superagent_event_id":"fixture-event","private_input":"secret"},
  {"trace_id":"ffffffffffffffffffffffffffffffff","span_id":%q,"start_time":%d,"duration":10}
  ]}`, id, spanID, start, id, childID, spanID, start+137000, childID, start+137000)
 	}))
@@ -76,8 +76,8 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	require.Equal(t, spanID, result.Spans[1].ParentID)
 	require.InDelta(t, 137, result.Spans[1].OffsetUS, 0)
 	require.Equal(t, telemetrySpan{
-		ID: childID, ParentID: spanID, Name: "update_issue", Service: "superagent-core",
-		OffsetUS: 137, DurationUS: 42, Status: 2, Role: "issue", Tool: "update_issue",
+		ID: childID, ParentID: spanID, Name: "update_ticket", Service: "superagent-core",
+		OffsetUS: 137, DurationUS: 42, Status: 2, Role: "ticket", Tool: "update_ticket",
 		Action: "edit", Outcome: "error", CallerID: "fixture-caller", EventID: "fixture-event",
 	}, result.Spans[1])
 	require.NotContains(t, string(body), "secret")
@@ -92,37 +92,37 @@ func TestObserverTraceReadProjectsKnownFields(t *testing.T) {
 	require.Contains(t, string(body), "Trace has no spans in the search window")
 }
 
-func TestObserverIssueReportReads(t *testing.T) {
+func TestObserverTicketReportReads(t *testing.T) {
 	s, server := startCoreResourceFixture(t)
 	db, ctx := s.store.db, t.Context()
 	_, err := db.ExecContext(ctx, `
 INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES('2026-01-01','{}','topic','');
-INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest) VALUES
+INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest) VALUES
  ('mass-t1',1,'2026-01-02','{"goalRevision":2,"currentSessionBindingId":"binding","reports":[
- {"id":"mass-t1-i1-r1","eventId":"report-event","sessionBindingId":"binding","goalRevision":2,"summary":"Report evidence","historical":false,"sequence":17},
- {"id":"mass-t1-i1-r2","sessionBindingId":"earlier","goalRevision":2,"historical":false},
- {"id":"mass-t1-i1-r3","sessionBindingId":"binding","goalRevision":1,"historical":false},
- {"id":"mass-t1-i1-r4","sessionBindingId":"binding","goalRevision":2,"historical":true}
+ {"id":"mass-t1-t1-r1","eventId":"report-event","sessionBindingId":"binding","goalRevision":2,"summary":"Report evidence","historical":false,"sequence":17},
+ {"id":"mass-t1-t1-r2","sessionBindingId":"earlier","goalRevision":2,"historical":false},
+ {"id":"mass-t1-t1-r3","sessionBindingId":"binding","goalRevision":1,"historical":false},
+ {"id":"mass-t1-t1-r4","sessionBindingId":"binding","goalRevision":2,"historical":true}
  ]}','first',''),
- ('mass-t1',2,'2026-01-02','{"reports":[{"id":"mass-t1-i2-r1","summary":"Other evidence"}]}','second','');`)
+ ('mass-t1',2,'2026-01-02','{"reports":[{"id":"mass-t1-t2-r1","summary":"Other evidence"}]}','second','');`)
 	require.NoError(t, err)
 	const traceID = "db64663e60fb444b8a93ea9c06c24413"
 	_, err = db.ExecContext(ctx, `INSERT INTO trace_associations VALUES('internal-events','report-event','enqueue',0,?,'',?)`, "00-"+traceID+"-5b147a1058d5e09f-01", now())
 	require.NoError(t, err)
 	_, err = s.store.List(ctx, "reports", "", "", 1)
 	require.Equal(t, "not_found", errorCode(err))
-	_, err = s.store.Get(ctx, "reports", "mass-t1-i1-r1")
+	_, err = s.store.Get(ctx, "reports", "mass-t1-t1-r1")
 	require.Equal(t, "not_found", errorCode(err))
-	const issuePath = APIPrefix + "/issues/mass-t1-i1"
-	const reportPath = issuePath + "/reports/mass-t1-i1-r1"
+	const ticketPath = APIPrefix + "/tickets/mass-t1-t1"
+	const reportPath = ticketPath + "/reports/mass-t1-t1-r1"
 	for _, trace := range []string{"", "?trace=true"} {
-		status, _, body := resourceRequest(t, server.URL, http.MethodGet, issuePath+trace)
+		status, _, body := resourceRequest(t, server.URL, http.MethodGet, ticketPath+trace)
 		require.Equal(t, http.StatusOK, status, "%s", body)
-		var issue struct{ Reports []map[string]any }
-		require.NoError(t, json.Unmarshal(body, &issue))
-		require.Len(t, issue.Reports, 4)
-		for i, r := range issue.Reports {
-			require.Equal(t, fmt.Sprintf("mass-t1-i1-r%d", i+1), r["id"])
+		var ticket struct{ Reports []map[string]any }
+		require.NoError(t, json.Unmarshal(body, &ticket))
+		require.Len(t, ticket.Reports, 4)
+		for i, r := range ticket.Reports {
+			require.Equal(t, fmt.Sprintf("mass-t1-t1-r%d", i+1), r["id"])
 			require.Equal(t, i == 0, r["current"])
 			require.Equal(t, i == 3, r["historical"])
 			require.NotContains(t, r, "sequence")
@@ -131,7 +131,7 @@ INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
 		require.Equal(t, http.StatusOK, status, "%s", body)
 		var report map[string]any
 		require.NoError(t, json.Unmarshal(body, &report))
-		require.Equal(t, issue.Reports[0], report)
+		require.Equal(t, ticket.Reports[0], report)
 		require.Equal(t, "Report evidence", report["summary"])
 		require.Equal(t, "binding", report["sessionBindingId"])
 		if trace == "" {
@@ -143,13 +143,13 @@ INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
 		require.Equal(t, http.StatusOK, status)
 		require.Empty(t, body)
 	}
-	for _, path := range []string{issuePath + "/reports/mass-t1-i2-r1", issuePath + "/reports/absent", APIPrefix + "/issues/absent/reports/mass-t1-i1-r1"} {
+	for _, path := range []string{ticketPath + "/reports/mass-t1-t2-r1", ticketPath + "/reports/absent", APIPrefix + "/tickets/absent/reports/mass-t1-t1-r1"} {
 		status, _, body := resourceRequest(t, server.URL, http.MethodGet, path)
 		require.Equal(t, http.StatusNotFound, status)
 		require.Contains(t, string(body), "not_found")
 	}
 	for _, q := range []string{"", "?trace=true", "?preview=true", "?preview=true&trace=true"} {
-		status, _, body := resourceRequest(t, server.URL, http.MethodGet, APIPrefix+"/issues"+q)
+		status, _, body := resourceRequest(t, server.URL, http.MethodGet, APIPrefix+"/tickets"+q)
 		require.Equal(t, http.StatusOK, status)
 		require.NotContains(t, string(body), `"reports"`)
 		require.NotContains(t, string(body), "Report evidence")

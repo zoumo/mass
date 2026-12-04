@@ -15,7 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func TestStructuredIssueMaterialsProcess(t *testing.T) {
+func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	f, boundary := corefixture.New(t), corefixture.NewRouteBoundary(t)
 	const threadID = "work/structured-material"
 	f.ConfigureExecution(boundary.URL)
@@ -66,25 +66,25 @@ func TestStructuredIssueMaterialsProcess(t *testing.T) {
 	firstMaterial := core.Material{MessageID: first.MessageID}
 	secondMaterial := core.Material{MessageID: second.MessageID}
 	largeMaterial := core.Material{MessageID: oversize.MessageID}
-	create := corefixture.IssueInput(f.Dir, "structured-materials")
+	create := corefixture.TicketInput(f.Dir, "structured-materials")
 	create.Start = true
 	create.Materials = append([]core.Material{firstMaterial, largeMaterial, secondMaterial}, extraMaterials...)
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
-	issue := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-	issueToken := corefixture.RoleToken(t, f, issue)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	ticketToken := corefixture.RoleToken(t, f, ticket)
 	received := func(id string) (corefixture.InternalEvent, []events.ContentBlock, int) {
 		t.Helper()
 		corefixture.WaitWorkEvent(t, p, id, "sent")
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
-		for _, input := range boundary.Driver.Inputs[issue.SessionID] {
+		for _, input := range boundary.Driver.Inputs[ticket.SessionID] {
 			header := input.Content[0].Text.Text
 			if strings.Contains(header, `"event_id":"`+id+`"`) {
 				require.NotContains(t, header, "adapter evidence")
-				return decodeInternalBatch(t, nativeSubmitCall{text: header}, id)[0], input.Content[1:], boundary.Driver.Injects[issue.SessionID]
+				return decodeInternalBatch(t, nativeSubmitCall{text: header}, id)[0], input.Content[1:], boundary.Driver.Injects[ticket.SessionID]
 			}
 		}
-		t.Fatalf("Issue Session did not receive event %s", id)
+		t.Fatalf("Ticket Session did not receive event %s", id)
 		return corefixture.InternalEvent{}, nil, 0
 	}
 	attached := []corefixture.AttachedMessage{{MessageID: first.MessageID, BlockCount: 2}, {MessageID: second.MessageID, BlockCount: 1}}
@@ -94,45 +94,45 @@ func TestStructuredIssueMaterialsProcess(t *testing.T) {
 		startBlocks = append(startBlocks, nearLimit)
 	}
 	event, blocks, injects := received(work.SessionBinding.StartEventID)
-	require.Equal(t, "issue_session_started", event.Kind)
+	require.Equal(t, "ticket_session_started", event.Kind)
 	require.Equal(t, attached, event.MessageContent)
 	require.Empty(t, event.Messages)
 	require.Equal(t, startBlocks, blocks)
 	require.Zero(t, injects)
-	var snapshot core.Issue
-	require.NoError(t, json.Unmarshal(event.Issue, &snapshot))
-	require.Equal(t, work.Issue.RequirementsRevision, snapshot.RequirementsRevision)
-	require.Equal(t, work.Issue.Requirements, snapshot.Requirements)
+	var snapshot core.Ticket
+	require.NoError(t, json.Unmarshal(event.Ticket, &snapshot))
+	require.Equal(t, work.Ticket.RequirementsRevision, snapshot.RequirementsRevision)
+	require.Equal(t, work.Ticket.Requirements, snapshot.Requirements)
 	require.Equal(t, create.Materials, snapshot.Materials)
 
-	full := corefixture.RoleWork[core.Message](t, p, issueToken, "get_message", map[string]string{"messageId": oversize.MessageID})
+	full := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_message", map[string]string{"messageId": oversize.MessageID})
 	require.Equal(t, bigContent, full.Content)
 	require.Equal(t, threadID, full.ThreadID)
 	require.Equal(t, "dws", full.Source)
 	require.Empty(t, full.TriggerMeta)
-	budgetFallback := corefixture.RoleWork[core.Message](t, p, issueToken, "get_message", map[string]string{"messageId": extraMaterials[3].MessageID})
+	budgetFallback := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_message", map[string]string{"messageId": extraMaterials[3].MessageID})
 	require.Equal(t, []events.ContentBlock{nearLimit}, budgetFallback.Content)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_message", issueToken, map[string]string{"messageId": unlinked.MessageID})
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_message", ticketToken, map[string]string{"messageId": unlinked.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
-	continued := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "continue", ExpectedRevision: work.Issue.Revision, IssueID: work.Issue.ID, Mode: "continue",
+	continued := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "continue", ExpectedRevision: work.Ticket.Revision, TicketID: work.Ticket.ID, Mode: "continue",
 	})
 	event, blocks, injects = received(continued.NotificationEventID)
-	require.Equal(t, "issue_session_update", event.Kind)
+	require.Equal(t, "ticket_session_update", event.Kind)
 	require.Equal(t, attached, event.MessageContent)
 	require.Equal(t, startBlocks, blocks)
 	require.Zero(t, injects)
 
-	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "supplement", ExpectedRevision: continued.Issue.Revision, IssueID: work.Issue.ID,
+	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "supplement", ExpectedRevision: continued.Ticket.Revision, TicketID: work.Ticket.ID,
 		Mode: "context_supplement", Materials: []core.Material{secondMaterial, largeMaterial},
 	})
 	event, blocks, injects = received(supplement.NotificationEventID)
 	require.Equal(t, "context_supplement", event.Kind)
 	require.Equal(t, attached[1:2], event.MessageContent)
 	require.Equal(t, []events.ContentBlock{attachment}, blocks)
-	require.Empty(t, event.Issue)
+	require.Empty(t, event.Ticket)
 	require.Equal(t, 1, injects)
 
 	diagnostic := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+second.MessageID)
@@ -159,6 +159,6 @@ func TestStructuredIssueMaterialsProcess(t *testing.T) {
 		}
 		require.True(t, found, "%s in %s", preview.id, preview.path)
 	}
-	require.Len(t, corefixture.Page(t, p, "issues?messageId="+second.MessageID).Items, 1)
-	require.Empty(t, corefixture.Page(t, p, "issues?messageId="+unlinked.MessageID).Items)
+	require.Len(t, corefixture.Page(t, p, "tickets?messageId="+second.MessageID).Items, 1)
+	require.Empty(t, corefixture.Page(t, p, "tickets?messageId="+unlinked.MessageID).Items)
 }

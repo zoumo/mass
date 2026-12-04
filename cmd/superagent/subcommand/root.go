@@ -94,19 +94,19 @@ func New() *cobra.Command {
 			return encoder.Encode(core.OpenAPI())
 		},
 	})
-	var endpoint, cursor, thread, topic, issue, message, activityFilter string
+	var endpoint, cursor, thread, topic, ticket, message, activityFilter string
 	var limit int
 	var newest bool
 	observe := &cobra.Command{Use: "observe", Short: "Read Core snapshots without write credentials"}
 	observe.PersistentFlags().StringVar(&endpoint, "endpoint", "http://127.0.0.1:24370", "Core HTTP endpoint")
 	observe.Flags().StringVar(&cursor, "cursor", "", "Opaque continuation cursor")
 	observe.Flags().StringVar(&thread, "thread-id", "", "Filter Trigger Messages or Outbox Messages by exact Thread ID")
-	observe.Flags().StringVar(&message, "message-id", "", "Filter Issue materials, Outbox Messages, Router Messages or Internal Events by Message ID")
-	observe.Flags().StringVar(&topic, "topic-id", "", "Filter Issues or Outbox Messages by Topic ID")
-	observe.Flags().StringVar(&issue, "issue-id", "", "Filter Session Bindings or Internal Events by Issue ID")
+	observe.Flags().StringVar(&message, "message-id", "", "Filter Ticket materials, Outbox Messages, Router Messages or Internal Events by Message ID")
+	observe.Flags().StringVar(&topic, "topic-id", "", "Filter Tickets or Outbox Messages by Topic ID")
+	observe.Flags().StringVar(&ticket, "ticket-id", "", "Filter Session Bindings or Internal Events by Ticket ID")
 	observe.Flags().IntVar(&limit, "limit", 50, "Page size (1–200)")
 	observe.Flags().BoolVar(&newest, "newest", false, "List newest records first")
-	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "topics", "issues", "router-messages", "topic-activity", "session-bindings", "status", "outbox-messages"} {
+	for _, kind := range []string{"trigger-messages", "threads", "internal-events", "topics", "tickets", "router-messages", "topic-activity", "session-bindings", "status", "outbox-messages"} {
 		cmd := &cobra.Command{Use: kind + " [id]", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 			path := core.APIPrefix + "/" + kind
 			q := url.Values{}
@@ -144,8 +144,8 @@ func New() *cobra.Command {
 			if topic != "" {
 				q.Set("topicId", topic)
 			}
-			if issue != "" {
-				q.Set("issueId", issue)
+			if ticket != "" {
+				q.Set("ticketId", ticket)
 			}
 			return readSnapshot(cmd, endpoint, path, q)
 		}}
@@ -153,28 +153,28 @@ func New() *cobra.Command {
 		switch kind {
 		case "topic-activity":
 			cmd.Use, cmd.Args = kind+" TOPIC_ID", cobra.ExactArgs(1)
-			cmd.Flags().StringVar(&activityFilter, "filter", "", "Show all, message or issue activity")
+			cmd.Flags().StringVar(&activityFilter, "filter", "", "Show all, message or ticket activity")
 		case "router-messages", "status":
 			cmd.Use, cmd.Args = kind, cobra.NoArgs
 		}
 		observe.AddCommand(cmd)
 	}
-	var reportIssueID string
+	var reportTicketID string
 	reports := &cobra.Command{
-		Use:   "reports REPORT_ID --issue-id ISSUE_ID",
-		Short: "Read a Report from its Issue",
-		Long:  "Read a Report from its Issue. Use observe issues ISSUE_ID to read the Report history.",
+		Use:   "reports REPORT_ID --ticket-id TICKET_ID",
+		Short: "Read a Report from its Ticket",
+		Long:  "Read a Report from its Ticket. Use observe tickets TICKET_ID to read the Report history.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(reportIssueID) == "" {
-				return errors.New("REPORT_ID and --issue-id must be nonempty")
+			if strings.TrimSpace(args[0]) == "" || strings.TrimSpace(reportTicketID) == "" {
+				return errors.New("REPORT_ID and --ticket-id must be nonempty")
 			}
-			path := core.APIPrefix + "/issues/" + url.PathEscape(reportIssueID) + "/reports/" + url.PathEscape(args[0])
+			path := core.APIPrefix + "/tickets/" + url.PathEscape(reportTicketID) + "/reports/" + url.PathEscape(args[0])
 			return readSnapshot(cmd, endpoint, path, nil)
 		},
 	}
-	reports.Flags().StringVar(&reportIssueID, "issue-id", "", "Issue that owns the Report")
-	_ = reports.MarkFlagRequired("issue-id")
+	reports.Flags().StringVar(&reportTicketID, "ticket-id", "", "Ticket that owns the Report")
+	_ = reports.MarkFlagRequired("ticket-id")
 	observe.AddCommand(reports)
 	root.AddCommand(observe)
 	root.AddCommand(newRecoverInput(), newInspectBinding(), newScheduledTasks(), newWatchdog())

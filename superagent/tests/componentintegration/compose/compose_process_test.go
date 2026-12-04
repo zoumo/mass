@@ -663,9 +663,9 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
   sessions:
     router: {workspace: ., runtimeRef: codex, model: fixture-router, effort: low}
     topic: {runtimeRef: codex, model: fixture-topic}
-    issue:
+    ticket:
       templates:
-        - {name: default, runtimeRef: codex, model: fixture-model, description: Fixture Issue}
+        - {name: default, runtimeRef: codex, model: fixture-model, description: Fixture Ticket}
 `
 		p := startComposeProcess(t, binary, dir, config, "PATH="+dir)
 		startup := p.startup(t)

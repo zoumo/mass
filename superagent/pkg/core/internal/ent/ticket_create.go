@@ -9,36 +9,36 @@ import (
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
-// IssueCreate is the builder for creating a Issue entity.
-type IssueCreate struct {
+// TicketCreate is the builder for creating a Ticket entity.
+type TicketCreate struct {
 	config
-	mutation *IssueMutation
+	mutation *TicketMutation
 	hooks    []Hook
 }
 
 // SetTopicID sets the "topic_id" field.
-func (_c *IssueCreate) SetTopicID(v string) *IssueCreate {
+func (_c *TicketCreate) SetTopicID(v string) *TicketCreate {
 	_c.mutation.SetTopicID(v)
 	return _c
 }
 
 // SetNumber sets the "number" field.
-func (_c *IssueCreate) SetNumber(v int64) *IssueCreate {
+func (_c *TicketCreate) SetNumber(v int64) *TicketCreate {
 	_c.mutation.SetNumber(v)
 	return _c
 }
 
 // SetBusinessID sets the "business_id" field.
-func (_c *IssueCreate) SetBusinessID(v string) *IssueCreate {
+func (_c *TicketCreate) SetBusinessID(v string) *TicketCreate {
 	_c.mutation.SetBusinessID(v)
 	return _c
 }
 
 // SetNillableBusinessID sets the "business_id" field if the given value is not nil.
-func (_c *IssueCreate) SetNillableBusinessID(v *string) *IssueCreate {
+func (_c *TicketCreate) SetNillableBusinessID(v *string) *TicketCreate {
 	if v != nil {
 		_c.SetBusinessID(*v)
 	}
@@ -46,37 +46,37 @@ func (_c *IssueCreate) SetNillableBusinessID(v *string) *IssueCreate {
 }
 
 // SetCreatedAt sets the "created_at" field.
-func (_c *IssueCreate) SetCreatedAt(v string) *IssueCreate {
+func (_c *TicketCreate) SetCreatedAt(v string) *TicketCreate {
 	_c.mutation.SetCreatedAt(v)
 	return _c
 }
 
 // SetBody sets the "body" field.
-func (_c *IssueCreate) SetBody(v []byte) *IssueCreate {
+func (_c *TicketCreate) SetBody(v []byte) *TicketCreate {
 	_c.mutation.SetBody(v)
 	return _c
 }
 
 // SetCreationKey sets the "creation_key" field.
-func (_c *IssueCreate) SetCreationKey(v string) *IssueCreate {
+func (_c *TicketCreate) SetCreationKey(v string) *TicketCreate {
 	_c.mutation.SetCreationKey(v)
 	return _c
 }
 
 // SetCreationDigest sets the "creation_digest" field.
-func (_c *IssueCreate) SetCreationDigest(v string) *IssueCreate {
+func (_c *TicketCreate) SetCreationDigest(v string) *TicketCreate {
 	_c.mutation.SetCreationDigest(v)
 	return _c
 }
 
 // SetReportCreations sets the "report_creations" field.
-func (_c *IssueCreate) SetReportCreations(v string) *IssueCreate {
+func (_c *TicketCreate) SetReportCreations(v string) *TicketCreate {
 	_c.mutation.SetReportCreations(v)
 	return _c
 }
 
 // SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_c *IssueCreate) SetNillableReportCreations(v *string) *IssueCreate {
+func (_c *TicketCreate) SetNillableReportCreations(v *string) *TicketCreate {
 	if v != nil {
 		_c.SetReportCreations(*v)
 	}
@@ -84,24 +84,24 @@ func (_c *IssueCreate) SetNillableReportCreations(v *string) *IssueCreate {
 }
 
 // SetID sets the "id" field.
-func (_c *IssueCreate) SetID(v int64) *IssueCreate {
+func (_c *TicketCreate) SetID(v int64) *TicketCreate {
 	_c.mutation.SetID(v)
 	return _c
 }
 
-// Mutation returns the IssueMutation object of the builder.
-func (_c *IssueCreate) Mutation() *IssueMutation {
+// Mutation returns the TicketMutation object of the builder.
+func (_c *TicketCreate) Mutation() *TicketMutation {
 	return _c.mutation
 }
 
-// Save creates the Issue in the database.
-func (_c *IssueCreate) Save(ctx context.Context) (*Issue, error) {
+// Save creates the Ticket in the database.
+func (_c *TicketCreate) Save(ctx context.Context) (*Ticket, error) {
 	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
 // SaveX calls Save and panics if Save returns an error.
-func (_c *IssueCreate) SaveX(ctx context.Context) *Issue {
+func (_c *TicketCreate) SaveX(ctx context.Context) *Ticket {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -110,58 +110,58 @@ func (_c *IssueCreate) SaveX(ctx context.Context) *Issue {
 }
 
 // Exec executes the query.
-func (_c *IssueCreate) Exec(ctx context.Context) error {
+func (_c *TicketCreate) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *IssueCreate) ExecX(ctx context.Context) {
+func (_c *TicketCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}
 }
 
 // defaults sets the default values of the builder before save.
-func (_c *IssueCreate) defaults() {
+func (_c *TicketCreate) defaults() {
 	if _, ok := _c.mutation.ReportCreations(); !ok {
-		v := issue.DefaultReportCreations
+		v := ticket.DefaultReportCreations
 		_c.mutation.SetReportCreations(v)
 	}
 }
 
 // check runs all checks and user-defined validators on the builder.
-func (_c *IssueCreate) check() error {
+func (_c *TicketCreate) check() error {
 	if _, ok := _c.mutation.TopicID(); !ok {
-		return &ValidationError{Name: "topic_id", err: errors.New(`ent: missing required field "Issue.topic_id"`)}
+		return &ValidationError{Name: "topic_id", err: errors.New(`ent: missing required field "Ticket.topic_id"`)}
 	}
 	if _, ok := _c.mutation.Number(); !ok {
-		return &ValidationError{Name: "number", err: errors.New(`ent: missing required field "Issue.number"`)}
+		return &ValidationError{Name: "number", err: errors.New(`ent: missing required field "Ticket.number"`)}
 	}
 	if v, ok := _c.mutation.Number(); ok {
-		if err := issue.NumberValidator(v); err != nil {
-			return &ValidationError{Name: "number", err: fmt.Errorf(`ent: validator failed for field "Issue.number": %w`, err)}
+		if err := ticket.NumberValidator(v); err != nil {
+			return &ValidationError{Name: "number", err: fmt.Errorf(`ent: validator failed for field "Ticket.number": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
-		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Issue.created_at"`)}
+		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Ticket.created_at"`)}
 	}
 	if _, ok := _c.mutation.Body(); !ok {
-		return &ValidationError{Name: "body", err: errors.New(`ent: missing required field "Issue.body"`)}
+		return &ValidationError{Name: "body", err: errors.New(`ent: missing required field "Ticket.body"`)}
 	}
 	if _, ok := _c.mutation.CreationKey(); !ok {
-		return &ValidationError{Name: "creation_key", err: errors.New(`ent: missing required field "Issue.creation_key"`)}
+		return &ValidationError{Name: "creation_key", err: errors.New(`ent: missing required field "Ticket.creation_key"`)}
 	}
 	if _, ok := _c.mutation.CreationDigest(); !ok {
-		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Issue.creation_digest"`)}
+		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Ticket.creation_digest"`)}
 	}
 	if _, ok := _c.mutation.ReportCreations(); !ok {
-		return &ValidationError{Name: "report_creations", err: errors.New(`ent: missing required field "Issue.report_creations"`)}
+		return &ValidationError{Name: "report_creations", err: errors.New(`ent: missing required field "Ticket.report_creations"`)}
 	}
 	return nil
 }
 
-func (_c *IssueCreate) sqlSave(ctx context.Context) (*Issue, error) {
+func (_c *TicketCreate) sqlSave(ctx context.Context) (*Ticket, error) {
 	if err := _c.check(); err != nil {
 		return nil, err
 	}
@@ -181,71 +181,71 @@ func (_c *IssueCreate) sqlSave(ctx context.Context) (*Issue, error) {
 	return _node, nil
 }
 
-func (_c *IssueCreate) createSpec() (*Issue, *sqlgraph.CreateSpec) {
+func (_c *TicketCreate) createSpec() (*Ticket, *sqlgraph.CreateSpec) {
 	var (
-		_node = &Issue{config: _c.config}
-		_spec = sqlgraph.NewCreateSpec(issue.Table, sqlgraph.NewFieldSpec(issue.FieldID, field.TypeInt64))
+		_node = &Ticket{config: _c.config}
+		_spec = sqlgraph.NewCreateSpec(ticket.Table, sqlgraph.NewFieldSpec(ticket.FieldID, field.TypeInt64))
 	)
 	if id, ok := _c.mutation.ID(); ok {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
 	if value, ok := _c.mutation.TopicID(); ok {
-		_spec.SetField(issue.FieldTopicID, field.TypeString, value)
+		_spec.SetField(ticket.FieldTopicID, field.TypeString, value)
 		_node.TopicID = value
 	}
 	if value, ok := _c.mutation.Number(); ok {
-		_spec.SetField(issue.FieldNumber, field.TypeInt64, value)
+		_spec.SetField(ticket.FieldNumber, field.TypeInt64, value)
 		_node.Number = value
 	}
 	if value, ok := _c.mutation.BusinessID(); ok {
-		_spec.SetField(issue.FieldBusinessID, field.TypeString, value)
+		_spec.SetField(ticket.FieldBusinessID, field.TypeString, value)
 		_node.BusinessID = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
-		_spec.SetField(issue.FieldCreatedAt, field.TypeString, value)
+		_spec.SetField(ticket.FieldCreatedAt, field.TypeString, value)
 		_node.CreatedAt = value
 	}
 	if value, ok := _c.mutation.Body(); ok {
-		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
+		_spec.SetField(ticket.FieldBody, field.TypeBytes, value)
 		_node.Body = value
 	}
 	if value, ok := _c.mutation.CreationKey(); ok {
-		_spec.SetField(issue.FieldCreationKey, field.TypeString, value)
+		_spec.SetField(ticket.FieldCreationKey, field.TypeString, value)
 		_node.CreationKey = value
 	}
 	if value, ok := _c.mutation.CreationDigest(); ok {
-		_spec.SetField(issue.FieldCreationDigest, field.TypeString, value)
+		_spec.SetField(ticket.FieldCreationDigest, field.TypeString, value)
 		_node.CreationDigest = value
 	}
 	if value, ok := _c.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
+		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
 		_node.ReportCreations = value
 	}
 	return _node, _spec
 }
 
-// IssueCreateBulk is the builder for creating many Issue entities in bulk.
-type IssueCreateBulk struct {
+// TicketCreateBulk is the builder for creating many Ticket entities in bulk.
+type TicketCreateBulk struct {
 	config
 	err      error
-	builders []*IssueCreate
+	builders []*TicketCreate
 }
 
-// Save creates the Issue entities in the database.
-func (_c *IssueCreateBulk) Save(ctx context.Context) ([]*Issue, error) {
+// Save creates the Ticket entities in the database.
+func (_c *TicketCreateBulk) Save(ctx context.Context) ([]*Ticket, error) {
 	if _c.err != nil {
 		return nil, _c.err
 	}
 	specs := make([]*sqlgraph.CreateSpec, len(_c.builders))
-	nodes := make([]*Issue, len(_c.builders))
+	nodes := make([]*Ticket, len(_c.builders))
 	mutators := make([]Mutator, len(_c.builders))
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
 			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
-				mutation, ok := m.(*IssueMutation)
+				mutation, ok := m.(*TicketMutation)
 				if !ok {
 					return nil, fmt.Errorf("unexpected mutation type %T", m)
 				}
@@ -292,7 +292,7 @@ func (_c *IssueCreateBulk) Save(ctx context.Context) ([]*Issue, error) {
 }
 
 // SaveX is like Save, but panics if an error occurs.
-func (_c *IssueCreateBulk) SaveX(ctx context.Context) []*Issue {
+func (_c *TicketCreateBulk) SaveX(ctx context.Context) []*Ticket {
 	v, err := _c.Save(ctx)
 	if err != nil {
 		panic(err)
@@ -301,13 +301,13 @@ func (_c *IssueCreateBulk) SaveX(ctx context.Context) []*Issue {
 }
 
 // Exec executes the query.
-func (_c *IssueCreateBulk) Exec(ctx context.Context) error {
+func (_c *TicketCreateBulk) Exec(ctx context.Context) error {
 	_, err := _c.Save(ctx)
 	return err
 }
 
 // ExecX is like Exec, but panics if an error occurs.
-func (_c *IssueCreateBulk) ExecX(ctx context.Context) {
+func (_c *TicketCreateBulk) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
 	}

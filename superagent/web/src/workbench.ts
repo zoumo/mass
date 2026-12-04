@@ -28,9 +28,9 @@ export type WorkbenchRow = {
  completion?: { reason: string; evidence: string[]; completedAt: string; sessionBindingId: string }
  cancellation?: { reason: string; at: string; sessionBindingId: string }
  reopening?: { reason: string; at: string; sessionBindingId?: string }
- blockers?: { id: string; kind: 'human' | 'dependency'; reason: string; dependencyIssueId?: string }[]
+ blockers?: { id: string; kind: 'human' | 'dependency'; reason: string; dependencyTicketId?: string }[]
  materials?: { label?: string; uri?: string; messageId?: string }[]
- issueSession?: { sessionBindingId: string; state: string; observedAt?: string; observationGap?: string }
+ ticketSession?: { sessionBindingId: string; state: string; observedAt?: string; observationGap?: string }
  startup?: { status: string }
  targets?: { topicId: string; messageIds: string[]; create?: { title: string } }[]
  round?: number; rounds?: Record<string, number>; messageIds?: string[]
@@ -59,7 +59,7 @@ const statusLabels: Record<string, string> = {
  scheduled: '已安排', revoked: '已撤销', open: '待执行',
  running: '运行中', busy: '忙碌', idle: '空闲', stopped: '已停止', preparing: '准备中',
  noActiveWork: '无活跃任务', already_ended: '停止请求前已结束', never_dispatched: '从未投递', requested: '已请求', observed: '已观测',
- router: 'Router Session', topic: 'Topic Session', issue: 'Issue Session',
+ router: 'Router Session', topic: 'Topic Session', ticket: 'Ticket Session',
  send: '发送', query: '查询', started: '已开始', task: '已登记渠道任务', skipped: '已跳过',
  ambiguous: '结果不明', permanent_failure: '永久失败',
 }

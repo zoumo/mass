@@ -50,8 +50,8 @@ func TestWatchdogProcess(t *testing.T) {
 		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 		require.Equal(t, "finding", result.Status, "%+v", result)
 		require.Equal(t, "suspected_missed_acceptance", result.Reason)
-		require.Equal(t, "mass-t1-i9-r1", result.ReportID, "over 50 earlier notifications are ineligible")
-		require.Equal(t, "mass-t1-i9", result.IssueID)
+		require.Equal(t, "mass-t1-t9-r1", result.ReportID, "over 50 earlier notifications are ineligible")
+		require.Equal(t, "mass-t1-t9", result.TicketID)
 		require.Equal(t, "mass-t1", result.TopicID)
 		require.Equal(t, 1, result.GoalRevision)
 		require.Equal(t, "evt-9", result.EventID)
@@ -200,7 +200,7 @@ func assertWatchdogPrompt(t *testing.T, turn peerEvent) {
 	require.Contains(t, string(turn.Prompt), "with exactly three string fields: outcome, judgment, and recommendation.")
 	require.Contains(t, string(turn.Prompt), `\"notification\":`)
 	require.Contains(t, string(turn.Prompt), `\"recentTopicActivity\":`)
-	require.Contains(t, string(turn.Prompt), `\"reportId\":\"mass-t1-i9-r1\"`)
+	require.Contains(t, string(turn.Prompt), `\"reportId\":\"mass-t1-t9-r1\"`)
 }
 
 func peerFixture(t *testing.T, mode string) (string, string) {

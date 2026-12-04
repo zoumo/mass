@@ -16,7 +16,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-// WorkObservation ties the latest observed Issue Session input to a particular
+// WorkObservation ties the latest observed Ticket Session input to a particular
 // subscription and attempt. It does not express business or stop status.
 type WorkObservation struct {
 	SessionBindingID string   `json:"sessionBindingId"`
@@ -47,16 +47,16 @@ func (o *WorkObservation) loseContinuity(reason string) {
 	o.State, o.ObservedAt, o.Continuous, o.ObservationGap = "unknown", now(), false, reason
 }
 
-func recoverIssueObservations(ctx context.Context, tx *sql.Tx) error {
+func recoverTicketObservations(ctx context.Context, tx *sql.Tx) error {
 	_, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=json_set(body,
  '$.workObservation.state','unknown','$.workObservation.observedAt',?,'$.workObservation.continuous',json('false'),
  '$.workObservation.observationGap','core_observation_interrupted')
- WHERE role='issue' AND json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing')`, now())
+ WHERE role='ticket' AND json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing')`, now())
 	return err
 }
 
-func beginIssueObservation(ctx context.Context, tx *sql.Tx, b SessionBinding, observation WorkObservation) (bool, error) {
-	_, x, err := currentBoundIssue(ctx, tx, b)
+func beginTicketObservation(ctx context.Context, tx *sql.Tx, b SessionBinding, observation WorkObservation) (bool, error) {
+	_, x, err := currentBoundTicket(ctx, tx, b)
 	if err != nil || x.ReminderEventID != "" {
 		return false, err
 	}
@@ -64,8 +64,8 @@ func beginIssueObservation(ctx context.Context, tx *sql.Tx, b SessionBinding, ob
 	return true, saveWorkObservation(ctx, tx, x)
 }
 
-func settleIssueObservation(ctx context.Context, tx *sql.Tx, observation WorkObservation) error {
-	x, err := loadIssueBinding(ctx, tx, observation.SessionBindingID)
+func settleTicketObservation(ctx context.Context, tx *sql.Tx, observation WorkObservation) error {
+	x, err := loadTicketBinding(ctx, tx, observation.SessionBindingID)
 	if err != nil {
 		return err
 	}
@@ -76,15 +76,15 @@ func settleIssueObservation(ctx context.Context, tx *sql.Tx, observation WorkObs
 	return saveWorkObservation(ctx, tx, x)
 }
 
-type issueWatch struct {
+type ticketWatch struct {
 	evidence     WorkObservation
 	sub          *client.Subscription
 	dispatchedAt time.Time
 	steered      bool
 }
 
-func (s *Server) prepareIssueWatch(ctx context.Context, b SessionBinding, a Attempt) *issueWatch {
-	w := &issueWatch{evidence: WorkObservation{
+func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, a Attempt) *ticketWatch {
+	w := &ticketWatch{evidence: WorkObservation{
 		SessionBindingID: b.ID, Generation: b.Generation,
 		SessionID: b.SessionID, SessionUID: b.SessionUID, AttemptID: a.ID,
 		State: "awaiting_receipt", ObservedAt: now(), Provider: b.RuntimeType,
@@ -102,7 +102,7 @@ func (s *Server) prepareIssueWatch(ctx context.Context, b SessionBinding, a Atte
 	return w
 }
 
-func (w *issueWatch) recordReceipt(a Attempt, result agent.InputResult, submission string) {
+func (w *ticketWatch) recordReceipt(a Attempt, result agent.InputResult, submission string) {
 	o := &w.evidence
 	if a.Status != "delivered" {
 		o.loseContinuity("input_work_unconfirmed")
@@ -121,37 +121,37 @@ func (w *issueWatch) recordReceipt(a Attempt, result agent.InputResult, submissi
 	}
 }
 
-func (w *issueWatch) close() {
+func (w *ticketWatch) close() {
 	if w != nil && w.sub != nil {
 		_ = w.sub.Close()
 	}
 }
 
-func (s *Server) stopIssueWatch(bindingID string) {
-	if value, ok := s.issueWatches.LoadAndDelete(bindingID); ok {
-		value.(*issueWatch).close()
+func (s *Server) stopTicketWatch(bindingID string) {
+	if value, ok := s.ticketWatches.LoadAndDelete(bindingID); ok {
+		value.(*ticketWatch).close()
 	}
 }
 
-func (s *Server) startIssueWatch(life context.Context, b SessionBinding, w *issueWatch, settled bool) {
+func (s *Server) startTicketWatch(life context.Context, b SessionBinding, w *ticketWatch, settled bool) {
 	if !settled || w.evidence.State != "observing" || life.Err() != nil {
 		w.close()
 		return
 	}
-	s.issueWatches.Store(b.ID, w)
-	s.issueWatchGroup.Go(func() {
-		defer s.issueWatches.CompareAndDelete(b.ID, w)
+	s.ticketWatches.Store(b.ID, w)
+	s.ticketWatchGroup.Go(func() {
+		defer s.ticketWatches.CompareAndDelete(b.ID, w)
 		defer w.close()
 		w.consume(life, b)
 		if life.Err() != nil {
 			return
 		}
 		for {
-			err := s.store.recordIssueObservation(life, b, w.evidence)
+			err := s.store.recordTicketObservation(life, b, w.evidence)
 			if err == nil || life.Err() != nil {
 				return
 			}
-			slog.Error("Core could not persist Issue Session observation", "sessionBindingId", b.ID, "attemptId", w.evidence.AttemptID)
+			slog.Error("Core could not persist Ticket Session observation", "sessionBindingId", b.ID, "attemptId", w.evidence.AttemptID)
 			select {
 			case <-life.Done():
 				return
@@ -161,7 +161,7 @@ func (s *Server) startIssueWatch(life context.Context, b SessionBinding, w *issu
 	})
 }
 
-func (w *issueWatch) consume(ctx context.Context, b SessionBinding) {
+func (w *ticketWatch) consume(ctx context.Context, b SessionBinding) {
 	o := &w.evidence
 	active := w.steered
 	for {
@@ -175,7 +175,7 @@ func (w *issueWatch) consume(ctx context.Context, b SessionBinding) {
 			return
 		case event.Replay != nil:
 			continue
-		case !inIssueDispatchWindow(event.Time, w.dispatchedAt):
+		case !inTicketDispatchWindow(event.Time, w.dispatchedAt):
 			continue
 		}
 		if problem, ok := event.Payload().(events.SessionError); ok {
@@ -208,7 +208,7 @@ func (w *issueWatch) consume(ctx context.Context, b SessionBinding) {
 	}
 }
 
-func inIssueDispatchWindow(at, dispatchedAt time.Time) bool {
+func inTicketDispatchWindow(at, dispatchedAt time.Time) bool {
 	// Some providers supply whole-second event timestamps. The live, ordered
 	// subscription and activity transition still gate those events.
 	if at.Nanosecond() == 0 {
@@ -217,13 +217,13 @@ func inIssueDispatchWindow(at, dispatchedAt time.Time) bool {
 	return !at.Before(dispatchedAt)
 }
 
-func (s *Store) recordIssueObservation(ctx context.Context, b SessionBinding, evidence WorkObservation) (retErr error) {
+func (s *Store) recordTicketObservation(ctx context.Context, b SessionBinding, evidence WorkObservation) (retErr error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	issue, x, err := currentBoundIssue(ctx, tx, b)
+	ticket, x, err := currentBoundTicket(ctx, tx, b)
 	switch {
 	case errorCode(err) == "not_found" || errorCode(err) == "stale_binding":
 		return nil
@@ -241,17 +241,17 @@ func (s *Store) recordIssueObservation(ctx context.Context, b SessionBinding, ev
 	}
 	if !current {
 		evidence.End = nil
-		evidence.loseContinuity("issue_session_changed")
+		evidence.loseContinuity("ticket_session_changed")
 	}
 	x.WorkObservation = &evidence
-	if evidence.End != nil && x.ReminderEventID == "" && !issueHasCurrentReport(issue) {
+	if evidence.End != nil && x.ReminderEventID == "" && !ticketHasCurrentReport(ticket) {
 		var links []trace.Link
 		if s.telemetry.tracesEnabled {
 			links = bindingCreation.links(ctx, tx, nil, x.ID, 0)
 		}
 		enqueueCtx, finish := s.telemetry.startOperation(ctx, "report.reminder", b.Role, trace.WithLinks(links...))
 		defer func() { finish(operationOutcome(retErr, "queued")) }()
-		if err := enqueueReportReminder(enqueueCtx, tx, &x, issue); err != nil {
+		if err := enqueueReportReminder(enqueueCtx, tx, &x, ticket); err != nil {
 			return err
 		}
 	}
@@ -265,15 +265,15 @@ func saveWorkObservation(ctx context.Context, tx *sql.Tx, b SessionBinding) erro
 	return saveBindingBody(ctx, tx, b)
 }
 
-func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, issue Issue) error {
+func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, ticket Ticket) error {
 	payload, err := json.Marshal(struct {
-		IssueID     string   `json:"issueId"`
+		TicketID    string   `json:"ticketId"`
 		WorkID      string   `json:"workId,omitempty"`
 		End         *WorkEnd `json:"end"`
 		Instruction string   `json:"instruction"`
 	}{
-		IssueID: x.IssueID, WorkID: x.WorkObservation.WorkID, End: x.WorkObservation.End,
-		Instruction: "Use submit_report to summarize only results, progress, or blockers from work already done on this Issue. Use an operationId stable for this event_id and the goalRevision you actually used. Do not run the Issue again.",
+		TicketID: x.TicketID, WorkID: x.WorkObservation.WorkID, End: x.WorkObservation.End,
+		Instruction: "Use submit_report to summarize only results, progress, or blockers from work already done on this Ticket. Use an operationId stable for this event_id and the goalRevision you actually used. Do not run the Ticket again.",
 	})
 	if err != nil {
 		return err
@@ -281,13 +281,13 @@ func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, i
 	x.ReminderEventID = newID("evt")
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: x.ReminderEventID, Kind: reportReminderKind,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", SessionBindingID: x.ID},
-		Body: payload, Refs: []eventReference{issueGoalRef(issue)},
+		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", SessionBindingID: x.ID},
+		Body: payload, Refs: []eventReference{ticketGoalRef(ticket)},
 	})
 }
 
-func issueHasCurrentReport(issue Issue) bool {
-	return slices.ContainsFunc(issue.Reports, func(report Report) bool {
-		return reportIsCurrent(report, issue)
+func ticketHasCurrentReport(ticket Ticket) bool {
+	return slices.ContainsFunc(ticket.Reports, func(report Report) bool {
+		return reportIsCurrent(report, ticket)
 	})
 }

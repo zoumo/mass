@@ -12,7 +12,7 @@ const recordedReplyProjection = `(SELECT json_patch(json_object('outboxId',o.id)
 
 const quotedReplyForTopic = `(SELECT candidate FROM (SELECT ` + recordedReplyProjection + ` AS candidate)
  WHERE json_extract(candidate,'$.blockerRef') IS NULL
- OR EXISTS(SELECT 1 FROM issues WHERE issues.id=json_extract(candidate,'$.blockerRef.issueId') AND issues.topic_id=?))`
+ OR EXISTS(SELECT 1 FROM tickets WHERE tickets.id=json_extract(candidate,'$.blockerRef.ticketId') AND tickets.topic_id=?))`
 
 type quotedReply struct {
 	BlockerRef *BlockerRef `json:"blockerRef"`
@@ -33,7 +33,7 @@ func validateReplyReference(ctx context.Context, tx *sql.Tx, m Message) error {
 	return nil
 }
 
-func checkQuotedBlocker(ctx context.Context, tx *sql.Tx, messageID, issueID, blockerID string) error {
+func checkQuotedBlocker(ctx context.Context, tx *sql.Tx, messageID, ticketID, blockerID string) error {
 	var raw sql.NullString
 	if err := tx.QueryRowContext(ctx, "SELECT "+recordedReplyProjection+" FROM trigger_messages WHERE id=?", messageID).Scan(&raw); err != nil {
 		return storageError()
@@ -45,7 +45,7 @@ func checkQuotedBlocker(ctx context.Context, tx *sql.Tx, messageID, issueID, blo
 	if json.Unmarshal([]byte(raw.String), &match) != nil {
 		return storageError()
 	}
-	if match.BlockerRef != nil && *match.BlockerRef != (BlockerRef{IssueID: issueID, BlockerID: blockerID}) {
+	if match.BlockerRef != nil && *match.BlockerRef != (BlockerRef{TicketID: ticketID, BlockerID: blockerID}) {
 		return problem("failed_precondition", "quoted reply addresses a different blocker")
 	}
 	return nil

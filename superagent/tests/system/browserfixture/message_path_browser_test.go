@@ -13,7 +13,7 @@ import (
 )
 
 // Give the path scenarios their own Core so extra Topics, subscriptions and
-// Issues cannot change the diagnostic and legacy workbench fixtures' totals.
+// Tickets cannot change the diagnostic and legacy workbench fixtures' totals.
 func seedMessagePathObserver(t *testing.T) string {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
@@ -53,18 +53,18 @@ func seedMessagePathObserver(t *testing.T) string {
 	corefixture.WaitDelivered(t, p, m.MessageID, "topic", second)
 
 	for i := range 8 {
-		create := corefixture.IssueInput(f.Dir, fmt.Sprintf("path-reference-%d", i))
+		create := corefixture.TicketInput(f.Dir, fmt.Sprintf("path-reference-%d", i))
 		create.Title = fmt.Sprintf("检查发布材料 %d", i+1)
 		create.Materials = []core.Material{{Label: "发布前检查", MessageID: m.MessageID}}
 		token := firstToken
 		if i == 0 || i == 7 {
 			token = secondToken
 		}
-		corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
+		corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
 	}
-	unrelated := corefixture.IssueInput(f.Dir, "path-unrelated")
+	unrelated := corefixture.TicketInput(f.Dir, "path-unrelated")
 	unrelated.Title = "归档旧版本日志"
-	corefixture.RoleWork[core.WorkReceipt](t, p, firstToken, "create_issue", unrelated)
+	corefixture.RoleWork[core.WorkReceipt](t, p, firstToken, "create_ticket", unrelated)
 
 	partial := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-partial-return"))
 	partialIDs := []string{partial.MessageID}
@@ -82,7 +82,7 @@ func seedMessagePathObserver(t *testing.T) string {
 	corefixture.Decide(t, p, router, pass)
 	corefixture.WaitDelivered(t, p, partial.MessageID, "topic", second)
 	// Simulate incomplete retained history for a separate Message after Core has
-	// validated its Issue material. The surviving records are served by Core.
+	// validated its Ticket material. The surviving records are served by Core.
 	gap := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-path-material-only"))
 	gapIDs := []string{gap.MessageID}
 	gapDecision := corefixture.Decide(t, p, router, core.RouteRequest{
@@ -91,10 +91,10 @@ func seedMessagePathObserver(t *testing.T) string {
 		Targets: []core.RouteTarget{{TopicID: second, MessageIDs: gapIDs}},
 	})
 	corefixture.WaitDelivered(t, p, gap.MessageID, "topic", second)
-	material := corefixture.IssueInput(f.Dir, "path-history-gap")
+	material := corefixture.TicketInput(f.Dir, "path-history-gap")
 	material.Title = "留存材料核对"
 	material.Materials = []core.Material{{MessageID: gap.MessageID}}
-	corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_issue", material)
+	corefixture.RoleWork[core.WorkReceipt](t, p, secondToken, "create_ticket", material)
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)
 	defer func() { require.NoError(t, db.Close()) }()

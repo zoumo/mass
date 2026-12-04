@@ -7,20 +7,20 @@ import { Conversation, EventRows, json } from './EventRows'
 import { eventLabels, isPersistentEvent, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
-const targetLabel = (role: string) => role === 'topic' ? 'Topic Session' : 'Worker Session'
+const targetLabel = (role: string) => role === 'topic' ? 'Topic Session' : 'Ticket Session'
 
 export default function SessionChat({ query }: ViewProps) {
   const demo = import.meta.env.DEV && !query.has('chat')
-  const role = query.get('chat') === 'issue' ? 'issue' : 'topic'
+  const role = query.get('chat') === 'ticket' ? 'ticket' : 'topic'
   const ownerID = query.get('id') || ''
   const owner = useRecord<{ title: string; sessionBindingId?: string; currentSessionBindingId?: string }>(
     !demo && ownerID ? `${role}s/${encodeURIComponent(ownerID)}` : '',
   )
-  const bindingID = role === 'issue' ? owner.data?.currentSessionBindingId : owner.data?.sessionBindingId
+  const bindingID = role === 'ticket' ? owner.data?.currentSessionBindingId : owner.data?.sessionBindingId
   const binding = useRecord<Binding>(bindingID ? 'session-bindings/' + encodeURIComponent(bindingID) : '')
   const [demoIndex, setDemoIndex] = useState(0)
   const target = demo ? demoBindings[demoIndex] : binding.data
-  const back = demo ? viewHref('topic-conversation') : viewHref(role === 'topic' ? 'topic-conversation' : 'issue', ownerID)
+  const back = demo ? viewHref('topic-conversation') : viewHref(role === 'topic' ? 'topic-conversation' : 'ticket', ownerID)
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
   const ready = target?.sessionId && target.sessionUid && target.state === 'ready' &&
     (demo || (target.ownerId === ownerID && target.role === role))
@@ -33,7 +33,7 @@ export default function SessionChat({ query }: ViewProps) {
         {demo ? <nav className="sc-selector" aria-label="演示目标">
           {demoBindings.map((entry, index) => <Button key={entry.id} size="sm" variant="ghost"
             aria-label={targetLabel(entry.role)} aria-pressed={demoIndex === index}
-            onClick={() => setDemoIndex(index)}>{entry.role === 'topic' ? 'Topic' : 'Worker'}</Button>)}
+            onClick={() => setDemoIndex(index)}>{entry.role === 'topic' ? 'Topic' : 'Ticket'}</Button>)}
         </nav> : import.meta.env.DEV && <div className="secondary"><a href={sessionChatDemoHref}><FlaskConical size={14}/> 交互演示</a></div>}
       </div>
     </header>

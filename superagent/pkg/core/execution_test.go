@@ -37,12 +37,12 @@ func TestEventCandidates(t *testing.T) {
 	}{
 		{"old-topic", "topic", "topic-1", "revoked", "", `{}`, 1},
 		{"current-topic", "topic", "topic-1", "ready", "", `{}`, 2},
-		{"stop-only", "issue", "issue-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
-		{"future", "issue", "issue-2", "pending", after(time.Hour), `{}`, 1},
-		{"old-issue", "issue", "issue-3", "revoked", "", `{}`, 1},
-		{"current-issue", "issue", "issue-3", "ready", "", `{}`, 2},
-		{"ready-issue", "issue", "issue-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
-		{"issue-with-input", "issue", "issue-5", "ready", "", `{}`, 1},
+		{"stop-only", "ticket", "ticket-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
+		{"future", "ticket", "ticket-2", "pending", after(time.Hour), `{}`, 1},
+		{"old-ticket", "ticket", "ticket-3", "revoked", "", `{}`, 1},
+		{"current-ticket", "ticket", "ticket-3", "ready", "", `{}`, 2},
+		{"ready-ticket", "ticket", "ticket-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
+		{"ticket-with-input", "ticket", "ticket-5", "ready", "", `{}`, 1},
 		{"sent-topic", "topic", "topic-2", "ready", "", `{}`, 1},
 		{"due", "topic", "topic-3", "pending", after(-time.Hour), `{}`, 1},
 		{"first-attempt", "topic", "topic-4", "pending", "", `{}`, 1},
@@ -61,16 +61,16 @@ func TestEventCandidates(t *testing.T) {
 	}{
 		{"topic-pending", "pending", eventIdentity{Kind: "topic", TopicID: "topic-1"}},
 		{"topic-dispatching", "dispatching", eventIdentity{Kind: "topic", TopicID: "topic-1"}},
-		{"retired-input", "dispatching", eventIdentity{Kind: "issue", SessionBindingID: "old-issue"}},
-		{"issue-owner-id", "pending", eventIdentity{Kind: "issue", SessionBindingID: "issue-3"}},
-		{"current-input", "pending", eventIdentity{Kind: "issue", SessionBindingID: "ready-issue"}},
-		{"issue-retry", "dispatching", eventIdentity{Kind: "issue", SessionBindingID: "issue-with-input"}},
+		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "old-ticket"}},
+		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-3"}},
+		{"current-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ready-ticket"}},
+		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-with-input"}},
 		{"router-input", "dispatching", eventIdentity{Kind: "router"}},
 		{"router-queued", "pending", eventIdentity{Kind: "router"}},
 		{"settled-input", "sent", eventIdentity{Kind: "topic", TopicID: "topic-2"}},
 		{"superseded-input", "superseded", eventIdentity{Kind: "topic", TopicID: "topic-2"}},
-		{"wrong-role", "pending", eventIdentity{Kind: "topic", TopicID: "current-issue"}},
-		{"future-input", "pending", eventIdentity{Kind: "issue", SessionBindingID: "future"}},
+		{"wrong-role", "pending", eventIdentity{Kind: "topic", TopicID: "current-ticket"}},
+		{"future-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "future"}},
 	} {
 		recipient, err := json.Marshal(event.recipient)
 		require.NoError(t, err)
@@ -83,9 +83,9 @@ func TestEventCandidates(t *testing.T) {
 	require.Equal(t, []eventCandidate{
 		{id: routerBindingID, role: "router"},
 		{id: "current-topic", role: "topic"},
-		{id: "stop-only", role: "issue", stop: true},
-		{id: "ready-issue", role: "issue", stop: true},
-		{id: "issue-with-input", role: "issue"},
+		{id: "stop-only", role: "ticket", stop: true},
+		{id: "ready-ticket", role: "ticket", stop: true},
+		{id: "ticket-with-input", role: "ticket"},
 		{id: "due", role: "topic"},
 		{id: "first-attempt", role: "topic"},
 	}, store.eventCandidates(ctx))
@@ -103,8 +103,8 @@ func TestEventCandidates(t *testing.T) {
 	_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET status='sent' WHERE status IN ('pending','dispatching')")
 	require.NoError(t, err)
 	require.Equal(t, []eventCandidate{
-		{id: "stop-only", role: "issue", stop: true},
-		{id: "ready-issue", role: "issue", stop: true},
+		{id: "stop-only", role: "ticket", stop: true},
+		{id: "ready-ticket", role: "ticket", stop: true},
 		{id: "due", role: "topic"},
 		{id: "first-attempt", role: "topic"},
 	}, store.eventCandidates(ctx))
@@ -137,7 +137,7 @@ func TestEventCandidates(t *testing.T) {
 
 func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
-		ID: "previous", Role: "issue", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "topic",
+		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "topic",
 		RuntimeRef: "agent", Model: "model", Effort: "medium",
 		Close: &BindingClose{Reusable: true},
 	}

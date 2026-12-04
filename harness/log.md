@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-05
+
+- [Superagent 测试分层](adr/0005-superagent-test-layers.md)中的引用回复示例使用 Ticket 表示 Topic 委派的工作。
+
 ## 2026-12-03
 
 - **v0.3.15** [Session 恢复](modules/service/session.md#恢复)接受仅本次附着使用的 `systemPrompt`。省略使用已保存的追加指令。

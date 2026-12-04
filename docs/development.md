@@ -121,7 +121,7 @@ its two Web-enabled Go fixtures once and runs the full browser suite.
 | --- | --- |
 | Component Testing | Unit and module contracts, including EventStore, MetaStore, and recording material audits. |
 | Component Integration Testing | Core and MASS delivery and recovery, Trigger integration including DWS cutover, bounded pressure, and massd's controlled smoke harness. |
-| System Testing | massd public entrypoints and strict protocol playback, Superagent Issue continuation by an Agent fixture, and the browser suite. |
+| System Testing | massd public entrypoints and strict protocol playback, Superagent Ticket continuation by an Agent fixture, and the browser suite. |
 
 Put component tests beside the code they exercise. Put component integration
 tests under `massd/tests/componentintegration`,

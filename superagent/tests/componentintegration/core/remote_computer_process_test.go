@@ -96,11 +96,11 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Len(t, queryTemplates(t, topic), 2)
 
 	for _, template := range []string{"default", "review"} {
-		request := corefixture.IssueInput(f.Dir, "make-remote-"+template)
+		request := corefixture.TicketInput(f.Dir, "make-remote-"+template)
 		request.Template, request.Start = template, true
-		work := mcpWork[core.WorkReceipt](t, topic, "create_issue", request)
+		work := mcpWork[core.WorkReceipt](t, topic, "create_ticket", request)
 		require.NotNil(t, work.SessionBinding)
-		binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
 		call := peer.next(t, "turn/start")
 		require.Equal(t, binding.SessionID, call.session)

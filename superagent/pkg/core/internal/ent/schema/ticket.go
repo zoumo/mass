@@ -8,10 +8,10 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Issue maps issues in core/schema/0029.sql.
-type Issue struct{ ent.Schema }
+// Ticket maps tickets in core/schema/0031.sql.
+type Ticket struct{ ent.Schema }
 
-func (Issue) Fields() []ent.Field {
+func (Ticket) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int64("id").StorageKey("seq"),
 		field.String("topic_id").Immutable(),
@@ -25,19 +25,19 @@ func (Issue) Fields() []ent.Field {
 	}
 }
 
-func (Issue) Annotations() []schema.Annotation {
+func (Ticket) Annotations() []schema.Annotation {
 	return []schema.Annotation{
-		entsql.Table("issues"),
+		entsql.Table("tickets"),
 		// SQLite generates the business ID, enforces the Topic foreign key, and indexes JSON status.
 		entsql.Skip(),
 	}
 }
 
-func (Issue) Indexes() []ent.Index {
+func (Ticket) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("topic_id", "number").Unique(),
-		index.Fields("topic_id", "created_at", "business_id").StorageKey("issues_topic"),
-		index.Fields("topic_id").StorageKey("issues_unfinished").
+		index.Fields("topic_id", "created_at", "business_id").StorageKey("tickets_topic"),
+		index.Fields("topic_id").StorageKey("tickets_unfinished").
 			Annotations(entsql.IndexWhere("json_extract(body,'$.status') NOT IN ('completed','canceled')")),
 	}
 }

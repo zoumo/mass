@@ -14,7 +14,7 @@
 .topic-feed summary:focus-visible { outline-offset: -3px }
 .topic-feed summary > svg { margin-top: 3px }
 .topic-msg-icon { color: var(--teal) }
-.topic-issue-icon { color: #a7bfdf }
+.topic-ticket-icon { color: #a7bfdf }
 .topic-chevron { color: var(--muted) }
 .topic-feed details[open] > summary .topic-chevron { transform: rotate(180deg) }
 .topic-row-meta { display: flex; gap: 12px; margin-bottom: 3px; color: var(--muted); font-size: 11px }

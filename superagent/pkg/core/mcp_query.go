@@ -20,11 +20,11 @@ func validIncludes(includes []string, allowed ...string) error {
 
 func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, raw []byte) (any, error) {
 	switch tool {
-	case "list_messages", "list_topics", "list_issues":
+	case "list_messages", "list_topics", "list_tickets":
 		return s.mcpList(ctx, b, tool, raw)
 	case "get_message":
-		if b.Role == "issue" {
-			return s.store.queryBoundIssue(ctx, b, "get_message", raw)
+		if b.Role == "ticket" {
+			return s.store.queryBoundTicket(ctx, b, "get_message", raw)
 		}
 		var q struct {
 			MessageID string   `json:"messageId"`
@@ -81,7 +81,7 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			delete(value, "pullRequests")
 		}
 		if slices.Contains(q.Include, "executionTemplates") {
-			value["executionTemplates"], err = json.Marshal(s.config.Sessions.Issue.templateSummaries())
+			value["executionTemplates"], err = json.Marshal(s.config.Sessions.Ticket.templateSummaries())
 			if err != nil {
 				return nil, err
 			}
@@ -93,19 +93,19 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 			}
 		}
 		return value, nil
-	case "get_issue":
-		if b.Role == "issue" {
-			value, err := s.store.queryBoundIssue(ctx, b, "get_issue", raw)
+	case "get_ticket":
+		if b.Role == "ticket" {
+			value, err := s.store.queryBoundTicket(ctx, b, "get_ticket", raw)
 			if err != nil {
 				return nil, err
 			}
 			receipt := value.(WorkReceipt)
-			receipt.Issue.Reports = nil
+			receipt.Ticket.Reports = nil
 			return receipt, nil
 		}
 		var q struct {
-			IssueID string   `json:"issueId"`
-			Include []string `json:"include,omitempty"`
+			TicketID string   `json:"ticketId"`
+			Include  []string `json:"include,omitempty"`
 		}
 		if err := decodeStrict(raw, &q); err != nil {
 			return nil, err
@@ -113,11 +113,11 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		if err := validIncludes(q.Include, "reports"); err != nil {
 			return nil, err
 		}
-		value, err := s.store.mcpRecord(ctx, b, "issues", q.IssueID)
+		value, err := s.store.mcpRecord(ctx, b, "tickets", q.TicketID)
 		if err != nil {
 			return nil, err
 		}
-		markMCPIssueTarget(ctx, q.IssueID)
+		markMCPTicketTarget(ctx, q.TicketID)
 		if !slices.Contains(q.Include, "reports") {
 			delete(value, "reports")
 		} else if value["reports"] == nil {
@@ -134,18 +134,18 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		return s.store.mcpRecord(ctx, b, "scheduled-tasks", q.ScheduledTaskID)
 	case "get_report":
 		var q struct {
-			IssueID  string `json:"issueId"`
+			TicketID string `json:"ticketId"`
 			ReportID string `json:"reportId"`
 		}
 		if err := decodeStrict(raw, &q); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(q.IssueID) == "" || strings.TrimSpace(q.ReportID) == "" {
-			return nil, problem("invalid_argument", "issueId and reportId are required")
+		if strings.TrimSpace(q.TicketID) == "" || strings.TrimSpace(q.ReportID) == "" {
+			return nil, problem("invalid_argument", "ticketId and reportId are required")
 		}
-		value, err := s.store.getIssueReport(ctx, q.IssueID, q.ReportID, &b, false)
+		value, err := s.store.getTicketReport(ctx, q.TicketID, q.ReportID, &b, false)
 		if err == nil {
-			markMCPIssueTarget(ctx, q.IssueID)
+			markMCPTicketTarget(ctx, q.TicketID)
 		}
 		return value, err
 	}
@@ -216,7 +216,7 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 		if r.Limit != nil {
 			q.Limit = *r.Limit
 		}
-	case "list_issues":
+	case "list_tickets":
 		var r struct {
 			Status string `json:"status,omitempty"`
 			Cursor string `json:"cursor,omitempty"`
@@ -226,9 +226,9 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 			return nil, err
 		}
 		if r.Status != "" && !slices.Contains([]string{"pending", "active", "blocked", "completed", "canceled"}, r.Status) {
-			return nil, problem("invalid_argument", "invalid Issue status")
+			return nil, problem("invalid_argument", "invalid Ticket status")
 		}
-		q = QueryRequest{Collection: "issues", status: r.Status, Cursor: r.Cursor, Limit: 50}
+		q = QueryRequest{Collection: "tickets", status: r.Status, Cursor: r.Cursor, Limit: 50}
 		if r.Limit != nil {
 			q.Limit = *r.Limit
 		}
@@ -237,14 +237,14 @@ func (s *Server) mcpList(ctx context.Context, b SessionBinding, tool string, raw
 	if err != nil {
 		return nil, err
 	}
-	if tool == "list_issues" {
+	if tool == "list_tickets" {
 		for i, raw := range page.Items {
-			var issue map[string]json.RawMessage
-			if json.Unmarshal(raw, &issue) != nil {
+			var ticket map[string]json.RawMessage
+			if json.Unmarshal(raw, &ticket) != nil {
 				return nil, storageError()
 			}
-			delete(issue, "reports")
-			page.Items[i], err = json.Marshal(issue)
+			delete(ticket, "reports")
+			page.Items[i], err = json.Marshal(ticket)
 			if err != nil {
 				return nil, err
 			}

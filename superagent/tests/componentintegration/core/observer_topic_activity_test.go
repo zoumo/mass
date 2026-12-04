@@ -20,7 +20,7 @@ type topicEvent struct {
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	At         string `json:"at"`
-	IssueID    string `json:"issueId"`
+	TicketID   string `json:"ticketId"`
 	MessageID  string `json:"messageId"`
 	Actor      string `json:"actor"`
 	Title      string `json:"title"`
@@ -72,10 +72,10 @@ func TestObserverTopicActivityWatermark(t *testing.T) {
 		insert(`INSERT INTO topics(created_at,body,creation_key,creation_digest)
  VALUES(?2,json_object('id',?1,'status','active','title',?1,'createdAt',?2),?1,'')`, topic, at)
 	}
-	insert(`INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-t1',1,?1,
- json_object('id','mass-t1-i1','topicId','mass-t1','title','Older snapshot','status','completed','createdAt',?1,'updatedAt',?2,'goalRevision',4),'a','')`, at, updated)
-	insert(`INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-t1',2,?1,
- json_object('id','mass-t1-i2','topicId','mass-t1','title','Issue B','status','pending','createdAt',?1,'updatedAt',?1),'b','')`, at)
+	insert(`INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-t1',1,?1,
+ json_object('id','mass-t1-t1','topicId','mass-t1','title','Older snapshot','status','completed','createdAt',?1,'updatedAt',?2,'goalRevision',4),'a','')`, at, updated)
+	insert(`INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest) VALUES('mass-t1',2,?1,
+ json_object('id','mass-t1-t2','topicId','mass-t1','title','Ticket B','status','pending','createdAt',?1,'updatedAt',?1),'b','')`, at)
 	addEvent := func(id string) {
 		insert(`INSERT INTO internal_events(event_id,kind,created_at,sender,recipient,refs,status)
  VALUES(?1,'routed_message',?2,'{"kind":"router"}','{"kind":"topic","topic_id":"mass-t1"}',
@@ -85,7 +85,7 @@ func TestObserverTopicActivityWatermark(t *testing.T) {
 	query := "topicId=mass-t1&limit=1"
 	first, token := topicEvents(t, p, query)
 	require.Len(t, first, 1)
-	require.Equal(t, "issue_snapshot", first[0].Kind)
+	require.Equal(t, "ticket_snapshot", first[0].Kind)
 	require.Empty(t, first[0].Actor)
 	require.NotEmpty(t, token)
 	for _, wrong := range []string{"topicId=mass-t2", "topicId=mass-t1&filter=message", "topicId=mass-t1&order=oldest"} {
@@ -102,17 +102,17 @@ func TestObserverTopicActivityWatermark(t *testing.T) {
 		token = cursor
 	}
 	require.Len(t, all, 4)
-	require.Equal(t, []string{"routed_message", "issue_created", "issue_created"}, []string{all[1].Kind, all[2].Kind, all[3].Kind})
-	require.Equal(t, "mass-t1-i2", all[2].IssueID)
-	require.Equal(t, "mass-t1-i1", all[3].IssueID)
+	require.Equal(t, []string{"routed_message", "ticket_created", "ticket_created"}, []string{all[1].Kind, all[2].Kind, all[3].Kind})
+	require.Equal(t, "mass-t1-t2", all[2].TicketID)
+	require.Equal(t, "mass-t1-t1", all[3].TicketID)
 	require.Empty(t, all[2].MessageID)
 	require.Equal(t, "router", all[1].Actor)
 	require.Equal(t, "sent", all[1].Status)
 	msg, _ := topicEvents(t, p, "topicId=mass-t1&filter=message")
 	require.Len(t, msg, 2)
-	issues, _ := topicEvents(t, p, "topicId=mass-t1&filter=issue")
-	require.Len(t, issues, 3)
-	for _, row := range issues {
+	tickets, _ := topicEvents(t, p, "topicId=mass-t1&filter=ticket")
+	require.Len(t, tickets, 3)
+	for _, row := range tickets {
 		require.NotEqual(t, "completion", row.Kind)
 		require.NotEqual(t, "goal_notification", row.Kind)
 		require.Empty(t, row.MessageID)
@@ -143,23 +143,23 @@ func TestObserverTopicActivitySavedActions(t *testing.T) {
 	d := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("activity-saved", []string{m.MessageID}, f.Dir))
 	topic := corefixture.WaitBinding(t, p, "topic", d.Targets[0].TopicID, "ready")
 	token := corefixture.RoleToken(t, f, topic)
-	created := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", corefixture.IssueInput(f.Dir, "activity-saved"))
-	b := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "hold", IssueID: created.Issue.ID, ExpectedRevision: created.Issue.Revision, Add: []core.BlockerInput{corefixture.Human("review needed")},
+	created := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", corefixture.TicketInput(f.Dir, "activity-saved"))
+	b := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_blockers", core.UpdateBlockersRequest{
+		OperationID: "hold", TicketID: created.Ticket.ID, ExpectedRevision: created.Ticket.Revision, Add: []core.BlockerInput{corefixture.Human("review needed")},
 	})
-	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_update_blockers", core.UpdateBlockersRequest{OperationID: "resolve", IssueID: b.Issue.ID, ExpectedRevision: b.Issue.Revision, UnblockedStatus: "pending", Resolve: []core.BlockerResolution{{BlockerID: b.Issue.Blockers[0].ID, Reason: "review recorded"}}})
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_cancel", corefixture.IssueLifecycle("cancel", resolved.Issue))
-	corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_reopen", corefixture.IssueLifecycle("reopen", canceled.Issue))
-	got, _ := topicEvents(t, p, "topicId="+topic.OwnerID+"&filter=issue")
+	resolved := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_blockers", core.UpdateBlockersRequest{OperationID: "resolve", TicketID: b.Ticket.ID, ExpectedRevision: b.Ticket.Revision, UnblockedStatus: "pending", Resolve: []core.BlockerResolution{{BlockerID: b.Ticket.Blockers[0].ID, Reason: "review recorded"}}})
+	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_cancel", corefixture.TicketLifecycle("cancel", resolved.Ticket))
+	corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_reopen", corefixture.TicketLifecycle("reopen", canceled.Ticket))
+	got, _ := topicEvents(t, p, "topicId="+topic.OwnerID+"&filter=ticket")
 	kinds := []string{}
 	for _, event := range got {
 		kinds = append(kinds, event.Kind)
-		require.Equal(t, created.Issue.ID, event.IssueID)
+		require.Equal(t, created.Ticket.ID, event.TicketID)
 		require.Equal(t, "topic", event.Actor)
 		require.Empty(t, event.MessageID)
 	}
-	require.Equal(t, []string{"reopening", "cancellation", "blocker_resolved", "issue_created"}, kinds)
-	cli := corefixture.Command(t.Context(), corefixture.BuildCoreWithGates(t), "observe", "topic-activity", topic.OwnerID, "--filter", "issue", "--endpoint", p.Endpoint)
+	require.Equal(t, []string{"reopening", "cancellation", "blocker_resolved", "ticket_created"}, kinds)
+	cli := corefixture.Command(t.Context(), corefixture.BuildCoreWithGates(t), "observe", "topic-activity", topic.OwnerID, "--filter", "ticket", "--endpoint", p.Endpoint)
 	body, err := cli.Output()
 	require.NoError(t, err)
 	var actual struct{ Items []topicEvent }
@@ -178,59 +178,59 @@ func TestObserverReportNotifications(t *testing.T) {
 		_, err := db.ExecContext(t.Context(), query, args...)
 		require.NoError(t, err)
 	}
-	const topic, issue, at = "mass-t1", "mass-t1-i1", "2025-01-01T00:00:00.000000000Z"
+	const topic, ticket, at = "mass-t1", "mass-t1-t1", "2025-01-01T00:00:00.000000000Z"
 	exec(`INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES (?,'{}','one',''),(?,'{}','two','')`, at, at)
-	exec(`INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
- VALUES(?,1,?,'{"title":"Report history","reports":[]}','issue','')`, topic, at)
-	add := func(n int, kind, status, recipient, refIssue, refReport, refKind string, historical bool) {
+	exec(`INSERT INTO tickets(topic_id,number,created_at,body,creation_key,creation_digest)
+ VALUES(?,1,?,'{"title":"Report history","reports":[]}','ticket','')`, topic, at)
+	add := func(n int, kind, status, recipient, refTicket, refReport, refKind string, historical bool) {
 		t.Helper()
-		id, event := fmt.Sprintf("%s-r%d", issue, n), fmt.Sprintf("event-%d", n)
+		id, event := fmt.Sprintf("%s-r%d", ticket, n), fmt.Sprintf("event-%d", n)
 		report := core.Report{
-			ID: id, IssueID: issue, TopicID: topic, SessionBindingID: "binding", Revision: 1,
+			ID: id, TicketID: ticket, TopicID: topic, SessionBindingID: "binding", Revision: 1,
 			Kind: "progress", Summary: "Summary " + id, Details: "Private details", CreatedAt: at, EventID: event, Historical: historical,
 		}
 		raw, err := json.Marshal(report)
 		require.NoError(t, err)
-		exec(`UPDATE issues SET body=json_insert(body,'$.reports[#]',json(?)) WHERE id=?`, string(raw), issue)
+		exec(`UPDATE tickets SET body=json_insert(body,'$.reports[#]',json(?)) WHERE id=?`, string(raw), ticket)
 		if refReport == "" {
 			refReport = id
 		}
 		exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
- VALUES(?,?,'{"kind":"issue"}',json_object('kind','topic','topic_id',?),json_array(json_object('kind',?,'issue_id',?,'id',?,'goal_revision',1)),?,?)`,
-			event, kind, recipient, refKind, refIssue, refReport, at, status)
+ VALUES(?,?,'{"kind":"ticket"}',json_object('kind','topic','topic_id',?),json_array(json_object('kind',?,'ticket_id',?,'id',?,'goal_revision',1)),?,?)`,
+			event, kind, recipient, refKind, refTicket, refReport, at, status)
 	}
-	add(1, "report_submitted", "pending", topic, issue, "", "report", false)
-	add(2, "context_supplement", "superseded", topic, issue, "", "report", true)
-	add(3, "context_supplement", "sent", topic, issue, "", "issue", true)
-	add(4, "report_submitted", "sent", "mass-t2", issue, "", "report", false)
-	add(5, "report_submitted", "sent", topic, "mass-t1-i2", "", "report", false)
-	add(6, "report_submitted", "sent", topic, issue, issue+"-r1", "report", false)
+	add(1, "report_submitted", "pending", topic, ticket, "", "report", false)
+	add(2, "context_supplement", "superseded", topic, ticket, "", "report", true)
+	add(3, "context_supplement", "sent", topic, ticket, "", "ticket", true)
+	add(4, "report_submitted", "sent", "mass-t2", ticket, "", "report", false)
+	add(5, "report_submitted", "sent", topic, "mass-t1-t2", "", "report", false)
+	add(6, "report_submitted", "sent", topic, ticket, ticket+"-r1", "report", false)
 	// A second event that references the same Report cannot replace its saved event ID.
 	exec(`INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status)
  SELECT 'duplicate',kind,sender,recipient,refs,created_at,'sent' FROM internal_events WHERE event_id='event-1'`)
-	activityQuery := "topicId=" + topic + "&filter=issue&limit=1"
+	activityQuery := "topicId=" + topic + "&filter=ticket&limit=1"
 	activity, activityCursor := topicEvents(t, p, activityQuery)
 	require.Len(t, activity, 1)
-	require.Equal(t, issue+"-r2", activity[0].ReportID)
+	require.Equal(t, ticket+"-r2", activity[0].ReportID)
 	require.True(t, activity[0].Historical)
 	require.NotEmpty(t, activityCursor)
 	timeline, timelineCursor := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}, "limit": {"1"}})
 	require.Len(t, timeline, 1)
-	require.Equal(t, "report/"+issue+"-r2", timeline[0].ID)
+	require.Equal(t, "report/"+ticket+"-r2", timeline[0].ID)
 	require.NotEmpty(t, timelineCursor)
-	add(7, "report_submitted", "sent", topic, issue, "", "report", false)
+	add(7, "report_submitted", "sent", topic, ticket, "", "report", false)
 	rest, _ := topicEvents(t, p, activityQuery+"&cursor="+url.QueryEscape(activityCursor))
 	require.Len(t, rest, 1)
-	require.Equal(t, "report_submitted/"+issue+"-r1/"+at, rest[0].ID)
-	require.Equal(t, issue, rest[0].IssueID)
-	require.Equal(t, "Summary "+issue+"-r1", rest[0].Summary)
+	require.Equal(t, "report_submitted/"+ticket+"-r1/"+at, rest[0].ID)
+	require.Equal(t, ticket, rest[0].TicketID)
+	require.Equal(t, "Summary "+ticket+"-r1", rest[0].Summary)
 	tail, end := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}, "limit": {"1"}, "cursor": {timelineCursor}})
 	require.Empty(t, end)
 	require.Len(t, tail, 1)
-	require.Equal(t, issue+"-r1", tail[0].ReportID)
+	require.Equal(t, ticket+"-r1", tail[0].ReportID)
 	visible, _ := conversationPage(t, p, url.Values{"topicId": {topic}, "filter": {"report"}})
 	require.Len(t, visible, 3)
-	require.Equal(t, issue+"-r7", visible[0].ReportID)
+	require.Equal(t, ticket+"-r7", visible[0].ReportID)
 	other, _ := conversationPage(t, p, url.Values{"topicId": {"mass-t2"}, "filter": {"report"}})
 	require.Empty(t, other)
 	for _, tc := range []struct{ cursor, path string }{

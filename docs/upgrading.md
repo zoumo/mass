@@ -4,6 +4,13 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Cut over to Tickets
+
+Core schema 31 stores delegated work in Tickets. Stop the previous Core, preserve
+its data directory, and configure a new empty `dataDir`. Move the child Session
+profile from `sessions.issue` to `sessions.ticket` and start Core. Check the
+Router binding and the Topic and Ticket role profiles before resuming intake.
+
 ## Cut over to structured capabilities and tools
 
 Start the new release with empty MASS and Core data directories. Keep the old

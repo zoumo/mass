@@ -27,7 +27,7 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 	endpoint := server.Endpoint()
 	topic := initializeCUA(t, endpoint, "topic")
 	topic2 := initializeCUA(t, endpoint, "topic")
-	issue := initializeCUA(t, endpoint, "issue")
+	ticket := initializeCUA(t, endpoint, "ticket")
 
 	bash := callCUAProcess(t, endpoint, "topic", topic, "space_bash", map[string]any{"command": "printf ok"})
 	require.False(t, bash.IsError, "%+v", bash.Content[0].(*mcp.TextContent).Text)
@@ -40,7 +40,7 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 	sessions := []sessionProcess{
 		{name: "first-topic", role: "topic", session: topic},
 		{name: "second-topic", role: "topic", session: topic2},
-		{name: "issue", role: "issue", session: issue},
+		{name: "ticket", role: "ticket", session: ticket},
 	}
 	for i := range sessions {
 		sessions[i].handle = startCUATestPTY(t, endpoint, sessions[i].role, sessions[i].session)
@@ -69,7 +69,7 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 			})
 		}
 	})
-	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "issue", topic, "")
+	status, _, _ := sendCUA(t, endpoint, http.MethodDelete, "ticket", topic, "")
 	require.Equal(t, http.StatusForbidden, status)
 	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "topic", topic, "")
 	require.Equal(t, http.StatusNoContent, status, "%s", body)
@@ -82,7 +82,7 @@ func TestCUAHTTPNativeProcesses(t *testing.T) {
 	require.Equal(t, sessions[1].tag, waitForRelayProcess(t, fixture.exited))
 	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "topic", topic2, cuaInitializeRequest)
 	require.Equal(t, http.StatusConflict, status)
-	result := callCUAProcess(t, endpoint, "issue", issue, "pty_read", map[string]any{
+	result := callCUAProcess(t, endpoint, "ticket", ticket, "pty_read", map[string]any{
 		"handle": sessions[2].handle, "cursor": 0, "wait_ms": 0,
 	})
 	require.False(t, result.IsError, "%+v", result.Content[0].(*mcp.TextContent).Text)

@@ -28,7 +28,7 @@ const (
 )
 
 type WatchdogDelivery struct {
-	IssueID      string    `json:"issueId"`
+	TicketID     string    `json:"ticketId"`
 	TopicID      string    `json:"topicId"`
 	GoalRevision int       `json:"goalRevision"`
 	ReportID     string    `json:"reportId"`
@@ -286,7 +286,7 @@ func (s *Server) watchdogLoop(ctx context.Context) {
 			Judgment: result.Judgment, Recommendation: result.Recommendation, ReleaseUnconfirmed: result.ReleaseUnconfirmed,
 		}
 		if result.WatchdogDelivery != nil {
-			check.TopicID, check.IssueID = result.TopicID, result.IssueID
+			check.TopicID, check.TicketID = result.TopicID, result.TicketID
 		}
 		s.watchdogMu.Lock()
 		s.watchdogStatus.Latest = &check

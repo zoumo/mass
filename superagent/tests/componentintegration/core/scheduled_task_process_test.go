@@ -165,7 +165,7 @@ func TestScheduledTaskTopicMCPAndNativeDelivery(t *testing.T) {
 	mcpWorkError(t, topic, "get_scheduled_task", "not_found", corefixture.ScheduledTaskGetArgs(task.ID))
 	require.Len(t, listTopicScheduledTasks(t, topic), 1)
 	require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, task.ID))
-	require.Empty(t, issueBindings(t, p))
+	require.Empty(t, ticketBindings(t, p))
 
 	taskTraces := observedTraces(t, p, "trigger-messages", message.ID)
 	require.Len(t, taskTraces, 1)

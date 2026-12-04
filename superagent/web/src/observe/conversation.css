@@ -51,7 +51,7 @@
 .conversation-workspace [data-actor=router] { --actor: #c4a8ff }
 .conversation-workspace [data-actor=core] { --actor: #a8c9ff }
 .conversation-workspace [data-actor=topic] { --actor: var(--teal) }
-.conversation-workspace [data-actor=issue-session] { --actor: #f4ca80 }
+.conversation-workspace [data-actor=ticket-session] { --actor: #f4ca80 }
 .conversation-thread {
   display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; padding: 0 5px;
   color: #b7d3fb; background: #152337; border: 1px solid #31455f; border-radius: 5px; overflow-wrap: anywhere;
@@ -71,9 +71,9 @@
 .conversation-links { display: flex; flex-direction: column; gap: 4px }
 .conversation-references { display: grid; gap: 5px; margin: 6px 0 0; overflow-wrap: anywhere }
 .conversation-muted { color: var(--muted); font-size: 12px }
-.conversation-issues a { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #142030 }
-.conversation-issues a:hover { border-color: var(--teal) }
-.conversation-issues small { color: var(--muted) }
+.conversation-tickets a { display: grid; gap: 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #142030 }
+.conversation-tickets a:hover { border-color: var(--teal) }
+.conversation-tickets small { color: var(--muted) }
 .conversation-workspace .read-error { margin: 8px }
 @media (max-width: 1120px) {
   .conversation-workspace { grid-template-columns: minmax(175px, .8fr) minmax(0, 2fr) minmax(172px, .8fr); gap: 10px }

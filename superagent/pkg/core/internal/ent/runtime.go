@@ -4,11 +4,11 @@ package ent
 
 import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/internalevent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/schema"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 )
 
@@ -22,16 +22,6 @@ func init() {
 	internaleventDescRefs := internaleventFields[6].Descriptor()
 	// internalevent.DefaultRefs holds the default value on creation for the refs field.
 	internalevent.DefaultRefs = internaleventDescRefs.Default.(string)
-	issueFields := schema.Issue{}.Fields()
-	_ = issueFields
-	// issueDescNumber is the schema descriptor for number field.
-	issueDescNumber := issueFields[2].Descriptor()
-	// issue.NumberValidator is a validator for the "number" field. It is called by the builders before save.
-	issue.NumberValidator = issueDescNumber.Validators[0].(func(int64) error)
-	// issueDescReportCreations is the schema descriptor for report_creations field.
-	issueDescReportCreations := issueFields[8].Descriptor()
-	// issue.DefaultReportCreations holds the default value on creation for the report_creations field.
-	issue.DefaultReportCreations = issueDescReportCreations.Default.(string)
 	scheduledtaskFields := schema.ScheduledTask{}.Fields()
 	_ = scheduledtaskFields
 	// scheduledtaskDescTopicGeneration is the schema descriptor for topic_generation field.
@@ -50,10 +40,20 @@ func init() {
 	threadDescSubscriptions := threadFields[6].Descriptor()
 	// thread.DefaultSubscriptions holds the default value on creation for the subscriptions field.
 	thread.DefaultSubscriptions = threadDescSubscriptions.Default.(string)
+	ticketFields := schema.Ticket{}.Fields()
+	_ = ticketFields
+	// ticketDescNumber is the schema descriptor for number field.
+	ticketDescNumber := ticketFields[2].Descriptor()
+	// ticket.NumberValidator is a validator for the "number" field. It is called by the builders before save.
+	ticket.NumberValidator = ticketDescNumber.Validators[0].(func(int64) error)
+	// ticketDescReportCreations is the schema descriptor for report_creations field.
+	ticketDescReportCreations := ticketFields[8].Descriptor()
+	// ticket.DefaultReportCreations holds the default value on creation for the report_creations field.
+	ticket.DefaultReportCreations = ticketDescReportCreations.Default.(string)
 	topicFields := schema.Topic{}.Fields()
 	_ = topicFields
-	// topicDescIssueNumber is the schema descriptor for issue_number field.
-	topicDescIssueNumber := topicFields[6].Descriptor()
-	// topic.DefaultIssueNumber holds the default value on creation for the issue_number field.
-	topic.DefaultIssueNumber = topicDescIssueNumber.Default.(int64)
+	// topicDescTicketNumber is the schema descriptor for ticket_number field.
+	topicDescTicketNumber := topicFields[6].Descriptor()
+	// topic.DefaultTicketNumber holds the default value on creation for the ticket_number field.
+	topic.DefaultTicketNumber = topicDescTicketNumber.Default.(int64)
 }

@@ -31,30 +31,30 @@ type StopObservation struct {
 	StopReason string `json:"stopReason,omitempty"`
 }
 
-func retireIssueBinding(ctx context.Context, tx *sql.Tx, issue Issue, at string, cancel bool) (SessionBinding, error) {
-	b, err := loadIssueBinding(ctx, tx, issue.CurrentSessionBindingID)
+func retireTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, at string, cancel bool) (SessionBinding, error) {
+	b, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
 	if err != nil {
 		return b, err
 	}
-	if b.State == "revoked" || b.OwnerID != issue.ID || b.TopicID != issue.TopicID {
-		return b, problem("stale_binding", "Issue Session no longer owns the current Issue")
+	if b.State == "revoked" || b.OwnerID != ticket.ID || b.TopicID != ticket.TopicID {
+		return b, problem("stale_binding", "Ticket Session no longer owns the current Ticket")
 	}
 	var dispatched bool
 	if b.Close == nil {
-		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE `+eventRecipientKind+`='issue' AND `+eventRecipientOwner+`=?
+		err = tx.QueryRowContext(ctx, `SELECT ? OR EXISTS (SELECT 1 FROM internal_events WHERE `+eventRecipientKind+`='ticket' AND `+eventRecipientOwner+`=?
  AND status IN ('dispatching','sent'))`, cancel, b.ID).Scan(&dispatched)
 		if err != nil {
 			return b, storageError()
 		}
 	}
-	if err := supersedeIssueBindingEvents(ctx, tx, b.ID); err != nil {
+	if err := supersedeTicketBindingEvents(ctx, tx, b.ID); err != nil {
 		return b, err
 	}
 	if dispatched {
 		b.Stop = &StopRequest{Status: "requested", RequestedAt: at, WorkState: "unknown"}
 	}
 	b.State, b.NextAttemptAt = "revoked", ""
-	b.RetiredAt, b.RetiredGoalRevision = at, issue.RequirementsRevision
+	b.RetiredAt, b.RetiredGoalRevision = at, ticket.RequirementsRevision
 	if observation := b.WorkObservation; observation != nil && observation.inProgress() {
 		observation.loseContinuity("session_binding_retired")
 	}
@@ -68,7 +68,7 @@ func recoverStops(ctx context.Context, tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT body FROM session_bindings WHERE role='issue'
+	rows, err := tx.QueryContext(ctx, `SELECT body FROM session_bindings WHERE role='ticket'
  AND json_extract(body,'$.stop.workState')='unknown'
  AND json_extract(body,'$.stop.receipt.result')='noActiveWork'`)
 	if err != nil {
@@ -213,7 +213,7 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 
 func settleEndedStop(b SessionBinding, stop *StopRequest) bool {
 	o := b.WorkObservation
-	if b.Role != "issue" || stop == nil || stop.Status != "observed" || stop.Receipt == nil || stop.Receipt.Result != "noActiveWork" ||
+	if b.Role != "ticket" || stop == nil || stop.Status != "observed" || stop.Receipt == nil || stop.Receipt.Result != "noActiveWork" ||
 		o == nil || o.State != "ended" || !o.Continuous || o.End == nil || o.End.EventID == "" ||
 		o.SessionBindingID != b.ID || o.Generation != b.Generation || o.SessionID != b.SessionID || o.SessionUID != b.SessionUID {
 		return false

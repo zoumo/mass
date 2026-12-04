@@ -30,7 +30,7 @@ func (r eventIdentity) valid() bool {
 		return r.TopicID == "" && r.SessionBindingID == ""
 	case "topic":
 		return r.TopicID != "" && len(r.TopicID) <= 512 && r.SessionBindingID == ""
-	case "issue":
+	case "ticket":
 		return r.SessionBindingID != "" && len(r.SessionBindingID) <= 512 && r.TopicID == ""
 	default:
 		return false
@@ -40,7 +40,7 @@ func (r eventIdentity) valid() bool {
 type eventReference struct {
 	Kind         string `json:"kind"`
 	ID           string `json:"id"`
-	IssueID      string `json:"issue_id,omitempty"`
+	TicketID     string `json:"ticket_id,omitempty"`
 	GoalRevision int    `json:"goal_revision,omitempty"`
 }
 
@@ -59,16 +59,16 @@ type internalEvent struct {
 	Body      json.RawMessage    `json:"body,omitempty"`
 	Refs      []eventReference   `json:"refs,omitempty"`
 	// Optional facts on the copy used for dispatch.
-	truncated           bool
-	threadID            string
-	routing             json.RawMessage
-	quotedReply         json.RawMessage
-	topic               *Topic
-	issue               *Issue
-	report              *Report
-	reportIssueRevision int
-	messageContent      []eventMessageContent
-	replyInstruction    string
+	truncated            bool
+	threadID             string
+	routing              json.RawMessage
+	quotedReply          json.RawMessage
+	topic                *Topic
+	ticket               *Ticket
+	report               *Report
+	reportTicketRevision int
+	messageContent       []eventMessageContent
+	replyInstruction     string
 }
 
 type messageContentReference struct {
@@ -94,15 +94,15 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 		refKind = "report"
 	case "outbox_failed":
 		refKind = "outbox"
-	case issueSessionUpdateKind:
+	case ticketSessionUpdateKind:
 		bodyKeys = []string{"materials"}
 	case contextSupplement:
 		switch d.Recipient.Kind {
-		case "issue":
+		case "ticket":
 			bodyKeys = []string{"materials"}
 		case "topic":
 			refKind = "report"
-			bodyKeys = []string{"type", "dependencyIssueId", "dependentIssueIds", "recovery", "previousStatus", "status"}
+			bodyKeys = []string{"type", "dependencyTicketId", "dependentTicketIds", "recovery", "previousStatus", "status"}
 		}
 	}
 	if refKind != "" {
@@ -125,7 +125,7 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	if d.replyInstruction != "" {
 		event["replyInstruction"] = d.replyInstruction
 	}
-	if d.Content != nil && (d.Kind == routedMessageKind || d.Kind == issueSessionUpdateKind || d.Kind == contextSupplement ||
+	if d.Content != nil && (d.Kind == routedMessageKind || d.Kind == ticketSessionUpdateKind || d.Kind == contextSupplement ||
 		d.Kind == routeRequestKind) {
 		event["content"] = d.Content
 	}
@@ -149,14 +149,14 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 			"status": d.topic.Status, "revision": d.topic.Revision,
 		}
 	}
-	if d.issue != nil {
-		issue := *d.issue
-		issue.promptEventKind = d.Kind
-		raw, err := issue.MarshalAgentPromptJSON()
+	if d.ticket != nil {
+		ticket := *d.ticket
+		ticket.promptEventKind = d.Kind
+		raw, err := ticket.MarshalAgentPromptJSON()
 		if err != nil {
 			return nil, err
 		}
-		event["issue"] = json.RawMessage(raw)
+		event["ticket"] = json.RawMessage(raw)
 	}
 	if d.report != nil {
 		raw, err := d.report.MarshalAgentPromptJSON()
@@ -245,13 +245,13 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipi
 	case "topic":
 		_, err := readTopic(ctx, tx, r.TopicID)
 		return err
-	case "issue":
-		binding, err := loadIssueBinding(ctx, tx, r.SessionBindingID)
+	case "ticket":
+		binding, err := loadTicketBinding(ctx, tx, r.SessionBindingID)
 		if err != nil {
 			return err
 		}
 		if recipient {
-			_, err = issueForBinding(ctx, tx, binding)
+			_, err = ticketForBinding(ctx, tx, binding)
 			return err
 		}
 	}
@@ -307,15 +307,15 @@ func supersedeInternalEvent(ctx context.Context, tx *sql.Tx, id string) error {
 		SetStatus(internalevent.StatusSuperseded).Exec(ctx)
 }
 
-func supersedeIssueBindingEvents(ctx context.Context, tx *sql.Tx, sessionBindingID string) error {
+func supersedeTicketBindingEvents(ctx context.Context, tx *sql.Tx, sessionBindingID string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE internal_events SET status='superseded'
- WHERE `+eventRecipientKind+`='issue' AND `+eventRecipientOwner+`=? AND status IN ('pending','dispatching')`, sessionBindingID)
+ WHERE `+eventRecipientKind+`='ticket' AND `+eventRecipientOwner+`=? AND status IN ('pending','dispatching')`, sessionBindingID)
 	return err
 }
 
 func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT `+eventRecipientOwner+` FROM internal_events
- WHERE `+eventRecipientKind+`='issue' AND status IN ('pending','dispatching')`)
+ WHERE `+eventRecipientKind+`='ticket' AND status IN ('pending','dispatching')`)
 	if err != nil {
 		return err
 	}
@@ -332,11 +332,11 @@ func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	for _, id := range ids {
-		err := checkEventIdentity(ctx, tx, eventIdentity{Kind: "issue", SessionBindingID: id}, true)
+		err := checkEventIdentity(ctx, tx, eventIdentity{Kind: "ticket", SessionBindingID: id}, true)
 		switch errorCode(err) {
 		case "":
 		case "not_found", "stale_binding":
-			if err := supersedeIssueBindingEvents(ctx, tx, id); err != nil {
+			if err := supersedeTicketBindingEvents(ctx, tx, id); err != nil {
 				return err
 			}
 		default:

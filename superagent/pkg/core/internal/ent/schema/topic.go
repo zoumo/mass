@@ -8,7 +8,7 @@ import (
 	"entgo.io/ent/schema/index"
 )
 
-// Topic maps topics in core/schema/0029.sql.
+// Topic maps topics in core/schema/0031.sql.
 type Topic struct{ ent.Schema }
 
 func (Topic) Fields() []ent.Field {
@@ -19,14 +19,14 @@ func (Topic) Fields() []ent.Field {
 		field.Bytes("body"),
 		field.String("creation_key").Unique().Immutable(),
 		field.String("creation_digest").Immutable(),
-		field.Int64("issue_number").Default(0),
+		field.Int64("ticket_number").Default(0),
 	}
 }
 
 func (Topic) Annotations() []schema.Annotation {
 	return []schema.Annotation{
 		entsql.Table("topics"),
-		// SQLite generates the business ID and increments the Issue number in place.
+		// SQLite generates the business ID and increments the Ticket number in place.
 		entsql.Skip(),
 	}
 }

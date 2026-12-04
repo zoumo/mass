@@ -13,7 +13,7 @@ type CoreStatus struct {
 	SchemaVersion       int            `json:"schemaVersion"`
 	Router              string         `json:"router"`
 	TopicStates         map[string]int `json:"topicStates"`
-	IssueStates         map[string]int `json:"issueStates"`
+	TicketStates        map[string]int `json:"ticketStates"`
 	EventStates         map[string]int `json:"eventStates"`
 	OutboxStates        map[string]int `json:"outboxStates"`
 	ScheduledTaskStates map[string]int `json:"scheduledTaskStates"`
@@ -39,7 +39,7 @@ func (s *Store) observerHealth(ctx context.Context) (CoreStatus, error) {
 		query  string
 	}{
 		{&health.TopicStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM topics GROUP BY state`},
-		{&health.IssueStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM issues GROUP BY state`},
+		{&health.TicketStates, `SELECT json_extract(body,'$.status') AS state,count(*) FROM tickets GROUP BY state`},
 		{&health.EventStates, `SELECT status,count(*) FROM internal_events GROUP BY status`},
 		{&health.OutboxStates, `SELECT status AS state,count(*) FROM outbox GROUP BY status`},
 		{&health.ScheduledTaskStates, `SELECT status,count(*) FROM scheduled_tasks WHERE deleted_at IS NULL GROUP BY status`},
@@ -80,12 +80,12 @@ func observerListProjection(kind, full string) string {
 	case "outbox":
 		return `json_set(json_remove(` + full + `,'$.content'), '$.preview',
  substr(COALESCE(json_extract(outbox.content,'$.data.text'),json_extract(outbox.content,'$.data.prompt')),1,240))`
-	case "issues":
+	case "tickets":
 		return `json_remove(` + full + `,'$.goal','$.materials','$.reports','$.resolvedBlockers')`
 	case "session-bindings":
 		return `json_remove(` + full + `,'$.startup.payload','$.startup.receipt','$.startup.content','$.reminder.payload','$.reminder.receipt','$.reminder.content')`
 	case "internal-events":
-		return `json_set(json_remove(` + full + `,'$.body','$.content'),'$.goalUpdate',json(CASE WHEN kind='issue_session_update' AND event_id GLOB 'goal-update_*' THEN 'true' ELSE 'false' END))`
+		return `json_set(json_remove(` + full + `,'$.body','$.content'),'$.goalUpdate',json(CASE WHEN kind='ticket_session_update' AND event_id GLOB 'goal-update_*' THEN 'true' ELSE 'false' END))`
 	default:
 		return full
 	}
@@ -108,11 +108,11 @@ func workNotificationProjection(table, field string) string {
 	return "(SELECT " + internalEventProjection + " FROM internal_events WHERE event_id=json_extract(" + table + ".body,'$." + field + "'))"
 }
 
-// report.value is an element of the selected Issue's reports array.
-func issueReportProjection(binding *SessionBinding, trace bool) string {
+// report.value is an element of the selected Ticket's reports array.
+func ticketReportProjection(binding *SessionBinding, trace bool) string {
 	report := `json_set(json_remove(report.value,'$.sequence'),'$.current',json(CASE WHEN
- report.value->>'$.historical'=0 AND report.value->>'$.sessionBindingId'=issues.body->>'$.currentSessionBindingId'
- AND report.value->>'$.goalRevision'=issues.body->>'$.goalRevision' THEN 'true' ELSE 'false' END))`
+ report.value->>'$.historical'=0 AND report.value->>'$.sessionBindingId'=tickets.body->>'$.currentSessionBindingId'
+ AND report.value->>'$.goalRevision'=tickets.body->>'$.goalRevision' THEN 'true' ELSE 'false' END))`
 	if binding != nil {
 		return "json_remove(" + report + ",'$.sessionBindingId')"
 	}
@@ -122,8 +122,8 @@ func issueReportProjection(binding *SessionBinding, trace bool) string {
 	return report
 }
 
-func (s *Store) getIssueReport(ctx context.Context, issueID, reportID string, binding *SessionBinding, trace bool) (json.RawMessage, error) {
-	scope, args, err := scopeSQL("issues", binding)
+func (s *Store) getTicketReport(ctx context.Context, ticketID, reportID string, binding *SessionBinding, trace bool) (json.RawMessage, error) {
+	scope, args, err := scopeSQL("tickets", binding)
 	if err != nil {
 		return nil, err
 	}
@@ -137,17 +137,17 @@ func (s *Store) getIssueReport(ctx context.Context, issueID, reportID string, bi
 			return nil, err
 		}
 	}
-	project := issueReportProjection(binding, trace && s.hasTraceAssociations)
-	query := "SELECT " + project + ` FROM issues CROSS JOIN json_each(issues.body,'$.reports') report
- WHERE issues.id=? AND report.value->>'$.id'=?` + scope
+	project := ticketReportProjection(binding, trace && s.hasTraceAssociations)
+	query := "SELECT " + project + ` FROM tickets CROSS JOIN json_each(tickets.body,'$.reports') report
+ WHERE tickets.id=? AND report.value->>'$.id'=?` + scope
 	var result json.RawMessage
-	err = readJSON(ctx, tx, query, &result, append([]any{issueID, reportID}, args...)...)
+	err = readJSON(ctx, tx, query, &result, append([]any{ticketID, reportID}, args...)...)
 	return result, err
 }
 
-func (s *Store) issueSummary(ctx context.Context, id string) (json.RawMessage, error) {
+func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, error) {
 	var body []byte
-	// Project from the stored Issue without expanding its Report or event history.
+	// Project from the stored Ticket without expanding its Report or event history.
 	err := s.db.QueryRowContext(ctx, `SELECT json_object(
  'id',id,'topicId',topic_id,'title',substr(coalesce(body->>'$.title',''),1,1500),
  'goal',substr(coalesce(body->>'$.goal',''),1,1500),'goalRevision',coalesce(body->>'$.goalRevision',0),
@@ -155,7 +155,7 @@ func (s *Store) issueSummary(ctx context.Context, id string) (json.RawMessage, e
  'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),
  'blocked',json(CASE WHEN json_array_length(body,'$.blockers')>0 THEN 'true' ELSE 'false' END),
  'completed',json(CASE WHEN body->>'$.completion' IS NOT NULL THEN 'true' ELSE 'false' END))
- FROM issues WHERE id=?`, id).Scan(&body)
+ FROM tickets WHERE id=?`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, problem("not_found", "resource not found in current scope")
 	}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -49,18 +48,8 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 	clock, advance := outboxClock(t, f)
-	// Coordinated upgrade verification supplies a binary built from the v29 baseline.
-	baseline := os.Getenv("MASS_TEST_CORE_V29")
-	f.Executable = baseline
 	p := f.Start(clock)
 	db := openDatabase(t, f)
-	if baseline != "" {
-		var version int
-		require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-		require.Equal(t, 29, version)
-		require.Zero(t, indexCount(t, db))
-		t.Log("Seeded the data directory through the Core v29 baseline binary.")
-	}
 	routerToken := func() string {
 		t.Helper()
 		return corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
@@ -127,13 +116,10 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 	readIDs(oldDelivery, first, due, waiting, beforePage, afterPage)
 
 	p.Stop(t, false)
-	if baseline == "" {
-		_, err := db.ExecContext(t.Context(), "DROP INDEX outbox_delivery_pending; DROP INDEX outbox_delivery_retry")
-		require.NoError(t, err)
-		t.Log("Removed the two indexes to exercise startup installation.")
-	}
+	_, err := db.ExecContext(t.Context(), "DROP INDEX outbox_delivery_pending; DROP INDEX outbox_delivery_retry")
+	require.NoError(t, err)
+	t.Log("Removed the two indexes to exercise startup installation.")
 	require.Zero(t, indexCount(t, db))
-	f.Executable = ""
 
 	const stage = "query_indexes_before_commit"
 	gate := t.TempDir()

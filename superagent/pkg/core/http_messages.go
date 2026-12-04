@@ -188,7 +188,7 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 		limit = parsed
 	}
 	query := QueryRequest{
-		Collection: kind, ThreadID: q.Get("threadId"), TopicID: q.Get("topicId"), IssueID: q.Get("issueId"),
+		Collection: kind, ThreadID: q.Get("threadId"), TopicID: q.Get("topicId"), TicketID: q.Get("ticketId"),
 		MessageID: q.Get("messageId"), Source: q.Get("source"), ScheduledTaskID: q.Get("scheduledTaskId"), Cursor: q.Get("cursor"), Limit: limit,
 		preview: q.Get("preview") == "true", newest: q.Get("order") == "newest", observerTrace: q.Get("trace") == "true",
 	}

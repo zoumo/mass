@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { routing as routingURL } from './endpoints.mjs'
 
 
-test('Topic, Issue and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
+test('Topic, Ticket and Trigger workspaces preserve cross-view links and explicit acceptance', async ({
   page,
   request,
 }, testInfo) => {
@@ -37,25 +37,25 @@ test('Topic, Issue and Trigger workspaces preserve cross-view links and explicit
   await expect(message.getByText('当前轮次').locator('xpath=following-sibling::dd[1]')).toHaveText('2')
   await expect(page.getByRole('textbox', { name: '按线程 ID 筛选' })).toHaveValue(/^dws:/)
   await page.goBack()
-  await topic.getByRole('link', { name: '所属 Issue' }).click()
+  await topic.getByRole('link', { name: '所属 Ticket' }).click()
   await page
     .getByRole('complementary')
     .getByRole('link', { name: /Verify sample build/ })
     .click()
-  const issue = page.getByRole('article', { name: '当前 Issue' })
-  await expect(issue).toContainText('Run the sample build and inspect its exit code.')
-  const profile = issue.getByRole('region', { name: '执行配置' })
-  await expect(profile.locator('dd')).toHaveText(['agent', 'issue-model', 'medium'])
-  await issue.getByRole('button', { name: 'Issue Session 提交报告 · Sample build verified' }).click()
-  await expect(issue.getByRole('link', { name: '查看提交报告的会话' })).toHaveAttribute('href', /view=session-bindings&id=/)
-  const issueID = new URL(page.url()).searchParams.get('id')
-  await page.goto(routingURL + '/console/issue?id=' + issueID)
+  const ticket = page.getByRole('article', { name: '当前 Ticket' })
+  await expect(ticket).toContainText('Run the sample build and inspect its exit code.')
+  const profile = ticket.getByRole('region', { name: '执行配置' })
+  await expect(profile.locator('dd')).toHaveText(['agent', 'ticket-model', 'medium'])
+  await ticket.getByRole('button', { name: 'Ticket Session 提交报告 · Sample build verified' }).click()
+  await expect(ticket.getByRole('link', { name: '查看提交报告的会话' })).toHaveAttribute('href', /view=session-bindings&id=/)
+  const ticketID = new URL(page.url()).searchParams.get('id')
+  await page.goto(routingURL + '/console/ticket?id=' + ticketID)
   await page.reload()
-  await expect(nav.getByRole('link', { name: 'Issue' })).toHaveAttribute('aria-current', 'page')
-  await issue.getByRole('button', { name: 'Topic 已验收' }).click()
-  await expect(issue).toContainText('Reviewed the sample build log')
-  await expect(issue).toContainText('artifacts/build.log')
-  await issue.getByRole('link', { name: 'Observer routing Topic', exact:true }).click()
+  await expect(nav.getByRole('link', { name: 'Ticket' })).toHaveAttribute('aria-current', 'page')
+  await ticket.getByRole('button', { name: 'Topic 已验收' }).click()
+  await expect(ticket).toContainText('Reviewed the sample build log')
+  await expect(ticket).toContainText('artifacts/build.log')
+  await ticket.getByRole('link', { name: 'Observer routing Topic', exact:true }).click()
   await topic.getByRole('link', { name: '查看 Session' }).click()
   const binding = page.getByRole('dialog')
   await expect(binding).toContainText('MASS Session')
@@ -110,6 +110,6 @@ test('Narrow Trigger view shows the original and supports pagination without pag
   await page.getByRole('button', { name: '加载更多' }).click()
   await expect(page.getByRole('button', { name: '加载更多' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await page.getByRole('link', { name: 'Issue', exact: true }).click()
-  await expect(page.getByText('暂无 Issue 记录', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Ticket', exact: true }).click()
+  await expect(page.getByText('暂无 Ticket 记录', { exact: true })).toBeVisible()
 })

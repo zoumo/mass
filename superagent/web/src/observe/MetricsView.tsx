@@ -21,7 +21,7 @@ const processFilters = ['service', 'instance'] as const
 const mcpFilters = ['role', 'tool', 'action', 'outcome'] as const
 const failureRateFilters = ['role', 'tool', 'action'] as const
 const filterOptions: Partial<Record<keyof typeof dimensions, string[]>> = {
-  service: ['massd', 'superagent-core'], role: ['router', 'topic', 'issue'],
+  service: ['massd', 'superagent-core'], role: ['router', 'topic', 'ticket'],
 }
 type MetricID = keyof typeof definitions
 type Point = [unixSeconds: number, value: number]

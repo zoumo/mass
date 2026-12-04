@@ -34,7 +34,7 @@ or calls role operations where required.
 | [`TestRoutingTargetRecoveryAndLateReceipt`](../tests/componentintegration/core/routing_process_test.go) | Standalone massd, held native reply | Restart replays only the unsettled Topic target. A later acceptance preserves supersession after that target returns the Message. The confirmed target keeps its original event. |
 | [`TestEmbeddedMASSRestartAfterLostSettlement`](../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, commit gate | After public ingress and native acceptance, Core exits before persisting settlement. On restart a blocked binding requires operator recovery. One authorized retry goes to the original Session, and the next restart preserves history and skips settled input. |
 | [`TestEmbeddedMASSDispatchDuringShutdown`](../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, input admission gate | Shutdown closes new MASS admission and drains already admitted input. The resumed Core exposes its settled output. |
-| [`TestIssueStopDispatchCrashStaysUnknown`](../tests/componentintegration/core/work_process_test.go) | Controlled Driver, stop gate | A crash after Core records stop dispatch leaves a public unknown stop on restart. Replaying the Issue completion preserves the original stop record. |
+| [`TestTicketStopDispatchCrashStaysUnknown`](../tests/componentintegration/core/work_process_test.go) | Controlled Driver, stop gate | A crash after Core records stop dispatch leaves a public unknown stop on restart. Replaying the Ticket completion preserves the original stop record. |
 | [`TestOutboxDurableResultAndRetry`](../tests/componentintegration/core/outbox_process_test.go) | Trigger client, controlled clock, local OTLP receiver | A pending task receipt survives restart. Replaying the same result is idempotent, a mismatched task conflicts, and retry eligibility follows the saved deadline. A final result removes the item from delivery. |
 | [`TestOutboxPermanentFailureEvent`](../tests/componentintegration/core/outbox_process_test.go) | Trigger client | A terminal failure survives restart and produces one failure event for the author. The item remains ineligible for delivery. |
 
@@ -57,7 +57,7 @@ events='InternalEvent(BatchProcess|RestartAfterLostReceipt|RetiredSessionBinding
 routing='Routing(LostCreateAndPreparationRetry|RestartWithPendingEvents|TargetRecoveryAndLateReceipt)'
 embedded='EmbeddedMASS(RestartAfterLostSettlement|DispatchDuringShutdown)'
 outbox='Outbox(DurableResultAndRetry|PermanentFailureEvent)'
-run="^Test(${events}|${routing}|${embedded}|${outbox}|TraceAssociationsRestartEvent|IssueStopDispatchCrashStaysUnknown)$"
+run="^Test(${events}|${routing}|${embedded}|${outbox}|TraceAssociationsRestartEvent|TicketStopDispatchCrashStaysUnknown)$"
 GOWORK=off GOPROXY=off GOSUMDB=off GOFLAGS=-mod=readonly \
   SUPERAGENT_ACCEPTANCE_OTLP_ENDPOINT= go test -race -count=1 -v -timeout=600s \
   ./superagent/tests/componentintegration/core -run "$run"
@@ -93,7 +93,7 @@ standalone massd and Agent peers. With `superagentweb` enabled, the gated Core
 fallback also embeds Web assets. Each package caches its own direct Go fallback
 builds.
 
-The Issue system test runs in `superagent/tests/system`, and both browser entry
+The Ticket system test runs in `superagent/tests/system`, and both browser entry
 points run in `superagent/tests/system/browserfixture`. The browser audit and
 its scenario-specific seeding live beside those entry points. Playwright supplies
 the Web-enabled Core and the browser process-group setting. The independent load

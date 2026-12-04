@@ -28,11 +28,10 @@ import (
 )
 
 const (
-	schemaVersion       = 30
+	schemaVersion       = 31
 	applicationID       = 1398096210
 	storeStartupTimeout = 10 * time.Second
 	queryIndexTimeout   = 2 * time.Minute
-	prMigrationTimeout  = 2 * time.Minute
 )
 
 type Store struct {
@@ -145,22 +144,9 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if err != nil {
 			return nil, storageError()
 		}
-		var version uint32
-		if err := s.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
-			return nil, storageError()
-		}
-		budget := storeStartupTimeout
 		if buildExistingIndexes {
-			budget += queryIndexTimeout
-		}
-		if version == 28 || version == 29 {
-			budget += prMigrationTimeout + storeStartupTimeout
-		}
-		if budget > storeStartupTimeout {
-			// BeginTx owns the rollback deadline. The startup checks, migration
-			// and optional index installation use their own phase deadlines.
 			var cancelTx context.CancelFunc
-			txCtx, cancelTx = context.WithTimeout(context.WithoutCancel(ctx), budget)
+			txCtx, cancelTx = context.WithTimeout(context.WithoutCancel(ctx), storeStartupTimeout+queryIndexTimeout)
 			defer cancelTx()
 		}
 	}
@@ -188,23 +174,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if err := checkDatabaseIdentity(version, app); err != nil {
 			return nil, err
 		}
-		if version == 28 {
-			if _, err := tx.ExecContext(ctx, "DROP VIEW reports;"); err != nil {
-				return nil, storageError()
-			}
-		}
-	}
-	if version == 28 || version == 29 {
-		migrationCtx, cancelMigration := context.WithTimeout(txCtx, prMigrationTimeout)
-		err := migrateTopicPullRequests(migrationCtx, tx)
-		cancelMigration()
-		if err != nil {
-			return nil, err
-		}
-		commitGate("pr_migration_before_commit")
-		var cancelRecovery context.CancelFunc
-		ctx, cancelRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
-		defer cancelRecovery()
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -229,7 +198,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	if err := recoverStops(ctx, tx); err != nil {
 		return nil, err
 	}
-	if err := recoverIssueObservations(ctx, tx); err != nil {
+	if err := recoverTicketObservations(ctx, tx); err != nil {
 		return nil, err
 	}
 	if ctx.Err() != nil {
@@ -339,7 +308,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != 28 && version != 29 && version != schemaVersion {
+	if version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
@@ -549,20 +518,20 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	var parentColumn, parent string
 	var relatedFilter string
 	switch {
-	case q.TopicID != "" && q.IssueID == "" && (kind == "issues" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
+	case q.TopicID != "" && q.TicketID == "" && (kind == "tickets" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
 		parentColumn, parent = "topic_id", q.TopicID
-	case q.TopicID != "" && q.IssueID == "" && binding == nil && kind == "outbox":
+	case q.TopicID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
 		parentColumn, parent = "related_topic", q.TopicID
 		relatedFilter = "message_id IN (SELECT message_id FROM topic_message_history WHERE topic_id=?)"
-	case q.IssueID != "" && q.TopicID == "" && binding == nil && kind == "internal-events":
-		parentColumn, parent = "referenced_issue", q.IssueID
+	case q.TicketID != "" && q.TopicID == "" && binding == nil && kind == "internal-events":
+		parentColumn, parent = "referenced_ticket", q.TicketID
 		relatedFilter = `EXISTS (SELECT 1 FROM json_each(refs) ref
- WHERE CASE json_extract(ref.value,'$.kind') WHEN 'issue' THEN json_extract(ref.value,'$.id') ELSE json_extract(ref.value,'$.issue_id') END=?)`
-	case q.IssueID != "" && q.TopicID == "" && kind == "session-bindings" && binding == nil:
-		parentColumn, parent = "owner_id", q.IssueID
-		relatedFilter = "role='issue' AND owner_id=?"
-	case q.TopicID != "" || q.IssueID != "":
-		return p, problem("invalid_argument", "unsupported topicId or issueId filter; use only one parent")
+ WHERE CASE json_extract(ref.value,'$.kind') WHEN 'ticket' THEN json_extract(ref.value,'$.id') ELSE json_extract(ref.value,'$.ticket_id') END=?)`
+	case q.TicketID != "" && q.TopicID == "" && kind == "session-bindings" && binding == nil:
+		parentColumn, parent = "owner_id", q.TicketID
+		relatedFilter = "role='ticket' AND owner_id=?"
+	case q.TopicID != "" || q.TicketID != "":
+		return p, problem("invalid_argument", "unsupported topicId or ticketId filter; use only one parent")
 	}
 	taskHistory := q.Source != "" || q.ScheduledTaskID != ""
 	if taskHistory && (kind != "messages" || binding != nil) {
@@ -598,7 +567,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		table, timeCol, idCol = "session_bindings", "created_at", "id"
 	case "outbox":
 		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM outbox) AS outbox", "printf('%020d',outbox.seq)", "id"
-	case "topics", "issues":
+	case "topics", "tickets":
 		table, timeCol, idCol = kind, "created_at", "id"
 	case "scheduled-tasks":
 		// Keep the shared snapshot and cursor semantics for collection reads.
@@ -610,14 +579,14 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, problem("invalid_argument", "threadId filters Messages, subscriptions and Outbox")
 	}
 	if q.MessageID != "" {
-		materialFilter := kind == "issues" && binding == nil
+		materialFilter := kind == "tickets" && binding == nil
 		internalEventFilter := kind == "internal-events" && binding == nil
 		if parent != "" || (!materialFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
 			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
 		if materialFilter {
-			relatedFilter = `EXISTS (SELECT 1 FROM json_each(issues.body,'$.materials') AS m WHERE json_extract(m.value,'$.messageId')=?)`
+			relatedFilter = `EXISTS (SELECT 1 FROM json_each(tickets.body,'$.materials') AS m WHERE json_extract(m.value,'$.messageId')=?)`
 		}
 		if internalEventFilter {
 			// The indexed first reference is the Trigger Message for routing events.
@@ -650,7 +619,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, storageError()
 	}
 	projection := projection(kind, binding)
-	if kind == "issues" {
+	if kind == "tickets" {
 		projection = "json_remove(" + projection + ",'$.reports')"
 	} else if kind == "topics" && (binding == nil || binding.Role != "router") {
 		projection = "json_remove(" + projection + ",'$.pullRequests')"
@@ -664,7 +633,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 			previewKind = "routing-events"
 		}
 		projection = observerListProjection(previewKind, projection)
-		if q.MessageID != "" && (kind == "issues" || table == "routing_events") {
+		if q.MessageID != "" && (kind == "tickets" || table == "routing_events") {
 			projection = "json_set(" + projection + ",'$.topicTitle',(SELECT json_extract(t.body,'$.title') FROM topics t WHERE t.id=" + table + ".topic_id))"
 		}
 	}
@@ -696,7 +665,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		operator, order = "<", " DESC"
 	}
 	if token != "" {
-		if kind == "topics" || (kind == "issues" && q.status != "") {
+		if kind == "topics" || (kind == "tickets" && q.status != "") {
 			query += " AND (" + timeCol + "," + idCol + ")" + operator + "(?,?)"
 			args = append(args, c.At, c.ID)
 		} else {
@@ -724,7 +693,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		args = append(args, q.search, q.search)
 	}
 	if q.status != "" {
-		query += " AND " + issueStatus + "=?"
+		query += " AND " + ticketStatus + "=?"
 		args = append(args, q.status)
 	}
 	query += scope
@@ -794,7 +763,7 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 		table, idCol = "routing_events", "event_id"
 	case "session-bindings":
 		table = "session_bindings"
-	case "threads", "topics", "issues", "outbox":
+	case "threads", "topics", "tickets", "outbox":
 	case "scheduled-tasks":
 		table = "scheduled_tasks"
 		scope += " AND deleted_at IS NULL"
@@ -831,13 +800,13 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	includeTrace := observerTrace && s.hasTraceAssociations && binding == nil && source == nil
 	if includeTrace {
 		project = observerTraceProjection(kind, table+"."+idCol, project)
-		if kind == "issues" {
-			project = observerIssueActivityTraces(project, "issues.id")
+		if kind == "tickets" {
+			project = observerTicketActivityTraces(project, "tickets.id")
 		}
 	}
-	if kind == "issues" {
-		report := issueReportProjection(binding, includeTrace)
-		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(issues.body,'$.reports') report))"
+	if kind == "tickets" {
+		report := ticketReportProjection(binding, includeTrace)
+		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(tickets.body,'$.reports') report))"
 	}
 	err = tx.QueryRowContext(ctx, "SELECT "+project+" FROM "+table+" WHERE "+idCol+"=?"+scope, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {

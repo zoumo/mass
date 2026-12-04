@@ -60,7 +60,7 @@ func TestTraceAssociationsOnCurrentSchema(t *testing.T) {
 		t.Helper()
 		require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&schemaVersion))
 		require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&tables))
-		require.Equal(t, 30, schemaVersion)
+		require.Equal(t, 31, schemaVersion)
 		require.Equal(t, expectedTables, tables)
 	}
 	checkSchema(8)
@@ -216,13 +216,13 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 
 	topic := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "topic", target.TopicID, "ready"))
 	create := struct {
-		core.CreateIssueRequest
+		core.CreateTicketRequest
 		TriggerEventID string `json:"triggerEventId,omitempty"`
-	}{corefixture.IssueInput(f.Dir, "issue-trace"), source.EventID}
-	mcpWorkError(t, topic, "create_issue", "not_found", create)
+	}{corefixture.TicketInput(f.Dir, "ticket-trace"), source.EventID}
+	mcpWorkError(t, topic, "create_ticket", "not_found", create)
 	create.TriggerEventID = internalEvent
-	created := mcpWork[core.WorkReceipt](t, topic, "create_issue", create)
-	replay := mcpWork[core.WorkReceipt](t, topic, "create_issue", create.CreateIssueRequest)
+	created := mcpWork[core.WorkReceipt](t, topic, "create_ticket", create)
+	replay := mcpWork[core.WorkReceipt](t, topic, "create_ticket", create.CreateTicketRequest)
 	require.Equal(t, created, replay, "trace metadata does not change the operation's business digest")
 	p.Stop(t, false)
 
@@ -231,24 +231,24 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 		byID[hex.EncodeToString(span.GetSpanId())] = span
 	}
 	// Export order can differ from parent order and a replay emits a separate span.
-	var issue *tracepb.Span
+	var ticket *tracepb.Span
 	for _, span := range spans() {
 		httpSpan := byID[hex.EncodeToString(span.GetParentSpanId())]
-		if span.GetName() == "superagent.issue.create" && httpSpan != nil && len(httpSpan.GetParentSpanId()) > 0 {
-			issue = span
+		if span.GetName() == "superagent.ticket.create" && httpSpan != nil && len(httpSpan.GetParentSpanId()) > 0 {
+			ticket = span
 		}
 	}
-	require.NotNil(t, issue)
+	require.NotNil(t, ticket)
 	for _, name := range []string{
 		"POST /apis/mcp/core_tools", "superagent.internal_event.dispatch", "superagent.routing.decide",
 		"POST /apis/mcp/core_tools", "superagent.internal_event.dispatch", "superagent.message.admit",
 		"POST /apis/core/v1/trigger-messages",
 	} {
-		parent := byID[hex.EncodeToString(issue.GetParentSpanId())]
-		require.NotNil(t, parent, "missing parent %s of %s", name, issue.GetName())
+		parent := byID[hex.EncodeToString(ticket.GetParentSpanId())]
+		require.NotNil(t, parent, "missing parent %s of %s", name, ticket.GetName())
 		require.Equal(t, name, parent.GetName())
-		require.Equal(t, issue.GetTraceId(), parent.GetTraceId())
-		issue = parent
+		require.Equal(t, ticket.GetTraceId(), parent.GetTraceId())
+		ticket = parent
 	}
-	require.Empty(t, issue.GetParentSpanId())
+	require.Empty(t, ticket.GetParentSpanId())
 }

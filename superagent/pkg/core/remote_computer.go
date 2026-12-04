@@ -134,7 +134,7 @@ const (
 	remoteComputerConfigurationChanged = "remote_computer_configuration_changed"
 )
 
-func cuaRole(role string) bool { return role == "topic" || role == "issue" }
+func cuaRole(role string) bool { return role == "topic" || role == "ticket" }
 
 func (c Config) managedMCPServers(b SessionBinding) ([]runtime.MCPServer, error) {
 	endpoint, err := c.roleMCPEndpoint()

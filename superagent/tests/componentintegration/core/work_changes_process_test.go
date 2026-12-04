@@ -16,24 +16,24 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-type issueDetail struct {
-	core.Issue
+type ticketDetail struct {
+	core.Ticket
 	LatestRequirementsNotification *corefixture.WorkEventRecord `json:"latestRequirementsNotification"`
-	IssueSession                   struct {
+	TicketSession                  struct {
 		SessionBindingID string `json:"sessionBindingId"`
 		State            string `json:"state"`
 		ObservedAt       string `json:"observedAt"`
-	} `json:"issueSession"`
+	} `json:"ticketSession"`
 }
 
-func blockers(t *testing.T, topic *roleMCPClient, issue core.Issue, op string, add ...core.BlockerInput) core.Issue {
+func blockers(t *testing.T, topic *roleMCPClient, ticket core.Ticket, op string, add ...core.BlockerInput) core.Ticket {
 	t.Helper()
-	return mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", core.UpdateBlockersRequest{
-		OperationID: op, IssueID: issue.ID, ExpectedRevision: issue.Revision, Add: add,
-	}).Issue
+	return mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", core.UpdateBlockersRequest{
+		OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Add: add,
+	}).Ticket
 }
 
-func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
+func TestTicketBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
@@ -44,23 +44,23 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	foreignBinding, _ := nativeWorkTopic(t, f, p, peer, router, "changes-foreign")
 	topic, foreign := startRoleMCP(t, f, topicBinding), startRoleMCP(t, f, foreignBinding)
 	token := corefixture.RoleToken(t, f, topicBinding)
-	create := func(c *roleMCPClient, op string) core.Issue {
-		return mcpWork[core.WorkReceipt](t, c, "create_issue", corefixture.IssueInput(f.Dir, op)).Issue
+	create := func(c *roleMCPClient, op string) core.Ticket {
+		return mcpWork[core.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
 	}
 	a, b, c := create(topic, "a"), create(topic, "b"), create(topic, "c")
 	other := create(foreign, "foreign")
-	start := mcpWork[core.WorkReceipt](t, topic, "start_issue", corefixture.StartRequest("start-a", a))
+	start := mcpWork[core.WorkReceipt](t, topic, "start_ticket", corefixture.StartRequest("start-a", a))
 	require.Equal(t, a.RequirementsRevision, start.SessionBinding.StartGoalRevision)
-	issueBinding := corefixture.WaitBinding(t, p, "issue", start.SessionBinding.ID, "ready")
-	issue := startRoleMCP(t, f, issueBinding)
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", start.SessionBinding.ID, "ready")
+	ticket := startRoleMCP(t, f, ticketBinding)
 	native := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, native.session)
+	require.Equal(t, ticketBinding.SessionID, native.session)
 	startEvent := decodeInternalBatch(t, native, start.SessionBinding.StartEventID)[0]
-	require.Equal(t, "issue_session_started", startEvent.Kind)
+	require.Equal(t, "ticket_session_started", startEvent.Kind)
 	require.Empty(t, startEvent.Refs)
 	native.accept()
 	corefixture.WaitWorkEvent(t, p, start.SessionBinding.StartEventID, "sent")
-	a = start.Issue
+	a = start.Ticket
 	a = blockers(t, topic, a, "block-a", corefixture.Human("Verify logs"), corefixture.Dependency(b), corefixture.Human("Get approval"))
 	c = blockers(t, topic, c, "block-c", corefixture.Human("Confirm handoff"), corefixture.Dependency(a))
 	require.Equal(t, 1, a.RequirementsRevision)
@@ -69,40 +69,40 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 
 	for _, invalid := range []struct {
 		code   string
-		target core.Issue
+		target core.Ticket
 	}{
 		{"not_found", other},
-		{"not_found", core.Issue{ID: "issue_missing"}},
+		{"not_found", core.Ticket{ID: "ticket_missing"}},
 		{"invalid_argument", b},
 		{"conflict", a}, // B → A → B
 		{"conflict", c}, // B → C → A → B
 	} {
 		r := core.UpdateBlockersRequest{
-			OperationID: "bad-" + invalid.target.ID, IssueID: b.ID, ExpectedRevision: b.Revision,
+			OperationID: "bad-" + invalid.target.ID, TicketID: b.ID, ExpectedRevision: b.Revision,
 			Add: []core.BlockerInput{corefixture.Human("Roll this back"), corefixture.Dependency(invalid.target)},
 		}
-		mcpWorkError(t, topic, "issue_update_blockers", invalid.code, r)
-		require.Equal(t, b, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.ID))
+		mcpWorkError(t, topic, "ticket_update_blockers", invalid.code, r)
+		require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
 	}
-	mcpWorkError(t, foreign, "get_issue", "not_found", map[string]string{"issueId": a.ID})
+	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]string{"ticketId": a.ID})
 	premature := core.UpdateRequirementsRequest{
-		OperationID: "premature", IssueID: b.ID, ExpectedRevision: b.Revision, Goal: "Pending update", NotifyIssueSession: true,
+		OperationID: "premature", TicketID: b.ID, ExpectedRevision: b.Revision, Goal: "Pending update", NotifyTicketSession: true,
 	}
-	mcpWorkError(t, topic, "issue_update_requirements", "failed_precondition", premature)
-	require.Equal(t, b, corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.ID))
-	require.Empty(t, corefixture.WorkEvents(t, p, "issue_session_update"))
+	mcpWorkError(t, topic, "ticket_update_requirements", "failed_precondition", premature)
+	require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_session_update"))
 
 	require.Eventually(t, func() bool {
-		detail := corefixture.ReadRecord[issueDetail](t, p, "issues/"+a.ID)
-		return detail.Status == "blocked" && detail.IssueSession.SessionBindingID == start.SessionBinding.ID &&
-			detail.IssueSession.State == "running" && detail.IssueSession.ObservedAt != ""
+		detail := corefixture.ReadRecord[ticketDetail](t, p, "tickets/"+a.ID)
+		return detail.Status == "blocked" && detail.TicketSession.SessionBindingID == start.SessionBinding.ID &&
+			detail.TicketSession.State == "running" && detail.TicketSession.ObservedAt != ""
 	}, 7*time.Second, 20*time.Millisecond)
 
 	release := core.UpdateBlockersRequest{
-		OperationID: "one-blocker", IssueID: a.ID, ExpectedRevision: a.Revision, Resolve: []core.BlockerResolution{{BlockerID: a.Blockers[0].ID, Reason: "The logs were reviewed", MessageID: source.MessageID}},
+		OperationID: "one-blocker", TicketID: a.ID, ExpectedRevision: a.Revision, Resolve: []core.BlockerResolution{{BlockerID: a.Blockers[0].ID, Reason: "The logs were reviewed", MessageID: source.MessageID}},
 	}
 	prior := a
-	a = mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", release).Issue
+	a = mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", release).Ticket
 	require.Equal(t, prior.Blockers[1:], a.Blockers)
 	require.Len(t, a.ResolvedBlockers, 1)
 	require.Equal(t, release.Resolve[0], a.ResolvedBlockers[0].Resolution.BlockerResolution)
@@ -110,31 +110,31 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	stale := release
 	stale.ExpectedRevision = a.Revision
 	stale.OperationID = "already-resolved"
-	mcpWorkError(t, topic, "issue_update_blockers", "not_found", stale)
+	mcpWorkError(t, topic, "ticket_update_blockers", "not_found", stale)
 	require.Equal(t, "blocked", a.Status)
 	require.Equal(t, start.SessionBinding.ID, a.CurrentSessionBindingID)
 	require.Equal(t, prior.RequirementsRevision, a.RequirementsRevision)
-	mcpWorkError(t, topic, "start_issue", "conflict", core.StartIssueRequest{
-		OperationID: "duplicate-start-with-resolution", IssueID: a.ID, ExpectedRevision: a.Revision,
+	mcpWorkError(t, topic, "start_ticket", "conflict", core.StartTicketRequest{
+		OperationID: "duplicate-start-with-resolution", TicketID: a.ID, ExpectedRevision: a.Revision,
 		Resolve: []core.BlockerResolution{{BlockerID: a.Blockers[0].ID, Reason: "The logs were reviewed", MessageID: source.MessageID}},
 	})
-	require.Equal(t, a, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
+	require.Equal(t, a, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
 	structured := corefixture.MarkdownReply(strings.Repeat("日志", 5300))
-	context := core.IssueSessionInputRequest{
-		OperationID: "background", IssueID: a.ID, ExpectedRevision: a.Revision, Mode: "context_supplement",
+	context := core.TicketSessionInputRequest{
+		OperationID: "background", TicketID: a.ID, ExpectedRevision: a.Revision, Mode: "context_supplement",
 		Content: &structured, Materials: []core.Material{{MessageID: source.MessageID}},
 	}
-	supplement := mcpWork[core.WorkReceipt](t, topic, "issue_session_input", context)
-	mcpWorkError(t, topic, "issue_session_input", "conflict", context)
-	require.Equal(t, a.Revision+1, supplement.Issue.Revision)
-	require.Equal(t, a.Materials, supplement.Issue.Materials)
+	supplement := mcpWork[core.WorkReceipt](t, topic, "ticket_session_input", context)
+	mcpWorkError(t, topic, "ticket_session_input", "conflict", context)
+	require.Equal(t, a.Revision+1, supplement.Ticket.Revision)
+	require.Equal(t, a.Materials, supplement.Ticket.Materials)
 	call := peer.next(t, "thread/inject_items")
-	require.Equal(t, issueBinding.SessionID, call.session)
+	require.Equal(t, ticketBinding.SessionID, call.session)
 	trimmed := decodeInternalBatch(t, call, supplement.NotificationEventID)[0]
 	require.True(t, trimmed.Truncated)
 	require.Equal(t, "context_supplement", trimmed.Kind)
 	lookup := map[string]string{"event_id": supplement.NotificationEventID}
-	full := mcpWork[corefixture.InternalEvent](t, issue, "get_internal_event", lookup)
+	full := mcpWork[corefixture.InternalEvent](t, ticket, "get_internal_event", lookup)
 	require.Equal(t, context.Content, full.Content)
 	require.Nil(t, trimmed.Content)
 	require.Empty(t, full.Refs)
@@ -146,25 +146,25 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, string(savedsupplement), string(waitInternalEvent(t, f, supplement.NotificationEventID, "sent").Content))
 	choices := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose an archive.**","options":[{"id":"recent","label":"Recent"},{"id":"older","label":"Older"}]}`)}
-	a = supplement.Issue
-	choiceRequest := core.IssueSessionInputRequest{OperationID: "choices", IssueID: a.ID, ExpectedRevision: a.Revision, Mode: "context_supplement", Content: &choices}
+	a = supplement.Ticket
+	choiceRequest := core.TicketSessionInputRequest{OperationID: "choices", TicketID: a.ID, ExpectedRevision: a.Revision, Mode: "context_supplement", Content: &choices}
 	invalidChoices := choiceRequest
 	invalidChoices.Content = &core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"Choose an archive."}`)}
-	mcpWorkError(t, topic, "issue_session_input", "invalid_argument", invalidChoices)
-	choiceReceipt := mcpWork[core.WorkReceipt](t, topic, "issue_session_input", choiceRequest)
+	mcpWorkError(t, topic, "ticket_session_input", "invalid_argument", invalidChoices)
+	choiceReceipt := mcpWork[core.WorkReceipt](t, topic, "ticket_session_input", choiceRequest)
 	call = peer.next(t, "thread/inject_items")
 	choiceEvent := decodeInternalBatch(t, call, choiceReceipt.NotificationEventID)[0]
 	require.Equal(t, &choices, choiceEvent.Content)
 	choiceLookup := map[string]string{"event_id": choiceReceipt.NotificationEventID}
-	require.Equal(t, &choices, mcpWork[corefixture.InternalEvent](t, issue, "get_internal_event", choiceLookup).Content)
+	require.Equal(t, &choices, mcpWork[corefixture.InternalEvent](t, ticket, "get_internal_event", choiceLookup).Content)
 	call.accept()
 	corefixture.WaitWorkEvent(t, p, choiceReceipt.NotificationEventID, "sent")
 	savedchoiceReceipt, err := json.Marshal(choices)
 	require.NoError(t, err)
 	require.JSONEq(t, string(savedchoiceReceipt), string(waitInternalEvent(t, f, choiceReceipt.NotificationEventID, "sent").Content))
 	materialsOnly := context
-	materialsOnly.OperationID, materialsOnly.Content, materialsOnly.ExpectedRevision = "materials-only", nil, choiceReceipt.Issue.Revision
-	materialsReceipt := mcpWork[core.WorkReceipt](t, topic, "issue_session_input", materialsOnly)
+	materialsOnly.OperationID, materialsOnly.Content, materialsOnly.ExpectedRevision = "materials-only", nil, choiceReceipt.Ticket.Revision
+	materialsReceipt := mcpWork[core.WorkReceipt](t, topic, "ticket_session_input", materialsOnly)
 	call = peer.next(t, "thread/inject_items")
 	materialsEvent := decodeInternalBatch(t, call, materialsReceipt.NotificationEventID)[0]
 	require.Nil(t, materialsEvent.Content)
@@ -173,32 +173,32 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	require.Equal(t, []nativeSubmitBlock{{Type: "input_text", Text: call.text}, {Type: "input_text", Text: "Original input changes-main"}}, call.blocks)
 	call.accept()
 	require.Empty(t, waitInternalEvent(t, f, materialsReceipt.NotificationEventID, "sent").Content)
-	a = materialsReceipt.Issue
+	a = materialsReceipt.Ticket
 	context.Mode, context.OperationID, context.ExpectedRevision = "continue", "too-early", a.Revision
-	mcpWorkError(t, topic, "issue_session_input", "failed_precondition", context)
+	mcpWorkError(t, topic, "ticket_session_input", "failed_precondition", context)
 	peer.quiet(t, 300*time.Millisecond)
 
-	silent := core.UpdateRequirementsRequest{OperationID: "silent", IssueID: a.ID, ExpectedRevision: a.Revision, Goal: "Read this on the next query."}
+	silent := core.UpdateRequirementsRequest{OperationID: "silent", TicketID: a.ID, ExpectedRevision: a.Revision, Goal: "Read this on the next query."}
 	missingRevision := silent
 	missingRevision.ExpectedRevision = 0
-	mcpWorkError(t, topic, "issue_update_requirements", "invalid_argument", missingRevision)
-	mcpWorkError(t, foreign, "issue_update_requirements", "not_found", silent)
-	mcpWorkError(t, issue, "update_issue", "invalid_argument", map[string]any{
+	mcpWorkError(t, topic, "ticket_update_requirements", "invalid_argument", missingRevision)
+	mcpWorkError(t, foreign, "ticket_update_requirements", "not_found", silent)
+	mcpWorkError(t, ticket, "update_ticket", "invalid_argument", map[string]any{
 		"operationId": silent.OperationID, "expectedRevision": silent.ExpectedRevision, "goal": silent.Goal,
 	})
-	a = mcpWork[core.WorkReceipt](t, topic, "issue_update_requirements", silent).Issue
+	a = mcpWork[core.WorkReceipt](t, topic, "ticket_update_requirements", silent).Ticket
 	require.Equal(t, 2, a.RequirementsRevision)
 	unchanged := silent
 	unchanged.OperationID, unchanged.ExpectedRevision = "same-goal", a.Revision
-	require.Equal(t, a, mcpWork[core.WorkReceipt](t, topic, "issue_update_requirements", unchanged).Issue)
-	require.Equal(t, a, mcpWork[core.WorkReceipt](t, issue, "get_issue", struct{}{}).Issue)
-	require.Empty(t, corefixture.WorkEvents(t, p, "issue_session_update"))
+	require.Equal(t, a, mcpWork[core.WorkReceipt](t, topic, "ticket_update_requirements", unchanged).Ticket)
+	require.Equal(t, a, mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket)
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_session_update"))
 	peer.quiet(t, 300*time.Millisecond)
 
-	complete := core.CompleteIssueRequest{IssueID: b.ID, CompleteRequest: acceptance("complete-b", b.Revision, "verified.txt")}
-	completed := mcpWork[core.WorkReceipt](t, topic, "issue_complete", complete)
-	require.Equal(t, "completed", completed.Issue.Status)
-	mcpWorkError(t, topic, "issue_complete", "conflict", complete)
+	complete := core.CompleteTicketRequest{TicketID: b.ID, CompleteRequest: acceptance("complete-b", b.Revision, "verified.txt")}
+	completed := mcpWork[core.WorkReceipt](t, topic, "ticket_complete", complete)
+	require.Equal(t, "completed", completed.Ticket.Status)
+	mcpWorkError(t, topic, "ticket_complete", "conflict", complete)
 	facts := dependencyEvents(t, f)
 	require.Len(t, facts, 1)
 	factInput := peer.next(t, "thread/inject_items")
@@ -206,70 +206,70 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	fact := decodeInternalBatch(t, factInput, facts[0].ID)[0]
 	require.Equal(t, "context_supplement", fact.Kind)
 	require.Empty(t, fact.Refs)
-	require.JSONEq(t, `{"type":"issue.dependency_changed","dependencyIssueId":"`+b.ID+`","dependentIssueIds":["`+a.ID+`"],"previousStatus":"pending","status":"completed"}`, string(fact.Body))
+	require.JSONEq(t, `{"type":"ticket.dependency_changed","dependencyTicketId":"`+b.ID+`","dependentTicketIds":["`+a.ID+`"],"previousStatus":"pending","status":"completed"}`, string(fact.Body))
 	query := map[string]string{"event_id": fact.ID}
 	fullFact := mcpWork[corefixture.InternalEvent](t, topic, "get_internal_event", query)
 	require.Equal(t, fact, fullFact)
 	mcpWorkError(t, foreign, "get_internal_event", "not_found", query)
 	factInput.accept()
 	require.NotEmpty(t, waitInternalEvent(t, f, fact.ID, "sent").SentAt)
-	require.Equal(t, a, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
-	require.Equal(t, c, corefixture.ReadRecord[core.Issue](t, p, "issues/"+c.ID))
-	require.Len(t, issueBindings(t, p), 1)
+	require.Equal(t, a, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
+	require.Equal(t, c, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+c.ID))
+	require.Len(t, ticketBindings(t, p), 1)
 	peer.quiet(t, 300*time.Millisecond)
 	t.Log("dependency completion injected a context fact into Topic; no dependent state change, native stop or follow-on start")
 
 	partial := core.UpdateBlockersRequest{
-		OperationID: "remaining-human", IssueID: a.ID, ExpectedRevision: a.Revision,
-		Resolve:            []core.BlockerResolution{{BlockerID: a.Blockers[1].ID, Reason: "Approval confirmed"}},
-		NotifyIssueSession: true,
+		OperationID: "remaining-human", TicketID: a.ID, ExpectedRevision: a.Revision,
+		Resolve:             []core.BlockerResolution{{BlockerID: a.Blockers[1].ID, Reason: "Approval confirmed"}},
+		NotifyTicketSession: true,
 	}
-	mcpWorkError(t, topic, "issue_update_blockers", "failed_precondition", partial)
-	require.Equal(t, a, corefixture.ReadRecord[core.Issue](t, p, "issues/"+a.ID))
-	partial.NotifyIssueSession = false
-	a = mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", partial).Issue
+	mcpWorkError(t, topic, "ticket_update_blockers", "failed_precondition", partial)
+	require.Equal(t, a, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
+	partial.NotifyTicketSession = false
+	a = mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", partial).Ticket
 	require.Equal(t, "blocked", a.Status)
 	require.Len(t, a.Blockers, 1)
 	require.Equal(t, "dependency", a.Blockers[0].Kind)
 	blockedStart := corefixture.StartRequest("blocked-start-c", c)
 	blockedStart.Resolve = []core.BlockerResolution{{BlockerID: c.Blockers[0].ID, Reason: "Handoff verified"}}
-	mcpWorkError(t, topic, "start_issue", "failed_precondition", blockedStart)
-	require.Equal(t, c, corefixture.ReadRecord[core.Issue](t, p, "issues/"+c.ID))
+	mcpWorkError(t, topic, "start_ticket", "failed_precondition", blockedStart)
+	require.Equal(t, c, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+c.ID))
 	resolve := core.UpdateBlockersRequest{
-		OperationID: "resolve-dependency", IssueID: a.ID, ExpectedRevision: a.Revision,
+		OperationID: "resolve-dependency", TicketID: a.ID, ExpectedRevision: a.Revision,
 		Resolve: []core.BlockerResolution{{BlockerID: a.Blockers[0].ID, Reason: "Verified dependency completion"}},
 	}
-	mcpWorkError(t, topic, "issue_update_blockers", "invalid_argument", resolve)
-	resolve.UnblockedStatus, resolve.NotifyIssueSession = "active", true
-	resolved := mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", resolve)
-	mcpWorkError(t, topic, "issue_update_blockers", "conflict", resolve)
-	require.Equal(t, "active", resolved.Issue.Status)
-	require.Empty(t, resolved.Issue.Blockers)
-	require.Len(t, resolved.Issue.ResolvedBlockers, 3)
-	require.Equal(t, a.RequirementsRevision, resolved.Issue.RequirementsRevision)
+	mcpWorkError(t, topic, "ticket_update_blockers", "invalid_argument", resolve)
+	resolve.UnblockedStatus, resolve.NotifyTicketSession = "active", true
+	resolved := mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", resolve)
+	mcpWorkError(t, topic, "ticket_update_blockers", "conflict", resolve)
+	require.Equal(t, "active", resolved.Ticket.Status)
+	require.Empty(t, resolved.Ticket.Blockers)
+	require.Len(t, resolved.Ticket.ResolvedBlockers, 3)
+	require.Equal(t, a.RequirementsRevision, resolved.Ticket.RequirementsRevision)
 	resumed := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, resumed.session)
-	require.Equal(t, "issue_session_update", decodeInternalBatch(t, resumed, resolved.NotificationEventID)[0].Kind)
+	require.Equal(t, ticketBinding.SessionID, resumed.session)
+	require.Equal(t, "ticket_session_update", decodeInternalBatch(t, resumed, resolved.NotificationEventID)[0].Kind)
 	resumed.accept()
 	corefixture.WaitWorkEvent(t, p, resolved.NotificationEventID, "sent")
-	a = resolved.Issue
+	a = resolved.Ticket
 	continueCard := corefixture.MarkdownReply("**Continue reviewing the archive.**")
-	continued := mcpWork[core.WorkReceipt](t, topic, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "continue-with-content", IssueID: a.ID, ExpectedRevision: a.Revision, Mode: "continue", Content: &continueCard,
+	continued := mcpWork[core.WorkReceipt](t, topic, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "continue-with-content", TicketID: a.ID, ExpectedRevision: a.Revision, Mode: "continue", Content: &continueCard,
 	})
 	continuedInput := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, continuedInput.session)
+	require.Equal(t, ticketBinding.SessionID, continuedInput.session)
 	continuedEvent := decodeInternalBatch(t, continuedInput, continued.NotificationEventID)[0]
 	require.Equal(t, &continueCard, continuedEvent.Content)
-	var deliveredIssue core.Issue
-	require.NoError(t, json.Unmarshal(continuedEvent.Issue, &deliveredIssue))
-	require.Equal(t, a.Requirements, deliveredIssue.Requirements)
-	require.Equal(t, a.RequirementsRevision, deliveredIssue.RequirementsRevision)
-	require.Equal(t, "active", deliveredIssue.Status)
-	require.Empty(t, deliveredIssue.Blockers)
+	var deliveredTicket core.Ticket
+	require.NoError(t, json.Unmarshal(continuedEvent.Ticket, &deliveredTicket))
+	require.Equal(t, a.Requirements, deliveredTicket.Requirements)
+	require.Equal(t, a.RequirementsRevision, deliveredTicket.RequirementsRevision)
+	require.Equal(t, "active", deliveredTicket.Status)
+	require.Empty(t, deliveredTicket.Blockers)
 	continuedInput.accept()
 	corefixture.WaitWorkEvent(t, p, continued.NotificationEventID, "sent")
-	a = continued.Issue
+	a = continued.Ticket
 
 	type updateResult struct {
 		req core.UpdateRequirementsRequest
@@ -279,10 +279,10 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	race := make(chan struct{})
 	for _, suffix := range []string{"α", "β"} {
 		r := core.UpdateRequirementsRequest{
-			OperationID: "notify-" + suffix, IssueID: a.ID, ExpectedRevision: a.Revision,
-			Goal: strings.Repeat(suffix, 5300), NotifyIssueSession: true,
+			OperationID: "notify-" + suffix, TicketID: a.ID, ExpectedRevision: a.Revision,
+			Goal: strings.Repeat(suffix, 5300), NotifyTicketSession: true,
 		}
-		req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "issue_update_requirements", r)
+		req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "ticket_update_requirements", r)
 		require.NoError(t, err)
 		go func() {
 			<-race
@@ -316,67 +316,67 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	var updateResponse struct{ Result core.WorkReceipt }
 	require.NoError(t, json.Unmarshal(winner.Body, &updateResponse))
 	updated := updateResponse.Result
-	mcpWorkError(t, topic, "issue_update_requirements", "conflict", winner.req)
-	require.Equal(t, winner.req.Goal, updated.Issue.Requirements)
-	require.Equal(t, a.RequirementsRevision+1, updated.Issue.RequirementsRevision)
+	mcpWorkError(t, topic, "ticket_update_requirements", "conflict", winner.req)
+	require.Equal(t, winner.req.Goal, updated.Ticket.Requirements)
+	require.Equal(t, a.RequirementsRevision+1, updated.Ticket.RequirementsRevision)
 	require.NotEmpty(t, updated.NotificationEventID)
 	notice := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, notice.session)
+	require.Equal(t, ticketBinding.SessionID, notice.session)
 	wire := decodeInternalBatch(t, notice, updated.NotificationEventID)[0]
-	require.Equal(t, "issue_session_update", wire.Kind)
+	require.Equal(t, "ticket_session_update", wire.Kind)
 	require.Empty(t, wire.Body)
 	require.Empty(t, wire.Refs)
-	require.Empty(t, wire.Issue)
+	require.Empty(t, wire.Ticket)
 	notice.accept()
 	corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "sent")
-	require.Len(t, corefixture.WorkEvents(t, p, "issue_session_update"), 3)
-	view := mcpWork[issueDetail](t, topic, "get_issue", map[string]string{"issueId": a.ID})
-	require.Equal(t, updated.Issue, view.Issue)
+	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 3)
+	view := mcpWork[ticketDetail](t, topic, "get_ticket", map[string]string{"ticketId": a.ID})
+	require.Equal(t, updated.Ticket, view.Ticket)
 	require.NotNil(t, view.LatestRequirementsNotification)
 	require.Equal(t, "sent", view.LatestRequirementsNotification.Status)
-	require.Equal(t, updated.Issue.RequirementsRevision, view.LatestRequirementsNotification.Revision)
-	require.Equal(t, updated.Issue, mcpWork[core.WorkReceipt](t, issue, "get_issue", struct{}{}).Issue)
-	t.Log("Concurrent updates at the same Issue revision committed once, and the Issue Session read the full goal through get_issue.")
+	require.Equal(t, updated.Ticket.RequirementsRevision, view.LatestRequirementsNotification.Revision)
+	require.Equal(t, updated.Ticket, mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket)
+	t.Log("Concurrent updates at the same Ticket revision committed once, and the Ticket Session read the full goal through get_ticket.")
 
-	a = updated.Issue
+	a = updated.Ticket
 	require.Equal(t, start.SessionBinding.ID, a.CurrentSessionBindingID)
-	staleReport := mcpWork[core.Report](t, issue, "submit_report", core.ReportRequest{
+	staleReport := mcpWork[core.Report](t, ticket, "submit_report", core.ReportRequest{
 		OperationID: "report-before-goal-update", Kind: "ready", Summary: "Verified the previous goal", GoalRevision: start.SessionBinding.StartGoalRevision,
 	})
 	staleNotice := peer.next(t, "thread/inject_items")
 	staleEvent := decodeInternalBatch(t, staleNotice, staleReport.EventID)[0]
 	require.Equal(t, "context_supplement", staleEvent.Kind)
 	require.Empty(t, staleEvent.Report)
-	require.Empty(t, staleEvent.Issue)
+	require.Empty(t, staleEvent.Ticket)
 	readNotifiedReport(t, topic, staleEvent, staleReport, false)
 	staleNotice.accept()
 	corefixture.WaitWorkEvent(t, p, staleReport.EventID, "sent")
 	reportReq := core.ReportRequest{OperationID: "report", Kind: "progress", Summary: "Applied updated requirements", GoalRevision: a.Revision}
-	mcpWorkError(t, issue, "submit_report", "invalid_argument", reportReq)
+	mcpWorkError(t, ticket, "submit_report", "invalid_argument", reportReq)
 	reportReq.GoalRevision = a.RequirementsRevision
-	report := mcpWork[core.Report](t, issue, "submit_report", reportReq)
+	report := mcpWork[core.Report](t, ticket, "submit_report", reportReq)
 	require.Equal(t, a.RequirementsRevision, report.Revision)
 	reportInput := peer.next(t, "turn/start")
 	reportEvent := decodeInternalBatch(t, reportInput, report.EventID)[0]
 	require.Empty(t, reportEvent.Report)
-	require.Empty(t, reportEvent.Issue)
+	require.Empty(t, reportEvent.Ticket)
 	require.True(t, reportEvent.Truncated)
 	readNotifiedReport(t, topic, reportEvent, report, true)
 	reportInput.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
 
-	rejected := mcpWork[core.WorkReceipt](t, topic, "issue_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "native-rejection", IssueID: a.ID, ExpectedRevision: a.Revision,
-		Goal: "Keep this requirement when delivery fails.", NotifyIssueSession: true,
+	rejected := mcpWork[core.WorkReceipt](t, topic, "ticket_update_requirements", core.UpdateRequirementsRequest{
+		OperationID: "native-rejection", TicketID: a.ID, ExpectedRevision: a.Revision,
+		Goal: "Keep this requirement when delivery fails.", NotifyTicketSession: true,
 	})
 	rejectedInput := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, rejectedInput.session)
+	require.Equal(t, ticketBinding.SessionID, rejectedInput.session)
 	decodeInternalBatch(t, rejectedInput, rejected.NotificationEventID)
 	rejectedInput.answer <- nativeSubmitAnswer{code: -32602, message: "failed to submit turn input: PlanMode"}
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, rejected.NotificationEventID, "pending").SentAt)
-	observation := corefixture.ReadRecord[issueDetail](t, p, "issues/"+a.ID)
+	observation := corefixture.ReadRecord[ticketDetail](t, p, "tickets/"+a.ID)
 	require.Equal(t, []core.Report{staleReport, report}, observation.Reports)
-	require.Equal(t, rejected.Issue, observation.Issue)
+	require.Equal(t, rejected.Ticket, observation.Ticket)
 	require.NotNil(t, observation.LatestRequirementsNotification)
 	require.Equal(t, rejected.NotificationEventID, observation.LatestRequirementsNotification.ID)
 	require.Equal(t, "pending", observation.LatestRequirementsNotification.Status)
@@ -385,21 +385,21 @@ func TestIssueBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	retry.accept()
 	corefixture.WaitWorkEvent(t, p, rejected.NotificationEventID, "sent")
 	peer.quiet(t, 300*time.Millisecond)
-	waiting := blockers(t, topic, rejected.Issue, "wait-for-confirmation", corefixture.Human("Wait for final confirmation"))
-	pending := mcpWork[core.WorkReceipt](t, topic, "issue_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "resolve-and-leave-pending", IssueID: waiting.ID, ExpectedRevision: waiting.Revision, UnblockedStatus: "pending",
+	waiting := blockers(t, topic, rejected.Ticket, "wait-for-confirmation", corefixture.Human("Wait for final confirmation"))
+	pending := mcpWork[core.WorkReceipt](t, topic, "ticket_update_blockers", core.UpdateBlockersRequest{
+		OperationID: "resolve-and-leave-pending", TicketID: waiting.ID, ExpectedRevision: waiting.Revision, UnblockedStatus: "pending",
 		Resolve: []core.BlockerResolution{{BlockerID: waiting.Blockers[0].ID, Reason: "Confirmation received"}},
 	})
-	require.Equal(t, "pending", pending.Issue.Status)
-	require.Empty(t, pending.Issue.CurrentSessionBindingID)
+	require.Equal(t, "pending", pending.Ticket.Status)
+	require.Empty(t, pending.Ticket.CurrentSessionBindingID)
 	require.Equal(t, "revoked", pending.SessionBinding.State)
 	require.Empty(t, pending.NotificationEventID)
-	_ = corefixture.WaitObservedStop(t, p, "session-bindings", issueBinding.ID)
-	require.Len(t, issueBindings(t, p), 1)
+	_ = corefixture.WaitObservedStop(t, p, "session-bindings", ticketBinding.ID)
+	require.Len(t, ticketBindings(t, p), 1)
 	t.Log("an explicit native rejection left the committed requirements readable and kept the update pending")
 }
 
-func TestIssueRequirementsCommitCrash(t *testing.T) {
+func TestTicketRequirementsCommitCrash(t *testing.T) {
 	for _, stage := range []string{"requirements_before_notification", "requirements_after_commit"} {
 		t.Run(stage, func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)
@@ -408,16 +408,16 @@ func TestIssueRequirementsCommitCrash(t *testing.T) {
 			gate := t.TempDir()
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 			topic, token := workBoundaryTopic(t, f, p)
-			create := corefixture.IssueInput(f.Dir, "create")
+			create := corefixture.TicketInput(f.Dir, "create")
 			create.Start = true
-			work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
-			binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+			work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+			binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 			corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 			r := core.UpdateRequirementsRequest{
-				OperationID: "crash-update", IssueID: work.Issue.ID,
-				ExpectedRevision: work.Issue.Revision, Goal: "Verify the crash-safe requirements", NotifyIssueSession: true,
+				OperationID: "crash-update", TicketID: work.Ticket.ID,
+				ExpectedRevision: work.Ticket.Revision, Goal: "Verify the crash-safe requirements", NotifyTicketSession: true,
 			}
-			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "issue_update_requirements", r)
+			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "ticket_update_requirements", r)
 			require.NoError(t, err)
 			done := make(chan error, 1)
 			go func() {
@@ -432,40 +432,40 @@ func TestIssueRequirementsCommitCrash(t *testing.T) {
 			p.Stop(t, true)
 			require.Error(t, <-done)
 			p = f.Start()
-			beforeReplay := corefixture.ReadRecord[issueDetail](t, p, "issues/"+r.IssueID)
-			events := corefixture.WorkEvents(t, p, "issue_session_update")
+			beforeReplay := corefixture.ReadRecord[ticketDetail](t, p, "tickets/"+r.TicketID)
+			events := corefixture.WorkEvents(t, p, "ticket_session_update")
 			if stage == "requirements_before_notification" {
-				require.Equal(t, work.Issue, beforeReplay.Issue)
+				require.Equal(t, work.Ticket, beforeReplay.Ticket)
 				require.Nil(t, beforeReplay.LatestRequirementsNotification)
 				require.Empty(t, events)
 			} else {
 				require.Equal(t, r.Goal, beforeReplay.Requirements)
-				require.Equal(t, work.Issue.RequirementsRevision+1, beforeReplay.RequirementsRevision)
+				require.Equal(t, work.Ticket.RequirementsRevision+1, beforeReplay.RequirementsRevision)
 				require.Len(t, events, 1)
 				require.Equal(t, beforeReplay.LatestRequirementsEventID, events[0].ID)
 			}
 			mcp := startRoleMCP(t, f, topic)
-			saved := core.WorkReceipt{Issue: beforeReplay.Issue, NotificationEventID: beforeReplay.LatestRequirementsEventID}
+			saved := core.WorkReceipt{Ticket: beforeReplay.Ticket, NotificationEventID: beforeReplay.LatestRequirementsEventID}
 			if stage == "requirements_before_notification" {
-				saved = mcpWork[core.WorkReceipt](t, mcp, "issue_update_requirements", r)
+				saved = mcpWork[core.WorkReceipt](t, mcp, "ticket_update_requirements", r)
 			}
-			mcpWorkError(t, mcp, "issue_update_requirements", "conflict", r)
-			require.Equal(t, r.Goal, saved.Issue.Requirements)
-			require.Equal(t, work.Issue.RequirementsRevision+1, saved.Issue.RequirementsRevision)
-			require.Len(t, corefixture.WorkEvents(t, p, "issue_session_update"), 1)
+			mcpWorkError(t, mcp, "ticket_update_requirements", "conflict", r)
+			require.Equal(t, r.Goal, saved.Ticket.Requirements)
+			require.Equal(t, work.Ticket.RequirementsRevision+1, saved.Ticket.RequirementsRevision)
+			require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 1)
 			require.Equal(t, binding.ID, corefixture.WaitWorkEvent(t, p, saved.NotificationEventID, "sent").Recipient.SessionBindingID)
 			t.Logf("%s restart saw %d committed notifications and matching requirements; the committed update delivered one event", stage, len(events))
 		})
 	}
 }
 
-func TestIssueUpdateFencesGoalAndBlockersBeforeRPC(t *testing.T) {
+func TestTicketUpdateFencesGoalAndBlockersBeforeRPC(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, operatorFile := corefixture.EventFixture(t, endpoint)
 	gate := t.TempDir()
-	stage := "issue_before_rpc"
+	stage := "ticket_before_rpc"
 	release := filepath.Join(gate, "release")
 	corefixture.WriteFile(t, release, "")
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
@@ -474,34 +474,34 @@ func TestIssueUpdateFencesGoalAndBlockersBeforeRPC(t *testing.T) {
 	work, b, start := startReminderWorker(t, f, p, peer, topic)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	issue := work.Issue
+	ticket := work.Ticket
 	for _, change := range []string{"goal", "blocker"} {
 		require.NoError(t, os.Remove(release))
 		require.NoError(t, os.Remove(filepath.Join(gate, stage)))
-		req := core.IssueSessionInputRequest{OperationID: "continue-before-" + change, IssueID: issue.ID, ExpectedRevision: issue.Revision, Mode: "continue"}
-		queued := mcpWork[core.WorkReceipt](t, topic, "issue_session_input", req)
-		issue = queued.Issue
+		req := core.TicketSessionInputRequest{OperationID: "continue-before-" + change, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Mode: "continue"}
+		queued := mcpWork[core.WorkReceipt](t, topic, "ticket_session_input", req)
+		ticket = queued.Ticket
 		waitWorkGate(t, gate, stage)
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, queued.NotificationEventID, "pending").SentAt)
 		if change == "goal" {
-			issue = mcpWork[core.WorkReceipt](t, topic, "issue_update_requirements", core.UpdateRequirementsRequest{
-				OperationID: "new-goal", IssueID: issue.ID, ExpectedRevision: issue.Revision, Goal: "An amended goal.",
-			}).Issue
+			ticket = mcpWork[core.WorkReceipt](t, topic, "ticket_update_requirements", core.UpdateRequirementsRequest{
+				OperationID: "new-goal", TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Goal: "An amended goal.",
+			}).Ticket
 		} else {
-			issue = blockers(t, topic, issue, "need-more-input", corefixture.Human("Wait for confirmation"))
+			ticket = blockers(t, topic, ticket, "need-more-input", corefixture.Human("Wait for confirmation"))
 		}
 		corefixture.WriteFile(t, release, "")
 		require.Empty(t, corefixture.WaitWorkEvent(t, p, queued.NotificationEventID, "superseded").SentAt)
 		peer.quiet(t, 250*time.Millisecond)
-		require.Equal(t, b.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID).CurrentSessionBindingID)
+		require.Equal(t, b.ID, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).CurrentSessionBindingID)
 	}
-	recovery := corefixture.RecoveryFor("replace-blocked-issue", "replace", b.ID)
+	recovery := corefixture.RecoveryFor("replace-blocked-ticket", "replace", b.ID)
 	recovery.StopRuntime = true
 	released := corefixture.RecoverRoleBinding(t, p, operatorFile, recovery)
 	require.Equal(t, "runtime_stopped", released.Close.Method)
 	require.Empty(t, released.ReplacementSessionBindingID)
-	require.Empty(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID).CurrentSessionBindingID)
-	require.Equal(t, "blocked", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID).Status)
+	require.Empty(t, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).CurrentSessionBindingID)
+	require.Equal(t, "blocked", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).Status)
 	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).State)
-	require.Len(t, issueBindings(t, p), 1)
+	require.Len(t, ticketBindings(t, p), 1)
 }

@@ -14,7 +14,7 @@ import (
 
 // Both lifecycle reads must seek the partial index built at startup. SQLite
 // can otherwise prefer scanning the Topic's full status index for EXISTS.
-const unfinishedIssuesInTopic = "FROM issues INDEXED BY issues_unfinished WHERE topic_id=? AND " + unfinishedIssue
+const unfinishedTicketsInTopic = "FROM tickets INDEXED BY tickets_unfinished WHERE topic_id=? AND " + unfinishedTicket
 
 type LifecycleRequest struct {
 	OperationID      string `json:"operationId"`
@@ -22,9 +22,9 @@ type LifecycleRequest struct {
 	Reason           string `json:"reason"`
 }
 
-type IssueLifecycleRequest struct {
+type TicketLifecycleRequest struct {
 	LifecycleRequest
-	IssueID string `json:"issueId"`
+	TicketID string `json:"ticketId"`
 }
 
 type LifecycleChange struct {
@@ -42,56 +42,56 @@ type BindingClose struct {
 	Reusable        bool   `json:"reusable"`
 }
 
-func changeIssueLifecycle(tool string, r IssueLifecycleRequest) workMutation {
+func changeTicketLifecycle(tool string, r TicketLifecycleRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		if _, err := currentTopic(ctx, tx, b); err != nil {
 			return nil, err
 		}
-		issue, err := topicIssue(ctx, tx, b, r.IssueID)
+		ticket, err := topicTicket(ctx, tx, b, r.TicketID)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
+		if err := checkRevision(ticket.ID, r.ExpectedRevision, ticket.Revision); err != nil {
 			return nil, err
 		}
 		change := LifecycleChange{Reason: r.Reason, At: now(), SessionBindingID: b.ID}
 		if strings.TrimSpace(change.Reason) == "" {
 			return nil, problem("invalid_argument", "a lifecycle reason is required")
 		}
-		if tool == "issue_cancel" {
-			return cancelIssue(ctx, tx, issue, change)
+		if tool == "ticket_cancel" {
+			return cancelTicket(ctx, tx, ticket, change)
 		}
-		if !terminal(issue.Status) {
-			return nil, problem("failed_precondition", "Issue must be terminal before reopening")
+		if !terminal(ticket.Status) {
+			return nil, problem("failed_precondition", "Ticket must be terminal before reopening")
 		}
-		prior := issue.Status
-		issue.Status, issue.UpdatedAt, issue.Reopening = "pending", change.At, &change
-		if len(issue.Blockers) != 0 {
-			issue.Status = "blocked"
+		prior := ticket.Status
+		ticket.Status, ticket.UpdatedAt, ticket.Reopening = "pending", change.At, &change
+		if len(ticket.Blockers) != 0 {
+			ticket.Status = "blocked"
 		}
-		issue.Revision++
+		ticket.Revision++
 		commitGate("lifecycle_before_transition")
-		return WorkReceipt{Issue: issue}, saveIssueLifecycleTransition(ctx, tx, issue, prior)
+		return WorkReceipt{Ticket: ticket}, saveTicketLifecycleTransition(ctx, tx, ticket, prior)
 	}
 }
 
-func cancelIssue(ctx context.Context, tx *sql.Tx, issue Issue, change LifecycleChange) (WorkReceipt, error) {
-	if terminal(issue.Status) {
-		return WorkReceipt{}, problem("failed_precondition", "Issue is already terminal")
+func cancelTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, change LifecycleChange) (WorkReceipt, error) {
+	if terminal(ticket.Status) {
+		return WorkReceipt{}, problem("failed_precondition", "Ticket is already terminal")
 	}
 	var retired *SessionBinding
-	if issue.CurrentSessionBindingID != "" {
-		x, err := retireIssueBinding(ctx, tx, issue, change.At, true)
+	if ticket.CurrentSessionBindingID != "" {
+		x, err := retireTicketBinding(ctx, tx, ticket, change.At, true)
 		if err != nil {
 			return WorkReceipt{}, err
 		}
 		retired = &x
 	}
-	prior := issue.Status
-	issue.Status, issue.UpdatedAt, issue.CurrentSessionBindingID, issue.Cancellation = "canceled", change.At, "", &change
-	issue.Revision++
+	prior := ticket.Status
+	ticket.Status, ticket.UpdatedAt, ticket.CurrentSessionBindingID, ticket.Cancellation = "canceled", change.At, "", &change
+	ticket.Revision++
 	commitGate("lifecycle_before_transition")
-	return WorkReceipt{Issue: issue, SessionBinding: retired}, saveIssueLifecycleTransition(ctx, tx, issue, prior)
+	return WorkReceipt{Ticket: ticket, SessionBinding: retired}, saveTicketLifecycleTransition(ctx, tx, ticket, prior)
 }
 
 func changeTopicLifecycle(tool string, r LifecycleRequest) workMutation {
@@ -140,25 +140,25 @@ func cancelTopicWork(ctx context.Context, tx *sql.Tx, b SessionBinding, topicGen
 	if _, err := requestBindingStop(ctx, tx, b.ID, change.At); err != nil {
 		return err
 	}
-	var items []Issue
-	rows, err := tx.QueryContext(ctx, "SELECT body "+unfinishedIssuesInTopic+" ORDER BY seq", b.OwnerID)
+	var items []Ticket
+	rows, err := tx.QueryContext(ctx, "SELECT body "+unfinishedTicketsInTopic+" ORDER BY seq", b.OwnerID)
 	if err != nil {
 		return storageError()
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var issue Issue
+		var ticket Ticket
 		var raw []byte
-		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &issue) != nil {
+		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &ticket) != nil {
 			return storageError()
 		}
-		items = append(items, issue)
+		items = append(items, ticket)
 	}
 	if rows.Err() != nil || rows.Close() != nil {
 		return storageError()
 	}
-	for _, issue := range items {
-		if _, err := cancelIssue(ctx, tx, issue, change); err != nil {
+	for _, ticket := range items {
+		if _, err := cancelTicket(ctx, tx, ticket, change); err != nil {
 			return err
 		}
 	}
@@ -174,9 +174,9 @@ func revokeBinding(ctx context.Context, tx *sql.Tx, id string) error {
 	return nil
 }
 
-func previousIssueBinding(ctx context.Context, tx *sql.Tx, issueID string) (SessionBinding, error) {
+func previousTicketBinding(ctx context.Context, tx *sql.Tx, ticketID string) (SessionBinding, error) {
 	var b SessionBinding
-	row, err := entClientForTx(tx).SessionBinding.Query().Where(sessionbinding.RoleEQ("issue"), sessionbinding.OwnerIDEQ(issueID)).
+	row, err := entClientForTx(tx).SessionBinding.Query().Where(sessionbinding.RoleEQ("ticket"), sessionbinding.OwnerIDEQ(ticketID)).
 		Order(sessionbinding.ByGeneration(entsql.OrderDesc())).Select(sessionbinding.FieldBody).First(ctx)
 	if err != nil {
 		if coreent.IsNotFound(err) {
@@ -189,7 +189,7 @@ func previousIssueBinding(ctx context.Context, tx *sql.Tx, issueID string) (Sess
 		return b, err
 	}
 	if b.State != "revoked" || b.PreparationStarted && b.Close == nil {
-		return b, &Error{Code: "failed_precondition", Message: "Previous Issue Session release is unconfirmed; inspect and recover the retired binding", Resource: b.ID}
+		return b, &Error{Code: "failed_precondition", Message: "Previous Ticket Session release is unconfirmed; inspect and recover the retired binding", Resource: b.ID}
 	}
 	return b, nil
 }

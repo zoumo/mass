@@ -12,18 +12,18 @@ import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './topic.css'
 
 const actions = {
-  routed_message: '投往 Topic', route_request: 'Topic 退回', issue_created: '创建 Issue',
-  issue_session_started: '启动 Issue Session', goal_notification: '通知 Issue Session 当前目标版本',
-  issue_session_update: '通知 Issue Session 继续', context_supplement: '补充 Issue Session 上下文',
+  routed_message: '投往 Topic', route_request: 'Topic 退回', ticket_created: '创建 Ticket',
+  ticket_session_started: '启动 Ticket Session', goal_notification: '通知 Ticket Session 当前目标版本',
+  ticket_session_update: '通知 Ticket Session 继续', context_supplement: '补充 Ticket Session 上下文',
   report_submitted: '提交报告', blocker_resolved: '解除阻塞', completion: '业务验收',
-  cancellation: '取消 Issue', reopening: '重开 Issue', issue_snapshot: '已保存的 Issue 状态',
+  cancellation: '取消 Ticket', reopening: '重开 Ticket', ticket_snapshot: '已保存的 Ticket 状态',
 } as const
 
 type Event = {
   id: string; kind: keyof typeof actions; at: string; actor?: string; traceAssociations?: TraceAssociation[]
-  title?: string; issueId?: string; messageId?: string; sessionBindingId?: string; reportId?: string
+  title?: string; ticketId?: string; messageId?: string; sessionBindingId?: string; reportId?: string
   eventId?: string; returnedEventId?: string; blockerId?: string
-  summary?: string; status?: string; issueStatus?: string; goalRevision?: number; historical?: boolean
+  summary?: string; status?: string; ticketStatus?: string; goalRevision?: number; historical?: boolean
 }
 type Detail = WorkbenchRow & {
   details?: string; evidence?: string[]; current?: boolean; resolvedBlockers?: {
@@ -33,8 +33,8 @@ type Detail = WorkbenchRow & {
   content?: StructuredBody
   sentAt?: string
 }
-const actors: Record<string, string> = { core: 'Core', topic: 'Topic', router: 'Router', issue: 'Issue Session' }
-const categories = { all: '全部', message: '消息', issue: 'Issue' } as const
+const actors: Record<string, string> = { core: 'Core', topic: 'Topic', router: 'Router', ticket: 'Ticket Session' }
+const categories = { all: '全部', message: '消息', ticket: 'Ticket' } as const
 const recordHref = (view: string, filters: Record<string, string>) =>
   observerHome + '?' + new URLSearchParams({ view, ...filters })
 
@@ -70,11 +70,11 @@ function MessageFacts({ row }: { row: Event }) {
   </>
 }
 
-function IssueFacts({ row }: { row: Event }) {
-  const notification = ['goal_notification','issue_session_update','context_supplement'].includes(row.kind)
-  const collection = row.reportId ? 'reports' : row.kind === 'issue_session_started' ? 'session-bindings' : notification ? 'internal-events' : 'issues'
-  const id = row.kind === 'issue_session_started' ? row.sessionBindingId : notification ? row.eventId : row.issueId
-  const path = row.reportId ? row.issueId && reportPath(row.issueId, row.reportId) : id && collection + '/' + encodeURIComponent(id)
+function TicketFacts({ row }: { row: Event }) {
+  const notification = ['goal_notification','ticket_session_update','context_supplement'].includes(row.kind)
+  const collection = row.reportId ? 'reports' : row.kind === 'ticket_session_started' ? 'session-bindings' : notification ? 'internal-events' : 'tickets'
+  const id = row.kind === 'ticket_session_started' ? row.sessionBindingId : notification ? row.eventId : row.ticketId
+  const path = row.reportId ? row.ticketId && reportPath(row.ticketId, row.reportId) : id && collection + '/' + encodeURIComponent(id)
   const detail = useRecord<Detail>(path || '')
   const data = detail.data
   const currentReport = data?.current ?? (row.historical ? false : undefined)
@@ -85,7 +85,7 @@ function IssueFacts({ row }: { row: Event }) {
     {detail.error && <ReadError message={detail.error} stale={!!data}/>}
     {!data && !detail.error && <p>正在读取详情…</p>}
     <dl>
-      <Fact label={row.kind === 'issue_snapshot' ? '快照时间' : '记录时间'}>{row.at}</Fact>
+      <Fact label={row.kind === 'ticket_snapshot' ? '快照时间' : '记录时间'}>{row.at}</Fact>
       {row.sessionBindingId && <Fact label="SessionBinding">{row.sessionBindingId}</Fact>}
       {row.goalRevision && <Fact label="记录的目标版本">{row.goalRevision}</Fact>}
       {currentReport !== undefined && <Fact label="报告状态">{currentReport ? '当前报告' : '历史报告'}</Fact>}
@@ -98,15 +98,15 @@ function IssueFacts({ row }: { row: Event }) {
       {change && changeTime === row.at && <><Fact label="依据">{change.reason}</Fact>
         {'evidence' in change && <Fact label="验收证据">{change.evidence.join('\n')}</Fact>}</>}
       {blocker?.resolution && <><Fact label="原阻塞">{blocker.reason}</Fact><Fact label="解除依据">{blocker.resolution.reason}</Fact></>}
-      {collection === 'issues' && data && <><Fact label="Issue 当前状态">{stateLabel(data.status)}</Fact>
+      {collection === 'tickets' && data && <><Fact label="Ticket 当前状态">{stateLabel(data.status)}</Fact>
         {data.goal && <Fact label={'当前目标' + (data.goalRevision ? ' · 版本 ' + data.goalRevision : '')}>{data.goal}</Fact>}
         {data.blockers?.map(block => <Fact key={block.id} label={block.kind === 'dependency' ? '当前依赖阻塞' : '当前人工阻塞'}>
-          {block.reason} {block.dependencyIssueId && <a href={viewHref('issue',block.dependencyIssueId)}>查看依赖 Issue →</a>}
+          {block.reason} {block.dependencyTicketId && <a href={viewHref('ticket',block.dependencyTicketId)}>查看依赖 Ticket →</a>}
         </Fact>)}</>}
     </dl>
     <div className="topic-links">
-      <a href={viewHref('issue',row.issueId)}>查看此 Issue →</a>
-      {row.reportId && row.issueId && <a href={reportHref(row.issueId, row.reportId)}>查看报告 →</a>}
+      <a href={viewHref('ticket',row.ticketId)}>查看此 Ticket →</a>
+      {row.reportId && row.ticketId && <a href={reportHref(row.ticketId, row.reportId)}>查看报告 →</a>}
       {row.sessionBindingId && <a href={recordHref('session-bindings',{ id: row.sessionBindingId })}>查看 SessionBinding →</a>}
       {row.eventId && <a href={recordHref('internal-events',{ id: row.eventId })}>查看事件 →</a>}
       {blocker?.resolution?.messageId && <a href={viewHref('message',blocker.resolution.messageId)}>解除依据消息 →</a>}
@@ -123,7 +123,7 @@ function topicLane(row: Event, topic: FlowNode): FlowLane {
   const isMessage = row.kind === 'routed_message' || row.kind === 'route_request'
   const lane = (nodes: FlowNode[], edges: string[]): FlowLane => ({
     id: row.id, nodes, edges, detail: <div className="topic-row-facts">
-      {isMessage ? <MessageFacts row={row}/> : <IssueFacts row={row}/>}
+      {isMessage ? <MessageFacts row={row}/> : <TicketFacts row={row}/>}
     </div>,
   })
   if (isMessage) {
@@ -137,34 +137,34 @@ function topicLane(row: Event, topic: FlowNode): FlowLane {
     return lane([message,topic], [(sender ? sender + ' ' : '') + '投递 · ' + status])
   }
 
-  const issue: FlowNode = { kind:'issue', label:row.title || row.issueId || 'Issue', href:row.issueId ? viewHref('issue',row.issueId) : undefined }
-  const session: FlowNode = { kind:'session', label:'Issue Session',
+  const ticket: FlowNode = { kind:'ticket', label:row.title || row.ticketId || 'Ticket', href:row.ticketId ? viewHref('ticket',row.ticketId) : undefined }
+  const session: FlowNode = { kind:'session', label:'Ticket Session',
     href:row.sessionBindingId ? recordHref('session-bindings',{ id:row.sessionBindingId }) : undefined }
   const actor: FlowNode = row.actor === 'topic' ? topic : { kind:'state', label:actors[row.actor || ''] || '主体未记录' }
   if (row.kind === 'report_submitted') {
-    const report: FlowNode = { kind:'report', label:row.summary || '报告', href:row.reportId && row.issueId ? reportHref(row.issueId, row.reportId) : undefined }
-    return lane([session,report,issue], ['提交报告','报告所属 Issue'])
+    const report: FlowNode = { kind:'report', label:row.summary || '报告', href:row.reportId && row.ticketId ? reportHref(row.ticketId, row.reportId) : undefined }
+    return lane([session,report,ticket], ['提交报告','报告所属 Ticket'])
   }
-  if (row.kind === 'issue_snapshot') {
-    return lane([issue,{ kind:'state', label:stateLabel(row.issueStatus) }], ['快照状态'])
+  if (row.kind === 'ticket_snapshot') {
+    return lane([ticket,{ kind:'state', label:stateLabel(row.ticketStatus) }], ['快照状态'])
   }
   if (row.sessionBindingId) {
     const label = row.kind === 'goal_notification' && row.goalRevision ? '通知目标版本 ' + row.goalRevision : actions[row.kind]
-    return lane([actor,session,issue], [label,'会话所属 Issue'])
+    return lane([actor,session,ticket], [label,'会话所属 Ticket'])
   }
-  return lane([actor,issue], [actions[row.kind]])
+  return lane([actor,ticket], [actions[row.kind]])
 }
 
 function TopicFlow({ id, title, filter, activity }: { id: string; title: string; filter: Category; activity: ActivityRead }) {
-  // A busy Issue can occupy the whole mixed page. Each category has its own
+  // A busy Ticket can occupy the whole mixed page. Each category has its own
   // bounded preview in the combined diagram. A single filter reuses its page.
   const messages = useRecord<Page<Event>>(filter === 'all' ? activityPath(id,'message') : '')
-  const issues = useRecord<Page<Event>>(filter === 'all' ? activityPath(id,'issue') : '')
+  const tickets = useRecord<Page<Event>>(filter === 'all' ? activityPath(id,'ticket') : '')
   const groups: {name:string; rows?:Event[]; error?:string}[] = []
   const messageRows = filter === 'all' ? messages.data?.items : activity.data
-  const issueRows = filter === 'all' ? issues.data?.items : activity.data
+  const ticketRows = filter === 'all' ? tickets.data?.items : activity.data
   const sample: Event[] = []
-  if (filter !== 'issue') {
+  if (filter !== 'ticket') {
     groups.push({ name:'消息', rows:messageRows, error:filter === 'all' ? messages.error : activity.error })
     for (const kind of ['routed_message','route_request']) {
       const row = messageRows?.slice(0,10).find(item => item.kind === kind)
@@ -172,8 +172,8 @@ function TopicFlow({ id, title, filter, activity }: { id: string; title: string;
     }
   }
   if (filter !== 'message') {
-    groups.push({ name:'Issue', rows:issueRows, error:filter === 'all' ? issues.error : activity.error })
-    const recent = issueRows?.slice(0,10) || []
+    groups.push({ name:'Ticket', rows:ticketRows, error:filter === 'all' ? tickets.error : activity.error })
+    const recent = ticketRows?.slice(0,10) || []
     if (recent[0]) {
       sample.push(recent[0])
       const otherActions = recent.filter(row => row.kind !== recent[0]!.kind)
@@ -189,7 +189,7 @@ function TopicFlow({ id, title, filter, activity }: { id: string; title: string;
   }).filter(Boolean).join('。')
   const topic: FlowNode = { kind:'topic', label:title }
   return <PerspectiveFlow title="Topic 活动流程" lanes={sample.map(row => topicLane(row,topic))}
-    description={'每类取最近 10 条，展示最近的投递、退回和最多两项 Issue 动作。更早的记录可在活动流中翻页。' + (sample.length ? states : '')}
+    description={'每类取最近 10 条，展示最近的投递、退回和最多两项 Ticket 动作。更早的记录可在活动流中翻页。' + (sample.length ? states : '')}
     empty={states || '暂无活动记录'}/>
 }
 
@@ -198,16 +198,16 @@ function ActivityRow({ row }: { row: Event }) {
   const isMessage = row.kind === 'routed_message' || row.kind === 'route_request'
   const Icon = isMessage ? Mail : CircleDot
   return <li data-kind={row.kind}><details onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary><Icon size={17} className={isMessage ? 'topic-msg-icon' : 'topic-issue-icon'}/>
+    <summary><Icon size={17} className={isMessage ? 'topic-msg-icon' : 'topic-ticket-icon'}/>
       <div className="topic-row-text"><div className="topic-row-meta"><time dateTime={row.at} title={row.at}>{formatTime(row.at)}</time>
-        <span>{row.kind === 'issue_snapshot' ? '当前快照' : actors[row.actor || ''] || '主体未记录'}</span></div>
-        <strong>{actions[row.kind]}</strong><span className="topic-row-object">{row.title || row.issueId || row.messageId || row.eventId}</span>
-        {row.status && <small>{eventStatusLabel(row.status)}</small>}{row.issueStatus && <small>{stateLabel(row.issueStatus)}</small>}
+        <span>{row.kind === 'ticket_snapshot' ? '当前快照' : actors[row.actor || ''] || '主体未记录'}</span></div>
+        <strong>{actions[row.kind]}</strong><span className="topic-row-object">{row.title || row.ticketId || row.messageId || row.eventId}</span>
+        {row.status && <small>{eventStatusLabel(row.status)}</small>}{row.ticketStatus && <small>{stateLabel(row.ticketStatus)}</small>}
         {row.summary && <p>{row.summary}</p>}
       </div><ChevronDown size={16} className="topic-chevron"/>
     </summary>
     <div className="topic-row-traces"><TraceLinks associations={row.traceAssociations} at={row.at}/></div>
-    {open && <div className="topic-row-facts">{isMessage ? <MessageFacts row={row}/> : <IssueFacts row={row}/>}</div>}
+    {open && <div className="topic-row-facts">{isMessage ? <MessageFacts row={row}/> : <TicketFacts row={row}/>}</div>}
   </details></li>
 }
 
@@ -229,7 +229,7 @@ function TopicDetail({ id, filter }: {id: string; filter: keyof typeof categorie
       {t.completion && <details className="topic-acceptance"><summary>Topic 业务验收</summary>
         <p>{t.completion.reason}</p>{t.completion.evidence?.map((ref,i) => <p key={i}>{ref}</p>)}</details>}
       <nav className="topic-links" aria-label="Topic 关联记录">
-        <a href={viewHref('issue','',{ topicId:id })}>所属 Issue →</a>
+        <a href={viewHref('ticket','',{ topicId:id })}>所属 Ticket →</a>
         {t.sessionBindingId && <a href={recordHref('session-bindings',{id:t.sessionBindingId})}>查看 Session →</a>}
         <a href={recordHref('outbox',{topicId:id})}>渠道回执 →</a>
       </nav>
@@ -255,5 +255,5 @@ function TopicDetail({ id, filter }: {id: string; filter: keyof typeof categorie
 
 export default function TopicView({ query }: ViewProps) {
   const filter = query.get('filter')
-  return <ObjectWorkspace view="topic" query={query}>{id => <TopicDetail key={id} id={id} filter={filter==='issue'||filter==='message'?filter:'all'}/>}</ObjectWorkspace>
+  return <ObjectWorkspace view="topic" query={query}>{id => <TopicDetail key={id} id={id} filter={filter==='ticket'||filter==='message'?filter:'all'}/>}</ObjectWorkspace>
 }

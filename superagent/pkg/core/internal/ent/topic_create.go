@@ -57,16 +57,16 @@ func (_c *TopicCreate) SetCreationDigest(v string) *TopicCreate {
 	return _c
 }
 
-// SetIssueNumber sets the "issue_number" field.
-func (_c *TopicCreate) SetIssueNumber(v int64) *TopicCreate {
-	_c.mutation.SetIssueNumber(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_c *TopicCreate) SetTicketNumber(v int64) *TopicCreate {
+	_c.mutation.SetTicketNumber(v)
 	return _c
 }
 
-// SetNillableIssueNumber sets the "issue_number" field if the given value is not nil.
-func (_c *TopicCreate) SetNillableIssueNumber(v *int64) *TopicCreate {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_c *TopicCreate) SetNillableTicketNumber(v *int64) *TopicCreate {
 	if v != nil {
-		_c.SetIssueNumber(*v)
+		_c.SetTicketNumber(*v)
 	}
 	return _c
 }
@@ -112,9 +112,9 @@ func (_c *TopicCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *TopicCreate) defaults() {
-	if _, ok := _c.mutation.IssueNumber(); !ok {
-		v := topic.DefaultIssueNumber
-		_c.mutation.SetIssueNumber(v)
+	if _, ok := _c.mutation.TicketNumber(); !ok {
+		v := topic.DefaultTicketNumber
+		_c.mutation.SetTicketNumber(v)
 	}
 }
 
@@ -132,8 +132,8 @@ func (_c *TopicCreate) check() error {
 	if _, ok := _c.mutation.CreationDigest(); !ok {
 		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Topic.creation_digest"`)}
 	}
-	if _, ok := _c.mutation.IssueNumber(); !ok {
-		return &ValidationError{Name: "issue_number", err: errors.New(`ent: missing required field "Topic.issue_number"`)}
+	if _, ok := _c.mutation.TicketNumber(); !ok {
+		return &ValidationError{Name: "ticket_number", err: errors.New(`ent: missing required field "Topic.ticket_number"`)}
 	}
 	return nil
 }
@@ -187,9 +187,9 @@ func (_c *TopicCreate) createSpec() (*Topic, *sqlgraph.CreateSpec) {
 		_spec.SetField(topic.FieldCreationDigest, field.TypeString, value)
 		_node.CreationDigest = value
 	}
-	if value, ok := _c.mutation.IssueNumber(); ok {
-		_spec.SetField(topic.FieldIssueNumber, field.TypeInt64, value)
-		_node.IssueNumber = value
+	if value, ok := _c.mutation.TicketNumber(); ok {
+		_spec.SetField(topic.FieldTicketNumber, field.TypeInt64, value)
+		_node.TicketNumber = value
 	}
 	return _node, _spec
 }

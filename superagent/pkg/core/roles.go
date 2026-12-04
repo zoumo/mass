@@ -40,16 +40,16 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	var result any
 	var err error
 	switch tool {
-	case "get_message", "list_messages", "list_topics", "get_topic", "get_issue", "list_issues", "get_report", "get_scheduled_task":
+	case "get_message", "list_messages", "list_topics", "get_topic", "get_ticket", "list_tickets", "get_report", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
 	case "update_topic":
 		result, err = s.store.updateMCPTopic(ctx, b, raw)
-	case "update_issue":
-		result, err = s.store.updateMCPIssue(ctx, b, raw)
-	case "create_issue", "start_issue", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
+	case "update_ticket":
+		result, err = s.store.updateMCPTicket(ctx, b, raw)
+	case "create_ticket", "start_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
 	case "submit_report":
-		result, err = s.store.submitIssueReport(ctx, b, raw)
+		result, err = s.store.submitTicketReport(ctx, b, raw)
 	case "route_messages":
 		var args RouteRequest
 		err = decodeStrict(raw, &args)
@@ -107,7 +107,7 @@ type QueryRequest struct {
 	ID              string `json:"id,omitempty"`
 	ThreadID        string `json:"threadId,omitempty"`
 	TopicID         string `json:"topicId,omitempty"`
-	IssueID         string `json:"issueId,omitempty"`
+	TicketID        string `json:"ticketId,omitempty"`
 	MessageID       string `json:"messageId,omitempty"`
 	OwnerType       string `json:"ownerType,omitempty"`
 	OwnerID         string `json:"ownerId,omitempty"`
@@ -124,7 +124,7 @@ type QueryRequest struct {
 
 func (s *Store) RoleQuery(ctx context.Context, b SessionBinding, q QueryRequest) (any, error) {
 	if q.ID != "" {
-		if q.Cursor != "" || q.ThreadID != "" || q.TopicID != "" || q.IssueID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.Limit != 0 {
+		if q.Cursor != "" || q.ThreadID != "" || q.TopicID != "" || q.TicketID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.Limit != 0 {
 			return nil, problem("invalid_argument", "detail query cannot have list parameters")
 		}
 		return s.getScoped(ctx, q.Collection, q.ID, &b, nil)
@@ -162,7 +162,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE topic_id=?)", []any{b.OwnerID}, nil
 	case "topics":
 		return " AND id=?", []any{b.OwnerID}, nil
-	case "issues":
+	case "tickets":
 		return " AND topic_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
 		return " AND owner_type='topic' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
@@ -215,21 +215,21 @@ func projection(kind string, b *SessionBinding) string {
 		return `json_patch(topics.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
  WHERE st.id=json_extract(topics.body,'$.cancellation.sessionBindingId')),'{}'))`
 	case "session-bindings":
-		return `CASE WHEN role<>'issue' THEN body ELSE json_set(body,
+		return `CASE WHEN role<>'ticket' THEN body ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
  '$.reminderScheduled',json(CASE WHEN json_extract(body,'$.reminderEventId') IS NULL THEN 'false' ELSE 'true' END),
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN EXISTS (SELECT 1 FROM issues i CROSS JOIN json_each(i.body,'$.reports') r
+  WHEN EXISTS (SELECT 1 FROM tickets i CROSS JOIN json_each(i.body,'$.reports') r
    WHERE i.id=session_bindings.owner_id AND i.body->>'$.currentSessionBindingId'=session_bindings.id
    AND r.value->>'$.sessionBindingId'=session_bindings.id AND r.value->>'$.historical'=0
    AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision') THEN 'report_received'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
-	case "issues":
-		return `json_patch(issues.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("issues", "latestRequirementsEventId") + `,'$.payload','$.content')))`
+	case "tickets":
+		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.payload','$.content')))`
 	}
 	return "body"
 }

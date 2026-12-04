@@ -6,13 +6,13 @@ import { usePages, viewHref } from './observer'
 
 type ObjectRow = { id: string; title: string; status: string; createdAt: string; updatedAt?: string }
 type Props = {
-  view: 'issue' | 'topic'
+  view: 'ticket' | 'topic'
   query: URLSearchParams
   children: (id: string) => ReactNode
 }
 export default function ObjectWorkspace({ view, query, children }: Props) {
-  const name = view === 'issue' ? 'Issue' : 'Topic'
-  const scope = view === 'issue' ? query.get('topicId') || '' : ''
+  const name = view === 'ticket' ? 'Ticket' : 'Topic'
+  const scope = view === 'ticket' ? query.get('topicId') || '' : ''
   const params = new URLSearchParams({ order: 'newest', limit: '50', preview: 'true' })
   if (scope) params.set('topicId', scope)
   const path = view + 's?' + params

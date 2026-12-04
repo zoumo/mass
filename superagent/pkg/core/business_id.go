@@ -9,7 +9,7 @@ import (
 	"errors"
 
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 )
 
@@ -66,8 +66,8 @@ func topicCreationReplay(ctx context.Context, topics *coreent.TopicClient, key, 
 	return checkCreationReplay(row.BusinessID, row.CreationDigest, digest)
 }
 
-func issueCreationReplay(ctx context.Context, issues *coreent.IssueClient, key, digest string) (string, error) {
-	row, err := issues.Query().Where(issue.CreationKeyEQ(key)).Select(issue.FieldBusinessID, issue.FieldCreationDigest).Only(ctx)
+func ticketCreationReplay(ctx context.Context, tickets *coreent.TicketClient, key, digest string) (string, error) {
+	row, err := tickets.Query().Where(ticket.CreationKeyEQ(key)).Select(ticket.FieldBusinessID, ticket.FieldCreationDigest).Only(ctx)
 	if coreent.IsNotFound(err) {
 		return "", nil
 	}

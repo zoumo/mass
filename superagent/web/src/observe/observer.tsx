@@ -3,7 +3,7 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['topic-conversation', 'message', 'router', 'topic', 'issue', 'trace', 'metrics', 'watchdog'] as const
+export const perspectives = ['topic-conversation', 'message', 'router', 'topic', 'ticket', 'trace', 'metrics', 'watchdog'] as const
 export type Perspective = typeof perspectives[number]
 const defaultPerspective = 'topic-conversation'
 export const observerHome = import.meta.env.BASE_URL
@@ -16,7 +16,7 @@ export type MessageRecord = WorkbenchRow & {
 }
 
 export const sessionChatDemoHref = observerHome + '?prototype=session-chat'
-export const sessionChatHref = (role: 'topic' | 'issue', id: string) => observerHome + '?' + new URLSearchParams({ chat: role, id })
+export const sessionChatHref = (role: 'topic' | 'ticket', id: string) => observerHome + '?' + new URLSearchParams({ chat: role, id })
 
 export function perspectiveFromPath(path: string): Perspective | undefined {
   return perspectives.find(view => path === observerHome + view)
@@ -38,12 +38,12 @@ export function viewHref(view: Perspective, id = '', filters: Record<string, str
   return observerHome + view + (query.size ? '?' + query : '')
 }
 
-export function reportPath(issueId: string, reportId: string) {
-  return 'issues/' + encodeURIComponent(issueId) + '/reports/' + encodeURIComponent(reportId)
+export function reportPath(ticketId: string, reportId: string) {
+  return 'tickets/' + encodeURIComponent(ticketId) + '/reports/' + encodeURIComponent(reportId)
 }
 
-export function reportHref(issueId: string, reportId: string) {
-  return observerHome + '?' + new URLSearchParams({ view: 'reports', id: reportId, issueId })
+export function reportHref(ticketId: string, reportId: string) {
+  return observerHome + '?' + new URLSearchParams({ view: 'reports', id: reportId, ticketId })
 }
 
 export function navigate(href: string) {

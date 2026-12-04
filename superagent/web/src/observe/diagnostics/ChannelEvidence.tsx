@@ -107,8 +107,8 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
             </button>
           )}
           {detail.blockerRef && (
-            <button onClick={() => showRecord('issues', detail.blockerRef!.issueId)} type="button">
-              查看关联 Issue
+            <button onClick={() => showRecord('tickets', detail.blockerRef!.ticketId)} type="button">
+              查看关联 Ticket
             </button>
           )}
         </>

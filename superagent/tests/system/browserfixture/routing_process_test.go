@@ -97,66 +97,66 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	require.Equal(t, "core:scheduled-task", scheduledMessage.Source)
 	require.Equal(t, content, scheduledMessage.Content)
 	corefixture.WaitWorkEvent(t, p, scheduledMessage.EventID, "sent")
-	create := corefixture.IssueInput(f.Dir, "observer-issue")
+	create := corefixture.TicketInput(f.Dir, "observer-ticket")
 	create.Title = "Verify sample build"
 	create.Goal = "Run the sample build and inspect its exit code."
 	create.Materials = []core.Material{{Label: "Build notes", URI: "artifacts/build-notes.md"}}
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
-	issue := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
+	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	corefixture.RoleWork[core.Topic](t, p, topicToken, "update_topic", corefixture.PRUpdate("observer-pr-without-input", 1, corefixture.InternalPR))
-	work.Issue = corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, issue), "update_issue",
-		corefixture.PRUpdate("observer-pr-with-input", work.Issue.Revision, corefixture.FirstPR)).Issue
+	work.Ticket = corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, ticket), "update_ticket",
+		corefixture.PRUpdate("observer-pr-with-input", work.Ticket.Revision, corefixture.FirstPR)).Ticket
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
-	report := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, issue), "submit_report",
+	report := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, ticket), "submit_report",
 		core.ReportRequest{
 			OperationID: "observer-report", Kind: "ready", Summary: "Sample build verified",
 			Details: "Build exited with code 0.", Evidence: []string{"artifacts/build.log"}, GoalRevision: work.SessionBinding.StartGoalRevision,
 		})
 	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
-	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_complete", core.CompleteIssueRequest{
-		IssueID:     work.Issue.ID,
-		OperationID: "observer-complete", ExpectedRevision: work.Issue.Revision,
+	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_complete", core.CompleteTicketRequest{
+		TicketID:    work.Ticket.ID,
+		OperationID: "observer-complete", ExpectedRevision: work.Ticket.Revision,
 		Reason: "Reviewed the sample build log", Evidence: []string{"artifacts/build.log"},
 	})
 	create.OperationID = "observer-blocked"
 	create.Title = "Review blocked build"
-	blocked := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
+	blocked := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, blocked.SessionBinding.StartEventID, "sent")
-	blockedIssue := corefixture.WaitBinding(t, p, "issue", blocked.SessionBinding.ID, "ready")
-	corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, blockedIssue), "submit_report", core.ReportRequest{
+	blockedTicket := corefixture.WaitBinding(t, p, "ticket", blocked.SessionBinding.ID, "ready")
+	corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, blockedTicket), "submit_report", core.ReportRequest{
 		OperationID: "observer-blocked-report", Kind: "progress", Summary: "Archive review in progress",
 		GoalRevision: blocked.SessionBinding.StartGoalRevision,
 	})
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "observer-update-requirements", IssueID: blocked.Issue.ID, ExpectedRevision: blocked.Issue.Revision,
-		Goal: "Inspect the archived build output.", NotifyIssueSession: true,
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_update_requirements", core.UpdateRequirementsRequest{
+		OperationID: "observer-update-requirements", TicketID: blocked.Ticket.ID, ExpectedRevision: blocked.Ticket.Revision,
+		Goal: "Inspect the archived build output.", NotifyTicketSession: true,
 	})
 	corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "sent")
 	markdown := core.StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"### Archive review checklist\n\nThe **current build** is ready for review.\n\n- Check the build log\n- Compare the manifest with the previous build\n\nRun ` + "`" + `make verify` + "`" + ` before approving."}`)}
-	checklist := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "observer-archive-checklist", IssueID: blocked.Issue.ID, ExpectedRevision: updated.Issue.Revision,
+	checklist := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "observer-archive-checklist", TicketID: blocked.Ticket.ID, ExpectedRevision: updated.Ticket.Revision,
 		Mode: "context_supplement", Content: &markdown,
 	})
 	corefixture.WaitWorkEvent(t, p, checklist.NotificationEventID, "sent")
 	card := core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Which archive should we review?**","options":[{"id":"current","label":"Current build"},{"id":"previous","label":"Previous build"}]}`)}
-	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_session_input", core.IssueSessionInputRequest{
-		OperationID: "observer-supplement", IssueID: blocked.Issue.ID, ExpectedRevision: checklist.Issue.Revision,
+	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_session_input", core.TicketSessionInputRequest{
+		OperationID: "observer-supplement", TicketID: blocked.Ticket.ID, ExpectedRevision: checklist.Ticket.Revision,
 		Mode: "context_supplement", Content: &card,
 	})
 	corefixture.WaitWorkEvent(t, p, supplement.NotificationEventID, "sent")
-	_ = corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_update_blockers", core.UpdateBlockersRequest{
-		OperationID: "observer-add-blockers", IssueID: blocked.Issue.ID, ExpectedRevision: supplement.Issue.Revision,
-		Add: []core.BlockerInput{corefixture.Human("Confirm the archive with the reviewer"), corefixture.Dependency(work.Issue)},
+	_ = corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_update_blockers", core.UpdateBlockersRequest{
+		OperationID: "observer-add-blockers", TicketID: blocked.Ticket.ID, ExpectedRevision: supplement.Ticket.Revision,
+		Add: []core.BlockerInput{corefixture.Human("Confirm the archive with the reviewer"), corefixture.Dependency(work.Ticket)},
 	})
 
 	create.OperationID, create.Title = "observer-canceled", "Canceled sample validation"
-	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
+	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, canceled.SessionBinding.StartEventID, "sent")
-	cancel := corefixture.IssueLifecycle("observer-cancel", canceled.Issue)
+	cancel := corefixture.TicketLifecycle("observer-cancel", canceled.Ticket)
 	cancel.Reason = "The sample build was withdrawn"
-	stopped := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_cancel", cancel)
+	stopped := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "ticket_cancel", cancel)
 	_ = corefixture.WaitObservedStop(t, p, "session-bindings", stopped.SessionBinding.ID)
 	channel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/send" {

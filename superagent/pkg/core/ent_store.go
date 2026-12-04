@@ -10,10 +10,10 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
@@ -93,12 +93,12 @@ func saveTopic(ctx context.Context, tx *sql.Tx, value Topic) error {
 	return nil
 }
 
-func readIssue(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Issue) (Issue, error) {
-	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Where(filters...).Select(issue.FieldBody).Only(ctx)
+func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
+	row, err := entClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Issue](nil, err)
+		return decodeEntityJSON[Ticket](nil, err)
 	}
-	return decodeEntityJSON[Issue](row.Body, nil)
+	return decodeEntityJSON[Ticket](row.Body, nil)
 }
 
 func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (SessionBinding, error) {
@@ -194,6 +194,6 @@ func (s *Store) bindingAndSpec(ctx context.Context, id string) (SessionBinding, 
 	return binding, spec, err
 }
 
-func (s *Store) readyIssueBinding(ctx context.Context, id string) (SessionBinding, error) {
-	return readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("issue"), sessionbinding.StateEQ("ready"))
+func (s *Store) readyTicketBinding(ctx context.Context, id string) (SessionBinding, error) {
+	return readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"), sessionbinding.StateEQ("ready"))
 }

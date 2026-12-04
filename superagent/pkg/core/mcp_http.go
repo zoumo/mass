@@ -159,7 +159,7 @@ func mcpHTTPError(id json.RawMessage, code int64, message string) mcpHTTPRespons
 func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
 	switch request.Method {
 	case "initialize":
-		if b.State == "revoked" && b.Role != "issue" {
+		if b.State == "revoked" && b.Role != "ticket" {
 			return nil, problem("stale_binding", "binding was revoked")
 		}
 		result, err := mcpInitialize(request.Params)
@@ -170,8 +170,8 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 		if b.TopicID != "" {
 			identity["topicId"] = b.TopicID
 		}
-		if b.IssueID != "" {
-			identity["issueId"] = b.IssueID
+		if b.TicketID != "" {
+			identity["ticketId"] = b.TicketID
 		}
 		result.Meta = map[string]any{mcpBindingMeta: identity}
 		return result, nil
@@ -187,7 +187,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 		}
 		tools := mcpToolsByRole[b.Role]
 		if b.State == "revoked" {
-			if b.Role != "issue" {
+			if b.Role != "ticket" {
 				return nil, problem("stale_binding", "binding was revoked")
 			}
 			tools = slices.DeleteFunc(slices.Clone(tools), func(tool mcp.Tool) bool {
@@ -203,7 +203,7 @@ func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, erro
 var mcpToolsByRole = map[string][]mcp.Tool{
 	"router": roleTools("router"),
 	"topic":  roleTools("topic"),
-	"issue":  roleTools("issue"),
+	"ticket": roleTools("ticket"),
 }
 
 var knownMCPTools = func() map[string]bool {
@@ -239,7 +239,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
-	if b.State == "revoked" && (b.Role != "issue" || p.Name != "submit_report") {
+	if b.State == "revoked" && (b.Role != "ticket" || p.Name != "submit_report") {
 		return call, problem("stale_binding", "binding was revoked")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)

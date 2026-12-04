@@ -276,11 +276,11 @@ const FixtureSessions = `sessions:
   topic:
     runtimeRef: agent
     model: topic-model
-  issue:
+  ticket:
     templates:
       - name: default
         runtimeRef: agent
-        model: issue-model
+        model: ticket-model
         effort: medium
         description: Implement changes
       - name: review
@@ -335,7 +335,7 @@ func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.Se
 	require.Eventually(t, func() bool {
 		for _, b := range Bindings(t, p) {
 			id := b.OwnerID
-			if b.Role == "issue" {
+			if b.Role == "ticket" {
 				id = b.ID
 			}
 			if b.Role == role && id == identity {
