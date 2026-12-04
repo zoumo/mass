@@ -1,0 +1,42 @@
+superagent/pkg/core/updated_at_test.go
+  s_bd15c34a931ca3::t_af30caa528cf69 282-283
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_bd15c34a931ca3::t_af30caa528cf69 26,143-146,188
+superagent/pkg/core/http_resource_meta_test.go
+  s_bd15c34a931ca3::t_af30caa528cf69 1-205
+superagent/pkg/core/schema.go
+  s_bd15c34a931ca3::t_af30caa528cf69 5,48-58
+superagent/openapi.json
+  s_bd15c34a931ca3::t_af30caa528cf69 6247-6450,10612-10815
+superagent/pkg/core/http_api.go
+  s_bd15c34a931ca3::t_af30caa528cf69 64
+superagent/pkg/core/http_core_read.go
+  s_bd15c34a931ca3::t_af30caa528cf69 29-32
+superagent/README.md
+  s_bd15c34a931ca3::t_af30caa528cf69 52-56
+superagent/pkg/core/store.go
+  s_bd15c34a931ca3::t_af30caa528cf69 31,156,187,212,223-232,366
+superagent/API.md
+  s_bd15c34a931ca3::t_af30caa528cf69 272-295
+superagent/pkg/core/http_resource_meta.go
+  s_bd15c34a931ca3::t_af30caa528cf69 1-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c804a353b39c58c78fc3997579d76a0ff2b7401",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_af30caa528cf69": 15
+  }
+}
