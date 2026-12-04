@@ -66,15 +66,18 @@ Formatting and regeneration write to the harness and require the
 
 Run `mise run test` for the offline Go race and Playwright suites.
 `mise run check` uses the same `test:offline` task and adds lint, vet, release
-builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs four checks for
-pull request creation, updates, and reopening. Build and static checks build
-the release binaries, Go fixtures and shared race test binaries, and Web
-assets. The Component Testing, Component Integration Testing, and System
-Testing jobs discover packages with `go list -race` and run ordinary packages
-with `go test -json -race -count=1`. They reuse one artifact bundle.
+builds, formatting, TypeSpec, and an OpenAPI check. GitHub Actions runs five jobs
+when a pull request opens, updates, or reopens. The `Build shared fixtures` job packages
+the release-built massd for the controlled smoke harness, Web assets, Go
+fixtures, and shared race test binaries. Component Testing, Component
+Integration Testing, and System Testing wait for that bundle. Package
+discovery uses `go list -race`, and ordinary packages run with
+`go test -json -race -count=1`. The `Static checks and release builds` job runs
+independently and builds its own Web assets for the embedded Superagent release
+build and OpenAPI check.
+
 Use one of these commands per run. The separate package and diagnostic
-tasks remain available for focused reruns. The gate builds the Web assets
-once and reuses the release-built massd for the controlled smoke harness.
+tasks remain available for focused reruns.
 
 For the same browser revision as GitHub Actions, install Chromium from the
 locked Playwright version. Local runs default to installed Google Chrome.
