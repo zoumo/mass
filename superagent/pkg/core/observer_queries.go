@@ -167,22 +167,34 @@ func (s *Store) issueSummary(ctx context.Context, id string) (json.RawMessage, e
 
 // issueSync reads the bounded current facts a visibility mirror needs without
 // expanding every Report on the Issue.
-func (s *Store) issueSync(ctx context.Context, id string) (json.RawMessage, error) {
+func (s *Store) issueSync(ctx context.Context, id string, includeSummaries bool) (json.RawMessage, error) {
 	var body []byte
-	err := s.db.QueryRowContext(ctx, `SELECT json_object(
+	err := s.db.QueryRowContext(ctx, `SELECT json_patch(json_object(
  'id',id,'topicId',topic_id,'title',coalesce(body->>'$.title',''),
- 'goal',substr(coalesce(body->>'$.goal',''),1,1000),
  'status',coalesce(body->>'$.status',''),'createdAt',created_at,
  'updatedAt',coalesce(nullif(updated_at,''),body->>'$.updatedAt',''),
  'blockerCount',coalesce(json_array_length(body,'$.blockers'),0),
- 'latestReport',json((SELECT json_object('kind',coalesce(r.value->>'$.kind',''),
-  'createdAt',coalesce(r.value->>'$.createdAt',''))
+ 'latestReport',json((SELECT CASE WHEN ?2 THEN json_object(
+  'kind',coalesce(r.value->>'$.kind',''),
+  'createdAt',coalesce(r.value->>'$.createdAt',''),
+  'summary',substr(coalesce(r.value->>'$.summary',''),1,1000))
+ ELSE json_object(
+  'kind',coalesce(r.value->>'$.kind',''),
+  'createdAt',coalesce(r.value->>'$.createdAt','')) END
   FROM json_each(body,'$.reports') r
   WHERE r.value->>'$.sessionBindingId'=coalesce(body->>'$.currentSessionBindingId','')
    AND CAST(coalesce(r.value->>'$.goalRevision','0') AS INTEGER)=CAST(coalesce(body->>'$.goalRevision','0') AS INTEGER)
    AND coalesce(json_extract(r.value,'$.historical'),0)=0
-  ORDER BY CAST(r.key AS INTEGER) DESC LIMIT 1)))
- FROM issues WHERE id=?`, id).Scan(&body)
+  ORDER BY CAST(r.key AS INTEGER) DESC LIMIT 1))),
+ CASE WHEN ?2 THEN json_object(
+  'goal',substr(coalesce(body->>'$.goal',''),1,1000),
+  'blockers',json((SELECT json_group_array(json_object(
+   'kind',coalesce(b.value->>'$.kind',''),
+   'reason',substr(coalesce(b.value->>'$.reason',''),1,500),
+   'dependencyIssueId',coalesce(b.value->>'$.dependencyIssueId','')))
+   FROM (SELECT value FROM json_each(body,'$.blockers') LIMIT 5) b)))
+ ELSE '{}' END)
+ FROM issues WHERE id=?1`, id, includeSummaries).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, problem("not_found", "resource not found in current scope")
 	}

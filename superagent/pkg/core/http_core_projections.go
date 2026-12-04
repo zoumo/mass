@@ -50,22 +50,30 @@ type IssueSummary struct {
 }
 
 // issueSyncProjection is the bounded Issue shape used by visibility exporters.
-// It omits goals, materials, Report bodies and event history.
+// It omits materials, Report bodies and event history.
 type issueSyncProjection struct {
-	ID           string           `json:"id"`
-	TopicID      string           `json:"topicId"`
-	Title        string           `json:"title"`
-	Goal         string           `json:"goal,omitempty"`
-	Status       string           `json:"status"`
-	CreatedAt    string           `json:"createdAt"`
-	UpdatedAt    string           `json:"updatedAt"`
-	BlockerCount int              `json:"blockerCount"`
-	LatestReport *issueSyncReport `json:"latestReport,omitempty"`
+	ID           string             `json:"id"`
+	TopicID      string             `json:"topicId"`
+	Title        string             `json:"title"`
+	Goal         string             `json:"goal,omitempty"`
+	Status       string             `json:"status"`
+	CreatedAt    string             `json:"createdAt"`
+	UpdatedAt    string             `json:"updatedAt"`
+	BlockerCount int                `json:"blockerCount"`
+	Blockers     []issueSyncBlocker `json:"blockers,omitempty"`
+	LatestReport *issueSyncReport   `json:"latestReport,omitempty"`
+}
+
+type issueSyncBlocker struct {
+	Kind              string `json:"kind"`
+	Reason            string `json:"reason"`
+	DependencyIssueID string `json:"dependencyIssueId,omitempty"`
 }
 
 type issueSyncReport struct {
 	Kind      string `json:"kind"`
 	CreatedAt string `json:"createdAt"`
+	Summary   string `json:"summary,omitempty"`
 }
 
 type reportReadProjection struct {

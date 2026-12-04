@@ -15,10 +15,14 @@ import (
 )
 
 type fakeCore struct {
-	topics    []Topic
-	topic     map[string]Topic
-	pages     map[string]changePage[Topic]
-	requested []string
+	topics          []Topic
+	topic           map[string]Topic
+	pages           map[string]changePage[Topic]
+	requested       []string
+	issues          []Issue
+	issue           map[string]Issue
+	issuePages      map[string]changePage[Issue]
+	requestedIssues []string
 }
 
 func (f *fakeCore) ListTopics(_ context.Context, _, cursor string, _ int) (changePage[Topic], error) {
@@ -41,6 +45,30 @@ func (f *fakeCore) Topic(_ context.Context, id string) (Topic, error) {
 	return topic, nil
 }
 
+func (f *fakeCore) ListIssues(_ context.Context, _, _ string, cursor string, _ int) (changePage[Issue], error) {
+	f.requestedIssues = append(f.requestedIssues, cursor)
+	if f.issuePages != nil {
+		return f.issuePages[cursor], nil
+	}
+	items := make([]Issue, 0, len(f.issues))
+	for _, issue := range f.issues {
+		items = append(items, Issue{ID: issue.ID, UpdatedAt: issue.UpdatedAt})
+	}
+	page := changePage[Issue]{Items: items}
+	if len(items) != 0 {
+		page.UpdatedThrough = f.issueThrough()
+	}
+	return page, nil
+}
+
+func (f *fakeCore) IssueSync(_ context.Context, id string, _ bool) (Issue, error) {
+	issue, ok := f.issue[id]
+	if !ok {
+		return Issue{}, errors.New("issue not found")
+	}
+	return issue, nil
+}
+
 func (f *fakeCore) through() string {
 	if len(f.topics) != 0 {
 		return f.topics[len(f.topics)-1].UpdatedAt
@@ -48,11 +76,20 @@ func (f *fakeCore) through() string {
 	return "2026-12-01T00:00:00.000000000Z"
 }
 
+func (f *fakeCore) issueThrough() string {
+	if len(f.issues) != 0 {
+		return f.issues[len(f.issues)-1].UpdatedAt
+	}
+	return ""
+}
+
 type fakeMirror struct {
 	issues              map[string]*MirrorIssue
+	manual              map[string]map[string]string
 	target              MirrorTarget
 	nextID              int
 	createErr           error
+	createErrKeys       map[string]error
 	updateErr           error
 	metadataErr         error
 	hideCreated         bool
@@ -64,6 +101,7 @@ type fakeMirror struct {
 func newFakeMirror() *fakeMirror {
 	return &fakeMirror{
 		issues: map[string]*MirrorIssue{},
+		manual: map[string]map[string]string{},
 		target: MirrorTarget{WorkspaceID: testWorkspaceID, ProjectID: testProjectID},
 	}
 }
@@ -101,6 +139,12 @@ func (f *fakeMirror) Create(_ context.Context, request CreateIssue) (*MirrorIssu
 		ParentID: request.ParentID, Metadata: map[string]any{},
 	}
 	f.issues[issue.ID] = issue
+	f.manual[issue.ID] = map[string]string{
+		"comments": "human comment", "labels": "human label", "assignee": "human owner",
+	}
+	if err := f.createErrKeys[request.Key]; err != nil {
+		return nil, err
+	}
 	if f.createErr != nil {
 		return nil, f.createErr
 	}
@@ -143,6 +187,241 @@ func testExporter(t *testing.T, core CoreReader, mirror Mirror) (*Exporter, *Sta
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, state.Close()) })
 	return New(config, state, core, mirror), state, config
+}
+
+func TestIssueBeforeParentCreatesOneParentWithoutOrphans(t *testing.T) {
+	topic := Topic{
+		ID: "mass-t1", Title: "Parent", Status: "active",
+		CreatedAt: "2026-11-01T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000000Z",
+	}
+	first := Issue{
+		ID: "mass-t1-i1", TopicID: topic.ID, Title: "First", Status: "pending",
+		CreatedAt: "2026-11-02T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000001Z",
+	}
+	second := Issue{
+		ID: "mass-t1-i2", TopicID: topic.ID, Title: "Second", Status: "active",
+		CreatedAt: "2026-11-03T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000002Z",
+	}
+	core := &fakeCore{
+		issues: []Issue{first, second},
+		issue:  map[string]Issue{first.ID: first, second.ID: second},
+		topic:  map[string]Topic{topic.ID: topic},
+	}
+	mirror := newFakeMirror()
+	sync, _, _ := testExporter(t, core, mirror)
+
+	require.NoError(t, sync.RunOnce(t.Context()))
+	require.Len(t, mirror.issues, 3)
+	parent := issueByKey(t, mirror, "mass/topic/mass-t1")
+	require.NotNil(t, parent)
+	firstCard := issueByKey(t, mirror, "mass/issue/mass-t1-i1")
+	secondCard := issueByKey(t, mirror, "mass/issue/mass-t1-i2")
+	require.Equal(t, parent.ID, firstCard.ParentID)
+	require.Equal(t, parent.ID, secondCard.ParentID)
+	require.Equal(t, "todo", firstCard.Status)
+	require.Equal(t, "in_progress", secondCard.Status)
+
+	require.NoError(t, sync.RunOnce(t.Context()))
+	require.Len(t, mirror.issues, 3)
+	require.Len(t, mirror.updates, 0)
+}
+
+func TestIssueOutsideParentCreationRangeIsSkipped(t *testing.T) {
+	older := Topic{
+		ID: "mass-t1", Title: "Old parent", Status: "active",
+		CreatedAt: "2025-11-01T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000000Z",
+	}
+	issue := Issue{
+		ID: "mass-t1-i1", TopicID: older.ID, Title: "New child", Status: "pending",
+		CreatedAt: "2026-11-02T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000001Z",
+	}
+	core := &fakeCore{
+		issues: []Issue{issue},
+		issue:  map[string]Issue{issue.ID: issue},
+		topic:  map[string]Topic{older.ID: older},
+	}
+	mirror := newFakeMirror()
+	config := DefaultConfig()
+	config.StateFile = filepath.Join(t.TempDir(), "state.json")
+	config.TopicCreatedAtFrom = "2026-01-01T00:00:00Z"
+	state, err := OpenState(config.StateFile, config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, state.Close()) })
+
+	require.NoError(t, New(config, state, core, mirror).RunOnce(t.Context()))
+	require.Empty(t, mirror.issues)
+	require.Equal(t, issue.UpdatedAt, state.IssueSince)
+}
+
+func TestIssueDescriptionDefaultsToWhitelistAndClearsStaleReport(t *testing.T) {
+	issue := Issue{
+		ID: "mass-t1-i1", TopicID: "mass-t1", Title: "Issue", Status: "blocked",
+		Goal: "private goal", CreatedAt: "2026-11-02T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00Z",
+		BlockerCount: 1,
+		Blockers:     []IssueBlocker{{Kind: "human", Reason: "private blocker"}},
+		LatestReport: &IssueReport{Kind: "progress", CreatedAt: "2026-12-01T01:00:00Z", Summary: "private report"},
+	}
+	config := DefaultConfig()
+	description := (&Exporter{config: config}).issueDescription(issue)
+	for _, fact := range []string{
+		"源 ID: mass-t1-i1", "父 Topic ID: mass-t1", "Core 状态: blocked",
+		"创建时间: 2026-11-02T00:00:00Z", "更新时间: 2026-12-01T00:00:00Z",
+		"阻塞数量: 1", "最近 Report 类型: progress", "最近 Report 提交时间: 2026-12-01T01:00:00Z",
+	} {
+		require.Contains(t, description, fact)
+	}
+	require.NotContains(t, description, "private goal")
+	require.NotContains(t, description, "private blocker")
+	require.NotContains(t, description, "private report")
+	require.NotContains(t, description, "目标摘要")
+	require.NotContains(t, description, "阻塞摘要")
+	require.NotContains(t, description, "Report 摘要")
+
+	config.IncludeSummaries = true
+	withSummary := (&Exporter{config: config}).issueDescription(issue)
+	require.Contains(t, withSummary, "private goal")
+	require.Contains(t, withSummary, "private blocker")
+	require.Contains(t, withSummary, "private report")
+
+	issue.LatestReport = nil
+	withoutReport := (&Exporter{config: config}).issueDescription(issue)
+	require.Contains(t, withoutReport, "最近 Report: 无")
+	require.NotContains(t, withoutReport, "progress")
+	require.NotContains(t, withoutReport, "private report")
+}
+
+func TestIssueSummaryOptInIsBounded(t *testing.T) {
+	config := DefaultConfig()
+	config.IncludeSummaries = true
+	exporter := &Exporter{config: config}
+	blockers := make([]IssueBlocker, 6)
+	for index := range blockers {
+		blockers[index] = IssueBlocker{Kind: "human", Reason: fmt.Sprintf("blocker-%d", index+1)}
+	}
+	blockers[0].Reason = strings.Repeat("阻", 500) + "truncated-blocker"
+	issue := Issue{
+		ID: "mass-t1-i1", TopicID: "mass-t1", Title: "Issue", Status: "active",
+		Goal: strings.Repeat("字", 1000) + "truncated", CreatedAt: "2026-11-02T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00Z",
+		Blockers:     blockers,
+		BlockerCount: len(blockers),
+		LatestReport: &IssueReport{Kind: "ready", CreatedAt: "2026-12-01T01:00:00Z", Summary: strings.Repeat("报", 1000) + "truncated"},
+	}
+	description := exporter.issueDescription(issue)
+	require.Contains(t, description, strings.Repeat("字", 1000)+"…")
+	require.Contains(t, description, strings.Repeat("阻", 500)+"…")
+	require.Contains(t, description, strings.Repeat("报", 1000)+"…")
+	require.Contains(t, description, "blocker-5")
+	require.NotContains(t, description, "blocker-6")
+	require.NotContains(t, description, "truncated-blocker")
+	require.NotContains(t, description, "truncated")
+}
+
+func TestIssueReplayKeepsCursorAndManualFields(t *testing.T) {
+	topic := Topic{
+		ID: "mass-t1", Title: "Parent", Status: "active",
+		CreatedAt: "2026-11-01T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000000Z",
+	}
+	first := Issue{
+		ID: "mass-t1-i1", TopicID: topic.ID, Title: "First", Status: "pending",
+		CreatedAt: "2026-11-02T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000001Z",
+	}
+	second := Issue{
+		ID: "mass-t1-i2", TopicID: topic.ID, Title: "Second", Status: "pending",
+		CreatedAt: "2026-11-03T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000002Z",
+	}
+	core := &fakeCore{
+		issuePages: map[string]changePage[Issue]{
+			"": {Items: []Issue{{ID: first.ID}, {ID: second.ID}}, UpdatedThrough: second.UpdatedAt},
+		},
+		issue: map[string]Issue{first.ID: first, second.ID: second},
+		topic: map[string]Topic{topic.ID: topic},
+	}
+	mirror := newFakeMirror()
+	mirror.createErrKeys = map[string]error{"mass/issue/mass-t1-i2": errors.New("receipt lost")}
+	sync, state, config := testExporter(t, core, mirror)
+
+	require.ErrorContains(t, sync.RunOnce(t.Context()), "receipt lost")
+	require.Equal(t, "", state.IssueCursor)
+	require.Equal(t, "", state.IssueUpper)
+	require.Equal(t, initialSince, state.IssueSince)
+	require.NotNil(t, state.Pending)
+	require.Equal(t, "issue", state.Pending.Kind)
+	require.Len(t, mirror.issues, 3)
+	require.NoError(t, state.Close())
+	reopened, err := OpenState(config.StateFile, config)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+	sync = New(config, reopened, core, mirror)
+
+	firstCard := issueByKey(t, mirror, "mass/issue/mass-t1-i1")
+	manualBefore := maps.Clone(mirror.manual[firstCard.ID])
+	updatedFirst := first
+	updatedFirst.Title = "First after replay"
+	core.issue[first.ID] = updatedFirst
+	mirror.createErrKeys = nil
+
+	require.NoError(t, sync.RunOnce(t.Context()))
+	require.Nil(t, reopened.Pending)
+	require.Equal(t, second.UpdatedAt, reopened.IssueSince)
+	require.Empty(t, reopened.IssueCursor)
+	require.Empty(t, reopened.IssueUpper)
+	require.Len(t, mirror.issues, 3)
+	require.Equal(t, "First after replay", mirror.issues[firstCard.ID].Title)
+	require.Equal(t, manualBefore, mirror.manual[firstCard.ID])
+}
+
+func TestIssueStatusMapping(t *testing.T) {
+	for input, expected := range map[string]string{
+		"pending": "todo", "active": "in_progress", "blocked": "blocked",
+		"completed": "done", "canceled": "cancelled",
+	} {
+		actual, err := issueStatus(input)
+		require.NoError(t, err)
+		require.Equal(t, expected, actual)
+	}
+}
+
+func TestIssueStateFileStaysBounded(t *testing.T) {
+	topic := Topic{
+		ID: "mass-t1", Title: "Parent", Status: "active",
+		CreatedAt: "2026-11-01T00:00:00Z", UpdatedAt: "2026-12-01T00:00:00.000000000Z",
+	}
+	core := &fakeCore{topic: map[string]Topic{topic.ID: topic}, issue: map[string]Issue{}}
+	mirror := newFakeMirror()
+	sync, state, config := testExporter(t, core, mirror)
+	addIssues := func(start, count int) {
+		for index := start; index < start+count; index++ {
+			issue := Issue{
+				ID: fmt.Sprintf("mass-t1-i%d", index), TopicID: topic.ID, Title: "Issue", Status: "pending",
+				CreatedAt: "2026-11-02T00:00:00Z",
+				UpdatedAt: time.Date(2026, 12, 2, 0, 0, index, 0, time.UTC).Format(time.RFC3339Nano),
+			}
+			core.issues = append(core.issues, issue)
+			core.issue[issue.ID] = issue
+		}
+	}
+	addIssues(1, 50)
+	require.NoError(t, sync.RunOnce(t.Context()))
+	before, err := os.ReadFile(config.StateFile)
+	require.NoError(t, err)
+	addIssues(51, 50)
+	require.NoError(t, sync.RunOnce(t.Context()))
+	after, err := os.ReadFile(config.StateFile)
+	require.NoError(t, err)
+	require.Len(t, after, len(before))
+	require.Nil(t, state.Pending)
+	require.NotContains(t, string(after), "mass-t")
+}
+
+func issueByKey(t *testing.T, mirror *fakeMirror, key string) *MirrorIssue {
+	t.Helper()
+	for _, issue := range mirror.issues {
+		if issue.Metadata[sourceKeyMetadata] == key || hasDescriptionMarker(issue.Description, key) {
+			return issue
+		}
+	}
+	require.FailNow(t, "missing mirror issue", key)
+	return nil
 }
 
 func TestTopicMirror(t *testing.T) {

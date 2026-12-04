@@ -23,7 +23,7 @@ func main() {
 func newCommand() *cobra.Command {
 	var configPath, intervalOverride string
 	var once bool
-	root := &cobra.Command{Use: "superagent-exporter", Short: "Mirror Superagent Topics into Multica", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "superagent-exporter", Short: "Mirror Superagent Topics and Issues into Multica", SilenceUsage: true, SilenceErrors: true}
 	run := &cobra.Command{
 		Use: "run", Short: "Run one sync round or keep syncing", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -50,7 +50,7 @@ func newCommand() *cobra.Command {
 				if err := sync.RunOnce(ctx); err != nil {
 					return err
 				}
-				slog.Info("sync round complete", "topic_since", state.TopicSince)
+				slog.Info("sync round complete", "topic_since", state.TopicSince, "issue_since", state.IssueSince)
 				return nil
 			}
 			runContinuously(ctx, sync, state, interval)
@@ -77,12 +77,12 @@ func runContinuously(ctx context.Context, sync *exporter.Exporter, state *export
 		if err != nil {
 			delay = retryDelay
 			retryDelay += min(retryDelay, maxDelay-retryDelay)
-			slog.Error("sync round failed", "error", err, "topic_since", state.TopicSince,
+			slog.Error("sync round failed", "error", err, "topic_since", state.TopicSince, "issue_since", state.IssueSince,
 				"last_success_at", lastSuccess, "retry_in", delay)
 		} else {
 			lastSuccess = time.Now().UTC()
 			retryDelay = interval
-			slog.Info("sync round complete", "topic_since", state.TopicSince)
+			slog.Info("sync round complete", "topic_since", state.TopicSince, "issue_since", state.IssueSince)
 		}
 		select {
 		case <-ctx.Done():

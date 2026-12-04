@@ -221,15 +221,48 @@ INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
 INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
  VALUES('mass-t1',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z',
- '{"id":"mass-t1-i1","topicId":"mass-t1","title":"Issue","goal":"Do the work","status":"blocked","blockers":[{"id":"b1"}],"reports":[{"kind":"progress","createdAt":"2026-01-02T12:00:00Z","sessionBindingId":"b","goalRevision":1,"historical":false}],"currentSessionBindingId":"b","goalRevision":1}','i','');`)
+ '{"id":"mass-t1-i1","topicId":"mass-t1","title":"Issue","goal":"Do the work","status":"blocked","blockers":[{"id":"b1","kind":"human","reason":"Need region 1"},{"id":"b2","kind":"human","reason":"Need region 2"},{"id":"b3","kind":"human","reason":"Need region 3"},{"id":"b4","kind":"human","reason":"Need region 4"},{"id":"b5","kind":"human","reason":"Need region 5"},{"id":"b6","kind":"human","reason":"Need region 6"}],"reports":[{"kind":"progress","createdAt":"2026-01-02T12:00:00Z","summary":"Verified staging","sessionBindingId":"b","goalRevision":1,"historical":false}],"currentSessionBindingId":"b","goalRevision":1}','i','');`)
+	require.NoError(t, err)
+
+	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/issues/mass-t1-i1?view=sync&includeSummaries=true")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	var issue issueSyncProjection
+	require.NoError(t, json.Unmarshal(body, &issue))
+	require.Equal(t, 6, issue.BlockerCount)
+	require.Len(t, issue.Blockers, 5)
+	require.Equal(t, "Need region 1", issue.Blockers[0].Reason)
+	require.Equal(t, "Need region 5", issue.Blockers[4].Reason)
+	require.Equal(t, "progress", issue.LatestReport.Kind)
+	require.Equal(t, "Verified staging", issue.LatestReport.Summary)
+}
+
+func TestIssueSyncProjectionDropsInactiveReport(t *testing.T) {
+	s, server := startCoreResourceFixture(t)
+	_, err := s.store.db.ExecContext(t.Context(), `
+INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest)
+ VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
+INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest)
+ VALUES('mass-t1',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z',
+ '{"id":"mass-t1-i1","topicId":"mass-t1","title":"Issue","goal":"Do the work","status":"active","reports":[{"kind":"ready","createdAt":"2026-01-02T12:00:00Z","summary":"Old result","sessionBindingId":"binding-old","goalRevision":1,"historical":false}],"currentSessionBindingId":"binding-new","goalRevision":2}','i','');`)
 	require.NoError(t, err)
 
 	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/issues/mass-t1-i1?view=sync")
 	require.Equal(t, http.StatusOK, status, "%s", body)
 	var issue issueSyncProjection
 	require.NoError(t, json.Unmarshal(body, &issue))
-	require.Equal(t, 1, issue.BlockerCount)
-	require.Equal(t, "progress", issue.LatestReport.Kind)
+	require.Nil(t, issue.LatestReport)
+	require.NotContains(t, string(body), "Do the work")
+	require.NotContains(t, string(body), "Old result")
+	require.NotContains(t, string(body), "blockers")
+
+	_, err = s.store.db.ExecContext(t.Context(), `UPDATE issues SET body=json_set(body,
+ '$.currentSessionBindingId','binding-old','$.goalRevision',1) WHERE id='mass-t1-i1'`)
+	require.NoError(t, err)
+	status, _, body = resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/issues/mass-t1-i1?view=sync&includeSummaries=true")
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	require.NoError(t, json.Unmarshal(body, &issue))
+	require.Equal(t, "ready", issue.LatestReport.Kind)
+	require.Equal(t, "Old result", issue.LatestReport.Summary)
 }
 
 func TestStoreMigrationBackfillsUpdatedAt(t *testing.T) {

@@ -1356,12 +1356,40 @@
         ],
         "type": "object"
       },
+      "IssueSyncBlocker": {
+        "additionalProperties": false,
+        "properties": {
+          "dependencyIssueId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "type": "object"
+      },
       "IssueSyncProjection": {
         "additionalProperties": false,
         "properties": {
           "blockerCount": {
             "format": "int64",
             "type": "integer"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/IssueSyncBlocker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "createdAt": {
             "type": "string"
@@ -1406,6 +1434,9 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "summary": {
             "type": "string"
           }
         },
@@ -6226,6 +6257,14 @@
             }
           },
           {
+            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "in": "query",
+            "name": "includeSummaries",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Use summary or sync for bounded current Issue facts",
             "explode": false,
             "in": "query",
@@ -6318,6 +6357,14 @@
             "description": "Include recorded Trace associations",
             "in": "query",
             "name": "trace",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "in": "query",
+            "name": "includeSummaries",
             "schema": {
               "type": "boolean"
             }
