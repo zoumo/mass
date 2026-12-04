@@ -1,0 +1,30 @@
+superagent/exporter/mirror/cli.go
+  s_bd15c34a931ca3::t_08744abb88795a 1-336
+superagent/exporter/mirror/cli_test.go
+  s_bd15c34a931ca3::t_08744abb88795a 1-256
+superagent/exporter/mirror/render.go
+  s_bd15c34a931ca3::t_08744abb88795a 1-360
+superagent/exporter/mirror/comments.go
+  s_bd15c34a931ca3::t_08744abb88795a 1-132
+superagent/exporter/mirror/render_test.go
+  s_bd15c34a931ca3::t_08744abb88795a 1-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2c57583246dc7e542bf42414ae716e0fe1ff05b4",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08744abb88795a": 15
+  }
+}
