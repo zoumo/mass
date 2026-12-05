@@ -1,0 +1,595 @@
+superagent/web/src/observe/observer.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 6,8,19,41-42,45-46
+superagent/compose.example.yaml
+  s_9daffbe92e98b1::t_6302b17476327b 27,38,42,48
+superagent/pkg/core/internal/ent/issue.go
+  s_9daffbe92e98b1::t_6302b17476327b 29-31,41,43,96-98,100,153-154
+superagent/pkg/core/watchdog.go
+  s_9daffbe92e98b1::t_6302b17476327b 31,289
+superagent/tests/componentintegration/core/http_scheduled_tasks_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 50,61
+superagent/tests/componentintegration/core/ticket_material_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-164
+cmd/superagent/subcommand/observe_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 14-15,38,40-44,51,57,60,64
+superagent/triggers/tests/componentintegration/github/process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 267-268,286
+superagent/tests/system/issue_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 4,6,18,20-25,27-33,35-40,42-51,53,55-65,68-77,80-118
+superagent/pkg/core/cua_http.go
+  s_9daffbe92e98b1::t_6302b17476327b 80
+superagent/pkg/core/watchdog_evidence_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 20-21
+superagent/web/src/observe/App.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 8-9,18,21-22,33
+superagent/web/src/observe/ConversationCard.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 7
+superagent/web/src/observe/session-chat/demo.ts
+  s_9daffbe92e98b1::t_6302b17476327b 5-6,20,23,25,29,45
+superagent/web/tests/issue-activity.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 1-180
+superagent/pkg/core/internal/ent/ticket_create.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-314
+superagent/web/tests/message-path.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 7,10,32-33,49,57-58,60,62,65,68,70,73,75-76,79-82,92,103,107,109,116,133-134,139
+superagent/exporter/config.example.json
+  s_9daffbe92e98b1::t_fee9686524df7c 5
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 4,6
+superagent/pkg/core/ent_store.go
+  s_9daffbe92e98b1::t_6302b17476327b 17,77-78,80,82,101-102,104,106,202-203
+  s_9daffbe92e98b1::t_fee9686524df7c 85,95
+superagent/pkg/core/internal/ent/hook/hook.go
+  s_9daffbe92e98b1::t_6302b17476327b 84-86,89-90,93
+superagent/pkg/core/observer_report_events.go
+  s_9daffbe92e98b1::t_6302b17476327b 8,10-11,14-15,21,23,25,29
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 93-96,99,101,103,129,132-136,141,149-150,152-153,165,182,186,188,207,209,336-337
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 48-49,51-58
+superagent/web/src/observe/diagnostics/ChannelEvidence.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 42,44,110-111
+superagent/docs/core-component-integration.md
+  s_9daffbe92e98b1::t_6302b17476327b 32,34,37,60,96
+superagent/pkg/core/internal/ent/schema/scheduled_task.go
+  s_9daffbe92e98b1::t_6302b17476327b 11,19,21,37
+superagent/internal/corefixture/work_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 20-21
+superagent/web/src/observe/diagnostics/RecordDetail.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 82,84,86,93,107-109,112-114,137,139,142-143,150,155,157-159,201-202,204,206,215,237,244,282
+superagent/internal/watchdogfixture/watchdog.go
+  s_9daffbe92e98b1::t_6302b17476327b 98-99,102,104-105,109,115,118-119,121,125,129,131,135,137,142,144,146-147,149,155-157
+superagent/triggers/tests/componentintegration/github/fixture_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 271,277,279,282-283,286,288-289,292,294,296,300-303,306,311
+superagent/web/src/observe/IssueView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 3,5,8-9,14-26,28-34,36-39,41-42,44-46,48-70,73-114,117-137,139-146,148-149,151-153,155,158-171,174-182,184-193,196-251,255,257-258
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 47,164,169-170,173,194,218,220,226,313-314,317,326,332,348-349,351,361
+superagent/web/tests/issue-conversation.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 1-265
+superagent/web/tests/pull-requests.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 9,19-20,26
+superagent/internal/corefixture/execution_templates_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 8
+docs/development.md
+  s_9daffbe92e98b1::t_6302b17476327b 124
+superagent/pkg/core/cua_http_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 26,92-95,97,107-108,122,130,138-139
+superagent/pkg/core/http_resource_meta_test.go
+  s_9daffbe92e98b1::t_fee9686524df7c 65,152,154,164-165
+  s_9daffbe92e98b1::t_6f3372d2315ae5 35,37-43
+superagent/pkg/core/work_blockers.go
+  s_9daffbe92e98b1::t_6302b17476327b 12-14,34-40,45,49,53-54,58,65,67,71,75,79,83-85,87,91,96,98,102-103,107,112,114,126,134,137,140,143,147,149,153,159-160,164-165,170,173,179-182,187,192,194,196,199,202,207-209,211,218-224,230-231
+  s_9daffbe92e98b1::t_fee9686524df7c 55,195
+superagent/internal/corefixture/internal_event_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 15,33
+superagent/web/src/observe/TicketView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 1-181
+superagent/exporter/discovery.go
+  s_9daffbe92e98b1::t_fee9686524df7c 13-14,29-30,50,52,54,87-88,98,122,125
+superagent/docs/role-mcp.md
+  s_9daffbe92e98b1::t_6302b17476327b 4,17,22-23,28,33-35,39-41,46-48,61,64-65,84-85,105-107,113,139,144-145,147-148,150-151,156,158-177,182,188-191,193,195,197,199,210,212-220,223-225,228,230,233,236,238,241-244,249-252,254,256-257,261-263,265-266,268,272-274,278-279,281,284,286-288,292,294,297,299,301,317,329,333-334,350,355,357-358,360,365,368,370,373,376,378,398-399,401-402,404
+superagent/internal/corefixture/trigger_pressure_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 40,82,86-88,195-196
+superagent/web/tests/router-messages.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 6-7,27,81,84,115,121,173,184-185
+superagent/exporter/mirror/render_test.go
+  s_9daffbe92e98b1::t_fee9686524df7c 12-13,15,20,22,31,41-42,44,46,50,52,54,58,64-69,107-108,118-119
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 26
+superagent/web/tests/workbench.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 5,17-21,23,25-27,40,45-52,54-59,63,66-67,70,80,83,87,113-114
+superagent/pkg/core/session_dispatch.go
+  s_9daffbe92e98b1::t_6302b17476327b 90-91,112,122,126,128-129,131,133-134,144
+superagent/pkg/core/scheduled_task_trigger.go
+  s_9daffbe92e98b1::t_6302b17476327b 233,245-248
+superagent/pkg/core/mcp_http.go
+  s_9daffbe92e98b1::t_6302b17476327b 162,173-175,190,206,242
+superagent/pkg/core/internal/ent/scheduledtask/where.go
+  s_9daffbe92e98b1::t_6302b17476327b 65-67,285-287,290-292,295-297,300-302,305-307,310-312,315-317,320-322
+superagent/web/src/observe/WatchdogView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 33,72,76-77
+  s_9daffbe92e98b1::t_bfcc3bae69a7b3 78
+superagent/tests/componentintegration/core/outbox_blocker_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 24-27,29-30,32-36,38,40-44,93-95,97,99,104,107,110-113,115,121,126-127,129-134,139,141,143,145-146,148-149,152,155
+superagent/pkg/core/internal/ent/predicate/predicate.go
+  s_9daffbe92e98b1::t_6302b17476327b 27-28
+superagent/pkg/core/internal/ent/runtime.go
+  s_9daffbe92e98b1::t_6302b17476327b 12,27-30,33-36,49-58
+superagent/pkg/core/internal/ent/scheduledtask_create.go
+  s_9daffbe92e98b1::t_6302b17476327b 64-66,70-71,73,191-193,204-205,271-273
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 81-84,86-88,90-91,194,205,210,212-213,215,217,220-222,229,231,233,245,255
+superagent/tests/componentintegration/core/outbox_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 61-62,66-67,78-79,84-85,95-96,101,106,111,114-115,121,123-127,129,191
+superagent/pkg/core/http_status.go
+  s_9daffbe92e98b1::t_6302b17476327b 107
+superagent/tests/componentintegration/core/observer_router_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 22,66,87,101-102,110,116
+superagent/web/tests/performance.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 117,135-136,139,141,147
+superagent/pkg/core/config.go
+  s_9daffbe92e98b1::t_6302b17476327b 182,221-222
+superagent/web/src/observe/RouterView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 14-15,19,30-31,65-67,94-96,100,135-136
+superagent/pkg/core/internal/ent/tx.go
+  s_9daffbe92e98b1::t_6302b17476327b 27-28,168
+superagent/triggers/internal/triggertest/core.go
+  s_9daffbe92e98b1::t_6302b17476327b 61,64,69,237
+superagent/internal/corefixture/routing_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 277-279,283,338,390,407,411,439
+superagent/pkg/core/execution_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 38-49,62-67,70-73,85-90,106-109,140
+superagent/web/src/observe/observe.css
+  s_9daffbe92e98b1::t_6302b17476327b 49-50
+README.md
+  s_9daffbe92e98b1::t_6302b17476327b 79-80,87-88,94,96,149
+superagent/internal/corefixture/mcp_fixture.go
+  s_9daffbe92e98b1::t_6302b17476327b 5,12,39-40,43-44,47,54-55,57-58,61
+superagent/pkg/core/updated_at_test.go
+  s_9daffbe92e98b1::t_fee9686524df7c 17,21-24,29-30,33-36,40-42,46,49-50,64,66,68-69,87,89-96,99,101-105,108,112,114,117-118,120-123,127,130-135,139,144,149,153,158,163,165-169,218-221,226,235,238,242,244,248,254,256-258,261,264,266-268,271,273-280,283,286,288-290,293,295-297,302-303,305,307-309,323,325,327-329,332-333,345-346
+  s_9daffbe92e98b1::t_ce071cd84489d3 10,170-183,185-211
+  s_9daffbe92e98b1::t_4658a551ee2b57 5,184,359-360
+superagent/pkg/core/schema/exporter-query-indexes.sql
+  s_9daffbe92e98b1::t_1a548844e2606f 1-2
+superagent/exporter/README.md
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 3-4,13-14,21-23,37,50,64
+superagent/pkg/core/mcp_tools.go
+  s_9daffbe92e98b1::t_6302b17476327b 44,46,48-51,59-60,69-70,89,92-95,100-107,109-110,112
+superagent/web/src/observe/ObjectWorkspace.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 9,14-15,17,28,60
+superagent/pkg/core/internal/ent/issue_update.go
+  s_9daffbe92e98b1::t_6302b17476327b 36-39,43-44,46,51-56,104-108,136-139,143-144,146,151-156,234-238
+superagent/tests/componentintegration/core/work_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 4,39-40,45,51,56,99,127,134,140,142,144,146-147,150,158-162,165,174,177,179-181,184-189,191-192,194-195,199,201-207,209-212,215,221-222,249,252,254,260-277,279,282,284-285,289,297,302-308,310,314-316,318-321,326,329-334,340,342-343,347,350-351,353-355,362,366-369,375-377,381,386-389,394,396-400,404-405,407-412,414-419,422-424,431,438-439,449-454,457,463-464,467,469,471-473,475-476,478,485,498-507,509-510,512-514,523-528,531,536-538,541,549-550,552-554,557,575,580,585,587,598,603,605-606,608-612,614-615,625,629,636-637,639,641-642,653,655,657
+superagent/web/src/observe/telemetry.ts
+  s_9daffbe92e98b1::t_6302b17476327b 7,11
+superagent/web/tests/ticket-view.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 1-70
+superagent/pkg/core/internal/ent/issue/where.go
+  s_9daffbe92e98b1::t_6302b17476327b 80-82,395-397,400-402,405-407,410-412,415-417,420-422,425-427,430-432
+superagent/pkg/core/work_observation.go
+  s_9daffbe92e98b1::t_6302b17476327b 11,18,27,31,39-40,43,58
+superagent/pkg/core/internal/ent/schema/issue.go
+  s_9daffbe92e98b1::t_6302b17476327b 11,22,29,36
+superagent/pkg/core/schema/0028-query-indexes.sql
+  s_9daffbe92e98b1::t_6302b17476327b 3-5
+superagent/pkg/core/outbox_quote.go
+  s_9daffbe92e98b1::t_6302b17476327b 13,15,36,48
+superagent/exporter/core.go
+  s_9daffbe92e98b1::t_fee9686524df7c 21,27,29,36,67-69,73-74,76-77,79,83-84,86-87,108-113,137
+superagent/pkg/core/model.go
+  s_9daffbe92e98b1::t_6302b17476327b 59
+  s_9daffbe92e98b1::t_d931731c1582e1 84
+superagent/pkg/core/mcp_mutations.go
+  s_9daffbe92e98b1::t_6302b17476327b 26,35,53-55,116-117,130,132-133,137,140-141,143,148,151,157,159,168,170,172-173,175-176,188-191,212,214-215,217-218,220,223,225-226,232,235-236,238,243,249-251,257,260,262-263,266-268,276,292,294,296-297,299-300,313,325,330,338
+  s_9daffbe92e98b1::t_fee9686524df7c 163,177,180,269,287,302,305,332
+superagent/pkg/core/observer_issue_activity.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-174
+cmd/superagent/subcommand/root.go
+  s_9daffbe92e98b1::t_6302b17476327b 97,104-106,109,119-120,147-149,154-156,162,164-166,169-170,172,176-177
+superagent/config.example.yaml
+  s_9daffbe92e98b1::t_6302b17476327b 2,39,49,60,64
+superagent/web/src/observe/MessageView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 106
+superagent/pkg/core/internal/ent/mutation.go
+  s_9daffbe92e98b1::t_6302b17476327b 20,39,878-879,1183-1186,1189-1191,1198,1201,1203,1206,1210,1212,1215-1236,1273,1289-1290,1310-1311,1331-1332,1377-1378,1382,1392-1393,1403-1404,1414,1419,1472-1473,2125-2126,2392-2395,2398-2400,2407,2410,2412,2415,2419,2421,2424-2427,2429,2433-2435,2442-2445,2819-2820,2860-2861,2893-2894,2941,2946,3012-3013,3023-3024,3034,3039,3116-3117,4651-4652,4654-4669,4672,4674-4675,4677-4679,4682,4691-4693,4697,4699,4704,4713-4716,4725,4733,4743-4744,4750,4761,4770,4776-4867,4869,4874,4882-4883,4885,4900,4902,4906-4907,4912,4914,4918,4923,4931-4932,4934,4949,4954,4959,4967-4968,4970,4985,4990,4995,5003-5004,5006,5021,5026,5031,5039-5040,5042,5057,5061-5063,5066-5068,5075-5076,5078,5080,5083,5087,5089,5092-5094,5097-5098,5102,5104-5105,5113,5118,5122-5123,5130-5137,5139,5142,5145,5148,5151,5153-5154,5162,5164-5168,5170,5172,5174,5176,5178-5179,5187,5189-5193,5195,5197,5199,5201,5203-5204,5206,5212,5214-5228,5235,5242,5249,5256,5263-5264,5268,5271,5276,5278-5279,5287,5289-5290,5298,5300,5305,5308,5313,5315-5316,5323,5330,5332,5336,5341,5343-5349,5352,5355,5358,5361,5364-5365,5368,5372,5379,5384,5391,5396,5403,5409-5410,5415-5416
+superagent/pkg/core/internal/ent/client.go
+  s_9daffbe92e98b1::t_6302b17476327b 21,40-41,60,160,187,219,230,251-252,1058-1059,1063-1065,1069-1071,1075-1077,1080-1083,1086-1088,1093,1096,1098,1103,1106-1109,1113-1115,1119-1121,1124-1127,1131,1136-1137,1140,1143-1145,1147,1152-1154,1158,1167-1168,1172-1173,1176,1179,1181,1183,1185,1187,1327,1331
+superagent/pkg/core/internal/ent/ticket_delete.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-88
+superagent/web/src/observe/perspective-flow.css
+  s_9daffbe92e98b1::t_6302b17476327b 14-15
+superagent/pkg/core/routing.go
+  s_9daffbe92e98b1::t_6302b17476327b 12,50,67,73,80-81,105,118,174-175,179,182-183,185
+superagent/pkg/core/sessions_defaults_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 17,20-21,25,28,30,35,37-38,52-53,60-62
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 665-666,668
+superagent/triggers/tests/componentintegration/github/ci_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 141-143,151,166
+superagent/pkg/core/cua_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 29-30,32,41-43,72,74,80,83,85,99-100,108
+superagent/pkg/core/schema.go
+  s_9daffbe92e98b1::t_6302b17476327b 7-19,22-23,49-52
+  s_9daffbe92e98b1::t_f8d43b5c641fec 5
+  s_9daffbe92e98b1::t_1a548844e2606f 40-41,43,57
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 61,63-65,75,77-79,87,89,91,95,100,105-106,108-110,112,118-120,125,127-128,132-134,138-139,144-145,149-151,155,157,159,171-173,176
+superagent/pkg/core/cua_http_desktop_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 127,129,156,170,178,195,201,213,226,232
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 214-221,226,231-232,239,241-243
+superagent/pkg/core/http_core_read.go
+  s_9daffbe92e98b1::t_6302b17476327b 64-65,68,76-78,91-92,94,101,122-130,134,138-139,143,148-149,151,154,156-157,159,162,164,168,172,175,180,182-183,185,187,192,194,196,198,206-207,212,219,221,223,230,243
+  s_9daffbe92e98b1::t_1a548844e2606f 29,57,137,142,158,220,352-353
+  s_9daffbe92e98b1::t_ce071cd84489d3 231
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 52,70,72,144-145,166,354-356
+  s_9daffbe92e98b1::t_16dadeb587dd65 141,357
+superagent/pkg/core/work_requirements.go
+  s_9daffbe92e98b1::t_fee9686524df7c 78,81,91,135
+  s_9daffbe92e98b1::t_6302b17476327b 12-16,19-21,23,25,27-28,30-31,33,37-40,43,45,59-60,65,72-75,77,88,90,95,99,111-112,114,118,129,132-134,139,143-144,146-147,150,153-154,157-159,161-162,164,168-169,171,189-190,195,200,204,208,216,218
+superagent/pkg/core/mcp_query.go
+  s_9daffbe92e98b1::t_6302b17476327b 23,26-27,66,76,84,96-98,103,107-108,116,120,137,143-144,146,148,206,215,219,229,231,240,242-243,246-247
+cmd/superagent/subcommand/scheduled_tasks.go
+  s_9daffbe92e98b1::t_6302b17476327b 16,26-28,33
+superagent/web/src/observe/MessagePath.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 8,11,15,17,26,39,42,44,58,86,89-93,95-97,99-103,126-127,130,137,140-143,148,155,177,179,182-185
+superagent/tests/componentintegration/core/observer_issue_conversation_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-281
+superagent/pkg/core/http_resource_meta.go
+  s_9daffbe92e98b1::t_fee9686524df7c 24
+superagent/pkg/core/updated_at.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 6,16-19,21-22,28-29,31-32,39-43,46,50,52,54-57,59-63,65-71,73-74,77-90,92-103
+  s_9daffbe92e98b1::t_c91e9a7dd5541f 10,13-14,24-27,37,49,107,112
+  s_9daffbe92e98b1::t_29571b676d7dd6 11-12,15,23,38
+superagent/pkg/core/internal/ent/schema/outbox.go
+  s_9daffbe92e98b1::t_6302b17476327b 11
+superagent/web/tests/routing.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 11,13,17,32
+superagent/tests/componentintegration/core/mcp_fixture_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 12,14,16,22-23
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 28,30,32-36,38,42,46,51-52,55,57-62,64-67,70-83,85-87,103,107,113-114,128-129,131-133,135-136,138,140-141,143-144,147,149-150,155,157,163,165,167,173,175-177,179-183,185,187-188,194,202,204-205,208-209,211-214,216-218,220-221,223-235,238-243
+superagent/web/src/observe/issue.css
+  s_9daffbe92e98b1::t_6302b17476327b 1-36
+superagent/pkg/core/execution_templates_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 22-23,25,55-66,68
+superagent/pkg/core/pull_request.go
+  s_9daffbe92e98b1::t_6302b17476327b 27,33,35,37,41-42,48,54
+superagent/pkg/core/internal/ent/scheduledtask/scheduledtask.go
+  s_9daffbe92e98b1::t_6302b17476327b 22-23,50,72-73,81,91,145-147
+superagent/exporter/mirror/cli.go
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 163
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 183,189
+harness/adr/0005-superagent-test-layers.md
+  s_9daffbe92e98b1::t_6302b17476327b 8,31
+superagent/pkg/core/remote_computer.go
+  s_9daffbe92e98b1::t_6302b17476327b 137
+superagent/web/src/observe/conversation.css
+  s_9daffbe92e98b1::t_6302b17476327b 1,19-29,53-54,74-76,80,93-95
+superagent/pkg/core/internal_event_recovery.go
+  s_9daffbe92e98b1::t_fee9686524df7c 537
+  s_9daffbe92e98b1::t_6302b17476327b 155,406,408,430-431,436,448-449,453,455-456,487,516,524-525,530,533-536,539
+superagent/pkg/core/ticket_session.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-235,237-256,276
+  s_9daffbe92e98b1::t_1a548844e2606f 236,257-275
+superagent/web/tests/message-entry.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 75-76
+superagent/pkg/core/watchdog_assessment.go
+  s_9daffbe92e98b1::t_6302b17476327b 13-14
+superagent/tests/componentintegration/core/issue_list_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 5,7-8,18,22-24,26-32,34-59,64,66,69-74,77,79-80,82-83,85,87-97,103-111,113-124
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 10,14,19,23,36,196
+superagent/telemetry/README.md
+  s_9daffbe92e98b1::t_6302b17476327b 61-62,89
+superagent/internal/telemetryquery/metrics_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 36,60
+superagent/web/src/observe/message-path.css
+  s_9daffbe92e98b1::t_6302b17476327b 17-18,37-38
+superagent/pkg/core/internal/ent/ticket_query.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-527
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 19-20,22,26,29,31-33,36,43-48,50,52,54-55,57,59,63-65,72,75,81,84-85,87,89,91-93,96-98,102,105,113,117-118,121,123-124,127-130,132,137,149-150,153-154,159,166-167,176,178,181,184-186,189,193-195,198-201,205,209,211,216-218,220,223-225,227-230,236-237,239,242-249,251-252,255,257-258,261,264-269,272,282-283,285,319-321,324,326,329,332-334,337-339,341,343,350-351,355,357,362,364,368-370,373,377,379,388-390,393-394,397-398,402,410-411,413-414,417-418,420,435-436,438,443,447-448,450,452-455,462,468,473-474,477,481-483,487-489,491,496,498,503-504,506
+superagent/pkg/core/work_stop.go
+  s_9daffbe92e98b1::t_6302b17476327b 34-35,39-40,44,50,57,71,216
+superagent/docs/performance.md
+  s_9daffbe92e98b1::t_6302b17476327b 26,46
+superagent/exporter/mirror/cli_test.go
+  s_9daffbe92e98b1::t_ce071cd84489d3 132
+  s_9daffbe92e98b1::t_86b227b8382ef9 123,137,140-141,156-159
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 34-35,37,39-40,47,56,66,81,83,86-87
+superagent/pkg/core/observer_queries.go
+  s_9daffbe92e98b1::t_fee9686524df7c 168-170,173,194,197
+  s_9daffbe92e98b1::t_6302b17476327b 16,42,83,88,111-112,114-115,125-126,140-142,144,148,150,152,157-158
+superagent/pkg/core/internal/ent/issue_query.go
+  s_9daffbe92e98b1::t_6302b17476327b 265,270,288,292
+superagent/internal/telemetryquery/openobserve_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 49,76
+superagent/pkg/core/mcp_telemetry.go
+  s_9daffbe92e98b1::t_6302b17476327b 18-19,26-28,38-40,73,75
+superagent/pkg/core/internal/ent/ent.go
+  s_9daffbe92e98b1::t_6302b17476327b 21,89
+harness/log.md
+  s_9daffbe92e98b1::t_6302b17476327b 3-8
+superagent/pkg/core/business_id.go
+  s_9daffbe92e98b1::t_6302b17476327b 13,58-59,69-70
+superagent/pkg/core/store.go
+  s_9daffbe92e98b1::t_6302b17476327b 150,217,552-558,560-565,572-573,624,639,646,689,691,703-704,782,852,889-890,893-895
+  s_9daffbe92e98b1::t_ce071cd84489d3 579,583,592,595-596
+  s_9daffbe92e98b1::t_1a548844e2606f 31-32,320,333,516,584,600,754
+  s_9daffbe92e98b1::t_fee9686524df7c 580-581,589,656-657,726-728
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 33-35,180-182,184,187,321-323,325-326
+  s_9daffbe92e98b1::t_1af02e45d73724 100,117,171,179,190-192,301,324
+superagent/exporter/candidate_state.go
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 1-3,9-20,56
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 4-8,21-51,53-55
+  s_9daffbe92e98b1::t_38e3afa791ab9e 52
+superagent/tests/componentintegration/core/cutover_process_test.go
+  s_9daffbe92e98b1::t_f8d43b5c641fec 81
+  s_9daffbe92e98b1::t_6302b17476327b 41,44-46,53,90,120-148,176,192,199,207,237,248,250,258,319,322-325,327,329-330,332,338,346-347,349-350,368,392-393,397-401,404,406,410-411,415-421,424,453
+  s_9daffbe92e98b1::t_f2ad326429c254 25
+superagent/web/tests/perspective-chain.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 4,10,19-22,59,85-88,90,92-93,99-100,102-103,106,108-109,111-114,135-136
+superagent/pkg/core/role_trace.go
+  s_9daffbe92e98b1::t_6302b17476327b 19
+docs/assets/superagent-architecture.svg
+  s_9daffbe92e98b1::t_6302b17476327b 959,963,1039-1040,1046-1047,1050-1051,1057,1082,1086,1088
+superagent/pkg/core/trace_associations.go
+  s_9daffbe92e98b1::t_6302b17476327b 23-24,98,112-113,116,121
+superagent/pkg/core/schema/0032.sql
+  s_9daffbe92e98b1::t_6302b17476327b 1-103
+superagent/pkg/core/internal/ent/schema/thread.go
+  s_9daffbe92e98b1::t_6302b17476327b 11
+superagent/tests/componentintegration/core/process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 171
+superagent/tests/componentintegration/core/outbox_delivery_index_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 119-121
+superagent/web/src/observe/ticket.css
+  s_9daffbe92e98b1::t_6302b17476327b 1-32
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 15-16,26-27,30,34,47,49-50,52-53,56,63,65,67,73,76,81,83,85,91,93-94,97
+superagent/internal/corefixture/system_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 11,13-16
+superagent/pkg/core/observer_performance_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 102-103,109-110,122
+superagent/exporter/config.go
+  s_9daffbe92e98b1::t_fee9686524df7c 1,20,97-99
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 49-57
+superagent/web/tests/session-chat.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 11,18,51,78
+superagent/tests/componentintegration/core/execution_templates_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 57,60-62,66,68,71,82,85,93,102,113-115,117-118,121-122,124-125,133,148,155,181-188,200-202,204,206,211,214,219,222-223,225,227-229,231-236,239,241-244,247-249,255-259,261,263,277,292,299-300,304-306,308,310,314-316,318-323,325,327-328,342,345,347-349,360,363,367
+superagent/pkg/core/work.go
+  s_9daffbe92e98b1::t_fee9686524df7c 386,389,445,465-466,470,475,535,538,572
+  s_9daffbe92e98b1::t_6302b17476327b 9-10,14,30,32,55,57,78,88,90,97-98,121,123,127,133-134,137-138,142-144,148-149,151-153,155-156,158,165-167,170,225,227,235-238,241-242,245-246,260-261,266,271-272,274,276,278,280,297,304,308,315,317,319-320,323,325,328-329,331,348,356-357,360,363,365-366,369,374,378-379,382,384,400,402,406,409-410,413,417,419,422,426-428,430-431,433,438,442-444,449-451,457,459-460,462,471,493-496,498,501,505,508-509,512,516-523,525-526,532-534,542,544,557,561-564,568,578-598
+  s_9daffbe92e98b1::t_85cd0e23a3d196 599
+superagent/pkg/core/schema/0029-report-event-indexes.sql
+  s_9daffbe92e98b1::t_6302b17476327b 1-2,4
+superagent/web/src/observe/diagnostics/Diagnostics.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 25,35-36,60,95-96,125,127,133,159,184
+superagent/pkg/core/internal/ent/schema/session_binding.go
+  s_9daffbe92e98b1::t_6302b17476327b 11,43-44
+superagent/web/src/observe/MetricsView.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 24
+superagent/pkg/core/scheduled_task.go
+  s_9daffbe92e98b1::t_6302b17476327b 26,95,113,124,131,206,210-211,217,220,245,321-322,341,345-346,359,364-365,372
+superagent/web/src/observe/router.css
+  s_9daffbe92e98b1::t_6302b17476327b 2,21-23
+superagent/web/tests/readonly.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 17,22-24,32,35,38-39,43
+superagent/web/src/observe/conversation-card.css
+  s_9daffbe92e98b1::t_6302b17476327b 1,101-103,118-120
+superagent/exporter/reconcile.go
+  s_9daffbe92e98b1::t_f2ad326429c254 258,269,272,274,281,383-384
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 275-276
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 270-271,273
+  s_9daffbe92e98b1::t_fee9686524df7c 17-18,168-169,171,174-175,179,184,195,207-208,212-213,216,220,232,244,308,370,373,378-380
+superagent/pkg/core/work_reminder_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 12,32,40,43
+superagent/pkg/core/http_messages.go
+  s_9daffbe92e98b1::t_6302b17476327b 191
+superagent/pkg/core/testdata/claude-mcp-peer/note.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-119
+superagent/pkg/core/outbox.go
+  s_9daffbe92e98b1::t_6302b17476327b 49,74-75,173,199-200,211-212,214-215,217,221-222
+superagent/tests/componentintegration/core/trace_associations_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 217,219,221-222,224-225,234,237-238,241,247-248,250-251,253
+superagent/internal/corefixture/observer_issue_conversation.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-65
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_9daffbe92e98b1::t_6302b17476327b 99,103,153,155,157-165,169-176,182,192,195-199,202,208,212-219,223-224,229-231,239-240,244-245,248,254-261,264,268-270,273-275,277-278,280
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 19,21,45,55-57,59,61,64,68,71,74,76,78,83,86,91-93,96,102,106,112,119,124,140,143,149,156,160,163,165-166,168,193,229,268,303,312,317,321-322,324,329,333,352,357,369
+superagent/exporter/candidate_queue.go
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 79,102,104,106-107,127,162,183,192,195,197,208-209,316
+  s_9daffbe92e98b1::t_fee9686524df7c 21,32,40,88,140-141,143,145,200,213,245
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 20,64-66,163
+  s_9daffbe92e98b1::t_5349019d5c042f 69-71
+superagent/web/tests/observer.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 4-6,24,37-41,53
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 40,47-49,52-54,59-60,66,75-77,97,104,117-119,132-133,135,140,145-152,154-155,168-176,178-179,181-183,191,193-197,199-202,204-209,233-235,242-243,260-261,272,281,284-285,288-290,292,295-298,302,306-308,311,313,317,323-325,329,333-334,336,343-345,351-360,362-363,368-370,375-378,382,398-403,409-413,416-417,419,425,429,539-542,544-545,549,579-581,623,634-636,638,640-642,644,657-658,663,668,675,679-680,682-683,688,696,703-705,708,716-718,720,722,725,728-729,734,738-741,743,745-748,754-755,764-767,776,779-780,795-797,807-811,815-816,831,842,844,846-849,851-852
+superagent/exporter/mirror/render.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 60-61,63,101-102
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 90,92,99-100
+  s_9daffbe92e98b1::t_fee9686524df7c 24,48,50,62,109-110,114-115,118,125,130-132,134,139-140,142,147-148,153,175
+  s_9daffbe92e98b1::t_f8e6eba7ea9eee 103-104
+superagent/web/src/observe/observability.css
+  s_9daffbe92e98b1::t_6302b17476327b 20
+superagent/web/tests/embedded-web.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 34,45,51-52,77-83,85-86
+superagent/pkg/core/work_reminder.go
+  s_9daffbe92e98b1::t_6302b17476327b 19,50,54,58-59,67-68,79,86-87,105,124,130-132,136,141-143,150,154,164,178,211,220,226,244,247,254,268,270,275-276,284-285,289-291
+superagent/pkg/core/routing_event.go
+  s_9daffbe92e98b1::t_6302b17476327b 33,42,54-56,58,60,62,67,80-81,97,99-100,110-111,121,127,215,217,227,232,238,248,271,274-275,293,295,324
+superagent/exporter/candidate_intent.go
+  s_9daffbe92e98b1::t_fee9686524df7c 60
+superagent/exporter/process_test.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 72,269-271,314-316,320,325,339,356,361,396,404
+  s_9daffbe92e98b1::t_f2ad326429c254 274-277
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 288
+  s_9daffbe92e98b1::t_fee9686524df7c 26-30,75,106,119,134-137,144-145,149-152,154,158-160,259-263,280,312-313,317,323-324,335,347,357,368,370,374-375,378,385,390,394,400,402-403,407,414
+  s_9daffbe92e98b1::t_c8d36a24f1d2d2 309,422-431
+  s_9daffbe92e98b1::t_d30ebf58187c74 83-93,140-141,163-164,283-287,289-308,310,364-365
+scripts/offline-test-report.test.mjs
+  s_9daffbe92e98b1::t_6302b17476327b 12-13,15,22-23,25-28,49
+superagent/pkg/core/observer_observability_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 50,79-80,95,99-105,107,114,116-117,119,121-125,134,146,152
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 49-50
+superagent/API.md
+  s_9daffbe92e98b1::t_6302b17476327b 8,51,95-98,107,112-114,158,179,208,210-213,216-219,221,224-225,227,229,238,253-254,262-264,313,320-321,324-325,328-330,370,382,391,397-402,404-405,414,417,422-427,430-433,439,441,443,446
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 129-155
+  s_9daffbe92e98b1::t_c8d36a24f1d2d2 111
+superagent/web/src/workbench.ts
+  s_9daffbe92e98b1::t_6302b17476327b 5,23,31,33,35,54,62
+superagent/pkg/core/http_message_contract.go
+  s_9daffbe92e98b1::t_6302b17476327b 97-98,104,208
+superagent/pkg/core/roles.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 110
+  s_9daffbe92e98b1::t_6302b17476327b 43,47-49,52,76-77,144,149,152,155,160,162,164,166-168,170,172,177,189-190,198-199,206,213,217-218,220,226,233-234,244
+  s_9daffbe92e98b1::t_ce071cd84489d3 118-119,129
+superagent/tests/system/ticket_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-282
+superagent/pkg/core/internal/ent/ticket/ticket.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-105
+superagent/pkg/core/internal/ent/scheduledtask.go
+  s_9daffbe92e98b1::t_6302b17476327b 25-26,53,96,98,100,195-196
+superagent/web/src/observe/diagnostics/SessionEvidence.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 7,29,127,132,137-139
+superagent/tests/componentintegration/core/observer_hosts_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 56
+superagent/web/src/observe/IssueConversation.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 1-446
+superagent/web/tests/work.spec.ts
+  s_9daffbe92e98b1::t_6302b17476327b 27,37,48-51,56,63-64,68,85,87-88,91,104-108,113,117,124,129,132-133,139,142,148,150-151,153,166,172,189,193-194,197,201,205-207,209-213,215,218-219,224-225
+superagent/pkg/core/internal/ent/schema/trigger_message.go
+  s_9daffbe92e98b1::t_6302b17476327b 11
+superagent/README.md
+  s_9daffbe92e98b1::t_6302b17476327b 3-5,35-36,40,81,171-174,184,197,263,352-354,359
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 53-62
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 31,41,44,48,50,52-53,97,99-101,105,111-112,118,125,139,176,202-204,215-217,222,262-263,266,273,287,291,297-298,315,324-325,328,333-334,338-339,341,357,365,367-368,396,399,402
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 49-65,70-72,116,219-220
+GLOSSARY.md
+  s_9daffbe92e98b1::t_6302b17476327b 118,122,124-128,132,134
+superagent/tests/componentintegration/core/pull_request_atomic_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 15,20-21,23-25,34,37,40-42,47-48,61-63,65,67-68,73-74,76,78,80,84-85,87,90
+superagent/web/src/observe/diagnostics/records.ts
+  s_9daffbe92e98b1::t_6302b17476327b 46-47,89,99,117
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 27,31,73,75-77,79,86-87,89,91-92,96,98,102,109,117,123-124,128,131-132,134-135,140,143,145-146,152,155,157,159-160,197,200,207,215,220,223,242-245,279,291,294,298,316-317,320,329-330,332-333,356,390,395-398,400,418-419,428,434-436,453-455,503,505,599,610,614-621,624-625,650,652,659-662,674,676-677,679-681,683,718,720,725,784,787-788,805
+superagent/pkg/core/internal_event_dispatch.go
+  s_9daffbe92e98b1::t_6302b17476327b 26,28,31-36,48,51,57,61,103,135,138,141-144,148,150,153,155-158,162,164-165,175,188,191-192,262,279,322,329,334,343-344,348,355,359,361,366,368-370,373,383-385,449,468-469,473-474,482-483,503,511,527,533,540,570,591
+docs/upgrading.md
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 9-10,80-109,168,170-181
+  s_9daffbe92e98b1::t_6302b17476327b 7-8,11-31
+superagent/docs/acceptance.md
+  s_9daffbe92e98b1::t_6302b17476327b 33,69,152-157,163,165,169-181
+superagent/pkg/core/internal/ent/schema/internal_event.go
+  s_9daffbe92e98b1::t_6302b17476327b 10
+superagent/pkg/core/internal/ent/ticket/where.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-588
+superagent/tests/componentintegration/core/observer_issue_activity_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-254
+superagent/openapi.json
+  s_9daffbe92e98b1::t_f8d43b5c641fec 6368,10255,10258,10262,10269,10271,10277,10279,10301-10315
+  s_9daffbe92e98b1::t_6302b17476327b 171,236,265,270,419,437,937,940,943,962,965,1072-1083,1146-1147,1158,1167-1169,1171,1173,1187,1190,1193-1194,1196,1213,1219-1220,1222-1226,1228,1231-1232,1235-1239,1241,1244,1247,1250,1253-1259,1262,1265,1268-1274,1276-1277,1280,1283,1285-1296,1300,1302,1306,1315-1316,1329,1333,1336-1338,1806,1809,1812,1819,1966-1968,1989,2070,2087,2133,2139,2145-2148,2195-2196,2207-2209,2225,2758,3850,4206-4208,4221,4380-4381,4383-4391,4401,4404-4406,4410-4413,4417-4418,4420-4444,4446,4456-4473,4478,4481,4484-4485,4490-4498,4508,4511,4513-4514,4522-4523,4525,4528,4534,4539-4540,4544,4547-4556,4559-4562,4566,4574-4576,4581,4583-4585,4587-4589,4688,5331,5386,5394,5541,5543,5549,5669,5671,5677,5867,5877,5879,5885,5887,5926-5934,5936-5979,5981-5991,5994,5996,6001-6002,6004-6007,6009-6024,6026,6072,6082,6084,6090,6092,6455,6457,6460,6462,6464-6467,6479-6522,6524,6534-6548,6595,6601,6604,6606,6608-6611,6623-6669,6690,6766,6768,6960,6962,7427,7561,8401,8403,8521,8523,8779,8802,8868,8891,8952,8975,10253,10297-10299,10342-10399,10401-10404,10408-10415,10417-10478,10483-10489,10526,10532,10535,10539,10546,10548,10554,10556,10573-10592,10628,10838,10840,10842-10850,10852-10855,10857-10860,10872,10884-10889,10893-10894,10941,10947,10949-10957,10959-10962,10964,10975-10976,10979,11003,11009,11011,11014,11016,11018,11023,11030-11032,11043,11090,11096,11099,11101,11103,11108,11115-11117,11140
+  s_9daffbe92e98b1::t_0c418dde7cf7dd 4593,4596,4599-4602,4607-4682,4684-4685,4687,4690-4693,5997-6000,10285,10292-10296,10300,10479-10482,10562,10569-10572,10634,10636,10724,10730,10832,10851,10856,10861-10869,10890-10892,10958,10963,10965-10974
+  s_9daffbe92e98b1::t_3bed93d2869304 4683,4686,4689,4694-4695
+superagent/pkg/core/http_watchdog.go
+  s_9daffbe92e98b1::t_6302b17476327b 29
+superagent/pkg/core/http_core_read_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 80,82,84,98,111
+extensions/cua/README.md
+  s_9daffbe92e98b1::t_6302b17476327b 4
+superagent/pkg/core/observer_issue_conversation.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-201
+cmd/superagent-exporter/main.go
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 24
+superagent/pkg/core/outbox_channel.go
+  s_9daffbe92e98b1::t_6302b17476327b 271
+superagent/exporter/candidate_queue_test.go
+  s_9daffbe92e98b1::t_fee9686524df7c 52,58,66,92-93,125,159,205,211-212
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 21,151,171,193,195
+superagent/pkg/core/http_scheduled_tasks.go
+  s_9daffbe92e98b1::t_6302b17476327b 55,107-108
+superagent/exporter/discovery_test.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 14
+  s_9daffbe92e98b1::t_fee9686524df7c 15,18-20,22,25-27,29,35,37,48,52,55-56,63,69,75,78,92,95,98-99,103,107-108,116-118,127,130,135-136,144,148,151,154,161,169,177,180
+superagent/pkg/core/internal/ent/issue/issue.go
+  s_9daffbe92e98b1::t_6302b17476327b 24-25,38,52-53,84-86
+superagent/pkg/core/server.go
+  s_9daffbe92e98b1::t_6302b17476327b 32-33,300-301
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_9daffbe92e98b1::t_6302b17476327b 6,13-14
+superagent/tests/componentintegration/compose/telemetry_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 117,153
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 122,135,139-140,254-261,278,282-284,293
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 210-213,215-219,232,234-236,239-240,282,285,288,290,293,296,301,311,314,316,333,337-338,344,349-350,371-372,374-377,414,418,420-422,459-462,464-467,469-474,476-478,481-484,493-495,507,524,529-533,537-539
+superagent/pkg/core/internal/ent/issue_create.go
+  s_9daffbe92e98b1::t_6302b17476327b 60-62,66-67,69,115-117,135-136,190-192
+superagent/pkg/core/observer_router.go
+  s_9daffbe92e98b1::t_6302b17476327b 28-30,32,36,40
+scripts/offline-test-report.mjs
+  s_9daffbe92e98b1::t_6302b17476327b 17-18
+superagent/tests/componentintegration/core/ticket_list_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-129,131-134,136-177
+  s_9daffbe92e98b1::t_f2ad326429c254 130,135
+superagent/internal/corefixture/work_lifecycle_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 17-18,21-22
+superagent/pkg/core/internal_event_store.go
+  s_9daffbe92e98b1::t_6302b17476327b 18,23,30,32-34,43,62-71,97,101,103,105,128,146-149,152-155,159,246-249,254,310,312,318,335,339
+superagent/tests/componentintegration/core/scheduled_task_routing_process_test.go
+  s_9daffbe92e98b1::t_6302b17476327b 51-53,57,60-61
+superagent/pkg/core/execution.go
+  s_9daffbe92e98b1::t_fee9686524df7c 390
+  s_9daffbe92e98b1::t_6302b17476327b 27,33-34,43-44,53,59,64-65,67,95,104,118,121-122,124-126,134,155,161-162,165-166,169,172-173,176-186,188-189,191,193-196,200-201,252-254,260-261,264,267-271,336-338,345-346,350,363,374-376,380,385,401-402,410,610,634-635,668,782,788,803,806,815,834,840,851,854-855,894,911-912
+superagent/pkg/core/http_core_projections.go
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 55-62,68-69
+  s_9daffbe92e98b1::t_6302b17476327b 28-29,34-35,38-39,41,108-109,115,122-123
+  s_9daffbe92e98b1::t_fee9686524df7c 52,54,63-64,67,70,73
+superagent/pkg/core/session_chat.go
+  s_9daffbe92e98b1::t_6302b17476327b 52,62,68,78,104-105,109-111,115,118
+superagent/internal/corefixture/work_changes_process.go
+  s_9daffbe92e98b1::t_6302b17476327b 11-12
+superagent/pkg/core/watchdog_evidence.go
+  s_9daffbe92e98b1::t_6302b17476327b 27,32,41,52,55,60-61,63,65,77,96,98-99,104,106-107,129-130,133,147,158,161-162,165,182-183,187-188,194-196,198,201,203-204,220,225,235,238-240,249,253-254
+superagent/pkg/core/internal/ent/ticket.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-182
+superagent/pkg/core/internal/ent/ticket_update.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-233
+superagent/exporter/run.go
+  s_9daffbe92e98b1::t_74ed1e4bf70b1a 80
+  s_9daffbe92e98b1::t_f2ad326429c254 14
+  s_9daffbe92e98b1::t_d25ed1fbb1e979 7,15,22-24,33-53
+  s_9daffbe92e98b1::t_fee9686524df7c 79
+  s_9daffbe92e98b1::t_6925af9cc7883a 54
+superagent/pkg/core/work_lifecycle.go
+  s_9daffbe92e98b1::t_6302b17476327b 16-17,25,27,45,47,50,54,61-62,64-65,67-70,72,81-83,86-87,93-95,103,105,116,118,121,126,140-141,145,152-153,159,161,164,169-170,186,188,201
+  s_9daffbe92e98b1::t_fee9686524df7c 74,77,97,100,133
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_9daffbe92e98b1::t_6302b17476327b 40-43,159
+superagent/pkg/core/internal/ent/schema/ticket.go
+  s_9daffbe92e98b1::t_6302b17476327b 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "73d39326aa366d74302f3055aac52c981048abd8",
+  "prompts": {},
+  "sessions": {
+    "s_9daffbe92e98b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24535-bfa3-78d2-b2c8-88d34bb2b672",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
