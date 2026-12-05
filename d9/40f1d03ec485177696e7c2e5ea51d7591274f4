@@ -1,0 +1,54 @@
+harness/modules/runtime/session-defaults.md
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 12,42-50,87
+cmd/massctl/subcommand/runtime.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 154-157
+cmd/massctl/subcommand/session_options.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 20
+massd/pkg/runtime/session_config_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 144-160
+massd/pkg/runtime/tool_options.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 6-8,26,46-47
+  s_53b2213b74cbe9::t_a1858221e2ab11 48
+massd/pkg/service/session_defaults_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 132,151,166,173-174,177-183,185,188-190,193,197,214,236
+harness/log.md
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 3-6
+massd/tests/componentintegration/initial_config_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 158,173-178,201-205,230,290
+massd/pkg/metastore/contract_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 216-224,236,245-248
+massd/pkg/runtime/initial_config_tools_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 10,14,21
+harness/typespec/README.md
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 8-9
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 55-57,189,221-264
+  s_53b2213b74cbe9::t_9fb4ce4dbafbde 265-266
+cmd/massctl/subcommand/command_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 227-229,237-239,246,248,255,272
+harness/modules/massctl/design.md
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 12,53,132
+massd/pkg/runtime/initial_config.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 25
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_53b2213b74cbe9::t_e4e3dcc04ff487 88,109,121-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d940f1d03ec485177696e7c2e5ea51d7591274f4",
+  "prompts": {},
+  "sessions": {
+    "s_53b2213b74cbe9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24779-2bae-7ee2-8b2c-d10f96fabe8f",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e4e3dcc04ff487": 2
+  }
+}
