@@ -1,0 +1,66 @@
+superagent/exporter/config.go
+  s_4d0502e0ea5a60::t_4d5cc34e964b1f 54,61-72,106-112
+cmd/superagent/subcommand/compose_config.go
+  s_4d0502e0ea5a60::t_4d5cc34e964b1f 13,21,65-67
+  s_4d0502e0ea5a60::t_6e66d111490d4d 68-70
+superagent/triggers/github/component.go
+  s_4d0502e0ea5a60::t_9def6f941d270a 40
+  s_4d0502e0ea5a60::t_4d5cc34e964b1f 29,33-35,39
+superagent/triggers/internal/trigger/descriptor.go
+  s_4d0502e0ea5a60::t_4d5cc34e964b1f 4,9
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_bd15c34a931ca3::t_c47b781dad339b 1-113,119-135,138,140-154,156-158,160-238
+  s_4d0502e0ea5a60::t_97319ef17cdaff 115-118
+  s_4d0502e0ea5a60::t_085799c7ec7cc0 114,136-137,139,155,159
+superagent/exporter/run.go
+  s_4d0502e0ea5a60::t_640227e2ef8015 25,50-56
+  s_4d0502e0ea5a60::t_fe2e8f38b7bee6 17,19-24,26-34,73,78,94,128,131
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_4d0502e0ea5a60::t_640227e2ef8015 88-89,111
+  s_4d0502e0ea5a60::t_f0330dbbc26213 1-87,90-110,112-122
+superagent/README.md
+  s_4d0502e0ea5a60::t_085799c7ec7cc0 294-323
+cmd/superagent/subcommand/compose_exporter.go
+  s_4d0502e0ea5a60::t_e91934cece5822 1-83,87-147
+  s_4d0502e0ea5a60::t_fe2e8f38b7bee6 84-86
+superagent/exporter/mirror/cli.go
+  s_4d0502e0ea5a60::t_fe2e8f38b7bee6 63-68,72-77,80,91
+  s_4d0502e0ea5a60::t_e91934cece5822 84
+cmd/superagent/subcommand/compose_triggers.go
+  s_4d0502e0ea5a60::t_4d5cc34e964b1f 150-158,161,167,170
+superagent/compose.example.yaml
+  s_4d0502e0ea5a60::t_085799c7ec7cc0 88-100
+cmd/superagent/subcommand/compose.go
+  s_4d0502e0ea5a60::t_e91934cece5822 28,71-75,210-215,221-222,224-231,263,277-281
+  s_4d0502e0ea5a60::t_640227e2ef8015 216-220
+  s_4d0502e0ea5a60::t_fe2e8f38b7bee6 223
+superagent/exporter/README.md
+  s_4d0502e0ea5a60::t_085799c7ec7cc0 11-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ebc2e7ab00623a8aad26326ba9d9da2f8764e50f",
+  "prompts": {},
+  "sessions": {
+    "s_4d0502e0ea5a60": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24652-3f0b-7971-b9c1-fb8657b8d974",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c47b781dad339b": 29
+  }
+}
