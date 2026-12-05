@@ -218,11 +218,21 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 
 func TestCandidateQueueProcessLockAliases(t *testing.T) {
 	const aliasEnv = "SUPERAGENT_TEST_QUEUE_ALIAS"
+	const separateEnv = "SUPERAGENT_TEST_QUEUE_SEPARATE"
 	ctx := t.Context()
 	binding := discoveryTestBinding()
 	now := time.Now().Add(time.Hour)
 	if path := os.Getenv(aliasEnv); path != "" {
 		contender, err := OpenCandidateQueue(ctx, path, binding)
+		if os.Getenv(separateEnv) == "true" {
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, contender.Close()) })
+			requireNoDueCandidate(t, contender, now)
+			independent := testCandidate(TicketCandidate, "independent", time.Now().UTC())
+			require.NoError(t, contender.Enqueue(ctx, independent))
+			require.Equal(t, independent, claimDiscoveryCandidate(t, contender, now).Candidate)
+			return
+		}
 		if err == nil {
 			t.Cleanup(func() { require.NoError(t, contender.Close()) })
 			claim, claimErr := contender.ClaimDue(ctx, now)
@@ -246,6 +256,7 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 			claim := claimDiscoveryCandidate(t, queue, now)
 
 			alias := path
+			separateQueue := false
 			switch kind {
 			case "file_symlink":
 				alias = filepath.Join(t.TempDir(), "linked.sqlite")
@@ -259,15 +270,24 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 				require.NoError(t, os.Link(path, alias))
 			case "case_alias":
 				alias = filepath.Join(dir, strings.ToUpper(filepath.Base(path)))
-				if _, err := os.Stat(alias); os.IsNotExist(err) {
-					t.Skip("case-sensitive filesystem")
+				aliasInfo, err := os.Stat(alias)
+				if os.IsNotExist(err) {
+					separateQueue = true
+					t.Log("case-sensitive filesystem: the uppercase path must open a separate queue")
 				} else {
 					require.NoError(t, err)
+					originalInfo, err := os.Stat(path)
+					require.NoError(t, err)
+					require.True(t, os.SameFile(originalInfo, aliasInfo))
+					t.Log("case-insensitive filesystem: the uppercase path must contend for the same queue")
 				}
 			}
 
 			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCandidateQueueProcessLockAliases$")
 			cmd.Env = append(os.Environ(), aliasEnv+"="+alias)
+			if separateQueue {
+				cmd.Env = append(cmd.Env, separateEnv+"=true")
+			}
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, "%s", out)
 			requireNoDueCandidate(t, queue, now)
@@ -275,6 +295,9 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 			require.NoError(t, queue.SetIntent(t.Context(), claim, intent), "the original claim still owns the candidate")
 			require.NoError(t, queue.Close())
 
+			if separateQueue {
+				alias = path
+			}
 			if kind == "hard_link" {
 				_, err := OpenCandidateQueue(t.Context(), alias, binding)
 				require.ErrorContains(t, err, "hard links")
