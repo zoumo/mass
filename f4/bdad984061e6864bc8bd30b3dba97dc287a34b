@@ -1,0 +1,19 @@
+superagent/exporter/candidate_queue_test.go
+  s_7b5b653d844e4c::t_c94c24e01e8e99 221,227-235,259,273-276,279-282,288-290,298-300
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f4bdad984061e6864bc8bd30b3dba97dc287a34b",
+  "prompts": {},
+  "sessions": {
+    "s_7b5b653d844e4c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246c9-12b0-79d3-8536-1bb844bd07b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
