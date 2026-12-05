@@ -60,7 +60,7 @@ func decodeComposeExporter(node *yaml.Node) (*exporter.Config, error) {
 	if config.StateFile == "" {
 		config.StateFile = composeExporterState
 	}
-	config.ApplyDefaults()
+	config = config.WithDefaults()
 	if err := config.ValidateOptions(); err != nil {
 		return nil, fmt.Errorf("%s: %w", section, err)
 	}
