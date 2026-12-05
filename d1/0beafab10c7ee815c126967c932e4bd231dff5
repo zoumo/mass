@@ -1,0 +1,21 @@
+cmd/superagent/subcommand/compose_exporter.go
+  s_4d0502e0ea5a60::t_9f0230a947fdfd 63
+superagent/exporter/config.go
+  s_4d0502e0ea5a60::t_9f0230a947fdfd 54,61-62,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d10beafab10c7ee815c126967c932e4bd231dff5",
+  "prompts": {},
+  "sessions": {
+    "s_4d0502e0ea5a60": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24652-3f0b-7971-b9c1-fb8657b8d974",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
