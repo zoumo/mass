@@ -1,0 +1,30 @@
+superagent/exporter/README.md
+  s_32119d0affb3b0::t_112d21ce7d976d 53-60
+superagent/exporter/process_cli_test.go
+  s_32119d0affb3b0::t_1f70a3223ed84a 212
+  s_32119d0affb3b0::t_eef6dfb7772dd8 210-211
+  s_32119d0affb3b0::t_52a65fa6d31f7b 49
+  s_32119d0affb3b0::t_daa4244c0fcd80 213
+superagent/exporter/reconcile.go
+  s_32119d0affb3b0::t_112d21ce7d976d 285-286
+superagent/exporter/process_test.go
+  s_32119d0affb3b0::t_eef6dfb7772dd8 475,478
+  s_32119d0affb3b0::t_112d21ce7d976d 462-474,476-477,479-485
+  s_32119d0affb3b0::t_0760fd69017969 486-487
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f35a69be4ef3555a92042e681235c22b9260fc9e",
+  "prompts": {},
+  "sessions": {
+    "s_32119d0affb3b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246c9-1678-7080-957c-60488a5165de",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
