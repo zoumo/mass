@@ -1,7 +1,10 @@
 package exporter
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -209,6 +212,83 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 			mutate(&different)
 			_, err := OpenCandidateQueue(t.Context(), path, different)
 			require.ErrorIs(t, err, errQueueBinding)
+		})
+	}
+}
+
+func TestCandidateQueueProcessLockAliases(t *testing.T) {
+	const aliasEnv = "SUPERAGENT_TEST_QUEUE_ALIAS"
+	ctx := t.Context()
+	binding := discoveryTestBinding()
+	now := time.Now().Add(time.Hour)
+	if path := os.Getenv(aliasEnv); path != "" {
+		contender, err := OpenCandidateQueue(ctx, path, binding)
+		if err == nil {
+			t.Cleanup(func() { require.NoError(t, contender.Close()) })
+			claim, claimErr := contender.ClaimDue(ctx, now)
+			t.Fatalf("second opener took the queue: claimed=%t, err=%v", claim != nil, claimErr)
+		}
+		require.ErrorContains(t, err, "lock exporter state")
+		return
+	}
+
+	executable, err := os.Executable()
+	require.NoError(t, err)
+	for _, kind := range []string{"same_path", "file_symlink", "directory_symlink", "hard_link", "case_alias"} {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "exporter.sqlite")
+			queue, err := OpenCandidateQueue(t.Context(), path, binding)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, queue.Close()) })
+			candidate := testCandidate(TicketCandidate, "only", time.Now().UTC())
+			require.NoError(t, queue.Enqueue(t.Context(), candidate))
+			claim := claimDiscoveryCandidate(t, queue, now)
+
+			alias := path
+			switch kind {
+			case "file_symlink":
+				alias = filepath.Join(t.TempDir(), "linked.sqlite")
+				require.NoError(t, os.Symlink(path, alias))
+			case "directory_symlink":
+				link := filepath.Join(t.TempDir(), "linked-dir")
+				require.NoError(t, os.Symlink(dir, link))
+				alias = filepath.Join(link, filepath.Base(path))
+			case "hard_link":
+				alias = filepath.Join(t.TempDir(), "linked.sqlite")
+				require.NoError(t, os.Link(path, alias))
+			case "case_alias":
+				alias = filepath.Join(dir, strings.ToUpper(filepath.Base(path)))
+				if _, err := os.Stat(alias); os.IsNotExist(err) {
+					t.Skip("case-sensitive filesystem")
+				} else {
+					require.NoError(t, err)
+				}
+			}
+
+			cmd := exec.CommandContext(t.Context(), executable, "-test.run=^TestCandidateQueueProcessLockAliases$")
+			cmd.Env = append(os.Environ(), aliasEnv+"="+alias)
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "%s", out)
+			requireNoDueCandidate(t, queue, now)
+			intent := WriteIntent{Kind: ReportWrite, Phase: IntentPrepared, ReportID: "r1"}
+			require.NoError(t, queue.SetIntent(t.Context(), claim, intent), "the original claim still owns the candidate")
+			require.NoError(t, queue.Close())
+
+			if kind == "hard_link" {
+				_, err := OpenCandidateQueue(t.Context(), alias, binding)
+				require.ErrorContains(t, err, "hard links")
+				require.NoError(t, os.Remove(alias))
+				alias = path
+			}
+			restarted, err := OpenCandidateQueue(t.Context(), alias, binding)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, restarted.Close()) })
+			recovered := claimDiscoveryCandidate(t, restarted, now)
+			require.Equal(t, candidate, recovered.Candidate)
+			require.Equal(t, intent, recovered.Intent)
+			require.NotEqual(t, claim.token, recovered.token)
+			requireNoDueCandidate(t, restarted, now)
 		})
 	}
 }

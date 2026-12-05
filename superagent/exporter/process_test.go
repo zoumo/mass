@@ -516,6 +516,10 @@ VALUES ('ticket', ?, ?, 0, 'abandoned', 'report', 'result_unknown', 'r2'),
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
 
+	// Upgrade through a file symlink, then reopen by the original path.
+	statePath := f.config.StateFile
+	f.config.StateFile = filepath.Join(t.TempDir(), "linked.sqlite")
+	require.NoError(t, os.Symlink(statePath, f.config.StateFile))
 	before, err := os.ReadFile(f.config.StateFile)
 	require.NoError(t, err)
 	otherServer := state
@@ -536,6 +540,7 @@ VALUES ('ticket', ?, ?, 0, 'abandoned', 'report', 'result_unknown', 'r2'),
 	require.Equal(t, first.Notes, after.Cards[first.ID].Notes)
 	require.True(t, mirror.HasSourceMarker(after.Cards[first.ID].Description, mirror.SourceKey(firstKey.Kind, firstKey.ID)))
 
+	f.config.StateFile = statePath
 	// An independently confirmed UUID in Core meta is enough to settle the
 	// old intent. Unlike guessing by marker, this is an explicit binding.
 	status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(secondKey)+"/meta/multica", f.admin, multicaBinding{IssueID: second.ID})

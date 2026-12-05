@@ -44,11 +44,16 @@ with per-object backoff. Stop it with `SIGINT` or `SIGTERM`. The `--once` comman
 returns a nonzero status if a scan fails or candidates remain pending.
 
 Use one exporter instance and one SQLite `stateFile` per Core deployment.
-The process locks this file and binds it to the Core endpoint, the resolved
-Multica server, workspace, and project, and the Issue scope. Keep the
-database across restarts. Stop the exporter before changing the CLI profile
-or server. To change the source or destination, review the existing Core
-metadata and pending writes before using another state file.
+The process locks the database itself, so an alias cannot open a queue that
+another exporter is using. Keep the database and its journal together on a
+local filesystem. Do not hard-link the database or move or replace it while
+an exporter is running. Keep the database across restarts and stop any
+older exporter before upgrading.
+
+The database is bound to the Core endpoint, the resolved Multica server,
+workspace, project, and Issue scope. Stop the exporter before changing the
+CLI profile or server. To change the source or destination, review the
+existing Core metadata and pending writes before using another state file.
 
 ## Enable Report notes
 
