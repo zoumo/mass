@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-06
+
+- **v0.3.16** [Runtime 和 Session 工具选项](modules/runtime/session-defaults.md#disablesubagents)采用 SDK 的 `disableSubagents`。默认不请求限制。Session 省略时继承 Runtime，显式 `false` 可覆盖 Runtime 的 `true`。[massctl](modules/massctl/design.md) 通过 `--tools-json` 设置该字段。更新只影响后续创建、恢复或加载，Codex 热恢复成功不证明限制生效。
+
 ## 2026-12-05
 
 - [Superagent 测试分层](adr/0005-superagent-test-layers.md)中的引用回复示例由 Issue 接收路由、管理 Ticket 并验收 Report。

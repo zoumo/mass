@@ -52,6 +52,9 @@ func TestCodexDriverTestPeer(t *testing.T) {
 			}
 		case "initialized":
 		case "config/read":
+			if err := appendCodexPeerTrace(trace, envelope.Method, envelope.Params); err != nil {
+				os.Exit(4)
+			}
 			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{
 				"config": map[string]any{"features": map[string]any{"multi_agent_v2": false}},
 			}}); err != nil {
@@ -183,7 +186,7 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 					Method string
 					Params map[string]any
 				}
-				if json.Unmarshal(line, &record) != nil {
+				if json.Unmarshal(line, &record) != nil || record.Method == "config/read" {
 					continue
 				}
 				methods = append(methods, record.Method)
@@ -213,6 +216,52 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
 		})
 	}
+}
+
+func TestCodexDriverDisableSubagentsOnOpenResumeAndLoad(t *testing.T) {
+	driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+	address := runtime.Address{Namespace: "one", SessionName: "tools"}
+	spec := runtime.SessionSpec{Cwd: cwd, Tools: &runtime.ToolOptions{DisableSubagents: runtime.Bool(true)}}
+
+	opened, err := driver.OpenSession(t.Context(), address, spec)
+	*openedID = opened.SessionID
+	require.NoError(t, err)
+	require.Equal(t, agent.EffectiveTools{Elicitation: true}, opened.EffectiveTools)
+	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
+	*openedID = ""
+
+	resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
+	*openedID = resumed.SessionID
+	require.NoError(t, err)
+	require.Equal(t, opened.EffectiveTools, resumed.EffectiveTools)
+	require.Equal(t, opened.Capabilities, resumed.Capabilities)
+	require.NoError(t, driver.CloseSession(t.Context(), resumed.SessionID))
+	*openedID = ""
+
+	const loadID = "disable-subagents-load"
+	*openedID = opened.SessionID
+	require.NoError(t, driver.LoadSession(t.Context(), opened.SessionID, address, spec, loadID))
+	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
+	*openedID = ""
+	require.NoError(t, driver.Stop(t.Context()))
+
+	data, err := os.ReadFile(trace)
+	require.NoError(t, err)
+	var methods []string
+	for line := range bytes.SplitSeq(bytes.TrimSpace(data), []byte{'\n'}) {
+		var record struct {
+			Method string
+			Params struct {
+				Config map[string]any
+			}
+		}
+		require.NoError(t, json.Unmarshal(line, &record))
+		require.NotEqual(t, "config/read", record.Method)
+		require.Equal(t, false, record.Params.Config["features.multi_agent"], record.Method)
+		require.Equal(t, false, record.Params.Config["features.multi_agent_v2.enabled"], record.Method)
+		methods = append(methods, record.Method)
+	}
+	require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
 }
 
 func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {

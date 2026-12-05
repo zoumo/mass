@@ -141,6 +141,23 @@ func TestValidateMCPServersAcceptsSafeRemoteConfiguration(t *testing.T) {
 	}
 }
 
+func TestResolveSessionSpecClonesAndMergesDisableSubagents(t *testing.T) {
+	for _, defaultValue := range []bool{false, true} {
+		defaults := runtime.SessionDefaults{Tools: &runtime.ToolOptions{DisableSubagents: runtime.Bool(defaultValue)}}
+		override := runtime.Bool(!defaultValue)
+		spec := runtime.SessionSpec{Tools: &runtime.ToolOptions{DisableSubagents: override}}
+		inherited := defaults.ResolveSessionSpec(runtime.SessionSpec{Tools: &runtime.ToolOptions{}})
+		overridden := defaults.ResolveSessionSpec(spec)
+
+		*defaults.Tools.DisableSubagents = !defaultValue
+		*override = defaultValue
+		require.Equal(t, defaultValue, inherited.SDKOpenOptions().Tools.DisableSubagents)
+		require.Equal(t, !defaultValue, overridden.SDKOpenOptions().Tools.DisableSubagents)
+		require.Equal(t, defaultValue, *inherited.Tools.DisableSubagents)
+		require.Equal(t, !defaultValue, *overridden.Tools.DisableSubagents)
+	}
+}
+
 func TestResolveSessionSpecMergesToolsByFieldAndMCPServersByName(t *testing.T) {
 	defaultElicitation := runtime.Bool(false)
 	defaultServers := []runtime.MCPServer{

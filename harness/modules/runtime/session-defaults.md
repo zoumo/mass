@@ -9,7 +9,7 @@ sources:
     title: tools 按字段覆盖，MCP server 按名称覆盖
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-06T02:43:15+08:00"
 ---
 
 # Runtime Session 默认配置
@@ -38,6 +38,15 @@ Driver 将合并结果传给 SDK `OpenOptions.Tools`。Session 状态中的 `eff
 Claude 限制内置的文件读写、搜索和命令工具。Codex 限制本地 shell、exec 和图像工具，并允许保留 `apply_patch`。原生模型声明 `apply_patch` 时，该工具仍可修改本地文件。
 
 `effectiveTools.restrictLocal: true` 表示 SDK 已配置可用的原生限制。MCP 工具、权限预设和进程沙箱各自按其合同配置。
+
+### disableSubagents
+
+`disableSubagents` 默认为 `false`，沿用 SDK 的默认行为，不强制开启或关闭原生派生。设为 `true` 时，Driver 为本次原生操作请求限制派生。每次恢复或加载历史时，Driver 都重新传入合并后的值。该字段不进入 `effectiveTools` 或能力快照。
+
+- Codex 在 `thread/start` 或 `thread/resume` 中发送 `features.multi_agent=false` 和 `features.multi_agent_v2.enabled=false`，不调用 `config/read`。热恢复已加载的 thread 时，Codex 可能沿用旧配置。操作成功只证明请求已经提交且附着完成，不证明限制实际生效。
+- Claude 在本次启动时禁用 `Agent`、`Task` 和 `Workflow` 工具。普通 Skill 和 slash command 仍可用。带有 `context: fork` 的 Skill 仍能派生子 Agent。
+
+该选项不终止既有子 Agent，不过滤历史，也不限制 MCP、动态工具或 shell 启动其他进程。
 
 ## mcpServers
 
@@ -75,6 +84,7 @@ Runtime 的 `config` 仍按运行绑定快照影响 Driver 构造和启动；Ses
 - 创建 Session 时覆盖和持久保存权限预设。更新 Runtime 预设后，恢复仍使用 Session 的初始配置，历史 load 使用自身输入。
 - Runtime 更新 `tools` 或 `mcpServers` 后无需重启，下一次 create/resume/load 使用新默认值。已经打开的 Session 保持原运行。
 - 验证工具选项的继承、同名覆盖、显式关闭、SDK 默认值以及开启请求降级。
+- 用受控 Codex 对端验证 `disableSubagents: true` 在 open、resume 和 load 中发送两项关闭配置，且不调用 `config/read`。
 - 验证 `restrictLocal` 与 MCP 可以同时配置。检查原生工具声明并用隔离探针验证本地读、写和 exec 的限制。Codex 声明 `apply_patch` 时，验证该例外仍可修改本地测试文件。
 - MCP 验证同名替换保持位置、新名称按 Session 顺序追加、空 Session 列表不清空默认项，以及重复名称被拒绝。
 - 显式 MCP 列表为空时，Claude strict mode 和 Codex 隔离目录都必须排除 ambient server；Codex 未配置隔离目录时明确失败。

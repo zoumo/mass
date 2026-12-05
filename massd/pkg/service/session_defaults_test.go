@@ -129,7 +129,7 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 	}}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(true), DisableSubagents: runtime.Bool(false)},
 		MCPServers: &updatedServers,
 	})
 	require.NoError(t, err)
@@ -148,7 +148,7 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 	}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true), DisableSubagents: runtime.Bool(true)},
 		MCPServers: &finalServers,
 	})
 	require.NoError(t, err)
@@ -163,26 +163,38 @@ func TestRuntimeDefaultsAreAppliedOnlyWhenSessionOpens(t *testing.T) {
 			RuntimeRef: "agent",
 			SessionSpec: runtime.SessionSpec{
 				Cwd:        "/work",
-				Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(false)},
+				Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(true), RestrictLocal: runtime.Bool(false), DisableSubagents: runtime.Bool(false)},
 				MCPServers: &sessionServers,
 			},
 		},
 	})
 	require.NoError(t, err)
 	require.True(t, *overridden.Spec.Tools.Elicitation)
+	require.NotNil(t, overridden.Spec.Tools.DisableSubagents)
+	require.False(t, *overridden.Spec.Tools.DisableSubagents)
 	require.Equal(t, sessionServers, *overridden.Spec.MCPServers)
 
+	next, err := svc.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "inherited-after-update"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	})
+	require.NoError(t, err)
+	require.Nil(t, next.Spec.Tools)
+
 	driver.mu.Lock()
-	require.Len(t, driver.opens, 2)
-	first := driver.opens[0]
-	second := driver.opens[1]
+	opens := append([]runtime.SessionSpec(nil), driver.opens...)
 	starts := driver.starts
 	driver.mu.Unlock()
+	require.Len(t, opens, 3)
+	first, second := opens[0], opens[1]
+	require.True(t, opens[2].SDKOpenOptions().Tools.DisableSubagents)
 	require.True(t, first.SDKOpenOptions().Tools.ElicitationEnabled())
 	require.True(t, first.SDKOpenOptions().Tools.RestrictLocal)
+	require.False(t, first.SDKOpenOptions().Tools.DisableSubagents)
 	require.Equal(t, updatedServers, *first.MCPServers)
 	require.True(t, second.SDKOpenOptions().Tools.ElicitationEnabled())
 	require.False(t, second.SDKOpenOptions().Tools.RestrictLocal)
+	require.False(t, second.SDKOpenOptions().Tools.DisableSubagents)
 	require.Equal(t, []runtime.MCPServer{
 		{Name: "updated", Type: "stdio", Command: "/session-updated"},
 		{Name: "default", Type: "http", URL: "https://example.invalid/default"},
@@ -199,7 +211,7 @@ func TestSessionDefaultsAreReappliedOnResume(t *testing.T) {
 	servers := []runtime.MCPServer{{Name: "runtime", Type: "stdio", Command: "/runtime-mcp"}}
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type: "fixture", Config: runtime.Config{},
-		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true)},
+		Tools:      &runtime.ToolOptions{Elicitation: runtime.Bool(false), RestrictLocal: runtime.Bool(true), DisableSubagents: runtime.Bool(true)},
 		MCPServers: &servers,
 	})
 	require.NoError(t, err)
@@ -221,6 +233,7 @@ func TestSessionDefaultsAreReappliedOnResume(t *testing.T) {
 	driver.mu.Unlock()
 	require.False(t, spec.SDKOpenOptions().Tools.ElicitationEnabled())
 	require.True(t, spec.SDKOpenOptions().Tools.RestrictLocal)
+	require.True(t, spec.SDKOpenOptions().Tools.DisableSubagents)
 	require.Equal(t, "runtime", (*spec.MCPServers)[0].Name)
 }
 

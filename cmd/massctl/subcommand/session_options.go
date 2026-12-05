@@ -17,7 +17,7 @@ type sessionOptionsInput struct {
 }
 
 func (c *sessionOptionsInput) flags(cmd *cobra.Command) {
-	cmd.Flags().StringVar(&c.tools, "tools-json", "", "Session tool options JSON (elicitation and restrictLocal booleans) or null")
+	cmd.Flags().StringVar(&c.tools, "tools-json", "", "Session tool options JSON (elicitation, restrictLocal, and disableSubagents booleans) or null")
 	cmd.Flags().StringVar(&c.mcpServers, "mcp-servers-json", "", "Session MCP servers JSON array or null")
 }
 
