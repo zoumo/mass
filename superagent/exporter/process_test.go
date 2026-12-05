@@ -254,6 +254,68 @@ func assertReportNotes(t *testing.T, card *fixtureCard, ids ...string) {
 	}
 }
 
+func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
+	f := newExportProcess(t)
+	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{Cards: map[string]*fixtureCard{}}))
+	roleCredential := "cap_" + strings.Repeat("01", 16) + "key_" + strings.Repeat("ab", 16)
+	const publicLink = "https://example.test/releases/42?view=summary"
+	sourceIssue, err := json.Marshal(map[string]any{
+		"title":       "Release Issue " + roleCredential,
+		"description": "**Publish results**\n\nCookie: sid=fixture-request; another=fixture-second",
+		"goal":        "Confirm [release](" + publicLink + ")",
+	})
+	require.NoError(t, err)
+	f.patchSource(t, "issues", fixtureParent, firstTime, string(sourceIssue))
+	sourceTicket, err := json.Marshal(map[string]any{
+		"title": "Release Ticket Set-Cookie: sid=fixture-response; Secure",
+		"goal":  "**Validate release**\n\nLocal output: ../fixture-workspace/raw.log",
+		"reports": []mirror.Report{{
+			ID: "r1", GoalRevision: 1, Kind: "progress", CreatedAt: firstTime,
+			Summary:  "**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
+			Details:  "Core grant " + roleCredential + "\n\n" + `{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}`,
+			Evidence: []string{"42 tests passed", "[Release](" + publicLink + ")", "logs/fixture-trace.jsonl"},
+		}},
+	})
+	require.NoError(t, err)
+	f.patchSource(t, "tickets", fixtureFirst, firstTime, string(sourceTicket))
+
+	state := f.run(t)
+	// Read back both CLI arguments and the descriptions/notes captured from stdin.
+	for _, call := range state.Calls {
+		for _, arg := range call {
+			require.NotContains(t, arg, "fixture-response")
+			require.NotContains(t, arg, roleCredential)
+		}
+	}
+	var parent, child *fixtureCard
+	for _, card := range state.Cards {
+		switch {
+		case strings.HasPrefix(card.Title, "Release Issue"):
+			parent = card
+		case strings.HasPrefix(card.Title, "Release Ticket"):
+			child = card
+		}
+	}
+	require.NotNil(t, parent)
+	require.NotNil(t, child)
+	require.Equal(t, parent.ID, child.ParentID)
+	require.Len(t, child.Notes, 1)
+	note := child.Notes[0].Content
+	for _, outbound := range []string{parent.Title, parent.Description, child.Title, child.Description, note} {
+		require.NotContains(t, outbound, roleCredential)
+		for _, hidden := range []string{"fixture-request", "fixture-second", "fixture-response", "fixture-workspace", "fixture-note", "fixture-runtime-record", "fixture-trace"} {
+			require.NotContains(t, outbound, hidden)
+		}
+	}
+	require.Contains(t, parent.Description, "**Publish results**")
+	require.Contains(t, parent.Description, "[release]("+publicLink+")")
+	require.Contains(t, child.Description, "**Validate release**")
+	require.True(t, strings.HasPrefix(note, "/note\n\n<!-- superagent-report:r1 -->\n"))
+	require.Contains(t, note, "**Verified**")
+	require.Contains(t, note, "42 tests passed")
+	require.Contains(t, note, "[Release]("+publicLink+")")
+}
+
 func TestExporterProcessRecovery(t *testing.T) {
 	f := newExportProcess(t)
 	parentKey := CandidateKey{Kind: IssueCandidate, ID: fixtureParent}
