@@ -114,7 +114,7 @@ func TestSafeMarkdownRedactsRuntimeData(t *testing.T) {
 		{"credential in URL", "[私有](https://example.test/" + strings.ReplaceAll(roleCredential, "_", "%5F") + ") [公有](https://example.test/report?id=1)", []string{"%5F", "001122334455"}, []string{"[公有](https://example.test/report?id=1)"}},
 		{"JSON lines", "```json\n" + `{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-slog","session":"fixture-runtime"}` + "\n" + `{"level":30,"time":123,"msg":"fixture-pino"}` + "\n```\n**下一步**", []string{"fixture-"}, []string{"```json\n", "\n```\n**下一步**"}},
 		{"formatted JSON", "{\n  \"message\": \"fixture-zap\",\n  \"context\": {\"id\": \"fixture-nested\"},\n  \"severity\": \"WARNING\"\n}\n**业务证据**", []string{"fixture-"}, []string{"**业务证据**"}},
-		{"JSON log excerpt", "- stdout: \x60" + `[{"level":"info","msg":"fixture-one"},{"level":"error","msg":"fixture-two"}]` + "\x60\n- **完成**", []string{"fixture-"}, []string{"- stdout: \x60[已隐藏运行日志]\x60", "- **完成**"}},
+		{"JSON log excerpt", "- stdout: \x60" + `[{"level":"info","msg":"fixture-one"},{"level":"error","msg":"fixture-two"}]` + "\x60\n- **完成**", []string{"fixture-"}, []string{"- stdout: \x60[", "- **完成**"}},
 		{"business JSON", "```json\n" + `{"level":"high","message":"验收通过","results":42}` + "\n```", nil, []string{`{"level":"high","message":"验收通过","results":42}`}},
 		{"local paths", "`./fixture-work/raw` `../fixture-parent/log` `.\\fixture-win\\output` `logs/fixture-result.jsonl` `.mass/fixture-state`\nReport report/1 [链接](https://example.test/logs/result.jsonl)", []string{"fixture-"}, []string{"Report report/1", "[链接](https://example.test/logs/result.jsonl)"}},
 	} {
@@ -125,6 +125,59 @@ func TestSafeMarkdownRedactsRuntimeData(t *testing.T) {
 			}
 			for _, part := range tc.kept {
 				require.Contains(t, got, part)
+			}
+		})
+	}
+}
+
+func TestSafeMarkdownRedactsEmbeddedRuntimeData(t *testing.T) {
+	const public = "[Release](https://example.test/logs/output)"
+	for _, tc := range []struct {
+		name, source, hidden string
+		kept                 []string
+	}{
+		{"bold cookie", "**Cookie**: sid=fixture-cookie-label\n\n" + public, "fixture-cookie-label", []string{public}},
+		{"bold cookie with delimiter", "**Set-Cookie:** sid=fixture-cookie-value\n\n**Goal**", "fixture-cookie-value", []string{"**Goal**"}},
+		{"inline cookie value", "Read \x60Cookie: sid=fixture-inline-cookie\x60 then " + public, "fixture-inline-cookie", []string{" then " + public}},
+		{"header table rows", "| Header | Value | Evidence |\n| --- | --- | --- |\n| **Set-Cookie** | sid=fixture-row\\|fixture-other | " + public + " |", "fixture-", []string{"| Header | Value | Evidence |", "| **Set-Cookie** | [已隐藏凭据] | " + public + " |"}},
+		{"header inside a table cell", "| Evidence | Header |\n| --- | --- |\n| " + public + " | **Cookie:** session=fixture-cell |", "fixture-cell", []string{"| " + public + " | [已隐藏凭据] |"}},
+		{"one-column header table", "| **Set-Cookie:** |\n| --- |\n| sid=fixture-only-column |\n\n" + public, "fixture-only-column", []string{"| **Set-Cookie:** |\n| --- |\n| [已隐藏凭据] |", public}},
+		{"header table columns", "Status | **Cookie** | \x60Set-Cookie\x60 | Evidence\n--- | --- | --- | ---\n200 | a=fixture-a | b=fixture-b | " + public, "fixture-", []string{"Status | **Cookie** | \x60Set-Cookie\x60 | Evidence", "200 | [已隐藏凭据] | [已隐藏凭据] | " + public}},
+		{"inline JSON log", "Observed: \x60" + `{"level":"INFO","msg":"fixture-inline-log","raw":"fixture-session"}` + "\x60 then " + public, "fixture-", []string{"Observed: \x60", " then " + public}},
+		{"mixed JSON logs", "Compare: \x60" + `[{"status":"approved"},{"level":"INFO","msg":"fixture-mixed-log"},null,{"details":[{"level":"ERROR","message":"fixture-nested-log"},{"total":42}]}]` + "\x60 and " + public, "fixture-", []string{`{"status":"approved"}`, `{"total":42}`, ",null,", " and " + public}},
+		{"JSON multivalue headers", `{"headers":{"Cookie":["a=fixture-a","b=fixture-b"],"Set-Cookie":["sid=fixture-c; SameSite=Lax","lang=fixture-d"],"Accept":["text/html","application/json"]},"status":200}`, "fixture-", []string{`"Accept":["text/html","application/json"]`, `"status":200`}},
+		{"extensionless runtime path", "Output: \x60logs/fixture-runtime-output\x60 and " + public + " for report/1 and acme/repo", "fixture-runtime-output", []string{public, "report/1 and acme/repo"}},
+		{"explicit working directory", "cwd: \x60data/fixture-workdir\x60\n\n" + public, "fixture-workdir", []string{public}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := safeMarkdown(tc.source)
+			require.NotContains(t, got, tc.hidden)
+			for _, want := range tc.kept {
+				require.Contains(t, got, want)
+			}
+		})
+	}
+}
+
+func TestRedactJSONKeepsStructuredBusinessData(t *testing.T) {
+	input := `{ "headers": { "Cookie": ["x=fixture-a", "y=fixture-b"], "Set-Cookie": "z=fixture-c", "Accept": ["text/html", "application/json"] }, "evidence": [42, {"msg":"fixture-log","level":40}, {"tests":"passed"}] }`
+	output := safeMarkdown(input)
+	require.JSONEq(t, `{"headers":{"Cookie":"[已隐藏凭据]","Set-Cookie":"[已隐藏凭据]","Accept":["text/html","application/json"]},"evidence":[42,"[已隐藏运行日志]",{"tests":"passed"}]}`, output)
+}
+
+func BenchmarkSafeMarkdownLong(b *testing.B) {
+	const paragraph = "**Goal**\n\nConfirm [release](https://example.test/releases/42?view=summary) for report/1.\n\n" +
+		"Evidence: " + `[{"tests":"passed","count":42},{"level":"info","msg":"synthetic log"}]` + "\n\n"
+	for _, tc := range []struct {
+		name string
+		size int
+	}{{"64KiB", 64 << 10}, {"256KiB", 256 << 10}} {
+		b.Run(tc.name, func(b *testing.B) {
+			input := strings.Repeat(paragraph, tc.size/len(paragraph))
+			b.SetBytes(int64(len(input)))
+			b.ReportAllocs()
+			for b.Loop() {
+				_ = safeMarkdown(input)
 			}
 		})
 	}
