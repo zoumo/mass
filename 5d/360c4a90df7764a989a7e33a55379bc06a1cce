@@ -1,0 +1,26 @@
+superagent/exporter/mirror/redact_json.go
+  s_c5c8cc9245f371::t_c0a7b58609d46e 10-11,14-15,29-31,35,40-54,89,124
+superagent/exporter/mirror/render_test.go
+  s_c5c8cc9245f371::t_ef2e9f36154cf3 195-202,207,220-230
+  s_c5c8cc9245f371::t_0e6ea0f1f1ea7b 203-206,208-219
+superagent/exporter/process_test.go
+  s_c5c8cc9245f371::t_8efd67d9c57bad 267-268,271,278,289,292,324,332,335-336,344,348
+superagent/exporter/mirror/redact_cookie.go
+  s_c5c8cc9245f371::t_37f1da16bd7076 14-15,21,37,81-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5d360c4a90df7764a989a7e33a55379bc06a1cce",
+  "prompts": {},
+  "sessions": {
+    "s_c5c8cc9245f371": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246c9-0af5-77d1-898e-def2c28318e6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
