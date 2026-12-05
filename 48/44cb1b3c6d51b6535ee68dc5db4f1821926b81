@@ -1,0 +1,35 @@
+superagent/exporter/process_test.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 525-528,549
+superagent/exporter/candidate_lock_linux.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 1-5
+superagent/exporter/candidate_queue.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 17-18,107,120-122,126,152-155,159-162,170-171,174-179,183-193,196
+superagent/exporter/candidate_queue_test.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 4-5,7,218-291,293
+  s_bd15c34a931ca3::t_c54a26cda5427e 292,294
+superagent/exporter/candidate_state.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 30-44,56-59
+superagent/exporter/README.md
+  s_bd15c34a931ca3::t_567d71f14e9eaa 47-56
+superagent/exporter/candidate_lock_darwin.go
+  s_bd15c34a931ca3::t_567d71f14e9eaa 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4844cb1b3c6d51b6535ee68dc5db4f1821926b81",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_567d71f14e9eaa": 32
+  }
+}
