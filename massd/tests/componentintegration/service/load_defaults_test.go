@@ -85,7 +85,7 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{
 		Type:   "fixture",
 		Config: runtime.Config{},
-		Tools:  &runtime.ToolOptions{Elicitation: runtime.Bool(false)},
+		Tools:  &runtime.ToolOptions{Elicitation: runtime.Bool(false), DisableSubagents: runtime.Bool(true)},
 		MCPServers: &[]runtime.MCPServer{{
 			Name: "runtime", Type: "http", URL: "https://example.invalid/runtime",
 		}},
@@ -106,6 +106,7 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 	select {
 	case spec := <-driver.specs:
 		require.True(t, spec.SDKOpenOptions().Tools.ElicitationEnabled())
+		require.True(t, spec.SDKOpenOptions().Tools.DisableSubagents)
 		require.Equal(t, []runtime.MCPServer{
 			{Name: "runtime", Type: "http", URL: "https://example.invalid/runtime"},
 			{Name: "session", Type: "http", URL: "https://example.invalid/session"},
@@ -117,4 +118,8 @@ func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 		session, getErr := svc.GetSession(resource.SessionRef{SessionID: accepted.Session.Status.SessionID})
 		return getErr == nil && session.Status.HistoryLoad != nil && session.Status.HistoryLoad.Phase == "completed"
 	}, time.Second, time.Millisecond)
+	saved, err := svc.GetSession(resource.SessionRef{SessionID: accepted.Session.Status.SessionID})
+	require.NoError(t, err)
+	require.NotNil(t, saved.Spec.Tools)
+	require.Nil(t, saved.Spec.Tools.DisableSubagents, "inherited defaults must not become Session overrides")
 }

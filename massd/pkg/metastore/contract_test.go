@@ -213,7 +213,15 @@ func (metaSuite *MetaStoreSuite) TestCapabilityAndToolSnapshotsAfterReopen() {
 	t := metaSuite.T()
 	s, dir := open(t, metaSuite.backend)
 	input := session("one", "tools", "native")
-	input.Spec.Tools = &runtime.ToolOptions{Elicitation: new(false)}
+	input.Spec.Tools = &runtime.ToolOptions{Elicitation: new(false), DisableSubagents: new(false)}
+	createdRuntime, err := s.CreateRuntime(resource.Runtime{
+		Metadata: resource.Metadata{Name: input.Spec.RuntimeRef},
+		Spec: resource.RuntimeSpec{
+			Type: "codex", Tools: &runtime.ToolOptions{DisableSubagents: new(true)},
+		},
+	})
+	require.NoError(t, err)
+	*createdRuntime.Spec.Tools.DisableSubagents = false
 	input.Status.Capabilities = &agent.Capabilities{
 		Prompt:      &agent.PromptCapabilities{},
 		Elicitation: &agent.ElicitationCapabilities{URL: true},
@@ -225,6 +233,7 @@ func (metaSuite *MetaStoreSuite) TestCapabilityAndToolSnapshotsAfterReopen() {
 	created.Status.Capabilities.Elicitation.URL = false
 	created.Status.EffectiveTools.RestrictLocal = false
 	*created.Spec.Tools.Elicitation = true
+	*created.Spec.Tools.DisableSubagents = true
 	require.NoError(t, s.Close())
 
 	reopened, err := backend.Open(dir, metastore.Config{Backend: metaSuite.backend}, true)
@@ -233,6 +242,10 @@ func (metaSuite *MetaStoreSuite) TestCapabilityAndToolSnapshotsAfterReopen() {
 	saved, err := reopened.GetSession(resource.SessionRef{SessionID: "native"})
 	require.NoError(t, err)
 	require.Equal(t, input.Spec.Tools, saved.Spec.Tools)
+	savedRuntime, err := reopened.GetRuntime(input.Spec.RuntimeRef)
+	require.NoError(t, err)
+	require.NotNil(t, savedRuntime.Spec.Tools.DisableSubagents)
+	require.True(t, *savedRuntime.Spec.Tools.DisableSubagents)
 	require.Equal(t, &agent.Capabilities{Elicitation: &agent.ElicitationCapabilities{URL: true}}, saved.Status.Capabilities)
 	require.Equal(t, input.Status.EffectiveTools, saved.Status.EffectiveTools)
 }

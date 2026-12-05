@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-06T02:43:15+08:00"
 ---
 
 # massctl 模块设计
@@ -50,7 +50,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 已确认的创建输入形式为 `massctl runtime create NAME --type TYPE [配置参数]`，不将类型增加为 create 下的子命令。首版提供 --executable PATH，映射 config.executable；其他配置字段使用 --config-file 或 --config-json 输入完整 RuntimeConfig。测试专用 scenario 不作为正式 CLI flag。此首版字段清单不限制后续扩展。
 
-`--tools-json` 接收带可选 `elicitation` 与 `restrictLocal` 布尔字段的 JSON 对象或 `null`，`--mcp-servers-json` 接收 MCPServer 数组或 `null`。它们写入 RuntimeSpec 顶层，不进入 RuntimeConfig，也不替代配置输入。Runtime 只保存和校验公共结构，不启动 MCP 或改变 Runtime 运行；默认值由后续 session create/resume/load 与 Session 显式值合并。
+`--tools-json` 接收带可选 `elicitation`、`restrictLocal` 和 `disableSubagents` 布尔字段的 JSON 对象或 `null`，`--mcp-servers-json` 接收 MCPServer 数组或 `null`。它们写入 RuntimeSpec 顶层，不进入 RuntimeConfig，也不替代配置输入。Runtime 只保存和校验公共结构，不启动 MCP 或改变 Runtime 运行；后续创建、恢复和加载 Session 时按字段合并。Session 的显式 `false` 覆盖 Runtime 的 `true`。参见[工具选项](../runtime/session-defaults.md#tools)。
 
 `--permission-preset` 设置 RuntimeSpec 顶层的 `permissionPreset`，可用 `manualReview`、`autoReview`、`fullAccess` 或空字符串。该默认值用于新建 Session。更新时省略 flag 保留当前值，传空字符串清除，也可与其他配置输入一起使用。
 
@@ -129,7 +129,7 @@ Session 目标统一使用位置参数 NAME_OR_ID，不提供目标 ID flag，�
 |---|---|
 | `--config-file` | RuntimeConfig 本身 |
 | `--config-json` | 内联 JSON 编码的 RuntimeConfig 本身 |
-| `--tools-json` | 带可选 `elicitation` 与 `restrictLocal` 布尔字段的对象或 `null`；Runtime 命令设置默认值，Session create/load 设置显式覆盖 |
+| `--tools-json` | 带可选 `elicitation`、`restrictLocal` 和 `disableSubagents` 布尔字段的对象或 `null`；Runtime 命令设置默认值，Session create/load 设置显式覆盖 |
 | `--mcp-servers-json` | MCPServer 数组或 `null`；Runtime 命令设置默认列表，Session create/load 设置显式覆盖 |
 | `--system-prompt` | 文本，原样作为 systemPrompt，与 --system-prompt-file 互斥 |
 | `--system-prompt-file` | UTF-8 文本，原样作为 systemPrompt |

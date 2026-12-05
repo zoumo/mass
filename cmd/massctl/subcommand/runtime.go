@@ -151,6 +151,10 @@ func (o *options) runtimeCommands() *cobra.Command {
 						return err
 					}
 				}
+				defaults, err := sessionDefaults.read(cmd)
+				if err != nil {
+					return err
+				}
 				var current resource.Runtime
 				if err := o.request(cmd, "runtime.get", func(ctx context.Context, out any) error { return o.client.GetRuntime(ctx, name, out) }, &current); err != nil {
 					return err
@@ -164,10 +168,6 @@ func (o *options) runtimeCommands() *cobra.Command {
 					if err != nil {
 						return err
 					}
-				}
-				defaults, err := sessionDefaults.read(cmd)
-				if err != nil {
-					return err
 				}
 				if !cmd.Flags().Changed("tools-json") {
 					defaults.Tools = current.Spec.Tools

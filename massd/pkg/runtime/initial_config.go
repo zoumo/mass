@@ -22,6 +22,7 @@ func (s SessionSpec) SDKOpenOptions() agent.OpenOptions {
 	if tools := s.Tools; tools != nil {
 		options.Tools.Elicitation = cloneBool(tools.Elicitation)
 		options.Tools.RestrictLocal = tools.RestrictLocal != nil && *tools.RestrictLocal
+		options.Tools.DisableSubagents = tools.DisableSubagents != nil && *tools.DisableSubagents
 	}
 	if c := s.Config; c != nil {
 		options.Config = c.SDKConfig()

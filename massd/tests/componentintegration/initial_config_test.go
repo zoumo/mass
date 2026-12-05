@@ -155,7 +155,7 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 	}
 }
 
-func initialClaudeArgs(t *testing.T, evidence string, config *runtime.InitialSessionConfig, expected int) {
+func initialClaudeArgs(t *testing.T, evidence string, config *runtime.InitialSessionConfig, expected int, disableSubagents bool) {
 	t.Helper()
 	raw, err := os.ReadFile(evidence)
 	require.NoError(t, err)
@@ -170,6 +170,12 @@ func initialClaudeArgs(t *testing.T, evidence string, config *runtime.InitialSes
 			continue
 		}
 		require.Contains(t, row.Args, "--permission-mode=bypassPermissions")
+		const deny = "--disallowedTools=Agent,Task,Workflow"
+		if disableSubagents {
+			require.Contains(t, row.Args, deny)
+		} else {
+			require.NotContains(t, row.Args, deny)
+		}
 		count++
 		for flag, value := range map[string]string{"--model": config.SDKConfig().Model, "--effort": config.SDKConfig().Effort} {
 			seen := false
@@ -192,6 +198,11 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			_, url, cwd, evidence := ticket07HTTP(t, "", fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				setup = s
 			})
+			c := fixture.NewRPCClient(t, url, "")
+			var current resource.Runtime
+			require.NoError(t, c.GetRuntime(fixture.Context(t), "agent", &current))
+			current.Spec.Tools = &runtime.ToolOptions{DisableSubagents: runtime.Bool(true)}
+			require.NoError(t, c.UpdateRuntime(fixture.Context(t), "agent", current.Spec, nil))
 			initialReject(t, url, cwd)
 			var created resource.SessionCreated
 			initialCLI(t, url, "create", cwd, "", tc.config, &created)
@@ -202,7 +213,6 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 			id := created.Status.SessionID
 			nativePath := filepath.Join(filepath.Dir(setup.path), id+".jsonl")
 			require.NoError(t, os.WriteFile(nativePath, bytes.ReplaceAll(raw, []byte(fixture.ClaudeLoadID), []byte(id)), 0o600))
-			c := fixture.NewRPCClient(t, url, "")
 			ref := resource.SessionRef{SessionID: created.Status.SessionID}
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 			setRuntimeManualReview(t, c)
@@ -217,7 +227,7 @@ func TestInitialSessionConfigurationClaudeCreateResume(t *testing.T) {
 				var r resource.Session
 				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.State == events.Idle
 			}, time.Second, time.Millisecond)
-			initialClaudeArgs(t, evidence, tc.config, 2)
+			initialClaudeArgs(t, evidence, tc.config, 2, true)
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 		})
 	}
@@ -277,7 +287,7 @@ func TestInitialSessionConfigurationLoadNative(t *testing.T) {
 				require.Equal(t, tc.config, accepted.Session.Spec.Config)
 				initialLoadComplete(t, c, id, tc.config)
 				if kind == "claude" {
-					initialClaudeArgs(t, evidence, tc.config, 1)
+					initialClaudeArgs(t, evidence, tc.config, 1, false)
 				} else {
 					found := 0
 					for _, call := range fixture.ReadNativeCalls(t, evidence) {
