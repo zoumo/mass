@@ -1,0 +1,31 @@
+superagent/exporter/README.md
+  s_bd15c34a931ca3::t_6d56f7c79533d1 72-78
+superagent/exporter/mirror/cli.go
+  s_bd15c34a931ca3::t_734bd3f9904256 24,102-106,375
+superagent/exporter/mirror/cli_test.go
+  s_bd15c34a931ca3::t_d36c30603af1c3 7,139-157
+superagent/exporter/process_cli_test.go
+  s_bd15c34a931ca3::t_030faff84c744f 69-71,97-101
+superagent/exporter/process_shutdown_test.go
+  s_bd15c34a931ca3::t_c26ac7f8715c0d 1-193
+superagent/exporter/process_test.go
+  s_bd15c34a931ca3::t_5db84c391a9c83 174,190-201
+superagent/exporter/reconcile.go
+  s_bd15c34a931ca3::t_4dfcb0e33f33fb 66-67,100-101,155,390-391,393,396-398,401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37919efc1aa31c8f4108ae64ec10b7b1f28fcdb1",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
