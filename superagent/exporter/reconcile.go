@@ -286,8 +286,8 @@ func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) e
 
 func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, card mirror.Card, binding multicaBinding, cutoff time.Time) (multicaBinding, error) {
 	if binding.IssueID != "" {
-		// Verify the project before any mutation. The workspace-scoped CLI can
-		// otherwise update a card in a different project using its UUID.
+		// Check the bound card's scope and source marker. This read does not
+		// constrain the later workspace-scoped write.
 		err := r.checkBoundCard(ctx, binding.IssueID, card.Key)
 		if err == nil {
 			_, err = r.remote.Update(ctx, binding.IssueID, card)

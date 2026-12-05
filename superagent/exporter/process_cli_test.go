@@ -46,6 +46,7 @@ type fixtureMultica struct {
 	HideFromList string
 	LoseCreate   string
 	LoseComment  bool
+	DenyComment  bool
 	Next         int
 	Server       string
 	NotLoggedIn  bool
@@ -213,6 +214,10 @@ func (f *fixtureMultica) comment(args []string, body string) (any, error) {
 	if args[2] != "add" || !strings.HasPrefix(body, "/note\n\n<!-- superagent-report:") ||
 		!slices.Contains(args, "--content-stdin") || slices.Contains(args, "--parent") || strings.Contains(body, "mention://") {
 		return nil, errors.New("expected a top-level silent note")
+	}
+	if f.DenyComment {
+		f.DenyComment = false
+		return nil, fmt.Errorf("[debug] http: POST /api/issues/%s/comments status=403 body=%s", card.ID, `{"error":"forbidden"}`)
 	}
 	note := fixtureComment{ID: f.nextID(), IssueID: card.ID, Content: body}
 	card.Notes = append(card.Notes, note)
