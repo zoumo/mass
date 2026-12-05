@@ -1,0 +1,36 @@
+superagent/exporter/README.md
+  s_7b5b653d844e4c::t_11f0984bb170e4 47,52-56
+  s_7b5b653d844e4c::t_bfa7732389cfba 48-51
+superagent/exporter/candidate_state.go
+  s_7b5b653d844e4c::t_11f0984bb170e4 30-44,56-59
+superagent/exporter/candidate_lock_linux.go
+  s_7b5b653d844e4c::t_7ccc671c899667 1-5
+superagent/exporter/candidate_lock_darwin.go
+  s_7b5b653d844e4c::t_7ccc671c899667 1-4
+superagent/exporter/process_test.go
+  s_7b5b653d844e4c::t_11f0984bb170e4 519-522,543
+superagent/exporter/candidate_queue_test.go
+  s_7b5b653d844e4c::t_11f0984bb170e4 229
+  s_7b5b653d844e4c::t_257b2104e22a6f 4-5,7,218-228,230-291,293
+  s_7b5b653d844e4c::t_45ac6c9ca85c89 292,294
+superagent/exporter/candidate_queue.go
+  s_7b5b653d844e4c::t_7ccc671c899667 159-162
+  s_7b5b653d844e4c::t_bfa7732389cfba 17-18
+  s_7b5b653d844e4c::t_11f0984bb170e4 107,120-122,126,152-155,170-171,174-179,183-193,196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "48739ca5891594a06f3e2b34fda624a00d78bbdc",
+  "prompts": {},
+  "sessions": {
+    "s_7b5b653d844e4c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246c9-12b0-79d3-8536-1bb844bd07b1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
