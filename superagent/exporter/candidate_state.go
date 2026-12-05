@@ -27,6 +27,21 @@ func checkStateFile(path string) error {
 	if err != nil {
 		return err
 	}
+	if err := checkLegacyStatePath(path); err != nil {
+		return err
+	}
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return checkStateHeader(f)
+}
+
+func checkLegacyStatePath(path string) error {
 	defaultPath, err := filepath.Abs(expandHome(DefaultConfig().StateFile))
 	if err != nil {
 		return err
@@ -38,14 +53,10 @@ func checkStateFile(path string) error {
 			return err
 		}
 	}
-	f, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { _ = f.Close() }()
+	return nil
+}
+
+func checkStateHeader(f io.Reader) error {
 	var header [100]byte
 	n, err := io.ReadFull(f, header[:])
 	if n == 0 && errors.Is(err, io.EOF) {

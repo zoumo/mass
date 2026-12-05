@@ -14,6 +14,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -102,7 +104,7 @@ CREATE INDEX IF NOT EXISTS candidate_due ON candidate (ready_at, kind ASC, sourc
     WHERE claim = '';
 `, stateApplicationID, stateVersion)
 
-// OpenCandidateQueue holds the local process lock until Close.
+// OpenCandidateQueue holds an exclusive lock on the database file until Close.
 func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding) (*CandidateQueue, error) {
 	binding, err := normalizeQueueBinding(binding)
 	if err != nil {
@@ -115,10 +117,13 @@ func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding) 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkLegacyStatePath(path); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, err
 	}
-	lock, err := lockQueuePath(path)
+	lock, err := lockQueueFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -144,12 +149,17 @@ func normalizeQueueBinding(binding QueueBinding) (QueueBinding, error) {
 	return binding, nil
 }
 
-func lockQueuePath(path string) (*os.File, error) {
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+func lockQueueFile(path string) (*os.File, error) {
+	// Lock the inode, not a path-derived sidecar. All openers of this file
+	// must serialize before any of them can reset abandoned claims.
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	// An open-file-description lock survives SQLite closing any of its own
+	// file descriptors. This byte is outside SQLite's Unix locking range.
+	region := unix.Flock_t{Type: unix.F_WRLCK, Whence: unix.SEEK_SET, Len: 1}
+	if err := unix.FcntlFlock(lock.Fd(), queueOFDSetLock, &region); err != nil {
 		_ = lock.Close()
 		return nil, fmt.Errorf("lock exporter state: %w", err)
 	}
@@ -157,17 +167,33 @@ func lockQueuePath(path string) (*os.File, error) {
 }
 
 func (q *CandidateQueue) open(ctx context.Context, path string) error {
-	if err := checkStateFile(path); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	info, err := q.lock.Stat()
 	if err != nil {
 		return err
 	}
-	if err := file.Close(); err != nil {
+	if !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Nlink != 1 {
+		return errors.New("exporter state must be a regular file without hard links")
+	}
+	// SQLite must also use the resolved path so restarts find the same
+	// rollback journal, even when the configured path is a symlink.
+	path, err = filepath.EvalSymlinks(path)
+	if err != nil {
 		return err
 	}
-	dsn := url.URL{Scheme: "file", Path: path}
+	resolved, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, resolved) {
+		return errors.New("exporter state path changed while opening the database")
+	}
+	if err := checkLegacyStatePath(path); err != nil {
+		return err
+	}
+	if err := checkStateHeader(q.lock); err != nil {
+		return err
+	}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw"}
 	q.db, err = sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return err
