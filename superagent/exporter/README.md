@@ -8,6 +8,11 @@ subscriptions.
 
 ## Configure and run
 
+For continuous sync with the Core in the same stack, see
+[Export from Compose](../README.md#export-from-compose).
+
+### Run standalone
+
 Copy [config.example.json](config.example.json). Set `coreEndpoint` and point
 `operatorTokenFile` to that Core's private `credentials/admin.token` file.
 Use a Core release that supports Issue/Ticket change lists.

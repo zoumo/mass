@@ -26,14 +26,18 @@ func Load(path string, section io.Reader, coreEndpoint string) (Component, error
 
 func (c Component) Describe() trigger.Descriptor {
 	g := c.config
-	var tokenEnv string
+	var tokenEnv, tokenFile string
 	if g.Auth.TokenEnv != nil {
 		tokenEnv = *g.Auth.TokenEnv
+	}
+	if g.Auth.TokenFile != nil {
+		tokenFile = *g.Auth.TokenFile
 	}
 	return trigger.Descriptor{
 		Source:       githubSource,
 		CoreTokenEnv: coreTokenEnv, UpstreamTokenEnv: tokenEnv,
-		StatusListen: githubStatusListen, DatabasePath: g.DatabasePath,
+		UpstreamTokenFile: tokenFile,
+		StatusListen:      githubStatusListen, DatabasePath: g.DatabasePath,
 	}
 }
 
