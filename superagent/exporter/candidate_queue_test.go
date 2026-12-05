@@ -15,7 +15,7 @@ import (
 func discoveryTestBinding() QueueBinding {
 	return QueueBinding{
 		CoreEndpoint: "http://core.example", TargetRoute: "example-route",
-		WorkspaceID: "workspace", ProjectID: "project",
+		WorkspaceID: "workspace",
 	}
 }
 
@@ -203,7 +203,6 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 		"source endpoint": func(b *QueueBinding) { b.CoreEndpoint = "https://other-core.example" },
 		"target endpoint": func(b *QueueBinding) { b.TargetRoute = "other-route" },
 		"workspace":       func(b *QueueBinding) { b.WorkspaceID = "other" },
-		"project":         func(b *QueueBinding) { b.ProjectID = "other" },
 		"filter":          func(b *QueueBinding) { b.IssueCreatedAtFrom = "2026-12-04T00:00:00Z" },
 	}
 	for name, mutate := range mutations {
@@ -214,6 +213,58 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 			require.ErrorIs(t, err, errQueueBinding)
 		})
 	}
+}
+
+func TestCandidateQueueWorkspaceMigrationRetainsCheckpointAndIntent(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.sqlite")
+	binding := discoveryTestBinding()
+	queue, err := OpenCandidateQueue(ctx, path, binding)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, queue.Close()) })
+	now := time.Now().Add(time.Minute)
+	candidate := testCandidate(TicketCandidate, "pending-ticket", now.UTC())
+	require.NoError(t, queue.Enqueue(ctx, candidate))
+	claim := claimDiscoveryCandidate(t, queue, now)
+	intent := WriteIntent{Kind: CardWrite, Phase: IntentPrepared, CreateAttempt: "pending-attempt"}
+	require.NoError(t, queue.SetIntent(ctx, claim, intent))
+	intent.Phase = IntentResultUnknown
+	require.NoError(t, queue.SetIntent(ctx, claim, intent))
+	_, err = queue.db.ExecContext(ctx, `
+ALTER TABLE queue_binding ADD COLUMN project_id TEXT NOT NULL DEFAULT 'old-project';
+PRAGMA user_version=2;
+UPDATE discovery_checkpoint SET since = '2026-12-01T00:00:00.000000000Z', cursor = 'next-page', upper_at = '2026-12-02T00:00:00.000000000Z'
+WHERE kind = 'ticket';`)
+	require.NoError(t, err)
+	require.NoError(t, queue.Close())
+
+	old, err := os.ReadFile(path)
+	require.NoError(t, err)
+	different := binding
+	different.WorkspaceID = "other-workspace"
+	_, err = OpenCandidateQueue(ctx, path, different)
+	require.ErrorIs(t, err, errQueueBinding)
+	unchanged, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, old, unchanged)
+
+	upgraded, err := OpenCandidateQueue(ctx, path, binding)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
+	var version int
+	require.NoError(t, upgraded.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
+	require.Equal(t, stateVersion, version)
+	var oldColumns int
+	require.NoError(t, upgraded.db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('queue_binding') WHERE name = 'project_id'").Scan(&oldColumns))
+	require.Zero(t, oldColumns)
+	var since, cursor, upper string
+	require.NoError(t, upgraded.db.QueryRowContext(ctx, "SELECT since, cursor, upper_at FROM discovery_checkpoint WHERE kind = 'ticket'").Scan(&since, &cursor, &upper))
+	require.Equal(t, "2026-12-01T00:00:00.000000000Z", since)
+	require.Equal(t, "next-page", cursor)
+	require.Equal(t, "2026-12-02T00:00:00.000000000Z", upper)
+	recovered := claimDiscoveryCandidate(t, upgraded, now)
+	require.Equal(t, candidate, recovered.Candidate)
+	require.Equal(t, intent, recovered.Intent)
 }
 
 func TestCandidateQueueProcessLockAliases(t *testing.T) {

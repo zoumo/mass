@@ -67,8 +67,15 @@ func scoped(args ...string) []string {
 
 func fixtureCLI() *CLI {
 	cli := NewCLI(Config{Profile: "exporter", Workspace: "workspace", Project: "project"})
-	cli.target = Target{WorkspaceID: workspaceID, ProjectID: projectID, RouteFingerprint: RouteFingerprint(testServer)}
+	cli.target = Target{WorkspaceID: workspaceID, RouteFingerprint: RouteFingerprint(testServer)}
 	return cli
+}
+
+func workspaceStep() cliStep {
+	return cliStep{
+		args:   scoped("workspace", "get", workspaceID, "--output", "json"),
+		output: fmt.Sprintf(`{"id":%q}`, workspaceID),
+	}
 }
 
 func projectStep() cliStep {
@@ -95,8 +102,6 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 			steps := []cliStep{
 				routeStep(),
 				{args: []string{"--debug", "--profile", "exporter", "workspace", "get", "workspace", "--output", "json"}, output: fmt.Sprintf(`{"id":%q}`, workspaceID)},
-				{args: scoped("project", "list", "--output", "json"), output: fmt.Sprintf(`[{"id":%q,"title":"Project"}]`, projectID)},
-				projectStep(),
 			}
 			if tc.attested {
 				steps = append(steps, cliStep{args: []string{"version"}, output: tc.version})
@@ -104,7 +109,7 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 			cli.run = sequence(t, steps...)
 			target, err := cli.Prepare(t.Context())
 			require.NoError(t, err)
-			require.Equal(t, Target{WorkspaceID: workspaceID, ProjectID: projectID, RouteFingerprint: RouteFingerprint(testServer)}, target)
+			require.Equal(t, Target{WorkspaceID: workspaceID, RouteFingerprint: RouteFingerprint(testServer)}, target)
 			require.Equal(t, tc.allowed, cli.SilentNotesAvailable())
 			if !tc.allowed {
 				_, err = cli.AddReport(t.Context(), cardID, Report{ID: "report-a"})
@@ -114,30 +119,61 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 	}
 }
 
-func TestCLICardCreateAndUpdateTrustIdentityReceipts(t *testing.T) {
+func TestCLICardCreateSetsProjectButUpdateUsesWorkspace(t *testing.T) {
 	cli := fixtureCLI()
 	card := Card{Key: "mass/issue/a", Title: "issue", Status: "in_progress", ParentID: parentID}
 	card.Description = cardMarker(card.Key) + "\n\nMarkdown \\n\n"
 	output := fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":%q,"description":"trimmed by server"}`, cardID, workspaceID, projectID)
 	cli.run = sequence(t, cliStep{
-		args: scoped("issue", "create", "--project", projectID, "--title", card.Title, "--description-stdin",
-			"--status", card.Status, "--pr-auto-complete", "off", "--allow-duplicate", "--output", "json", "--parent", parentID),
+		args: scoped("project", "list", "--output", "json"), output: fmt.Sprintf(`[{"id":%q,"title":"Project"}]`, projectID),
+	}, projectStep(), cliStep{
+		args: scoped("issue", "create", "--title", card.Title, "--description-stdin",
+			"--status", card.Status, "--pr-auto-complete", "off", "--allow-duplicate", "--output", "json", "--project", projectID, "--parent", parentID),
 		stdin: card.Description, output: output,
 	}, cliStep{
 		args: scoped("issue", "update", cardID, "--title", card.Title, "--description-stdin",
 			"--status", card.Status, "--parent", parentID, "--pr-auto-complete", "off", "--no-start", "--output", "json"),
-		stdin: card.Description, output: output,
+		stdin: card.Description, output: strings.ReplaceAll(output, projectID, otherID),
 	})
 	created, err := cli.Create(t.Context(), card)
 	require.NoError(t, err)
 	require.Equal(t, cardID, created.ID)
+	require.Equal(t, projectID, created.ProjectID)
 	updated, err := cli.Update(t.Context(), cardID, card)
 	require.NoError(t, err)
 	require.Equal(t, cardID, updated.ID)
+	require.Equal(t, otherID, updated.ProjectID)
+}
+
+func TestCLIProjectlessCreateOmitsProjectFlag(t *testing.T) {
+	cli := fixtureCLI()
+	cli.config.Project = ""
+	card := Card{Key: "mass/issue/a", Title: "issue", Status: "todo", Description: cardMarker("mass/issue/a")}
+	cli.run = sequence(t, cliStep{
+		args: scoped("issue", "create", "--title", card.Title, "--description-stdin", "--status", card.Status,
+			"--pr-auto-complete", "off", "--allow-duplicate", "--output", "json"),
+		stdin: card.Description, output: fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":null}`, cardID, workspaceID),
+	})
+	created, err := cli.Create(t.Context(), card)
+	require.NoError(t, err)
+	require.Equal(t, cardID, created.ID)
+	require.Empty(t, created.ProjectID)
+}
+
+func TestCLICardGetRejectsOtherWorkspace(t *testing.T) {
+	cli := fixtureCLI()
+	cli.run = sequence(t, cliStep{
+		args:   scoped("issue", "get", cardID, "--output", "json"),
+		output: fmt.Sprintf(`{"id":%q,"workspace_id":%q}`, cardID, otherID),
+	})
+	_, err := cli.Get(t.Context(), cardID)
+	require.ErrorIs(t, err, ErrTarget)
+	require.NotErrorIs(t, err, ErrCardMissing)
 }
 
 func TestCLIWriteNotStartedPreservesCancellation(t *testing.T) {
 	cli := fixtureCLI()
+	cli.config.Project = ""
 	cli.config.Binary = filepath.Join(t.TempDir(), "missing-cli")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -159,7 +195,7 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 	key := SourceKey("issue", "a")
 	const attempt = "create-attempt"
 	list := func(offset string) []string {
-		return scoped("issue", "list", "--project", projectID, "--limit", "100", "--sort", "created_at", "--direction", "asc", "--offset", offset, "--output", "json")
+		return scoped("issue", "list", "--limit", "100", "--sort", "created_at", "--direction", "asc", "--offset", offset, "--output", "json")
 	}
 	card := func(id, description, legacy string) string {
 		return fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":%q,"description":%q,"metadata":{%s}}`, id, workspaceID, projectID, description, legacy)
@@ -174,6 +210,9 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 		absent bool
 	}{
 		{name: "marker", second: byMarker},
+		{name: "marker in another project", second: strings.ReplaceAll(byMarker, projectID, parentID)},
+		{name: "marker without a project", second: strings.ReplaceAll(byMarker, fmt.Sprintf("%q", projectID), "null")},
+		{name: "marker in another workspace", second: strings.ReplaceAll(byMarker, workspaceID, otherID), want: ErrTarget},
 		{name: "old marker and legacy metadata", second: legacy, absent: true},
 		{name: "new marker beside old card", second: byMarker + "," + legacy},
 		{name: "same source ID different attempt", second: card(otherID, cardMarker(key)+"\n"+createMarker("other"), ""), absent: true},
@@ -201,7 +240,7 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 	}
 }
 
-func TestCLICardMissingRequiresSpecific404AndAvailableProject(t *testing.T) {
+func TestCLICardMissingRequiresSpecific404AndAvailableWorkspace(t *testing.T) {
 	specific := "[debug] http: GET /api/issues/" + cardID + ` status=404 body={"error":"issue not found"}`
 	get := scoped("issue", "get", cardID, "--output", "json")
 	for _, tc := range []struct {
@@ -210,8 +249,8 @@ func TestCLICardMissingRequiresSpecific404AndAvailableProject(t *testing.T) {
 		extra  []cliStep
 		want   error
 	}{
-		{name: "removed", stderr: specific, extra: []cliStep{projectStep()}, want: ErrCardMissing},
-		{name: "project failure", stderr: specific, extra: []cliStep{{args: projectStep().args, err: errors.New("exit 4")}}, want: ErrTarget},
+		{name: "removed", stderr: specific, extra: []cliStep{workspaceStep()}, want: ErrCardMissing},
+		{name: "workspace failure", stderr: specific, extra: []cliStep{{args: workspaceStep().args, err: errors.New("exit 4")}}, want: ErrTarget},
 		{name: "wrong issue", stderr: strings.ReplaceAll(specific, cardID, otherID), want: ErrCommand},
 		{name: "workspace absent", stderr: strings.ReplaceAll(specific, "issue not found", "workspace not found"), want: ErrCommand},
 		{name: "permission denied", stderr: strings.ReplaceAll(specific, "404", "403"), want: ErrCommand},
@@ -232,7 +271,7 @@ func TestCLICardMissingRequiresSpecific404AndAvailableProject(t *testing.T) {
 		args: scoped("issue", "update", cardID, "--title", card.Title, "--description-stdin", "--status", card.Status,
 			"--parent", "", "--pr-auto-complete", "off", "--no-start", "--output", "json"),
 		stdin: card.Description, stderr: strings.ReplaceAll(specific, "GET", "PATCH"), err: errors.New("exit 4"),
-	}, cliStep{args: get, stderr: specific, err: errors.New("exit 4")}, projectStep())
+	}, cliStep{args: get, stderr: specific, err: errors.New("exit 4")}, workspaceStep())
 	_, err := cli.Update(t.Context(), cardID, card)
 	require.ErrorIs(t, err, ErrCardMissing)
 }

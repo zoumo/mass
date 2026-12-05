@@ -23,7 +23,6 @@ import (
 
 const (
 	exportWorkspace = "10000000-0000-4000-8000-000000000001"
-	exportProject   = "10000000-0000-4000-8000-000000000002"
 	exportCard      = "10000000-0000-4000-8000-000000000003"
 	exportIssue     = "mass-i1"
 )
@@ -33,7 +32,6 @@ const composeExportSection = `exporter:
   multica:
     binary: ./bin/multica
     workspace: fixture-workspace
-    project: "` + exportProject + `"
 `
 
 func composeExportCLI(t *testing.T, dir string) {
@@ -60,12 +58,10 @@ case "$*" in
   "--debug workspace get fixture-workspace --output json")
     printf "%s\n" '{"id":"` + exportWorkspace + `"}'
     ;;
-  "--debug --workspace-id ` + exportWorkspace + ` project get ` + exportProject + ` --output json")
-    printf "%s\n" '{"id":"` + exportProject + `","workspace_id":"` + exportWorkspace + `"}'
-    ;;
   "--debug --workspace-id ` + exportWorkspace + ` issue create "*)
+    case "$*" in *" --project "*) exit 4 ;; esac
     cat > card-description
-    printf "%s\n" '{"id":"` + exportCard + `","workspace_id":"` + exportWorkspace + `","project_id":"` + exportProject + `"}'
+    printf "%s\n" '{"id":"` + exportCard + `","workspace_id":"` + exportWorkspace + `","project_id":null}'
     ;;
   *) exit 3 ;;
 esac
@@ -178,12 +174,11 @@ func composeExporterBinding(t *testing.T, state string) string {
 	db, err := sql.Open("sqlite", dsn.String())
 	require.NoError(t, err)
 	defer db.Close()
-	var endpoint, route, workspace, project string
+	var endpoint, route, workspace string
 	require.NoError(t, db.QueryRowContext(t.Context(),
-		"SELECT core_endpoint, target_route, workspace_id, project_id FROM queue_binding").Scan(&endpoint, &route, &workspace, &project))
+		"SELECT core_endpoint, target_route, workspace_id FROM queue_binding").Scan(&endpoint, &route, &workspace))
 	require.Equal(t, mirror.RouteFingerprint("https://mirror.example.invalid"), route)
 	require.Equal(t, exportWorkspace, workspace)
-	require.Equal(t, exportProject, project)
 	return endpoint
 }
 

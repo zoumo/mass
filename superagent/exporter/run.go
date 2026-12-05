@@ -99,7 +99,7 @@ func (runner Runner) Run(ctx context.Context, config Config, once bool) error {
 
 	queue, err := OpenCandidateQueue(ctx, config.StateFile, QueueBinding{
 		CoreEndpoint: config.Endpoint(), TargetRoute: target.RouteFingerprint,
-		WorkspaceID: target.WorkspaceID, ProjectID: target.ProjectID, IssueCreatedAtFrom: config.IssueCreatedAtFrom,
+		WorkspaceID: target.WorkspaceID, IssueCreatedAtFrom: config.IssueCreatedAtFrom,
 	})
 	if err != nil {
 		return err

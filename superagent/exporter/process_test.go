@@ -455,30 +455,40 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	f.checkBinding(t, secondKey, "", "")
 	require.Len(t, state.Cards, 6)
 	state.HideFromList = ""
-	state.Cards[testBlockedCard].ProjectID = testOtherProject
+	state.Cards[second.ID].ProjectID = testOtherProject
+	state.Cards[first.ID].ProjectID = ""
+	state.Cards[testBlockedCard].WorkspaceID = testOtherWorkspace
 	state.Denied = ""
+	f.config.Multica.Project = ""
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 
 	f.retryNow(t)
 	state = f.run(t, "multica_target")
 	first = fixtureByTitle(t, state, "Ticket one")
 	assertReportNotes(t, first, "r1", "r2")
-	require.Empty(t, state.Cards[testBlockedCard].Title, "out-of-project card must not be updated")
+	require.Empty(t, first.ProjectID, "sync must not move a projectless card")
+	require.Equal(t, testOtherProject, state.Cards[second.ID].ProjectID, "recover the exact card without moving it")
+	require.Equal(t, parent.ID, state.Cards[second.ID].ParentID, "a child in another project keeps its parent")
+	require.Empty(t, state.Cards[testBlockedCard].Title, "out-of-workspace card must not be updated")
 	f.checkBinding(t, firstKey, first.ID, "r2")
 	f.checkBinding(t, secondKey, second.ID, "")
-	state.Cards[testBlockedCard].ProjectID = testProjectID
+	state.Cards[testBlockedCard].WorkspaceID = testWorkspaceID
+	state.Cards[testBlockedCard].ProjectID = testOtherProject
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	f.retryNow(t)
 	state = f.run(t)
 	require.Len(t, state.Cards, 7)
 	require.Equal(t, sameSource, state.Cards[testSameSourceCard])
-	require.Equal(t, testBlockedCard, fixtureByTitle(t, state, "Other Ticket").ParentID)
+	other := fixtureByTitle(t, state, "Other Ticket")
+	require.Equal(t, testBlockedCard, other.ParentID)
+	require.Equal(t, testOtherProject, other.ProjectID, "the server inherits the parent's project when creation omits it")
 	require.Equal(t, legacy.Assignee, state.Cards[testLegacyCard].Assignee)
 	require.Equal(t, legacy.Labels, state.Cards[testLegacyCard].Labels)
 	require.Equal(t, legacy.Notes, state.Cards[testLegacyCard].Notes)
 	require.Equal(t, legacy, state.Cards[testLegacyCard], "old-model card must be untouched")
 
 	const incrementalTime = "2026-03-01T00:00:00.000000000Z"
+	f.config.Multica.Project = testProjectID
 	f.patchSource(t, "issues", fixtureParent, incrementalTime,
 		fmt.Sprintf(`{"description":"Updated parent description","updatedAt":%q}`, incrementalTime))
 	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
@@ -494,6 +504,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	assertReportNotes(t, first, "r1", "r2")
 	require.Equal(t, "in_progress", first.Status)
 	second = fixtureByTitle(t, state, "Ticket two")
+	require.Equal(t, testOtherProject, second.ProjectID)
 	require.Equal(t, "done", second.Status)
 	require.Contains(t, second.Description, "Verified")
 	f.config.Multica.NoteSupportVerified = true
@@ -502,6 +513,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	state = f.run(t, "write_report_meta", "core_http")
 	first = fixtureByTitle(t, state, "Ticket one")
 	assertReportNotes(t, first, "r1", "r2", "r3")
+	require.Empty(t, first.ProjectID)
 	f.checkBinding(t, firstKey, first.ID, "r2")
 	f.retryNow(t)
 	state = f.run(t)
@@ -525,6 +537,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	secondAfter := fixtureByTitle(t, state, "Ticket two")
 	require.Equal(t, second.ID, secondAfter.ID)
 	require.Equal(t, rebuilt.ID, secondAfter.ParentID)
+	require.Equal(t, testOtherProject, secondAfter.ProjectID)
 	assertReportNotes(t, rebuiltFirst, "r1", "r2", "r3")
 	f.checkBinding(t, parentKey, rebuilt.ID, "")
 	f.checkBinding(t, firstKey, rebuiltFirst.ID, "r3")
@@ -534,8 +547,6 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	require.Equal(t, state.Cards, rerun.Cards)
 	require.Equal(t, [][]string{
 		{"workspace", "get", "fixture", "--output", "json"},
-		{"project", "list", "--output", "json"},
-		{"project", "get", testProjectID, "--output", "json"},
 	}, rerun.Calls[len(state.Calls):])
 
 	t.Run("another CLI server with the same target IDs is rejected", func(t *testing.T) {
@@ -544,7 +555,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 		require.NoError(t, saveMulticaFixture(f.multicaPath, switched))
 		after := f.run(t, "different Core endpoint, Multica CLI target or Issue filter")
 		require.Equal(t, rerun.Cards, after.Cards)
-		require.Len(t, after.Calls[len(rerun.Calls):], 3)
+		require.Len(t, after.Calls[len(rerun.Calls):], 1)
 		require.NoError(t, saveMulticaFixture(f.multicaPath, rerun))
 	})
 
@@ -557,6 +568,77 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 		after := f.run(t, "core_binding")
 		require.Equal(t, rerun.Cards, after.Cards)
 	})
+}
+
+func TestExporterProcessWorkspacePlacement(t *testing.T) {
+	f := newExportProcess(t)
+	f.config.Multica.Project = ""
+	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{
+		Cards: map[string]*fixtureCard{}, LoseCreate: "Ticket two",
+	}))
+	state := f.run(t, "create_card")
+	parent := fixtureByTitle(t, state, "Issue mass-i1")
+	first := fixtureByTitle(t, state, "Ticket one")
+	second := fixtureByTitle(t, state, "Ticket two")
+	require.Empty(t, parent.ProjectID)
+	require.Empty(t, first.ProjectID)
+	require.Empty(t, second.ProjectID)
+	require.Equal(t, parent.ID, second.ParentID)
+	secondKey := CandidateKey{Kind: TicketCandidate, ID: fixtureSecond}
+	f.checkBinding(t, secondKey, "", "")
+
+	const changed = "2026-03-01T00:00:00.000000000Z"
+	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
+	require.NoError(t, err)
+	f.patchSource(t, "tickets", fixtureFirst, changed, fmt.Sprintf(`{"status":"active","updatedAt":%q,"reports":%s}`, changed, reports))
+	first.ProjectID = testOtherProject
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	const expiredProject = "00000000-0000-4000-8000-000000000008"
+	f.config.Multica.Project = expiredProject
+	beforeSync := len(state.Calls)
+	f.retryNow(t)
+	state = f.run(t)
+	for _, call := range state.Calls[beforeSync:] {
+		require.NotEqual(t, "project", call[0], "sync and recovery must not resolve the initial project")
+	}
+	require.Equal(t, testOtherProject, state.Cards[first.ID].ProjectID)
+	require.Equal(t, "in_progress", state.Cards[first.ID].Status)
+	assertReportNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
+	firstKey := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
+	f.checkBinding(t, firstKey, first.ID, "r3")
+	require.Empty(t, state.Cards[second.ID].ProjectID)
+	f.checkBinding(t, secondKey, second.ID, "")
+
+	// A missing card needs a new placement. The invalid project leaves a
+	// prepared intent, so changing the setting can retry the actual create.
+	delete(state.Cards, second.ID)
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	const deleted = "2026-03-02T00:00:00.000000000Z"
+	f.patchSource(t, "tickets", fixtureSecond, deleted, fmt.Sprintf(`{"updatedAt":%q}`, deleted))
+	after := f.run(t, "multica_initial_project")
+	require.Equal(t, state.Cards, after.Cards)
+	f.checkBinding(t, secondKey, second.ID, "")
+	f.config.Multica.Project = "Other Project"
+	f.retryNow(t)
+	after = f.run(t)
+	replacement := fixtureByTitle(t, after, "Ticket two")
+	require.NotEqual(t, second.ID, replacement.ID)
+	require.Equal(t, parent.ID, replacement.ParentID)
+	require.Equal(t, testOtherProject, replacement.ProjectID)
+	require.Empty(t, after.Cards[parent.ID].ProjectID)
+	f.checkBinding(t, secondKey, replacement.ID, "")
+
+	// A workspace mismatch, unlike a project mismatch, stops both the card
+	// update and its Reports without replacing or advancing the binding.
+	const foreign = "2026-04-01T00:00:00.000000000Z"
+	reports, err = json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3"), report("r4")})
+	require.NoError(t, err)
+	f.patchSource(t, "tickets", fixtureFirst, foreign, fmt.Sprintf(`{"status":"pending","updatedAt":%q,"reports":%s}`, foreign, reports))
+	after.Cards[first.ID].WorkspaceID = testOtherWorkspace
+	require.NoError(t, saveMulticaFixture(f.multicaPath, after))
+	rejected := f.run(t, "multica_target")
+	require.Equal(t, after.Cards, rejected.Cards)
+	f.checkBinding(t, firstKey, first.ID, "r3")
 }
 
 func TestExporterProcessReportRejectionKeepsProgress(t *testing.T) {
@@ -621,6 +703,7 @@ func TestExporterUpgradesIssueTicketState(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(t.Context(), `
 ALTER TABLE queue_binding ADD COLUMN core_id TEXT NOT NULL DEFAULT 'previous-core';
+ALTER TABLE queue_binding ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE queue_binding RENAME COLUMN target_route TO target_instance;
 ALTER TABLE candidate DROP COLUMN create_attempt;
 PRAGMA user_version=1;
@@ -658,6 +741,7 @@ VALUES ('ticket', ?, ?, 0, 'abandoned', 'report', 'result_unknown', 'r2'),
 	require.Equal(t, state.Cards, stopped.Cards)
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 
+	f.config.Multica.Project = "Other Project"
 	after := f.run(t, "pre_upgrade_create_requires_review")
 	f.checkBinding(t, firstKey, first.ID, "r2")
 	f.checkBinding(t, secondKey, "", "")

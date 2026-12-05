@@ -17,8 +17,7 @@ Copy [config.example.json](config.example.json). Set `coreEndpoint` and point
 `operatorTokenFile` to that Core's private `credentials/admin.token` file.
 Use a Core release that supports Issue/Ticket change lists.
 
-Set `multica.workspace` to a workspace UUID or slug. Set `multica.project`
-to a project UUID or a unique title in that workspace. Sign in to the
+Set `multica.workspace` to a workspace UUID or slug. Sign in to the
 intended server with the Multica CLI as the operating system user who runs
 the exporter. Use `multica config show` and `multica auth status` to check
 the CLI's saved server and session.
@@ -50,18 +49,27 @@ local filesystem. Do not hard-link the database or move or replace it while
 an exporter is running. Keep the database across restarts and stop any
 older exporter before upgrading.
 
-The database is bound to the Core endpoint, the resolved Multica server,
-workspace, project, and Issue scope. Stop the exporter before changing the
+The database is bound to the Core endpoint, the resolved Multica server and
+workspace, and the Issue scope. Stop the exporter before changing the
 CLI profile or server. To change the source or destination, review the
 existing Core metadata and pending writes before using another state file.
 
-### Moving mirrored cards between projects
+### Choose an initial project
 
-The exporter checks a bound card's project before updating it. Multica CLI
-0.9.0 cannot make a card update or a Report note conditional on the card's
-current project. If the card moves during a sync, the exporter can write to it
-in the new project. Keep project moves separate from exporter runs.
-The CLI's `issue update --project` flag moves the card.
+Set `multica.project` to a project UUID or a unique title to place new cards
+in that project. If you omit it, the exporter does not pass `--project`.
+Multica creates a parent card without a project. A child inherits its
+parent's project if the parent has one.
+
+The exporter updates existing cards and adds Report notes anywhere in the
+configured workspace that the CLI account can access. Moving a card to
+another project in that workspace keeps its binding and notes. Changing
+`multica.project` does not move cards or require a new state file.
+The exporter resolves the project only when it needs to create a card.
+
+Multica can report a card in a private project as missing if the CLI account
+cannot see it. Give that account access before moving mirrored cards to a
+private project to avoid missing-card recovery.
 
 ## Enable Report notes
 
@@ -74,10 +82,11 @@ reconcile other cards.
 The exporter publishes Reports in Core order. `meta.multica.issueId` stores the
 card ID on each Core Issue or Ticket. A Ticket can also have
 `meta.multica.lastPublishedReportId`. A replacement child card starts its
-Report history from the beginning. The exporter recovers an uncertain card
-create only by the marker for that specific persisted attempt. A source ID alone cannot identify a card
-when multiple Core deployments export to the same project. Note recovery
-checks the exact Report marker on the bound Ticket card.
+Report history from the beginning. To recover an uncertain card create, the
+exporter searches the workspace for the exact marker for that persisted
+attempt. A source ID alone cannot identify a card when multiple Core
+deployments export to the same workspace. Note recovery checks the exact
+Report marker on the bound Ticket card.
 
 ## Recover a pending write
 
@@ -86,7 +95,7 @@ Core source ID, operation stage, and error category. If the exporter confirms
 that the write command did not start, it retries the write after backoff, even
 after a graceful shutdown. If the result is unknown, the exporter looks for the
 exact marker instead of sending the write again. The candidate remains pending
-if the marker is missing. Check the configured project, the card or note, and
+if the marker is missing. Check the configured workspace, the card or note, and
 the writer's access. Restoring access lets the exporter resume recovery on its
 next retry.
 

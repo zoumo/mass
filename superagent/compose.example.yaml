@@ -86,7 +86,7 @@ triggers:
     #       - contains: "please follow up"
     #     prompt: Summarize action items and their owners.
 
-# Optional continuous export to a project in the signed-in Multica CLI profile.
+# Optional continuous export to a workspace in the signed-in Multica CLI profile.
 # exporter:
 #   stateFile: ./exporter-state/state.sqlite
 #   interval: 1m
@@ -94,7 +94,7 @@ triggers:
 #   # issueCreatedAtFrom: "2026-01-01T00:00:00Z"
 #   multica:
 #     workspace: example-workspace
-#     project: Example Project
+#     # project: Example Project  # Initial placement for new cards only.
 #     # binary: multica
 #     # profile: example-profile
 #     noteSupportVerified: false

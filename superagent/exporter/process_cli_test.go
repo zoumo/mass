@@ -17,6 +17,7 @@ const (
 	testServerURL      = "https://multica.example.test"
 	fixtureCLIEnv      = "MASS_EXPORTER_TEST_MULTICA_STATE"
 	testWorkspaceID    = "00000000-0000-4000-8000-000000000001"
+	testOtherWorkspace = "00000000-0000-4000-8000-000000000007"
 	testProjectID      = "00000000-0000-4000-8000-000000000002"
 	testOtherProject   = "00000000-0000-4000-8000-000000000003"
 	testLegacyCard     = "00000000-0000-4000-8000-000000000004"
@@ -77,7 +78,7 @@ func runMulticaFixture(path string, args []string) error {
 		_, err := fmt.Println("server_url: " + server)
 		return err
 	}
-	if service[0] != "workspace" {
+	if service[0] != "workspace" || fixtureFlag(args, "--workspace-id") != "" {
 		if fixtureFlag(args, "--workspace-id") != testWorkspaceID {
 			return errors.New("fixture target is not scoped")
 		}
@@ -128,13 +129,22 @@ func (f *fixtureMultica) request(args []string, body string) (any, error) {
 		}
 		return map[string]string{"id": testWorkspaceID}, nil
 	case "project list":
-		return []map[string]string{{"id": testProjectID, "title": "Sample Project"}}, nil
+		return []map[string]string{
+			{"id": testProjectID, "title": "Sample Project"},
+			{"id": testOtherProject, "title": "Other Project"},
+		}, nil
 	case "project get":
-		return map[string]string{"id": testProjectID, "workspace_id": testWorkspaceID}, nil
+		if args[2] != testProjectID && args[2] != testOtherProject {
+			return nil, errors.New("project not found")
+		}
+		return map[string]string{"id": args[2], "workspace_id": testWorkspaceID}, nil
 	case "issue list":
+		if slices.Contains(args, "--project") {
+			return nil, errors.New("recovery must scan the workspace")
+		}
 		var cards []*fixtureCard
 		for card := range maps.Values(f.Cards) {
-			if card.ProjectID == testProjectID && card.ID != f.HideFromList {
+			if card.WorkspaceID == testWorkspaceID && card.ID != f.HideFromList {
 				cards = append(cards, card)
 			}
 		}
@@ -163,10 +173,21 @@ func (f *fixtureMultica) get(id string) (*fixtureCard, error) {
 }
 
 func (f *fixtureMultica) create(args []string, body string) (*fixtureCard, error) {
-	if fixtureFlag(args, "--project") != testProjectID || !slices.Contains(args, "--allow-duplicate") || !fixtureManagedFlags(args) {
+	projectID := fixtureFlag(args, "--project")
+	if !slices.Contains(args, "--allow-duplicate") || !fixtureManagedFlags(args) ||
+		(slices.Contains(args, "--project") && projectID != testProjectID && projectID != testOtherProject) {
 		return nil, errors.New("unexpected fixture create flags")
 	}
-	card := &fixtureCard{ID: f.nextID(), WorkspaceID: testWorkspaceID, ProjectID: testProjectID}
+	if parentID := fixtureFlag(args, "--parent"); parentID != "" {
+		parent := f.Cards[parentID]
+		if parent == nil || parent.WorkspaceID != testWorkspaceID {
+			return nil, errors.New("parent issue not found in this workspace")
+		}
+		if projectID == "" {
+			projectID = parent.ProjectID
+		}
+	}
+	card := &fixtureCard{ID: f.nextID(), WorkspaceID: testWorkspaceID, ProjectID: projectID}
 	f.setFields(card, args, body)
 	if f.LoseCreate != "" && card.Title == f.LoseCreate {
 		f.LoseCreate = ""
@@ -180,8 +201,14 @@ func (f *fixtureMultica) update(args []string, body string) (*fixtureCard, error
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(args, "--no-start") || !fixtureManagedFlags(args) {
+	if !slices.Contains(args, "--no-start") || !fixtureManagedFlags(args) || slices.Contains(args, "--project") {
 		return nil, errors.New("unexpected fixture update flags")
+	}
+	if parentID := fixtureFlag(args, "--parent"); parentID != "" {
+		parent := f.Cards[parentID]
+		if parent == nil || parent.WorkspaceID != testWorkspaceID {
+			return nil, errors.New("parent issue not found in this workspace")
+		}
 	}
 	f.setFields(card, args, body)
 	// A normalized receipt must be enough for the exporter.

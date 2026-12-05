@@ -8,7 +8,6 @@
   "multica": {
     "binary": "multica",
     "workspace": "example-workspace",
-    "project": "Example Project",
     "noteSupportVerified": false
   }
 }

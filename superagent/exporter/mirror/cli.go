@@ -22,6 +22,7 @@ var (
 	ErrTarget                 = errors.New("target could not be confirmed")
 	ErrCLIRoute               = errors.New("server unavailable or changed in the Multica CLI. Check the selected profile with multica config show and restart")
 	ErrCLINotStarted          = errors.New("could not start the Multica CLI process")
+	ErrCreateProject          = errors.New("could not confirm the initial project before creating the card")
 	ErrCommand                = errors.New("command failed")
 	ErrReceipt                = errors.New("invalid Multica receipt")
 	ErrSilentNotesUnavailable = errors.New("silent notes are unverified")
@@ -40,7 +41,6 @@ type Config struct {
 
 type Target struct {
 	WorkspaceID      string `json:"workspaceId"`
-	ProjectID        string `json:"projectId"`
 	RouteFingerprint string `json:"-"`
 }
 
@@ -159,28 +159,11 @@ func (m *CLI) Prepare(ctx context.Context) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
-	var workspace struct {
-		ID string `json:"id"`
-	}
-	if _, err := m.request(ctx, &workspace, "", "workspace", "get", m.config.Workspace, "--output", "json"); err != nil {
+	workspaceID, err := m.readWorkspace(ctx, m.config.Workspace)
+	if err != nil {
 		return Target{}, fmt.Errorf("%w: cannot read Multica workspace; verify multica auth status for the selected profile, sign in if needed, and check multica.workspace: %w", ErrTarget, err)
 	}
-	if !fullUUID(workspace.ID) || (fullUUID(m.config.Workspace) && !strings.EqualFold(workspace.ID, m.config.Workspace)) {
-		return Target{}, fmt.Errorf("%w: check multica.workspace", ErrTarget)
-	}
-	m.target.WorkspaceID = workspace.ID
-
-	projectID, err := m.resolveProject(ctx)
-	if err != nil {
-		m.target = Target{}
-		return Target{}, fmt.Errorf("check multica.project in the selected workspace: %w", err)
-	}
-	m.target.ProjectID = projectID
-	if err := m.confirmProject(ctx); err != nil {
-		m.target = Target{}
-		return Target{}, fmt.Errorf("verify project access in the selected workspace: %w", err)
-	}
-	m.target.RouteFingerprint = route
+	m.target = Target{WorkspaceID: workspaceID, RouteFingerprint: route}
 	if m.config.NoteSupportVerified {
 		raw, _, versionErr := m.run(ctx, m.config.Binary, []string{"version"}, "")
 		// This client build has the verified --content-stdin path. A different
@@ -190,9 +173,22 @@ func (m *CLI) Prepare(ctx context.Context) (Target, error) {
 	return m.target, nil
 }
 
-func (m *CLI) resolveProject(ctx context.Context) (string, error) {
-	if fullUUID(m.config.Project) {
-		return m.config.Project, nil
+func (m *CLI) readWorkspace(ctx context.Context, ref string) (string, error) {
+	var workspace struct {
+		ID string `json:"id"`
+	}
+	if _, err := m.request(ctx, &workspace, "", "workspace", "get", ref, "--output", "json"); err != nil {
+		return "", err
+	}
+	if !fullUUID(workspace.ID) || (fullUUID(ref) && !strings.EqualFold(workspace.ID, ref)) {
+		return "", ErrTarget
+	}
+	return workspace.ID, nil
+}
+
+func (m *CLI) resolveProject(ctx context.Context, ref string) (string, error) {
+	if fullUUID(ref) {
+		return ref, nil
 	}
 	var projects []struct {
 		ID    string `json:"id"`
@@ -203,7 +199,7 @@ func (m *CLI) resolveProject(ctx context.Context) (string, error) {
 	}
 	var projectID string
 	for _, project := range projects {
-		if strings.EqualFold(project.Title, m.config.Project) {
+		if strings.EqualFold(project.Title, ref) {
 			if projectID != "" {
 				return "", ErrAmbiguous
 			}
@@ -216,24 +212,24 @@ func (m *CLI) resolveProject(ctx context.Context) (string, error) {
 	return projectID, nil
 }
 
-func (m *CLI) confirmProject(ctx context.Context) error {
+func (m *CLI) confirmProject(ctx context.Context, id string) error {
 	var project struct {
 		ID          string `json:"id"`
 		WorkspaceID string `json:"workspace_id"`
 	}
-	if _, err := m.request(ctx, &project, "", "project", "get", m.target.ProjectID, "--output", "json"); err != nil {
-		return fmt.Errorf("%w: read project: %w", ErrTarget, err)
+	if _, err := m.request(ctx, &project, "", "project", "get", id, "--output", "json"); err != nil {
+		return err
 	}
-	if project.ID != m.target.ProjectID || project.WorkspaceID != m.target.WorkspaceID {
+	if !strings.EqualFold(project.ID, id) || project.WorkspaceID != m.target.WorkspaceID {
 		return ErrTarget
 	}
 	return nil
 }
 
-// Find scans the prepared project for the source and this create attempt.
+// Find scans the prepared workspace for the source and this create attempt.
 // A nil result leaves the intent unresolved.
 func (m *CLI) Find(ctx context.Context, key, attempt string) (*RemoteCard, error) {
-	if m.target.ProjectID == "" || key == "" || attempt == "" {
+	if m.target.WorkspaceID == "" || key == "" || attempt == "" {
 		return nil, ErrTarget
 	}
 	var match *RemoteCard
@@ -242,7 +238,7 @@ func (m *CLI) Find(ctx context.Context, key, attempt string) (*RemoteCard, error
 			Issues  []RemoteCard `json:"issues"`
 			HasMore *bool        `json:"has_more"`
 		}
-		if _, err := m.request(ctx, &page, "", "issue", "list", "--project", m.target.ProjectID, "--limit", "100",
+		if _, err := m.request(ctx, &page, "", "issue", "list", "--limit", "100",
 			"--sort", "created_at", "--direction", "asc", "--offset", strconv.Itoa(offset), "--output", "json"); err != nil {
 			return nil, err
 		}
@@ -269,18 +265,18 @@ func (m *CLI) Find(ctx context.Context, key, attempt string) (*RemoteCard, error
 	}
 }
 
-// Get confirms scope. Only a resource-specific absence in an available target
+// Get confirms scope. Only a resource-specific absence in an available workspace
 // yields ErrCardMissing.
 func (m *CLI) Get(ctx context.Context, id string) (*RemoteCard, error) {
-	if m.target.ProjectID == "" || !fullUUID(id) {
+	if m.target.WorkspaceID == "" || !fullUUID(id) {
 		return nil, ErrTarget
 	}
 	var card RemoteCard
 	stderr, err := m.request(ctx, &card, "", "issue", "get", id, "--output", "json")
 	if err != nil {
 		if errors.Is(err, ErrCommand) && missingIssue(stderr, id) {
-			if targetErr := m.confirmProject(ctx); targetErr != nil {
-				return nil, targetErr
+			if _, workspaceErr := m.readWorkspace(ctx, m.target.WorkspaceID); workspaceErr != nil {
+				return nil, fmt.Errorf("%w: verify workspace access: %w", ErrTarget, workspaceErr)
 			}
 			return nil, ErrCardMissing
 		}
@@ -294,8 +290,18 @@ func (m *CLI) Create(ctx context.Context, card Card) (*RemoteCard, error) {
 		return nil, err
 	}
 	args := []string{
-		"issue", "create", "--project", m.target.ProjectID, "--title", card.Title, "--description-stdin",
+		"issue", "create", "--title", card.Title, "--description-stdin",
 		"--status", card.Status, "--pr-auto-complete", "off", "--allow-duplicate", "--output", "json",
+	}
+	if ref := strings.TrimSpace(m.config.Project); ref != "" {
+		projectID, err := m.resolveProject(ctx, ref)
+		if err == nil {
+			err = m.confirmProject(ctx, projectID)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrCreateProject, err)
+		}
+		args = append(args, "--project", projectID)
 	}
 	if card.ParentID != "" {
 		args = append(args, "--parent", card.ParentID)
@@ -330,7 +336,7 @@ func (m *CLI) Update(ctx context.Context, id string, card Card) (*RemoteCard, er
 }
 
 func (m *CLI) validateCard(card Card) error {
-	if m.target.ProjectID == "" || (card.ParentID != "" && !fullUUID(card.ParentID)) {
+	if m.target.WorkspaceID == "" || (card.ParentID != "" && !fullUUID(card.ParentID)) {
 		return ErrTarget
 	}
 	line, _, _ := strings.Cut(card.Description, "\n")
@@ -351,7 +357,7 @@ func (m *CLI) cardReceipt(card RemoteCard, id string) (*RemoteCard, error) {
 }
 
 func (m *CLI) inTarget(card *RemoteCard) bool {
-	return fullUUID(card.ID) && card.WorkspaceID == m.target.WorkspaceID && card.ProjectID == m.target.ProjectID
+	return fullUUID(card.ID) && card.WorkspaceID == m.target.WorkspaceID
 }
 
 func (m *CLI) request(ctx context.Context, out any, stdin string, args ...string) ([]byte, error) {

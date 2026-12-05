@@ -117,8 +117,6 @@ func (c Config) ValidateOptions() error {
 		return errors.New("multica.binary is required")
 	case strings.TrimSpace(c.Multica.Workspace) == "":
 		return errors.New("multica.workspace is required")
-	case strings.TrimSpace(c.Multica.Project) == "":
-		return errors.New("multica.project is required")
 	case c.PageSize < 1 || c.PageSize > 200:
 		return errors.New("pageSize must be between 1 and 200")
 	}

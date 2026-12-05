@@ -297,7 +297,8 @@ exits unexpectedly, Compose stops its dependents and returns an error.
 
 Omit `exporter` to run the stack without Multica access or exporter state.
 To enable continuous sync, uncomment the `exporter` section in the
-[Compose example](compose.example.yaml) and replace the workspace and project.
+[Compose example](compose.example.yaml) and replace the workspace. Set a
+project only if you want to place new cards in it.
 Sign in to the intended server with the Multica CLI as the Compose user.
 See the [exporter guide](exporter/README.md) for target selection, filters, and
 the requirements for enabling Report notes.

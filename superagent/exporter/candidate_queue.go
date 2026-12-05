@@ -32,12 +32,11 @@ var (
 	ErrCandidateIntentPending = errors.New("candidate has an unresolved intent")
 )
 
-// QueueBinding identifies one Core endpoint, resolved Multica target and Issue scope.
+// QueueBinding identifies one Core endpoint, resolved Multica workspace and Issue scope.
 type QueueBinding struct {
 	CoreEndpoint       string
 	TargetRoute        string
 	WorkspaceID        string
-	ProjectID          string
 	IssueCreatedAtFrom string
 }
 
@@ -75,7 +74,6 @@ CREATE TABLE IF NOT EXISTS queue_binding (
     core_endpoint TEXT NOT NULL,
     target_route TEXT NOT NULL,
     workspace_id TEXT NOT NULL,
-    project_id TEXT NOT NULL,
     issue_created_from TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS discovery_checkpoint (
@@ -136,7 +134,7 @@ func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding) 
 
 func normalizeQueueBinding(binding QueueBinding) (QueueBinding, error) {
 	binding.CoreEndpoint = strings.TrimRight(binding.CoreEndpoint, "/")
-	if !validEndpoint(binding.CoreEndpoint) || binding.TargetRoute == "" || binding.WorkspaceID == "" || binding.ProjectID == "" {
+	if !validEndpoint(binding.CoreEndpoint) || binding.TargetRoute == "" || binding.WorkspaceID == "" {
 		return QueueBinding{}, errors.New("candidate queue requires a Core endpoint and a resolved Multica target")
 	}
 	if binding.IssueCreatedAtFrom != "" {
@@ -218,9 +216,9 @@ func (q *CandidateQueue) open(ctx context.Context, path string) error {
 func (q *CandidateQueue) bind(ctx context.Context, tx *sql.Tx) error {
 	var saved QueueBinding
 	err := tx.QueryRowContext(ctx, `
-SELECT core_endpoint, target_route, workspace_id, project_id, issue_created_from
+SELECT core_endpoint, target_route, workspace_id, issue_created_from
 FROM queue_binding WHERE singleton = 1`).Scan(&saved.CoreEndpoint, &saved.TargetRoute,
-		&saved.WorkspaceID, &saved.ProjectID, &saved.IssueCreatedAtFrom)
+		&saved.WorkspaceID, &saved.IssueCreatedAtFrom)
 	if err == nil {
 		if saved != q.binding {
 			return errQueueBinding
@@ -231,8 +229,8 @@ FROM queue_binding WHERE singleton = 1`).Scan(&saved.CoreEndpoint, &saved.Target
 		return err
 	}
 	b := q.binding
-	if _, err := tx.ExecContext(ctx, "INSERT INTO queue_binding (singleton, core_endpoint, target_route, workspace_id, project_id, issue_created_from) VALUES (1, ?, ?, ?, ?, ?)",
-		b.CoreEndpoint, b.TargetRoute, b.WorkspaceID, b.ProjectID, b.IssueCreatedAtFrom); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO queue_binding (singleton, core_endpoint, target_route, workspace_id, issue_created_from) VALUES (1, ?, ?, ?, ?)",
+		b.CoreEndpoint, b.TargetRoute, b.WorkspaceID, b.IssueCreatedAtFrom); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO discovery_checkpoint (kind, since) VALUES (?, ?), (?, ?)",
