@@ -1,0 +1,53 @@
+cmd/massctl/subcommand/session_options.go
+  s_d120da7ef5b663::t_f4e6faa801859b 20
+massd/pkg/service/session_defaults_test.go
+  s_d120da7ef5b663::t_4059353ed60363 132,151,166,173-174,193,197,214,236
+  s_d120da7ef5b663::t_214540578f17ae 177-183,185,188-190
+harness/modules/runtime/session-defaults.md
+  s_d120da7ef5b663::t_4059353ed60363 42-50,87
+  s_d120da7ef5b663::t_214540578f17ae 12
+harness/typespec/README.md
+  s_d120da7ef5b663::t_4059353ed60363 9
+  s_d120da7ef5b663::t_214540578f17ae 8
+massd/tests/componentintegration/initial_config_test.go
+  s_d120da7ef5b663::t_f4e6faa801859b 158,173-178,201-205,230,290
+cmd/massctl/subcommand/command_test.go
+  s_d120da7ef5b663::t_4059353ed60363 227-229,237-239,246,248,255,272
+cmd/massctl/subcommand/runtime.go
+  s_d120da7ef5b663::t_f4e6faa801859b 154-157
+harness/log.md
+  s_d120da7ef5b663::t_4059353ed60363 3-6
+harness/modules/massctl/design.md
+  s_d120da7ef5b663::t_214540578f17ae 12
+  s_d120da7ef5b663::t_4059353ed60363 53,132
+massd/pkg/metastore/contract_test.go
+  s_d120da7ef5b663::t_4059353ed60363 216-224,236,245-248
+massd/tests/componentintegration/service/load_defaults_test.go
+  s_d120da7ef5b663::t_4059353ed60363 88,109,121-124
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_d120da7ef5b663::t_5cf6fa5f520ca0 55-57,189,221-266
+massd/pkg/runtime/initial_config.go
+  s_d120da7ef5b663::t_b4b179f76c34de 25
+massd/pkg/runtime/initial_config_tools_test.go
+  s_d120da7ef5b663::t_f5bb35220d1dab 10,14,21
+massd/pkg/runtime/session_config_test.go
+  s_d120da7ef5b663::t_05a5c6302e315d 144-160
+massd/pkg/runtime/tool_options.go
+  s_d120da7ef5b663::t_604ff432c165cd 6-8,26,46-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16a8bf3e3e7c25d372b5a273d4478cd29f7875d3",
+  "prompts": {},
+  "sessions": {
+    "s_d120da7ef5b663": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24781-a29e-7a91-8401-034d08cf7439",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
