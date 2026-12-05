@@ -11,8 +11,8 @@ import (
 )
 
 func TestObserveReport(t *testing.T) {
-	const path = "/apis/core/v1/issues/issue%2F1/reports/report%2F1"
-	const body = `{"id":"report/1","issueId":"issue/1"}`
+	const path = "/apis/core/v1/tickets/ticket%2F1/reports/report%2F1"
+	const body = `{"id":"report/1","ticketId":"ticket/1"}`
 	requests := make(chan string, 16)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Method + " " + r.RequestURI
@@ -35,31 +35,31 @@ func TestObserveReport(t *testing.T) {
 
 	for _, args := range [][]string{
 		{"reports"},
-		{"reports", "--issue-id", "issue/1"},
+		{"reports", "--ticket-id", "ticket/1"},
 		{"reports", "report/1"},
-		{"reports", " ", "--issue-id", "issue/1"},
-		{"reports", "report/1", "--issue-id="},
-		{"reports", "report/1", "--issue-id", "issue/1", "--limit", "1"},
-		{"reports", "report/1", "--issue-id", "issue/1", "--cursor", "old"},
-		{"--newest", "reports", "report/1", "--issue-id", "issue/1"},
+		{"reports", " ", "--ticket-id", "ticket/1"},
+		{"reports", "report/1", "--ticket-id="},
+		{"reports", "report/1", "--ticket-id", "ticket/1", "--limit", "1"},
+		{"reports", "report/1", "--ticket-id", "ticket/1", "--cursor", "old"},
+		{"--newest", "reports", "report/1", "--ticket-id", "ticket/1"},
 	} {
 		_, err := run(args...)
 		require.Error(t, err, "%v", args)
 	}
 	out, err := run("reports", "--help")
 	require.NoError(t, err)
-	require.Contains(t, out, "reports REPORT_ID --issue-id ISSUE_ID")
+	require.Contains(t, out, "reports REPORT_ID --ticket-id TICKET_ID")
 	require.NotContains(t, out, "--cursor")
 	require.NotContains(t, out, "--limit")
 	require.NotContains(t, out, "--newest")
 	require.Empty(t, requests)
 
-	out, err = run("reports", "report/1", "--issue-id", "issue/1")
+	out, err = run("reports", "report/1", "--ticket-id", "ticket/1")
 	require.NoError(t, err)
 	require.JSONEq(t, body, out)
-	_, err = run("reports", "report/1", "--issue-id", "other")
+	_, err = run("reports", "report/1", "--ticket-id", "other")
 	require.ErrorContains(t, err, "report not found")
 	require.Len(t, requests, 2)
 	require.Equal(t, "GET "+path, <-requests)
-	require.Equal(t, "GET /apis/core/v1/issues/other/reports/report%2F1", <-requests)
+	require.Equal(t, "GET /apis/core/v1/tickets/other/reports/report%2F1", <-requests)
 }

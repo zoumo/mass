@@ -24,34 +24,34 @@ func validatePullRequestURL(raw string) error {
 type PullRequest struct {
 	ID             string `json:"id"`
 	CanonicalURL   string `json:"canonicalUrl"`
-	TopicID        string `json:"topicId"`
+	IssueID        string `json:"issueId"`
 	ThreadID       string `json:"threadId"`
 	SubscriptionID string `json:"subscriptionId"`
 	CreatedAt      string `json:"createdAt"`
 }
 
-// addTopicPullRequests updates the in-memory Topic. The caller persists it in
+// addIssuePullRequests updates the in-memory Issue. The caller persists it in
 // the same transaction as the Threads and subscriptions.
-func addTopicPullRequests(ctx context.Context, tx *sql.Tx, topic *Topic, urls []string) error {
+func addIssuePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls []string) error {
 	for _, canonicalURL := range urls {
-		if slices.ContainsFunc(topic.PullRequests, func(link PullRequest) bool { return link.CanonicalURL == canonicalURL }) {
+		if slices.ContainsFunc(issue.PullRequests, func(link PullRequest) bool { return link.CanonicalURL == canonicalURL }) {
 			continue
 		}
 		link := PullRequest{
-			ID:           fmt.Sprintf("%s-pr%d", topic.ID, len(topic.PullRequests)+1),
-			CanonicalURL: canonicalURL, TopicID: topic.ID, ThreadID: canonicalURL, CreatedAt: now(),
+			ID:           fmt.Sprintf("%s-pr%d", issue.ID, len(issue.PullRequests)+1),
+			CanonicalURL: canonicalURL, IssueID: issue.ID, ThreadID: canonicalURL, CreatedAt: now(),
 		}
 		if err := upsertThread(ctx, tx, link.ThreadID, link.CreatedAt, ""); err != nil {
 			return err
 		}
 		subID, err := ensureSubscription(ctx, tx, Subscription{
-			TopicID: topic.ID, ThreadID: link.ThreadID, CreatedAt: link.CreatedAt,
+			IssueID: issue.ID, ThreadID: link.ThreadID, CreatedAt: link.CreatedAt,
 		})
 		if err != nil {
 			return err
 		}
 		link.SubscriptionID = subID
-		topic.PullRequests = append(topic.PullRequests, link)
+		issue.PullRequests = append(issue.PullRequests, link)
 	}
 	return nil
 }

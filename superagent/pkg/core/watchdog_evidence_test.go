@@ -17,8 +17,8 @@ func TestWatchdogDeliveryAgeAndOrder(t *testing.T) {
 		{"a", "2026-01-15T10:00:00.000+01:00"},
 	} {
 		_, err := s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
- VALUES(?1,'report_submitted','{"kind":"issue"}','{"kind":"topic","topic_id":"topic"}',
- json_array(json_object('kind','report','id',?1,'issue_id','issue','goal_revision',1)),?2,'sent',?2)`, row.id, row.at)
+ VALUES(?1,'report_submitted','{"kind":"ticket"}','{"kind":"issue","issue_id":"issue"}',
+ json_array(json_object('kind','report','id',?1,'ticket_id','ticket','goal_revision',1)),?2,'sent',?2)`, row.id, row.at)
 		require.NoError(t, err)
 	}
 	deliveries, err := s.store.watchdogDeliveries(t.Context(), cutoff)

@@ -8,14 +8,14 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-type issueSessionObservation struct {
+type ticketSessionObservation struct {
 	SessionBindingID string `json:"sessionBindingId"`
 	State            string `json:"state"`
 	ObservedAt       string `json:"observedAt,omitempty"`
 	ObservationGap   string `json:"observationGap,omitempty"`
 }
 
-func (s *Server) observeIssue(ctx context.Context, raw json.RawMessage) json.RawMessage {
+func (s *Server) observeTicket(ctx context.Context, raw json.RawMessage) json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
 		return raw
@@ -24,11 +24,11 @@ func (s *Server) observeIssue(ctx context.Context, raw json.RawMessage) json.Raw
 	if json.Unmarshal(fields["currentSessionBindingId"], &sessionBindingID) != nil || sessionBindingID == "" {
 		return raw
 	}
-	state, err := json.Marshal(s.observeIssueSession(ctx, sessionBindingID))
+	state, err := json.Marshal(s.observeTicketSession(ctx, sessionBindingID))
 	if err != nil {
 		return raw
 	}
-	fields["issueSession"] = state
+	fields["ticketSession"] = state
 	data, err := json.Marshal(fields)
 	if err != nil {
 		return raw
@@ -36,11 +36,11 @@ func (s *Server) observeIssue(ctx context.Context, raw json.RawMessage) json.Raw
 	return data
 }
 
-func (s *Server) observeIssueSession(ctx context.Context, sessionBindingID string) issueSessionObservation {
-	observation := issueSessionObservation{SessionBindingID: sessionBindingID, State: "unknown", ObservationGap: "issue_session_unavailable"}
+func (s *Server) observeTicketSession(ctx context.Context, sessionBindingID string) ticketSessionObservation {
+	observation := ticketSessionObservation{SessionBindingID: sessionBindingID, State: "unknown", ObservationGap: "ticket_session_unavailable"}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
-	b, err := s.store.readyIssueBinding(ctx, sessionBindingID)
+	b, err := s.store.readyTicketBinding(ctx, sessionBindingID)
 	if err != nil || b.SessionID == "" || b.SessionUID == "" {
 		return observation
 	}
@@ -55,7 +55,7 @@ func (s *Server) observeIssueSession(ctx context.Context, sessionBindingID strin
 	}
 	if session.Metadata.UID != b.SessionUID || session.Status.SessionID != b.SessionID ||
 		session.Metadata.Namespace != b.Namespace || session.Metadata.Name != b.Name {
-		observation.ObservationGap = "issue_session_identity_mismatch"
+		observation.ObservationGap = "ticket_session_identity_mismatch"
 		return observation
 	}
 	if session.Status.State != "" {

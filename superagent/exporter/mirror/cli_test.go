@@ -120,7 +120,7 @@ func TestCLICardCreateAndUpdateTrustIdentityReceipts(t *testing.T) {
 }
 
 func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
-	const key = "mass/topic/a"
+	key := SourceKey("mass", "issue", "a")
 	list := func(offset string) []string {
 		return scoped("issue", "list", "--project", projectID, "--limit", "100", "--sort", "created_at", "--direction", "asc", "--offset", offset, "--output", "json")
 	}
@@ -129,15 +129,16 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 	}
 	unrelated := card(otherID, "quote\n"+cardMarker(key), "")
 	byMarker := card(cardID, cardMarker(key)+"\n", "")
-	legacy := card(cardID, "old", `"superagent_export_key":"mass/topic/a"`)
+	legacy := card(otherID, cardMarker("mass/issue/a"), fmt.Sprintf(`"superagent_export_key":%q`, key))
 	for _, tc := range []struct {
 		name   string
 		second string
 		want   error
+		absent bool
 	}{
 		{name: "marker", second: byMarker},
-		{name: "metadata", second: legacy},
-		{name: "conflicting metadata", second: card(cardID, cardMarker(key), `"superagent_export_key":"another"`), want: ErrAmbiguous},
+		{name: "old marker and legacy metadata", second: legacy, absent: true},
+		{name: "new marker beside old card", second: byMarker + "," + legacy},
 		{name: "multiple distinct cards", second: byMarker + "," + card(parentID, cardMarker(key), ""), want: ErrAmbiguous},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -152,6 +153,10 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+			if tc.absent {
+				require.Nil(t, result)
+				return
+			}
 			require.Equal(t, cardID, result.ID)
 		})
 	}

@@ -14,7 +14,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
 
@@ -74,15 +74,15 @@ func readThreadRecord(ctx context.Context, tx *sql.Tx, id string) (json.RawMessa
 	return raw, nil
 }
 
-func readTopic(ctx context.Context, tx *sql.Tx, id string) (Topic, error) {
-	row, err := entClientForTx(tx).Topic.Query().Where(topic.BusinessIDEQ(id)).Select(topic.FieldBody).Only(ctx)
+func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
+	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Select(issue.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Topic](nil, err)
+		return decodeEntityJSON[Issue](nil, err)
 	}
-	return decodeEntityJSON[Topic](row.Body, nil)
+	return decodeEntityJSON[Issue](row.Body, nil)
 }
 
-func saveTopic(ctx context.Context, tx *sql.Tx, value *Topic) error {
+func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
 	at, err := nextUpdatedAt(ctx, tx, value.CreatedAt)
 	if err != nil {
 		return err
@@ -92,18 +92,18 @@ func saveTopic(ctx context.Context, tx *sql.Tx, value *Topic) error {
 	if err != nil {
 		return storageError()
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE topics SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
 		return storageError()
 	}
 	return nil
 }
 
-func readIssue(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Issue) (Issue, error) {
-	row, err := entClientForTx(tx).Issue.Query().Where(issue.BusinessIDEQ(id)).Where(filters...).Select(issue.FieldBody).Only(ctx)
+func readTicket(ctx context.Context, tx *sql.Tx, id string, filters ...predicate.Ticket) (Ticket, error) {
+	row, err := entClientForTx(tx).Ticket.Query().Where(ticket.BusinessIDEQ(id)).Where(filters...).Select(ticket.FieldBody).Only(ctx)
 	if err != nil {
-		return decodeEntityJSON[Issue](nil, err)
+		return decodeEntityJSON[Ticket](nil, err)
 	}
-	return decodeEntityJSON[Issue](row.Body, nil)
+	return decodeEntityJSON[Ticket](row.Body, nil)
 }
 
 func readBinding(ctx context.Context, bindings *coreent.SessionBindingClient, filters ...predicate.SessionBinding) (SessionBinding, error) {
@@ -199,6 +199,6 @@ func (s *Store) bindingAndSpec(ctx context.Context, id string) (SessionBinding, 
 	return binding, spec, err
 }
 
-func (s *Store) readyIssueBinding(ctx context.Context, id string) (SessionBinding, error) {
-	return readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("issue"), sessionbinding.StateEQ("ready"))
+func (s *Store) readyTicketBinding(ctx context.Context, id string) (SessionBinding, error) {
+	return readBinding(ctx, s.entities.SessionBinding, sessionbinding.BusinessIDEQ(id), sessionbinding.RoleEQ("ticket"), sessionbinding.StateEQ("ready"))
 }

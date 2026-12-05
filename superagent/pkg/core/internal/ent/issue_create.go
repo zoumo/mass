@@ -19,18 +19,6 @@ type IssueCreate struct {
 	hooks    []Hook
 }
 
-// SetTopicID sets the "topic_id" field.
-func (_c *IssueCreate) SetTopicID(v string) *IssueCreate {
-	_c.mutation.SetTopicID(v)
-	return _c
-}
-
-// SetNumber sets the "number" field.
-func (_c *IssueCreate) SetNumber(v int64) *IssueCreate {
-	_c.mutation.SetNumber(v)
-	return _c
-}
-
 // SetBusinessID sets the "business_id" field.
 func (_c *IssueCreate) SetBusinessID(v string) *IssueCreate {
 	_c.mutation.SetBusinessID(v)
@@ -69,16 +57,16 @@ func (_c *IssueCreate) SetCreationDigest(v string) *IssueCreate {
 	return _c
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (_c *IssueCreate) SetReportCreations(v string) *IssueCreate {
-	_c.mutation.SetReportCreations(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_c *IssueCreate) SetTicketNumber(v int64) *IssueCreate {
+	_c.mutation.SetTicketNumber(v)
 	return _c
 }
 
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_c *IssueCreate) SetNillableReportCreations(v *string) *IssueCreate {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_c *IssueCreate) SetNillableTicketNumber(v *int64) *IssueCreate {
 	if v != nil {
-		_c.SetReportCreations(*v)
+		_c.SetTicketNumber(*v)
 	}
 	return _c
 }
@@ -124,25 +112,14 @@ func (_c *IssueCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *IssueCreate) defaults() {
-	if _, ok := _c.mutation.ReportCreations(); !ok {
-		v := issue.DefaultReportCreations
-		_c.mutation.SetReportCreations(v)
+	if _, ok := _c.mutation.TicketNumber(); !ok {
+		v := issue.DefaultTicketNumber
+		_c.mutation.SetTicketNumber(v)
 	}
 }
 
 // check runs all checks and user-defined validators on the builder.
 func (_c *IssueCreate) check() error {
-	if _, ok := _c.mutation.TopicID(); !ok {
-		return &ValidationError{Name: "topic_id", err: errors.New(`ent: missing required field "Issue.topic_id"`)}
-	}
-	if _, ok := _c.mutation.Number(); !ok {
-		return &ValidationError{Name: "number", err: errors.New(`ent: missing required field "Issue.number"`)}
-	}
-	if v, ok := _c.mutation.Number(); ok {
-		if err := issue.NumberValidator(v); err != nil {
-			return &ValidationError{Name: "number", err: fmt.Errorf(`ent: validator failed for field "Issue.number": %w`, err)}
-		}
-	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "Issue.created_at"`)}
 	}
@@ -155,8 +132,8 @@ func (_c *IssueCreate) check() error {
 	if _, ok := _c.mutation.CreationDigest(); !ok {
 		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Issue.creation_digest"`)}
 	}
-	if _, ok := _c.mutation.ReportCreations(); !ok {
-		return &ValidationError{Name: "report_creations", err: errors.New(`ent: missing required field "Issue.report_creations"`)}
+	if _, ok := _c.mutation.TicketNumber(); !ok {
+		return &ValidationError{Name: "ticket_number", err: errors.New(`ent: missing required field "Issue.ticket_number"`)}
 	}
 	return nil
 }
@@ -190,14 +167,6 @@ func (_c *IssueCreate) createSpec() (*Issue, *sqlgraph.CreateSpec) {
 		_node.ID = id
 		_spec.ID.Value = id
 	}
-	if value, ok := _c.mutation.TopicID(); ok {
-		_spec.SetField(issue.FieldTopicID, field.TypeString, value)
-		_node.TopicID = value
-	}
-	if value, ok := _c.mutation.Number(); ok {
-		_spec.SetField(issue.FieldNumber, field.TypeInt64, value)
-		_node.Number = value
-	}
 	if value, ok := _c.mutation.BusinessID(); ok {
 		_spec.SetField(issue.FieldBusinessID, field.TypeString, value)
 		_node.BusinessID = value
@@ -218,9 +187,9 @@ func (_c *IssueCreate) createSpec() (*Issue, *sqlgraph.CreateSpec) {
 		_spec.SetField(issue.FieldCreationDigest, field.TypeString, value)
 		_node.CreationDigest = value
 	}
-	if value, ok := _c.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
-		_node.ReportCreations = value
+	if value, ok := _c.mutation.TicketNumber(); ok {
+		_spec.SetField(issue.FieldTicketNumber, field.TypeInt64, value)
+		_node.TicketNumber = value
 	}
 	return _node, _spec
 }

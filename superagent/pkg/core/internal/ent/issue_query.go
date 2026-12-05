@@ -262,12 +262,12 @@ func (_q *IssueQuery) Clone() *IssueQuery {
 // Example:
 //
 //	var v []struct {
-//		TopicID string `json:"topic_id,omitempty"`
+//		BusinessID string `json:"business_id,omitempty"`
 //		Count int `json:"count,omitempty"`
 //	}
 //
 //	client.Issue.Query().
-//		GroupBy(issue.FieldTopicID).
+//		GroupBy(issue.FieldBusinessID).
 //		Aggregate(ent.Count()).
 //		Scan(ctx, &v)
 func (_q *IssueQuery) GroupBy(field string, fields ...string) *IssueGroupBy {
@@ -285,11 +285,11 @@ func (_q *IssueQuery) GroupBy(field string, fields ...string) *IssueGroupBy {
 // Example:
 //
 //	var v []struct {
-//		TopicID string `json:"topic_id,omitempty"`
+//		BusinessID string `json:"business_id,omitempty"`
 //	}
 //
 //	client.Issue.Query().
-//		Select(issue.FieldTopicID).
+//		Select(issue.FieldBusinessID).
 //		Scan(ctx, &v)
 func (_q *IssueQuery) Select(fields ...string) *IssueSelect {
 	_q.ctx.Fields = append(_q.ctx.Fields, fields...)

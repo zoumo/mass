@@ -46,13 +46,30 @@ func TestWatchdogProcess(t *testing.T) {
 	require.Equal(t, core.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
 	watchdogfixture.SeedReports(t, db)
 
+	// A reopened Ticket keeps its earlier acceptance while awaiting a new one.
+	_, err := db.ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,
+ '$.completion',json_object('reason','Accepted before reopening','completedAt',created_at),
+ '$.reopening',json_object('reason','Recheck the outcome','at',created_at))
+ WHERE id='mass-i1-t9'`)
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+core.APIPrefix+"/tickets/mass-i1-t9?view=summary", http.NoBody)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	var summary core.TicketSummary
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&summary))
+	require.Equal(t, "active", summary.Status)
+	require.False(t, summary.Completed)
+
 	for range 2 {
 		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 		require.Equal(t, "finding", result.Status, "%+v", result)
 		require.Equal(t, "suspected_missed_acceptance", result.Reason)
-		require.Equal(t, "mass-t1-i9-r1", result.ReportID, "over 50 earlier notifications are ineligible")
-		require.Equal(t, "mass-t1-i9", result.IssueID)
-		require.Equal(t, "mass-t1", result.TopicID)
+		require.Equal(t, "mass-i1-t9-r1", result.ReportID, "over 50 earlier notifications are ineligible")
+		require.Equal(t, "mass-i1-t9", result.TicketID)
+		require.Equal(t, "mass-i1", result.IssueID)
 		require.Equal(t, 1, result.GoalRevision)
 		require.Equal(t, "evt-9", result.EventID)
 		require.WithinDuration(t, result.ObservedAt.Add(-2*time.Hour), result.SentAt, 10*time.Second)
@@ -96,7 +113,7 @@ func TestWatchdogOutcomes(t *testing.T) {
 	_, err := db.ExecContext(t.Context(), `UPDATE internal_events SET status='pending' WHERE event_id IN ('evt-8', 'evt-9')`)
 	require.NoError(t, err)
 	result = watchdogfixture.RunCLI(t, binary, endpoint, token)
-	require.Equal(t, "no_candidate", result.Reason, "old goal, blocker, accepted, canceled, too recent, pending and wrong Topic deliveries are ineligible")
+	require.Equal(t, "no_candidate", result.Reason, "old goal, blocker, accepted, canceled, too recent, pending and wrong Issue deliveries are ineligible")
 	require.NoFileExists(t, log)
 	_, err = db.ExecContext(t.Context(), `UPDATE internal_events SET status='sent' WHERE event_id='evt-8'`)
 	require.NoError(t, err)
@@ -199,8 +216,8 @@ func assertWatchdogPrompt(t *testing.T, turn peerEvent) {
 	}
 	require.Contains(t, string(turn.Prompt), "with exactly three string fields: outcome, judgment, and recommendation.")
 	require.Contains(t, string(turn.Prompt), `\"notification\":`)
-	require.Contains(t, string(turn.Prompt), `\"recentTopicActivity\":`)
-	require.Contains(t, string(turn.Prompt), `\"reportId\":\"mass-t1-i9-r1\"`)
+	require.Contains(t, string(turn.Prompt), `\"recentIssueActivity\":`)
+	require.Contains(t, string(turn.Prompt), `\"reportId\":\"mass-i1-t9-r1\"`)
 }
 
 func peerFixture(t *testing.T, mode string) (string, string) {

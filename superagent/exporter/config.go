@@ -1,4 +1,4 @@
-// Package exporter mirrors Superagent Topics and Issues into Multica.
+// Package exporter mirrors Superagent Issues and Tickets into Multica.
 package exporter
 
 import (
@@ -17,18 +17,16 @@ type Config struct {
 	CoreEndpoint       string        `json:"coreEndpoint,omitempty"`
 	OperatorTokenFile  string        `json:"operatorTokenFile,omitempty"`
 	CoreID             string        `json:"coreId,omitempty"`
-	TopicCreatedAtFrom string        `json:"topicCreatedAtFrom,omitempty"`
+	IssueCreatedAtFrom string        `json:"issueCreatedAtFrom,omitempty"`
 	StateFile          string        `json:"stateFile,omitempty"`
 	Interval           string        `json:"interval,omitempty"`
 	PageSize           int           `json:"pageSize,omitempty"`
-	LegacyStateFile    string        `json:"legacyStateFile,omitempty"`
 	Multica            mirror.Config `json:"multica,omitzero"`
 }
 
 func DefaultConfig() Config {
 	return Config{
 		CoreEndpoint: "http://127.0.0.1:24370",
-		CoreID:       "mass",
 		StateFile:    "~/.local/state/superagent-exporter/state.sqlite",
 		Interval:     "1m",
 		PageSize:     50,
@@ -48,6 +46,15 @@ func LoadConfig(path string) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			return Config{}, err
+		}
+		for key := range fields {
+			if strings.EqualFold(key, "legacyStateFile") || strings.EqualFold(key, "topicCreatedAtFrom") {
+				return Config{}, errOldState
+			}
+		}
 		if err := json.Unmarshal(raw, &config); err != nil {
 			return Config{}, err
 		}
@@ -59,16 +66,7 @@ func LoadConfig(path string) (Config, error) {
 		config.StateFile = DefaultConfig().StateFile
 	}
 	config.StateFile = expandHome(config.StateFile)
-	config.LegacyStateFile = expandHome(config.LegacyStateFile)
 	config.OperatorTokenFile = expandHome(config.OperatorTokenFile)
-	if config.LegacyStateFile == "" && config.StateFile == expandHome(DefaultConfig().StateFile) {
-		legacy := filepath.Join(filepath.Dir(config.StateFile), "state.json")
-		if _, err := os.Stat(legacy); err == nil {
-			config.LegacyStateFile = legacy
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return Config{}, errors.New("cannot inspect default legacy exporter state")
-		}
-	}
 	if err := config.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -96,9 +94,9 @@ func (c Config) Validate() error {
 	case c.PageSize < 1 || c.PageSize > 200:
 		return errors.New("pageSize must be between 1 and 200")
 	}
-	if c.TopicCreatedAtFrom != "" {
-		if _, err := time.Parse(time.RFC3339Nano, c.TopicCreatedAtFrom); err != nil {
-			return errors.New("topicCreatedAtFrom must be RFC 3339")
+	if c.IssueCreatedAtFrom != "" {
+		if _, err := time.Parse(time.RFC3339Nano, c.IssueCreatedAtFrom); err != nil {
+			return errors.New("issueCreatedAtFrom must be RFC 3339")
 		}
 	}
 	if _, err := c.PollInterval(); err != nil {

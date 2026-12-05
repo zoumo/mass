@@ -13,9 +13,9 @@ import (
 )
 
 type reconcileCore interface {
-	Topic(context.Context, string) (mirror.Topic, error)
 	Issue(context.Context, string) (mirror.Issue, error)
-	Children(context.Context, string, string, int) (changePage[Issue], error)
+	Ticket(context.Context, string) (mirror.Ticket, error)
+	Children(context.Context, string, string, int) (changePage[Ticket], error)
 	binding(context.Context, CandidateKey) (multicaBinding, error)
 	saveBinding(context.Context, CandidateKey, multicaBinding) error
 }
@@ -165,23 +165,23 @@ func (r *reconciler) pending(ctx context.Context, result *roundResult) error {
 }
 
 func (r *reconciler) reconcile(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
-	if claim.Kind == TopicCandidate {
-		return r.reconcileTopic(ctx, claim, cutoff)
+	if claim.Kind == IssueCandidate {
+		return r.reconcileIssue(ctx, claim, cutoff)
 	}
-	return r.reconcileIssue(ctx, claim, cutoff)
+	return r.reconcileTicket(ctx, claim, cutoff)
 }
 
-func (r *reconciler) reconcileTopic(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
-	topic, err := r.core.Topic(ctx, claim.ID)
+func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
+	issue, err := r.core.Issue(ctx, claim.ID)
 	if err != nil {
 		return time.Time{}, atStage("detail", err)
 	}
-	version, err := claimedVersion(claim, topic.Resource)
+	version, err := claimedVersion(claim, issue.Resource)
 	if err != nil {
 		return time.Time{}, atStage("detail", err)
 	}
 	if !r.from.IsZero() {
-		created, err := time.Parse(time.RFC3339Nano, topic.CreatedAt)
+		created, err := time.Parse(time.RFC3339Nano, issue.CreatedAt)
 		if err != nil {
 			return time.Time{}, atStage("detail", errSourceRecord)
 		}
@@ -192,7 +192,7 @@ func (r *reconciler) reconcileTopic(ctx context.Context, claim *CandidateClaim, 
 			return time.Time{}, atStage("scope", errSourceRecord)
 		}
 	}
-	card, err := r.render.Topic(topic)
+	card, err := r.render.Issue(issue)
 	if err != nil {
 		return time.Time{}, atStage("render", err)
 	}
@@ -204,20 +204,20 @@ func (r *reconciler) reconcileTopic(ctx context.Context, claim *CandidateClaim, 
 	return version, err
 }
 
-func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
-	issue, err := r.core.Issue(ctx, claim.ID)
+func (r *reconciler) reconcileTicket(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
+	ticket, err := r.core.Ticket(ctx, claim.ID)
 	if err != nil {
 		return time.Time{}, atStage("detail", err)
 	}
-	version, err := claimedVersion(claim, issue.Resource)
-	if err != nil || issue.TopicID == "" {
+	version, err := claimedVersion(claim, ticket.Resource)
+	if err != nil || ticket.IssueID == "" {
 		return time.Time{}, atStage("detail", errSourceRecord)
 	}
-	parentID, err := r.parent(ctx, issue.TopicID, cutoff)
+	parentID, err := r.parent(ctx, ticket.IssueID, cutoff)
 	if err != nil {
 		return time.Time{}, atStage("parent", err)
 	}
-	card, err := r.render.Issue(issue, parentID)
+	card, err := r.render.Ticket(ticket, parentID)
 	if err != nil {
 		return time.Time{}, atStage("render", err)
 	}
@@ -229,7 +229,7 @@ func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim, 
 	if err != nil {
 		return time.Time{}, err
 	}
-	return version, r.publishReports(ctx, claim, binding, issue.Reports)
+	return version, r.publishReports(ctx, claim, binding, ticket.Reports)
 }
 
 func claimedVersion(claim *CandidateClaim, resource mirror.Resource) (time.Time, error) {
@@ -241,7 +241,7 @@ func claimedVersion(claim *CandidateClaim, resource mirror.Resource) (time.Time,
 }
 
 func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Time) (string, error) {
-	key := CandidateKey{Kind: TopicCandidate, ID: sourceID}
+	key := CandidateKey{Kind: IssueCandidate, ID: sourceID}
 	var pending bool
 	if err := r.queue.db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM candidate WHERE kind = ? AND source_id = ?)",
 		key.Kind, key.ID).Scan(&pending); err != nil {
@@ -255,7 +255,7 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 		return "", err
 	}
 	if binding.IssueID != "" {
-		_, err = r.remote.Get(ctx, binding.IssueID)
+		err = r.checkBoundCard(ctx, binding.IssueID, mirror.SourceKey(r.render.CoreID, key.Kind, key.ID))
 		if !errors.Is(err, mirror.ErrCardMissing) {
 			return binding.IssueID, err
 		}
@@ -266,11 +266,19 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 	return "", errParentPending
 }
 
+func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) error {
+	card, err := r.remote.Get(ctx, id)
+	if err == nil && !mirror.HasSourceMarker(card.Description, sourceKey) {
+		return errBinding
+	}
+	return err
+}
+
 func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, card mirror.Card, binding multicaBinding, cutoff time.Time) (multicaBinding, error) {
 	if binding.IssueID != "" {
 		// Verify the project before any mutation. The workspace-scoped CLI can
 		// otherwise update a card in a different project using its UUID.
-		_, err := r.remote.Get(ctx, binding.IssueID)
+		err := r.checkBoundCard(ctx, binding.IssueID, card.Key)
 		if err == nil {
 			_, err = r.remote.Update(ctx, binding.IssueID, card)
 		}
@@ -297,7 +305,7 @@ func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, c
 	if err != nil {
 		return binding, err
 	}
-	if claim.Kind == TopicCandidate && binding.IssueID != "" {
+	if claim.Kind == IssueCandidate && binding.IssueID != "" {
 		// Durably enqueue children before publishing the new parent identity.
 		// A retry can repeat the enqueue. A crash after the meta write cannot
 		// lose any of the reparenting work.
@@ -359,20 +367,21 @@ func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, ca
 	return remote, false, atStage("ack_card", r.queue.SetIntent(ctx, claim, intent))
 }
 
-func (r *reconciler) enqueueChildren(ctx context.Context, topicID string, cutoff time.Time) error {
+func (r *reconciler) enqueueChildren(ctx context.Context, issueID string, cutoff time.Time) error {
 	seen := make(map[string]bool)
 	for cursor := ""; ; {
-		page, err := r.core.Children(ctx, topicID, cursor, r.pageSize)
+		page, err := r.core.Children(ctx, issueID, cursor, r.pageSize)
 		if err != nil {
 			return err
 		}
 		candidates := make([]Candidate, 0, len(page.Items))
-		for _, issue := range page.Items {
-			version, err := time.Parse(time.RFC3339Nano, issue.UpdatedAt)
-			if err != nil || issue.ID == "" || issue.TopicID != topicID {
+		for _, ticket := range page.Items {
+			version, err := time.Parse(time.RFC3339Nano, ticket.UpdatedAt)
+			if err != nil || ticket.ID == "" || ticket.IssueID != issueID {
 				return errSourceRecord
 			}
-			candidates = append(candidates, Candidate{Kind: IssueCandidate, ID: issue.ID, Version: version})
+			key := CandidateKey{Kind: TicketCandidate, ID: ticket.ID}
+			candidates = append(candidates, Candidate{CandidateKey: key, Version: version})
 		}
 		if err := r.queue.requeue(ctx, candidates, cutoff); err != nil {
 			return err

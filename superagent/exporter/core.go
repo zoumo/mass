@@ -18,22 +18,22 @@ import (
 	"github.com/zoumo/mass/superagent/exporter/mirror"
 )
 
-type Topic struct {
+type Issue struct {
 	ID        string `json:"id"`
 	CreatedAt string `json:"createdAt"`
 	UpdatedAt string `json:"updatedAt"`
 }
 
-type Issue struct {
+type Ticket struct {
 	ID        string `json:"id"`
-	TopicID   string `json:"topicId"`
+	IssueID   string `json:"issueId"`
 	UpdatedAt string `json:"updatedAt"`
 }
 
 const multicaNamespace = "multica"
 
 // multicaBinding belongs to the exporter. The configured target is verified
-// separately, and Report progress belongs to the current Issue card.
+// separately, and Report progress belongs to the current Ticket card.
 type multicaBinding struct {
 	IssueID               string `json:"issueId,omitempty"`
 	LastPublishedReportID string `json:"lastPublishedReportId,omitempty"`
@@ -64,27 +64,27 @@ func NewCoreClient(baseURL, operatorToken string) *CoreClient {
 	}
 }
 
-func (c *CoreClient) ListTopics(ctx context.Context, updatedSince, cursor string, limit int) (changePage[Topic], error) {
-	var page changePage[Topic]
-	err := c.request(ctx, http.MethodGet, "/apis/core/v1/topics", pageQuery(updatedSince, cursor, limit), nil, &page)
+func (c *CoreClient) ListIssues(ctx context.Context, updatedSince, cursor string, limit int) (changePage[Issue], error) {
+	var page changePage[Issue]
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/issues", pageQuery(updatedSince, cursor, limit), nil, &page)
 	return page, err
 }
 
-func (c *CoreClient) ListIssues(ctx context.Context, updatedSince, topicCreatedAtFrom, cursor string, limit int) (changePage[Issue], error) {
-	var page changePage[Issue]
+func (c *CoreClient) ListTickets(ctx context.Context, updatedSince, issueCreatedAtFrom, cursor string, limit int) (changePage[Ticket], error) {
+	var page changePage[Ticket]
 	query := pageQuery(updatedSince, cursor, limit)
-	if topicCreatedAtFrom != "" {
-		query.Set("topicCreatedAtFrom", topicCreatedAtFrom)
+	if issueCreatedAtFrom != "" {
+		query.Set("issueCreatedAtFrom", issueCreatedAtFrom)
 	}
-	err := c.request(ctx, http.MethodGet, "/apis/core/v1/issues", query, nil, &page)
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/tickets", query, nil, &page)
 	return page, err
 }
 
-func (c *CoreClient) Children(ctx context.Context, topicID, cursor string, limit int) (changePage[Issue], error) {
-	var page changePage[Issue]
+func (c *CoreClient) Children(ctx context.Context, issueID, cursor string, limit int) (changePage[Ticket], error) {
+	var page changePage[Ticket]
 	query := pageQuery("", cursor, limit)
-	query.Set("topicId", topicID)
-	err := c.request(ctx, http.MethodGet, "/apis/core/v1/issues", query, nil, &page)
+	query.Set("issueId", issueID)
+	err := c.request(ctx, http.MethodGet, "/apis/core/v1/tickets", query, nil, &page)
 	return page, err
 }
 
@@ -99,16 +99,16 @@ func pageQuery(since, cursor string, limit int) url.Values {
 	return query
 }
 
-func (c *CoreClient) Topic(ctx context.Context, id string) (mirror.Topic, error) {
-	var topic mirror.Topic
-	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: TopicCandidate, ID: id}), nil, nil, &topic)
-	return topic, err
-}
-
 func (c *CoreClient) Issue(ctx context.Context, id string) (mirror.Issue, error) {
 	var issue mirror.Issue
 	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: IssueCandidate, ID: id}), nil, nil, &issue)
 	return issue, err
+}
+
+func (c *CoreClient) Ticket(ctx context.Context, id string) (mirror.Ticket, error) {
+	var ticket mirror.Ticket
+	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: TicketCandidate, ID: id}), nil, nil, &ticket)
+	return ticket, err
 }
 
 func resourcePath(key CandidateKey) string {
@@ -134,7 +134,7 @@ func (c *CoreClient) binding(ctx context.Context, key CandidateKey) (multicaBind
 	}
 	delete(fields, "issueId")
 	if progress, ok := fields["lastPublishedReportId"]; ok {
-		if key.Kind != IssueCandidate || json.Unmarshal(progress, &binding.LastPublishedReportID) != nil || binding.LastPublishedReportID == "" {
+		if key.Kind != TicketCandidate || json.Unmarshal(progress, &binding.LastPublishedReportID) != nil || binding.LastPublishedReportID == "" {
 			return multicaBinding{}, errBinding
 		}
 		delete(fields, "lastPublishedReportId")

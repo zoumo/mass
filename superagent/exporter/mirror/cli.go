@@ -160,8 +160,7 @@ func (m *CLI) confirmProject(ctx context.Context) error {
 	return nil
 }
 
-// Find scans the prepared project for an exact legacy metadata key or first-line
-// marker. A nil result leaves any unresolved create intent for the caller to keep.
+// Find scans the prepared project for an exact first-line marker. A nil result leaves any unresolved create intent for the caller to keep.
 func (m *CLI) Find(ctx context.Context, key string) (*RemoteCard, error) {
 	if m.target.ProjectID == "" || key == "" {
 		return nil, ErrTarget
@@ -181,17 +180,13 @@ func (m *CLI) Find(ctx context.Context, key string) (*RemoteCard, error) {
 		}
 		for i := range page.Issues {
 			card := &page.Issues[i]
-			line, _, _ := strings.Cut(card.Description, "\n")
-			legacy, hasLegacy := card.Metadata["superagent_export_key"]
-			exactMarker := line == cardMarker(key)
-			if !exactMarker && legacy != key {
+			if !HasSourceMarker(card.Description, key) {
 				continue
 			}
 			if !m.inTarget(card) {
 				return nil, ErrTarget
 			}
-			conflictingMarker := strings.HasPrefix(line, "<!-- superagent-export:") && !exactMarker
-			if (hasLegacy && legacy != key) || conflictingMarker || (match != nil && match.ID != card.ID) {
+			if match != nil && match.ID != card.ID {
 				return nil, ErrAmbiguous
 			}
 			match = card

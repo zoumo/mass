@@ -56,7 +56,7 @@ type Message struct {
 }
 
 type scheduledTaskActivation struct {
-	taskID, topicID, method, scheduledFor string
+	taskID, issueID, method, scheduledFor string
 	revision                              int
 }
 
@@ -81,7 +81,7 @@ type Receipt struct {
 	EventID    string `json:"eventId,omitempty"`
 }
 type Page struct {
+	UpdatedThrough string            `json:"updatedThrough,omitempty"`
 	Items          []json.RawMessage `json:"items"`
 	NextCursor     string            `json:"nextCursor,omitempty"`
-	UpdatedThrough string            `json:"updatedThrough,omitempty"`
 }

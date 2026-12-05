@@ -29,8 +29,8 @@ type Server struct {
 	sessionInputs                sync.Map
 	internalEventDispatchRetries sync.Map
 	runtimeOperations            sync.RWMutex
-	issueWatches                 sync.Map
-	issueWatchGroup              sync.WaitGroup
+	ticketWatches                sync.Map
+	ticketWatchGroup             sync.WaitGroup
 	executionCancel              context.CancelFunc
 	executionDone                chan struct{}
 	observerCancel               context.CancelFunc
@@ -297,8 +297,8 @@ func isReadMethod(method string) bool {
 
 func (s *Server) coreRecord(ctx context.Context, kind, id string, trace, observe bool) (json.RawMessage, error) {
 	raw, err := s.store.getRecord(ctx, kind, id, nil, nil, trace)
-	if err == nil && kind == "issues" && observe {
-		raw = s.observeIssue(ctx, raw)
+	if err == nil && kind == "tickets" && observe {
+		raw = s.observeTicket(ctx, raw)
 	}
 	return raw, err
 }

@@ -14,12 +14,12 @@ func Lifecycle(op string, revision int) core.LifecycleRequest {
 	return core.LifecycleRequest{OperationID: op, ExpectedRevision: revision, Reason: op + " by explicit request"}
 }
 
-func IssueLifecycle(op string, issue core.Issue) core.IssueLifecycleRequest {
-	return core.IssueLifecycleRequest{LifecycleRequest: Lifecycle(op, issue.Revision), IssueID: issue.ID}
+func TicketLifecycle(op string, ticket core.Ticket) core.TicketLifecycleRequest {
+	return core.TicketLifecycleRequest{LifecycleRequest: Lifecycle(op, ticket.Revision), TicketID: ticket.ID}
 }
 
-func StartRequest(op string, issue core.Issue) core.StartIssueRequest {
-	return core.StartIssueRequest{OperationID: op, IssueID: issue.ID, ExpectedRevision: issue.Revision}
+func StartRequest(op string, ticket core.Ticket) core.StartTicketRequest {
+	return core.StartTicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision}
 }
 
 func RecoverRoleBinding(t *testing.T, p *Process, operatorFile string, req core.RecoveryRequest) core.Recovery {

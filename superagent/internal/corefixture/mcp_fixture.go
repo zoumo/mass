@@ -2,13 +2,14 @@ package corefixture
 
 import (
 	"encoding/json"
+	"strings"
 )
 
 // Translate older test DTOs to the current public mutation arguments. This keeps
 // lifecycle crash and recovery fixtures on the real MCP endpoint.
 func MutationFixture(tool string, args any) (string, any) {
 	switch tool {
-	case "issue_update_requirements", "issue_update_blockers", "issue_session_input", "issue_complete", "issue_cancel", "issue_reopen", "topic_complete", "topic_cancel", "topic_reopen":
+	case "ticket_update_requirements", "ticket_update_blockers", "ticket_session_input", "ticket_complete", "ticket_cancel", "ticket_reopen", "issue_complete", "issue_cancel", "issue_reopen":
 	default:
 		return tool, args
 	}
@@ -35,26 +36,27 @@ func MutationFixture(tool string, args any) (string, any) {
 		return moved
 	}
 	switch tool {
-	case "issue_update_requirements", "issue_update_blockers":
-		if string(decoded["notifyIssueSession"]) == "true" {
+	case "ticket_update_requirements", "ticket_update_blockers":
+		if string(decoded["notifyTicketSession"]) == "true" {
 			fields["sessionInput"] = map[string]string{"mode": "continue"}
 		}
-		delete(fields, "notifyIssueSession")
-		if tool == "issue_update_blockers" {
+		delete(fields, "notifyTicketSession")
+		if tool == "ticket_update_blockers" {
 			fields["blockers"] = move("add", "resolve", "unblockedStatus")
 		}
-	case "issue_session_input":
+	case "ticket_session_input":
 		fields["sessionInput"] = move("mode", "content")
 		if materials, ok := fields["materials"]; ok {
 			fields["materials"] = map[string]any{"add": materials}
 		}
 	default:
 		trans := move("reason", "evidence")
-		trans["action"] = tool[6:]
+		role, action, _ := strings.Cut(tool, "_")
+		trans["action"] = action
 		fields["transition"] = trans
-		if tool[:6] == "topic_" {
-			return "update_topic", fields
+		if role == "issue" {
+			return "update_issue", fields
 		}
 	}
-	return "update_issue", fields
+	return "update_ticket", fields
 }

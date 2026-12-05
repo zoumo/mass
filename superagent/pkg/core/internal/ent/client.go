@@ -18,7 +18,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
 
@@ -37,8 +37,8 @@ type Client struct {
 	SessionBinding *SessionBindingClient
 	// Thread is the client for interacting with the Thread builders.
 	Thread *ThreadClient
-	// Topic is the client for interacting with the Topic builders.
-	Topic *TopicClient
+	// Ticket is the client for interacting with the Ticket builders.
+	Ticket *TicketClient
 	// TriggerMessage is the client for interacting with the TriggerMessage builders.
 	TriggerMessage *TriggerMessageClient
 }
@@ -57,7 +57,7 @@ func (c *Client) init() {
 	c.ScheduledTask = NewScheduledTaskClient(c.config)
 	c.SessionBinding = NewSessionBindingClient(c.config)
 	c.Thread = NewThreadClient(c.config)
-	c.Topic = NewTopicClient(c.config)
+	c.Ticket = NewTicketClient(c.config)
 	c.TriggerMessage = NewTriggerMessageClient(c.config)
 }
 
@@ -157,7 +157,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		ScheduledTask:  NewScheduledTaskClient(cfg),
 		SessionBinding: NewSessionBindingClient(cfg),
 		Thread:         NewThreadClient(cfg),
-		Topic:          NewTopicClient(cfg),
+		Ticket:         NewTicketClient(cfg),
 		TriggerMessage: NewTriggerMessageClient(cfg),
 	}, nil
 }
@@ -184,7 +184,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		ScheduledTask:  NewScheduledTaskClient(cfg),
 		SessionBinding: NewSessionBindingClient(cfg),
 		Thread:         NewThreadClient(cfg),
-		Topic:          NewTopicClient(cfg),
+		Ticket:         NewTicketClient(cfg),
 		TriggerMessage: NewTriggerMessageClient(cfg),
 	}, nil
 }
@@ -216,7 +216,7 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.InternalEvent, c.Issue, c.Outbox, c.ScheduledTask, c.SessionBinding, c.Thread,
-		c.Topic, c.TriggerMessage,
+		c.Ticket, c.TriggerMessage,
 	} {
 		n.Use(hooks...)
 	}
@@ -227,7 +227,7 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.InternalEvent, c.Issue, c.Outbox, c.ScheduledTask, c.SessionBinding, c.Thread,
-		c.Topic, c.TriggerMessage,
+		c.Ticket, c.TriggerMessage,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -248,8 +248,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.SessionBinding.mutate(ctx, m)
 	case *ThreadMutation:
 		return c.Thread.mutate(ctx, m)
-	case *TopicMutation:
-		return c.Topic.mutate(ctx, m)
+	case *TicketMutation:
+		return c.Ticket.mutate(ctx, m)
 	case *TriggerMessageMutation:
 		return c.TriggerMessage.mutate(ctx, m)
 	default:
@@ -1055,107 +1055,107 @@ func (c *ThreadClient) mutate(ctx context.Context, m *ThreadMutation) (Value, er
 	}
 }
 
-// TopicClient is a client for the Topic schema.
-type TopicClient struct {
+// TicketClient is a client for the Ticket schema.
+type TicketClient struct {
 	config
 }
 
-// NewTopicClient returns a client for the Topic from the given config.
-func NewTopicClient(c config) *TopicClient {
-	return &TopicClient{config: c}
+// NewTicketClient returns a client for the Ticket from the given config.
+func NewTicketClient(c config) *TicketClient {
+	return &TicketClient{config: c}
 }
 
 // Use adds a list of mutation hooks to the hooks stack.
-// A call to `Use(f, g, h)` equals to `topic.Hooks(f(g(h())))`.
-func (c *TopicClient) Use(hooks ...Hook) {
-	c.hooks.Topic = append(c.hooks.Topic, hooks...)
+// A call to `Use(f, g, h)` equals to `ticket.Hooks(f(g(h())))`.
+func (c *TicketClient) Use(hooks ...Hook) {
+	c.hooks.Ticket = append(c.hooks.Ticket, hooks...)
 }
 
 // Intercept adds a list of query interceptors to the interceptors stack.
-// A call to `Intercept(f, g, h)` equals to `topic.Intercept(f(g(h())))`.
-func (c *TopicClient) Intercept(interceptors ...Interceptor) {
-	c.inters.Topic = append(c.inters.Topic, interceptors...)
+// A call to `Intercept(f, g, h)` equals to `ticket.Intercept(f(g(h())))`.
+func (c *TicketClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Ticket = append(c.inters.Ticket, interceptors...)
 }
 
-// Create returns a builder for creating a Topic entity.
-func (c *TopicClient) Create() *TopicCreate {
-	mutation := newTopicMutation(c.config, OpCreate)
-	return &TopicCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Create returns a builder for creating a Ticket entity.
+func (c *TicketClient) Create() *TicketCreate {
+	mutation := newTicketMutation(c.config, OpCreate)
+	return &TicketCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// CreateBulk returns a builder for creating a bulk of Topic entities.
-func (c *TopicClient) CreateBulk(builders ...*TopicCreate) *TopicCreateBulk {
-	return &TopicCreateBulk{config: c.config, builders: builders}
+// CreateBulk returns a builder for creating a bulk of Ticket entities.
+func (c *TicketClient) CreateBulk(builders ...*TicketCreate) *TicketCreateBulk {
+	return &TicketCreateBulk{config: c.config, builders: builders}
 }
 
 // MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
 // a builder and applies setFunc on it.
-func (c *TopicClient) MapCreateBulk(slice any, setFunc func(*TopicCreate, int)) *TopicCreateBulk {
+func (c *TicketClient) MapCreateBulk(slice any, setFunc func(*TicketCreate, int)) *TicketCreateBulk {
 	rv := reflect.ValueOf(slice)
 	if rv.Kind() != reflect.Slice {
-		return &TopicCreateBulk{err: fmt.Errorf("calling to TopicClient.MapCreateBulk with wrong type %T, need slice", slice)}
+		return &TicketCreateBulk{err: fmt.Errorf("calling to TicketClient.MapCreateBulk with wrong type %T, need slice", slice)}
 	}
-	builders := make([]*TopicCreate, rv.Len())
+	builders := make([]*TicketCreate, rv.Len())
 	for i := 0; i < rv.Len(); i++ {
 		builders[i] = c.Create()
 		setFunc(builders[i], i)
 	}
-	return &TopicCreateBulk{config: c.config, builders: builders}
+	return &TicketCreateBulk{config: c.config, builders: builders}
 }
 
-// Update returns an update builder for Topic.
-func (c *TopicClient) Update() *TopicUpdate {
-	mutation := newTopicMutation(c.config, OpUpdate)
-	return &TopicUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Update returns an update builder for Ticket.
+func (c *TicketClient) Update() *TicketUpdate {
+	mutation := newTicketMutation(c.config, OpUpdate)
+	return &TicketUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOne returns an update builder for the given entity.
-func (c *TopicClient) UpdateOne(_m *Topic) *TopicUpdateOne {
-	mutation := newTopicMutation(c.config, OpUpdateOne, withTopic(_m))
-	return &TopicUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *TicketClient) UpdateOne(_m *Ticket) *TicketUpdateOne {
+	mutation := newTicketMutation(c.config, OpUpdateOne, withTicket(_m))
+	return &TicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // UpdateOneID returns an update builder for the given id.
-func (c *TopicClient) UpdateOneID(id int64) *TopicUpdateOne {
-	mutation := newTopicMutation(c.config, OpUpdateOne, withTopicID(id))
-	return &TopicUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+func (c *TicketClient) UpdateOneID(id int64) *TicketUpdateOne {
+	mutation := newTicketMutation(c.config, OpUpdateOne, withTicketID(id))
+	return &TicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
-// Delete returns a delete builder for Topic.
-func (c *TopicClient) Delete() *TopicDelete {
-	mutation := newTopicMutation(c.config, OpDelete)
-	return &TopicDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+// Delete returns a delete builder for Ticket.
+func (c *TicketClient) Delete() *TicketDelete {
+	mutation := newTicketMutation(c.config, OpDelete)
+	return &TicketDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
 }
 
 // DeleteOne returns a builder for deleting the given entity.
-func (c *TopicClient) DeleteOne(_m *Topic) *TopicDeleteOne {
+func (c *TicketClient) DeleteOne(_m *Ticket) *TicketDeleteOne {
 	return c.DeleteOneID(_m.ID)
 }
 
 // DeleteOneID returns a builder for deleting the given entity by its id.
-func (c *TopicClient) DeleteOneID(id int64) *TopicDeleteOne {
-	builder := c.Delete().Where(topic.ID(id))
+func (c *TicketClient) DeleteOneID(id int64) *TicketDeleteOne {
+	builder := c.Delete().Where(ticket.ID(id))
 	builder.mutation.id = &id
 	builder.mutation.op = OpDeleteOne
-	return &TopicDeleteOne{builder}
+	return &TicketDeleteOne{builder}
 }
 
-// Query returns a query builder for Topic.
-func (c *TopicClient) Query() *TopicQuery {
-	return &TopicQuery{
+// Query returns a query builder for Ticket.
+func (c *TicketClient) Query() *TicketQuery {
+	return &TicketQuery{
 		config: c.config,
-		ctx:    &QueryContext{Type: TypeTopic},
+		ctx:    &QueryContext{Type: TypeTicket},
 		inters: c.Interceptors(),
 	}
 }
 
-// Get returns a Topic entity by its id.
-func (c *TopicClient) Get(ctx context.Context, id int64) (*Topic, error) {
-	return c.Query().Where(topic.ID(id)).Only(ctx)
+// Get returns a Ticket entity by its id.
+func (c *TicketClient) Get(ctx context.Context, id int64) (*Ticket, error) {
+	return c.Query().Where(ticket.ID(id)).Only(ctx)
 }
 
 // GetX is like Get, but panics if an error occurs.
-func (c *TopicClient) GetX(ctx context.Context, id int64) *Topic {
+func (c *TicketClient) GetX(ctx context.Context, id int64) *Ticket {
 	obj, err := c.Get(ctx, id)
 	if err != nil {
 		panic(err)
@@ -1164,27 +1164,27 @@ func (c *TopicClient) GetX(ctx context.Context, id int64) *Topic {
 }
 
 // Hooks returns the client hooks.
-func (c *TopicClient) Hooks() []Hook {
-	return c.hooks.Topic
+func (c *TicketClient) Hooks() []Hook {
+	return c.hooks.Ticket
 }
 
 // Interceptors returns the client interceptors.
-func (c *TopicClient) Interceptors() []Interceptor {
-	return c.inters.Topic
+func (c *TicketClient) Interceptors() []Interceptor {
+	return c.inters.Ticket
 }
 
-func (c *TopicClient) mutate(ctx context.Context, m *TopicMutation) (Value, error) {
+func (c *TicketClient) mutate(ctx context.Context, m *TicketMutation) (Value, error) {
 	switch m.Op() {
 	case OpCreate:
-		return (&TopicCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TicketCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdate:
-		return (&TopicUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TicketUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpUpdateOne:
-		return (&TopicUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+		return (&TicketUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
 	case OpDelete, OpDeleteOne:
-		return (&TopicDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+		return (&TicketDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
-		return nil, fmt.Errorf("ent: unknown Topic mutation op: %q", m.Op())
+		return nil, fmt.Errorf("ent: unknown Ticket mutation op: %q", m.Op())
 	}
 }
 
@@ -1324,11 +1324,11 @@ func (c *TriggerMessageClient) mutate(ctx context.Context, m *TriggerMessageMuta
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		InternalEvent, Issue, Outbox, ScheduledTask, SessionBinding, Thread, Topic,
+		InternalEvent, Issue, Outbox, ScheduledTask, SessionBinding, Thread, Ticket,
 		TriggerMessage []ent.Hook
 	}
 	inters struct {
-		InternalEvent, Issue, Outbox, ScheduledTask, SessionBinding, Thread, Topic,
+		InternalEvent, Issue, Outbox, ScheduledTask, SessionBinding, Thread, Ticket,
 		TriggerMessage []ent.Interceptor
 	}
 )

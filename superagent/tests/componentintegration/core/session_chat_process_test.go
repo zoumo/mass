@@ -31,20 +31,20 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("session-chat", "session-chat"))
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("session-chat", []string{msg.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", route.Targets[0].TopicID, "ready")
-	topicToken := corefixture.RoleToken(t, f, topic)
+	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
+	issueToken := corefixture.RoleToken(t, f, issue)
 
-	create := corefixture.IssueInput(f.Dir, "session-chat")
+	create := corefixture.TicketInput(f.Dir, "session-chat")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "create_issue", create)
-	worker := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+	worker := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, worker.StartEventID, "sent")
 
 	path := func(binding core.SessionBinding) string {
 		return "/apis/core/v1/session-bindings/" + binding.ID + "/chat"
 	}
 	answer := map[string]any{"action": "answer", "interaction": "fixture-permission", "answer": map[string]string{"optionId": "allow-once"}}
-	for _, binding := range []core.SessionBinding{topic, worker} {
+	for _, binding := range []core.SessionBinding{issue, worker} {
 		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path(binding)+"/history", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
 		status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(binding), "", answer)
@@ -53,7 +53,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	}
 	status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path(router)+"/history", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
-	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(topic), "", map[string]string{"action": "unknown"})
+	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(issue), "", map[string]string{"action": "unknown"})
 	errorCode(t, status, data, http.StatusBadRequest, "invalid_argument")
 
 	for _, check := range []struct {
@@ -63,7 +63,7 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 		{"https://foreign.example.test", "application/json", http.StatusForbidden},
 		{"", "text/plain", http.StatusBadRequest},
 	} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, p.Endpoint+path(topic), bytes.NewBufferString(`{"action":"prompt","text":"ignore this"}`))
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, p.Endpoint+path(issue), bytes.NewBufferString(`{"action":"prompt","text":"ignore this"}`))
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", check.contentType)
 		if check.origin != "" {
@@ -78,13 +78,13 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
 	require.NoError(t, err)
 	defer db.Close()
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other-uid') WHERE id=?`, topic.ID)
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other-uid') WHERE id=?`, issue.ID)
 	require.NoError(t, err)
-	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(topic), "", answer)
+	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(issue), "", answer)
 	errorCode(t, status, data, http.StatusConflict, "conflict")
 
-	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+worker.OwnerID)
-	corefixture.RoleWork[core.WorkReceipt](t, p, topicToken, "issue_cancel", corefixture.IssueLifecycle("retire-session-chat", issue))
+	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+worker.OwnerID)
+	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", corefixture.TicketLifecycle("retire-session-chat", ticket))
 	status, data = corefixture.Request(t, http.MethodGet, p.Endpoint, path(worker)+"/history", "", nil)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(worker), "", answer)

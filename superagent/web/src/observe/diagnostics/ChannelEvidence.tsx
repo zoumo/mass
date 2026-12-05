@@ -39,9 +39,9 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
                 </span>
                 <p>{relation.reason}</p>
                 <button
-                  onClick={() => showRecord('topics', relation.topicId)}
+                  onClick={() => showRecord('issues', relation.issueId)}
                   type="button"
-                >{`查看 Topic ${relation.topicId}`}</button>
+                >{`查看 Issue ${relation.issueId}`}</button>
               </li>
             ))}
           </ul>
@@ -107,8 +107,8 @@ export default function ChannelEvidence({ kind, detail, navigate }: RecordProps)
             </button>
           )}
           {detail.blockerRef && (
-            <button onClick={() => showRecord('issues', detail.blockerRef!.issueId)} type="button">
-              查看关联 Issue
+            <button onClick={() => showRecord('tickets', detail.blockerRef!.ticketId)} type="button">
+              查看关联 Ticket
             </button>
           )}
         </>

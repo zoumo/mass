@@ -90,17 +90,17 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, status)
 	readRemoteComputerSession(t, massd, peer, routerBinding, f, p.Endpoint)
 	router := startRoleMCP(t, f, routerBinding)
-	topicBinding, _ := nativeWorkTopic(t, f, p, peer, router, "remote-computer")
-	originalTopicSession := readRemoteComputerSession(t, massd, peer, topicBinding, f, p.Endpoint)
-	topic := startRoleMCP(t, f, topicBinding)
-	require.Len(t, queryTemplates(t, topic), 2)
+	issueBinding, _ := nativeWorkIssue(t, f, p, peer, router, "remote-computer")
+	originalIssueSession := readRemoteComputerSession(t, massd, peer, issueBinding, f, p.Endpoint)
+	issue := startRoleMCP(t, f, issueBinding)
+	require.Len(t, queryTemplates(t, issue), 2)
 
 	for _, template := range []string{"default", "review"} {
-		request := corefixture.IssueInput(f.Dir, "make-remote-"+template)
+		request := corefixture.TicketInput(f.Dir, "make-remote-"+template)
 		request.Template, request.Start = template, true
-		work := mcpWork[core.WorkReceipt](t, topic, "create_issue", request)
+		work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", request)
 		require.NotNil(t, work.SessionBinding)
-		binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
+		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 		readRemoteComputerSession(t, massd, peer, binding, f, p.Endpoint)
 		call := peer.next(t, "turn/start")
 		require.Equal(t, binding.SessionID, call.session)
@@ -126,19 +126,19 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 
 	p.Stop(t, false)
 	var closed resource.Session
-	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: topicBinding.SessionID}, &closed))
+	require.NoError(t, massd.CloseSession(t.Context(), resource.SessionRef{SessionID: issueBinding.SessionID}, &closed))
 	require.Equal(t, "offline", string(closed.Status.State))
 	p = f.Start()
-	restarted := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
-	require.Equal(t, topicBinding.SessionID, restarted.SessionID)
-	require.Equal(t, topicBinding.SessionUID, restarted.SessionUID)
-	resumedTopic := readRemoteComputerSession(t, massd, peer, restarted, f, p.Endpoint)
-	require.Equal(t, originalTopicSession.Spec, resumedTopic.Spec)
+	restarted := corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready")
+	require.Equal(t, issueBinding.SessionID, restarted.SessionID)
+	require.Equal(t, issueBinding.SessionUID, restarted.SessionUID)
+	resumedIssue := readRemoteComputerSession(t, massd, peer, restarted, f, p.Endpoint)
+	require.Equal(t, originalIssueSession.Spec, resumedIssue.Spec)
 	_, resumedByPeer := peer.resumeConfigs.Load(restarted.SessionID)
 	require.True(t, resumedByPeer)
 	p.Stop(t, false)
 
-	originalTopicSession = seedLegacyRoleSession(t, f, massd, topicBinding, originalTopicSession, func(spec *resource.SessionSpec) {
+	originalIssueSession = seedLegacyRoleSession(t, f, massd, issueBinding, originalIssueSession, func(spec *resource.SessionSpec) {
 		command := filepath.Join(f.Dir, "cua-mcp")
 		require.NoError(t, os.WriteFile(command, []byte("#!/bin/sh\nexit 1\n"), 0o700))
 		(*spec.MCPServers)[1] = runtime.MCPServer{
@@ -146,11 +146,11 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 			Args: []string{"--config", filepath.Join(f.Dir, "legacy-cua.yaml")},
 		}
 	})
-	topicBinding.SessionID = originalTopicSession.Status.SessionID
-	topicBinding.SessionUID = originalTopicSession.Metadata.UID
+	issueBinding.SessionID = originalIssueSession.Status.SessionID
+	issueBinding.SessionUID = originalIssueSession.Metadata.UID
 	p = f.Start()
-	blocked := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "blocked")
-	require.Equal(t, topicBinding.ID, blocked.ID)
+	blocked := corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "blocked")
+	require.Equal(t, issueBinding.ID, blocked.ID)
 	require.Equal(t, "remote_computer_configuration_changed", blocked.LastError)
 	require.Equal(t, routerBinding.SessionID, corefixture.WaitBinding(t, p, "router", "", "ready").SessionID)
 
@@ -162,7 +162,7 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	notice.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute("hold-for-remote-replacement", []string{source.MessageID}, f.Dir)
-	route.Targets[0].Create, route.Targets[0].TopicID = nil, topicBinding.OwnerID
+	route.Targets[0].Create, route.Targets[0].IssueID = nil, issueBinding.OwnerID
 	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
 	heldEvent := decision.Targets[0].EventIDs[source.MessageID]
 	require.NotEmpty(t, heldEvent)
@@ -179,13 +179,13 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	require.Equal(t, http.StatusConflict, code, "%s", data)
 	require.Contains(t, string(data), "role MCP or remote computer configuration changed")
 
-	recovery := corefixture.RecoveryFor("replace-remote-topic", "replace", blocked.ID)
+	recovery := corefixture.RecoveryFor("replace-remote-issue", "replace", blocked.ID)
 	recovery.StopRuntime = true
 	replaced := corefixture.RecoverRoleBinding(t, p, operator, recovery)
 	require.NotEmpty(t, replaced.ReplacementSessionBindingID)
-	fresh := corefixture.WaitBinding(t, p, "topic", topicBinding.OwnerID, "ready")
+	fresh := corefixture.WaitBinding(t, p, "issue", issueBinding.OwnerID, "ready")
 	require.Equal(t, replaced.ReplacementSessionBindingID, fresh.ID)
-	require.NotEqual(t, topicBinding.SessionID, fresh.SessionID)
+	require.NotEqual(t, issueBinding.SessionID, fresh.SessionID)
 	readRemoteComputerSession(t, massd, peer, fresh, f, p.Endpoint)
 	resumed := peer.next(t, "turn/start")
 	require.Equal(t, fresh.SessionID, resumed.session)
@@ -204,9 +204,9 @@ func TestRemoteComputerRoleSessionsAndReplacement(t *testing.T) {
 	}
 	corefixture.WaitWorkEvent(t, p, recoveryID, "sent")
 	var previous resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: topicBinding.SessionID}, &previous))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: issueBinding.SessionID}, &previous))
 	require.Equal(t, "offline", string(previous.Status.State))
-	require.Equal(t, originalTopicSession.Spec, previous.Spec)
+	require.Equal(t, originalIssueSession.Spec, previous.Spec)
 }
 
 // Seed the original spec and identity together. MASS creates a real Session
@@ -333,8 +333,8 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	corefixture.WriteFile(t, f.Config, string(file)+fmt.Sprintf(corefixture.RemoteComputerFixture, relay.URL)+"    caFile: ./relay-ca.pem\n")
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
-	topic, _ := nativeWorkTopic(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
-	cuaToken := corefixture.RoleToken(t, f, topic)
+	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
+	cuaToken := corefixture.RoleToken(t, f, issue)
 	requestCUA := func(method, session, payload string) (http.Header, []byte) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(t.Context(), method, p.Endpoint+"/apis/mcp/cua", strings.NewReader(payload))

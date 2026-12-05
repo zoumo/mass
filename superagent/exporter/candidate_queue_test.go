@@ -1,7 +1,6 @@
 package exporter
 
 import (
-	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -19,7 +18,7 @@ func discoveryTestBinding() QueueBinding {
 
 func openDiscoveryTestQueue(t *testing.T, binding QueueBinding) *CandidateQueue {
 	t.Helper()
-	queue, err := OpenCandidateQueue(t.Context(), filepath.Join(t.TempDir(), "exporter.sqlite"), binding, "")
+	queue, err := OpenCandidateQueue(t.Context(), filepath.Join(t.TempDir(), "exporter.sqlite"), binding)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, queue.Close()) })
 	return queue
@@ -50,13 +49,13 @@ func TestCandidateQueueVersionsAndDependencyRequeue(t *testing.T) {
 	queue := openDiscoveryTestQueue(t, discoveryTestBinding())
 	v1 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	v2 := v1.Add(time.Nanosecond).In(time.FixedZone("offset", 3600))
-	child := testCandidate(IssueCandidate, "child", v1)
+	child := testCandidate(TicketCandidate, "child", v1)
 	now := time.Now().Add(time.Hour)
 
 	require.NoError(t, queue.Enqueue(ctx, child))
 	claim := claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, child, claim.Candidate)
-	require.NoError(t, queue.Enqueue(ctx, testCandidate(IssueCandidate, child.ID, v2)))
+	require.NoError(t, queue.Enqueue(ctx, testCandidate(TicketCandidate, child.ID, v2)))
 	require.NoError(t, queue.Enqueue(ctx, child))
 	removed, err := queue.Complete(ctx, *claim, v1)
 	require.NoError(t, err)
@@ -64,7 +63,7 @@ func TestCandidateQueueVersionsAndDependencyRequeue(t *testing.T) {
 
 	claim = claimDiscoveryCandidate(t, queue, now)
 	require.True(t, claim.Version.Equal(v2))
-	parent := testCandidate(TopicCandidate, "parent", time.Time{})
+	parent := testCandidate(IssueCandidate, "parent", time.Time{})
 	require.NoError(t, queue.Enqueue(ctx, parent))
 	parentClaim := claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, parent, parentClaim.Candidate)
@@ -90,8 +89,8 @@ func TestCandidateQueueRetryLetsOtherWorkProceed(t *testing.T) {
 	queue := openDiscoveryTestQueue(t, discoveryTestBinding())
 	now := time.Now().Add(time.Hour)
 	version := time.Now()
-	first := testCandidate(IssueCandidate, "a", version)
-	second := testCandidate(IssueCandidate, "b", version)
+	first := testCandidate(TicketCandidate, "a", version)
+	second := testCandidate(TicketCandidate, "b", version)
 	require.NoError(t, queue.Requeue(ctx, []Candidate{second, first}))
 
 	claim := claimDiscoveryCandidate(t, queue, now)
@@ -123,7 +122,7 @@ func TestCandidateQueueRetryLetsOtherWorkProceed(t *testing.T) {
 
 func TestCandidateQueueConcurrentClaims(t *testing.T) {
 	queue := openDiscoveryTestQueue(t, discoveryTestBinding())
-	require.NoError(t, queue.Enqueue(t.Context(), testCandidate(TopicCandidate, "only", time.Now())))
+	require.NoError(t, queue.Enqueue(t.Context(), testCandidate(IssueCandidate, "only", time.Now())))
 	now := time.Now().Add(time.Hour)
 	var wg sync.WaitGroup
 	claims := make(chan *CandidateClaim, 8)
@@ -149,7 +148,7 @@ func TestCandidateQueueIntentRecovery(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "exporter.sqlite")
 			binding := discoveryTestBinding()
-			queue, err := OpenCandidateQueue(ctx, path, binding, "")
+			queue, err := OpenCandidateQueue(ctx, path, binding)
 			require.NoError(t, err)
 			t.Cleanup(func() {
 				if queue != nil {
@@ -157,7 +156,7 @@ func TestCandidateQueueIntentRecovery(t *testing.T) {
 				}
 			})
 			version := time.Now().UTC()
-			require.NoError(t, queue.Enqueue(ctx, testCandidate(IssueCandidate, "source-issue", version)))
+			require.NoError(t, queue.Enqueue(ctx, testCandidate(TicketCandidate, "source-ticket", version)))
 			now := time.Now().Add(time.Hour)
 			claim := claimDiscoveryCandidate(t, queue, now)
 			invalid := write
@@ -169,7 +168,7 @@ func TestCandidateQueueIntentRecovery(t *testing.T) {
 				write.Phase = phase
 				require.NoError(t, queue.SetIntent(ctx, claim, write))
 				require.NoError(t, queue.Close())
-				queue, err = OpenCandidateQueue(ctx, path, binding, "")
+				queue, err = OpenCandidateQueue(ctx, path, binding)
 				require.NoError(t, err)
 				claim = claimDiscoveryCandidate(t, queue, now)
 				require.Equal(t, write, claim.Intent)
@@ -191,9 +190,9 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "exporter.sqlite")
 	binding := discoveryTestBinding()
-	queue, err := OpenCandidateQueue(ctx, path, binding, "")
+	queue, err := OpenCandidateQueue(ctx, path, binding)
 	require.NoError(t, err)
-	_, err = OpenCandidateQueue(ctx, path, binding, "")
+	_, err = OpenCandidateQueue(ctx, path, binding)
 	require.ErrorContains(t, err, "lock exporter state")
 	require.NoError(t, queue.Close())
 
@@ -203,79 +202,14 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 		"target endpoint": func(b *QueueBinding) { b.TargetInstance = "https://other-multica.example" },
 		"workspace":       func(b *QueueBinding) { b.WorkspaceID = "other" },
 		"project":         func(b *QueueBinding) { b.ProjectID = "other" },
-		"filter":          func(b *QueueBinding) { b.TopicCreatedAtFrom = "2026-12-04T00:00:00Z" },
+		"filter":          func(b *QueueBinding) { b.IssueCreatedAtFrom = "2026-12-04T00:00:00Z" },
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {
 			different := binding
 			mutate(&different)
-			_, err := OpenCandidateQueue(t.Context(), path, different, "")
-			require.ErrorContains(t, err, "different source, target or Topic filter")
+			_, err := OpenCandidateQueue(t.Context(), path, different)
+			require.ErrorContains(t, err, "different source, target or Issue filter")
 		})
 	}
-}
-
-func TestCandidateQueueImportsLegacyPendingBeforeRescan(t *testing.T) {
-	for _, transition := range []struct {
-		legacy string
-		modern string
-	}{{"create", IntentResultUnknown}, {"metadata", IntentAcknowledged}} {
-		t.Run(transition.legacy, func(t *testing.T) {
-			ctx := t.Context()
-			dir := t.TempDir()
-			path := filepath.Join(dir, "exporter.sqlite")
-			legacyPath := filepath.Join(dir, "original.json")
-			legacy := `{"version":2,"coreId":"source","target":{"workspaceId":"workspace","projectId":"project"},
-"topicSince":"2026-12-04T00:00:00Z","topicCursor":"opaque","topicUpper":"2026-12-04T00:00:02Z",
-"issueSince":"2026-12-04T00:00:00Z","pending":{"key":"source/issue/a%2Fb","kind":"issue","phase":"` + transition.legacy + `"}}`
-			require.NoError(t, os.WriteFile(legacyPath, []byte(legacy), 0o600))
-			binding := discoveryTestBinding()
-			queue, err := OpenCandidateQueue(ctx, path, binding, legacyPath)
-			require.NoError(t, err)
-			t.Cleanup(func() {
-				if queue != nil {
-					_ = queue.Close()
-				}
-			})
-			for _, kind := range []string{TopicCandidate, IssueCandidate} {
-				checkpoint, err := queue.checkpoint(ctx, kind)
-				require.NoError(t, err)
-				require.Equal(t, discoveryCheckpoint{since: discoveryInitialSince}, checkpoint)
-			}
-
-			original, err := os.ReadFile(legacyPath)
-			require.NoError(t, err)
-			require.Equal(t, legacy, string(original))
-			_, err = lockQueuePath(legacyPath)
-			require.Error(t, err)
-
-			now := time.Now().Add(time.Hour)
-			claim := claimDiscoveryCandidate(t, queue, now)
-			require.Equal(t, CandidateKey{Kind: IssueCandidate, ID: "a/b"}, claim.CandidateKey)
-			require.Equal(t, WriteIntent{Kind: CardWrite, Phase: transition.modern}, claim.Intent)
-			require.NoError(t, queue.SetIntent(ctx, claim, WriteIntent{}))
-			removed, err := queue.Complete(ctx, *claim, time.Time{})
-			require.NoError(t, err)
-			require.True(t, removed)
-			require.NoError(t, queue.Close())
-
-			queue, err = OpenCandidateQueue(ctx, path, binding, legacyPath)
-			require.NoError(t, err)
-			requireNoDueCandidate(t, queue, now)
-			require.NoError(t, queue.Close())
-
-			require.NoError(t, os.WriteFile(legacyPath, append(original, '\n'), 0o600))
-			_, err = OpenCandidateQueue(ctx, path, binding, legacyPath)
-			require.ErrorContains(t, err, "differs from the original import")
-		})
-	}
-}
-
-func TestCandidateQueueRejectsLegacyPendingWithWrongTarget(t *testing.T) {
-	dir := t.TempDir()
-	legacyPath := filepath.Join(dir, "original.json")
-	require.NoError(t, os.WriteFile(legacyPath, []byte(`{"version":2,"coreId":"source",
-"target":{"workspaceId":"workspace","projectId":"another"},"pending":{"key":"source/topic/t","phase":"create"}}`), 0o600))
-	_, err := OpenCandidateQueue(t.Context(), filepath.Join(dir, "exporter.sqlite"), discoveryTestBinding(), legacyPath)
-	require.ErrorContains(t, err, "different target")
 }

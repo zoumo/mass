@@ -53,7 +53,7 @@ func TestReadAllowedHostsHTTP(t *testing.T) {
 		{name: "allowed IPv4 GET", method: http.MethodGet, path: readPath, host: allowedIPv4, want: http.StatusOK},
 		{name: "allowed IPv6 GET", method: http.MethodGet, path: readPath, host: allowedIPv6, want: http.StatusOK},
 		{name: "allowed HEAD", method: http.MethodHead, path: readPath, host: allowed, want: http.StatusOK},
-		{name: "allowed Core read", method: http.MethodGet, path: "/apis/core/v1/topics", host: allowed, origin: "http://" + allowed, fetchSite: "same-origin", want: http.StatusOK},
+		{name: "allowed Core read", method: http.MethodGet, path: "/apis/core/v1/issues", host: allowed, origin: "http://" + allowed, fetchSite: "same-origin", want: http.StatusOK},
 		{name: "operator evidence requires the direct Core host", method: http.MethodGet, path: "/apis/core/v1/session-bindings/example/runtime-evidence", host: allowed, want: http.StatusForbidden},
 		{name: "numeric GET", method: http.MethodGet, path: readPath, want: http.StatusOK},
 		{name: "numeric POST", method: http.MethodPost, path: readPath, want: http.StatusMethodNotAllowed},

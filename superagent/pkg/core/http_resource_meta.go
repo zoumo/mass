@@ -21,7 +21,7 @@ const (
 var metaNamespace = regexp.MustCompile(metaNamespacePattern)
 
 func (s *Server) registerResourceMeta(api *httpAPI) {
-	for _, resource := range []struct{ table, name string }{{"topics", "Topic"}, {"issues", "Issue"}} {
+	for _, resource := range []struct{ table, name string }{{"issues", "Issue"}, {"tickets", "Ticket"}} {
 		for _, method := range []string{http.MethodGet, http.MethodPut} {
 			op := huma.Operation{
 				Method: method, Path: coreResourcePrefix + resource.table + "/{id}/meta/{namespace}",

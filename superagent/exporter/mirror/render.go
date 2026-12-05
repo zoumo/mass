@@ -21,7 +21,7 @@ type Resource struct {
 	UpdatedAt string `json:"updatedAt"`
 }
 
-type Topic struct {
+type Issue struct {
 	Resource
 	Description  string        `json:"description"`
 	Goal         string        `json:"goal"`
@@ -45,9 +45,9 @@ type Cancellation struct {
 	At     string `json:"at"`
 }
 
-type Issue struct {
+type Ticket struct {
 	Resource
-	TopicID      string        `json:"topicId"`
+	IssueID      string        `json:"issueId"`
 	Goal         string        `json:"goal"`
 	GoalRevision int           `json:"goalRevision"`
 	Blockers     []Blocker     `json:"blockers"`
@@ -57,10 +57,10 @@ type Issue struct {
 }
 
 type Blocker struct {
-	Kind              string    `json:"kind"`
-	Reason            string    `json:"reason"`
-	DependencyIssueID string    `json:"dependencyIssueId"`
-	Resolution        *struct{} `json:"resolution"`
+	Kind               string    `json:"kind"`
+	Reason             string    `json:"reason"`
+	DependencyTicketID string    `json:"dependencyTicketId"`
+	Resolution         *struct{} `json:"resolution"`
 }
 
 type Report struct {
@@ -87,64 +87,70 @@ type Renderer struct {
 	DetailBaseURL string
 }
 
-// SourceKey retains the source identity used by existing cards and metadata.
+// SourceKey uses a distinct namespace for the Issue/Ticket model.
 func SourceKey(coreID, kind, id string) string {
-	return url.PathEscape(coreID) + "/" + kind + "/" + url.PathEscape(id)
+	return "issue-ticket-v1/" + url.PathEscape(coreID) + "/" + kind + "/" + url.PathEscape(id)
 }
 
 func cardMarker(key string) string {
 	return "<!-- superagent-export:" + key + " -->"
 }
 
+// HasSourceMarker checks the exact first line written on an exporter card.
+func HasSourceMarker(description, key string) bool {
+	line, _, _ := strings.Cut(description, "\n")
+	return line == cardMarker(key)
+}
+
 func reportMarker(reportID string) string {
 	return "<!-- superagent-report:" + url.PathEscape(reportID) + " -->"
 }
 
-func (r Renderer) Topic(topic Topic) (Card, error) {
-	card, body, err := r.card("topic", topic.Resource, "")
+func (r Renderer) Issue(issue Issue) (Card, error) {
+	card, body, err := r.card("issue", issue.Resource, "")
 	if err != nil {
 		return Card{}, err
 	}
-	section(body, "描述", topic.Description)
-	section(body, "目标", topic.Goal)
+	section(body, "描述", issue.Description)
+	section(body, "目标", issue.Goal)
 	var links []string
 	seen := make(map[string]bool)
-	for _, pr := range topic.PullRequests {
+	for _, pr := range issue.PullRequests {
 		if safeURL(pr.CanonicalURL) && !seen[pr.CanonicalURL] {
 			links = append(links, "<"+pr.CanonicalURL+">")
 			seen[pr.CanonicalURL] = true
 		}
 	}
 	writeList(body, "已登记 PR", links)
-	writeLifecycle(body, topic.Completion, topic.Cancellation)
+	writeLifecycle(body, issue.Completion, issue.Cancellation)
 	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
 	return card, nil
 }
 
-func (r Renderer) Issue(issue Issue, parentID string) (Card, error) {
-	if issue.TopicID == "" || parentID == "" {
-		return Card{}, errors.New("render Issue requires a source Topic and target parent")
+func (r Renderer) Ticket(ticket Ticket, parentID string) (Card, error) {
+	if ticket.IssueID == "" || parentID == "" {
+		return Card{}, errors.New("render Ticket requires a source Issue and target parent")
 	}
-	card, body, err := r.card("issue", issue.Resource, issue.TopicID)
+	card, body, err := r.card("ticket", ticket.Resource, ticket.IssueID)
 	if err != nil {
 		return Card{}, err
 	}
 	card.ParentID = parentID
-	fact(body, "需求版本", strconv.Itoa(issue.GoalRevision))
-	section(body, "当前需求", issue.Goal)
+	fact(body, "需求版本", strconv.Itoa(ticket.GoalRevision))
+	section(body, "当前需求", ticket.Goal)
 	var blockers []string
-	for _, blocker := range issue.Blockers {
+	for _, blocker := range ticket.Blockers {
 		if blocker.Resolution != nil {
 			continue
 		}
 		label := safeMarkdown(blocker.Kind)
-		if blocker.DependencyIssueID != "" {
-			label += " · 依赖 " + safeMarkdown(blocker.DependencyIssueID)
+		if blocker.DependencyTicketID != "" {
+			label += " · 依赖 " + safeMarkdown(blocker.DependencyTicketID)
 		}
 		blockers = append(blockers, label+"\n"+safeMarkdown(blocker.Reason))
 	}
 	writeList(body, "未解阻塞与依赖", blockers)
-	writeLifecycle(body, issue.Completion, issue.Cancellation)
+	writeLifecycle(body, ticket.Completion, ticket.Cancellation)
 	card.Description = bounded(body.String(), cardBodyLimit, "\n\n[正文已截断]\n")
 	return card, nil
 }
@@ -166,7 +172,7 @@ func (r Renderer) card(kind string, source Resource, parent string) (Card, *stri
 	body := &strings.Builder{}
 	body.WriteString(cardMarker(key) + "\n\n")
 	fact(body, "源 ID", source.ID)
-	fact(body, "父 Topic ID", parent)
+	fact(body, "父 Issue ID", parent)
 	fact(body, "Core 状态", source.Status)
 	fact(body, "创建时间", source.CreatedAt)
 	fact(body, "更新时间", source.UpdatedAt)

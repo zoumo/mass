@@ -23,7 +23,7 @@ Each burst finishes before the next starts. The pressure phases double and
 quadruple the base concurrency while the MASS peer rejects Router input with
 `resource_exhausted` and `session_delivery_overloaded`. Core must keep the
 accepted Messages and their unsettled Internal Events visible. A probe to an
-independent Topic must reach `sent` during pressure. At downshift, the peer
+independent Issue must reach `sent` during pressure. At downshift, the peer
 accepts Router input again and the load returns to the base concurrency. The
 test verifies every accepted Message by its source identity, every settled
 event by its original ID, and each accepted delivery against the peer's record.
@@ -43,7 +43,7 @@ burst counts when comparing runs.
 
 | Test | ISTQB level | Non-functional goal and execution |
 | --- | --- | --- |
-| `TestTriggerDispatchPressure` | Component Integration Testing | Reliability under a bounded rejection. The regular offline race suite checks concurrent admission, Topic isolation, backlog settlement, and recovery. |
+| `TestTriggerDispatchPressure` | Component Integration Testing | Reliability under a bounded rejection. The regular offline race suite checks concurrent admission, Issue isolation, backlog settlement, and recovery. |
 | `superagent:test:perf` | Component Integration Testing | Performance efficiency and reliability under a repeatable workload. Run separately from the PR correctness suite. |
 | EventStore scale acceptance and `massd:test:perf` | Component Testing and System Testing, respectively | EventStore scale and recovery, plus massd throughput, latency, pressure, and recovery with a controlled native peer. See the [massd performance guide](../../massd/docs/performance.md). |
 

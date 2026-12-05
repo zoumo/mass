@@ -1,5 +1,5 @@
 .router-panel { overflow: hidden }
-.router-limit, .router-panel .list-footer, .router-topic, .router-history-heading a, .router-original button { display: inline-flex; align-items: center; gap: 6px }
+.router-limit, .router-panel .list-footer, .router-issue, .router-history-heading a, .router-original button { display: inline-flex; align-items: center; gap: 6px }
 .router-limit, .router-muted, .router-time, .router-facts dt { color: var(--muted); font-size: 12px }
 .router-limit select { color: var(--text); background: #102034; border: 1px solid #37516a; border-radius: 6px; padding: 4px 8px }
 .router-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(82px, .32fr) minmax(0, 1.05fr) minmax(110px, .45fr); gap: 18px; padding: 13px 20px; align-items: start }
@@ -18,9 +18,9 @@
 .router-outcome.pending { color: #fcd34d; border-color: #6c5627; background: #292315 }
 .router-outcome.routed { color: #92e6bf; border-color: #305d4d; background: #112a25 }
 .router-reasons { display: grid; align-content: start; gap: 6px; font-size: 13px }
-.router-topic { color: #9be4b5; overflow-wrap: anywhere; max-width: 100% }
-.router-topic svg, .router-original svg { flex-shrink: 0 }
-.router-topic:hover, .router-history-heading a:hover, .router-original button:hover { text-decoration: underline }
+.router-issue { color: #9be4b5; overflow-wrap: anywhere; max-width: 100% }
+.router-issue svg, .router-original svg { flex-shrink: 0 }
+.router-issue:hover, .router-history-heading a:hover, .router-original button:hover { text-decoration: underline }
 .router-brief > span { color: #d4deec }
 .router-time time { color: #d0dded; font-variant-numeric: tabular-nums }
 .router-history { padding: 0 20px 18px clamp(20px, 3.3vw, 52px) }

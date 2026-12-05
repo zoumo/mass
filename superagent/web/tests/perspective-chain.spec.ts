@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { fixtureOrigin } from './endpoints.mjs'
 
-type Issue = { id: string; title: string; topicId: string; materials: { messageId?: string }[] }
+type Ticket = { id: string; title: string; issueId: string; materials: { messageId?: string }[] }
 
 for (const [size, width, height] of [
   ['desktop', 1380, 920],
   ['narrow', 390, 844],
 ] as const) {
-  test(`follow one persisted message through Router, Topic, Issue and back to its material (${size})`, async ({
+  test(`follow one persisted message through Router, Issue, Ticket and back to its material (${size})`, async ({
     page,
     context,
     request,
@@ -16,10 +16,10 @@ for (const [size, width, height] of [
     const get = async (path: string) => (await request.get(endpoint + '/apis/core/v1/' + path)).json()
     const messages = (await get('trigger-messages?limit=200')).items
     const msg = messages.find((m: { sourceMessageId: string }) => m.sourceMessageId === 'observer-path-rerouted')
-    const topic = (await get('topics')).items.find((t: { title: string }) => t.title === '发布准备')
-    const issues: Issue[] = (await get('issues?messageId=' + msg.id)).items
-    const issue = issues.find((i) => i.topicId === topic.id)!
-    expect(issue.materials.some((m) => m.messageId === msg.id)).toBe(true)
+    const issue = (await get('issues')).items.find((t: { title: string }) => t.title === '发布准备')
+    const tickets: Ticket[] = (await get('tickets?messageId=' + msg.id)).items
+    const ticket = tickets.find((i) => i.issueId === issue.id)!
+    expect(ticket.materials.some((m) => m.messageId === msg.id)).toBe(true)
     const methods = new Set<string>()
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
@@ -56,7 +56,7 @@ for (const [size, width, height] of [
       .getByRole('link', { name: /发布前检查/ })
       .click()
     const graph = page.getByRole('region', { name: '消息路径' })
-    await expect(graph.getByRole('button', { name: 'Topic 发布准备' }).first()).toBeVisible()
+    await expect(graph.getByRole('button', { name: 'Issue 发布准备' }).first()).toBeVisible()
     await page.evaluate(() => scrollTo(0, 0))
     await capture('message')
     const edge = graph.locator('[data-event-id]').first()
@@ -82,36 +82,36 @@ for (const [size, width, height] of [
     await expect(router.getByRole('heading', { name: '路由事件记录' })).toBeVisible()
     await router.locator('.router-toggle').scrollIntoViewIfNeeded()
     await capture('router')
-    await router.locator('.router-reasons').getByRole('link', { name: topic.title, exact: true }).click()
-    const topicView = page.getByRole('article', { name: '当前 Topic' })
-    await expect(topicView.getByRole('heading', { name: topic.title, exact: true })).toBeVisible()
-    await topicView
+    await router.locator('.router-reasons').getByRole('link', { name: issue.title, exact: true }).click()
+    const issueView = page.getByRole('article', { name: '当前 Issue' })
+    await expect(issueView.getByRole('heading', { name: issue.title, exact: true })).toBeVisible()
+    await issueView
       .getByRole('navigation', { name: '筛选活动' })
-      .getByRole('link', { name: 'Issue', exact: true })
+      .getByRole('link', { name: 'Ticket', exact: true })
       .click()
-    await verifyCopy(topicView)
-    const topicURL = page.url()
+    await verifyCopy(issueView)
+    const issueURL = page.url()
     await page.goBack()
     await page.goBack()
     await expect(page).toHaveURL(routerURL)
     await page.goForward()
     await page.goForward()
-    await expect(page).toHaveURL(topicURL)
-    await expect(topicView.locator('.topic-feed > li').first()).toBeVisible()
-    await page.evaluate(() => scrollTo(0, 0))
-    await capture('topic')
-    await topicView.getByRole('link', { name: '所属 Issue' }).click()
-    await page
-      .getByRole('complementary')
-      .getByRole('link', { name: new RegExp(issue.title) })
-      .click()
-    const issueView = page.getByRole('article', { name: '当前 Issue' })
-    await expect(issueView.getByRole('heading', { name: issue.title })).toBeVisible()
+    await expect(page).toHaveURL(issueURL)
+    await expect(issueView.locator('.issue-feed > li').first()).toBeVisible()
     await page.evaluate(() => scrollTo(0, 0))
     await capture('issue')
-    await verifyCopy(issueView)
-    await issueView.getByText('来源材料', { exact: false }).first().click()
-    const material = issueView.getByRole('link', { name: '发布前检查', exact: true })
+    await issueView.getByRole('link', { name: '所属 Ticket' }).click()
+    await page
+      .getByRole('complementary')
+      .getByRole('link', { name: new RegExp(ticket.title) })
+      .click()
+    const ticketView = page.getByRole('article', { name: '当前 Ticket' })
+    await expect(ticketView.getByRole('heading', { name: ticket.title })).toBeVisible()
+    await page.evaluate(() => scrollTo(0, 0))
+    await capture('ticket')
+    await verifyCopy(ticketView)
+    await ticketView.getByText('来源材料', { exact: false }).first().click()
+    const material = ticketView.getByRole('link', { name: '发布前检查', exact: true })
     await expect(material).toHaveAttribute('href', new RegExp(msg.id))
     await material.click()
     await page.getByText('查看全文', { exact: true }).click()
@@ -132,8 +132,8 @@ for (const width of [1380, 390]) {
     for (const [tab, region] of [
       ['Message', '消息路径'],
       ['Router', 'Router 处理流程'],
-      ['Topic', 'Topic 活动流程'],
-      ['Issue', 'Issue 进展流程'],
+      ['Issue', 'Issue 活动流程'],
+      ['Ticket', 'Ticket 进展流程'],
     ]) {
       await tabs.getByRole('link', { name: tab, exact: true }).click()
       await expect(page).toHaveURL(`${endpoint}/console/${tab.toLowerCase()}`)

@@ -46,7 +46,7 @@ type ReplyRequest struct {
 }
 
 type BlockerRef struct {
-	IssueID   string `json:"issueId"`
+	TicketID  string `json:"ticketId"`
 	BlockerID string `json:"blockerId"`
 }
 
@@ -71,8 +71,8 @@ type OutboxReceipt struct {
 }
 
 func (s *Store) reply(ctx context.Context, b SessionBinding, req ReplyRequest) (_ json.RawMessage, retErr error) {
-	if b.Role != "router" && b.Role != "topic" {
-		return nil, problem("forbidden", "only Router and Topic can reply")
+	if b.Role != "router" && b.Role != "issue" {
+		return nil, problem("forbidden", "only Router and Issue can reply")
 	}
 	ctx, finish := s.telemetry.startOperation(ctx, "outbox.enqueue", b.Role)
 	outcome := "queued"
@@ -170,7 +170,7 @@ func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, req ReplyReq
 		query += " AND id=?"
 		args = append(args, req.MessageID)
 	}
-	if b.Role == "topic" {
+	if b.Role == "issue" {
 		scope, scopeArgs, err := scopeSQL("messages", &b)
 		if err != nil {
 			return message, err
@@ -196,8 +196,8 @@ func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, req ReplyReq
 	var body []byte
 	err := tx.QueryRowContext(ctx, query+" ORDER BY accepted_at,seq LIMIT 1", args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
-		if b.Role == "topic" && req.MessageID != "" {
-			return message, problem("forbidden", "Message is outside current Topic")
+		if b.Role == "issue" && req.MessageID != "" {
+			return message, problem("forbidden", "Message is outside current Issue")
 		}
 		return message, problem("not_found", "no reply Message in the requested scope")
 	}
@@ -208,18 +208,18 @@ func replyTarget(ctx context.Context, tx *sql.Tx, b SessionBinding, req ReplyReq
 }
 
 func validateBlockerReply(ctx context.Context, tx *sql.Tx, b SessionBinding, ref BlockerRef) error {
-	if b.Role != "topic" {
-		return problem("forbidden", "only Topic can attach a blocker to a reply")
+	if b.Role != "issue" {
+		return problem("forbidden", "only Issue can attach a blocker to a reply")
 	}
-	if ref.IssueID == "" || ref.BlockerID == "" {
-		return problem("invalid_argument", "blockerRef requires issueId and blockerId")
+	if ref.TicketID == "" || ref.BlockerID == "" {
+		return problem("invalid_argument", "blockerRef requires ticketId and blockerId")
 	}
-	issue, err := topicIssue(ctx, tx, b, ref.IssueID)
+	ticket, err := issueTicket(ctx, tx, b, ref.TicketID)
 	if err != nil {
 		return err
 	}
-	for _, blocker := range issue.Blockers {
-		if blocker.ID == ref.BlockerID && blocker.Kind == "human" && !terminal(issue.Status) {
+	for _, blocker := range ticket.Blockers {
+		if blocker.ID == ref.BlockerID && blocker.Kind == "human" && !terminal(ticket.Status) {
 			return nil
 		}
 	}

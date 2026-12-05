@@ -32,15 +32,15 @@ func TestResourceMetaSurvivesMigrationAndRestart(t *testing.T) {
 	legacy, err := sql.Open("sqlite", filepath.Join(config.DataDir, "core.sqlite"))
 	require.NoError(t, err)
 	const stamp = "2026-01-01T00:00:00.000000000Z"
-	_, err = legacy.ExecContext(ctx, schema+queryIndexSchema+`
+	_, err = legacy.ExecContext(ctx, issueTicketSchema+`
 PRAGMA application_id=1398096210;
-PRAGMA user_version=31;
-INSERT INTO topics(seq,created_at,updated_at,body,creation_key,creation_digest) VALUES
- (1,'`+stamp+`','`+stamp+`','{"id":"mass-t1","revision":7,"updatedAt":"`+stamp+`"}','t1',''),
- (2,'`+stamp+`','`+stamp+`','{"id":"mass-t2","revision":3,"updatedAt":"`+stamp+`"}','t2','');
-INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creation_digest) VALUES
- ('mass-t1',1,'`+stamp+`','`+stamp+`','{"id":"mass-t1-i1","topicId":"mass-t1","revision":8,"updatedAt":"`+stamp+`"}','i1',''),
- ('mass-t1',2,'`+stamp+`','`+stamp+`','{"id":"mass-t1-i2","topicId":"mass-t1","revision":4,"updatedAt":"`+stamp+`"}','i2','');
+PRAGMA user_version=32;
+INSERT INTO issues(seq,created_at,body,creation_key,creation_digest) VALUES
+ (1,'`+stamp+`','{"id":"mass-i1","revision":7,"updatedAt":"`+stamp+`"}','t1',''),
+ (2,'`+stamp+`','{"id":"mass-i2","revision":3,"updatedAt":"`+stamp+`"}','t2','');
+INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest) VALUES
+ ('mass-i1',1,'`+stamp+`','{"id":"mass-i1-t1","issueId":"mass-i1","revision":8,"updatedAt":"`+stamp+`"}','i1',''),
+ ('mass-i1',2,'`+stamp+`','{"id":"mass-i1-t2","issueId":"mass-i1","revision":4,"updatedAt":"`+stamp+`"}','i2','');
 `)
 	require.NoError(t, err)
 	require.NoError(t, legacy.Close())
@@ -62,7 +62,7 @@ INSERT INTO issues(topic_id,number,created_at,updated_at,body,creation_key,creat
 	require.NoError(t, err)
 
 	resources := []struct{ collection, id, sibling string }{
-		{"topics", "mass-t1", "mass-t2"}, {"issues", "mass-t1-i1", "mass-t1-i2"},
+		{"issues", "mass-i1", "mass-i2"}, {"tickets", "mass-i1-t1", "mass-i1-t2"},
 	}
 	for _, resource := range resources {
 		t.Run(resource.collection, func(t *testing.T) {
@@ -149,9 +149,9 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 	s := &Server{store: store, credentials: instanceCredentials{adminToken: token, triggerToken: "test-trigger"}}
 	server := httptest.NewServer(s.newHTTPAPI().router)
 	t.Cleanup(server.Close)
-	const object = APIPrefix + "/topics/mass-t1/meta/"
+	const object = APIPrefix + "/issues/mass-i1/meta/"
 	const metadata = object + "workflow"
-	_, err = store.db.ExecContext(ctx, `INSERT INTO topics(created_at,body,creation_key,creation_digest) VALUES(?, '{}','topic','')`, now())
+	_, err = store.db.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest) VALUES(?, '{}','issue','')`, now())
 	require.NoError(t, err)
 
 	for _, tc := range []struct {
@@ -161,8 +161,8 @@ func TestResourceMetaRejectsUnauthorizedAndInvalidRequests(t *testing.T) {
 		{"unauthenticated_read", http.MethodGet, metadata, "", "", 401},
 		{"unauthenticated_write", http.MethodPut, metadata, "", "{}", 401},
 		{"trigger_credential", http.MethodPut, metadata, "test-trigger", "{}", 401},
-		{"missing_record_read", http.MethodGet, APIPrefix + "/issues/mass-t1-i1/meta/workflow", token, "", 404},
-		{"missing_record_write", http.MethodPut, APIPrefix + "/topics/mass-t99/meta/workflow", token, "{}", 404},
+		{"missing_record_read", http.MethodGet, APIPrefix + "/tickets/mass-i1-t1/meta/workflow", token, "", 404},
+		{"missing_record_write", http.MethodPut, APIPrefix + "/issues/mass-i99/meta/workflow", token, "{}", 404},
 		{"invalid_namespace", http.MethodPut, object + "a.b", token, "{}", 400},
 		{"namespace_too_long", http.MethodGet, object + strings.Repeat("a", 65), token, "", 400},
 		{"json_null", http.MethodPut, metadata, token, "null", 400},

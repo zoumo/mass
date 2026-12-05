@@ -23,7 +23,7 @@ const (
 )
 
 type ScheduledTaskOwner struct {
-	Type string `json:"type" enum:"topic"`
+	Type string `json:"type" enum:"issue"`
 	ID   string `json:"id"`
 }
 
@@ -92,7 +92,7 @@ type scheduledTaskRecord struct {
 	ScheduledTask
 	seq             int64
 	anchor          time.Time
-	topicGeneration int
+	issueGeneration int
 	deletedAt       *string
 }
 
@@ -110,7 +110,7 @@ func queryScheduledTask(ctx context.Context, query *coreent.ScheduledTaskSelect)
 func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, filters ...predicate.ScheduledTask) (scheduledTaskRecord, error) {
 	var task scheduledTaskRecord
 	row, err := queryScheduledTask(ctx, tasks.Query().Where(filters...).
-		Select(scheduledtask.FieldBody, scheduledtask.FieldScheduleAnchor, scheduledtask.FieldTopicGeneration))
+		Select(scheduledtask.FieldBody, scheduledtask.FieldScheduleAnchor, scheduledtask.FieldIssueGeneration))
 	if err != nil {
 		return task, err
 	}
@@ -121,14 +121,14 @@ func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, 
 	if err != nil {
 		return task, storageError()
 	}
-	task.seq, task.topicGeneration = row.ID, row.TopicGeneration
+	task.seq, task.issueGeneration = row.ID, row.IssueGeneration
 	return task, nil
 }
 
 func readScheduledTaskBody(ctx context.Context, tx *sql.Tx, id string, binding *SessionBinding) (json.RawMessage, error) {
 	query := entClientForTx(tx).ScheduledTask.Query().Where(scheduledtask.BusinessIDEQ(id), scheduledtask.DeletedAtIsNil())
 	if binding != nil {
-		query.Where(scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeTopic), scheduledtask.OwnerIDEQ(binding.OwnerID))
+		query.Where(scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeIssue), scheduledtask.OwnerIDEQ(binding.OwnerID))
 	}
 	row, err := queryScheduledTask(ctx, query.Select(scheduledtask.FieldBody))
 	if err != nil {
@@ -203,21 +203,21 @@ func createScheduledTask(r CreateScheduledTaskRequest) workMutation {
 			anchor: at,
 		}
 		if b.Role != "operator" {
-			topic, err := currentTopic(ctx, tx, b)
+			issue, err := currentIssue(ctx, tx, b)
 			if err != nil {
 				return nil, err
 			}
-			task.Owner = &ScheduledTaskOwner{Type: "topic", ID: topic.ID}
-			task.topicGeneration = topic.LifecycleGeneration
+			task.Owner = &ScheduledTaskOwner{Type: "issue", ID: issue.ID}
+			task.issueGeneration = issue.LifecycleGeneration
 		}
 		body, err := json.Marshal(task.ScheduledTask)
 		if err != nil {
 			return nil, storageError()
 		}
-		create := tasks.Create().SetTopicGeneration(task.topicGeneration).SetCreatedAt(task.CreatedAt).
+		create := tasks.Create().SetIssueGeneration(task.issueGeneration).SetCreatedAt(task.CreatedAt).
 			SetScheduleAnchor(task.CreatedAt).SetBody(body).SetCreationKey(key).SetCreationDigest(digest)
 		if task.Owner != nil {
-			create.SetOwnerType(scheduledtask.OwnerTypeTopic).SetOwnerID(task.Owner.ID)
+			create.SetOwnerType(scheduledtask.OwnerTypeIssue).SetOwnerID(task.Owner.ID)
 		}
 		row, err := create.Save(ctx)
 		if err != nil {
@@ -242,7 +242,7 @@ func scheduledTaskForChange(ctx context.Context, tasks *coreent.ScheduledTaskCli
 	if b.Role == "operator" {
 		filters = append(filters, scheduledtask.OwnerTypeIsNil())
 	} else {
-		filters = append(filters, scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeTopic), scheduledtask.OwnerIDEQ(b.OwnerID))
+		filters = append(filters, scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeIssue), scheduledtask.OwnerIDEQ(b.OwnerID))
 	}
 	task, err := readScheduledTask(ctx, tasks, filters...)
 	if err != nil {
@@ -318,8 +318,8 @@ func deleteScheduledTask(r ScheduledTaskRevision) workMutation {
 		if err != nil {
 			return nil, err
 		}
-		if b.Role == "topic" {
-			if _, err := currentTopic(ctx, tx, b); err != nil {
+		if b.Role == "issue" {
+			if _, err := currentIssue(ctx, tx, b); err != nil {
 				return nil, err
 			}
 		}
@@ -338,12 +338,12 @@ func (t *scheduledTaskRecord) checkOwner(ctx context.Context, tx *sql.Tx) error 
 	if t.Owner == nil {
 		return nil
 	}
-	topic, err := readTopic(ctx, tx, t.Owner.ID)
+	issue, err := readIssue(ctx, tx, t.Owner.ID)
 	if err != nil {
 		return err
 	}
-	if topic.Status != "active" || topic.LifecycleGeneration != t.topicGeneration {
-		return problem("failed_precondition", "ScheduledTask owner is outside its active Topic lifecycle")
+	if issue.Status != "active" || issue.LifecycleGeneration != t.issueGeneration {
+		return problem("failed_precondition", "ScheduledTask owner is outside its active Issue lifecycle")
 	}
 	return nil
 }
@@ -356,20 +356,20 @@ func (s *Store) scheduledTaskExists(ctx context.Context, id string) (bool, error
 	return exists, nil
 }
 
-func closeTopicScheduledTasks(ctx context.Context, tx *sql.Tx, topicID string, generation int, at string) error {
+func closeIssueScheduledTasks(ctx context.Context, tx *sql.Tx, issueID string, generation int, at string) error {
 	// Let SQLite patch each matching body and recompute the generated columns
 	// in one statement while keeping other JSON members intact.
 	if _, err := tx.ExecContext(ctx, `UPDATE scheduled_tasks SET body=json_remove(
  json_set(body,'$.status','completed','$.updatedAt',?), '$.nextRunAt')
- WHERE owner_type='topic' AND owner_id=? AND topic_generation=? AND deleted_at IS NULL AND status IN ('active','paused')`,
-		at, topicID, generation); err != nil {
+ WHERE owner_type='issue' AND owner_id=? AND issue_generation=? AND deleted_at IS NULL AND status IN ('active','paused')`,
+		at, issueID, generation); err != nil {
 		return storageError()
 	}
 	// A task can be deleted or have finished scheduling while its Message is still in flight.
 	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status='superseded'
  WHERE status IN ('pending','dispatching') AND event_id IN (
  SELECT m.body->>'$.eventId' FROM scheduled_tasks t JOIN trigger_messages m ON m.scheduled_task_id=t.id
- WHERE t.owner_type='topic' AND t.owner_id=? AND t.topic_generation=?)`, topicID, generation); err != nil {
+ WHERE t.owner_type='issue' AND t.owner_id=? AND t.issue_generation=?)`, issueID, generation); err != nil {
 		return storageError()
 	}
 	return nil

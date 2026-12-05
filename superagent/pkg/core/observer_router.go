@@ -25,19 +25,19 @@ WITH ranked AS (
 SELECT json_object(
  'id',p.message_id,'text',p.preview,'source',p.source,'state',p.routing_state,
  'activityAt',p.created_at,'activityId',p.event_id,'activityKind',a.kind,'returnedEventId',a.returned_event_id,
- 'activityReason',substr(json_extract(a.body,'$'),1,240),'activityTopicId',a.topic_id,
- 'activityTopicTitle',json_extract(t.body,'$.title'),
- 'targets',json((SELECT json_group_array(json_object('id',d.event_id,'topicId',d.topic_id,
+ 'activityReason',substr(json_extract(a.body,'$'),1,240),'activityIssueId',a.issue_id,
+ 'activityIssueTitle',json_extract(t.body,'$.title'),
+ 'targets',json((SELECT json_group_array(json_object('id',d.event_id,'issueId',d.issue_id,
  'title',json_extract(target.body,'$.title'),'reason',substr(json_extract(d.body,'$'),1,240)) ORDER BY d.created_at,d.seq)
- FROM routing_events d LEFT JOIN topics target ON target.id=d.topic_id
+ FROM routing_events d LEFT JOIN issues target ON target.id=d.issue_id
  WHERE d.message_id=p.message_id AND ` + activeRoute + `))),
  p.created_at,p.message_id
 FROM page p JOIN routing_events a ON a.event_id=p.event_id
-LEFT JOIN topics t ON t.id=a.topic_id
+LEFT JOIN issues t ON t.id=a.issue_id
 ORDER BY p.created_at DESC,p.message_id DESC`
 
 func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest) (Page, error) {
-	if q.Limit < 1 || q.Limit > 200 || q.ThreadID != "" || q.IssueID != "" || q.TopicID != "" {
+	if q.Limit < 1 || q.Limit > 200 || q.ThreadID != "" || q.TicketID != "" || q.IssueID != "" {
 		return Page{}, problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
 	}
 	c := cursor{Kind: "router-messages", Parent: q.MessageID, Newest: true}

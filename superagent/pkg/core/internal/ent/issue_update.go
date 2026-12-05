@@ -33,17 +33,24 @@ func (_u *IssueUpdate) SetBody(v []byte) *IssueUpdate {
 	return _u
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (_u *IssueUpdate) SetReportCreations(v string) *IssueUpdate {
-	_u.mutation.SetReportCreations(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_u *IssueUpdate) SetTicketNumber(v int64) *IssueUpdate {
+	_u.mutation.ResetTicketNumber()
+	_u.mutation.SetTicketNumber(v)
 	return _u
 }
 
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *IssueUpdate) SetNillableReportCreations(v *string) *IssueUpdate {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_u *IssueUpdate) SetNillableTicketNumber(v *int64) *IssueUpdate {
 	if v != nil {
-		_u.SetReportCreations(*v)
+		_u.SetTicketNumber(*v)
 	}
+	return _u
+}
+
+// AddTicketNumber adds value to the "ticket_number" field.
+func (_u *IssueUpdate) AddTicketNumber(v int64) *IssueUpdate {
+	_u.mutation.AddTicketNumber(v)
 	return _u
 }
 
@@ -94,8 +101,11 @@ func (_u *IssueUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
 	}
-	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
+	if value, ok := _u.mutation.TicketNumber(); ok {
+		_spec.SetField(issue.FieldTicketNumber, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedTicketNumber(); ok {
+		_spec.AddField(issue.FieldTicketNumber, field.TypeInt64, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -123,17 +133,24 @@ func (_u *IssueUpdateOne) SetBody(v []byte) *IssueUpdateOne {
 	return _u
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (_u *IssueUpdateOne) SetReportCreations(v string) *IssueUpdateOne {
-	_u.mutation.SetReportCreations(v)
+// SetTicketNumber sets the "ticket_number" field.
+func (_u *IssueUpdateOne) SetTicketNumber(v int64) *IssueUpdateOne {
+	_u.mutation.ResetTicketNumber()
+	_u.mutation.SetTicketNumber(v)
 	return _u
 }
 
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_u *IssueUpdateOne) SetNillableReportCreations(v *string) *IssueUpdateOne {
+// SetNillableTicketNumber sets the "ticket_number" field if the given value is not nil.
+func (_u *IssueUpdateOne) SetNillableTicketNumber(v *int64) *IssueUpdateOne {
 	if v != nil {
-		_u.SetReportCreations(*v)
+		_u.SetTicketNumber(*v)
 	}
+	return _u
+}
+
+// AddTicketNumber adds value to the "ticket_number" field.
+func (_u *IssueUpdateOne) AddTicketNumber(v int64) *IssueUpdateOne {
+	_u.mutation.AddTicketNumber(v)
 	return _u
 }
 
@@ -214,8 +231,11 @@ func (_u *IssueUpdateOne) sqlSave(ctx context.Context) (_node *Issue, err error)
 	if value, ok := _u.mutation.Body(); ok {
 		_spec.SetField(issue.FieldBody, field.TypeBytes, value)
 	}
-	if value, ok := _u.mutation.ReportCreations(); ok {
-		_spec.SetField(issue.FieldReportCreations, field.TypeString, value)
+	if value, ok := _u.mutation.TicketNumber(); ok {
+		_spec.SetField(issue.FieldTicketNumber, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedTicketNumber(); ok {
+		_spec.AddField(issue.FieldTicketNumber, field.TypeInt64, value)
 	}
 	_node = &Issue{config: _u.config}
 	_spec.Assign = _node.assignValues

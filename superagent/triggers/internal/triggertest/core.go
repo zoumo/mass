@@ -58,15 +58,15 @@ sessions:
     workspace: %q
     runtimeRef: test-runtime
     model: test-model
-  topic:
+  issue:
     runtimeRef: test-runtime
     model: test-model
-  issue:
+  ticket:
     templates:
       - name: default
         runtimeRef: test-runtime
         model: test-model
-        description: Fixture Issue template
+        description: Fixture Ticket template
 `, dataDir, FreeAddress(t),
 		"ws"+strings.TrimPrefix(unavailable.URL, "http")+"/jsonrpc", massdTokenFile, f.Dir))
 	f.StartCore(clock)
@@ -234,7 +234,7 @@ func CallRoleTool[T any](t *testing.T, endpoint, token, name string, arguments a
 type routingEvent struct {
 	Kind      string `json:"kind"`
 	Recipient struct {
-		TopicID string `json:"topic_id"`
+		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
 }
 

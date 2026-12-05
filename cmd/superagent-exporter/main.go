@@ -21,7 +21,7 @@ func main() {
 func newCommand() *cobra.Command {
 	var configPath, intervalOverride string
 	var once bool
-	root := &cobra.Command{Use: "superagent-exporter", Short: "Mirror Superagent Topics and Issues into Multica", SilenceUsage: true, SilenceErrors: true}
+	root := &cobra.Command{Use: "superagent-exporter", Short: "Mirror Superagent Issues and Tickets into Multica", SilenceUsage: true, SilenceErrors: true}
 	run := &cobra.Command{
 		Use: "run", Short: "Run one sync round or keep syncing", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
