@@ -52,7 +52,7 @@ func TestWatchdogProcess(t *testing.T) {
  '$.reopening',json_object('reason','Recheck the outcome','at',created_at))
  WHERE id='mass-i1-t9'`)
 	require.NoError(t, err)
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+core.APIPrefix+"/tickets/mass-i1-t9?view=summary", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+core.APIPrefix+"/tickets/mass-i1-t9?view=summary", http.NoBody)
 	require.NoError(t, err)
 	response, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
