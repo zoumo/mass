@@ -63,6 +63,8 @@ var (
 	errReportHistory = errors.New("invalid Core Report history or progress")
 )
 
+const candidatePersistTimeout = 5 * time.Second
+
 func failureCategory(err error) string {
 	var status coreStatusError
 	switch {
@@ -95,6 +97,8 @@ func failureCategory(err error) string {
 		return "pre_upgrade_create_requires_review"
 	case errors.Is(err, mirror.ErrCLIRoute):
 		return "multica_cli_server_changed_or_unavailable"
+	case errors.Is(err, mirror.ErrCLINotStarted):
+		return "multica_cli_not_started"
 	case errors.Is(err, mirror.ErrAmbiguous):
 		return "multica_ambiguous"
 	case errors.Is(err, mirror.ErrCommand):
@@ -148,7 +152,7 @@ func (r *reconciler) drain(ctx context.Context, cutoff time.Time) (roundResult, 
 		}
 		category := failureCategory(err)
 		// Record the retry even if a shutdown signal interrupted a mutation.
-		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), candidatePersistTimeout)
 		next, retryErr := r.queue.Retry(persist, *claim, time.Now(), stage, category)
 		cancel()
 		if retryErr != nil {
@@ -383,15 +387,18 @@ func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, ca
 	return remote, false, atStage("ack_card", r.queue.SetIntent(ctx, claim, intent))
 }
 
-// A route check failure occurs before executing the write, so this intent
-// can retry without treating the result as unknown.
+// Only failures that prove the write command never started allow another
+// attempt. Cancellation after launch does not provide that proof.
 func (r *reconciler) deferUnsent(ctx context.Context, claim *CandidateClaim, err error) error {
-	if !errors.Is(err, mirror.ErrCLIRoute) {
+	if !errors.Is(err, mirror.ErrCLIRoute) && !errors.Is(err, mirror.ErrCLINotStarted) {
 		return err
 	}
+	// Persist locally even if shutdown interrupted the CLI preflight.
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), candidatePersistTimeout)
+	defer cancel()
 	intent := claim.Intent
 	intent.Phase = IntentPrepared
-	return errors.Join(err, r.queue.SetIntent(ctx, claim, intent))
+	return errors.Join(err, r.queue.SetIntent(persist, claim, intent))
 }
 
 func (r *reconciler) enqueueChildren(ctx context.Context, issueID string, cutoff time.Time) error {

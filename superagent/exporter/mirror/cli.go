@@ -21,6 +21,7 @@ var (
 	ErrAmbiguous              = errors.New("multiple Multica objects have the same source identity")
 	ErrTarget                 = errors.New("target could not be confirmed")
 	ErrCLIRoute               = errors.New("server unavailable or changed in the Multica CLI. Check the selected profile with multica config show and restart")
+	ErrCLINotStarted          = errors.New("could not start the Multica CLI process")
 	ErrCommand                = errors.New("command failed")
 	ErrReceipt                = errors.New("invalid Multica receipt")
 	ErrSilentNotesUnavailable = errors.New("silent notes are unverified")
@@ -98,6 +99,11 @@ func runCLI(ctx context.Context, binary string, args []string, stdin string, env
 		}
 	}
 	stdout, err := command.Output()
+	if err != nil && command.Process == nil {
+		// Output can fail after launching the process. Only a missing process
+		// proves that the CLI could not have sent the request.
+		return nil, nil, errors.Join(ErrCLINotStarted, ctx.Err())
+	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -366,7 +372,7 @@ func (m *CLI) request(ctx context.Context, out any, stdin string, args ...string
 	if err != nil {
 		// CLI diagnostics can quote the payload and credentials. Keep them out of
 		// errors while preserving cancellation and deadline information.
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrCLINotStarted) {
 			return nil, fmt.Errorf("%s: %w", operation, err)
 		}
 		return stderr, fmt.Errorf("%s: %w", operation, ErrCommand)

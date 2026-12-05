@@ -69,10 +69,13 @@ checks the exact Report marker on the bound Ticket card.
 ## Recover a pending write
 
 Keep the SQLite database when troubleshooting. Candidate logs identify the
-Core source ID, operation stage, and error category. An unknown result remains
-pending if the exporter cannot find an exact marker. Check the configured
-project, the card or note, and the writer's access. Restoring access lets the
-exporter resume recovery on its next retry.
+Core source ID, operation stage, and error category. If the exporter confirms
+that the write command did not start, it retries the write after backoff, even
+after a graceful shutdown. If the result is unknown, the exporter looks for the
+exact marker instead of sending the write again. The candidate remains pending
+if the marker is missing. Check the configured project, the card or note, and
+the writer's access. Restoring access lets the exporter resume recovery on its
+next retry.
 
 See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
 for both the existing Issue/Ticket exporter and the older Topic/Issue exporter.
