@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/watchdog/watchdog_process_test.go
+  s_cb25b150057ac6::t_39a96bec7e6338 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbc4e438be4fb4e64786f3adf85312fbc3400e5f",
+  "prompts": {},
+  "sessions": {
+    "s_cb25b150057ac6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a242a3-72e5-7d01-891e-f7e6e4c207da",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
