@@ -1,0 +1,72 @@
+superagent/exporter/candidate_queue_test.go
+  s_32119d0affb3b0::t_fca72eab6e38c8 18
+  s_32119d0affb3b0::t_6e045bd0ee2f13 218-228,232-269
+  s_32119d0affb3b0::t_1f469eb532e9b2 229-231
+superagent/exporter/candidate_state.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 16,18,71,82,85-97,101,103
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_32119d0affb3b0::t_6e045bd0ee2f13 62,64
+  s_32119d0affb3b0::t_1f469eb532e9b2 177,179
+superagent/exporter/candidate_queue.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 35,137,219,221,232-233
+superagent/exporter/reconcile.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 102-103,291,394
+superagent/exporter/config_test.go
+  s_32119d0affb3b0::t_fca72eab6e38c8 11,16
+superagent/compose.example.yaml
+  s_32119d0affb3b0::t_323ecfe5a521ba 89,97
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_32119d0affb3b0::t_fca72eab6e38c8 31-35
+superagent/exporter/process_test.go
+  s_32119d0affb3b0::t_9f457a74208b29 598,601-603
+  s_32119d0affb3b0::t_1f469eb532e9b2 616-617
+  s_32119d0affb3b0::t_d715ca4ce20fff 596-597
+  s_32119d0affb3b0::t_e8ec29a62137af 458-460,462,469-472,475-476,482-484,491,507,516,540,558,706
+  s_32119d0affb3b0::t_6e045bd0ee2f13 573-595,599-600,604-615,618-643,744
+superagent/exporter/mirror/comments.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 93
+superagent/exporter/run.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 102
+superagent/exporter/mirror/cli_test.go
+  s_32119d0affb3b0::t_fca72eab6e38c8 70,74-80,112,122,128-131,136,141,145-165,167-171,176,198,213-215,243,252-253,274
+  s_32119d0affb3b0::t_59e1413448dd7b 166
+superagent/exporter/README.md
+  s_32119d0affb3b0::t_118fd6970f0e60 20
+  s_32119d0affb3b0::t_9f457a74208b29 68-69,85-89
+  s_32119d0affb3b0::t_323ecfe5a521ba 52-53,57,59-67,98
+  s_32119d0affb3b0::t_1f469eb532e9b2 70-72
+superagent/exporter/mirror/cli.go
+  s_32119d0affb3b0::t_6e5484fc5767a7 25,162,164,166,176-191,202,215,220-221,223,229,232,241,268,271,278-279,293,296-305,339,360
+superagent/exporter/process_cli_test.go
+  s_32119d0affb3b0::t_e8ec29a62137af 20,81,132-135,137-140,142-144,147,176-178,181-190,204,207-211
+  s_bd15c34a931ca3::t_cdce64a04d75b7 212
+superagent/README.md
+  s_32119d0affb3b0::t_323ecfe5a521ba 300-301
+docs/upgrading.md
+  s_32119d0affb3b0::t_9f457a74208b29 92-93
+  s_32119d0affb3b0::t_323ecfe5a521ba 86,91,98-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "116c7e92d04cc32da574b3bfca0c753227186703",
+  "prompts": {},
+  "sessions": {
+    "s_32119d0affb3b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a246c9-1678-7080-957c-60488a5165de",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
