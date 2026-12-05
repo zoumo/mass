@@ -5,6 +5,6 @@ import (
 )
 
 var (
-	IssueModel  = core.ExecutionProfile{RuntimeRef: "agent", Model: "issue-model", Effort: "medium"}
+	TicketModel = core.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium"}
 	ReviewModel = core.ExecutionProfile{RuntimeRef: "agent", Model: "review-model"}
 )

@@ -4,7 +4,7 @@ import { identity, reminderBasis, type RecordProps, type Kind } from './records'
 
 export default function SessionEvidence({ kind, detail, navigate }: RecordProps) {
   const isBinding = kind === 'session-bindings'
-  const isIssueBinding = isBinding && detail.role === 'issue'
+  const isTicketBinding = isBinding && detail.role === 'ticket'
   const { close, recovery, workObservation } = detail
   const showRecord = (view: Kind, id: string) => navigate(view, '', undefined, id)
   return (
@@ -26,7 +26,7 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
           {detail.retiredAt && <><dt>停用时间</dt><dd>{detail.retiredAt}</dd></>}
         </dl>
       )}
-      {isIssueBinding && (
+      {isTicketBinding && (
         <dl>
           {detail.startGoalRevision && <><dt>启动时的目标版本</dt><dd>{detail.startGoalRevision}</dd></>}
           {detail.startup && <><dt>启动输入</dt><dd>{eventStatusLabel(detail.startup.status)}</dd></>}
@@ -124,19 +124,19 @@ export default function SessionEvidence({ kind, detail, navigate }: RecordProps)
           查看上一个会话绑定
         </button>
       )}
-      {isIssueBinding && detail.startEventId && (
+      {isTicketBinding && detail.startEventId && (
         <button onClick={() => showRecord('internal-events', detail.startEventId!)} type="button">
           启动事件
         </button>
       )}
-      {isIssueBinding && detail.reminderEventId && (
+      {isTicketBinding && detail.reminderEventId && (
         <button onClick={() => showRecord('internal-events', detail.reminderEventId!)} type="button">
           提醒事件
         </button>
       )}
-      {isIssueBinding && detail.issueId && (
-        <button onClick={() => showRecord('issues', String(detail.issueId))} type="button">
-          此 Issue 的报告历史
+      {isTicketBinding && detail.ticketId && (
+        <button onClick={() => showRecord('tickets', String(detail.ticketId))} type="button">
+          此 Ticket 的报告历史
         </button>
       )}
       {isBinding && (detail.sessionId && detail.sessionUid

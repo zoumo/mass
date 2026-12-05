@@ -61,16 +61,16 @@ func (_c *ScheduledTaskCreate) SetNillableOwnerID(v *string) *ScheduledTaskCreat
 	return _c
 }
 
-// SetTopicGeneration sets the "topic_generation" field.
-func (_c *ScheduledTaskCreate) SetTopicGeneration(v int) *ScheduledTaskCreate {
-	_c.mutation.SetTopicGeneration(v)
+// SetIssueGeneration sets the "issue_generation" field.
+func (_c *ScheduledTaskCreate) SetIssueGeneration(v int) *ScheduledTaskCreate {
+	_c.mutation.SetIssueGeneration(v)
 	return _c
 }
 
-// SetNillableTopicGeneration sets the "topic_generation" field if the given value is not nil.
-func (_c *ScheduledTaskCreate) SetNillableTopicGeneration(v *int) *ScheduledTaskCreate {
+// SetNillableIssueGeneration sets the "issue_generation" field if the given value is not nil.
+func (_c *ScheduledTaskCreate) SetNillableIssueGeneration(v *int) *ScheduledTaskCreate {
 	if v != nil {
-		_c.SetTopicGeneration(*v)
+		_c.SetIssueGeneration(*v)
 	}
 	return _c
 }
@@ -188,9 +188,9 @@ func (_c *ScheduledTaskCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *ScheduledTaskCreate) defaults() {
-	if _, ok := _c.mutation.TopicGeneration(); !ok {
-		v := scheduledtask.DefaultTopicGeneration
-		_c.mutation.SetTopicGeneration(v)
+	if _, ok := _c.mutation.IssueGeneration(); !ok {
+		v := scheduledtask.DefaultIssueGeneration
+		_c.mutation.SetIssueGeneration(v)
 	}
 }
 
@@ -201,8 +201,8 @@ func (_c *ScheduledTaskCreate) check() error {
 			return &ValidationError{Name: "owner_type", err: fmt.Errorf(`ent: validator failed for field "ScheduledTask.owner_type": %w`, err)}
 		}
 	}
-	if _, ok := _c.mutation.TopicGeneration(); !ok {
-		return &ValidationError{Name: "topic_generation", err: errors.New(`ent: missing required field "ScheduledTask.topic_generation"`)}
+	if _, ok := _c.mutation.IssueGeneration(); !ok {
+		return &ValidationError{Name: "issue_generation", err: errors.New(`ent: missing required field "ScheduledTask.issue_generation"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`ent: missing required field "ScheduledTask.created_at"`)}
@@ -268,9 +268,9 @@ func (_c *ScheduledTaskCreate) createSpec() (*ScheduledTask, *sqlgraph.CreateSpe
 		_spec.SetField(scheduledtask.FieldOwnerID, field.TypeString, value)
 		_node.OwnerID = value
 	}
-	if value, ok := _c.mutation.TopicGeneration(); ok {
-		_spec.SetField(scheduledtask.FieldTopicGeneration, field.TypeInt, value)
-		_node.TopicGeneration = value
+	if value, ok := _c.mutation.IssueGeneration(); ok {
+		_spec.SetField(scheduledtask.FieldIssueGeneration, field.TypeInt, value)
+		_node.IssueGeneration = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(scheduledtask.FieldCreatedAt, field.TypeString, value)

@@ -43,8 +43,8 @@ export type DiagnosticRow = WorkbenchRow & {
     retryAt?: string
     uncertain?: boolean
   }
-  blockerRef?: { issueId: string; blockerId: string }
-  quotedReply?: { outboxId: string; blockerRef: { issueId: string; blockerId: string } }
+  blockerRef?: { ticketId: string; blockerId: string }
+  quotedReply?: { outboxId: string; blockerRef: { ticketId: string; blockerId: string } }
   stop?: {
     status: string
     workState: string
@@ -85,8 +85,8 @@ export const kinds = [
   'messages',
   'threads',
   'outbox',
-  'topics',
   'issues',
+  'tickets',
   'session-bindings',
   'internal-events',
 ] as const
@@ -95,8 +95,8 @@ const collectionLabels: Record<Kind, string> = {
   messages: '消息',
   threads: '线程',
   outbox: '回执',
-  topics: 'Topic',
   issues: 'Issue',
+  tickets: 'Ticket',
   reports: '报告',
   'session-bindings': '会话绑定',
   'internal-events': '内部事件',
@@ -114,7 +114,7 @@ export const replyLabel = (status?: string) =>
   status === 'sent' ? '已发送' : status === 'pending' ? '待发送' : stateLabel(status)
 export const identity = (row: DiagnosticRow) => String(row.event_id || row.id || '')
 
-export type Filter = 'topicId' | 'issueId' | 'messageId' | 'threadId'
+export type Filter = 'issueId' | 'ticketId' | 'messageId' | 'threadId'
 export type OpenCollection = (kind: Kind, filterId?: string, filter?: Filter, id?: string) => void
 
 export type RecordProps = { kind: Kind; detail: DiagnosticRow; navigate: OpenCollection }

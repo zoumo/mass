@@ -230,7 +230,7 @@ func admitScheduledTaskMessage(ctx context.Context, tx *sql.Tx, task scheduledTa
 		taskID: task.ID, revision: task.Revision, method: method, scheduledFor: scheduledFor,
 	}
 	if task.Owner != nil {
-		message.scheduled.topicID = task.Owner.ID
+		message.scheduled.issueID = task.Owner.ID
 	}
 	return admitTriggerMessage(ctx, tx, source, message, canonical)
 }
@@ -242,10 +242,10 @@ func scheduledTaskDeliveryCurrent(ctx context.Context, tx *sql.Tx, d internalEve
 	var current bool
 	err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (
  SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
- JOIN topics p ON p.id=t.owner_id
- WHERE m.id=? AND t.owner_type='topic' AND t.owner_id=?
- AND (p.body->>'$.status'<>'active' OR p.body->>'$.lifecycleGeneration'<>t.topic_generation))`,
-		d.Refs[0].ID, d.Recipient.TopicID).Scan(&current)
+ JOIN issues p ON p.id=t.owner_id
+ WHERE m.id=? AND t.owner_type='issue' AND t.owner_id=?
+ AND (p.body->>'$.status'<>'active' OR p.body->>'$.lifecycleGeneration'<>t.issue_generation))`,
+		d.Refs[0].ID, d.Recipient.IssueID).Scan(&current)
 	if err != nil {
 		return false, storageError()
 	}

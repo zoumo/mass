@@ -14,28 +14,28 @@ import (
 func TestRoleSessionConfigurationDefaults(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, "core.yaml")
-	defaultTemplate := core.IssueTemplate{Name: "default", RuntimeRef: "codex"}
+	defaultTemplate := core.TicketTemplate{Name: "default", RuntimeRef: "codex"}
 	for _, tc := range []struct {
 		name, yaml, namespace, workspace string
-		router, topic                    core.ExecutionProfile
-		template                         core.IssueTemplate
+		router, issue                    core.ExecutionProfile
+		template                         core.TicketTemplate
 	}{
 		{"omitted", "", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
 		{"empty", "sessions: {}\n", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
-		{"empty roles", "sessions: {router: {}, topic: {}, issue: {}}\n", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
+		{"empty roles", "sessions: {router: {}, issue: {}, ticket: {}}\n", "superagent", "state/router-workspace", core.ExecutionProfile{RuntimeRef: "claude"}, core.ExecutionProfile{RuntimeRef: "codex"}, defaultTemplate},
 		{
 			name:      "partial override",
-			yaml:      "sessions: {namespace: custom, router: {model: router-model, workspace: ./other/router}, topic: {effort: high}}\n",
+			yaml:      "sessions: {namespace: custom, router: {model: router-model, workspace: ./other/router}, issue: {effort: high}}\n",
 			namespace: "custom", workspace: "other/router",
-			router: core.ExecutionProfile{RuntimeRef: "claude", Model: "router-model"}, topic: core.ExecutionProfile{RuntimeRef: "codex", Effort: "high"},
+			router: core.ExecutionProfile{RuntimeRef: "claude", Model: "router-model"}, issue: core.ExecutionProfile{RuntimeRef: "codex", Effort: "high"},
 			template: defaultTemplate,
 		},
 		{
 			name:      "explicit templates",
-			yaml:      "sessions: {issue: {templates: [{name: custom, runtimeRef: agent, model: issue-model, effort: medium}]}}\n",
+			yaml:      "sessions: {ticket: {templates: [{name: custom, runtimeRef: agent, model: ticket-model, effort: medium}]}}\n",
 			namespace: "superagent", workspace: "state/router-workspace",
-			router: core.ExecutionProfile{RuntimeRef: "claude"}, topic: core.ExecutionProfile{RuntimeRef: "codex"},
-			template: core.IssueTemplate{Name: "custom", ExecutionProfile: core.ExecutionProfile{RuntimeRef: "agent", Model: "issue-model", Effort: "medium"}},
+			router: core.ExecutionProfile{RuntimeRef: "claude"}, issue: core.ExecutionProfile{RuntimeRef: "codex"},
+			template: core.TicketTemplate{Name: "custom", ExecutionProfile: core.ExecutionProfile{RuntimeRef: "agent", Model: "ticket-model", Effort: "medium"}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,17 +49,17 @@ func TestRoleSessionConfigurationDefaults(t *testing.T) {
 			require.Equal(t, tc.namespace, config.Sessions.Namespace)
 			require.Equal(t, tc.router, config.Sessions.Router.ExecutionProfile)
 			require.Equal(t, filepath.Join(dir, tc.workspace), config.Sessions.Router.Workspace)
-			require.Equal(t, tc.topic, config.Sessions.Topic)
-			require.Equal(t, []core.IssueTemplate{tc.template}, config.Sessions.Issue.Templates)
+			require.Equal(t, tc.issue, config.Sessions.Issue)
+			require.Equal(t, []core.TicketTemplate{tc.template}, config.Sessions.Ticket.Templates)
 			require.NoDirExists(t, config.Sessions.Router.Workspace, "loading configuration must not create the workspace")
 		})
 	}
 	for _, tc := range []struct{ yaml, field string }{
 		{"sessions: null\n", "sessions"},
 		{"sessions: {router: null}\n", "sessions"},
-		{"sessions: {topic: []}\n", "sessions.topic"},
-		{"sessions: {issue: null}\n", "sessions"},
-		{"sessions: {issue: {templates: [null]}}\n", "sessions.issue.templates"},
+		{"sessions: {issue: []}\n", "sessions.issue"},
+		{"sessions: {ticket: null}\n", "sessions"},
+		{"sessions: {ticket: {templates: [null]}}\n", "sessions.ticket.templates"},
 		{"listen: 127.0.0.1:0\n", "fixed listen port"},
 	} {
 		t.Run(tc.yaml, func(t *testing.T) {

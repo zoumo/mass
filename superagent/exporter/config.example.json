@@ -1,9 +1,9 @@
 {
   "coreEndpoint": "http://127.0.0.1:24370",
   "operatorTokenFile": "/path/to/core/data/credentials/admin.token",
-  "coreId": "mass",
-  "topicCreatedAtFrom": "2026-12-01T00:00:00+08:00",
-  "stateFile": "./exporter-state/state.sqlite",
+  "coreId": "mass-issue-ticket-installation-1",
+  "issueCreatedAtFrom": "2026-12-01T00:00:00+08:00",
+  "stateFile": "/path/to/issue-ticket-exporter/state.sqlite",
   "interval": "1m",
   "pageSize": 50,
   "multica": {

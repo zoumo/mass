@@ -17,8 +17,8 @@ func RoleWork[T any](t *testing.T, p *Process, token, name string, request any) 
 	return out
 }
 
-func IssueInput(workspace, id string) core.CreateIssueRequest {
-	return core.CreateIssueRequest{OperationID: id, Title: "Validate sample output", Goal: "Run the checks and record exact output.", Workspace: workspace, Template: "default"}
+func TicketInput(workspace, id string) core.CreateTicketRequest {
+	return core.CreateTicketRequest{OperationID: id, Title: "Validate sample output", Goal: "Run the checks and record exact output.", Workspace: workspace, Template: "default"}
 }
 
 type WorkEventRecord struct {

@@ -17,7 +17,7 @@
 .trace-link:hover, .observable-actions a:hover { color: var(--text); }
 .trace-link code { font-family: ui-monospace, monospace; }
 .trace-unavailable { color: var(--muted); font-size: 11px; }
-.topic-row-traces { padding: 0 15px 8px 38px; }
+.issue-row-traces { padding: 0 15px 8px 38px; }
 .path-edge-trace { min-width: 0; }
 .path-edge-trace .trace-links { display: flex; justify-content: center; }
 .path-edge-trace .trace-link { max-width: 7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

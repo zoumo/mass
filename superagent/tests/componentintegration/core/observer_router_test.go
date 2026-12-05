@@ -19,7 +19,7 @@ import (
 
 type routerMessageRow struct {
 	ID, State, ActivityAt, ActivityID, ActivityKind, ActivityReason, ReturnedEventID string
-	Targets                                                                          []struct{ ID, TopicID, Title, Reason string }
+	Targets                                                                          []struct{ ID, IssueID, Title, Reason string }
 }
 
 func routerRows(t *testing.T, p *corefixture.Process, query string) ([]routerMessageRow, string) {
@@ -63,7 +63,7 @@ func TestObserverRouterMessages(t *testing.T) {
 	route := corefixture.NewRoute("router-promote-old", []string{promoted}, f.Dir)
 	route.Reason = "核对发布项目"
 	decision := corefixture.Decide(t, p, token, route)
-	topic := corefixture.WaitBinding(t, p, "topic", decision.Targets[0].TopicID, "ready")
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	second, end := routerRows(t, p, "?cursor="+url.QueryEscape(next))
 	require.Empty(t, end)
 	require.Len(t, second, 4)
@@ -84,7 +84,7 @@ func TestObserverRouterMessages(t *testing.T) {
 	require.Equal(t, route.Reason, fresh[0].Targets[0].Reason)
 	for _, path := range []string{
 		"trigger-messages?view=router&order=oldest", "trigger-messages?order=newest&cursor=" + next,
-		"trigger-messages?view=router&messageId=" + promoted + "&cursor=" + next, "trigger-messages?view=router&topicId=" + topic.OwnerID,
+		"trigger-messages?view=router&messageId=" + promoted + "&cursor=" + next, "trigger-messages?view=router&issueId=" + issue.OwnerID,
 	} {
 		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/"+path, "", nil)
 		require.Equal(t, http.StatusBadRequest, status, path)
@@ -98,8 +98,8 @@ func TestObserverRouterMessages(t *testing.T) {
 	filter := "?messageId=" + direct.MessageID
 	onlyDirect, _ := routerRows(t, p, filter)
 	require.Empty(t, onlyDirect)
-	topicToken := corefixture.RoleToken(t, f, topic)
-	corefixture.RoleCall(t, p, topicToken, "decline_message", core.DeclineMessageRequest{EventID: direct.EventID, Reason: "请检查其他目标"})
+	issueToken := corefixture.RoleToken(t, f, issue)
+	corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: direct.EventID, Reason: "请检查其他目标"})
 	returned, _ := routerRows(t, p, filter)
 	require.Len(t, returned, 1)
 	require.Equal(t, "pending", returned[0].State)
@@ -107,13 +107,13 @@ func TestObserverRouterMessages(t *testing.T) {
 	require.Equal(t, "请检查其他目标", returned[0].ActivityReason)
 	both := corefixture.NewRoute("router-both", []string{direct.MessageID}, f.Dir)
 	both.Rounds[direct.MessageID] = 2
-	both.Targets = append(both.Targets, core.RouteTarget{TopicID: topic.OwnerID, MessageIDs: both.MessageIDs})
+	both.Targets = append(both.Targets, core.RouteTarget{IssueID: issue.OwnerID, MessageIDs: both.MessageIDs})
 	both.Reason = "两个目标分别核对"
 	multi := corefixture.Decide(t, p, token, both)
 	targets, _ := routerRows(t, p, filter)
 	require.Len(t, targets, 1)
 	require.Len(t, targets[0].Targets, 2)
-	corefixture.RoleCall(t, p, topicToken, "decline_message", core.DeclineMessageRequest{EventID: multi.Targets[1].EventIDs[direct.MessageID], Reason: "转交剩余检查"})
+	corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: multi.Targets[1].EventIDs[direct.MessageID], Reason: "转交剩余检查"})
 	partial, _ := routerRows(t, p, filter)
 	require.Len(t, partial[0].Targets, 1)
 	require.Equal(t, both.Reason, partial[0].Targets[0].Reason)

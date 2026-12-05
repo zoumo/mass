@@ -114,7 +114,7 @@ func testCoreEntrypointOTLP(t *testing.T, binary, mode, traces, metrics string) 
 		"OTEL_METRIC_EXPORT_INTERVAL=60000",
 	)
 	startup := p.startup(t)
-	composeHTTPBody(t, startup.Endpoint+"/apis/core/v1/topics")
+	composeHTTPBody(t, startup.Endpoint+"/apis/core/v1/issues")
 	token := strings.TrimSpace(readComposeFile(t, composeTokenPath(dir, "admin.token")))
 	c, err := client.New(startup.MassdEndpoint, token, client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
 	require.NoError(t, err)
@@ -150,7 +150,7 @@ func assertCoreOTLPTraces(t *testing.T, enabled bool, packets <-chan receivedTra
 			}
 		}
 	}
-	require.Subset(t, names, []string{"GET /apis/core/v1/topics", "runtime.get"})
+	require.Subset(t, names, []string{"GET /apis/core/v1/issues", "runtime.get"})
 }
 
 func assertCoreOTLPMetrics(t *testing.T, enabled bool, packets <-chan *metricspb.ExportMetricsServiceRequest) {

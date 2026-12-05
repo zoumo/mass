@@ -4,10 +4,10 @@ import { test, expect, type APIRequestContext } from '@playwright/test'
 
 type Message = { id: string, sourceMessageId: string }
 type InternalEvent = {
-  event_id: string, kind: string, status: string, topicId?: string, sender: { kind: string }, recipient: { kind: string },
+  event_id: string, kind: string, status: string, issueId?: string, sender: { kind: string }, recipient: { kind: string },
   createdAt: string, sentAt?: string, body: string, returnedEventId?: string
 }
-type Issue = { id: string, title: string, topicId: string, materials: { messageId?: string }[] }
+type Ticket = { id: string, title: string, issueId: string, materials: { messageId?: string }[] }
 async function get<T>(request: APIRequestContext, url: string): Promise<T> {
   const response = await request.get(url)
   expect(response.ok(), url).toBeTruthy()
@@ -29,8 +29,8 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   const returned = routes.find(row => row.returnedEventId)!
   const original = routes.find(row => row.event_id === returned.returnedEventId)!
   expect(original.status).toBe('superseded')
-  const redispatched = routes.filter(row => row.sender.kind === 'router' && row.recipient.kind === 'topic')
-  expect(new Set(redispatched.map(row => row.topicId)).size).toBe(2)
+  const redispatched = routes.filter(row => row.sender.kind === 'router' && row.recipient.kind === 'issue')
+  expect(new Set(redispatched.map(row => row.issueId)).size).toBe(2)
   await page.setViewportSize({ width: 1380, height: 960 })
   await page.goto(origin + '/console/message?id=' + msg.id)
   const graph = page.getByRole('region', { name: '消息路径' })
@@ -46,7 +46,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
     await expect(panel).toContainText(d.event_id)
     await expect(panel).toContainText(d.createdAt)
     await expect(panel).toContainText(d.body)
-    await expect(panel).toContainText(d.sender.kind === 'core' ? 'Core' : d.sender.kind === 'router' ? 'Router' : 'Topic')
+    await expect(panel).toContainText(d.sender.kind === 'core' ? 'Core' : d.sender.kind === 'router' ? 'Router' : 'Issue')
     if (d.sentAt) await expect(panel).toContainText(d.sentAt)
     await expect(edge).toHaveText(new RegExp(d.status === 'sent' ? 'Session 已受理' : '已被替代'))
     if (d.event_id === returned.event_id) await expect(panel).toContainText(original.event_id)
@@ -54,32 +54,32 @@ test('Message branches use the sender, acceptance and explicit return ID committ
     await expect(edge).toBeFocused()
   }
 
-  const scoped = api + 'issues?messageId=' + msg.id
-  const first = await get<{ items: Issue[], nextCursor: string }>(request, scoped + '&limit=6')
+  const scoped = api + 'tickets?messageId=' + msg.id
+  const first = await get<{ items: Ticket[], nextCursor: string }>(request, scoped + '&limit=6')
   expect(first.items).toHaveLength(6)
-  const next = await get<{ items: Issue[] }>(request, scoped + '&limit=6&cursor=' + encodeURIComponent(first.nextCursor))
+  const next = await get<{ items: Ticket[] }>(request, scoped + '&limit=6&cursor=' + encodeURIComponent(first.nextCursor))
   expect(next.items).toHaveLength(2)
-  expect((await request.get(api + 'issues?messageId=elsewhere&cursor=' + encodeURIComponent(first.nextCursor))).status()).toBe(400)
+  expect((await request.get(api + 'tickets?messageId=elsewhere&cursor=' + encodeURIComponent(first.nextCursor))).status()).toBe(400)
   const hits = [...first.items, ...next.items]
   expect(hits.every(row => row.materials.some(material => material.messageId === msg.id))).toBe(true)
-  await graph.getByRole('button', { name: '加载更多Issue 引用' }).click()
+  await graph.getByRole('button', { name: '加载更多Ticket 引用' }).click()
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(hits.length)
   for (const hit of hits) {
-    const branch = graph.locator('li[data-target-event]').filter({ has: page.getByRole('button', { name: 'Issue ' + hit.title, exact: true }) })
+    const branch = graph.locator('li[data-target-event]').filter({ has: page.getByRole('button', { name: 'Ticket ' + hit.title, exact: true }) })
     const id = await branch.getAttribute('data-target-event')
-    expect(routes.find(d => d.event_id === id)!.topicId).toBe(hit.topicId)
+    expect(routes.find(d => d.event_id === id)!.issueId).toBe(hit.issueId)
   }
   await expect(graph.getByText('归档旧版本日志')).toHaveCount(0)
-  await graph.getByRole('button', { name: 'Issue ' + next.items[0].title, exact: true }).click()
+  await graph.getByRole('button', { name: 'Ticket ' + next.items[0].title, exact: true }).click()
   await expect(panel).toContainText(msg.id)
-  await panel.getByRole('link', { name: '查看此 Issue' }).click()
-  await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + next.items[0].id))
+  await panel.getByRole('link', { name: '查看此 Ticket' }).click()
+  await expect(page).toHaveURL(new RegExp('/console/ticket\\?id=' + next.items[0].id))
   await page.goBack()
   const target = redispatched[0]
-  await graph.locator('[data-target-event="' + target.event_id + '"] .path-topic').click()
-  await expect(panel).toContainText(target.topicId!)
-  await panel.getByRole('link', { name: '查看此 Topic' }).click()
-  await expect(page).toHaveURL(new RegExp('/console/topic\\?id=' + target.topicId))
+  await graph.locator('[data-target-event="' + target.event_id + '"] .path-issue').click()
+  await expect(panel).toContainText(target.issueId!)
+  await panel.getByRole('link', { name: '查看此 Issue' }).click()
+  await expect(page).toHaveURL(new RegExp('/console/issue\\?id=' + target.issueId))
   await page.goBack()
   await graph.locator('[data-event-id="' + returned.event_id + '"]').click()
   await expect(panel).toContainText(returned.body)
@@ -89,7 +89,7 @@ test('Message branches use the sender, acceptance and explicit return ID committ
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({ path: testInfo.outputPath('message-branches-narrow.png'), animations: 'disabled', fullPage: true })
   const evidence = testInfo.outputPath('route-evidence.json')
-  await writeFile(evidence, JSON.stringify({ message: msg.id, routes, references: hits.map(({ id, topicId }) => ({ id, topicId })) }, null, 2))
+  await writeFile(evidence, JSON.stringify({ message: msg.id, routes, references: hits.map(({ id, issueId }) => ({ id, issueId })) }, null, 2))
   await testInfo.attach('route-evidence', { path: evidence, contentType: 'application/json' })
 })
 
@@ -100,20 +100,20 @@ test('direct, pending, ignored and channel acknowledgements stop at their record
   await page.goto(extra + '/console/message?id=' + direct.id)
   await expect(graph.getByRole('button', { name: /直投/ })).toBeVisible()
   await expect(graph.getByRole('button', { name: 'Router', exact: true })).toHaveCount(0)
-  await expect(graph.getByText('尚无 Issue 材料引用本消息')).toBeVisible()
+  await expect(graph.getByText('尚无 Ticket 材料引用本消息')).toBeVisible()
 
   const missingRoute = await findMessage(request, extra, 'observer-path-material-only')
   await page.goto(extra + '/console/message?id=' + missingRoute.id)
-  await expect(graph.getByRole('heading', { name: '材料引用 · 缺少对应 Topic 事件记录' })).toBeVisible()
+  await expect(graph.getByRole('heading', { name: '材料引用 · 缺少对应 Issue 事件记录' })).toBeVisible()
   await expect(graph.locator('[data-target-event]')).toHaveCount(0)
-  await graph.getByRole('button', { name: 'Issue 留存材料核对' }).click()
+  await graph.getByRole('button', { name: 'Ticket 留存材料核对' }).click()
   await expect(page.getByRole('region', { name: '路径详情' })).toContainText(missingRoute.id)
 
   const pending = await findMessage(request, standard, 'outbox-observer-source')
   await page.goto(standard + '/console/message?id=' + pending.id)
   await expect(graph.getByText('待决策', { exact: true })).toBeVisible()
   await expect(graph.getByRole('button', { name: 'Router', exact: true })).toBeVisible()
-  await expect(graph.locator('.path-topic')).toHaveCount(0)
+  await expect(graph.locator('.path-issue')).toHaveCount(0)
   const replies = graph.locator('.path-outbox')
   await expect(replies.getByRole('heading')).toContainText('渠道回执 · DWS')
   await replies.getByText('渠道已发送').click()
@@ -130,13 +130,13 @@ test('a failed reference page preserves known branches and does not announce an 
   await page.goto(origin + '/console/message?id=' + msg.id)
   const graph = page.getByRole('region', { name: '消息路径' })
   await page.getByRole('button', { name: '暂停自动刷新' }).click()
-  const more = graph.getByRole('button', { name: '加载更多Issue 引用' })
-  const match = '**/apis/core/v1/issues?*cursor=*'
+  const more = graph.getByRole('button', { name: '加载更多Ticket 引用' })
+  const match = '**/apis/core/v1/tickets?*cursor=*'
   await page.route(match, route => route.fulfill({ status: 503, body: '{}' }))
   await more.click()
   await expect(graph.getByRole('status')).toContainText('读取失败（HTTP 503）')
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(6)
-  await expect(graph.getByText('尚无 Issue 材料引用本消息')).toHaveCount(0)
+  await expect(graph.getByText('尚无 Ticket 材料引用本消息')).toHaveCount(0)
   await page.unroute(match)
   await more.click()
   await expect(graph.getByRole('button', { name: '引用本消息', exact: true })).toHaveCount(8)

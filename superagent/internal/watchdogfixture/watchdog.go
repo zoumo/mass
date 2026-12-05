@@ -95,66 +95,66 @@ func SeedReports(t *testing.T, db *sql.DB) {
 	tx, err := db.BeginTx(ctx, nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.ExecContext(ctx, `INSERT INTO topics(created_at,body,creation_key,creation_digest)
- VALUES(?1,'{"title":"Fixture Topic","status":"active"}','fixture','')`, at.Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(ctx, `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES(?1,'{"title":"Fixture Issue","status":"active"}','fixture','')`, at.Format(time.RFC3339Nano))
 	require.NoError(t, err)
 	for n := 1; n <= 10; n++ {
-		id := fmt.Sprintf("mass-t1-i%d", n)
+		id := fmt.Sprintf("mass-i1-t%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
-		issue := core.Issue{
-			ID: id, TopicID: "mass-t1", Status: "active", Template: "default", CurrentSessionBindingID: binding,
+		ticket := core.Ticket{
+			ID: id, IssueID: "mass-i1", Status: "active", Template: "default", CurrentSessionBindingID: binding,
 			Requirements: "Confirm the fixture output is healthy.", RequirementsRevision: 1,
 			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano),
 			Reports: []core.Report{{
-				ID: id + "-r1", TopicID: "mass-t1", IssueID: id, SessionBindingID: binding,
+				ID: id + "-r1", IssueID: "mass-i1", TicketID: id, SessionBindingID: binding,
 				Revision: 1, Kind: "ready", Summary: "Fixture output checked.",
 				Details:   "The fixture's results are ready for acceptance.",
 				CreatedAt: at.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano), EventID: event,
 			}},
 		}
-		sent, status, recipient := at, "sent", "mass-t1"
+		sent, status, recipient := at, "sent", "mass-i1"
 		switch n {
 		case 1:
-			issue.Status = "completed"
-			issue.Completion = &core.Completion{Reason: "Accepted fixture output."}
+			ticket.Status = "completed"
+			ticket.Completion = &core.Completion{Reason: "Accepted fixture output."}
 		case 2:
-			issue.RequirementsRevision++
+			ticket.RequirementsRevision++
 		case 3:
 			status = "pending"
 		case 4:
-			issue.Blockers = []core.Blocker{{ID: "wait", Kind: "human", Reason: "Waiting for manual verification."}}
+			ticket.Blockers = []core.Blocker{{ID: "wait", Kind: "human", Reason: "Waiting for manual verification."}}
 		case 5:
 			sent = at.Add(3 * time.Hour)
 		case 6:
-			issue.Status = "canceled"
+			ticket.Status = "canceled"
 		case 7:
-			recipient = "unrelated-topic"
+			recipient = "unrelated-issue"
 		case 8:
 			sent = at.Add(90 * time.Minute)
 			for number := 2; number <= 60; number++ {
-				progress := issue.Reports[0]
+				progress := ticket.Reports[0]
 				progress.ID, progress.EventID, progress.Kind = fmt.Sprintf("%s-r%d", id, number), fmt.Sprintf("progress-%d", number), "progress"
-				issue.Reports = append(issue.Reports, progress)
+				ticket.Reports = append(ticket.Reports, progress)
 			}
 		case 9:
 			sent = at.Add(time.Hour)
 		case 10:
-			issue.CurrentSessionBindingID = "replacement-binding"
+			ticket.CurrentSessionBindingID = "replacement-binding"
 		}
-		body, err := json.Marshal(issue)
+		body, err := json.Marshal(ticket)
 		require.NoError(t, err)
-		_, err = tx.ExecContext(ctx, `INSERT INTO issues(topic_id,number,created_at,body,creation_key,creation_digest)
- VALUES('mass-t1',?1,?2,?3,?4,'')`, n, issue.CreatedAt, string(body), id)
+		_, err = tx.ExecContext(ctx, `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
+ VALUES('mass-i1',?1,?2,?3,?4,'')`, n, ticket.CreatedAt, string(body), id)
 		require.NoError(t, err)
-		for _, report := range issue.Reports {
+		for _, report := range ticket.Reports {
 			sentAt := sent
 			if report.Kind == "progress" {
 				sentAt = at
 			}
 			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
- VALUES(?1,'report_submitted',json_object('kind','issue','session_binding_id',?2),json_object('kind','topic','topic_id',?3),
- json_array(json_object('kind','report','id',?4,'issue_id',?5,'goal_revision',1)),?6,?7,?8)`,
-				report.EventID, binding, recipient, report.ID, id, issue.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
+ VALUES(?1,'report_submitted',json_object('kind','ticket','session_binding_id',?2),json_object('kind','issue','issue_id',?3),
+ json_array(json_object('kind','report','id',?4,'ticket_id',?5,'goal_revision',1)),?6,?7,?8)`,
+				report.EventID, binding, recipient, report.ID, id, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
 			require.NoError(t, err)
 		}
 	}

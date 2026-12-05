@@ -4,16 +4,22 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/zoumo/mass/superagent/exporter/mirror"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
+var errCoreContract = errors.New("configured Core endpoint does not serve Issue/Ticket change lists; use the Issue/Ticket Core with exporter support")
+
 // Run wires the indexed Core API, durable candidates, and Multica CLI. The
 // queue lock covers both discovery and reconciliation until the runner exits.
 func Run(ctx context.Context, config Config, once bool) error {
 	if err := config.Validate(); err != nil {
+		return err
+	}
+	if err := checkStateFile(config.StateFile); err != nil {
 		return err
 	}
 	interval, err := config.PollInterval()
@@ -23,6 +29,28 @@ func Run(ctx context.Context, config Config, once bool) error {
 	token, err := core.ReadOperatorToken(config.OperatorTokenFile)
 	if err != nil {
 		return err
+	}
+	client := NewCoreClient(config.Endpoint(), token)
+	// Prove this endpoint serves Tickets before consulting the destination.
+	// The old model serves Issues at the same URL used by parent Issues now.
+	for {
+		page, err := client.ListTickets(ctx, discoveryInitialSince, "", "", 1)
+		if err == nil {
+			if page.Items == nil || (len(page.Items) > 0 && page.UpdatedThrough == "") {
+				return errCoreContract
+			}
+			break
+		}
+		if errors.Is(err, coreStatusError(http.StatusNotFound)) {
+			return errCoreContract
+		}
+		if once {
+			return atStage("prepare_source", err)
+		}
+		slog.Warn("Core source unavailable", "category", failureCategory(err), "retry_in", interval)
+		if !wait(ctx, interval) {
+			return nil
+		}
 	}
 	remote := mirror.NewCLI(config.Multica)
 	var target mirror.Target
@@ -48,13 +76,12 @@ func Run(ctx context.Context, config Config, once bool) error {
 
 	queue, err := OpenCandidateQueue(ctx, config.StateFile, QueueBinding{
 		CoreID: config.CoreID, CoreEndpoint: config.Endpoint(), TargetInstance: config.Multica.ServerURL,
-		WorkspaceID: target.WorkspaceID, ProjectID: target.ProjectID, TopicCreatedAtFrom: config.TopicCreatedAtFrom,
-	}, config.LegacyStateFile)
+		WorkspaceID: target.WorkspaceID, ProjectID: target.ProjectID, IssueCreatedAtFrom: config.IssueCreatedAtFrom,
+	})
 	if err != nil {
 		return err
 	}
 	defer func() { _ = queue.Close() }()
-	client := NewCoreClient(config.Endpoint(), token)
 	discovery, err := NewDiscoverer(queue, client, config.PageSize)
 	if err != nil {
 		return err

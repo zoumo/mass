@@ -37,7 +37,7 @@ type DispatchPressure struct {
 	Process   *Process
 	boundary  *RouteBoundary
 	router    core.SessionBinding
-	topic     core.SessionBinding
+	issue     core.SessionBinding
 	Pressured atomic.Bool
 	Rejected  atomic.Int64
 	Cleaned   bool
@@ -79,13 +79,13 @@ func NewDispatchPressure(t *testing.T, executable string) *DispatchPressure {
 	test.client = &http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}
 	t.Cleanup(test.client.CloseIdleConnections)
 	test.router = WaitBinding(t, test.Process, "router", "", "ready")
-	setup := test.Burst("setup-topic", probeThread, "set up the independent Topic", 1)[0]
+	setup := test.Burst("setup-issue", probeThread, "set up the independent Issue", 1)[0]
 	WaitRouteStatus(t, test.Process, setup.receipt.EventID, "sent")
 	decision := Decide(t, test.Process, RoleToken(t, test.fixture, test.router),
 		NewRoute("pressure-independent", []string{setup.receipt.MessageID}, test.fixture.Dir))
-	topicID := decision.Targets[0].TopicID
-	test.topic = WaitBinding(t, test.Process, "topic", topicID, "ready")
-	WaitDelivered(t, test.Process, setup.receipt.MessageID, "topic", topicID)
+	issueID := decision.Targets[0].IssueID
+	test.issue = WaitBinding(t, test.Process, "issue", issueID, "ready")
+	WaitDelivered(t, test.Process, setup.receipt.MessageID, "issue", issueID)
 
 	driver := test.boundary.Driver
 	driver.Mu.Lock()
@@ -192,8 +192,8 @@ func (test *DispatchPressure) CheckIndependent(prefix string) {
 	test.T.Helper()
 	probe := test.Burst(prefix, probeThread, "independent work", 1)[0]
 	event := WaitRouteStatus(test.T, test.Process, probe.receipt.EventID, "sent")
-	require.Equal(test.T, "topic", event.Recipient.Kind)
-	require.Equal(test.T, test.topic.OwnerID, event.Recipient.TopicID)
+	require.Equal(test.T, "issue", event.Recipient.Kind)
+	require.Equal(test.T, test.issue.OwnerID, event.Recipient.IssueID)
 }
 
 func (test *DispatchPressure) verifyReceipt(message PressureMessage) {

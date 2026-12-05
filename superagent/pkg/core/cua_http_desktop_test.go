@@ -123,10 +123,10 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 
 	server, _ := startCUACoreWithRelay(t, upstream.URL+"/prefix", 0)
 	endpoint := server.Endpoint()
-	topic := initializeCUA(t, endpoint, "topic")
 	issue := initializeCUA(t, endpoint, "issue")
+	ticket := initializeCUA(t, endpoint, "ticket")
 
-	list := cuaDesktopHTTPResult(t, endpoint, "topic", topic, "tools/list", `{}`)
+	list := cuaDesktopHTTPResult(t, endpoint, "issue", issue, "tools/list", `{}`)
 	var tools mcp.ListToolsResult
 	require.NoError(t, json.Unmarshal(list, &tools))
 	wantRequired := map[string][]any{
@@ -153,7 +153,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 	assert.Zero(t, directoryCalls.Load())
 	assert.Zero(t, driverCalls.Load())
 
-	status, _, body := sendCUA(t, endpoint, http.MethodPost, "topic", topic,
+	status, _, body := sendCUA(t, endpoint, http.MethodPost, "issue", issue,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"open_app","arguments":{}}}`)
 	require.Equal(t, http.StatusOK, status)
 	require.Contains(t, string(body), `"error"`)
@@ -167,7 +167,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &result))
 		return &result, raw
 	}
-	windows, windowsBody := call("topic", topic, "list_windows", `{}`)
+	windows, windowsBody := call("issue", issue, "list_windows", `{}`)
 	require.False(t, windows.IsError, "%s", windowsBody)
 	assert.Equal(t, "list_windows", windows.Content[0].(*mcp.TextContent).Text)
 	window := windows.StructuredContent.(map[string]any)["windows"].([]any)[0].(map[string]any)
@@ -175,7 +175,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 	assert.EqualValues(t, 724, window["window_id"])
 
 	twoOnline.Store(true)
-	state, stateBody := call("topic", topic, "get_window_state", `{"computer_id":"mac-node-a","pid":501,"window_id":724,"session":"work"}`)
+	state, stateBody := call("issue", issue, "get_window_state", `{"computer_id":"mac-node-a","pid":501,"window_id":724,"session":"work"}`)
 	require.False(t, state.IsError, "%s", stateBody)
 	require.Len(t, state.Content, 2)
 	assert.Equal(t, "get_window_state", state.Content[0].(*mcp.TextContent).Text)
@@ -192,13 +192,13 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		{"type_text", `,"text":"literal text\n第二行"`},
 		{"press_key", `,"key":"return","modifiers":["shift"]`},
 	} {
-		result, raw := call("topic", topic, action.name,
+		result, raw := call("issue", issue, action.name,
 			`{"computer_id":"mac-node-a","session":"work","pid":501,"window_id":724,"element_token":"`+token+`"`+action.extra+`}`)
 		require.False(t, result.IsError, "%s", raw)
 		assert.Equal(t, action.name, result.Content[0].(*mcp.TextContent).Text)
 		assert.Equal(t, "confirmed", result.StructuredContent.(map[string]any)["effect"])
 	}
-	stale, _ := call("issue", issue, "click", `{"computer_id":"mac-node-b","session":"work","pid":501,"window_id":724,"element_token":"`+token+`"}`)
+	stale, _ := call("ticket", ticket, "click", `{"computer_id":"mac-node-b","session":"work","pid":501,"window_id":724,"element_token":"`+token+`"}`)
 	require.True(t, stale.IsError)
 	assert.Equal(t, "stale_element_token", stale.StructuredContent.(map[string]any)["code"])
 	assert.Equal(t, "Element token belongs to another snapshot or session", stale.Content[0].(*mcp.TextContent).Text)
@@ -210,7 +210,7 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		{`{"computer_id":"mac-node-a","url":"https://wrong.example"}`, "unknown argument"},
 		{`{"computer_id":"mac-node-a","socket":"/tmp/override.sock"}`, "unknown argument"},
 	} {
-		result, _ := call("issue", issue, "list_windows", failure.args)
+		result, _ := call("ticket", ticket, "list_windows", failure.args)
 		require.True(t, result.IsError)
 		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, failure.want)
 	}
@@ -223,13 +223,13 @@ func TestCUAHTTPStaticDesktopTools(t *testing.T) {
 		{"redirect", "request to Cua DriverService failed"},
 		{"unsafe-result", "unsafe or unusable result"},
 	} {
-		result, raw := call("issue", issue, "list_windows", `{"computer_id":"mac-node-b","app":"`+failure.app+`"}`)
+		result, raw := call("ticket", ticket, "list_windows", `{"computer_id":"mac-node-b","app":"`+failure.app+`"}`)
 		require.True(t, result.IsError)
 		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, failure.want)
 		assert.NotContains(t, string(raw), cuaTestAccessToken)
 		assert.NotContains(t, string(raw), cuaTestAdminToken)
 	}
-	mixed, raw := call("issue", issue, "list_windows", `{"computer_id":"mac-node-b","app":"mixed-content"}`)
+	mixed, raw := call("ticket", ticket, "list_windows", `{"computer_id":"mac-node-b","app":"mixed-content"}`)
 	require.False(t, mixed.IsError, "%s", raw)
 	require.Len(t, mixed.Content, 2)
 	link, ok := mixed.Content[1].(*mcp.ResourceLink)

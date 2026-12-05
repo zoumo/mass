@@ -17,8 +17,8 @@ import (
 )
 
 const (
-	TopicCandidate = "topic"
-	IssueCandidate = "issue"
+	IssueCandidate  = "issue"
+	TicketCandidate = "ticket"
 
 	discoveryInitialSince = "1970-01-01T00:00:00.000000000Z"
 	queueTimestampLayout  = "2006-01-02T15:04:05.000000000Z"
@@ -29,7 +29,7 @@ var (
 	ErrCandidateIntentPending = errors.New("candidate has an unresolved intent")
 )
 
-// QueueBinding identifies one source, destination and Topic scope. TargetInstance
+// QueueBinding identifies one source, destination and Issue scope. TargetInstance
 // is the effective Multica server URL, and the target IDs must already be resolved.
 type QueueBinding struct {
 	CoreID             string
@@ -37,7 +37,7 @@ type QueueBinding struct {
 	TargetInstance     string
 	WorkspaceID        string
 	ProjectID          string
-	TopicCreatedAtFrom string
+	IssueCreatedAtFrom string
 }
 
 type CandidateKey struct {
@@ -61,13 +61,14 @@ type CandidateClaim struct {
 }
 
 type CandidateQueue struct {
-	db         *sql.DB
-	lock       *os.File
-	legacyLock *os.File
-	binding    QueueBinding
+	db      *sql.DB
+	lock    *os.File
+	binding QueueBinding
 }
 
-const candidateQueueSchema = `
+var candidateQueueSchema = fmt.Sprintf(`
+PRAGMA application_id=%d;
+PRAGMA user_version=%d;
 CREATE TABLE IF NOT EXISTS queue_binding (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     core_id TEXT NOT NULL,
@@ -75,8 +76,7 @@ CREATE TABLE IF NOT EXISTS queue_binding (
     target_instance TEXT NOT NULL,
     workspace_id TEXT NOT NULL,
     project_id TEXT NOT NULL,
-    topic_created_from TEXT NOT NULL,
-    legacy_digest TEXT NOT NULL
+    issue_created_from TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS discovery_checkpoint (
     kind TEXT PRIMARY KEY,
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS discovery_checkpoint (
     upper_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS candidate (
-    kind TEXT NOT NULL CHECK (kind IN ('topic', 'issue')),
+    kind TEXT NOT NULL CHECK (kind IN ('issue', 'ticket')),
     source_id TEXT NOT NULL CHECK (source_id <> ''),
     version TEXT NOT NULL,
     epoch INTEGER NOT NULL DEFAULT 0,
@@ -99,17 +99,12 @@ CREATE TABLE IF NOT EXISTS candidate (
     report_id TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (kind, source_id)
 );
-CREATE INDEX IF NOT EXISTS candidate_due ON candidate (ready_at, kind DESC, source_id)
+CREATE INDEX IF NOT EXISTS candidate_due ON candidate (ready_at, kind ASC, source_id)
     WHERE claim = '';
-`
+`, stateApplicationID, stateVersion)
 
-// OpenCandidateQueue holds the local process lock until Close. A legacyPath,
-// when supplied, points to the original JSON state file and must be different
-// from path. It is checked and locked without replacing the original file.
-// The caller must select the original server because legacy state has only the
-// workspace and project IDs. Use the same legacy path for subsequent opens
-// until the old exporter is retired.
-func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding, legacyPath string) (*CandidateQueue, error) {
+// OpenCandidateQueue holds the local process lock until Close.
+func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding) (*CandidateQueue, error) {
 	binding, err := normalizeQueueBinding(binding)
 	if err != nil {
 		return nil, err
@@ -129,7 +124,7 @@ func OpenCandidateQueue(ctx context.Context, path string, binding QueueBinding, 
 		return nil, err
 	}
 	q := &CandidateQueue{lock: lock, binding: binding}
-	if err := q.open(ctx, path, legacyPath); err != nil {
+	if err := q.open(ctx, path); err != nil {
 		return nil, errors.Join(err, q.Close())
 	}
 	return q, nil
@@ -142,12 +137,12 @@ func normalizeQueueBinding(binding QueueBinding) (QueueBinding, error) {
 		!validEndpoint(binding.CoreEndpoint) || !validEndpoint(binding.TargetInstance) {
 		return QueueBinding{}, errors.New("candidate queue requires a Core ID and endpoint, and a Multica endpoint, workspace ID and project ID")
 	}
-	if binding.TopicCreatedAtFrom != "" {
-		from, err := time.Parse(time.RFC3339Nano, binding.TopicCreatedAtFrom)
+	if binding.IssueCreatedAtFrom != "" {
+		from, err := time.Parse(time.RFC3339Nano, binding.IssueCreatedAtFrom)
 		if err != nil {
-			return QueueBinding{}, errors.New("topicCreatedAtFrom must be RFC 3339")
+			return QueueBinding{}, errors.New("issueCreatedAtFrom must be RFC 3339")
 		}
-		binding.TopicCreatedAtFrom = from.UTC().Format(time.RFC3339Nano)
+		binding.IssueCreatedAtFrom = from.UTC().Format(time.RFC3339Nano)
 	}
 	return binding, nil
 }
@@ -164,9 +159,8 @@ func lockQueuePath(path string) (*os.File, error) {
 	return lock, nil
 }
 
-func (q *CandidateQueue) open(ctx context.Context, path, legacyPath string) error {
-	legacy, err := q.readLegacyState(legacyPath)
-	if err != nil {
+func (q *CandidateQueue) open(ctx context.Context, path string) error {
+	if err := checkStateFile(path); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
@@ -186,7 +180,7 @@ func (q *CandidateQueue) open(ctx context.Context, path, legacyPath string) erro
 		if _, err := tx.ExecContext(ctx, candidateQueueSchema); err != nil {
 			return err
 		}
-		if err := q.bind(ctx, tx, legacy); err != nil {
+		if err := q.bind(ctx, tx); err != nil {
 			return err
 		}
 		// Acquiring the process lock proves that every previous claim is abandoned.
@@ -195,19 +189,15 @@ func (q *CandidateQueue) open(ctx context.Context, path, legacyPath string) erro
 	})
 }
 
-func (q *CandidateQueue) bind(ctx context.Context, tx *sql.Tx, legacy queueLegacyState) error {
+func (q *CandidateQueue) bind(ctx context.Context, tx *sql.Tx) error {
 	var saved QueueBinding
-	var digest string
 	err := tx.QueryRowContext(ctx, `
-SELECT core_id, core_endpoint, target_instance, workspace_id, project_id, topic_created_from, legacy_digest
+SELECT core_id, core_endpoint, target_instance, workspace_id, project_id, issue_created_from
 FROM queue_binding WHERE singleton = 1`).Scan(&saved.CoreID, &saved.CoreEndpoint, &saved.TargetInstance,
-		&saved.WorkspaceID, &saved.ProjectID, &saved.TopicCreatedAtFrom, &digest)
+		&saved.WorkspaceID, &saved.ProjectID, &saved.IssueCreatedAtFrom)
 	if err == nil {
 		if saved != q.binding {
-			return errors.New("candidate database belongs to a different source, target or Topic filter")
-		}
-		if legacy.digest != "" && digest != legacy.digest {
-			return errors.New("legacy exporter state differs from the original import")
+			return errors.New("candidate database belongs to a different source, target or Issue filter")
 		}
 		return nil
 	}
@@ -215,18 +205,12 @@ FROM queue_binding WHERE singleton = 1`).Scan(&saved.CoreID, &saved.CoreEndpoint
 		return err
 	}
 	b := q.binding
-	if _, err := tx.ExecContext(ctx, "INSERT INTO queue_binding VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
-		b.CoreID, b.CoreEndpoint, b.TargetInstance, b.WorkspaceID, b.ProjectID, b.TopicCreatedAtFrom, legacy.digest); err != nil {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO queue_binding VALUES (1, ?, ?, ?, ?, ?, ?)",
+		b.CoreID, b.CoreEndpoint, b.TargetInstance, b.WorkspaceID, b.ProjectID, b.IssueCreatedAtFrom); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, "INSERT INTO discovery_checkpoint (kind, since) VALUES (?, ?), (?, ?)",
-		TopicCandidate, discoveryInitialSince, IssueCandidate, discoveryInitialSince); err != nil {
-		return err
-	}
-	if legacy.pending.ID != "" {
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO candidate (kind, source_id, version, ready_at, intent_kind, intent_phase)
-VALUES (?, ?, '', ?, ?, ?)`, legacy.pending.Kind, legacy.pending.ID, time.Now().UnixNano(), CardWrite, legacy.phase)
+		IssueCandidate, discoveryInitialSince, TicketCandidate, discoveryInitialSince); err != nil {
 		return err
 	}
 	return nil
@@ -241,9 +225,6 @@ func (q *CandidateQueue) Close() error {
 	var err error
 	if q.db != nil {
 		err = q.db.Close()
-	}
-	if q.legacyLock != nil {
-		err = errors.Join(err, q.legacyLock.Close())
 	}
 	return errors.Join(err, lock.Close())
 }
@@ -261,7 +242,7 @@ func (q *CandidateQueue) transaction(ctx context.Context, run func(*sql.Tx) erro
 }
 
 func validCandidateKind(kind string) bool {
-	return kind == TopicCandidate || kind == IssueCandidate
+	return kind == IssueCandidate || kind == TicketCandidate
 }
 
 func (c CandidateKey) valid() bool {
@@ -332,7 +313,7 @@ UPDATE candidate SET claim = ?
 WHERE (kind, source_id) = (
     SELECT kind, source_id FROM candidate
     WHERE claim = '' AND ready_at <= ?
-    ORDER BY ready_at, kind DESC, source_id LIMIT 1
+    ORDER BY ready_at, kind ASC, source_id LIMIT 1
 )
 RETURNING kind, source_id, version, epoch, attempts, intent_kind, intent_phase, report_id`, c.token, now.UnixNano()).
 			Scan(&c.Kind, &c.ID, &version, &c.epoch, &c.Attempts, &c.Intent.Kind, &c.Intent.Phase, &c.Intent.ReportID)

@@ -24,8 +24,8 @@ type SessionBinding func(*sql.Selector)
 // Thread is the predicate function for thread builders.
 type Thread func(*sql.Selector)
 
-// Topic is the predicate function for topic builders.
-type Topic func(*sql.Selector)
+// Ticket is the predicate function for ticket builders.
+type Ticket func(*sql.Selector)
 
 // TriggerMessage is the predicate function for triggermessage builders.
 type TriggerMessage func(*sql.Selector)

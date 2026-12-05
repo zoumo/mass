@@ -152,7 +152,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	retired := b.State == "revoked"
 	if retired {
 		if req.Mode == "retry" || b.Role == "router" {
-			return r, b, spec, problem("failed_precondition", "retired bindings permit only Issue Session or Topic settlement")
+			return r, b, spec, problem("failed_precondition", "retired bindings permit only Ticket Session or Issue settlement")
 		}
 		stopping := b.Stop != nil && (b.Stop.Status == "requested" || b.Stop.Status == "dispatching")
 		if stopping {
@@ -403,9 +403,9 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 		if err := saveRelatedReleases(ctx, tx, r.RelatedReleases); err != nil {
 			return r, err
 		}
-		if b.Role == "issue" {
+		if b.Role == "ticket" {
 			if b.State != "revoked" {
-				if err := s.replaceIssue(ctx, tx, b, &r); err != nil {
+				if err := s.replaceTicket(ctx, tx, b, &r); err != nil {
 					return r, err
 				}
 			}
@@ -427,13 +427,13 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 }
 
 func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
-	if b.Role == "topic" {
-		t, err := readTopic(ctx, tx, b.OwnerID)
+	if b.Role == "issue" {
+		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}
 		if t.SessionBindingID != b.ID {
-			return problem("stale_binding", "Topic has a newer binding")
+			return problem("stale_binding", "Issue has a newer binding")
 		}
 	}
 	if err := revokeBinding(ctx, tx, b.ID); err != nil {
@@ -445,15 +445,15 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		return err
 	}
 	r.ReplacementSessionBindingID = next.ID
-	if b.Role == "topic" {
-		if _, err := tx.ExecContext(ctx, "UPDATE topics SET body=json_set(body,'$.sessionBindingId',?) WHERE id=?", next.ID, b.OwnerID); err != nil {
+	if b.Role == "issue" {
+		if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=json_set(body,'$.sessionBindingId',?) WHERE id=?", next.ID, b.OwnerID); err != nil {
 			return storageError()
 		}
 	}
-	recipient := eventIdentity{Kind: b.Role, TopicID: b.OwnerID}
+	recipient := eventIdentity{Kind: b.Role, IssueID: b.OwnerID}
 	kind := "binding_recovered"
-	if b.Role == "topic" {
-		t, err := readTopic(ctx, tx, b.OwnerID)
+	if b.Role == "issue" {
+		t, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return err
 		}
@@ -484,7 +484,7 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 		return err
 	}
 	router := current.Role == "router" && current.RuntimeType == "claude"
-	if (!router && current.Role != "issue") || !sameBinding(current, b) || current.PreviousOwnerUnknown ||
+	if (!router && current.Role != "ticket") || !sameBinding(current, b) || current.PreviousOwnerUnknown ||
 		current.SessionID == "" || current.SessionUID == "" ||
 		current.SessionID != session.Status.SessionID || current.SessionUID != session.Metadata.UID ||
 		!resumeRecoveryMissing(session) {
@@ -513,7 +513,7 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 		current.Close = &settlement
 		err = s.replaceBinding(ctx, tx, current, &Recovery{})
 	} else {
-		err = s.replaceIssue(ctx, tx, current, &Recovery{})
+		err = s.replaceTicket(ctx, tx, current, &Recovery{})
 	}
 	if err != nil {
 		return err
@@ -521,22 +521,22 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 	return tx.Commit()
 }
 
-func (s *Store) replaceIssue(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
-	issue, _, err := currentBoundIssue(ctx, tx, b)
+func (s *Store) replaceTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
+	ticket, _, err := currentBoundTicket(ctx, tx, b)
 	if err != nil {
 		return err
 	}
 	at := now()
-	if _, err := retireIssueBinding(ctx, tx, issue, at, false); err != nil {
+	if _, err := retireTicketBinding(ctx, tx, ticket, at, false); err != nil {
 		return err
 	}
-	issue.CurrentSessionBindingID = ""
-	if !canContinueIssue(issue) {
-		issue.Revision++
-		issue.UpdatedAt = at
-		return saveIssue(ctx, tx, &issue)
+	ticket.CurrentSessionBindingID = ""
+	if !canContinueTicket(ticket) {
+		ticket.Revision++
+		ticket.UpdatedAt = at
+		return saveTicket(ctx, tx, &ticket)
 	}
-	next, err := s.scheduleIssue(ctx, tx, issue, eventIdentity{Kind: "core"})
+	next, err := s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "core"})
 	if err != nil {
 		return err
 	}

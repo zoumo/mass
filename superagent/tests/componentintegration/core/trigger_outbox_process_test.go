@@ -78,17 +78,17 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", []string{message.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", decision.Targets[0].TopicID, "ready")
-	role := corefixture.RoleToken(t, f, topic)
-	issue := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_issue", corefixture.IssueInput(f.Dir, "quoted-outbox")).Issue
-	addBlocker := func(issue core.Issue, id string) core.Issue {
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	role := corefixture.RoleToken(t, f, issue)
+	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-outbox")).Ticket
+	addBlocker := func(ticket core.Ticket, id string) core.Ticket {
 		t.Helper()
-		return corefixture.RoleWork[core.WorkReceipt](t, p, role, "issue_update_blockers", core.UpdateBlockersRequest{
-			OperationID: id, IssueID: issue.ID, ExpectedRevision: issue.Revision, Add: []core.BlockerInput{corefixture.Human("Confirm the target")},
-		}).Issue
+		return corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", core.UpdateBlockersRequest{
+			OperationID: id, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Add: []core.BlockerInput{corefixture.Human("Confirm the target")},
+		}).Ticket
 	}
-	issue = addBlocker(issue, "wait-for-target")
-	ref := &core.BlockerRef{IssueID: issue.ID, BlockerID: issue.Blockers[0].ID}
+	ticket = addBlocker(ticket, "wait-for-target")
+	ref := &core.BlockerRef{TicketID: ticket.ID, BlockerID: ticket.Blockers[0].ID}
 	reply := core.ReplyRequest{
 		OperationID: "ask-target", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Which target?"), BlockerRef: ref,
 	}
@@ -191,7 +191,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		t.Helper()
 		boundary.Driver.Mu.Lock()
 		defer boundary.Driver.Mu.Unlock()
-		for _, input := range boundary.Driver.Inputs[topic.SessionID] {
+		for _, input := range boundary.Driver.Inputs[issue.SessionID] {
 			var batch struct {
 				Events []map[string]json.RawMessage
 			}
@@ -202,35 +202,35 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 				}
 			}
 		}
-		t.Fatalf("Topic Session did not receive event %s", receipt.EventID)
+		t.Fatalf("Issue Session did not receive event %s", receipt.EventID)
 		return nil
 	}
 	event := promptEvent(accepted)
 	require.Contains(t, string(event["quotedReply"]), item.ID)
-	require.Contains(t, string(event["issue"]), ref.BlockerID)
+	require.Contains(t, string(event["ticket"]), ref.BlockerID)
 	require.Contains(t, string(event["messageContent"]), accepted.MessageID)
-	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID))
-	resolve := func(issue core.Issue, id, messageID string) core.UpdateBlockersRequest {
+	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
+	resolve := func(ticket core.Ticket, id, messageID string) core.UpdateBlockersRequest {
 		return core.UpdateBlockersRequest{
-			OperationID: id, IssueID: issue.ID, ExpectedRevision: issue.Revision,
+			OperationID: id, TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
 			UnblockedStatus: "pending",
-			Resolve:         []core.BlockerResolution{{BlockerID: issue.Blockers[0].ID, Reason: "Target confirmed", MessageID: messageID}},
+			Resolve:         []core.BlockerResolution{{BlockerID: ticket.Blockers[0].ID, Reason: "Target confirmed", MessageID: messageID}},
 		}
 	}
-	issue = corefixture.RoleWork[core.WorkReceipt](t, p, role, "issue_update_blockers", resolve(issue, "resolve-target", accepted.MessageID)).Issue
-	require.Empty(t, issue.Blockers)
-	issue = addBlocker(issue, "replacement-target")
+	ticket = corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", resolve(ticket, "resolve-target", accepted.MessageID)).Ticket
+	require.Empty(t, ticket.Blockers)
+	ticket = addBlocker(ticket, "replacement-target")
 	late := newInput("late-answer", "Still east.")
 	late.InReplyToOutboxID = item.ID
 	lateReceipt := submit(late)
 	corefixture.WaitRouteStatus(t, p, lateReceipt.EventID, "sent")
 	event = promptEvent(lateReceipt)
 	require.NotContains(t, event, "quotedReply")
-	require.NotContains(t, event, "issue")
+	require.NotContains(t, event, "ticket")
 	require.Contains(t, string(event["messageContent"]), lateReceipt.MessageID)
-	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "issue_update_blockers", role, resolve(issue, "late-resolution", lateReceipt.MessageID))
+	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role, resolve(ticket, "late-resolution", lateReceipt.MessageID))
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
-	require.Equal(t, issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.ID))
+	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 
 	reply.OperationID, reply.BlockerRef = "ordinary-reply", nil
 	ordinary := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply)
@@ -242,7 +242,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, quoteReceipt.EventID, "sent")
 	event = promptEvent(quoteReceipt)
 	require.JSONEq(t, `{"outboxId":"`+ordinary.ID+`"}`, string(event["quotedReply"]))
-	require.NotContains(t, event, "issue")
+	require.NotContains(t, event, "ticket")
 	require.NotContains(t, event, "messageContent")
 
 	reply.OperationID, reply.BlockerRef = "undeliverable", nil
@@ -252,6 +252,6 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
 	notices := corefixture.WorkEvents(t, p, "outbox_failed")
 	require.Len(t, notices, 1)
-	require.Equal(t, topic.OwnerID, notices[0].Recipient.TopicID)
+	require.Equal(t, issue.OwnerID, notices[0].Recipient.IssueID)
 	corefixture.WaitWorkEvent(t, p, notices[0].ID, "sent")
 }

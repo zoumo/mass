@@ -35,18 +35,18 @@ func TestEventCandidates(t *testing.T) {
 		id, role, owner, state, due, body string
 		generation                        int
 	}{
-		{"old-topic", "topic", "topic-1", "revoked", "", `{}`, 1},
-		{"current-topic", "topic", "topic-1", "ready", "", `{}`, 2},
-		{"stop-only", "issue", "issue-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
-		{"future", "issue", "issue-2", "pending", after(time.Hour), `{}`, 1},
-		{"old-issue", "issue", "issue-3", "revoked", "", `{}`, 1},
-		{"current-issue", "issue", "issue-3", "ready", "", `{}`, 2},
-		{"ready-issue", "issue", "issue-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
-		{"issue-with-input", "issue", "issue-5", "ready", "", `{}`, 1},
-		{"sent-topic", "topic", "topic-2", "ready", "", `{}`, 1},
-		{"due", "topic", "topic-3", "pending", after(-time.Hour), `{}`, 1},
-		{"first-attempt", "topic", "topic-4", "pending", "", `{}`, 1},
-		{"finished-stop", "topic", "topic-5", "revoked", "", `{"stop":{"status":"observed"}}`, 1},
+		{"old-issue", "issue", "issue-1", "revoked", "", `{}`, 1},
+		{"current-issue", "issue", "issue-1", "ready", "", `{}`, 2},
+		{"stop-only", "ticket", "ticket-1", "revoked", "", `{"stop":{"status":"requested"}}`, 1},
+		{"future", "ticket", "ticket-2", "pending", after(time.Hour), `{}`, 1},
+		{"old-ticket", "ticket", "ticket-3", "revoked", "", `{}`, 1},
+		{"current-ticket", "ticket", "ticket-3", "ready", "", `{}`, 2},
+		{"ready-ticket", "ticket", "ticket-4", "ready", "", `{"stop":{"status":"requested"}}`, 1},
+		{"ticket-with-input", "ticket", "ticket-5", "ready", "", `{}`, 1},
+		{"sent-issue", "issue", "issue-2", "ready", "", `{}`, 1},
+		{"due", "issue", "issue-3", "pending", after(-time.Hour), `{}`, 1},
+		{"first-attempt", "issue", "issue-4", "pending", "", `{}`, 1},
+		{"finished-stop", "issue", "issue-5", "revoked", "", `{"stop":{"status":"observed"}}`, 1},
 	} {
 		_, err := store.db.ExecContext(ctx, `INSERT INTO session_bindings
  (id,role,owner_id,state,next_attempt_at,body,generation,created_at,token,spec) VALUES(?,?,?,?,?,?,?,?,?,'{}')`,
@@ -59,18 +59,18 @@ func TestEventCandidates(t *testing.T) {
 		id, status string
 		recipient  eventIdentity
 	}{
-		{"topic-pending", "pending", eventIdentity{Kind: "topic", TopicID: "topic-1"}},
-		{"topic-dispatching", "dispatching", eventIdentity{Kind: "topic", TopicID: "topic-1"}},
-		{"retired-input", "dispatching", eventIdentity{Kind: "issue", SessionBindingID: "old-issue"}},
-		{"issue-owner-id", "pending", eventIdentity{Kind: "issue", SessionBindingID: "issue-3"}},
-		{"current-input", "pending", eventIdentity{Kind: "issue", SessionBindingID: "ready-issue"}},
-		{"issue-retry", "dispatching", eventIdentity{Kind: "issue", SessionBindingID: "issue-with-input"}},
+		{"issue-pending", "pending", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
+		{"issue-dispatching", "dispatching", eventIdentity{Kind: "issue", IssueID: "issue-1"}},
+		{"retired-input", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "old-ticket"}},
+		{"ticket-owner-id", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-3"}},
+		{"current-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "ready-ticket"}},
+		{"ticket-retry", "dispatching", eventIdentity{Kind: "ticket", SessionBindingID: "ticket-with-input"}},
 		{"router-input", "dispatching", eventIdentity{Kind: "router"}},
 		{"router-queued", "pending", eventIdentity{Kind: "router"}},
-		{"settled-input", "sent", eventIdentity{Kind: "topic", TopicID: "topic-2"}},
-		{"superseded-input", "superseded", eventIdentity{Kind: "topic", TopicID: "topic-2"}},
-		{"wrong-role", "pending", eventIdentity{Kind: "topic", TopicID: "current-issue"}},
-		{"future-input", "pending", eventIdentity{Kind: "issue", SessionBindingID: "future"}},
+		{"settled-input", "sent", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
+		{"superseded-input", "superseded", eventIdentity{Kind: "issue", IssueID: "issue-2"}},
+		{"wrong-role", "pending", eventIdentity{Kind: "issue", IssueID: "current-ticket"}},
+		{"future-input", "pending", eventIdentity{Kind: "ticket", SessionBindingID: "future"}},
 	} {
 		recipient, err := json.Marshal(event.recipient)
 		require.NoError(t, err)
@@ -82,12 +82,12 @@ func TestEventCandidates(t *testing.T) {
 
 	require.Equal(t, []eventCandidate{
 		{id: routerBindingID, role: "router"},
-		{id: "current-topic", role: "topic"},
-		{id: "stop-only", role: "issue", stop: true},
-		{id: "ready-issue", role: "issue", stop: true},
-		{id: "issue-with-input", role: "issue"},
-		{id: "due", role: "topic"},
-		{id: "first-attempt", role: "topic"},
+		{id: "current-issue", role: "issue"},
+		{id: "stop-only", role: "ticket", stop: true},
+		{id: "ready-ticket", role: "ticket", stop: true},
+		{id: "ticket-with-input", role: "ticket"},
+		{id: "due", role: "issue"},
+		{id: "first-attempt", role: "issue"},
 	}, store.eventCandidates(ctx))
 
 	router := eventCandidate{id: routerBindingID, role: "router"}
@@ -103,10 +103,10 @@ func TestEventCandidates(t *testing.T) {
 	_, err = store.db.ExecContext(ctx, "UPDATE internal_events SET status='sent' WHERE status IN ('pending','dispatching')")
 	require.NoError(t, err)
 	require.Equal(t, []eventCandidate{
-		{id: "stop-only", role: "issue", stop: true},
-		{id: "ready-issue", role: "issue", stop: true},
-		{id: "due", role: "topic"},
-		{id: "first-attempt", role: "topic"},
+		{id: "stop-only", role: "ticket", stop: true},
+		{id: "ready-ticket", role: "ticket", stop: true},
+		{id: "due", role: "issue"},
+		{id: "first-attempt", role: "issue"},
 	}, store.eventCandidates(ctx))
 
 	rows, err := store.db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+eventCandidatesSQL, now())
@@ -137,7 +137,7 @@ func TestEventCandidates(t *testing.T) {
 
 func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
-		ID: "previous", Role: "issue", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "topic",
+		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "issue",
 		RuntimeRef: "agent", Model: "model", Effort: "medium",
 		Close: &BindingClose{Reusable: true},
 	}

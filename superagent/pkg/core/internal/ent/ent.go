@@ -18,7 +18,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/topic"
+	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
 
@@ -86,7 +86,7 @@ func checkColumn(t, c string) error {
 			scheduledtask.Table:  scheduledtask.ValidColumn,
 			sessionbinding.Table: sessionbinding.ValidColumn,
 			thread.Table:         thread.ValidColumn,
-			topic.Table:          topic.ValidColumn,
+			ticket.Table:         ticket.ValidColumn,
 			triggermessage.Table: triggermessage.ValidColumn,
 		})
 	})

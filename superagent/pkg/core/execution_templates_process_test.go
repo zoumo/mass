@@ -19,10 +19,10 @@ func TestExecutionTemplateConfig(t *testing.T) {
 	require.NoError(t, err)
 	config, err := core.LoadConfig(f.Config)
 	require.NoError(t, err)
-	require.Equal(t, []core.IssueTemplate{
-		{Name: "default", ExecutionProfile: corefixture.IssueModel, Description: "Implement changes"},
+	require.Equal(t, []core.TicketTemplate{
+		{Name: "default", ExecutionProfile: corefixture.TicketModel, Description: "Implement changes"},
 		{Name: "review", ExecutionProfile: corefixture.ReviewModel, Description: "Review results"},
-	}, config.Sessions.Issue.Templates)
+	}, config.Sessions.Ticket.Templates)
 
 	require.Equal(t, f.Dir, config.Sessions.Router.Workspace)
 	require.Equal(t, "superagent", config.Sessions.Namespace)
@@ -52,19 +52,20 @@ func TestExecutionTemplateConfig(t *testing.T) {
 	}{
 		{"null workspace", fmt.Sprintf("    workspace: %q", f.Dir), "    workspace: null", "sessions.router"},
 		{"invalid router mapping", router, "  router: false\n", "sessions.router"},
-		{"bad runtime name", "  topic:\n    runtimeRef: agent", "  topic:\n    runtimeRef: Invalid/Runtime", "sessions.topic.runtimeRef"},
-		{"explicit empty runtime", "  topic:\n    runtimeRef: agent", "  topic:\n    runtimeRef: ''", "sessions.topic.runtimeRef"},
-		{"null issue list", "    templates:\n" + templates, "    templates: null\n", "sessions.issue"},
-		{"empty issue list", "    templates:\n" + templates, "    templates: []\n", "sessions.issue.templates"},
-		{"missing template name", "      - name: review\n        runtimeRef: agent", "      - runtimeRef: agent", "sessions.issue.templates[1].name"},
-		{"blank template name", "name: review", "name: '   '", "sessions.issue.templates[1].name"},
-		{"duplicate template name", "name: review", "name: default", "sessions.issue.templates[1].name"},
-		{"numeric template name", "name: review", "name: 123", "sessions.issue.templates[1].name"},
-		{"missing template runtime", "name: review\n        runtimeRef: agent", "name: review", "sessions.issue.templates[1].runtimeRef"},
-		{"unknown role field", "model: topic-model", "model: topic-model\n    other: null", "sessions.topic"},
-		{"unknown template field", "description: Review results", "description: Review results\n        other: value", "sessions.issue.templates[1]"},
+		{"bad runtime name", "  issue:\n    runtimeRef: agent", "  issue:\n    runtimeRef: Invalid/Runtime", "sessions.issue.runtimeRef"},
+		{"explicit empty runtime", "  issue:\n    runtimeRef: agent", "  issue:\n    runtimeRef: ''", "sessions.issue.runtimeRef"},
+		{"old parent role", "  issue:", "  topic:", "sessions"},
+		{"null ticket list", "    templates:\n" + templates, "    templates: null\n", "sessions.ticket"},
+		{"empty ticket list", "    templates:\n" + templates, "    templates: []\n", "sessions.ticket.templates"},
+		{"missing template name", "      - name: review\n        runtimeRef: agent", "      - runtimeRef: agent", "sessions.ticket.templates[1].name"},
+		{"blank template name", "name: review", "name: '   '", "sessions.ticket.templates[1].name"},
+		{"duplicate template name", "name: review", "name: default", "sessions.ticket.templates[1].name"},
+		{"numeric template name", "name: review", "name: 123", "sessions.ticket.templates[1].name"},
+		{"missing template runtime", "name: review\n        runtimeRef: agent", "name: review", "sessions.ticket.templates[1].runtimeRef"},
+		{"unknown role field", "model: issue-model", "model: issue-model\n    other: null", "sessions.issue"},
+		{"unknown template field", "description: Review results", "description: Review results\n        other: value", "sessions.ticket.templates[1]"},
 		{"numeric model", "model: router-model", "model: 123", "sessions.router.model"},
-		{"numeric effort", "effort: medium", "effort: 2", "sessions.issue.templates[0].effort"},
+		{"numeric effort", "effort: medium", "effort: 2", "sessions.ticket.templates[0].effort"},
 		{"remote cleartext", "sessions:", "externalURL: http://core.example.com\nsessions:", "externalURL"},
 		{"embedded credentials", "sessions:", "externalURL: https://user:pass@core.example.com\nsessions:", "externalURL"},
 		{"endpoint query", "sessions:", "externalURL: https://core.example.com?token=value\nsessions:", "externalURL"},

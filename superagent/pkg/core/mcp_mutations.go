@@ -23,7 +23,7 @@ type changeTransition struct {
 	Evidence []string `json:"evidence,omitempty"`
 }
 
-type updateTopicArgs struct {
+type updateIssueArgs struct {
 	mutationRevision
 	Title        *string           `json:"title,omitempty"`
 	Description  *string           `json:"description,omitempty"`
@@ -32,7 +32,7 @@ type updateTopicArgs struct {
 	Transition   *changeTransition `json:"transition,omitempty"`
 }
 
-type editIssueFields struct {
+type editTicketFields struct {
 	mutationRevision
 	Title        *string          `json:"title,omitempty"`
 	Materials    *addMaterials    `json:"materials,omitempty"`
@@ -50,9 +50,9 @@ type sessionInput struct {
 	Content *StructuredContent `json:"content,omitempty"`
 }
 
-type updateIssueArgs struct {
-	editIssueFields
-	IssueID      string            `json:"issueId"`
+type updateTicketArgs struct {
+	editTicketFields
+	TicketID     string            `json:"ticketId"`
 	Goal         *string           `json:"goal,omitempty"`
 	Blockers     *changeBlockers   `json:"blockers,omitempty"`
 	SessionInput *sessionInput     `json:"sessionInput,omitempty"`
@@ -113,8 +113,8 @@ func validateMCPPRs(input *addPullRequests) ([]string, error) {
 	return input.Add, nil
 }
 
-func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
-	var r updateTopicArgs
+func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
+	var r updateIssueArgs
 	if err := decodeStrict(raw, &r); err != nil {
 		return nil, err
 	}
@@ -127,57 +127,57 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 		return nil, err
 	}
 	if r.Title == nil && r.Description == nil && r.Goal == nil && len(urls) == 0 && r.Transition == nil {
-		return nil, problem("invalid_argument", "provide at least one Topic update")
+		return nil, problem("invalid_argument", "provide at least one Issue update")
 	}
-	result, err := s.commitWork(ctx, b, "update_topic", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		topic, err := readTopic(ctx, tx, b.OwnerID)
+	result, err := s.commitWork(ctx, b, "update_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+		issue, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRevision(topic.ID, r.ExpectedRevision, topic.Revision); err != nil {
+		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
 			return nil, err
 		}
-		if terminal(topic.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
-			return nil, problem("failed_precondition", "reopen a terminal Topic before editing")
+		if terminal(issue.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
+			return nil, problem("failed_precondition", "reopen a terminal Issue before editing")
 		}
-		before := creationDigest(topic)
+		before := creationDigest(issue)
 		if r.Title != nil {
 			if strings.TrimSpace(*r.Title) == "" {
 				return nil, problem("invalid_argument", "title must not be blank")
 			}
-			topic.Title = *r.Title
+			issue.Title = *r.Title
 		}
 		if r.Description != nil {
-			topic.Description = *r.Description
+			issue.Description = *r.Description
 		}
 		if r.Goal != nil {
 			if err := validateGoal(*r.Goal); err != nil {
 				return nil, err
 			}
-			topic.Goal = *r.Goal
+			issue.Goal = *r.Goal
 		}
-		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+		if err := addIssuePullRequests(ctx, tx, &issue, urls); err != nil {
 			return nil, err
 		}
 		if r.Transition != nil {
-			if err := saveTopic(ctx, tx, &topic); err != nil {
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 			t := r.Transition
 			if t.Action == "complete" {
-				return completeTopic(CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence})(ctx, tx, b)
+				return completeIssue(CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence})(ctx, tx, b)
 			}
-			return changeTopicLifecycle("topic_"+t.Action, LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason})(ctx, tx, b)
+			return changeIssueLifecycle("issue_"+t.Action, LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason})(ctx, tx, b)
 		}
-		if before == creationDigest(topic) {
-			return topic, nil
+		if before == creationDigest(issue) {
+			return issue, nil
 		}
-		topic.Revision++
-		topic.UpdatedAt = now()
-		if err := saveTopic(ctx, tx, &topic); err != nil {
+		issue.Revision++
+		issue.UpdatedAt = now()
+		if err := saveIssue(ctx, tx, &issue); err != nil {
 			return nil, err
 		}
-		return topic, nil
+		return issue, nil
 	})
 	if err == nil && r.Transition != nil {
 		commitGate("lifecycle_after_commit")
@@ -185,10 +185,10 @@ func (s *Store) updateMCPTopic(ctx context.Context, b SessionBinding, raw []byte
 	return result, err
 }
 
-func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
-	var r updateIssueArgs
-	if b.Role == "issue" {
-		if err := decodeStrict(raw, &r.editIssueFields); err != nil {
+func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
+	var r updateTicketArgs
+	if b.Role == "ticket" {
+		if err := decodeStrict(raw, &r.editTicketFields); err != nil {
 			return nil, err
 		}
 	} else if err := decodeStrict(raw, &r); err != nil {
@@ -209,71 +209,71 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		return nil, problem("invalid_argument", "materials.add requires at least one material")
 	}
 	if r.Title == nil && r.Goal == nil && r.Materials == nil && len(urls) == 0 && r.Blockers == nil && r.SessionInput == nil && r.Transition == nil {
-		return nil, problem("invalid_argument", "provide at least one Issue update")
+		return nil, problem("invalid_argument", "provide at least one Ticket update")
 	}
-	result, err := s.commitWork(ctx, b, "update_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	result, err := s.commitWork(ctx, b, "update_ticket", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+		var ticket Ticket
 		var issue Issue
-		var topic Topic
-		if b.Role == "issue" {
-			issue, _, err = currentBoundIssue(ctx, tx, b)
+		if b.Role == "ticket" {
+			ticket, _, err = currentBoundTicket(ctx, tx, b)
 			if err == nil && len(urls) > 0 {
-				topic, err = readTopic(ctx, tx, issue.TopicID)
+				issue, err = readIssue(ctx, tx, ticket.IssueID)
 			}
 		} else {
-			issue, err = topicIssue(ctx, tx, b, r.IssueID)
+			ticket, err = issueTicket(ctx, tx, b, r.TicketID)
 			if err == nil {
-				markMCPIssueTarget(ctx, issue.ID)
-				topic, err = currentTopic(ctx, tx, b)
+				markMCPTicketTarget(ctx, ticket.ID)
+				issue, err = currentIssue(ctx, tx, b)
 			}
 		}
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
+		if err := checkRevision(ticket.ID, r.ExpectedRevision, ticket.Revision); err != nil {
 			return nil, err
 		}
-		if terminal(issue.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
-			return nil, problem("failed_precondition", "reopen a terminal Issue before editing")
+		if terminal(ticket.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
+			return nil, problem("failed_precondition", "reopen a terminal Ticket before editing")
 		}
-		before := creationDigest(issue)
+		before := creationDigest(ticket)
 		if r.Title != nil {
 			if strings.TrimSpace(*r.Title) == "" {
 				return nil, problem("invalid_argument", "title must not be blank")
 			}
-			issue.Title = *r.Title
+			ticket.Title = *r.Title
 		}
 		if r.Goal != nil {
 			if err := validateGoal(*r.Goal); err != nil {
 				return nil, err
 			}
-			if *r.Goal != issue.Requirements {
-				issue.Requirements = *r.Goal
-				issue.RequirementsRevision++
+			if *r.Goal != ticket.Requirements {
+				ticket.Requirements = *r.Goal
+				ticket.RequirementsRevision++
 			}
 		}
 		var materials []Material
 		if r.Materials != nil {
 			materials = r.Materials.Add
-			if err := validateMaterials(ctx, tx, issue.TopicID, materials); err != nil {
+			if err := validateMaterials(ctx, tx, ticket.IssueID, materials); err != nil {
 				return nil, err
 			}
-			appendMaterials(&issue, materials)
+			appendMaterials(&ticket, materials)
 		}
-		beforeLinks := len(topic.PullRequests)
-		if err := addTopicPullRequests(ctx, tx, &topic, urls); err != nil {
+		beforeLinks := len(issue.PullRequests)
+		if err := addIssuePullRequests(ctx, tx, &issue, urls); err != nil {
 			return nil, err
 		}
-		if len(topic.PullRequests) != beforeLinks {
-			topic.Revision++
-			topic.UpdatedAt = now()
-			if err := saveTopic(ctx, tx, &topic); err != nil {
+		if len(issue.PullRequests) != beforeLinks {
+			issue.Revision++
+			issue.UpdatedAt = now()
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 		}
 		var retired *SessionBinding
 		if r.Blockers != nil {
 			var err error
-			retired, err = applyBlockerChanges(ctx, tx, b, &issue, *r.Blockers)
+			retired, err = applyBlockerChanges(ctx, tx, b, &ticket, *r.Blockers)
 			if err != nil {
 				return nil, err
 			}
@@ -284,25 +284,25 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			}
 		}
 		if r.Transition != nil {
-			if err := saveIssue(ctx, tx, &issue); err != nil {
+			if err := saveTicket(ctx, tx, &ticket); err != nil {
 				return nil, err
 			}
 			t := r.Transition
 			if t.Action == "complete" {
-				return completeIssue(CompleteIssueRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence, IssueID: issue.ID})(ctx, tx, b)
+				return completeTicket(CompleteTicketRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence, TicketID: ticket.ID})(ctx, tx, b)
 			}
-			return changeIssueLifecycle("issue_"+t.Action, IssueLifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, IssueID: issue.ID})(ctx, tx, b)
+			return changeTicketLifecycle("ticket_"+t.Action, TicketLifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, TicketID: ticket.ID})(ctx, tx, b)
 		}
-		if before == creationDigest(issue) && r.SessionInput == nil {
-			return WorkReceipt{Issue: issue}, nil
+		if before == creationDigest(ticket) && r.SessionInput == nil {
+			return WorkReceipt{Ticket: ticket}, nil
 		}
-		issue.Revision++
-		issue.UpdatedAt = now()
+		ticket.Revision++
+		ticket.UpdatedAt = now()
 		if r.SessionInput == nil {
-			if err := saveIssue(ctx, tx, &issue); err != nil {
+			if err := saveTicket(ctx, tx, &ticket); err != nil {
 				return nil, err
 			}
-			return WorkReceipt{Issue: issue, SessionBinding: retired}, nil
+			return WorkReceipt{Ticket: ticket, SessionBinding: retired}, nil
 		}
 		input := r.SessionInput
 		if input.Content != nil {
@@ -310,7 +310,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 				return nil, err
 			}
 		}
-		kind := issueSessionUpdateKind
+		kind := ticketSessionUpdateKind
 		switch input.Mode {
 		case "continue":
 		case contextSupplement:
@@ -322,20 +322,20 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			return nil, problem("invalid_argument", "sessionInput.mode must be continue or context_supplement")
 		}
 		prefix := "evt"
-		if r.Goal != nil && kind == issueSessionUpdateKind {
+		if r.Goal != nil && kind == ticketSessionUpdateKind {
 			prefix = "goal-update"
 		}
 		id := newID(prefix)
 		if r.Goal != nil {
-			issue.LatestRequirementsEventID = id
+			ticket.LatestRequirementsEventID = id
 		}
-		if err := saveIssue(ctx, tx, &issue); err != nil {
+		if err := saveTicket(ctx, tx, &ticket); err != nil {
 			return nil, err
 		}
 		if r.Goal != nil {
 			commitGate("requirements_before_notification")
 		}
-		return notifyIssueSession(ctx, tx, issue, id, kind, input.Content, materials)
+		return notifyTicketSession(ctx, tx, ticket, id, kind, input.Content, materials)
 	})
 	if err == nil {
 		if r.Transition != nil {

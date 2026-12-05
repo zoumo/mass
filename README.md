@@ -76,23 +76,24 @@ See the [architecture contract](harness/architecture.md).
 ![Superagent architecture](docs/assets/superagent-architecture.svg)
 
 Superagent accepts messages from channel adapters. Its Router directs messages
-to Topics, and Topics coordinate Issues and Issue Reports. Superagent Web is
+to Issues. Each Issue can work directly in its workspace, delegate part of its
+goal to Tickets, and verify the overall result. Superagent Web is
 embedded in `bin/superagent` at `/console/` to inspect the business state
 persisted in SQLite and support Session chat.
 
 ![Combined MASS and Superagent architecture](docs/assets/mass-superagent-architecture.svg)
 
 Superagent embeds `massd` by default (or connects to an external `massd` when configured)
-and uses the public Go client to prepare and drive Router Sessions, Topic Sessions,
-and Issue Sessions. Other API clients can connect to `massd` directly.
+and uses the public Go client to prepare and drive Router Sessions, Issue Sessions,
+and Ticket Sessions. Other API clients can connect to `massd` directly.
 
 ## Superagent business Core
 
 Superagent is an experimental application for routing messages and coordinating
 agent work. By default, Core starts an embedded `massd` instance under `<dataDir>/massd`
-(or connects to an external `massd` when configured) to run Router, Topic, and Issue
+(or connects to an external `massd` when configured) to run Router, Issue, and Ticket
 Sessions. Open `/console/` on the Core listener to use embedded Superagent Web for
-inspecting message routing and Issue progress and running Session chat.
+inspecting message routing and Ticket progress and running Session chat.
 
 Most of Superagent's design and core concepts were inspired by the
 [DeepSeek Harness `dsh-superagent` prototype](https://github.com/deepseek-ai/dsh-superagent-prototype).
@@ -145,7 +146,7 @@ Superagent is experimental.
 | 🧪 Demonstration | Isolated end-to-end runtime scenarios | Uses mock CLIs. Real-agent checks run separately. |
 | 💬 Claude input | Text input, close, and resume | Each input uses one text block. Resume requires an absolute `CLAUDE_CONFIG_DIR`. |
 | 🤝 Permissions & questions | JSON-RPC `session.answer` | Answer through the API. |
-| Superagent | Message routing, Issue Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Embeds `massd` by default (external `massd` optional). |
+| Superagent | Message routing, Ticket Session coordination, and embedded Superagent Web (including Session chat) | Experimental. Embeds `massd` by default (external `massd` optional). |
 
 ## Development
 

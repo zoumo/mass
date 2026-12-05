@@ -33,7 +33,7 @@ func TestMetricsQueryRanges(t *testing.T) {
 		switch params.Get("query") {
 		case expression:
 			fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[
-{"metric":{"role":"topic","fixture":"label"},"values":[[100,"0"],[110.25,"2.5"],[120,"NaN"],[null,"9"],[120,"invalid"]]}
+{"metric":{"role":"issue","fixture":"label"},"values":[[100,"0"],[110.25,"2.5"],[120,"NaN"],[null,"9"],[120,"invalid"]]}
 ]}}`)
 		case "empty":
 			fmt.Fprint(w, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
@@ -57,7 +57,7 @@ func TestMetricsQueryRanges(t *testing.T) {
 	require.NoError(t, results[0].Err)
 	require.Len(t, results[0].Series, 1)
 	series := results[0].Series[0]
-	require.Equal(t, map[string]string{"role": "topic", "fixture": "label"}, series.Labels)
+	require.Equal(t, map[string]string{"role": "issue", "fixture": "label"}, series.Labels)
 	require.Len(t, series.Samples, 3)
 	require.Equal(t, []telemetryquery.Sample{{UnixSeconds: 100, Value: 0}, {UnixSeconds: 110.25, Value: 2.5}}, series.Samples[:2])
 	require.True(t, math.IsNaN(series.Samples[2].Value))

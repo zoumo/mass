@@ -1,6 +1,7 @@
 package core_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,24 +36,24 @@ func mcpWork[T any](t *testing.T, c *roleMCPClient, name string, request any) T 
 	return out.Result
 }
 
-// readNotifiedReport uses only the reference actually delivered to the Topic.
-func readNotifiedReport(t *testing.T, topic *roleMCPClient, event corefixture.InternalEvent, want core.Report, current bool) {
+// readNotifiedReport uses only the reference actually delivered to the Issue.
+func readNotifiedReport(t *testing.T, issue *roleMCPClient, event corefixture.InternalEvent, want core.Report, current bool) {
 	t.Helper()
 	require.Len(t, event.Refs, 1)
 	var ref struct {
 		Kind, ID     string
-		IssueID      string `json:"issue_id"`
+		TicketID     string `json:"ticket_id"`
 		GoalRevision int    `json:"goal_revision"`
 	}
 	require.NoError(t, json.Unmarshal(event.Refs[0], &ref))
 	require.Equal(t, "report", ref.Kind)
 	require.Equal(t, want.ID, ref.ID)
-	require.Equal(t, want.IssueID, ref.IssueID)
+	require.Equal(t, want.TicketID, ref.TicketID)
 	require.Equal(t, want.Revision, ref.GoalRevision)
 	read := mcpWork[struct {
 		core.Report
 		Current *bool `json:"current"`
-	}](t, topic, "get_report", map[string]string{"issueId": ref.IssueID, "reportId": ref.ID})
+	}](t, issue, "get_report", map[string]string{"ticketId": ref.TicketID, "reportId": ref.ID})
 	require.NotNil(t, read.Current)
 	require.Equal(t, current, *read.Current)
 	want.SessionBindingID = ""
@@ -95,7 +96,7 @@ func checkRoleGoalInput(t *testing.T, p *corefixture.Process, client *roleMCPCli
 		if item.Name == tool {
 			found = true
 			require.Contains(t, item.InputSchema.Properties, field)
-			if tool != "update_issue" {
+			if tool != "update_ticket" {
 				require.Contains(t, item.InputSchema.Required, field)
 			}
 			require.NotContains(t, item.InputSchema.Properties, oldField)
@@ -123,30 +124,30 @@ func acceptance(op string, revision int, ref string) core.CompleteRequest {
 	return core.CompleteRequest{OperationID: op, ExpectedRevision: revision, Reason: "Reviewed the checks", Evidence: []string{ref}}
 }
 
-func nativeWorkTopic(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, core.Receipt) {
+func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, core.Receipt) {
 	t.Helper()
 	msg := corefixture.TriggerInput(name)
 	msg.Message.ThreadID, msg.ReplyTarget = corefixture.FixtureThreadID(name), nil
 	source := corefixture.SubmitTriggerInput(t, p, f, msg)
 	start := peer.next(t, "turn/start")
 	decodeInternalBatch(t, start, source.EventID)
-	// The Router only prepares the Topic. Finish its turn while the fixture owns it.
+	// The Router only prepares the Issue. Finish its turn while the fixture owns it.
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute(name, []string{source.MessageID}, f.Dir)
 	route.Targets[0].Create.Goal = "Complete " + name
 	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
-	summary := mcpListTopicsFixture(t, router, decision.Targets[0].TopicID)
+	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
 	require.Equal(t, route.Targets[0].Create.Goal, summary.Goal)
-	topic := corefixture.WaitBinding(t, p, "topic", decision.Targets[0].TopicID, "ready")
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	first := peer.next(t, "turn/start")
-	require.Equal(t, topic.SessionID, first.session)
+	require.Equal(t, issue.SessionID, first.session)
 	first.answer <- nativeSubmitAnswer{complete: true}
-	corefixture.WaitDelivered(t, p, source.MessageID, "topic", topic.OwnerID)
-	return topic, source
+	corefixture.WaitDelivered(t, p, source.MessageID, "issue", issue.OwnerID)
+	return issue, source
 }
 
-func TestIssueNativeWorkLifecycle(t *testing.T) {
+func TestTicketNativeWorkLifecycle(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
@@ -154,14 +155,14 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	p := f.Start(corefixture.TraceTestEnv(receiver.URL)...)
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
-	mainBinding, source := nativeWorkTopic(t, f, p, peer, router, "work-main")
-	otherBinding, other := nativeWorkTopic(t, f, p, peer, router, "work-other")
-	require.Equal(t, "mass-t1", mainBinding.OwnerID)
-	require.Equal(t, "mass-t2", otherBinding.OwnerID)
-	topic := startRoleMCP(t, f, mainBinding)
+	mainBinding, source := nativeWorkIssue(t, f, p, peer, router, "work-main")
+	otherBinding, other := nativeWorkIssue(t, f, p, peer, router, "work-other")
+	require.Equal(t, "mass-i1", mainBinding.OwnerID)
+	require.Equal(t, "mass-i2", otherBinding.OwnerID)
+	issue := startRoleMCP(t, f, mainBinding)
 	foreign := startRoleMCP(t, f, otherBinding)
 	token := corefixture.RoleToken(t, f, mainBinding)
-	long := corefixture.TriggerInput("long-issue-material")
+	long := corefixture.TriggerInput("long-ticket-material")
 	long.Message.ThreadID, long.ReplyTarget = corefixture.FixtureThreadID("work-main"), nil
 	long.Message.Content[0].Text.Text = strings.Repeat("界", 700)
 	longReceipt := corefixture.SubmitTriggerInput(t, p, f, long)
@@ -170,55 +171,55 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	decodeInternalBatch(t, longEvent, longReceipt.EventID)
 	longEvent.answer <- nativeSubmitAnswer{complete: true}
 
-	checkRoleGoalInput(t, p, topic, token, "create_issue", "goal", "requirements", map[string]any{
+	checkRoleGoalInput(t, p, issue, token, "create_ticket", "goal", "requirements", map[string]any{
 		"operationId": "check-create-input", "title": "Input check", "template": "default", "goal": "Verify the input contract",
 	})
-	create := corefixture.IssueInput("", "create")
+	create := corefixture.TicketInput("", "create")
 	create.Materials = []core.Material{{Label: "Original request", MessageID: source.MessageID}, {MessageID: longReceipt.MessageID}, {URI: "notes/check.txt"}}
-	pending := mcpWork[core.WorkReceipt](t, topic, "create_issue", create)
-	require.Equal(t, pending, mcpWork[core.WorkReceipt](t, topic, "create_issue", create))
-	require.Equal(t, "mass-t1-i1", pending.Issue.ID)
+	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	require.Equal(t, pending, mcpWork[core.WorkReceipt](t, issue, "create_ticket", create))
+	require.Equal(t, "mass-i1-t1", pending.Ticket.ID)
 	changedCreate := create
 	changedCreate.Title = "Changed title"
-	mcpWorkError(t, topic, "create_issue", "conflict", changedCreate)
-	require.Equal(t, "pending", pending.Issue.Status)
-	require.Equal(t, mainBinding.OwnerID, pending.Issue.TopicID)
-	require.Equal(t, create.Goal, pending.Issue.Requirements)
-	require.Equal(t, mainBinding.Workspace, pending.Issue.Workspace)
-	require.Equal(t, create.Materials, pending.Issue.Materials)
+	mcpWorkError(t, issue, "create_ticket", "conflict", changedCreate)
+	require.Equal(t, "pending", pending.Ticket.Status)
+	require.Equal(t, mainBinding.OwnerID, pending.Ticket.IssueID)
+	require.Equal(t, create.Goal, pending.Ticket.Requirements)
+	require.Equal(t, mainBinding.Workspace, pending.Ticket.Workspace)
+	require.Equal(t, create.Materials, pending.Ticket.Materials)
 	require.Nil(t, pending.SessionBinding)
-	checkRoleGoalInput(t, p, topic, token, "update_issue", "goal", "requirements", map[string]any{
-		"operationId": "check-update-input", "issueId": pending.Issue.ID, "expectedRevision": pending.Issue.Revision, "goal": "Verify the update contract",
+	checkRoleGoalInput(t, p, issue, token, "update_ticket", "goal", "requirements", map[string]any{
+		"operationId": "check-update-input", "ticketId": pending.Ticket.ID, "expectedRevision": pending.Ticket.Revision, "goal": "Verify the update contract",
 	})
-	require.Empty(t, issueBindings(t, p))
-	require.Empty(t, corefixture.WorkEvents(t, p, "issue_session_started"))
+	require.Empty(t, ticketBindings(t, p))
+	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_session_started"))
 	require.Len(t, corefixture.Bindings(t, p), 3)
 	peer.quiet(t, 300*time.Millisecond)
 
-	invalid := corefixture.IssueInput(f.Dir, "invalid")
+	invalid := corefixture.TicketInput(f.Dir, "invalid")
 	invalid.Materials = []core.Material{{MessageID: other.MessageID}}
-	mcpWorkError(t, topic, "create_issue", "not_found", invalid)
-	mcpWorkError(t, router, "list_issues", "forbidden", struct{}{})
-	mcpWorkError(t, foreign, "get_issue", "not_found", map[string]string{"issueId": pending.Issue.ID})
-	mcpWorkError(t, foreign, "start_issue", "not_found", core.StartIssueRequest{OperationID: "foreign", IssueID: pending.Issue.ID, ExpectedRevision: 1})
-	mcpWorkError(t, topic, "topic_complete", "failed_precondition", acceptance("too-early", 1, "notes/check.txt"))
-	require.Len(t, corefixture.Page(t, p, "issues").Items, 1)
-	mcpWorkError(t, foreign, "create_issue", "invalid_argument", corefixture.IssueInput("relative", "invalid-workspace"))
+	mcpWorkError(t, issue, "create_ticket", "not_found", invalid)
+	mcpWorkError(t, router, "list_tickets", "forbidden", struct{}{})
+	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]string{"ticketId": pending.Ticket.ID})
+	mcpWorkError(t, foreign, "start_ticket", "not_found", core.StartTicketRequest{OperationID: "foreign", TicketID: pending.Ticket.ID, ExpectedRevision: 1})
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("too-early", 1, "notes/check.txt"))
+	require.Len(t, corefixture.Page(t, p, "tickets").Items, 1)
+	mcpWorkError(t, foreign, "create_ticket", "invalid_argument", corefixture.TicketInput("relative", "invalid-workspace"))
 	explicitWorkspace := t.TempDir()
-	foreignIssue := mcpWork[core.WorkReceipt](t, foreign, "create_issue", corefixture.IssueInput(explicitWorkspace, "create"))
-	require.Equal(t, "mass-t2-i1", foreignIssue.Issue.ID)
-	require.Equal(t, explicitWorkspace, foreignIssue.Issue.Workspace)
-	t.Log("default create remained pending without a Issue Session binding or native input and cross-Topic material/start was rejected")
+	foreignTicket := mcpWork[core.WorkReceipt](t, foreign, "create_ticket", corefixture.TicketInput(explicitWorkspace, "create"))
+	require.Equal(t, "mass-i2-t1", foreignTicket.Ticket.ID)
+	require.Equal(t, explicitWorkspace, foreignTicket.Ticket.Workspace)
+	t.Log("default create remained pending without a Ticket Session binding or native input and cross-Issue material/start was rejected")
 
 	type response struct {
-		request core.StartIssueRequest
+		request core.StartTicketRequest
 		corefixture.MCPHTTPResult
 	}
 	startResults := make(chan response, 3)
 	concurrent := make(chan struct{})
 	for _, op := range []string{"start-a", "start-a", "start-b"} {
-		r := core.StartIssueRequest{OperationID: op, IssueID: pending.Issue.ID, ExpectedRevision: pending.Issue.Revision}
-		req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "start_issue", r)
+		r := core.StartTicketRequest{OperationID: op, TicketID: pending.Ticket.ID, ExpectedRevision: pending.Ticket.Revision}
+		req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "start_ticket", r)
 		require.NoError(t, err)
 		go func() {
 			<-concurrent
@@ -245,36 +246,47 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	var created struct{ Result core.WorkReceipt }
 	require.NoError(t, json.Unmarshal(winning[0].Body, &created))
 	started := created.Result
-	mcpWorkError(t, topic, "start_issue", "conflict", winning[0].request)
+	mcpWorkError(t, issue, "start_ticket", "conflict", winning[0].request)
 	require.NotNil(t, started.SessionBinding)
 	x := *started.SessionBinding
-	require.Equal(t, started.Issue.ID, x.OwnerID)
+	require.Equal(t, started.Ticket.ID, x.OwnerID)
 	require.Equal(t, 1, x.Generation)
-	require.Equal(t, x.ID, started.Issue.CurrentSessionBindingID)
+	require.Equal(t, x.ID, started.Ticket.CurrentSessionBindingID)
 	startTrace := observedTraces(t, p, "session-bindings", x.ID)
 	require.Len(t, startTrace, 1)
 	require.Equal(t, "creation", startTrace[0].Phase)
 	require.Equal(t, []observerTrace{{TraceID: startTrace[0].TraceID, Phase: "enqueue"}},
 		observedTraces(t, p, "internal-events", x.StartEventID))
-	require.Len(t, issueBindings(t, p), 1)
-	require.Len(t, corefixture.WorkEvents(t, p, "issue_session_started"), 1)
-	issueBinding := corefixture.WaitBinding(t, p, "issue", x.ID, "ready")
-	require.Equal(t, mainBinding.Namespace, issueBinding.Namespace)
-	require.Equal(t, x.Generation, issueBinding.Generation)
-	require.Equal(t, started.Issue.ID, issueBinding.IssueID)
-	require.Equal(t, mainBinding.OwnerID, issueBinding.TopicID)
+	require.Len(t, ticketBindings(t, p), 1)
+	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_started"), 1)
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", x.ID, "ready")
+	require.Equal(t, mainBinding.Namespace, ticketBinding.Namespace)
+	require.Equal(t, x.Generation, ticketBinding.Generation)
+	require.Equal(t, started.Ticket.ID, ticketBinding.TicketID)
+	require.Equal(t, mainBinding.OwnerID, ticketBinding.IssueID)
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?mode=ro")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	var storedIssue, storedTicket, storedRole string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT issues.id, tickets.id, session_bindings.role
+ FROM issues JOIN tickets ON issues.id=tickets.issue_id JOIN session_bindings ON session_bindings.owner_id=tickets.id
+ WHERE session_bindings.id=?`, x.ID).Scan(&storedIssue, &storedTicket, &storedRole))
+	require.Equal(t, mainBinding.OwnerID, storedIssue)
+	require.Equal(t, started.Ticket.ID, storedTicket)
+	require.Equal(t, "ticket", storedRole)
+	t.Logf("stored Issue %s owns Ticket %s with current %s binding %s", storedIssue, storedTicket, storedRole, x.ID)
 	start := peer.next(t, "turn/start")
-	require.Equal(t, issueBinding.SessionID, start.session)
+	require.Equal(t, ticketBinding.SessionID, start.session)
 	materials, err := json.Marshal(create.Materials)
 	require.NoError(t, err)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"issue_session_started","issue":{"id":%q,"goal":%q,"goalRevision":%d,"revision":%d,"status":"active","materials":%s},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, x.StartEventID, started.Issue.ID, create.Goal, started.Issue.RequirementsRevision, started.Issue.Revision, materials, source.MessageID), start.text)
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"ticket_session_started","ticket":{"id":%q,"goal":%q,"goalRevision":%d,"revision":%d,"status":"active","materials":%s},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, x.StartEventID, started.Ticket.ID, create.Goal, started.Ticket.RequirementsRevision, started.Ticket.Revision, materials, source.MessageID), start.text)
 	require.Equal(t, []nativeSubmitBlock{{Type: "text", Text: start.text}, {Type: "text", Text: "Original input work-main"}}, start.blocks)
-	var receivedIssue core.Issue
-	require.NoError(t, json.Unmarshal(decodeInternalBatch(t, start, x.StartEventID)[0].Issue, &receivedIssue))
+	var receivedTicket core.Ticket
+	require.NoError(t, json.Unmarshal(decodeInternalBatch(t, start, x.StartEventID)[0].Ticket, &receivedTicket))
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
 	var session resource.Session
-	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: issueBinding.SessionID}, &session))
+	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: ticketBinding.SessionID}, &session))
 	require.Contains(t, session.Spec.SystemPrompt, "Verify the result against the goal you used.")
 	require.Contains(t, session.Spec.SystemPrompt, "deduplicate by event_id")
 	require.Contains(t, session.Spec.SystemPrompt, "submit_report records a result against the goalRevision you worked on.")
@@ -282,146 +294,149 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, []runtime.MCPServer{{
 		Name: "superagent", Type: runtime.MCPTransportHTTP, URL: p.Endpoint + "/apis/mcp/core_tools",
 		Headers: []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
-			FileKeyRef: &mcp.FileKeyRef{Path: corefixture.CapabilityPath(f, issueBinding), Key: "AUTHORIZATION"},
+			FileKeyRef: &mcp.FileKeyRef{Path: corefixture.CapabilityPath(f, ticketBinding), Key: "AUTHORIZATION"},
 		}}},
 	}}, *session.Spec.MCPServers)
 	t.Log("same and different concurrent start operations produced one SessionBinding, stable Event and actual StartOrSteer receipt")
 
-	issue := startRoleMCP(t, f, issueBinding)
-	issueToken := corefixture.RoleToken(t, f, issueBinding)
-	listed := string(issue.call("tools/list", map[string]any{})["result"])
-	require.Contains(t, listed, "get_issue")
+	ticket := startRoleMCP(t, f, ticketBinding)
+	ticketToken := corefixture.RoleToken(t, f, ticketBinding)
+	listed := string(ticket.call("tools/list", map[string]any{})["result"])
+	require.Contains(t, listed, "get_ticket")
+	require.NotContains(t, listed, `"get_issue"`)
+	mcpWorkError(t, ticket, "get_issue", "forbidden", struct{}{})
+	mcpWorkError(t, issue, "create_issue", "forbidden", create)
 	require.Contains(t, listed, "submit_report")
-	require.NotContains(t, listed, "issue_complete")
+	require.NotContains(t, listed, "ticket_complete")
 	require.NotContains(t, listed, "source_query")
 	require.NotContains(t, listed, "outbox")
 	require.NotContains(t, listed, "binding_get")
-	mcpWorkError(t, issue, "binding_get", "forbidden", struct{}{})
-	current := mcpWork[core.WorkReceipt](t, issue, "get_issue", struct{}{})
-	require.Equal(t, started.Issue, current.Issue)
+	mcpWorkError(t, ticket, "binding_get", "forbidden", struct{}{})
+	current := mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{})
+	require.Equal(t, started.Ticket, current.Ticket)
 	require.Nil(t, current.SessionBinding)
-	observed := waitIssueObservation(t, p, &x, "observing")
-	require.Equal(t, issueBinding.SessionID, observed.WorkObservation.SessionID)
-	require.Equal(t, "turn-"+issueBinding.SessionID, observed.WorkObservation.WorkID)
-	material := mcpWork[core.Message](t, issue, "get_message", map[string]string{"messageId": source.MessageID})
+	observed := waitTicketObservation(t, p, &x, "observing")
+	require.Equal(t, ticketBinding.SessionID, observed.WorkObservation.SessionID)
+	require.Equal(t, "turn-"+ticketBinding.SessionID, observed.WorkObservation.WorkID)
+	material := mcpWork[core.Message](t, ticket, "get_message", map[string]string{"messageId": source.MessageID})
 	require.Equal(t, source.MessageID, material.ID)
 	require.Equal(t, corefixture.FixtureThreadID("work-main"), material.ThreadID)
 	require.Equal(t, corefixture.TriggerInput("work-main").Message.Content, material.Content)
 	require.Empty(t, material.TriggerMeta)
-	longMaterial := mcpWork[core.Message](t, issue, "get_message", map[string]string{"messageId": longReceipt.MessageID})
+	longMaterial := mcpWork[core.Message](t, ticket, "get_message", map[string]string{"messageId": longReceipt.MessageID})
 	require.Equal(t, longReceipt.MessageID, longMaterial.ID)
 	require.Equal(t, long.Message.Content, longMaterial.Content)
-	mcpWorkError(t, issue, "get_message", "not_found", map[string]string{"messageId": other.MessageID})
-	mcpWorkError(t, issue, "get_issue", "invalid_argument", map[string]string{"sessionBindingId": x.ID})
-	mcpWorkError(t, issue, "get_report", "forbidden", struct{}{})
-	mcpWorkError(t, issue, "submit_report", "invalid_argument", map[string]string{"operationId": "forged", "kind": "ready", "summary": "unsafe", "topicId": otherBinding.OwnerID})
-	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "update_issue", issueToken, map[string]any{
-		"operationId": "self-complete", "expectedRevision": started.Issue.Revision,
+	mcpWorkError(t, ticket, "get_message", "not_found", map[string]string{"messageId": other.MessageID})
+	mcpWorkError(t, ticket, "get_ticket", "invalid_argument", map[string]string{"sessionBindingId": x.ID})
+	mcpWorkError(t, ticket, "get_report", "forbidden", struct{}{})
+	mcpWorkError(t, ticket, "submit_report", "invalid_argument", map[string]string{"operationId": "forged", "kind": "ready", "summary": "unsafe", "issueId": otherBinding.OwnerID})
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "update_ticket", ticketToken, map[string]any{
+		"operationId": "self-complete", "expectedRevision": started.Ticket.Revision,
 		"transition": map[string]any{"action": "complete", "reason": "Self-acceptance", "evidence": []string{"notes/check.txt"}},
 	})
 	errorCode(t, status, data, http.StatusBadRequest, "invalid_argument")
 	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "submit_report", token, struct{}{})
 	errorCode(t, status, data, http.StatusForbidden, "forbidden")
-	t.Log("Issue Session stdio and authenticated HTTP reject forged identity, foreign material and Topic management")
+	t.Log("Ticket Session stdio and authenticated HTTP reject forged identity, foreign material and Issue management")
 
-	checkRoleGoalInput(t, p, issue, issueToken, "submit_report", "goalRevision", "requirementsRevision", map[string]any{
-		"operationId": "check-report-input", "kind": "progress", "summary": "Verify the Report input contract", "goalRevision": receivedIssue.RequirementsRevision,
+	checkRoleGoalInput(t, p, ticket, ticketToken, "submit_report", "goalRevision", "requirementsRevision", map[string]any{
+		"operationId": "check-report-input", "kind": "progress", "summary": "Verify the Report input contract", "goalRevision": receivedTicket.RequirementsRevision,
 	})
 
 	var ready core.Report
-	var reviewedIssue core.Issue
+	var reviewedTicket core.Ticket
 	for i, kind := range []string{"progress", "blocked", "failed", "ready"} {
 		r := core.ReportRequest{
-			OperationID: "report-" + kind, Kind: kind, Summary: "Issue Session " + kind,
-			Details: "Check output recorded in workspace.", Evidence: []string{"notes/check.txt"}, Questions: []string{"Inspect exit code?"}, GoalRevision: receivedIssue.RequirementsRevision,
+			OperationID: "report-" + kind, Kind: kind, Summary: "Ticket Session " + kind,
+			Details: "Check output recorded in workspace.", Evidence: []string{"notes/check.txt"}, Questions: []string{"Inspect exit code?"}, GoalRevision: receivedTicket.RequirementsRevision,
 		}
-		report := mcpWork[core.Report](t, issue, "submit_report", r)
-		require.Equal(t, "mass-t1-i1-r"+strconv.Itoa(i+1), report.ID)
-		require.Equal(t, report, mcpWork[core.Report](t, issue, "submit_report", r))
+		report := mcpWork[core.Report](t, ticket, "submit_report", r)
+		require.Equal(t, "mass-i1-t1-r"+strconv.Itoa(i+1), report.ID)
+		require.Equal(t, report, mcpWork[core.Report](t, ticket, "submit_report", r))
 		require.Equal(t, x.ID, report.SessionBindingID)
 		require.Equal(t, r.Evidence, report.Evidence)
 		require.Equal(t, r.Details, report.Details)
 		require.Equal(t, r.Questions, report.Questions)
 		require.False(t, report.Historical)
 		r.Summary = "changed replay"
-		mcpWorkError(t, issue, "submit_report", "conflict", r)
+		mcpWorkError(t, ticket, "submit_report", "conflict", r)
 		notice := peer.next(t, "turn/start")
 		require.Equal(t, mainBinding.SessionID, notice.session)
 		view := decodeInternalBatch(t, notice, report.EventID)[0]
-		readNotifiedReport(t, topic, view, report, true)
-		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"issueId":%q,"goalRevision":%d,"kind":%q,"summary":%q,"details":%q,"evidence":["notes/check.txt"],"questions":["Inspect exit code?"],"historical":false,"current":true}`, report.ID, report.IssueID, report.Revision, report.Kind, report.Summary, report.Details), string(view.Report))
-		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"title":%q,"goal":%q,"goalRevision":%d,"status":"active","revision":%d}`, started.Issue.ID, started.Issue.Title, create.Goal, started.Issue.RequirementsRevision, started.Issue.Revision), string(view.Issue))
-		require.NoError(t, json.Unmarshal(view.Issue, &reviewedIssue))
+		readNotifiedReport(t, issue, view, report, true)
+		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"ticketId":%q,"goalRevision":%d,"kind":%q,"summary":%q,"details":%q,"evidence":["notes/check.txt"],"questions":["Inspect exit code?"],"historical":false,"current":true}`, report.ID, report.TicketID, report.Revision, report.Kind, report.Summary, report.Details), string(view.Report))
+		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"title":%q,"goal":%q,"goalRevision":%d,"status":"active","revision":%d}`, started.Ticket.ID, started.Ticket.Title, create.Goal, started.Ticket.RequirementsRevision, started.Ticket.Revision), string(view.Ticket))
+		require.NoError(t, json.Unmarshal(view.Ticket, &reviewedTicket))
 		notice.answer <- nativeSubmitAnswer{complete: true}
 		corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
 		ready = report
 	}
 	require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), 4)
-	require.Len(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+started.Issue.ID).Reports, 4)
-	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+started.Issue.ID).Status)
-	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+mainBinding.OwnerID).Status)
+	require.Len(t, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+started.Ticket.ID).Reports, 4)
+	require.Equal(t, "active", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+started.Ticket.ID).Status)
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
 	review := mcpWork[struct {
 		core.Report
 		Current bool `json:"current"`
-	}](t, topic, "get_report", map[string]string{"issueId": started.Issue.ID, "reportId": ready.ID})
+	}](t, issue, "get_report", map[string]string{"ticketId": started.Ticket.ID, "reportId": ready.ID})
 	require.Empty(t, review.SessionBindingID)
 	require.True(t, review.Current)
 	review.SessionBindingID = ready.SessionBindingID
 	require.Equal(t, ready, review.Report)
-	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "issues/"+ready.IssueID+"/reports/"+ready.ID))
-	mcpWorkError(t, foreign, "get_report", "not_found", map[string]string{"issueId": started.Issue.ID, "reportId": ready.ID})
-	withReports := mcpWork[core.Issue](t, topic, "get_issue", map[string]any{
-		"issueId": started.Issue.ID, "include": []string{"reports"},
+	require.Equal(t, ready, corefixture.ReadRecord[core.Report](t, p, "tickets/"+ready.TicketID+"/reports/"+ready.ID))
+	mcpWorkError(t, foreign, "get_report", "not_found", map[string]string{"ticketId": started.Ticket.ID, "reportId": ready.ID})
+	withReports := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]any{
+		"ticketId": started.Ticket.ID, "include": []string{"reports"},
 	})
 	require.Len(t, withReports.Reports, 4)
 	for i, r := range withReports.Reports {
 		require.Empty(t, r.SessionBindingID)
-		require.Equal(t, fmt.Sprintf("%s-r%d", started.Issue.ID, i+1), r.ID)
+		require.Equal(t, fmt.Sprintf("%s-r%d", started.Ticket.ID, i+1), r.ID)
 	}
-	mcpWorkError(t, topic, "get_report", "invalid_argument", map[string]string{"issueId": started.Issue.ID})
-	mcpWorkError(t, topic, "get_report", "invalid_argument", map[string]string{"reportId": ready.ID})
-	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": started.Issue.ID, "reportId": foreignIssue.Issue.ID + "-r1"})
-	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": foreignIssue.Issue.ID, "reportId": ready.ID})
-	for _, path := range []string{"reports", "reports?issueId=" + started.Issue.ID, "reports/" + ready.ID, "issues/" + started.Issue.ID + "/reports", "issues/" + foreignIssue.Issue.ID + "/reports/" + ready.ID} {
+	mcpWorkError(t, issue, "get_report", "invalid_argument", map[string]string{"ticketId": started.Ticket.ID})
+	mcpWorkError(t, issue, "get_report", "invalid_argument", map[string]string{"reportId": ready.ID})
+	mcpWorkError(t, issue, "get_report", "not_found", map[string]string{"ticketId": started.Ticket.ID, "reportId": foreignTicket.Ticket.ID + "-r1"})
+	mcpWorkError(t, issue, "get_report", "not_found", map[string]string{"ticketId": foreignTicket.Ticket.ID, "reportId": ready.ID})
+	for _, path := range []string{"reports", "reports?ticketId=" + started.Ticket.ID, "reports/" + ready.ID, "tickets/" + started.Ticket.ID + "/reports", "tickets/" + foreignTicket.Ticket.ID + "/reports/" + ready.ID} {
 		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, core.APIPrefix+"/"+path, "", nil)
 		require.Equal(t, http.StatusNotFound, status, path)
 	}
-	mcpWorkError(t, foreign, "get_issue", "not_found", map[string]any{
-		"issueId": started.Issue.ID, "include": []string{"reports"},
+	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]any{
+		"ticketId": started.Ticket.ID, "include": []string{"reports"},
 	})
-	mcpWorkError(t, topic, "topic_complete", "failed_precondition", acceptance("too-early", 1, ready.ID))
-	bad := core.CompleteIssueRequest{IssueID: started.Issue.ID, CompleteRequest: acceptance("accept", 1, ready.ID)}
-	conflict := mcpWorkError(t, topic, "issue_complete", "conflict", bad)
-	require.Equal(t, started.Issue.Revision, conflict.CurrentRevision)
-	bad.ExpectedRevision, bad.Evidence = started.Issue.Revision, nil
-	mcpWorkError(t, topic, "issue_complete", "invalid_argument", bad)
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("too-early", 1, ready.ID))
+	bad := core.CompleteTicketRequest{TicketID: started.Ticket.ID, CompleteRequest: acceptance("accept", 1, ready.ID)}
+	conflict := mcpWorkError(t, issue, "ticket_complete", "conflict", bad)
+	require.Equal(t, started.Ticket.Revision, conflict.CurrentRevision)
+	bad.ExpectedRevision, bad.Evidence = started.Ticket.Revision, nil
+	mcpWorkError(t, issue, "ticket_complete", "invalid_argument", bad)
 
-	complete := core.CompleteIssueRequest{IssueID: reviewedIssue.ID, CompleteRequest: acceptance("accept", reviewedIssue.Revision, ready.ID)}
-	done := mcpWork[core.WorkReceipt](t, topic, "issue_complete", complete)
-	mcpWorkError(t, topic, "issue_complete", "conflict", complete)
-	require.Equal(t, "completed", done.Issue.Status)
-	require.Empty(t, done.Issue.CurrentSessionBindingID)
-	require.Equal(t, complete.Evidence, done.Issue.Completion.Evidence)
+	complete := core.CompleteTicketRequest{TicketID: reviewedTicket.ID, CompleteRequest: acceptance("accept", reviewedTicket.Revision, ready.ID)}
+	done := mcpWork[core.WorkReceipt](t, issue, "ticket_complete", complete)
+	mcpWorkError(t, issue, "ticket_complete", "conflict", complete)
+	require.Equal(t, "completed", done.Ticket.Status)
+	require.Empty(t, done.Ticket.CurrentSessionBindingID)
+	require.Equal(t, complete.Evidence, done.Ticket.Completion.Evidence)
 	require.Equal(t, "revoked", done.SessionBinding.State)
 	require.Equal(t, "requested", done.SessionBinding.Stop.Status)
-	mcpWorkError(t, issue, "get_issue", "stale_binding", struct{}{})
-	mcpWorkError(t, issue, "get_message", "stale_binding", map[string]string{"messageId": source.MessageID})
-	mcpWorkError(t, issue, "get_internal_event", "stale_binding", map[string]string{"event_id": x.StartEventID})
+	mcpWorkError(t, ticket, "get_ticket", "stale_binding", struct{}{})
+	mcpWorkError(t, ticket, "get_message", "stale_binding", map[string]string{"messageId": source.MessageID})
+	mcpWorkError(t, ticket, "get_internal_event", "stale_binding", map[string]string{"event_id": x.StartEventID})
 	var stopped core.SessionBinding
 	require.Eventually(t, func() bool {
 		stopped = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+x.ID)
 		return stopped.Stop != nil && stopped.Stop.Status == "observed"
 	}, 8*time.Second, 20*time.Millisecond)
 	require.Equal(t, "controlAcknowledged", stopped.Stop.Receipt.Result)
-	require.Equal(t, "turn-"+issueBinding.SessionID, stopped.Stop.Receipt.Target)
+	require.Equal(t, "turn-"+ticketBinding.SessionID, stopped.Stop.Receipt.Target)
 	require.Equal(t, "unknown", stopped.Stop.WorkState)
 	require.NotNil(t, stopped.Stop.Observation)
 	require.Equal(t, "idle", stopped.Stop.Observation.State)
 	require.Equal(t, "native_work_identity_not_in_live_event", stopped.Stop.ObservationGap)
 	t.Logf("native interrupt acknowledged; native outcome %s, observation gap %s", stopped.Stop.WorkState, stopped.Stop.ObservationGap)
 
-	historicalIssue := startRoleMCP(t, f, issueBinding)
-	historicalList := historicalIssue.call("tools/list", nil)
+	historicalTicket := startRoleMCP(t, f, ticketBinding)
+	historicalList := historicalTicket.call("tools/list", nil)
 	require.Empty(t, historicalList["error"])
 	var historicalTools struct {
 		Tools []struct {
@@ -431,43 +446,43 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	require.NoError(t, json.Unmarshal(historicalList["result"], &historicalTools))
 	require.Len(t, historicalTools.Tools, 1)
 	require.Equal(t, "submit_report", historicalTools.Tools[0].Name)
-	identity := initializeMCP(t, p.Endpoint, issueToken)
-	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"issue","ownerId":%q,"generation":%d,"topicId":%q,"issueId":%q}`,
-		issueBinding.ID, issueBinding.OwnerID, issueBinding.Generation, issueBinding.TopicID, issueBinding.IssueID), string(identity))
-	late := core.ReportRequest{OperationID: "late", Kind: "progress", Summary: "Late report from retired Issue Session", GoalRevision: x.StartGoalRevision}
-	report := mcpWork[core.Report](t, historicalIssue, "submit_report", late)
-	require.Equal(t, "mass-t1-i1-r5", report.ID)
+	identity := initializeMCP(t, p.Endpoint, ticketToken)
+	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"ticket","ownerId":%q,"generation":%d,"issueId":%q,"ticketId":%q}`,
+		ticketBinding.ID, ticketBinding.OwnerID, ticketBinding.Generation, ticketBinding.IssueID, ticketBinding.TicketID), string(identity))
+	late := core.ReportRequest{OperationID: "late", Kind: "progress", Summary: "Late report from retired Ticket Session", GoalRevision: x.StartGoalRevision}
+	report := mcpWork[core.Report](t, historicalTicket, "submit_report", late)
+	require.Equal(t, "mass-i1-t1-r5", report.ID)
 	require.True(t, report.Historical)
 	require.Equal(t, x.ID, report.SessionBindingID)
-	require.Equal(t, report, mcpWork[core.Report](t, issue, "submit_report", late))
+	require.Equal(t, report, mcpWork[core.Report](t, ticket, "submit_report", late))
 	context := peer.next(t, "thread/inject_items")
 	require.Equal(t, mainBinding.SessionID, context.session)
 	historical := decodeInternalBatch(t, context, report.EventID)[0]
 	require.Equal(t, "context_supplement", historical.Kind)
 	require.Empty(t, historical.Report)
-	require.Empty(t, historical.Issue)
-	readNotifiedReport(t, topic, historical, report, false)
+	require.Empty(t, historical.Ticket)
+	readNotifiedReport(t, issue, historical, report, false)
 	context.accept()
 	corefixture.WaitWorkEvent(t, p, report.EventID, "sent")
-	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+mainBinding.OwnerID).Status)
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
 
-	auto := corefixture.IssueInput("", "create-start")
+	auto := corefixture.TicketInput("", "create-start")
 	auto.Start = true
-	second := mcpWork[core.WorkReceipt](t, topic, "create_issue", auto)
-	secondRetry := mcpWork[core.WorkReceipt](t, topic, "create_issue", auto)
-	require.Equal(t, second.Issue, secondRetry.Issue)
+	second := mcpWork[core.WorkReceipt](t, issue, "create_ticket", auto)
+	secondRetry := mcpWork[core.WorkReceipt](t, issue, "create_ticket", auto)
+	require.Equal(t, second.Ticket, secondRetry.Ticket)
 	require.Equal(t, second.SessionBinding.ID, secondRetry.SessionBinding.ID)
-	require.Equal(t, "mass-t1-i2", second.Issue.ID)
-	require.Equal(t, second.Issue.ID, second.SessionBinding.OwnerID)
+	require.Equal(t, "mass-i1-t2", second.Ticket.ID)
+	require.Equal(t, second.Ticket.ID, second.SessionBinding.OwnerID)
 	require.Equal(t, 1, second.SessionBinding.Generation)
-	secondBinding := corefixture.WaitBinding(t, p, "issue", second.SessionBinding.ID, "ready")
+	secondBinding := corefixture.WaitBinding(t, p, "ticket", second.SessionBinding.ID, "ready")
 	require.Equal(t, mainBinding.Workspace, secondBinding.Workspace)
 	final := peer.next(t, "turn/start")
 	require.Equal(t, secondBinding.SessionID, final.session)
 	decodeInternalBatch(t, final, second.SessionBinding.StartEventID)
 	final.answer <- nativeSubmitAnswer{complete: true, final: "Verified the result. This is ordinary model output."}
 	corefixture.WaitWorkEvent(t, p, second.SessionBinding.StartEventID, "sent")
-	ended := waitIssueObservation(t, p, second.SessionBinding, "ended")
+	ended := waitTicketObservation(t, p, second.SessionBinding, "ended")
 	reminder := checkReminderCall(t, peer, secondBinding, ended)
 	reminder.answer <- nativeSubmitAnswer{workID: "ordinary-output-reminder", complete: true}
 	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent")
@@ -480,19 +495,23 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	history, err := json.Marshal(output)
 	require.NoError(t, err)
 	require.Contains(t, string(history), "This is ordinary model output.")
-	require.Empty(t, corefixture.ReadRecord[core.Issue](t, p, "issues/"+second.Issue.ID).Reports)
-	mcpWorkError(t, topic, "get_report", "not_found", map[string]string{"issueId": second.Issue.ID, "reportId": ready.ID})
-	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+second.Issue.ID).Status)
-	mcpWorkError(t, topic, "topic_complete", "failed_precondition", acceptance("accept-topic", 1, ready.ID))
-	mcpWork[core.WorkReceipt](t, topic, "issue_complete", core.CompleteIssueRequest{IssueID: second.Issue.ID, CompleteRequest: acceptance("accept-second", second.Issue.Revision, "notes/check.txt")})
-	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+mainBinding.OwnerID).Status)
+	require.Empty(t, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+second.Ticket.ID).Reports)
+	mcpWorkError(t, issue, "get_report", "not_found", map[string]string{"ticketId": second.Ticket.ID, "reportId": ready.ID})
+	require.Equal(t, "active", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+second.Ticket.ID).Status)
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("accept-issue", 1, ready.ID))
+	mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{TicketID: second.Ticket.ID, CompleteRequest: acceptance("accept-second", second.Ticket.Revision, "notes/check.txt")})
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
 
-	topicComplete := acceptance("accept-topic", 1, ready.ID)
-	finished := mcpWork[core.Topic](t, topic, "topic_complete", topicComplete)
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("missing-report", 1, started.Ticket.ID+"-r999"))
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("historical-report", 1, report.ID))
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
+
+	issueComplete := acceptance("accept-issue", 1, ready.ID)
+	finished := mcpWork[core.Issue](t, issue, "issue_complete", issueComplete)
 	require.Equal(t, "completed", finished.Status)
-	require.Equal(t, topicComplete.Reason, finished.Completion.Reason)
-	mcpWorkError(t, topic, "topic_complete", "conflict", topicComplete)
-	mcpWorkError(t, topic, "create_issue", "failed_precondition", corefixture.IssueInput(f.Dir, "after-completion"))
+	require.Equal(t, issueComplete.Reason, finished.Completion.Reason)
+	mcpWorkError(t, issue, "issue_complete", "conflict", issueComplete)
+	mcpWorkError(t, issue, "create_ticket", "failed_precondition", corefixture.TicketInput(f.Dir, "after-completion"))
 	followUp := corefixture.TriggerInput("new-source-after-complete")
 	followUp.Message.ThreadID, followUp.ReplyTarget = corefixture.FixtureThreadID("work-main"), nil
 	follow := corefixture.SubmitTriggerInput(t, p, f, followUp)
@@ -501,23 +520,25 @@ func TestIssueNativeWorkLifecycle(t *testing.T) {
 	decodeInternalBatch(t, call, follow.EventID)
 	call.accept()
 	corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
-	require.Equal(t, finished, corefixture.ReadRecord[core.Topic](t, p, "topics/"+mainBinding.OwnerID))
-	require.Equal(t, "active", corefixture.ReadRecord[core.Topic](t, p, "topics/"+otherBinding.OwnerID).Status)
-	require.Len(t, issueBindings(t, p), 2)
-	t.Log("Report and turn completion left business state active; explicit acceptance retained its evidence; a real follow-up reached the completed Topic without reopening it")
+	require.Equal(t, finished, corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID))
+	mcpWork[core.WorkReceipt](t, foreign, "ticket_cancel", corefixture.TicketLifecycle("cancel-foreign-ticket", foreignTicket.Ticket))
+	mcpWorkError(t, foreign, "issue_complete", "failed_precondition", acceptance("foreign-report", 1, ready.ID))
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+otherBinding.OwnerID).Status)
+	require.Len(t, ticketBindings(t, p), 2)
+	t.Log("Report and turn completion left business state active; explicit acceptance retained its evidence; a real follow-up reached the completed Issue without reopening it")
 }
 
-func workBoundaryTopic(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (core.SessionBinding, string) {
+func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process) (core.SessionBinding, string) {
 	t.Helper()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("work-boundary"))
 	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("work-boundary", []string{m.MessageID}, f.Dir))
-	topic := corefixture.WaitBinding(t, p, "topic", decision.Targets[0].TopicID, "ready")
-	corefixture.WaitDelivered(t, p, m.MessageID, "topic", topic.OwnerID)
-	return topic, corefixture.RoleToken(t, f, topic)
+	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
+	return issue, corefixture.RoleToken(t, f, issue)
 }
 
-func TestIssueReportCommitCrash(t *testing.T) {
+func TestTicketReportCommitCrash(t *testing.T) {
 	for _, stage := range []string{"report_before_notification", "report_after_commit"} {
 		t.Run(stage, func(t *testing.T) {
 			boundary := corefixture.NewRouteBoundary(t)
@@ -525,15 +546,15 @@ func TestIssueReportCommitCrash(t *testing.T) {
 			f.ConfigureExecution(boundary.URL)
 			gate := t.TempDir()
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
-			topic, token := workBoundaryTopic(t, f, p)
-			create := corefixture.IssueInput(f.Dir, "create")
+			issue, token := workBoundaryIssue(t, f, p)
+			create := corefixture.TicketInput(f.Dir, "create")
 			create.Start = true
-			work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
-			binding := corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "ready")
-			issue := corefixture.RoleToken(t, f, binding)
+			work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+			binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+			ticket := corefixture.RoleToken(t, f, binding)
 			corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 			r := core.ReportRequest{OperationID: "crash-report", Kind: "ready", Summary: "Verified before crash", GoalRevision: work.SessionBinding.StartGoalRevision}
-			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, issue, "submit_report", r)
+			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, ticket, "submit_report", r)
 			require.NoError(t, err)
 			done := make(chan error, 1)
 			go func() {
@@ -551,19 +572,19 @@ func TestIssueReportCommitCrash(t *testing.T) {
 			if stage == "report_after_commit" {
 				expected = 1
 			}
-			before := corefixture.ReadRecord[core.Issue](t, p, "issues/"+work.Issue.ID).Reports
+			before := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID).Reports
 			require.Len(t, before, expected)
 			require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), expected)
 			roleClient := startRoleMCP(t, f, binding)
 			saved := mcpWork[core.Report](t, roleClient, "submit_report", r)
-			require.Equal(t, "mass-t1-i1-r1", saved.ID)
+			require.Equal(t, "mass-i1-t1-r1", saved.ID)
 			if expected == 1 {
 				require.Equal(t, before[0].EventID, saved.EventID)
 			}
 			require.Equal(t, saved, mcpWork[core.Report](t, roleClient, "submit_report", r))
-			require.Equal(t, []core.Report{saved}, corefixture.ReadRecord[core.Issue](t, p, "issues/"+work.Issue.ID).Reports)
+			require.Equal(t, []core.Report{saved}, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID).Reports)
 			require.Len(t, corefixture.WorkEvents(t, p, "report_submitted"), 1)
-			require.Equal(t, topic.OwnerID, corefixture.WaitWorkEvent(t, p, saved.EventID, "sent").Recipient.TopicID)
+			require.Equal(t, issue.OwnerID, corefixture.WaitWorkEvent(t, p, saved.EventID, "sent").Recipient.IssueID)
 			t.Logf("%s restart had %d Reports and %d notifications before replay; exactly one of each after", stage, expected, expected)
 		})
 	}
@@ -574,24 +595,24 @@ func waitWorkGate(t *testing.T, dir, stage string) {
 	require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(dir, stage)); return err == nil }, 10*time.Second, 20*time.Millisecond)
 }
 
-func TestIssueCompleteFencesUnclaimedStart(t *testing.T) {
+func TestTicketCompleteFencesUnclaimedStart(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	f := corefixture.New(t)
 	f.ConfigureExecution(boundary.URL)
 	gate := t.TempDir()
-	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=issue_before_claim", "SUPERAGENT_TEST_GATE_DIR="+gate)
+	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=ticket_before_claim", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-	_, token := workBoundaryTopic(t, f, p)
-	create := corefixture.IssueInput(f.Dir, "create-active")
+	_, token := workBoundaryIssue(t, f, p)
+	create := corefixture.TicketInput(f.Dir, "create-active")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
-	waitWorkGate(t, gate, "issue_before_claim")
-	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_update_requirements", core.UpdateRequirementsRequest{
-		OperationID: "update-before-claim", IssueID: work.Issue.ID, ExpectedRevision: work.Issue.Revision,
-		Goal: "An update before the first Issue Session claim", NotifyIssueSession: true,
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	waitWorkGate(t, gate, "ticket_before_claim")
+	updated := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_update_requirements", core.UpdateRequirementsRequest{
+		OperationID: "update-before-claim", TicketID: work.Ticket.ID, ExpectedRevision: work.Ticket.Revision,
+		Goal: "An update before the first Ticket Session claim", NotifyTicketSession: true,
 	})
-	complete := core.CompleteIssueRequest{IssueID: work.Issue.ID, CompleteRequest: acceptance("complete", updated.Issue.Revision, "already-verified.txt")}
-	done := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_complete", complete)
+	complete := core.CompleteTicketRequest{TicketID: work.Ticket.ID, CompleteRequest: acceptance("complete", updated.Ticket.Revision, "already-verified.txt")}
+	done := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_complete", complete)
 	require.Nil(t, done.SessionBinding.Stop)
 	require.Equal(t, "revoked", done.SessionBinding.State)
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
@@ -601,24 +622,24 @@ func TestIssueCompleteFencesUnclaimedStart(t *testing.T) {
 	p = f.Start()
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "superseded").SentAt)
 	require.Empty(t, corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "superseded").SentAt)
-	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "issue", work.SessionBinding.ID, "revoked").ID)
+	require.Equal(t, done.SessionBinding.ID, corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "revoked").ID)
 	t.Log("prepared but unclaimed startup and requirements update remained superseded on restart, with no native input attempt or stop request")
 }
 
-func TestIssueStopDispatchCrashStaysUnknown(t *testing.T) {
+func TestTicketStopDispatchCrashStaysUnknown(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
 	f := corefixture.New(t)
 	f.ConfigureExecution(boundary.URL)
 	gate := t.TempDir()
 	p := f.Start("SUPERAGENT_TEST_GATE_STAGE=stop_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 	t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-	_, token := workBoundaryTopic(t, f, p)
-	create := corefixture.IssueInput(f.Dir, "create-stop")
+	_, token := workBoundaryIssue(t, f, p)
+	create := corefixture.TicketInput(f.Dir, "create-stop")
 	create.Start = true
-	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_issue", create)
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	complete := core.CompleteIssueRequest{IssueID: work.Issue.ID, CompleteRequest: acceptance("complete-stop", work.Issue.Revision, "verified.txt")}
-	receipt := corefixture.RoleWork[core.WorkReceipt](t, p, token, "issue_complete", complete)
+	complete := core.CompleteTicketRequest{TicketID: work.Ticket.ID, CompleteRequest: acceptance("complete-stop", work.Ticket.Revision, "verified.txt")}
+	receipt := corefixture.RoleWork[core.WorkReceipt](t, p, token, "ticket_complete", complete)
 	require.Equal(t, "requested", receipt.SessionBinding.Stop.Status)
 	waitWorkGate(t, gate, "stop_before_rpc")
 	require.Equal(t, "dispatching", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop.Status)
@@ -629,9 +650,9 @@ func TestIssueStopDispatchCrashStaysUnknown(t *testing.T) {
 	require.Equal(t, "unknown", stop.WorkState)
 	require.Equal(t, "core_stopped_before_stop_settlement", stop.ObservationGap)
 	require.Nil(t, stop.Receipt)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "issue_complete", token, complete)
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "ticket_complete", token, complete)
 	errorCode(t, status, body, http.StatusConflict, "conflict")
-	require.Equal(t, receipt.Issue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+receipt.Issue.ID))
+	require.Equal(t, receipt.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+receipt.Ticket.ID))
 	require.Equal(t, stop, corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+work.SessionBinding.ID).Stop)
-	t.Log("restart retained the Issue acceptance and the original unresolved stop")
+	t.Log("restart retained the Ticket acceptance and the original unresolved stop")
 }

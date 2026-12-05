@@ -40,16 +40,16 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 	var result any
 	var err error
 	switch tool {
-	case "get_message", "list_messages", "list_topics", "get_topic", "get_issue", "list_issues", "get_report", "get_scheduled_task":
+	case "get_message", "list_messages", "list_issues", "get_issue", "get_ticket", "list_tickets", "get_report", "get_scheduled_task":
 		result, err = s.mcpQuery(ctx, b, tool, raw)
-	case "update_topic":
-		result, err = s.store.updateMCPTopic(ctx, b, raw)
 	case "update_issue":
 		result, err = s.store.updateMCPIssue(ctx, b, raw)
-	case "create_issue", "start_issue", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
+	case "update_ticket":
+		result, err = s.store.updateMCPTicket(ctx, b, raw)
+	case "create_ticket", "start_ticket", "create_scheduled_task", "update_scheduled_task", "delete_scheduled_task":
 		result, err = s.store.workCommand(ctx, b, tool, raw)
 	case "submit_report":
-		result, err = s.store.submitIssueReport(ctx, b, raw)
+		result, err = s.store.submitTicketReport(ctx, b, raw)
 	case "route_messages":
 		var args RouteRequest
 		err = decodeStrict(raw, &args)
@@ -73,8 +73,8 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		if err == nil && args.MessageID == "" {
 			err = problem("invalid_argument", "messageId is required")
 		}
-		if err == nil && b.Role != "topic" && args.BlockerRef != nil {
-			err = problem("forbidden", "only Topic can attach a blocker")
+		if err == nil && b.Role != "issue" && args.BlockerRef != nil {
+			err = problem("forbidden", "only Issue can attach a blocker")
 		}
 		if err == nil {
 			result, err = s.store.reply(ctx, b, ReplyRequest{OperationID: args.OperationID, MessageID: args.MessageID, Content: args.Content, BlockerRef: args.BlockerRef})
@@ -106,17 +106,17 @@ type QueryRequest struct {
 	Collection         string `json:"collection"`
 	ID                 string `json:"id,omitempty"`
 	ThreadID           string `json:"threadId,omitempty"`
-	TopicID            string `json:"topicId,omitempty"`
 	IssueID            string `json:"issueId,omitempty"`
+	TicketID           string `json:"ticketId,omitempty"`
 	MessageID          string `json:"messageId,omitempty"`
 	OwnerType          string `json:"ownerType,omitempty"`
 	OwnerID            string `json:"ownerId,omitempty"`
 	Source             string `json:"source,omitempty"`
 	ScheduledTaskID    string `json:"scheduledTaskId,omitempty"`
-	UpdatedSince       string `json:"updatedSince,omitempty"`
-	TopicCreatedAtFrom string `json:"topicCreatedAtFrom,omitempty"`
 	Cursor             string `json:"cursor,omitempty"`
 	Limit              int    `json:"limit,omitempty"`
+	updatedSince       string
+	issueCreatedAtFrom string
 	preview            bool
 	observerTrace      bool
 	newest             bool
@@ -126,7 +126,7 @@ type QueryRequest struct {
 
 func (s *Store) RoleQuery(ctx context.Context, b SessionBinding, q QueryRequest) (any, error) {
 	if q.ID != "" {
-		if q.Cursor != "" || q.ThreadID != "" || q.TopicID != "" || q.IssueID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.UpdatedSince != "" || q.TopicCreatedAtFrom != "" || q.Limit != 0 {
+		if q.Cursor != "" || q.ThreadID != "" || q.IssueID != "" || q.TicketID != "" || q.MessageID != "" || q.OwnerType != "" || q.OwnerID != "" || q.Source != "" || q.ScheduledTaskID != "" || q.Limit != 0 {
 			return nil, problem("invalid_argument", "detail query cannot have list parameters")
 		}
 		return s.getScoped(ctx, q.Collection, q.ID, &b, nil)
@@ -141,40 +141,40 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 	if b == nil {
 		return "", nil, nil
 	}
-	if kind == "outbox" && (b.Role == "router" || b.Role == "topic") {
+	if kind == "outbox" && (b.Role == "router" || b.Role == "issue") {
 		return " AND EXISTS(SELECT 1" + outboxAuthor + " AND b.role=? AND b.owner_id=?)", []any{b.Role, b.OwnerID}, nil
 	}
 	if b.Role == "router" {
 		switch kind {
-		case "messages", "threads", "topics", "routing-events":
+		case "messages", "threads", "issues", "routing-events":
 			return "", nil, nil
 		default:
-			return "", nil, problem("forbidden", "Router can query only sources and Topic summaries")
+			return "", nil, problem("forbidden", "Router can query only sources and Issue summaries")
 		}
 	}
-	if b.Role != "topic" {
+	if b.Role != "issue" {
 		return "", nil, problem("forbidden", "unsupported role")
 	}
 	switch kind {
 	case "messages":
-		return " AND id IN (SELECT message_id FROM topic_message_history WHERE topic_id=?)", []any{b.OwnerID}, nil
+		return " AND id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)", []any{b.OwnerID}, nil
 	case "routing-events":
-		return " AND topic_id=?", []any{b.OwnerID}, nil
+		return " AND issue_id=?", []any{b.OwnerID}, nil
 	case "threads":
-		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE topic_id=?)", []any{b.OwnerID}, nil
-	case "topics":
-		return " AND id=?", []any{b.OwnerID}, nil
+		return " AND id IN (SELECT thread_id FROM thread_subscriptions WHERE issue_id=?)", []any{b.OwnerID}, nil
 	case "issues":
-		return " AND topic_id=?", []any{b.OwnerID}, nil
+		return " AND id=?", []any{b.OwnerID}, nil
+	case "tickets":
+		return " AND issue_id=?", []any{b.OwnerID}, nil
 	case "scheduled-tasks":
-		return " AND owner_type='topic' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
+		return " AND owner_type='issue' AND owner_id=? AND deleted_at IS NULL", []any{b.OwnerID}, nil
 	default:
-		return "", nil, problem("forbidden", "Topic cannot query outside its own sources and Topic")
+		return "", nil, problem("forbidden", "Issue cannot query outside its own sources and Issue")
 	}
 }
 
 const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind',kind,'createdAt',created_at,'status',status,'sentAt',sent_at,
- 'messageId',message_id,'topicId',topic_id,'returnedEventId',returned_event_id,'sender',json(sender),
+ 'messageId',message_id,'issueId',issue_id,'returnedEventId',returned_event_id,'sender',json(sender),
  'recipient',json(recipient),'refs',json(refs),'returned',json(CASE WHEN EXISTS(
  SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + returnedEventID + `=routing_events.event_id
  ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'body',json(body)))`
@@ -186,8 +186,8 @@ func projection(kind string, b *SessionBinding) string {
 	case "routing-events":
 		return routingEventProjection
 	case "threads":
-		if b != nil && b.Role == "topic" {
-			// The Topic can see its subscription through the Thread scope. Peer subscriptions are visible to Router and Observer.
+		if b != nil && b.Role == "issue" {
+			// The Issue can see its subscription through the Thread scope. Peer subscriptions are visible to Router and Observer.
 			return "json_object('id',id,'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''))"
 		}
 		return "json_object('id',id,'createdAt',created_at,'lastMessageAt',NULLIF(last_message_at,''),'subscriptions',json(subscriptions))"
@@ -195,43 +195,43 @@ func projection(kind string, b *SessionBinding) string {
 		return outboxProjection
 	case "messages":
 		if b != nil {
-			if b.Role == "topic" {
-				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + quotedReplyForTopic + ")))"
+			if b.Role == "issue" {
+				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + quotedReplyForIssue + ")))"
 			}
 			return `json_set(` + agentSourceMessageProjection + `,
  '$.routing',json(CASE WHEN ` + routingState + ` IS NOT NULL
  THEN json_object('round',` + routingRound + `,'state',` + routingState + `) END),
  '$.relations',json((SELECT json_group_array(json(relation)) FROM (
  SELECT json_patch(
- json_object('topicId',topic_id,'action',body->>'$.action','eventId',body->>'$.eventId'),
+ json_object('issueId',issue_id,'action',body->>'$.action','eventId',body->>'$.eventId'),
  json_object('reason',CASE WHEN body->>'$.action'='returned' THEN body->>'$.reason' END)) AS relation
  FROM routing_relations WHERE message_id=trigger_messages.id ORDER BY seq))))`
 		}
 		base := "json_set(json_remove(body,'$.replyTarget','$.inReplyToOutboxId'),'$.routing',json(CASE WHEN " + routingState + " IS NOT NULL THEN json_object('round'," + routingRound + ",'state'," + routingState + ") END))"
 		base = "json_set(" + base + ",'$.relations',json((SELECT json_group_array(json(body)) FROM (SELECT body FROM routing_relations WHERE message_id=trigger_messages.id ORDER BY seq))))"
 		return "json_patch(" + base + ",json_object('quotedReply',json(" + recordedReplyProjection + ")))"
-	case "topics":
+	case "issues":
 		if b != nil && b.Role == "router" {
 			return "json_object('id',id,'title',json_extract(body,'$.title'),'description',json_extract(body,'$.description'),'goal',json_extract(body,'$.goal'),'status',json_extract(body,'$.status'),'revision',json_extract(body,'$.revision'),'createdAt',created_at,'updatedAt',json_extract(body,'$.updatedAt'))"
 		}
-		return `json_patch(topics.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
- WHERE st.id=json_extract(topics.body,'$.cancellation.sessionBindingId')),'{}'))`
+		return `json_patch(issues.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
+ WHERE st.id=json_extract(issues.body,'$.cancellation.sessionBindingId')),'{}'))`
 	case "session-bindings":
-		return `CASE WHEN role<>'issue' THEN body ELSE json_set(body,
+		return `CASE WHEN role<>'ticket' THEN body ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
  '$.reminderScheduled',json(CASE WHEN json_extract(body,'$.reminderEventId') IS NULL THEN 'false' ELSE 'true' END),
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
-  WHEN EXISTS (SELECT 1 FROM issues i CROSS JOIN json_each(i.body,'$.reports') r
+  WHEN EXISTS (SELECT 1 FROM tickets i CROSS JOIN json_each(i.body,'$.reports') r
    WHERE i.id=session_bindings.owner_id AND i.body->>'$.currentSessionBindingId'=session_bindings.id
    AND r.value->>'$.sessionBindingId'=session_bindings.id AND r.value->>'$.historical'=0
    AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision') THEN 'report_received'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
-	case "issues":
-		return `json_patch(issues.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("issues", "latestRequirementsEventId") + `,'$.payload','$.content')))`
+	case "tickets":
+		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.payload','$.content')))`
 	}
 	return "body"
 }
@@ -241,7 +241,7 @@ const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',so
 
 // Projection placeholders precede filter placeholders in both list and detail queries.
 func projectionArgs(kind string, b *SessionBinding) []any {
-	if kind == "messages" && b != nil && b.Role == "topic" {
+	if kind == "messages" && b != nil && b.Role == "issue" {
 		return []any{b.OwnerID}
 	}
 	return nil

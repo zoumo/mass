@@ -16,9 +16,9 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func listTopicScheduledTasks(t *testing.T, topic *roleMCPClient) []core.ScheduledTask {
+func listIssueScheduledTasks(t *testing.T, issue *roleMCPClient) []core.ScheduledTask {
 	t.Helper()
-	return mcpWork[struct{ ScheduledTasks []core.ScheduledTask }](t, topic, "get_topic", map[string][]string{"include": {"scheduledTasks"}}).ScheduledTasks
+	return mcpWork[struct{ ScheduledTasks []core.ScheduledTask }](t, issue, "get_issue", map[string][]string{"include": {"scheduledTasks"}}).ScheduledTasks
 }
 
 func scheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile, id string) []core.Message {
@@ -42,7 +42,7 @@ func waitScheduledTaskHistory(t *testing.T, p *corefixture.Process, operatorFile
 	return history
 }
 
-func TestScheduledTaskTopicMCPAndNativeDelivery(t *testing.T) {
+func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, _ := startEventTestMassd(t, peer)
@@ -52,76 +52,76 @@ func TestScheduledTaskTopicMCPAndNativeDelivery(t *testing.T) {
 	p := f.Start(append(corefixture.TraceTestEnv(receiver.URL), clock)...)
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 	router := startRoleMCP(t, f, routerBinding)
-	binding, _ := nativeWorkTopic(t, f, p, peer, router, "scheduled-task-main")
-	foreignBinding, _ := nativeWorkTopic(t, f, p, peer, router, "scheduled-task-foreign")
-	topic := startRoleMCP(t, f, binding)
+	binding, _ := nativeWorkIssue(t, f, p, peer, router, "scheduled-task-main")
+	foreignBinding, _ := nativeWorkIssue(t, f, p, peer, router, "scheduled-task-foreign")
+	issue := startRoleMCP(t, f, binding)
 	foreign := startRoleMCP(t, f, foreignBinding)
-	topicToken := corefixture.RoleToken(t, f, binding)
+	issueToken := corefixture.RoleToken(t, f, binding)
 
-	topicTools := string(topic.call("tools/list", struct{}{})["result"])
+	issueTools := string(issue.call("tools/list", struct{}{})["result"])
 	routerTools := string(router.call("tools/list", struct{}{})["result"])
 	for _, name := range []string{"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task"} {
-		require.Contains(t, topicTools, name)
+		require.Contains(t, issueTools, name)
 		require.NotContains(t, routerTools, name)
 	}
 	for _, name := range []string{"schedule_followup", "update_followup", "cancel_followup"} {
-		require.NotContains(t, topicTools, name)
+		require.NotContains(t, issueTools, name)
 	}
 	for _, due := range []string{"2090-01-02T08:00:00", "2090-01-02T08:00:00+24:00", "2090-01-02T08:00:00+01:60"} {
-		mcpWorkError(t, topic, "create_scheduled_task", "invalid_argument", corefixture.ScheduledTaskInput("invalid-zone", due))
+		mcpWorkError(t, issue, "create_scheduled_task", "invalid_argument", corefixture.ScheduledTaskInput("invalid-zone", due))
 	}
 	r := corefixture.ScheduledTaskInput("create", corefixture.ScheduledTaskLater)
-	mcpWorkError(t, topic, "create_scheduled_task", "invalid_argument", map[string]any{
+	mcpWorkError(t, issue, "create_scheduled_task", "invalid_argument", map[string]any{
 		"operationId": r.OperationID, "schedule": r.Schedule, "content": r.Content,
-		"owner": map[string]string{"type": "topic", "id": foreignBinding.OwnerID},
+		"owner": map[string]string{"type": "issue", "id": foreignBinding.OwnerID},
 	})
-	mcpWorkError(t, topic, "create_scheduled_task", "invalid_argument", map[string]any{
+	mcpWorkError(t, issue, "create_scheduled_task", "invalid_argument", map[string]any{
 		"operationId": r.OperationID, "schedule": r.Schedule, "content": []events.ContentBlock{},
 	})
 	mcpWorkError(t, router, "create_scheduled_task", "forbidden", r)
 
-	task := mcpWork[core.ScheduledTask](t, topic, "create_scheduled_task", r)
+	task := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", r)
 	require.NotEmpty(t, task.ID)
 	require.NotNil(t, task.Owner)
-	require.Equal(t, "topic", task.Owner.Type)
+	require.Equal(t, "issue", task.Owner.Type)
 	require.Equal(t, binding.OwnerID, task.Owner.ID)
 	require.Equal(t, "active", task.Status)
 	require.Equal(t, 1, task.Revision)
 	require.Equal(t, "2090-01-02T00:00:00.012000000Z", task.NextRunAt)
-	require.Equal(t, task, mcpWork[core.ScheduledTask](t, topic, "create_scheduled_task", r))
-	require.Equal(t, task, mcpWork[core.ScheduledTask](t, topic, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)))
-	require.Equal(t, []core.ScheduledTask{task}, listTopicScheduledTasks(t, topic))
+	require.Equal(t, task, mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", r))
+	require.Equal(t, task, mcpWork[core.ScheduledTask](t, issue, "get_scheduled_task", corefixture.ScheduledTaskGetArgs(task.ID)))
+	require.Equal(t, []core.ScheduledTask{task}, listIssueScheduledTasks(t, issue))
 	changedRequest := r
 	changedRequest.Content = []events.ContentBlock{events.Text("Different content under the same operation ID")}
-	mcpWorkError(t, topic, "create_scheduled_task", "conflict", changedRequest)
+	mcpWorkError(t, issue, "create_scheduled_task", "conflict", changedRequest)
 	mcpWorkError(t, foreign, "get_scheduled_task", "not_found", corefixture.ScheduledTaskGetArgs(task.ID))
 	mcpWorkError(t, foreign, "delete_scheduled_task", "not_found", corefixture.ScheduledTaskRevision("foreign-delete", task))
 	mcpWorkError(t, foreign, "update_scheduled_task", "not_found", map[string]any{
 		"operationId": "foreign-update", "scheduledTaskId": task.ID, "expectedRevision": task.Revision, "status": "paused",
 	})
-	mcpWorkError(t, topic, "update_scheduled_task", "invalid_argument", map[string]any{
+	mcpWorkError(t, issue, "update_scheduled_task", "invalid_argument", map[string]any{
 		"operationId": "null-update", "scheduledTaskId": task.ID, "expectedRevision": task.Revision,
 		"schedule": nil, "status": "paused",
 	})
-	require.Empty(t, listTopicScheduledTasks(t, foreign))
+	require.Empty(t, listIssueScheduledTasks(t, foreign))
 	foreignTask := mcpWork[core.ScheduledTask](t, foreign, "create_scheduled_task", r)
 	require.NotEqual(t, task.ID, foreignTask.ID)
 
 	due := advanceClock(0).Add(time.Minute)
 	content := []events.ContentBlock{events.Text("Review the revised build evidence."), events.Text("Read the latest report first.")}
-	rescheduled := mcpWork[core.ScheduledTask](t, topic, "update_scheduled_task", map[string]any{
+	rescheduled := mcpWork[core.ScheduledTask](t, issue, "update_scheduled_task", map[string]any{
 		"operationId": "reschedule", "scheduledTaskId": task.ID, "expectedRevision": task.Revision,
 		"schedule": core.ScheduledTaskSchedule{Type: "once", RunAt: due.Format(time.RFC3339Nano)}, "content": content,
 	})
 	require.Equal(t, task.ID, rescheduled.ID)
 	require.Equal(t, 2, rescheduled.Revision)
 	require.Equal(t, content, rescheduled.Content)
-	require.Equal(t, 2, mcpWorkError(t, topic, "delete_scheduled_task", "conflict", corefixture.ScheduledTaskRevision("stale-delete", task)).CurrentRevision)
+	require.Equal(t, 2, mcpWorkError(t, issue, "delete_scheduled_task", "conflict", corefixture.ScheduledTaskRevision("stale-delete", task)).CurrentRevision)
 	require.Never(t, func() bool {
 		return len(scheduledTaskHistory(t, p, operatorFile, task.ID)) != 0
 	}, 350*time.Millisecond, 25*time.Millisecond)
 	advanceClock(time.Minute)
-	completed := corefixture.WaitScheduledTask(t, p, topicToken, task.ID, "completed")
+	completed := corefixture.WaitScheduledTask(t, p, issueToken, task.ID, "completed")
 	require.Empty(t, completed.NextRunAt)
 	message := waitScheduledTaskHistory(t, p, operatorFile, task.ID, 1)[0]
 	require.Equal(t, "core:scheduled-task", message.Source)
@@ -137,35 +137,35 @@ func TestScheduledTaskTopicMCPAndNativeDelivery(t *testing.T) {
 	require.Len(t, advance.blocks, 3)
 	require.Equal(t, content[0].Text.Text, advance.blocks[1].Text)
 	require.Equal(t, content[1].Text.Text, advance.blocks[2].Text)
-	view := mcpWork[map[string]json.RawMessage](t, topic, "get_message", map[string]string{"messageId": message.ID})
+	view := mcpWork[map[string]json.RawMessage](t, issue, "get_message", map[string]string{"messageId": message.ID})
 	require.NotContains(t, view, "scheduledTaskId")
 	require.NotContains(t, view, "followup")
-	mcpWorkError(t, topic, "send_reply", "failed_precondition", core.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
+	mcpWorkError(t, issue, "send_reply", "failed_precondition", core.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
 	advance.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, message.EventID, "sent")
 
 	large := corefixture.ScheduledTaskInput("large", corefixture.ScheduledTaskPast)
 	large.Content = []events.ContentBlock{events.Text(strings.Repeat("long content ", 300))}
-	largeTask := mcpWork[core.ScheduledTask](t, topic, "create_scheduled_task", large)
+	largeTask := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", large)
 	largeMessage := waitScheduledTaskHistory(t, p, operatorFile, largeTask.ID, 1)[0]
 	byReference := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, byReference.session)
 	event = decodeInternalBatch(t, byReference, largeMessage.EventID)[0]
 	require.Empty(t, event.MessageContent)
 	require.JSONEq(t, `{"kind":"trigger_message","id":"`+largeMessage.ID+`"}`, string(event.Refs[0]))
-	require.Equal(t, large.Content, mcpWork[core.Message](t, topic, "get_message", map[string]string{"messageId": largeMessage.ID}).Content)
+	require.Equal(t, large.Content, mcpWork[core.Message](t, issue, "get_message", map[string]string{"messageId": largeMessage.ID}).Content)
 	byReference.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, largeMessage.EventID, "sent")
 
-	mcpWorkError(t, topic, "update_scheduled_task", "failed_precondition", map[string]any{
+	mcpWorkError(t, issue, "update_scheduled_task", "failed_precondition", map[string]any{
 		"operationId": "reopen-task", "scheduledTaskId": completed.ID, "expectedRevision": completed.Revision, "status": "active",
 	})
-	deleted := mcpWork[map[string]string](t, topic, "delete_scheduled_task", corefixture.ScheduledTaskRevision("delete", completed))
+	deleted := mcpWork[map[string]string](t, issue, "delete_scheduled_task", corefixture.ScheduledTaskRevision("delete", completed))
 	require.Equal(t, task.ID, deleted["scheduledTaskId"])
-	mcpWorkError(t, topic, "get_scheduled_task", "not_found", corefixture.ScheduledTaskGetArgs(task.ID))
-	require.Len(t, listTopicScheduledTasks(t, topic), 1)
+	mcpWorkError(t, issue, "get_scheduled_task", "not_found", corefixture.ScheduledTaskGetArgs(task.ID))
+	require.Len(t, listIssueScheduledTasks(t, issue), 1)
 	require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, task.ID))
-	require.Empty(t, issueBindings(t, p))
+	require.Empty(t, ticketBindings(t, p))
 
 	taskTraces := observedTraces(t, p, "trigger-messages", message.ID)
 	require.Len(t, taskTraces, 1)
@@ -190,7 +190,7 @@ func TestScheduledTaskRevisionWinsBeforeFire(t *testing.T) {
 			gate := t.TempDir()
 			p := f.Start("SUPERAGENT_TEST_GATE_STAGE=scheduled_task_before_fire", "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-			_, token := workBoundaryTopic(t, f, p)
+			_, token := workBoundaryIssue(t, f, p)
 			selected := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("past-due", corefixture.ScheduledTaskPast))
 			waitWorkGate(t, gate, "scheduled_task_before_fire")
 			fields := map[string]any{"operationId": "race-change", "scheduledTaskId": selected.ID, "expectedRevision": selected.Revision}
@@ -226,7 +226,7 @@ func TestScheduledTaskFireCommitCrash(t *testing.T) {
 			gate := t.TempDir()
 			p := f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
-			_, token := workBoundaryTopic(t, f, p)
+			_, token := workBoundaryIssue(t, f, p)
 			r := corefixture.ScheduledTaskInput("crash-due", advanceClock(0).Add(time.Minute).Format(time.RFC3339Nano))
 			task := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", r)
 			advanceClock(time.Minute)
@@ -265,7 +265,7 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	f, operatorFile := corefixture.EventFixture(t, boundary.URL)
 	clock, advanceClock := processClock(t, f, "SUPERAGENT_TEST_SCHEDULED_TASK_CLOCK")
 	p := f.Start(clock)
-	_, token := workBoundaryTopic(t, f, p)
+	_, token := workBoundaryIssue(t, f, p)
 	start := advanceClock(0)
 	first := start.Add(time.Minute).Format(time.RFC3339Nano)
 	once := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("missed-once", first))
@@ -300,7 +300,7 @@ func TestScheduledTaskSkipsRestartAndPauseWindows(t *testing.T) {
 	require.NotEqual(t, history[0].EventID, history[1].EventID)
 }
 
-func TestScheduledTaskTopicLifecycleFence(t *testing.T) {
+func TestScheduledTaskIssueLifecycleFence(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"complete", "cancel"} {
 		t.Run(action, func(t *testing.T) {
@@ -309,28 +309,28 @@ func TestScheduledTaskTopicLifecycleFence(t *testing.T) {
 			f, operatorFile := corefixture.EventFixture(t, boundary.URL)
 			clock, advanceClock := processClock(t, f, "SUPERAGENT_TEST_SCHEDULED_TASK_CLOCK")
 			p := f.Start(clock)
-			binding, token := workBoundaryTopic(t, f, p)
+			binding, token := workBoundaryIssue(t, f, p)
 			due := advanceClock(0).Add(time.Minute).Format(time.RFC3339Nano)
 			future := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("long-lead", due))
 			p.Stop(t, false)
 			gate := t.TempDir()
-			p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=topic_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
+			p = f.Start(clock, "SUPERAGENT_TEST_GATE_STAGE=issue_before_rpc", "SUPERAGENT_TEST_GATE_DIR="+gate)
 			t.Cleanup(func() { corefixture.WriteFile(t, filepath.Join(gate, "release"), "release") })
 			past := corefixture.RoleWork[core.ScheduledTask](t, p, token, "create_scheduled_task", corefixture.ScheduledTaskInput("claimed-before-terminal", corefixture.ScheduledTaskPast))
 			message := waitScheduledTaskHistory(t, p, operatorFile, past.ID, 1)[0]
-			waitWorkGate(t, gate, "topic_before_rpc")
-			var terminal core.Topic
+			waitWorkGate(t, gate, "issue_before_rpc")
+			var terminal core.Issue
 			if action == "complete" {
-				terminal = corefixture.RoleWork[core.Topic](t, p, token, "topic_complete", acceptance("accept-topic", 1, "notes/verified.txt"))
+				terminal = corefixture.RoleWork[core.Issue](t, p, token, "issue_complete", acceptance("accept-issue", 1, "notes/verified.txt"))
 				require.Equal(t, "completed", terminal.Status)
 				require.Equal(t, "completed", corefixture.WaitScheduledTask(t, p, token, future.ID, "completed").Status)
 				status, data := corefixture.RequestMCPTool(t, p.Endpoint, "create_scheduled_task", token, corefixture.ScheduledTaskInput("terminal", corefixture.ScheduledTaskPast))
 				errorCode(t, status, data, http.StatusConflict, "failed_precondition")
-				reopened := corefixture.RoleWork[core.Topic](t, p, token, "topic_reopen", corefixture.Lifecycle("reopen-topic", terminal.Revision))
+				reopened := corefixture.RoleWork[core.Issue](t, p, token, "issue_reopen", corefixture.Lifecycle("reopen-issue", terminal.Revision))
 				require.Equal(t, "active", reopened.Status)
 				corefixture.RoleWork[map[string]string](t, p, token, "delete_scheduled_task", corefixture.ScheduledTaskRevision("delete-finished", future))
 			} else {
-				terminal = corefixture.RoleWork[core.Topic](t, p, token, "topic_cancel", corefixture.Lifecycle("cancel-topic", 1))
+				terminal = corefixture.RoleWork[core.Issue](t, p, token, "issue_cancel", corefixture.Lifecycle("cancel-issue", 1))
 				require.Equal(t, "canceled", terminal.Status)
 			}
 			corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
@@ -349,12 +349,12 @@ func TestScheduledTaskTopicLifecycleFence(t *testing.T) {
 	}
 }
 
-func TestScheduledTaskNativeReceiptSurvivesTopicCompletion(t *testing.T) {
+func TestScheduledTaskNativeReceiptSurvivesIssueCompletion(t *testing.T) {
 	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
 	f, operatorFile := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
-	_, token := workBoundaryTopic(t, f, p)
+	_, token := workBoundaryIssue(t, f, p)
 	p.Stop(t, false)
 
 	stage := "internal_event_before_settlement"
@@ -366,7 +366,7 @@ func TestScheduledTaskNativeReceiptSurvivesTopicCompletion(t *testing.T) {
 	waitWorkGate(t, gate, stage)
 	require.Equal(t, "dispatching", corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+message.EventID).Status)
 
-	corefixture.RoleWork[core.Topic](t, p, token, "topic_complete", acceptance("complete-topic", 1, "notes/verified.txt"))
+	corefixture.RoleWork[core.Issue](t, p, token, "issue_complete", acceptance("complete-issue", 1, "notes/verified.txt"))
 	corefixture.WaitWorkEvent(t, p, message.EventID, "superseded")
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "sent").SentAt)

@@ -2,14 +2,25 @@ package core
 
 import _ "embed"
 
-// schema creates the base Core tables. Startup applies later migrations.
+// schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0029.sql
-var schema string
+//go:embed schema/0032.sql
+var issueTicketSchema string
+
+// Applications that create a fresh database use the same column definitions
+// as the upgrade from the Issue/Ticket schema 32.
+var schema = issueTicketSchema + exporterResourceSchema
+
+const exporterResourceSchema = `
+ALTER TABLE issues ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE issues ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE tickets ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE tickets ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
+`
 
 const (
-	issueStatus     = `json_extract(body,'$.status')`
-	unfinishedIssue = issueStatus + ` NOT IN ('completed','canceled')`
+	ticketStatus     = `json_extract(body,'$.status')`
+	unfinishedTicket = ticketStatus + ` NOT IN ('completed','canceled')`
 )
 
 //go:embed schema/0028-trace-associations.sql
@@ -26,33 +37,22 @@ var reportEventIndexes string
 //go:embed schema/outbox-delivery-indexes.sql
 var outboxDeliveryIndexes string
 
-//go:embed schema/0031-query-indexes.sql
-var changeQueryIndexes string
+//go:embed schema/exporter-query-indexes.sql
+var exporterQueryIndexes string
 
-var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryIndexes + changeQueryIndexes
+var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryIndexes + exporterQueryIndexes
 
 // TestStartupQueryIndexNamesMatchSchema checks this list against queryIndexSchema.
 var queryIndexNames = []string{
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
-	"topics_created_at",
-	"issues_topic_status",
-	"issues_unfinished",
-	"internal_events_report_topics",
+	"issues_created_at",
+	"tickets_issue_status",
+	"tickets_unfinished",
+	"internal_events_report_issues",
 	"internal_events_watchdog_sent",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",
-	"topics_updated_at",
 	"issues_updated_at",
+	"tickets_updated_at",
 }
-
-const (
-	changeTimestampSchemaVersion = 31
-	resourceMetaSchemaVersion    = 32
-)
-
-// Meta is separate from the business JSON that Core replaces on mutations.
-const resourceMetaSchema = `
-ALTER TABLE topics ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE issues ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
-`

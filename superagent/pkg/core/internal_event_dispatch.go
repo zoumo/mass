@@ -23,17 +23,17 @@ type inputBatch struct {
 
 const inlineMessageBytes = 2 * 1024
 
-const routerDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, route it to one Topic that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with kind=ignore. Reuse operationId and arguments on retry."
+const routerDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, route it to one Issue that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with kind=ignore. Reuse operationId and arguments on retry."
 
-const topicDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
+const issueDWSReplyInstruction = "Check get_message for replyRequired on this DWS Message. If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
 
 type internalEventBatch struct {
-	boundIssueRevision int
-	input              runtime.Input
-	items              []internalEvent
-	queuedAt           time.Time
-	method             string
-	links              []trace.Link
+	boundTicketRevision int
+	input               runtime.Input
+	items               []internalEvent
+	queuedAt            time.Time
+	method              string
+	links               []trace.Link
 }
 
 // prepareEvent checks the referenced facts in both the selection and admission
@@ -45,20 +45,20 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 			return false, err
 		}
 	}
-	if d.Recipient.Kind == "issue" {
+	if d.Recipient.Kind == "ticket" {
 		return workEventCurrent(ctx, tx, *d)
 	}
-	if d.Recipient.Kind != "topic" || d.Kind == contextSupplement {
+	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement {
 		return true, nil
 	}
 	if d.Kind == routedMessageKind {
 		return scheduledTaskDeliveryCurrent(ctx, tx, *d)
 	}
-	topic, err := readTopic(ctx, tx, d.Recipient.TopicID)
+	issue, err := readIssue(ctx, tx, d.Recipient.IssueID)
 	if err != nil {
 		return false, err
 	}
-	return !terminal(topic.Status), nil
+	return !terminal(issue.Status), nil
 }
 
 func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (internalEventBatch, error) {
@@ -99,8 +99,8 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		return batch, err
 	}
 	var deadline time.Time
-	var boundTopic *Topic
 	var boundIssue *Issue
+	var boundTicket *Ticket
 	batch.method = "inject"
 	var envelope inputBatch
 	var blocks []events.ContentBlock
@@ -132,37 +132,37 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		raw, err = q.item.MarshalAgentPromptJSON()
 		if err == nil && len(raw) > previewBytes {
 			view.truncated = true
-			view.issue, view.report = nil, nil
+			view.ticket, view.report = nil, nil
 			raw, err = view.MarshalAgentPromptJSON()
 		}
-		inlineTopic := b.Role == "topic" && view.Kind == routedMessageKind
+		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
 		maxViewBytes := min(previewBytes, batchBytes-batchSize-1)
-		issueContext := false
-		if err == nil && !view.truncated && inlineTopic {
-			if boundTopic == nil {
-				topic, err := readTopic(ctx, tx, b.OwnerID)
+		ticketContext := false
+		if err == nil && !view.truncated && inlineIssue {
+			if boundIssue == nil {
+				issue, err := readIssue(ctx, tx, b.OwnerID)
 				if err != nil {
 					return batch, err
 				}
-				boundTopic = &topic
+				boundIssue = &issue
 			}
-			view.topic = boundTopic
+			view.issue = boundIssue
 		}
 		if err == nil && !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
-			view.Refs[0].Kind == messageRefKind && (inlineTopic || inlineRouter) {
+			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
-		} else if err == nil && !view.truncated && b.Role == "issue" &&
-			(view.Kind == issueSessionStarted || view.Kind == issueSessionUpdateKind || view.Kind == contextSupplement) {
-			if boundIssue == nil {
-				issue, _, readErr := currentBoundIssue(ctx, tx, b)
+		} else if err == nil && !view.truncated && b.Role == "ticket" &&
+			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement) {
+			if boundTicket == nil {
+				ticket, _, readErr := currentBoundTicket(ctx, tx, b)
 				if readErr != nil {
 					return batch, readErr
 				}
-				boundIssue = &issue
+				boundTicket = &ticket
 			}
-			err = view.loadInlineIssueContext(ctx, tx, boundIssue, maxViewBytes)
-			issueContext = view.issue != nil || len(view.messageContent) != 0
+			err = view.loadInlineTicketContext(ctx, tx, boundTicket, maxViewBytes)
+			ticketContext = view.ticket != nil || len(view.messageContent) != 0
 		}
 		var contents []eventMessageContent
 		var contentSize int
@@ -172,7 +172,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			minimal.replyInstruction = view.replyInstruction
 			raw, err = minimal.MarshalAgentPromptJSON()
 		}
-		if err == nil && (view.Content != q.item.Content || view.topic != nil || view.issue != nil || len(view.routing) != 0 || len(view.quotedReply) != 0 || len(view.messageContent) != 0) {
+		if err == nil && (view.Content != q.item.Content || view.issue != nil || view.ticket != nil || len(view.routing) != 0 || len(view.quotedReply) != 0 || len(view.messageContent) != 0) {
 			var enriched json.RawMessage
 			enriched, err = view.MarshalAgentPromptJSON()
 			for _, content := range view.messageContent {
@@ -185,11 +185,11 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			if err == nil && len(enriched)+contentSize <= maxViewBytes {
 				raw = enriched
 				if view.report != nil {
-					q.item.reportIssueRevision = view.issue.Revision
+					q.item.reportTicketRevision = view.ticket.Revision
 				}
 				contents = view.messageContent
-				if issueContext {
-					batch.boundIssueRevision = boundIssue.Revision
+				if ticketContext {
+					batch.boundTicketRevision = boundTicket.Revision
 				}
 			} else {
 				if err == nil && view.report != nil {
@@ -259,7 +259,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
 	} else {
-		columns += "," + quotedReplyForTopic
+		columns += "," + quotedReplyForIssue
 		params = append(params, b.OwnerID)
 		targets = append(targets, &quote)
 	}
@@ -276,7 +276,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	}
 	d.routing = routing
 	if replyableDWS {
-		d.replyInstruction = topicDWSReplyInstruction
+		d.replyInstruction = issueDWSReplyInstruction
 		if b.Role == "router" {
 			d.replyInstruction = routerDWSReplyInstruction
 		}
@@ -319,19 +319,19 @@ func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b Ses
 		return false, err
 	}
 	if match.BlockerRef != nil {
-		issue, err := topicIssue(ctx, tx, b, match.BlockerRef.IssueID)
+		ticket, err := issueTicket(ctx, tx, b, match.BlockerRef.TicketID)
 		if errorCode(err) == "not_found" {
 			return false, nil
 		}
 		if err != nil {
 			return false, err
 		}
-		if terminal(issue.Status) || !slices.ContainsFunc(issue.Blockers, func(blocker Blocker) bool {
+		if terminal(ticket.Status) || !slices.ContainsFunc(ticket.Blockers, func(blocker Blocker) bool {
 			return blocker.ID == match.BlockerRef.BlockerID && blocker.Kind == "human"
 		}) {
 			return false, nil
 		}
-		d.issue = &issue
+		d.ticket = &ticket
 	}
 	d.quotedReply = raw
 	return true, nil
@@ -340,37 +340,37 @@ func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b Ses
 // resolveReport validates the durable reference, including for historical notices
 // that only carry IDs. Only a still-current submission supplies inline facts.
 func (d *internalEvent) resolveReport(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
-	if b.Role != "topic" || d.Recipient != (eventIdentity{Kind: "topic", TopicID: b.OwnerID}) ||
-		len(d.Refs) != 1 || d.Refs[0].IssueID == "" {
+	if b.Role != "issue" || d.Recipient != (eventIdentity{Kind: "issue", IssueID: b.OwnerID}) ||
+		len(d.Refs) != 1 || d.Refs[0].TicketID == "" {
 		return false, nil
 	}
 	ref := d.Refs[0]
-	issue, err := topicIssue(ctx, tx, b, ref.IssueID)
+	ticket, err := issueTicket(ctx, tx, b, ref.TicketID)
 	if errorCode(err) == "not_found" {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	report, ok := issue.findReport(ref.ID)
+	report, ok := ticket.findReport(ref.ID)
 	if !ok || !report.matchesEvent(*d) {
 		return false, nil
 	}
-	if d.Kind == reportSubmittedKind && reportIsCurrent(report, issue) {
+	if d.Kind == reportSubmittedKind && reportIsCurrent(report, ticket) {
 		report.Current = true
-		d.issue, d.report = &issue, &report
+		d.ticket, d.report = &ticket, &report
 	}
 	return true, nil
 }
 
-func (d *internalEvent) loadInlineIssueContext(ctx context.Context, tx *sql.Tx, issue *Issue, maxBytes int) error {
+func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, maxBytes int) error {
 	if d.Kind != contextSupplement {
-		// A durable startup still reaches the Issue Session after a new blocker.
-		// Without an inline Issue the Issue Session must read the current state.
-		if !canContinueIssue(*issue) {
+		// A durable startup still reaches the Ticket Session after a new blocker.
+		// Without an inline Ticket the Ticket Session must read the current state.
+		if !canContinueTicket(*ticket) {
 			return nil
 		}
-		d.issue = issue
+		d.ticket = ticket
 	}
 	raw, err := d.MarshalAgentPromptJSON()
 	if err != nil {
@@ -380,9 +380,9 @@ func (d *internalEvent) loadInlineIssueContext(ctx context.Context, tx *sql.Tx, 
 	if remaining <= 0 {
 		return nil
 	}
-	materials := make(map[string]struct{}, len(issue.Materials))
-	ids := make([]string, 0, len(issue.Materials))
-	for _, material := range issue.Materials {
+	materials := make(map[string]struct{}, len(ticket.Materials))
+	ids := make([]string, 0, len(ticket.Materials))
+	for _, material := range ticket.Materials {
 		if material.MessageID == "" {
 			continue
 		}
@@ -446,7 +446,7 @@ func (d *internalEvent) loadInlineIssueContext(ctx context.Context, tx *sql.Tx, 
 	return rows.Err()
 }
 
-func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, watch *issueWatch) (bool, error) {
+func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, watch *ticketWatch) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -465,13 +465,13 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	if !ready {
 		return false, problem("stale_binding", "Session binding changed before submission")
 	}
-	if batch.boundIssueRevision != 0 {
-		issue, _, err := currentBoundIssue(ctx, tx, b)
+	if batch.boundTicketRevision != 0 {
+		ticket, _, err := currentBoundTicket(ctx, tx, b)
 		if err != nil {
 			return false, err
 		}
-		if issue.Revision != batch.boundIssueRevision {
-			return false, problem("conflict", "Issue changed before Issue Session input submission")
+		if ticket.Revision != batch.boundTicketRevision {
+			return false, problem("conflict", "Ticket changed before Ticket Session input submission")
 		}
 	}
 	for _, item := range batch.items {
@@ -479,8 +479,8 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		if err != nil {
 			return false, err
 		}
-		if item.reportIssueRevision != 0 && (item.issue == nil || item.reportIssueRevision != item.issue.Revision) {
-			return false, problem("conflict", "Issue changed before Report delivery")
+		if item.reportTicketRevision != 0 && (item.ticket == nil || item.reportTicketRevision != item.ticket.Revision) {
+			return false, problem("conflict", "Ticket changed before Report delivery")
 		}
 		if !current {
 			return false, problem("stale_binding", "internal event is no longer current")
@@ -500,7 +500,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	}
 	var armed bool
 	if watch != nil {
-		armed, err = beginIssueObservation(ctx, tx, b, watch.evidence)
+		armed, err = beginTicketObservation(ctx, tx, b, watch.evidence)
 		if err != nil {
 			return false, err
 		}
@@ -508,7 +508,7 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 	return armed, tx.Commit()
 }
 
-func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt, watch *issueWatch) error {
+func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatch, a Attempt, watch *ticketWatch) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -524,20 +524,20 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	}
 	if status != "dispatching" {
 		for _, item := range batch.items {
-			// The Topic may end while MASS is accepting an owned task's input.
+			// The Issue may end while MASS is accepting an owned task's input.
 			// Keep the acceptance receipt even if termination superseded the event.
 			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status=?1,sent_at=?2
  WHERE event_id=?3 AND (status='dispatching' OR (
  status='superseded' AND ?1='sent' AND kind='routed_message' AND EXISTS (
  SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
- WHERE m.id=`+routingMessageID+` AND t.owner_type='topic' AND m.body->>'$.eventId'=internal_events.event_id
+ WHERE m.id=`+routingMessageID+` AND t.owner_type='issue' AND m.body->>'$.eventId'=internal_events.event_id
  )))`, status, at, item.ID); err != nil {
 				return err
 			}
 		}
 	}
 	if watch != nil {
-		if err := settleIssueObservation(ctx, tx, watch.evidence); err != nil {
+		if err := settleTicketObservation(ctx, tx, watch.evidence); err != nil {
 			return err
 		}
 	}
@@ -567,7 +567,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	}
 	a := Attempt{ID: newID("attempt")}
 	admitted := false
-	a, watch := s.dispatchSessionInput(call, b, spec, a, batch.method, batch.input, func(watch *issueWatch) (bool, error) {
+	a, watch := s.dispatchSessionInput(call, b, spec, a, batch.method, batch.input, func(watch *ticketWatch) (bool, error) {
 		armed, err := s.store.admitInternalBatch(call, b, batch, watch)
 		admitted = err == nil
 		return armed, err
@@ -588,7 +588,7 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 			outcome = "unknown"
 		}
 		if watch != nil {
-			s.startIssueWatch(life, b, watch, settled)
+			s.startTicketWatch(life, b, watch, settled)
 		}
 	}
 	if a.Status != "delivered" {

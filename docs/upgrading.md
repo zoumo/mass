@@ -4,6 +4,31 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Cut over to Issues
+
+Core schemas 32 (from the Issue/Ticket release) and 33 route Messages to Issues
+and store delegated work in Tickets.
+
+1. Pause intake and stop Core. Preserve its data directory for rollback and
+   set `dataDir` to a new empty directory.
+2. From schema 30, move `sessions.issue.templates` to
+   `sessions.ticket.templates` first. From schema 31, keep the templates already
+   under `sessions.ticket.templates`. In both cases, move the parent Session
+   profile from `sessions.topic` to `sessions.issue`.
+3. If you keep the existing standalone `massd` data directory, set
+   `sessions.namespace` to a new value that no Core store on that `massd` has
+   used. The old namespace can contain a Router Session that blocks the new
+   Router binding with `session_configuration_conflict`.
+4. Start Core. Verify that the Router binding is `ready` and that the Issue and
+   Ticket roles use the intended profiles before resuming intake.
+
+## Cut over to Tickets
+
+Core schema 31 stores delegated work in Tickets. Stop the previous Core, preserve
+its data directory, and configure a new empty `dataDir`. Move the child Session
+profile from `sessions.issue` to `sessions.ticket` and start Core. Check the
+Router binding and the Topic and Ticket role profiles before resuming intake.
+
 ## Cut over to structured capabilities and tools
 
 Start the new release with empty MASS and Core data directories. Keep the old
@@ -51,6 +76,36 @@ For rollback, pause intake and stop the new owners. Restore the previous
 client endpoints and start the previous binaries with their original
 configuration and directories. Keep the new deployment's directories for
 reconciliation.
+
+## Upgrade the Superagent exporter
+
+The Issue/Ticket exporter does not import Topic/Issue discovery checkpoints,
+SQLite candidates, JSON pending actions, Core metadata, or Multica cards.
+The old and new business IDs do not identify the same work. Keep the old
+exporter configuration, state files, Core data, and Multica cards. Inspect any
+pending legacy write with its original tools and target.
+
+1. Stop the old exporter. Prepare Core using either the
+   [Issue/Ticket schema 32 upgrade](#upgrade-the-issueticket-schema-32-to-33)
+   or the [Issue cutover](#cut-over-to-issues), depending on the old layout.
+2. Copy the [exporter config example](../superagent/exporter/config.example.json)
+   to a new file. Point `coreEndpoint` and `operatorTokenFile` at the new
+   Core. Assign a fresh, stable `coreId` for that deployment and a new,
+   unused absolute `stateFile` path. Do not put `legacyStateFile` or
+   `topicCreatedAtFrom` in this file.
+3. Set the Multica destination. Omit `issueCreatedAtFrom` to scan all Issues
+   and their Tickets. If you set it, only Issues created at or after that
+   time and their Tickets are included. Verify silent note support before
+   enabling Report delivery.
+4. Run `superagent-exporter run --config /path/to/new-config.json --once`.
+   This starts discovery from the beginning of the selected scope. It creates
+   new parent and child cards and publishes Ticket Report history. The
+   `issue-ticket-v1/` source keys do not match any old card marker.
+5. Read back Core `meta.multica.issueId` and compare it to the Multica card
+   UUID for an Issue and a Ticket. Confirm the Ticket links to the parent
+   card and has its historical Report notes. Run the same command again
+   with the same state file to confirm it creates no duplicates. Use the
+   same state file and Core ID for continuous operation.
 
 ## `massd` upgrades
 
@@ -110,19 +165,20 @@ version. See [Configure Runtime and Session defaults](../massd/README.md#configu
 
 ## Superagent Core upgrades
 
-### Upgrade Core SQLite schema 30 to 31
+### Upgrade the Issue/Ticket schema 32 to 33
 
-1. Stop the Core that owns the directory. Back up the entire `dataDir`,
-   including SQLite sidecar files.
-2. Start the new Core with the same `dataDir`. Core adds indexed Topic and Issue
-   change timestamps, backfills existing resources, and creates the new query
-   indexes in one transaction.
-3. Verify existing Topics and Issues through the Core read API before resuming
-   writes. If startup fails, correct the reported error and retry with the same
-   directory.
+Stop Core and back up its whole data directory, including SQLite sidecars.
+Start the new Core with the same `dataDir`. It backfills indexed change
+timestamps for existing Issues and Tickets and adds empty metadata namespaces.
+Check `/readyz`, then confirm that `/status` reports `core.schemaVersion` as 33.
+Read back a known Issue, its Tickets, and a Ticket's Reports before resuming
+intake. To roll back, restore the stopped schema 32 backup with its matching
+binary. Writes after the backup remain in the schema 33 database.
 
-To roll back, stop Core and start the previous binary with the saved schema 30
-directory. Writes after the backup stay in the upgraded directory.
+The earlier exporter branch also wrote schema version 32, but used Topics and
+child Issues. Core rejects that layout without changing its database. Follow
+[Cut over to Issues](#cut-over-to-issues) for that layout, as well as for
+schemas 30 and 31.
 
 ### Upgrade Core SQLite schema 29 to 30
 
@@ -305,21 +361,3 @@ Use a fresh DWS state directory (`trigger-state/dws.sqlite` beside the
 configuration file for standalone Triggers) for SQLite schema v5. Keep the
 previous state directory if you need its history. See
 [DWS discussion threading and state](../superagent/triggers/README.md#dws-discussion-threading-and-state).
-
-## Upgrade the Superagent Exporter
-
-Stop the previous exporter before switching from JSON state to SQLite. Keep
-the original JSON file and the source ID, Multica server, workspace, project,
-and Topic filter used by the previous configuration.
-
-1. Copy the [current configuration example](../superagent/exporter/config.example.json).
-2. Set `stateFile` to a new SQLite path. Set `legacyStateFile` to the original
-   JSON path. With the default state directory, the exporter picks up its
-   original `state.json` automatically.
-3. Set `operatorTokenFile` to the Core operator credential and run the
-   [current exporter](../superagent/exporter/README.md#configure-and-run).
-
-The exporter reads the original file, imports its pending write, and scans
-the configured scope to register existing cards and backfill Reports. Keep
-the original file available if `legacyStateFile` remains configured. If a
-pending create has no exact match in Multica, it stays pending for recovery.

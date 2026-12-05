@@ -9,26 +9,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRenderTopicUsesCompleteBusinessFields(t *testing.T) {
-	var topic Topic
+func TestRenderIssueUsesCompleteBusinessFields(t *testing.T) {
+	var issue Issue
 	require.NoError(t, json.Unmarshal([]byte(`{
-		"id":"topic-1","title":"产品验收","description":"**核心描述**\n\n1. 一级范围\n2. 后续范围","goal":"保持 [链接](https://example.test/goal)",
+		"id":"issue-1","title":"产品验收","description":"**核心描述**\n\n1. 一级范围\n2. 后续范围","goal":"保持 [链接](https://example.test/goal)",
 		"status":"completed","revision":7,"createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T12:00:00Z",
 		"workspace":"/Users/jim/private","sessionBindingId":"private-binding","rawMessage":"private-message",
 		"pullRequests":[{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://user:synthetic-pw@example.test/pull/43"},{"canonicalUrl":"https://example.test/pull/42?access%5Ftoken=sensitive"}],
 		"completion":{"reason":"验收通过","evidence":["匹配 42 条结果"],"completedAt":"2026-12-01T12:00:00Z","sessionBindingId":"private-completion"}
-	}`), &topic))
+	}`), &issue))
 	r := Renderer{CoreID: "legacy / ID", DetailBaseURL: "https://core.example.test/base"}
-	card, err := r.Topic(topic)
+	card, err := r.Issue(issue)
 	require.NoError(t, err)
 	require.Equal(t, "产品验收", card.Title)
 	require.Equal(t, "done", card.Status)
-	require.Equal(t, "legacy%20%2F%20ID/topic/topic-1", card.Key)
+	require.Equal(t, "issue-ticket-v1/legacy%20%2F%20ID/issue/issue-1", card.Key)
 	require.True(t, strings.HasPrefix(card.Description, cardMarker(card.Key)+"\n"))
 	for _, want := range []string{
 		"**核心描述**\n\n1. 一级范围\n2. 后续范围", "[链接](https://example.test/goal)",
 		"2026-12-01T10:00:00Z", "2026-12-01T12:00:00Z", "验收通过", "匹配 42 条结果",
-		"https://core.example.test/base/console/topic?id=topic-1",
+		"https://core.example.test/base/console/issue?id=issue-1",
 	} {
 		require.Contains(t, card.Description, want)
 	}
@@ -38,35 +38,35 @@ func TestRenderTopicUsesCompleteBusinessFields(t *testing.T) {
 	}
 }
 
-func TestRenderIssueKeepsOpenBlockersAndOrderedReports(t *testing.T) {
-	var issue Issue
+func TestRenderTicketKeepsOpenBlockersAndOrderedReports(t *testing.T) {
+	var ticket Ticket
 	require.NoError(t, json.Unmarshal([]byte(`{
-		"id":"issue-1","topicId":"topic-1","title":"修复分页","goal":"## 当前要求\n\n- 保留分页","goalRevision":3,"status":"blocked",
+		"id":"ticket-1","issueId":"issue-1","title":"修复分页","goal":"## 当前要求\n\n- 保留分页","goalRevision":3,"status":"blocked",
 		"blockers":[
-			{"kind":"dependency","reason":"**等待上游**\n复查结果","dependencyIssueId":"issue-2"},
+			{"kind":"dependency","reason":"**等待上游**\n复查结果","dependencyTicketId":"ticket-2"},
 			{"kind":"approval","reason":"removed reason","resolution":{"at":"time"}}
 		],
 		"resolvedBlockers":[{"reason":"old resolved blocker"}],"materials":[{"uri":"file:///private/input"}],
-		"issueSession":{"id":"private-session"},"latestRequirementsNotification":{"body":"private-event"},
+		"ticketSession":{"id":"private-session"},"latestRequirementsNotification":{"body":"private-event"},
 		"reports":[{"id":"report-5","goalRevision":2,"summary":"first","sessionBindingId":"private-session"},{"id":"report-4","goalRevision":3,"summary":"second"}]
-	}`), &issue))
+	}`), &ticket))
 	r := Renderer{CoreID: "mass", DetailBaseURL: "http://127.0.0.1:24370"}
-	card, err := r.Issue(issue, parentID)
+	card, err := r.Ticket(ticket, parentID)
 	require.NoError(t, err)
 	require.Equal(t, parentID, card.ParentID)
 	require.Equal(t, "blocked", card.Status)
-	for _, want := range []string{"## 当前要求\n\n- 保留分页", "topic-1", "issue-2", "**等待上游**\n  复查结果", "需求版本: 3"} {
+	for _, want := range []string{"## 当前要求\n\n- 保留分页", "issue-1", "ticket-2", "**等待上游**\n  复查结果", "需求版本: 3"} {
 		require.Contains(t, card.Description, want)
 	}
 	for _, hidden := range []string{"127.0.0.1", "removed reason", "old resolved", "private-", "first", "second"} {
 		require.NotContains(t, card.Description, hidden)
 	}
-	require.Equal(t, "report-5", issue.Reports[0].ID)
-	require.Equal(t, "report-4", issue.Reports[1].ID)
-	require.Equal(t, 2, issue.Reports[0].GoalRevision)
-	issue.Status = "canceled"
-	issue.Cancellation = &Cancellation{Reason: "范围取消", At: "2026-12-02"}
-	card, err = r.Issue(issue, parentID)
+	require.Equal(t, "report-5", ticket.Reports[0].ID)
+	require.Equal(t, "report-4", ticket.Reports[1].ID)
+	require.Equal(t, 2, ticket.Reports[0].GoalRevision)
+	ticket.Status = "canceled"
+	ticket.Cancellation = &Cancellation{Reason: "范围取消", At: "2026-12-02"}
+	card, err = r.Ticket(ticket, parentID)
 	require.NoError(t, err)
 	require.Contains(t, card.Description, "范围取消")
 	require.Contains(t, card.Description, "2026-12-02")
@@ -104,8 +104,8 @@ func TestRenderReportIsSilentSafeAndBounded(t *testing.T) {
 func TestRenderCardBoundsAndStatusMapping(t *testing.T) {
 	r := Renderer{CoreID: "mass"}
 	for source, want := range map[string]string{"pending": "todo", "active": "in_progress", "blocked": "blocked", "completed": "done", "canceled": "cancel" + "led"} {
-		resource := Resource{ID: "topic-1", Status: source, Title: strings.Repeat("长", 400)}
-		card, err := r.Topic(Topic{Resource: resource, Goal: strings.Repeat("文", cardBodyLimit)})
+		resource := Resource{ID: "issue-1", Status: source, Title: strings.Repeat("长", 400)}
+		card, err := r.Issue(Issue{Resource: resource, Goal: strings.Repeat("文", cardBodyLimit)})
 		require.NoError(t, err)
 		require.Equal(t, want, card.Status)
 		require.LessOrEqual(t, len(card.Title), cardTitleLimit)
@@ -115,7 +115,7 @@ func TestRenderCardBoundsAndStatusMapping(t *testing.T) {
 		require.Contains(t, card.Description, "[正文已截断]")
 		require.True(t, strings.HasPrefix(card.Description, cardMarker(card.Key)+"\n"))
 	}
-	resource := Resource{ID: "topic-1", Status: "new"}
-	_, err := r.Topic(Topic{Resource: resource})
+	resource := Resource{ID: "issue-1", Status: "new"}
+	_, err := r.Issue(Issue{Resource: resource})
 	require.Error(t, err)
 }

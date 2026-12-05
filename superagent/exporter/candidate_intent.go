@@ -57,7 +57,7 @@ func (i WriteIntent) validFor(candidateKind string) bool {
 		return false
 	}
 	return (i.Kind == CardWrite && i.ReportID == "") ||
-		(i.Kind == ReportWrite && candidateKind == IssueCandidate && i.ReportID != "")
+		(i.Kind == ReportWrite && candidateKind == TicketCandidate && i.ReportID != "")
 }
 
 func intentTransition(current, next WriteIntent) bool {

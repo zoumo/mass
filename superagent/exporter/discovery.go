@@ -10,8 +10,8 @@ import (
 
 // DiscoveryCore is the indexed Core change-list interface used by discovery.
 type DiscoveryCore interface {
-	ListTopics(context.Context, string, string, int) (changePage[Topic], error)
-	ListIssues(context.Context, string, string, string, int) (changePage[Issue], error)
+	ListIssues(context.Context, string, string, int) (changePage[Issue], error)
+	ListTickets(context.Context, string, string, string, int) (changePage[Ticket], error)
 }
 
 type Discoverer struct {
@@ -26,8 +26,8 @@ func NewDiscoverer(queue *CandidateQueue, core DiscoveryCore, pageSize int) (*Di
 		return nil, errors.New("discovery requires a queue, a Core reader and a page size between 1 and 200")
 	}
 	d := &Discoverer{queue: queue, core: core, pageSize: pageSize}
-	if queue.binding.TopicCreatedAtFrom != "" {
-		d.from, _ = time.Parse(time.RFC3339Nano, queue.binding.TopicCreatedAtFrom)
+	if queue.binding.IssueCreatedAtFrom != "" {
+		d.from, _ = time.Parse(time.RFC3339Nano, queue.binding.IssueCreatedAtFrom)
 	}
 	return d, nil
 }
@@ -47,11 +47,11 @@ type discoveryItem struct {
 // Scan completes one bounded scan per kind. An error in one kind leaves its
 // previous page committed and does not prevent scanning the other kind.
 func (d *Discoverer) Scan(ctx context.Context) error {
-	topicErr := d.scanKind(ctx, TopicCandidate)
+	issueErr := d.scanKind(ctx, IssueCandidate)
 	if ctx.Err() != nil {
-		return errors.Join(topicErr, ctx.Err())
+		return errors.Join(issueErr, ctx.Err())
 	}
-	return errors.Join(topicErr, d.scanKind(ctx, IssueCandidate))
+	return errors.Join(issueErr, d.scanKind(ctx, TicketCandidate))
 }
 
 func (d *Discoverer) scanKind(ctx context.Context, kind string) error {
@@ -84,8 +84,8 @@ func (d *Discoverer) scanKind(ctx context.Context, kind string) error {
 func (d *Discoverer) readPage(ctx context.Context, kind string, checkpoint discoveryCheckpoint) (discoveryCheckpoint, []Candidate, error) {
 	var items []discoveryItem
 	var upper, cursor string
-	if kind == TopicCandidate {
-		page, err := d.core.ListTopics(ctx, checkpoint.since, checkpoint.cursor, d.pageSize)
+	if kind == IssueCandidate {
+		page, err := d.core.ListIssues(ctx, checkpoint.since, checkpoint.cursor, d.pageSize)
 		if err != nil {
 			return checkpoint, nil, err
 		}
@@ -95,7 +95,7 @@ func (d *Discoverer) readPage(ctx context.Context, kind string, checkpoint disco
 			items = append(items, discoveryItem{id: item.ID, updatedAt: item.UpdatedAt, createdAt: item.CreatedAt})
 		}
 	} else {
-		page, err := d.core.ListIssues(ctx, checkpoint.since, d.queue.binding.TopicCreatedAtFrom, checkpoint.cursor, d.pageSize)
+		page, err := d.core.ListTickets(ctx, checkpoint.since, d.queue.binding.IssueCreatedAtFrom, checkpoint.cursor, d.pageSize)
 		if err != nil {
 			return checkpoint, nil, err
 		}
@@ -119,10 +119,10 @@ func (d *Discoverer) readPage(ctx context.Context, kind string, checkpoint disco
 		if err != nil || !version.After(since) || version.After(limit) || item.id == "" {
 			return checkpoint, nil, errors.New("invalid candidate ID or version outside Core change bounds")
 		}
-		if kind == TopicCandidate && !d.from.IsZero() {
+		if kind == IssueCandidate && !d.from.IsZero() {
 			created, err := time.Parse(time.RFC3339Nano, item.createdAt)
 			if err != nil {
-				return checkpoint, nil, errors.New("invalid Topic creation timestamp from Core")
+				return checkpoint, nil, errors.New("invalid Issue creation timestamp from Core")
 			}
 			if created.Before(d.from) {
 				continue
