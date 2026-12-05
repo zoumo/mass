@@ -459,6 +459,32 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	})
 }
 
+func TestExporterProcessReportRejectionKeepsProgress(t *testing.T) {
+	f := newExportProcess(t)
+	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{Cards: map[string]*fixtureCard{}}))
+	state := f.run(t)
+	first := fixtureByTitle(t, state, "Ticket one")
+	assertReportNotes(t, first, "r1", "r2")
+	key := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
+	f.checkBinding(t, key, first.ID, "r2")
+
+	const incrementalTime = "2026-03-01T00:00:00.000000000Z"
+	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
+	require.NoError(t, err)
+	f.patchSource(t, "tickets", fixtureFirst, incrementalTime, fmt.Sprintf(`{"updatedAt":%q,"reports":%s}`, incrementalTime, reports))
+	state.DenyComment = true
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+	after := f.run(t, "publish_report", "multica_command")
+	require.False(t, after.DenyComment, "the fixture must reject the attempted comment")
+	assertReportNotes(t, after.Cards[first.ID], "r1", "r2")
+	f.checkBinding(t, key, first.ID, "r2")
+
+	f.retryNow(t)
+	after = f.run(t, "find_report", "unconfirmed_write")
+	assertReportNotes(t, after.Cards[first.ID], "r1", "r2")
+	f.checkBinding(t, key, first.ID, "r2")
+}
+
 func TestExporterUpgradesIssueTicketState(t *testing.T) {
 	f := newExportProcess(t)
 	parentKey := CandidateKey{Kind: IssueCandidate, ID: fixtureParent}

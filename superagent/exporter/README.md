@@ -50,6 +50,14 @@ database across restarts. Stop the exporter before changing the CLI profile
 or server. To change the source or destination, review the existing Core
 metadata and pending writes before using another state file.
 
+### Moving mirrored cards between projects
+
+The exporter checks a bound card's project before updating it. Multica CLI
+0.9.0 cannot make a card update or a Report note conditional on the card's
+current project. If the card moves during a sync, the exporter can write to it
+in the new project. Keep project moves separate from exporter runs.
+The CLI's `issue update --project` flag moves the card.
+
 ## Enable Report notes
 
 Set `multica.noteSupportVerified` only after confirming that the CLI profile's
