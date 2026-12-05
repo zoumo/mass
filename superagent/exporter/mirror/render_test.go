@@ -255,6 +255,34 @@ func TestSafeMarkdownRequiresJSONCookieMemberBoundary(t *testing.T) {
 	}
 }
 
+func TestSafeMarkdownPreservesCookieEvidence(t *testing.T) {
+	const link = "[evidence](https://example.test/evidence?id=42)"
+	t.Run("valid JSON split across lines", func(t *testing.T) {
+		const input = "{\n  \"Cookie\":\n    [\"sid=fixture-split-value\"],\n  \"Set-Cookie\"\n  :\n  {\"sid\":\"fixture-split-colon\"},\n  \"status\": 200\n}"
+		require.JSONEq(t, `{"Cookie":"[已隐藏凭据]","Set-Cookie":"[已隐藏凭据]","status":200}`, safeMarkdown(input))
+	})
+	t.Run("detached member split across lines", func(t *testing.T) {
+		const input = "\"Cookie\"\n :\n \"sid=fixture-split-member\",\n\"status\": 200"
+		require.Equal(t, "\"Cookie\"\n :\n \"[已隐藏凭据]\",\n\"status\": 200", safeMarkdown(input))
+	})
+	t.Run("quoted member followed by prose and link", func(t *testing.T) {
+		const input = `Copied "Cookie": "{{SECRET_5qheq63e}}" and ` + link
+		require.Equal(t, `Copied "Cookie": "[已隐藏凭据]" and `+link, safeMarkdown(input))
+	})
+	t.Run("cookie continuation after closing quote", func(t *testing.T) {
+		const input = `Copied "Cookie": "{{SECRET_5qheq63e}}" extra=fixture-continuation and ` + link
+		require.Equal(t, "Copied [已隐藏凭据]", safeMarkdown(input))
+	})
+	t.Run("cookie continuation after a link", func(t *testing.T) {
+		const input = `Copied "Cookie": "{{SECRET_5qheq63e}}" and ` + link + "; extra=fixture-continuation"
+		require.Equal(t, "Copied [已隐藏凭据]", safeMarkdown(input))
+	})
+	t.Run("folded cookie continuation after a link", func(t *testing.T) {
+		const input = `Copied "Cookie": "{{SECRET_5qheq63e}}" and ` + link + "\r\n  extra=fixture-folded"
+		require.Equal(t, "Copied [已隐藏凭据]", safeMarkdown(input))
+	})
+}
+
 func BenchmarkSafeMarkdownLong(b *testing.B) {
 	const paragraph = "**Goal**\n\nConfirm [release](https://example.test/releases/42?view=summary) for report/1.\n\n" +
 		"Evidence: " + `[{"tests":"passed","count":42},{"level":"info","msg":"synthetic log"}]` + "\n\n"

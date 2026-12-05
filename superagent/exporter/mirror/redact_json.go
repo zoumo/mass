@@ -7,12 +7,15 @@ import (
 )
 
 var (
-	jsonRedactionStart = regexp.MustCompile(`(?i)\{[ \t\r\n]*"|"` + cookieLabel + `"[ \t\r\n]*:[ \t\r\n]*`)
-	jsonMemberName     = regexp.MustCompile(`^"(?:\\.|[^"\\\r\n])*"[ \t\r\n]*:`)
+	jsonRedactionStart = regexp.MustCompile(`(?i)\{[ \t\r\n]*"|"` + cookieLabel + `"` + jsonMemberSeparator)
+	jsonMemberName     = regexp.MustCompile(`^"(?:\\.|[^"\\\r\n])*"` + jsonMemberSeparator)
 	jsonLogLevel       = regexp.MustCompile(`(?i)^(?:trace|debug|info|notice|warn(?:ing)?|error|fatal|critical|panic)$`)
 )
 
-const hiddenJSONCredential = `"` + hiddenCredential + `"`
+const (
+	hiddenJSONCredential = `"` + hiddenCredential + `"`
+	jsonMemberSeparator  = `[ \t\r\n]*:[ \t\r\n]*`
+)
 
 type jsonRedaction struct {
 	start, end  int
@@ -48,7 +51,7 @@ func redactJSON(value string) string {
 				continue
 			}
 			end := valueStart + int(decoder.InputOffset())
-			if !hasCopiedJSONMemberBoundary(value[:start], value[end:]) {
+			if !hasCopiedJSONMemberBoundary(value[:start], value[end:], raw[0] == '"') {
 				// Decode can accept just a prefix, for example true in
 				// trueSession=... . Leave the original header to HTTP redaction.
 				continue
@@ -74,10 +77,11 @@ func redactJSON(value string) string {
 	return result.String()
 }
 
-// A copied JSON member can end at a JSON delimiter, the end of its line,
-// or the matching inline code delimiter. A decoder offset alone is not
-// enough to distinguish a complete member from an HTTP cookie name.
-func hasCopiedJSONMemberBoundary(prefix, suffix string) bool {
+// A copied primitive needs a structural boundary. A quoted value also has
+// an explicit closing quote, so separate prose may follow it. A decoder
+// offset alone cannot distinguish a primitive from part of an HTTP cookie name.
+func hasCopiedJSONMemberBoundary(prefix, suffix string, quoted bool) bool {
+	originalSuffix := suffix
 	suffix = strings.TrimLeft(suffix, " \t")
 	if strings.HasPrefix(suffix, ",") {
 		suffix = strings.TrimLeft(suffix[1:], " \t")
@@ -85,11 +89,14 @@ func hasCopiedJSONMemberBoundary(prefix, suffix string) bool {
 			return true
 		}
 	}
-	if suffix == "" || strings.ContainsRune("}\r\n", rune(suffix[0])) {
+	if suffix == "" || suffix[0] == '}' {
 		return true
 	}
+	if suffix[0] == '\r' || suffix[0] == '\n' {
+		return !foldedCookieLine.MatchString(suffix)
+	}
 	if suffix[0] != '\x60' {
-		return false
+		return quoted && hasCookieEvidenceSuffix(originalSuffix)
 	}
 	open := strings.LastIndexAny(prefix, "\x60\r\n")
 	if open < 0 || prefix[open] != '\x60' {
