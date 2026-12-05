@@ -154,7 +154,7 @@ func (s *Store) ticketSummary(ctx context.Context, id string) (json.RawMessage, 
  'currentSessionBindingId',coalesce(body->>'$.currentSessionBindingId',''),
  'status',coalesce(body->>'$.status',''),'updatedAt',coalesce(body->>'$.updatedAt',''),
  'blocked',json(CASE WHEN json_array_length(body,'$.blockers')>0 THEN 'true' ELSE 'false' END),
- 'completed',json(CASE WHEN body->>'$.completion' IS NOT NULL THEN 'true' ELSE 'false' END))
+ 'completed',json(CASE WHEN body->>'$.status'='completed' THEN 'true' ELSE 'false' END))
  FROM tickets WHERE id=?`, id).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, problem("not_found", "resource not found in current scope")

@@ -96,7 +96,7 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]Wat
 // Multiple notices can refer to one long-lived Ticket. Read its history once
 // on demand and retain only verified candidate event IDs until the check ends.
 const watchdogReadyEventsSQL = `SELECT d.event_id FROM tickets i ` + reportEventJoin + `
- WHERE i.id=? AND i.body->>'$.status'='active' AND i.body->>'$.completion' IS NULL
+ WHERE i.id=? AND i.body->>'$.status'='active'
  AND coalesce(json_array_length(i.body,'$.blockers'),0)=0
  AND r.value->>'$.kind'='ready' AND r.value->>'$.historical'=0
  AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision'
@@ -237,7 +237,7 @@ func (r watchdogReport) eligible() bool {
 
 func ticketMatches(i TicketSummary, r watchdogReport) bool {
 	return i.ID == r.TicketID && i.IssueID == r.IssueID && i.GoalRevision == r.Revision &&
-		i.CurrentSessionBindingID == r.SessionBindingID && i.Status == "active" && !i.Completed && !i.Blocked
+		i.CurrentSessionBindingID == r.SessionBindingID && i.Status == "active" && !i.Blocked
 }
 
 func earlier(a, b WatchdogDelivery) bool {

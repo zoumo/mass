@@ -166,7 +166,10 @@ For partial delegation, give each Ticket an independently verifiable goal and
 continue the rest in the Issue Session. When accepting a Report by ID, Core
 checks its Ticket, current SessionBinding, and goal revision in the completion
 transaction. Once all Tickets are terminal, the Issue still needs an explicit
-completion with evidence for the overall goal.
+completion with evidence for the overall goal. An internal Report ID used as
+Issue completion evidence must appear in the latest acceptance of a completed
+Ticket in that Issue and match the Ticket's current goal revision. Workspace
+paths and external evidence references remain valid.
 
 ## Declining messages and terminal Issues
 

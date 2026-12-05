@@ -502,6 +502,10 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{TicketID: second.Ticket.ID, CompleteRequest: acceptance("accept-second", second.Ticket.Revision, "notes/check.txt")})
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
 
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("missing-report", 1, started.Ticket.ID+"-r999"))
+	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("historical-report", 1, report.ID))
+	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
+
 	issueComplete := acceptance("accept-issue", 1, ready.ID)
 	finished := mcpWork[core.Issue](t, issue, "issue_complete", issueComplete)
 	require.Equal(t, "completed", finished.Status)
@@ -517,6 +521,8 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	call.accept()
 	corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
 	require.Equal(t, finished, corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID))
+	mcpWork[core.WorkReceipt](t, foreign, "ticket_cancel", corefixture.TicketLifecycle("cancel-foreign-ticket", foreignTicket.Ticket))
+	mcpWorkError(t, foreign, "issue_complete", "failed_precondition", acceptance("foreign-report", 1, ready.ID))
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+otherBinding.OwnerID).Status)
 	require.Len(t, ticketBindings(t, p), 2)
 	t.Log("Report and turn completion left business state active; explicit acceptance retained its evidence; a real follow-up reached the completed Issue without reopening it")
