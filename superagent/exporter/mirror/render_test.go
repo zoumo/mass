@@ -165,6 +165,33 @@ func TestRedactJSONKeepsStructuredBusinessData(t *testing.T) {
 	require.JSONEq(t, `{"headers":{"Cookie":"[已隐藏凭据]","Set-Cookie":"[已隐藏凭据]","Accept":["text/html","application/json"]},"evidence":[42,"[已隐藏运行日志]",{"tests":"passed"}]}`, output)
 }
 
+func TestSafeMarkdownRedactsQuotedCookieHeadersAndJSONFragments(t *testing.T) {
+	const public = "https://example.test/report?id=42"
+	const link = "[Evidence](" + public + ")"
+	for _, tc := range []struct {
+		name, input string
+		kept        []string
+	}{
+		{"single-quoted HTTP header", "curl -H 'Cookie: sid=fixture-single; theme=fixture-theme' " + public, []string{"curl -H", public}},
+		{"double-quoted HTTP header", "curl -H \"Set-Cookie: sid=\\\"fixture-double\\\"; Secure\" " + public, []string{"curl -H", public}},
+		{"opening quote without closing quote", "> 'Cookie: sid=fixture-open\n\n" + link, []string{link}},
+		{"quoted label and value", `'Cookie': 'sid=fixture-labeled'` + "\n\n" + link, []string{link}},
+		{"double-quoted label without quoted value", `"Set-Cookie": sid=fixture-labeled` + "\n\n" + link, []string{link}},
+		{"inline JSON string member", "Copied header: \x60" + `"Cookie": "sid=fixture-fragment\"; extra=fixture-extra"` + "\x60 and " + link, []string{`"Cookie": "[已隐藏凭据]"`, " and " + link}},
+		{"multiline JSON array member", "Copied headers:\n\n\x60\x60\x60json\n\"Set-Cookie\": [\n  \"a=fixture-one; Path=/\",\n  \"b=fixture-two; Secure\"\n],\n\"status\": 200\n\x60\x60\x60\n\n" + link, []string{`"Set-Cookie": "[已隐藏凭据]"`, `"status": 200`, link}},
+		{"adjacent shell arguments", `curl -H 'Cookie: sid='fixture-adjacent` + "\n\n" + link, []string{"curl -H", link}},
+		{"ordinary quotes", `**Goal**: keep 'Cookie handling' and "evidence" available.` + " " + link, []string{`**Goal**: keep 'Cookie handling' and "evidence" available.`, link}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := safeMarkdown(tc.input)
+			require.NotContains(t, output, "fixture-")
+			for _, want := range tc.kept {
+				require.Contains(t, output, want)
+			}
+		})
+	}
+}
+
 func BenchmarkSafeMarkdownLong(b *testing.B) {
 	const paragraph = "**Goal**\n\nConfirm [release](https://example.test/releases/42?view=summary) for report/1.\n\n" +
 		"Evidence: " + `[{"tests":"passed","count":42},{"level":"info","msg":"synthetic log"}]` + "\n\n"
