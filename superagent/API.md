@@ -392,13 +392,12 @@ cancellation leaves PR links and subscriptions intact.
 
 ## Message replies
 
-`send_reply` atomically creates one pending Outbox item (`markdown` or `options`
-content; retry with the same `operationId` and parameters to retrieve the same
-item). Router supplies one explicit `messageId` or the distinct `messageIds` of
-its current routing input; Issue supplies an explicit associated Message or omits
-it to target its oldest associated Message (ordered by `receivedAt` then SQLite
-acceptance sequence). Ticket Sessions cannot send replies. Missing/out-of-scope
-targets or Messages without a `replyTarget` fail.
+`send_reply` atomically creates one pending Outbox item with `markdown` or
+`options` content. Retry with the same `operationId` and parameters to retrieve
+the same item. Router and Issue each supply one explicit `messageId`. An Issue
+can reply to a Message in its routing history. Core rejects missing IDs,
+Messages outside the caller's scope, and Messages without a `replyTarget`.
+Ticket Sessions cannot send replies.
 
 An Outbox item carries `id`, `messageId`, `content`, `status` (`pending`, `sent`,
 or `failed`), and optional `receipt` and `blockerRef`. An Issue (not Router) may
