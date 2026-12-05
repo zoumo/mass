@@ -264,16 +264,18 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	const quotedLabel = `"Set-Cookie": sid=fixture-quote-label`
 	const jsonCookieField = `"Cookie": "sid=fixture-quote-json-string"`
 	const jsonCookieArray = `"Set-Cookie": ["a=fixture-quote-json-first", "b=fixture-quote-json-second; Secure"]`
+	const attachedCookie = "curl --header='Cookie: sid='" + "fixture-boundary-tail'fixture-boundary spaced' --request GET "
+	const jsonCookieObject = "\"Cookie\": {\n  \"session\": {\"id\": \"fixture-boundary-object}\"},\n  \"extras\": [\"fixture-boundary-list\"]\n},\n\"status\": 202"
 	sourceIssue, err := json.Marshal(map[string]any{
 		"title":       "Release Issue " + roleCredential,
-		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink,
+		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink,
 		"goal":        "Confirm [release](" + publicLink + ")",
 	})
 	require.NoError(t, err)
 	f.patchSource(t, "issues", fixtureParent, firstTime, string(sourceIssue))
 	sourceTicket, err := json.Marshal(map[string]any{
 		"title": "Release Ticket **Set-Cookie**: sid=fixture-response; Secure",
-		"goal":  "**Validate release**\n\nLocal output: \x60logs/fixture-workspace\x60\n\n" + doubleQuotedHeader + publicLink + "\n\n" + quotedLabel,
+		"goal":  "**Validate release**\n\nLocal output: \x60logs/fixture-workspace\x60\n\n" + doubleQuotedHeader + publicLink + "\n\n" + quotedLabel + "\n\n" + jsonCookieObject,
 		"reports": []mirror.Report{{
 			ID: "r1", GoalRevision: 1, Kind: "progress", CreatedAt: firstTime,
 			Summary: "**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
@@ -284,8 +286,10 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 				"logs/fixture-trace.jsonl",
 				"Copied: \x60" + jsonCookieField + "\x60",
 				jsonCookieArray + ",\n" + `"status": 200`,
+				jsonCookieObject,
 				singleQuotedHeader + publicLink,
 				doubleQuotedHeader + publicLink,
+				attachedCookie + publicLink,
 			},
 		}},
 	})
@@ -317,6 +321,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	for _, outbound := range []string{parent.Title, parent.Description, child.Title, child.Description, note} {
 		require.NotContains(t, outbound, roleCredential)
 		require.NotContains(t, outbound, "fixture-quote-")
+		require.NotContains(t, outbound, "fixture-boundary")
 		for _, hidden := range []string{"fixture-request", "fixture-second", "fixture-response", "fixture-workspace", "fixture-note", "fixture-runtime-record", "fixture-trace"} {
 			require.NotContains(t, outbound, hidden)
 		}
@@ -324,8 +329,11 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, parent.Description, "**Publish results**")
 	require.Contains(t, parent.Description, "[release]("+publicLink+")")
 	require.Contains(t, parent.Description, "curl -H '[已隐藏凭据]' "+publicLink)
+	require.Contains(t, parent.Description, "curl --header='[已隐藏凭据]' --request GET "+publicLink)
 	require.Contains(t, child.Description, "**Validate release**")
 	require.Contains(t, child.Description, "curl -H \"[已隐藏凭据]\" "+publicLink)
+	require.Contains(t, child.Description, `"Cookie": "[已隐藏凭据]",`)
+	require.Contains(t, child.Description, `"status": 202`)
 	require.True(t, strings.HasPrefix(note, "/note\n\n<!-- superagent-report:r1 -->\n"))
 	require.Contains(t, note, "**Verified**")
 	require.Contains(t, note, "42 tests passed")
@@ -333,9 +341,11 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, note, "[Release]("+publicLink+")")
 	require.Contains(t, note, "curl -H '[已隐藏凭据]' "+publicLink)
 	require.Contains(t, note, "curl -H \"[已隐藏凭据]\" "+publicLink)
+	require.Contains(t, note, "curl --header='[已隐藏凭据]' --request GET "+publicLink)
 	require.Contains(t, note, `"Cookie": "[已隐藏凭据]"`)
 	require.Contains(t, note, `"Set-Cookie": "[已隐藏凭据]",`)
 	require.Contains(t, note, `"status": 200`)
+	require.Contains(t, note, `"status": 202`)
 }
 
 func TestExporterProcessRecovery(t *testing.T) {

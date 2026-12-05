@@ -7,9 +7,11 @@ import (
 )
 
 var (
-	jsonObjectStart = regexp.MustCompile(`\{[ \t\r\n]*"`)
-	jsonLogLevel    = regexp.MustCompile(`(?i)^(?:trace|debug|info|notice|warn(?:ing)?|error|fatal|critical|panic)$`)
+	jsonRedactionStart = regexp.MustCompile(`(?i)\{[ \t\r\n]*"|"` + cookieLabel + `"[ \t\r\n]*:[ \t\r\n]*`)
+	jsonLogLevel       = regexp.MustCompile(`(?i)^(?:trace|debug|info|notice|warn(?:ing)?|error|fatal|critical|panic)$`)
 )
+
+const hiddenJSONCredential = `"` + hiddenCredential + `"`
 
 type jsonRedaction struct {
 	start, end  int
@@ -24,15 +26,30 @@ type jsonFrame struct {
 	logLevel, logMsg bool
 }
 
-// Scan inline objects as well as JSON Lines. Walk nested objects in the same
-// pass, so mixed arrays keep business values and nested objects are not
-// repeatedly decoded. Replace with JSON strings to keep the surrounding JSON valid.
+// Scan inline objects, JSON Lines and copied Cookie members. Walk nested
+// objects in the same pass, so mixed arrays keep business values. Replace
+// redacted values with JSON strings to keep the surrounding JSON valid.
 func redactJSON(value string) string {
 	var result strings.Builder
 	last, consumed := 0, 0
-	for _, match := range jsonObjectStart.FindAllStringIndex(value, -1) {
+	for _, match := range jsonRedactionStart.FindAllStringIndex(value, -1) {
 		start := match[0]
 		if start < consumed {
+			continue
+		}
+		if value[start] == '"' {
+			// A member copied without its enclosing object still has one
+			// complete JSON value. Stop before any neighboring members or prose.
+			valueStart := match[1]
+			decoder := json.NewDecoder(strings.NewReader(value[valueStart:]))
+			var raw json.RawMessage
+			if err := decoder.Decode(&raw); err != nil {
+				continue
+			}
+			consumed = valueStart + int(decoder.InputOffset())
+			result.WriteString(value[last:valueStart])
+			result.WriteString(hiddenJSONCredential)
+			last = consumed
 			continue
 		}
 		edits, end := scanJSONObject(value[start:])
@@ -69,7 +86,7 @@ func scanJSONObject(source string) ([]jsonRedaction, int) {
 			stack = stack[:len(stack)-1]
 			switch {
 			case frame.cookie:
-				edits = append(edits[:frame.firstEdit], jsonRedaction{frame.start, end, `"[已隐藏凭据]"`})
+				edits = append(edits[:frame.firstEdit], jsonRedaction{frame.start, end, hiddenJSONCredential})
 			case frame.logLevel && frame.logMsg:
 				edits = append(edits[:frame.firstEdit], jsonRedaction{frame.start, end, `"[已隐藏运行日志]"`})
 			}
@@ -104,7 +121,7 @@ func scanJSONObject(source string) ([]jsonRedaction, int) {
 		} else if cookie {
 			_, payload, _ := strings.Cut(source[before:end], ":")
 			start := end - len(strings.TrimLeft(payload, " \t\r\n"))
-			edits = append(edits, jsonRedaction{start, end, `"[已隐藏凭据]"`})
+			edits = append(edits, jsonRedaction{start, end, hiddenJSONCredential})
 		}
 	}
 }
