@@ -1,0 +1,45 @@
+cmd/superagent/subcommand/compose.go
+  s_bd15c34a931ca3::t_222f8afcd81dc6 28,71-75,210-231,263,277-281
+cmd/superagent/subcommand/compose_config.go
+  s_bd15c34a931ca3::t_4a5ee237023474 13,21,65-70
+cmd/superagent/subcommand/compose_exporter.go
+  s_bd15c34a931ca3::t_2e704dba878f62 1-147
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_bd15c34a931ca3::t_59445f9d1cf5b5 1-122
+cmd/superagent/subcommand/compose_triggers.go
+  s_bd15c34a931ca3::t_b5e95501c65ad4 150-158,161,167,170
+superagent/README.md
+  s_bd15c34a931ca3::t_7b6611438fd6d7 294-323
+superagent/compose.example.yaml
+  s_bd15c34a931ca3::t_2ab6330d742826 88-100
+superagent/exporter/README.md
+  s_bd15c34a931ca3::t_e2e2eac37ac02a 11-15
+superagent/exporter/config.go
+  s_bd15c34a931ca3::t_18827cb8009b27 54,61-72,106-112
+superagent/exporter/mirror/cli.go
+  s_bd15c34a931ca3::t_260605cc3c5855 63-68,72-77,80,84,91
+superagent/exporter/run.go
+  s_bd15c34a931ca3::t_c0f9bdc900d4ae 17,19-34,50-56,73,78,94,128,131
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_bd15c34a931ca3::t_fb6386dd0e5d55 1-238
+superagent/triggers/github/component.go
+  s_bd15c34a931ca3::t_2e83ce1102d1a9 29,33-35,39-40
+superagent/triggers/internal/trigger/descriptor.go
+  s_bd15c34a931ca3::t_7c4129f49c4d06 4,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "193a694016cada6cf27c0483bb9e6e46a4811e6b",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
