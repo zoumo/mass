@@ -51,18 +51,23 @@ func LoadConfig(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	if config.Multica.Binary == "" {
-		config.Multica.Binary = "multica"
-	}
-	if config.StateFile == "" {
-		config.StateFile = DefaultConfig().StateFile
-	}
-	config.StateFile = expandHome(config.StateFile)
-	config.OperatorTokenFile = expandHome(config.OperatorTokenFile)
+	config.ApplyDefaults()
 	if err := config.Validate(); err != nil {
 		return Config{}, err
 	}
 	return config, nil
+}
+
+// ApplyDefaults fills optional paths and the default CLI name.
+func (c *Config) ApplyDefaults() {
+	if c.Multica.Binary == "" {
+		c.Multica.Binary = "multica"
+	}
+	if c.StateFile == "" {
+		c.StateFile = DefaultConfig().StateFile
+	}
+	c.StateFile = expandHome(c.StateFile)
+	c.OperatorTokenFile = expandHome(c.OperatorTokenFile)
 }
 
 func checkConfigFields(fields map[string]json.RawMessage) error {
@@ -98,6 +103,13 @@ func (c Config) Validate() error {
 		return errors.New("coreEndpoint must be an HTTP(S) URL without credentials, query, or fragment")
 	case strings.TrimSpace(c.OperatorTokenFile) == "":
 		return errors.New("operatorTokenFile is required")
+	}
+	return c.ValidateOptions()
+}
+
+// ValidateOptions checks settings that do not depend on a running Core.
+func (c Config) ValidateOptions() error {
+	switch {
 	case strings.TrimSpace(c.StateFile) == "":
 		return errors.New("stateFile is required")
 	case strings.TrimSpace(c.Multica.Binary) == "":

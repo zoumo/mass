@@ -60,22 +60,35 @@ type CLI struct {
 }
 
 func NewCLI(config Config) *CLI {
+	return NewCLIWithEnvironment(config, nil)
+}
+
+// NewCLIWithEnvironment limits what the CLI inherits in a supervised stack.
+// A nil environment inherits the process environment.
+func NewCLIWithEnvironment(config Config, environment []string) *CLI {
 	if config.Binary == "" {
 		config.Binary = "multica"
 	}
-	return &CLI{config: config, run: runCLI}
+	return &CLI{
+		config: config,
+		run: func(ctx context.Context, binary string, args []string, stdin string) ([]byte, []byte, error) {
+			return runCLI(ctx, binary, args, stdin, environment)
+		},
+	}
 }
 
-func runCLI(ctx context.Context, binary string, args []string, stdin string) ([]byte, []byte, error) {
+func runCLI(ctx context.Context, binary string, args []string, stdin string, environment []string) ([]byte, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, binary, args...)
+	command.WaitDelay = time.Second
 	command.Stdin = strings.NewReader(stdin)
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	// Export writes are standalone operations, even when the exporter was started
 	// inside an agent runtime. Use the CLI account on disk without inherited
 	// routing overrides, request identity or task context.
+	command.Env = environment
 	inherited := command.Environ()
 	command.Env = make([]string, 0, len(inherited))
 	for _, entry := range inherited {

@@ -14,9 +14,24 @@ import (
 
 var errCoreContract = errors.New("configured Core endpoint does not serve Issue/Ticket change lists; use the Issue/Ticket Core with exporter support")
 
-// Run wires the indexed Core API, durable candidates, and Multica CLI. The
-// queue lock covers both discovery and reconciliation until the runner exits.
+// Run starts the exporter with the standalone process environment and logger.
 func Run(ctx context.Context, config Config, once bool) error {
+	return Runner{}.Run(ctx, config, once)
+}
+
+// Runner supplies process settings when the exporter runs inside Compose.
+type Runner struct {
+	CLIEnvironment []string
+	DirectCore     bool
+	Logger         *slog.Logger
+}
+
+// Run holds the queue lock across discovery and reconciliation until it exits.
+func (runner Runner) Run(ctx context.Context, config Config, once bool) error {
+	logger := runner.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	if err := config.Validate(); err != nil {
 		return err
 	}
@@ -32,6 +47,13 @@ func Run(ctx context.Context, config Config, once bool) error {
 		return err
 	}
 	client := NewCoreClient(config.Endpoint(), token)
+	if runner.DirectCore {
+		// A Compose operator credential must stay on the direct connection
+		// to its supervised Core, including on non-loopback listeners.
+		transport := &http.Transport{}
+		defer transport.CloseIdleConnections()
+		client.http.Transport = transport
+	}
 	// Prove this endpoint serves Tickets before consulting the destination.
 	// The old model serves Issues at the same URL used by parent Issues now.
 	for {
@@ -48,12 +70,12 @@ func Run(ctx context.Context, config Config, once bool) error {
 		if once {
 			return atStage("prepare_source", err)
 		}
-		slog.Warn("Core source unavailable", "category", failureCategory(err), "retry_in", interval)
+		logger.Warn("Core source unavailable", "category", failureCategory(err), "retry_in", interval)
 		if !wait(ctx, interval) {
 			return nil
 		}
 	}
-	remote := mirror.NewCLI(config.Multica)
+	remote := mirror.NewCLIWithEnvironment(config.Multica, runner.CLIEnvironment)
 	var target mirror.Target
 	for {
 		target, err = remote.Prepare(ctx)
@@ -69,7 +91,7 @@ func Run(ctx context.Context, config Config, once bool) error {
 		if once {
 			return fmt.Errorf("prepare Multica target: %w", err)
 		}
-		slog.Warn("Multica target unavailable", "error", err, "retry_in", interval)
+		logger.Warn("Multica target unavailable", "error", err, "retry_in", interval)
 		if !wait(ctx, interval) {
 			return nil
 		}
@@ -103,10 +125,10 @@ func Run(ctx context.Context, config Config, once bool) error {
 		}
 		roundErr := errors.Join(atStage("discovery", discoveryErr), reconcileErr, result.incomplete())
 		if roundErr != nil {
-			slog.Warn("export round incomplete", "completed", result.Completed, "failed", result.Failed,
+			logger.Warn("export round incomplete", "completed", result.Completed, "failed", result.Failed,
 				"pending", result.Pending, "error", roundErr)
 		} else {
-			slog.Info("export round complete", "completed", result.Completed)
+			logger.Info("export round complete", "completed", result.Completed)
 		}
 		if once {
 			return roundErr

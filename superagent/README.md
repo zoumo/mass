@@ -291,7 +291,36 @@ with an empty snapshot after a restart.
 
 Press Ctrl-C to stop the Triggers before Core and embedded MASS. After startup,
 Compose logs a Trigger exit and keeps the other processes running. If Core
-exits unexpectedly, Compose stops the Triggers and returns an error.
+exits unexpectedly, Compose stops its dependents and returns an error.
+
+### Export from Compose
+
+Omit `exporter` to run the stack without Multica access or exporter state.
+To enable continuous sync, uncomment the `exporter` section in the
+[Compose example](compose.example.yaml) and replace the workspace and project.
+Sign in to the intended server with the Multica CLI as the Compose user.
+See the [exporter guide](exporter/README.md) for target selection, filters, and
+the requirements for enabling Report notes.
+
+Compose supplies the ready Core endpoint and its private admin token file.
+Do not set `coreEndpoint` or `operatorTokenFile` under `exporter`. Set
+`core.listen` to a fixed host and port to keep the same queue across restarts.
+A dynamic port works for the current run. If the endpoint changes on restart,
+the exporter refuses to rebind the existing queue. Restore the original
+endpoint to resume that queue.
+
+The default state file is `./exporter-state/state.sqlite`, relative to the
+Compose YAML file. Keep the state file and its SQLite sidecars separate from
+Core and Trigger storage and credentials. An explicit relative
+`multica.binary` path such as `./bin/multica` is relative to the YAML file.
+A bare command name uses `PATH`.
+
+The exporter starts after the stack is ready. The Compose ready record does
+not confirm that Multica is reachable or that sync has finished. Check the
+`exporter` logs for sync results. Retriable failures follow the continuous
+exporter's retry behavior. If the exporter exits, Compose logs the error
+and keeps Core and the Triggers running. Compose cancels the exporter and
+waits for it to stop on shutdown or when Core exits.
 
 ## Start Superagent Web
 

@@ -147,19 +147,27 @@ func (t *composeTrigger) reserveState(paths map[string]string) error {
 }
 
 func reserveComposePath(paths map[string]string, path, field string) error {
+	canonical, err := checkComposePath(paths, path, field)
+	if err != nil {
+		return err
+	}
+	paths[canonical] = field
+	return nil
+}
+
+func checkComposePath(paths map[string]string, path, field string) (string, error) {
 	canonical, err := resolveComposePath(filepath.Clean(path))
 	if err != nil {
-		return fmt.Errorf("%s: cannot resolve the configured path", field)
+		return "", fmt.Errorf("%s: cannot resolve the configured path", field)
 	}
 	separator := string(filepath.Separator)
 	for reserved, owner := range paths {
 		if canonical == reserved || strings.HasPrefix(canonical, strings.TrimSuffix(reserved, separator)+separator) ||
 			strings.HasPrefix(reserved, strings.TrimSuffix(canonical, separator)+separator) {
-			return fmt.Errorf("%s conflicts with %s", field, owner)
+			return "", fmt.Errorf("%s conflicts with %s", field, owner)
 		}
 	}
-	paths[canonical] = field
-	return nil
+	return canonical, nil
 }
 
 // Resolve existing symlinks even when the configured state does not yet exist.
