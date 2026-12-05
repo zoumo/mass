@@ -82,12 +82,17 @@ func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {
 	return decodeEntityJSON[Issue](row.Body, nil)
 }
 
-func saveIssue(ctx context.Context, tx *sql.Tx, value Issue) error {
+func saveIssue(ctx context.Context, tx *sql.Tx, value *Issue) error {
+	at, err := nextUpdatedAt(ctx, tx, value.CreatedAt)
+	if err != nil {
+		return err
+	}
+	value.UpdatedAt = at
 	body, err := json.Marshal(value)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Issue.Update().Where(issue.BusinessIDEQ(value.ID)).SetBody(body).Exec(ctx); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE issues SET body=?,updated_at=? WHERE id=?", body, at, value.ID); err != nil {
 		return storageError()
 	}
 	return nil

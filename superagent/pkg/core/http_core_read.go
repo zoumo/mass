@@ -26,7 +26,10 @@ func isTrustedResourceRead(path string) bool {
 	}
 	collection, suffix, _ := strings.Cut(rest, "/")
 	switch collection {
-	case "trigger-messages", "outbox-messages", "threads", "issues", "tickets", "internal-events":
+	case "issues", "tickets":
+		_, subresource, _ := strings.Cut(suffix, "/")
+		return !strings.HasPrefix(subresource, "meta/")
+	case "trigger-messages", "outbox-messages", "threads", "internal-events":
 		return true
 	case "reports":
 		// The router returns 404 for retired Report URLs, including on trusted read hosts.
@@ -39,17 +42,19 @@ func isTrustedResourceRead(path string) bool {
 }
 
 type coreListInput struct {
-	Limit     string `query:"limit" hidden:"true"`
-	Cursor    string `query:"cursor" doc:"Opaque cursor returned by the preceding page"`
-	Order     string `query:"order" doc:"Use newest to read in reverse chronological order"`
-	Preview   string `query:"preview" hidden:"true"`
-	Trace     string `query:"trace" hidden:"true"`
-	ThreadID  string `query:"threadId" hidden:"true"`
-	IssueID   string `query:"issueId" hidden:"true"`
-	TicketID  string `query:"ticketId" hidden:"true"`
-	MessageID string `query:"messageId" hidden:"true"`
-	View      string `query:"view" hidden:"true"`
-	Search    string `query:"search" hidden:"true"`
+	Limit              string `query:"limit" hidden:"true"`
+	Cursor             string `query:"cursor" doc:"Opaque cursor returned by the preceding page"`
+	Order              string `query:"order" doc:"Use newest to read in reverse chronological order"`
+	Preview            string `query:"preview" hidden:"true"`
+	Trace              string `query:"trace" hidden:"true"`
+	ThreadID           string `query:"threadId" hidden:"true"`
+	IssueID            string `query:"issueId" hidden:"true"`
+	TicketID           string `query:"ticketId" hidden:"true"`
+	MessageID          string `query:"messageId" hidden:"true"`
+	View               string `query:"view" hidden:"true"`
+	Search             string `query:"search" hidden:"true"`
+	UpdatedSince       string `query:"updatedSince" hidden:"true"`
+	IssueCreatedAtFrom string `query:"issueCreatedAtFrom" hidden:"true"`
 }
 
 type threadReadInput struct {
@@ -61,9 +66,10 @@ type issueReadInput struct {
 }
 
 type ticketReadInput struct {
-	Trace string `query:"trace" hidden:"true"`
-	View  string `query:"view" doc:"Use summary for bounded current Ticket facts"`
-	ID    string `path:"ticketId"`
+	Trace            string `query:"trace" hidden:"true"`
+	View             string `query:"view" doc:"Use summary or sync for bounded current Ticket facts"`
+	IncludeSummaries bool   `query:"includeSummaries" doc:"Include bounded goal, blocker and current Report summaries in the sync view"`
+	ID               string `path:"ticketId"`
 }
 
 type reportReadInput struct {
@@ -128,12 +134,15 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	issueSummary := api.schema(reflect.TypeFor[issueConversationSummary]())
 
 	s.registerCoreList(api, "threads", "Threads", pageSchema(thread), nil)
-	s.registerCoreList(api, "issues", "Issues", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(&issueList), pageSchema(issueSummary)}}, []*huma.Param{
+	s.registerCoreList(api, "issues", "Issues", &huma.Schema{AnyOf: []*huma.Schema{changePageSchema(&issueList), pageSchema(issueSummary)}}, []*huma.Param{
 		queryString("view", "Use conversation for activity-ordered Issue summaries"),
 		queryString("search", "Case-insensitive Issue title or ID search for the conversation view"),
+		queryString("updatedSince", "Read Issues changed after this RFC 3339 time"),
 	})
-	s.registerCoreList(api, "tickets", "Tickets", pageSchema(&ticketPreview), []*huma.Param{
+	s.registerCoreList(api, "tickets", "Tickets", changePageSchema(&ticketPreview), []*huma.Param{
 		queryString("issueId", "Filter Tickets by Issue"), queryString("messageId", "Filter Tickets by a material referencing this Trigger Message"),
+		queryString("updatedSince", "Read Tickets changed after this RFC 3339 time"),
+		queryString("issueCreatedAtFrom", "Include Tickets whose parent Issue was created at or after this RFC 3339 time"),
 	})
 	s.registerCoreList(api, "internal-events", "InternalEvents", pageSchema(event), []*huma.Param{
 		queryString("ticketId", "Filter Internal Events referencing this Ticket"),
@@ -146,13 +155,15 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	registerJSONRead(s, api, huma.Operation{
 		Path: coreResourcePrefix + "tickets/{ticketId}", OperationID: "getTicket", Summary: "Read Ticket",
 		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery()},
-		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{ticket, api.schema(reflect.TypeFor[TicketSummary]())}}, true),
+		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{ticket, api.schema(reflect.TypeFor[TicketSummary]()), api.schema(reflect.TypeFor[ticketSyncProjection]())}}, true),
 	}, func(ctx context.Context, in *ticketReadInput, head bool) (json.RawMessage, error) {
 		switch in.View {
 		case "":
 			return s.coreRecord(ctx, "tickets", in.ID, in.Trace == "true", !head)
 		case "summary":
 			return s.store.ticketSummary(ctx, in.ID)
+		case "sync":
+			return s.store.ticketSync(ctx, in.ID, in.IncludeSummaries)
 		default:
 			return nil, problem("invalid_argument", "unknown Ticket view")
 		}
@@ -206,7 +217,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 		Tags: []string{"Core"}, Parameters: params, Responses: api.readResponses(schema, false),
 	}, func(ctx context.Context, in *coreListInput, _ bool) (Page, error) {
 		if kind == "issues" && in.View != "" {
-			if in.View != "conversation" {
+			if in.View != "conversation" || in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" {
 				return Page{}, problem("invalid_argument", "unknown Issue list view")
 			}
 			return s.store.issueConversation(ctx, url.Values{"search": {in.Search}, "limit": {in.Limit}, "cursor": {in.Cursor}})
@@ -217,6 +228,7 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 		}
 		return s.store.listScoped(ctx, QueryRequest{
 			Collection: kind, ThreadID: in.ThreadID, IssueID: in.IssueID, TicketID: in.TicketID, MessageID: in.MessageID,
+			updatedSince: in.UpdatedSince, issueCreatedAtFrom: in.IssueCreatedAtFrom,
 			Cursor: in.Cursor, Limit: limit, preview: in.Preview == "true", newest: in.Order == "newest", observerTrace: in.Trace == "true",
 		}, nil, nil)
 	})
@@ -336,4 +348,10 @@ func pageSchema(item *huma.Schema) *huma.Schema {
 	return &huma.Schema{Type: huma.TypeObject, Required: []string{"items"}, Properties: map[string]*huma.Schema{
 		"items": {Type: huma.TypeArray, Items: item}, "nextCursor": {Type: huma.TypeString},
 	}}
+}
+
+func changePageSchema(item *huma.Schema) *huma.Schema {
+	schema := pageSchema(item)
+	schema.Properties["updatedThrough"] = &huma.Schema{Type: huma.TypeString, Description: "Change-mode high-water timestamp for the next round"}
+	return schema
 }

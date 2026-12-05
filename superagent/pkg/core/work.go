@@ -383,7 +383,10 @@ func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 		if r.Start {
 			return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 		}
-		return WorkReceipt{Ticket: ticket}, saveTicket(ctx, tx, ticket)
+		if err := saveTicket(ctx, tx, &ticket); err != nil {
+			return nil, err
+		}
+		return WorkReceipt{Ticket: ticket}, nil
 	}
 }
 
@@ -439,7 +442,7 @@ func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, s
 	ticket.Status = "active"
 	ticket.Revision++
 	ticket.UpdatedAt, ticket.CurrentSessionBindingID = at, b.ID
-	if err := saveTicket(ctx, tx, ticket); err != nil {
+	if err := saveTicket(ctx, tx, &ticket); err != nil {
 		return WorkReceipt{}, err
 	}
 	payload, err := json.Marshal(map[string]any{
@@ -459,12 +462,17 @@ func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, s
 	return WorkReceipt{Ticket: ticket, SessionBinding: &b}, err
 }
 
-func saveTicket(ctx context.Context, tx *sql.Tx, ticket Ticket) error {
+func saveTicket(ctx context.Context, tx *sql.Tx, ticket *Ticket) error {
+	at, err := nextUpdatedAt(ctx, tx, ticket.CreatedAt)
+	if err != nil {
+		return err
+	}
+	ticket.UpdatedAt = at
 	body, err := json.Marshal(ticket)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Ticket.Update().Where(entticket.BusinessIDEQ(ticket.ID)).SetBody(body).Exec(ctx); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE tickets SET body=?,updated_at=? WHERE id=?", body, at, ticket.ID); err != nil {
 		return storageError()
 	}
 	return nil
@@ -524,7 +532,10 @@ func completeTicket(r CompleteTicketRequest) workMutation {
 		previousStatus := ticket.Status
 		ticket.Status, ticket.UpdatedAt, ticket.CurrentSessionBindingID = "completed", at, ""
 		ticket.Revision++
-		return WorkReceipt{Ticket: ticket, SessionBinding: x}, saveTicketLifecycleTransition(ctx, tx, ticket, previousStatus)
+		if err := saveTicketLifecycleTransition(ctx, tx, &ticket, previousStatus); err != nil {
+			return nil, err
+		}
+		return WorkReceipt{Ticket: ticket, SessionBinding: x}, nil
 	}
 }
 
@@ -558,7 +569,10 @@ func completeIssue(r CompleteRequest) workMutation {
 			return nil, err
 		}
 
-		return t, saveIssue(ctx, tx, t)
+		if err := saveIssue(ctx, tx, &t); err != nil {
+			return nil, err
+		}
+		return t, nil
 	}
 }
 

@@ -6,7 +6,8 @@ directories before performing any in-place upgrade.
 
 ## Cut over to Issues
 
-Core schema 32 routes Messages to Issues and stores delegated work in Tickets.
+Core schemas 32 (from the Issue/Ticket release) and 33 route Messages to Issues
+and store delegated work in Tickets.
 
 1. Pause intake and stop Core. Preserve its data directory for rollback and
    set `dataDir` to a new empty directory.
@@ -76,6 +77,72 @@ client endpoints and start the previous binaries with their original
 configuration and directories. Keep the new deployment's directories for
 reconciliation.
 
+## Upgrade the Superagent exporter
+
+### Keep an existing Issue/Ticket export
+
+1. Stop the old exporter. Keep the old binary and configuration. Back up
+   the stopped exporter's SQLite state and the Core data. Keep the same Core
+   endpoint, SQLite file, Issue filter, workspace, and project.
+2. Sign in to the same Multica server with the CLI. Check the saved server
+   with `multica config show` and the session with `multica auth status`.
+   If you use a named profile, pass `--profile NAME` to both checks.
+3. Remove `coreId` and `multica.serverUrl` from the exporter configuration.
+   Keep the workspace and project explicit. Before leaving
+   `multica.noteSupportVerified` enabled, confirm silent note support on the
+   server used by the selected CLI profile.
+4. Run the new exporter once with the updated configuration. It upgrades the
+   SQLite file in place after checking the source and destination. It keeps
+   discovery checkpoints, candidates, and Report progress. Cards already
+   identified by UUID in Core meta keep their UUIDs and notes. The exporter
+   replaces an old source marker on the next update of a bound card.
+5. Read back the Core bindings, card UUIDs, and Report notes for a known
+   Issue and Ticket. Restart with the same state file and verify that the
+   exporter adds no duplicate cards or notes.
+
+An unconfirmed old card create without a UUID in Core meta remains pending
+with `pre_upgrade_create_requires_review`. Old source markers do not prove
+which process created a card. Inspect pending creates before upgrading, or
+keep them pending until you can independently confirm the outcome. If you
+confirm the card's UUID and its ownership, restore the binding through Core's
+meta API with the correct Report progress, if any. Do not bind a card on the
+strength of a matching source ID or title. Do not delete the SQLite file to
+clear an uncertain write.
+
+The old binary cannot read the new SQLite format. If you need to roll back,
+stop the new exporter first. Reconcile any writes made since the backup
+against Core metadata and Multica before restoring old state or launching
+the old binary.
+
+### Switch from the older Topic/Issue exporter
+
+The Issue/Ticket exporter does not import Topic/Issue discovery checkpoints,
+SQLite candidates, JSON pending actions, Core metadata, or Multica cards.
+The old and new business IDs do not identify the same work. Keep the old
+exporter configuration, state files, Core data, and Multica cards. Inspect any
+pending legacy write with its original tools and target.
+
+1. Stop the old exporter. Prepare Core using either the
+   [Issue/Ticket schema 32 upgrade](#upgrade-the-issueticket-schema-32-to-33)
+   or the [Issue cutover](#cut-over-to-issues), depending on the old layout.
+2. Copy the [exporter config example](../superagent/exporter/config.example.json)
+   to a new file. Point `coreEndpoint` and `operatorTokenFile` at the new
+   Core. Set a new, unused absolute `stateFile` path. Do not put
+   `legacyStateFile` or `topicCreatedAtFrom` in this file.
+3. Set the Multica destination. Omit `issueCreatedAtFrom` to scan all Issues
+   and their Tickets. If you set it, only Issues created at or after that
+   time and their Tickets are included. Verify silent note support before
+   enabling Report delivery.
+4. Run `superagent-exporter run --config /path/to/new-config.json --once`.
+   This starts discovery from the beginning of the selected scope. It creates
+   new parent and child cards and publishes Ticket Report history. It does
+   not adopt old cards.
+5. Read back Core `meta.multica.issueId` and compare it to the Multica card
+   UUID for an Issue and a Ticket. Confirm the Ticket links to the parent
+   card and has its historical Report notes. Run the same command again
+   with the same state file to confirm it creates no duplicates. Use the
+   same state file for continuous operation.
+
 ## `massd` upgrades
 
 ### Check for `archived` Sessions before reusing an older data directory
@@ -133,6 +200,21 @@ format with `massctl runtime update` before starting the Runtime on the new
 version. See [Configure Runtime and Session defaults](../massd/README.md#configure-runtime-and-session-defaults).
 
 ## Superagent Core upgrades
+
+### Upgrade the Issue/Ticket schema 32 to 33
+
+Stop Core and back up its whole data directory, including SQLite sidecars.
+Start the new Core with the same `dataDir`. It backfills indexed change
+timestamps for existing Issues and Tickets and adds empty metadata namespaces.
+Check `/readyz`, then confirm that `/status` reports `core.schemaVersion` as 33.
+Read back a known Issue, its Tickets, and a Ticket's Reports before resuming
+intake. To roll back, restore the stopped schema 32 backup with its matching
+binary. Writes after the backup remain in the schema 33 database.
+
+The earlier exporter branch also wrote schema version 32, but used Topics and
+child Issues. Core rejects that layout without changing its database. Follow
+[Cut over to Issues](#cut-over-to-issues) for that layout, as well as for
+schemas 30 and 31.
 
 ### Upgrade Core SQLite schema 29 to 30
 

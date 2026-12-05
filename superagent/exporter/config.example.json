@@ -1,0 +1,14 @@
+{
+  "coreEndpoint": "http://127.0.0.1:24370",
+  "operatorTokenFile": "/path/to/core/data/credentials/admin.token",
+  "issueCreatedAtFrom": "2026-12-01T00:00:00+08:00",
+  "stateFile": "/path/to/exporter/state.sqlite",
+  "interval": "1m",
+  "pageSize": 50,
+  "multica": {
+    "binary": "multica",
+    "workspace": "example-workspace",
+    "project": "Example Project",
+    "noteSupportVerified": false
+  }
+}

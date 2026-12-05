@@ -98,7 +98,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	p.Stop(t, false)
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 32, version)
+	require.Equal(t, currentCoreSchemaVersion, version)
 
 	p = f.Start()
 	var indexSQL string

@@ -387,7 +387,7 @@ func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n 
 		return "", err
 	}
 	t.SessionBindingID = b.ID
-	return t.ID, saveIssue(ctx, tx, t)
+	return t.ID, saveIssue(ctx, tx, &t)
 }
 
 func checkBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {

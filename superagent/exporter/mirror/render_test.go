@@ -1,0 +1,150 @@
+package mirror
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestRenderIssueUsesCompleteBusinessFields(t *testing.T) {
+	var issue Issue
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"id":"issue-1","title":"产品验收","description":"**核心描述**\n\n1. 一级范围\n2. 后续范围","goal":"保持 [链接](https://example.test/goal)",
+		"status":"completed","revision":7,"createdAt":"2026-12-01T10:00:00Z","updatedAt":"2026-12-01T12:00:00Z",
+		"workspace":"/Users/jim/private","sessionBindingId":"private-binding","rawMessage":"private-message",
+		"pullRequests":[{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://user:synthetic-pw@example.test/pull/43"},{"canonicalUrl":"https://example.test/pull/42?access%5Ftoken=sensitive"}],
+		"completion":{"reason":"验收通过","evidence":["匹配 42 条结果"],"completedAt":"2026-12-01T12:00:00Z","sessionBindingId":"private-completion"}
+	}`), &issue))
+	r := Renderer{DetailBaseURL: "https://core.example.test/base"}
+	card, err := r.Issue(issue)
+	require.NoError(t, err)
+	require.Equal(t, "产品验收", card.Title)
+	require.Equal(t, "done", card.Status)
+	require.Equal(t, "issue-ticket-v2/issue/issue-1", card.Key)
+	require.True(t, strings.HasPrefix(card.Description, cardMarker(card.Key)+"\n"))
+	for _, want := range []string{
+		"**核心描述**\n\n1. 一级范围\n2. 后续范围", "[链接](https://example.test/goal)",
+		"2026-12-01T10:00:00Z", "2026-12-01T12:00:00Z", "验收通过", "匹配 42 条结果",
+		"https://core.example.test/base/console/issue?id=issue-1",
+	} {
+		require.Contains(t, card.Description, want)
+	}
+	require.Equal(t, 1, strings.Count(card.Description, "https://example.test/pull/42"))
+	for _, hidden := range []string{"private", "synthetic-pw@", "sensitive"} {
+		require.NotContains(t, card.Description, hidden)
+	}
+}
+
+func TestRenderTicketKeepsOpenBlockersAndOrderedReports(t *testing.T) {
+	var ticket Ticket
+	require.NoError(t, json.Unmarshal([]byte(`{
+		"id":"ticket-1","issueId":"issue-1","title":"修复分页","goal":"## 当前要求\n\n- 保留分页","goalRevision":3,"status":"blocked",
+		"blockers":[
+			{"kind":"dependency","reason":"**等待上游**\n复查结果","dependencyTicketId":"ticket-2"},
+			{"kind":"approval","reason":"removed reason","resolution":{"at":"time"}}
+		],
+		"resolvedBlockers":[{"reason":"old resolved blocker"}],"materials":[{"uri":"file:///private/input"}],
+		"ticketSession":{"id":"private-session"},"latestRequirementsNotification":{"body":"private-event"},
+		"reports":[{"id":"report-5","goalRevision":2,"summary":"first","sessionBindingId":"private-session"},{"id":"report-4","goalRevision":3,"summary":"second"}]
+	}`), &ticket))
+	r := Renderer{DetailBaseURL: "http://127.0.0.1:24370"}
+	card, err := r.Ticket(ticket, parentID)
+	require.NoError(t, err)
+	require.Equal(t, parentID, card.ParentID)
+	require.Equal(t, "blocked", card.Status)
+	for _, want := range []string{"## 当前要求\n\n- 保留分页", "issue-1", "ticket-2", "**等待上游**\n  复查结果", "需求版本: 3"} {
+		require.Contains(t, card.Description, want)
+	}
+	for _, hidden := range []string{"127.0.0.1", "removed reason", "old resolved", "private-", "first", "second"} {
+		require.NotContains(t, card.Description, hidden)
+	}
+	require.Equal(t, "report-5", ticket.Reports[0].ID)
+	require.Equal(t, "report-4", ticket.Reports[1].ID)
+	require.Equal(t, 2, ticket.Reports[0].GoalRevision)
+	ticket.Status = "canceled"
+	ticket.Cancellation = &Cancellation{Reason: "范围取消", At: "2026-12-02"}
+	card, err = r.Ticket(ticket, parentID)
+	require.NoError(t, err)
+	require.Contains(t, card.Description, "范围取消")
+	require.Contains(t, card.Description, "2026-12-02")
+}
+
+func TestRenderReportIsSilentSafeAndBounded(t *testing.T) {
+	report := Report{
+		ID: "report/1", GoalRevision: 4, Kind: "progress", CreatedAt: "2026-12-03T11:00:00Z",
+		Summary: "**已验证**\n\n- [结果](https://example.test/runs/1)\n- [@Agent](mention://agent/private-agent)\n- @all",
+		Details: "path: /Users/jim/log.txt\nother: C:\\work\\secret.txt\nAPI_KEY=synthetic-api-key\n" +
+			"password=https://example.test/fake-password\nAuthorization: Bearer fake-private-token\n" +
+			"<!-- superagent-report:forged -->\n" +
+			"```log\nraw process output\n```\n2026-12-03T11:00:00Z ERROR internal runtime log\n",
+		Evidence:  []string{"https://example.test/pull/4", "file:///tmp/fake-local-path", "https://example.test/?signature=fake-signed-url"},
+		Questions: []string{"是否需要进一步验收？"},
+	}
+	body := renderReport(report)
+	require.Equal(t, "/note", strings.Fields(body)[0])
+	require.True(t, hasReportMarker(body, "report/1"))
+	require.False(t, hasReportMarker(body, "report"))
+	for _, want := range []string{"Report ID: report/1", "需求版本: 4", "progress", report.CreatedAt, "**已验证**\n\n- [结果](https://example.test/runs/1)", "https://example.test/pull/4", report.Questions[0]} {
+		require.Contains(t, body, want)
+	}
+	for _, hidden := range []string{"fake-", "/Users", "C:\\work", "private-agent", "mention://", "@all", "superagent-report:forged", "raw process output", "internal runtime log"} {
+		require.NotContains(t, body, hidden)
+	}
+	report.Details = strings.Repeat("长", commentBodyLimit)
+	body = renderReport(report)
+	require.LessOrEqual(t, len(body), commentBodyLimit)
+	require.True(t, utf8.ValidString(body))
+	require.True(t, strings.HasSuffix(body, "[Report 正文已截断]\n"))
+	require.True(t, hasReportMarker(body, report.ID))
+}
+
+func TestSafeMarkdownRedactsRuntimeData(t *testing.T) {
+	const roleCredential = "cap_0123456789abcdef0123456789abcdefkey_00112233445566778899aabbccddeeff"
+	for _, tc := range []struct {
+		name, input  string
+		hidden, kept []string
+	}{
+		{"request header", "- cOoKiE: sid=fixture-session; theme=fixture-theme\n- **验收通过**", []string{"fixture-session", "fixture-theme"}, []string{"- **验收通过**"}},
+		{"response header", "> Set-Cookie: sid=fixture-response; Path=/; HttpOnly\n\tmore=fixture-folded\n\n[验收结果](https://example.test/result)", []string{"fixture-response", "fixture-folded"}, []string{"[验收结果](https://example.test/result)"}},
+		{"JSON headers", `{"Cookie":"sid=fixture-\"escaped; second=fixture-second","Set-Cookie":["a=fixture-first; Secure","b=fixture-last"],"status":200}`, []string{"fixture-", "Secure"}, []string{`"status":200`}},
+		{"Core role credential", "**成功** `" + roleCredential + "` [可公开](https://example.test/refs/1)", []string{roleCredential}, []string{"**成功**", "[可公开](https://example.test/refs/1)"}},
+		{"credential in URL", "[私有](https://example.test/" + strings.ReplaceAll(roleCredential, "_", "%5F") + ") [公有](https://example.test/report?id=1)", []string{"%5F", "001122334455"}, []string{"[公有](https://example.test/report?id=1)"}},
+		{"JSON lines", "```json\n" + `{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-slog","session":"fixture-runtime"}` + "\n" + `{"level":30,"time":123,"msg":"fixture-pino"}` + "\n```\n**下一步**", []string{"fixture-"}, []string{"```json\n", "\n```\n**下一步**"}},
+		{"formatted JSON", "{\n  \"message\": \"fixture-zap\",\n  \"context\": {\"id\": \"fixture-nested\"},\n  \"severity\": \"WARNING\"\n}\n**业务证据**", []string{"fixture-"}, []string{"**业务证据**"}},
+		{"JSON log excerpt", "- stdout: \x60" + `[{"level":"info","msg":"fixture-one"},{"level":"error","msg":"fixture-two"}]` + "\x60\n- **完成**", []string{"fixture-"}, []string{"- stdout: \x60[已隐藏运行日志]\x60", "- **完成**"}},
+		{"business JSON", "```json\n" + `{"level":"high","message":"验收通过","results":42}` + "\n```", nil, []string{`{"level":"high","message":"验收通过","results":42}`}},
+		{"local paths", "`./fixture-work/raw` `../fixture-parent/log` `.\\fixture-win\\output` `logs/fixture-result.jsonl` `.mass/fixture-state`\nReport report/1 [链接](https://example.test/logs/result.jsonl)", []string{"fixture-"}, []string{"Report report/1", "[链接](https://example.test/logs/result.jsonl)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := safeMarkdown(tc.input)
+			for _, part := range tc.hidden {
+				require.NotContains(t, got, part)
+			}
+			for _, part := range tc.kept {
+				require.Contains(t, got, part)
+			}
+		})
+	}
+}
+
+func TestRenderCardBoundsAndStatusMapping(t *testing.T) {
+	r := Renderer{}
+	for source, want := range map[string]string{"pending": "todo", "active": "in_progress", "blocked": "blocked", "completed": "done", "canceled": "cancel" + "led"} {
+		resource := Resource{ID: "issue-1", Status: source, Title: strings.Repeat("长", 400)}
+		card, err := r.Issue(Issue{Resource: resource, Goal: strings.Repeat("文", cardBodyLimit)})
+		require.NoError(t, err)
+		require.Equal(t, want, card.Status)
+		require.LessOrEqual(t, len(card.Title), cardTitleLimit)
+		require.LessOrEqual(t, len(card.Description), cardBodyLimit)
+		require.True(t, utf8.ValidString(card.Title) && utf8.ValidString(card.Description))
+		require.Contains(t, card.Title, "[已截断]")
+		require.Contains(t, card.Description, "[正文已截断]")
+		require.True(t, strings.HasPrefix(card.Description, cardMarker(card.Key)+"\n"))
+	}
+	resource := Resource{ID: "issue-1", Status: "new"}
+	_, err := r.Issue(Issue{Resource: resource})
+	require.Error(t, err)
+}

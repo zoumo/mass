@@ -103,23 +103,25 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 }
 
 type QueryRequest struct {
-	Collection      string `json:"collection"`
-	ID              string `json:"id,omitempty"`
-	ThreadID        string `json:"threadId,omitempty"`
-	IssueID         string `json:"issueId,omitempty"`
-	TicketID        string `json:"ticketId,omitempty"`
-	MessageID       string `json:"messageId,omitempty"`
-	OwnerType       string `json:"ownerType,omitempty"`
-	OwnerID         string `json:"ownerId,omitempty"`
-	Source          string `json:"source,omitempty"`
-	ScheduledTaskID string `json:"scheduledTaskId,omitempty"`
-	Cursor          string `json:"cursor,omitempty"`
-	Limit           int    `json:"limit,omitempty"`
-	preview         bool
-	observerTrace   bool
-	newest          bool
-	search          string
-	status          string
+	Collection         string `json:"collection"`
+	ID                 string `json:"id,omitempty"`
+	ThreadID           string `json:"threadId,omitempty"`
+	IssueID            string `json:"issueId,omitempty"`
+	TicketID           string `json:"ticketId,omitempty"`
+	MessageID          string `json:"messageId,omitempty"`
+	OwnerType          string `json:"ownerType,omitempty"`
+	OwnerID            string `json:"ownerId,omitempty"`
+	Source             string `json:"source,omitempty"`
+	ScheduledTaskID    string `json:"scheduledTaskId,omitempty"`
+	Cursor             string `json:"cursor,omitempty"`
+	Limit              int    `json:"limit,omitempty"`
+	updatedSince       string
+	issueCreatedAtFrom string
+	preview            bool
+	observerTrace      bool
+	newest             bool
+	search             string
+	status             string
 }
 
 func (s *Store) RoleQuery(ctx context.Context, b SessionBinding, q QueryRequest) (any, error) {

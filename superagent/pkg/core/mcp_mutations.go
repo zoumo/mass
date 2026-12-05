@@ -160,7 +160,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			return nil, err
 		}
 		if r.Transition != nil {
-			if err := saveIssue(ctx, tx, issue); err != nil {
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 			t := r.Transition
@@ -174,7 +174,10 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		}
 		issue.Revision++
 		issue.UpdatedAt = now()
-		return issue, saveIssue(ctx, tx, issue)
+		if err := saveIssue(ctx, tx, &issue); err != nil {
+			return nil, err
+		}
+		return issue, nil
 	})
 	if err == nil && r.Transition != nil {
 		commitGate("lifecycle_after_commit")
@@ -263,7 +266,7 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 		if len(issue.PullRequests) != beforeLinks {
 			issue.Revision++
 			issue.UpdatedAt = now()
-			if err := saveIssue(ctx, tx, issue); err != nil {
+			if err := saveIssue(ctx, tx, &issue); err != nil {
 				return nil, err
 			}
 		}
@@ -281,7 +284,7 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 			}
 		}
 		if r.Transition != nil {
-			if err := saveTicket(ctx, tx, ticket); err != nil {
+			if err := saveTicket(ctx, tx, &ticket); err != nil {
 				return nil, err
 			}
 			t := r.Transition
@@ -296,7 +299,10 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 		ticket.Revision++
 		ticket.UpdatedAt = now()
 		if r.SessionInput == nil {
-			return WorkReceipt{Ticket: ticket, SessionBinding: retired}, saveTicket(ctx, tx, ticket)
+			if err := saveTicket(ctx, tx, &ticket); err != nil {
+				return nil, err
+			}
+			return WorkReceipt{Ticket: ticket, SessionBinding: retired}, nil
 		}
 		input := r.SessionInput
 		if input.Content != nil {
@@ -323,7 +329,7 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 		if r.Goal != nil {
 			ticket.LatestRequirementsEventID = id
 		}
-		if err := saveTicket(ctx, tx, ticket); err != nil {
+		if err := saveTicket(ctx, tx, &ticket); err != nil {
 			return nil, err
 		}
 		if r.Goal != nil {
