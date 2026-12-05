@@ -49,6 +49,33 @@ type TicketSummary struct {
 	Completed               bool   `json:"completed"`
 }
 
+// ticketSyncProjection is the bounded Ticket shape used by visibility exporters.
+// It omits materials, Report bodies and event history.
+type ticketSyncProjection struct {
+	ID           string              `json:"id"`
+	IssueID      string              `json:"issueId"`
+	Title        string              `json:"title"`
+	Goal         string              `json:"goal,omitempty"`
+	Status       string              `json:"status"`
+	CreatedAt    string              `json:"createdAt"`
+	UpdatedAt    string              `json:"updatedAt"`
+	BlockerCount int                 `json:"blockerCount"`
+	Blockers     []ticketSyncBlocker `json:"blockers,omitempty"`
+	LatestReport *ticketSyncReport   `json:"latestReport,omitempty"`
+}
+
+type ticketSyncBlocker struct {
+	Kind               string `json:"kind"`
+	Reason             string `json:"reason"`
+	DependencyTicketID string `json:"dependencyTicketId,omitempty"`
+}
+
+type ticketSyncReport struct {
+	Kind      string `json:"kind"`
+	CreatedAt string `json:"createdAt"`
+	Summary   string `json:"summary,omitempty"`
+}
+
 type reportReadProjection struct {
 	Report
 	TraceAssociations []traceAssociationProjection `json:"traceAssociations,omitempty"`

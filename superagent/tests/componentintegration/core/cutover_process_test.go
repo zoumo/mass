@@ -22,6 +22,8 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
+const currentCoreSchemaVersion = 33
+
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
 	config, err := os.ReadFile(f.Config)
@@ -115,6 +117,35 @@ INSERT INTO trigger_messages VALUES ('mass-m1','{"text":"retained in prior Core"
 	}
 }
 
+func TestCutoverRejectsTopicIssueSchema32WithoutWriting(t *testing.T) {
+	f := corefixture.New(t)
+	require.NoError(t, os.MkdirAll(f.Data, 0o700))
+	path := filepath.Join(f.Data, "core.sqlite")
+	db, err := sql.Open("sqlite", path)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+PRAGMA application_id=1398096210;
+PRAGMA user_version=32;
+CREATE TABLE topics (id TEXT PRIMARY KEY, body BLOB, updated_at TEXT, meta TEXT);
+CREATE TABLE issues (id TEXT PRIMARY KEY, topic_id TEXT REFERENCES topics(id), body BLOB, updated_at TEXT, meta TEXT);
+INSERT INTO topics VALUES ('mass-t1','{"id":"mass-t1"}','2026-12-01T00:00:00Z','{}');
+INSERT INTO issues VALUES ('mass-t1-i1','mass-t1','{"id":"mass-t1-i1"}','2026-12-01T00:00:00Z','{}');`)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	f.Fails("schema version 32 does not have the Issue/Ticket layout")
+
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, after)
+	entries, err := os.ReadDir(f.Data)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	require.Equal(t, "core.sqlite", entries[0].Name())
+}
+
 func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	f := corefixture.New(t)
 	p := f.Start()
@@ -126,7 +157,7 @@ func TestCutoverRejectsUnsupportedWALVersion(t *testing.T) {
 	require.NoError(t, err)
 	header, err := os.ReadFile(filepath.Join(f.Data, "core.sqlite"))
 	require.NoError(t, err)
-	require.EqualValues(t, 32, encodingbinary.BigEndian.Uint32(header[60:64]))
+	require.EqualValues(t, currentCoreSchemaVersion, encodingbinary.BigEndian.Uint32(header[60:64]))
 	f.Fails("unsupported")
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
@@ -141,7 +172,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	defer func() { require.NoError(t, db.Close()) }()
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
-	require.Equal(t, 32, version)
+	require.Equal(t, currentCoreSchemaVersion, version)
 	assertStartupQueryIndexes(t, db, 7)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)

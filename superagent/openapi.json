@@ -4590,6 +4590,96 @@
         ],
         "type": "object"
       },
+      "TicketSyncBlocker": {
+        "additionalProperties": false,
+        "properties": {
+          "dependencyTicketId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "TicketSyncProjection": {
+        "additionalProperties": false,
+        "properties": {
+          "blockerCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "blockers": {
+            "items": {
+              "$ref": "#/components/schemas/TicketSyncBlocker"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string"
+          },
+          "latestReport": {
+            "$ref": "#/components/schemas/TicketSyncReport"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "issueId",
+          "title",
+          "status",
+          "createdAt",
+          "updatedAt",
+          "blockerCount"
+        ],
+        "type": "object"
+      },
+      "TicketSyncReport": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "createdAt"
+        ],
+        "type": "object"
+      },
       "TraceAssociationProjection": {
         "additionalProperties": false,
         "properties": {
@@ -5800,6 +5890,14 @@
             }
           },
           {
+            "description": "Read Issues changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Opaque cursor returned by the preceding page",
             "explode": false,
             "in": "query",
@@ -5897,6 +5995,10 @@
                         },
                         "nextCursor": {
                           "type": "string"
+                        },
+                        "updatedThrough": {
+                          "description": "Change-mode high-water timestamp for the next round",
+                          "type": "string"
                         }
                       },
                       "required": [
@@ -5993,6 +6095,14 @@
             }
           },
           {
+            "description": "Read Issues changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Opaque cursor returned by the preceding page",
             "explode": false,
             "in": "query",
@@ -6030,6 +6140,210 @@
         "summary": "List issues",
         "tags": [
           "Core"
+        ]
+      }
+    },
+    "/apis/core/v1/issues/{id}/meta/{namespace}": {
+      "get": {
+        "operationId": "getIssueMeta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Namespace value or an empty object"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid ID, namespace or JSON value"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator credential required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator request forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource meta unavailable"
+          }
+        },
+        "security": [
+          {
+            "operatorBearer": []
+          }
+        ],
+        "summary": "Read or replace one Issue meta namespace",
+        "tags": [
+          "Operator"
+        ]
+      },
+      "put": {
+        "operationId": "putIssueMeta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "description": "JSON object, up to 64 KiB",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Namespace saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid ID, namespace or JSON value"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator credential required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator request forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "JSON object exceeds 64 KiB"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource meta unavailable"
+          }
+        },
+        "security": [
+          {
+            "operatorBearer": []
+          }
+        ],
+        "summary": "Read or replace one Issue meta namespace",
+        "tags": [
+          "Operator"
         ]
       }
     },
@@ -9968,6 +10282,22 @@
             }
           },
           {
+            "description": "Read Tickets changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include Tickets whose parent Issue was created at or after this RFC 3339 time",
+            "in": "query",
+            "name": "issueCreatedAtFrom",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Return the resource preview projection",
             "in": "query",
             "name": "preview",
@@ -10147,6 +10477,10 @@
                     },
                     "nextCursor": {
                       "type": "string"
+                    },
+                    "updatedThrough": {
+                      "description": "Change-mode high-water timestamp for the next round",
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -10225,6 +10559,22 @@
             }
           },
           {
+            "description": "Read Tickets changed after this RFC 3339 time",
+            "in": "query",
+            "name": "updatedSince",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Include Tickets whose parent Issue was created at or after this RFC 3339 time",
+            "in": "query",
+            "name": "issueCreatedAtFrom",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "description": "Return the resource preview projection",
             "in": "query",
             "name": "preview",
@@ -10281,6 +10631,210 @@
         ]
       }
     },
+    "/apis/core/v1/tickets/{id}/meta/{namespace}": {
+      "get": {
+        "operationId": "getTicketMeta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Namespace value or an empty object"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid ID, namespace or JSON value"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator credential required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator request forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource meta unavailable"
+          }
+        },
+        "security": [
+          {
+            "operatorBearer": []
+          }
+        ],
+        "summary": "Read or replace one Ticket meta namespace",
+        "tags": [
+          "Operator"
+        ]
+      },
+      "put": {
+        "operationId": "putTicketMeta",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "namespace",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_-]{0,63}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object"
+              }
+            }
+          },
+          "description": "JSON object, up to 64 KiB",
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Namespace saved"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid ID, namespace or JSON value"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator credential required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Operator request forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "JSON object exceeds 64 KiB"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource meta unavailable"
+          }
+        },
+        "security": [
+          {
+            "operatorBearer": []
+          }
+        ],
+        "summary": "Read or replace one Ticket meta namespace",
+        "tags": [
+          "Operator"
+        ]
+      }
+    },
     "/apis/core/v1/tickets/{ticketId}": {
       "get": {
         "operationId": "getTicket",
@@ -10294,13 +10848,23 @@
             }
           },
           {
-            "description": "Use summary for bounded current Ticket facts",
+            "description": "Use summary or sync for bounded current Ticket facts",
             "explode": false,
             "in": "query",
             "name": "view",
             "schema": {
-              "description": "Use summary for bounded current Ticket facts",
+              "description": "Use summary or sync for bounded current Ticket facts",
               "type": "string"
+            }
+          },
+          {
+            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "explode": false,
+            "in": "query",
+            "name": "includeSummaries",
+            "schema": {
+              "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+              "type": "boolean"
             }
           },
           {
@@ -10323,6 +10887,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/TicketSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TicketSyncProjection"
                     }
                   ]
                 }
@@ -10388,13 +10955,23 @@
             }
           },
           {
-            "description": "Use summary for bounded current Ticket facts",
+            "description": "Use summary or sync for bounded current Ticket facts",
             "explode": false,
             "in": "query",
             "name": "view",
             "schema": {
-              "description": "Use summary for bounded current Ticket facts",
+              "description": "Use summary or sync for bounded current Ticket facts",
               "type": "string"
+            }
+          },
+          {
+            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "explode": false,
+            "in": "query",
+            "name": "includeSummaries",
+            "schema": {
+              "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+              "type": "boolean"
             }
           },
           {

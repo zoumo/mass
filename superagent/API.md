@@ -108,7 +108,7 @@ Percent-encode `threadId` as one path segment. Issue and Ticket details include 
 links, Thread details include subscriptions, and Trigger Message details include
 routing relations.
 
-Ticket details return `reports` in submission order across SessionBindings; Ticket
+Ticket details return `reports` in submission order across SessionBindings. Ticket
 lists omit Report bodies. Reading a single Report requires both `ticketId` and the
 full `reportId` (a missing Ticket or Report outside that Ticket returns `not_found`,
 and former top-level Reports paths return 404). The Ticket summary exposes current
@@ -125,6 +125,33 @@ scheduling setup.
 
 Core redirects `/` to `/console/` and serves Superagent Web assets under
 `/console/assets/` so the browser reads Core resources at the same origin.
+
+### Change lists and visibility
+
+List `/apis/core/v1/issues` or `/apis/core/v1/tickets` with `updatedSince`
+to read changes strictly after an RFC 3339 timestamp. Change lists run in
+ascending `(updatedAt, id)` order. The first page freezes the upper bound.
+Use the same filters and timestamp on each subsequent page. When there is no
+`nextCursor`, use `updatedThrough` as the next scan's `updatedSince`. An
+empty collection with no history may omit `updatedThrough`. Ticket changes
+include new Reports. Ticket change lists also support `issueCreatedAtFrom`,
+an inclusive RFC 3339 filter on the parent Issue's creation time. List all
+Tickets under one parent, without change bounds, using `/tickets?issueId=…`.
+
+`/apis/core/v1/tickets/{ticketId}?view=sync` returns bounded current facts
+without the Report history. Add `includeSummaries=true` to include the
+bounded goal, up to five blocker summaries, and the current Report summary.
+Fetch the full Ticket detail to read its complete Report history.
+
+### Resource metadata
+
+Use `GET` or `PUT` on `/apis/core/v1/issues/{id}/meta/{namespace}` or
+`/apis/core/v1/tickets/{id}/meta/{namespace}` with the operator credential.
+A namespace starts with a lowercase letter and contains at most 64 lowercase
+letters, digits, underscores, or hyphens. `GET` returns the namespace object
+or `{}` if it is unset. `PUT` replaces only that namespace with a JSON object
+up to 64 KiB and returns `204`. Writes do not change the business revision
+or `updatedAt`.
 
 ### Session chat
 

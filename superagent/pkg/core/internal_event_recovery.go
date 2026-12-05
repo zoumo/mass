@@ -534,7 +534,7 @@ func (s *Store) replaceTicket(ctx context.Context, tx *sql.Tx, b SessionBinding,
 	if !canContinueTicket(ticket) {
 		ticket.Revision++
 		ticket.UpdatedAt = at
-		return saveTicket(ctx, tx, ticket)
+		return saveTicket(ctx, tx, &ticket)
 	}
 	next, err := s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "core"})
 	if err != nil {

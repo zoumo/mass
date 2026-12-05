@@ -50,14 +50,16 @@ concrete numeric address to reach Core.
 
 ### Restart Core
 
-Core creates schema 32 in an empty `dataDir`. Earlier schemas require a fresh
-data directory. To restart a schema 32 instance,
-stop its current owner and start Core with the same `dataDir`. After `/readyz`
-succeeds, read a previously accepted receipt by `sourceMessageId` with the
-original Source and Account ID. If two Core installations share `massd`, give
-them distinct `sessions.namespace` values.
-For this contract upgrade, follow [Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
-For earlier releases, see [Core upgrades](../docs/upgrading.md#superagent-core-upgrades).
+Core creates schema 33 in an empty `dataDir` and upgrades the Issue/Ticket
+schema 32 in place. For an older data model, follow
+[Cut over to Issues](../docs/upgrading.md#cut-over-to-issues).
+Stop the current Core before starting another owner with the same `dataDir`.
+After `/readyz` succeeds, read a previously accepted receipt by
+`sourceMessageId` with the original Source and Account ID. If two Core
+installations share `massd`, give them distinct `sessions.namespace` values.
+
+To mirror Issues and Tickets to Multica, see the
+[Superagent exporter](exporter/README.md).
 
 For a fresh Trigger database or a restart, follow the
 [Trigger data path instructions](triggers/README.md#replace-deployed-triggers).
@@ -289,7 +291,37 @@ with an empty snapshot after a restart.
 
 Press Ctrl-C to stop the Triggers before Core and embedded MASS. After startup,
 Compose logs a Trigger exit and keeps the other processes running. If Core
-exits unexpectedly, Compose stops the Triggers and returns an error.
+exits unexpectedly, Compose stops its dependents and returns an error.
+
+### Export from Compose
+
+Omit `exporter` to run the stack without Multica access or exporter state.
+To enable continuous sync, uncomment the `exporter` section in the
+[Compose example](compose.example.yaml) and replace the workspace. Set a
+project only if you want to place new cards in it.
+Sign in to the intended server with the Multica CLI as the Compose user.
+See the [exporter guide](exporter/README.md) for target selection, filters, and
+the requirements for enabling Report notes.
+
+Compose supplies the ready Core endpoint and its private admin token file.
+Do not set `coreEndpoint` or `operatorTokenFile` under `exporter`. Set
+`core.listen` to a fixed host and port to keep the same queue across restarts.
+A dynamic port works for the current run. If the endpoint changes on restart,
+the exporter refuses to rebind the existing queue. Restore the original
+endpoint to resume that queue.
+
+The default state file is `./exporter-state/state.sqlite`, relative to the
+Compose YAML file. Keep the state file and its SQLite sidecars separate from
+Core and Trigger storage and credentials. An explicit relative
+`multica.binary` path such as `./bin/multica` is relative to the YAML file.
+A bare command name uses `PATH`.
+
+The exporter starts after the stack is ready. The Compose ready record does
+not confirm that Multica is reachable or that sync has finished. Check the
+`exporter` logs for sync results. Retriable failures follow the continuous
+exporter's retry behavior. If the exporter exits, Compose logs the error
+and keeps Core and the Triggers running. Compose cancels the exporter and
+waits for it to stop on shutdown or when Core exits.
 
 ## Start Superagent Web
 
