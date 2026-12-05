@@ -101,6 +101,35 @@ func TestRenderReportIsSilentSafeAndBounded(t *testing.T) {
 	require.True(t, hasReportMarker(body, report.ID))
 }
 
+func TestSafeMarkdownRedactsRuntimeData(t *testing.T) {
+	const roleCredential = "cap_0123456789abcdef0123456789abcdefkey_00112233445566778899aabbccddeeff"
+	for _, tc := range []struct {
+		name, input  string
+		hidden, kept []string
+	}{
+		{"request header", "- cOoKiE: sid=fixture-session; theme=fixture-theme\n- **验收通过**", []string{"fixture-session", "fixture-theme"}, []string{"- **验收通过**"}},
+		{"response header", "> Set-Cookie: sid=fixture-response; Path=/; HttpOnly\n\tmore=fixture-folded\n\n[验收结果](https://example.test/result)", []string{"fixture-response", "fixture-folded"}, []string{"[验收结果](https://example.test/result)"}},
+		{"JSON headers", `{"Cookie":"sid=fixture-\"escaped; second=fixture-second","Set-Cookie":["a=fixture-first; Secure","b=fixture-last"],"status":200}`, []string{"fixture-", "Secure"}, []string{`"status":200`}},
+		{"Core role credential", "**成功** `" + roleCredential + "` [可公开](https://example.test/refs/1)", []string{roleCredential}, []string{"**成功**", "[可公开](https://example.test/refs/1)"}},
+		{"credential in URL", "[私有](https://example.test/" + strings.ReplaceAll(roleCredential, "_", "%5F") + ") [公有](https://example.test/report?id=1)", []string{"%5F", "001122334455"}, []string{"[公有](https://example.test/report?id=1)"}},
+		{"JSON lines", "```json\n" + `{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-slog","session":"fixture-runtime"}` + "\n" + `{"level":30,"time":123,"msg":"fixture-pino"}` + "\n```\n**下一步**", []string{"fixture-"}, []string{"```json\n", "\n```\n**下一步**"}},
+		{"formatted JSON", "{\n  \"message\": \"fixture-zap\",\n  \"context\": {\"id\": \"fixture-nested\"},\n  \"severity\": \"WARNING\"\n}\n**业务证据**", []string{"fixture-"}, []string{"**业务证据**"}},
+		{"JSON log excerpt", "- stdout: \x60" + `[{"level":"info","msg":"fixture-one"},{"level":"error","msg":"fixture-two"}]` + "\x60\n- **完成**", []string{"fixture-"}, []string{"- stdout: \x60[已隐藏运行日志]\x60", "- **完成**"}},
+		{"business JSON", "```json\n" + `{"level":"high","message":"验收通过","results":42}` + "\n```", nil, []string{`{"level":"high","message":"验收通过","results":42}`}},
+		{"local paths", "`./fixture-work/raw` `../fixture-parent/log` `.\\fixture-win\\output` `logs/fixture-result.jsonl` `.mass/fixture-state`\nReport report/1 [链接](https://example.test/logs/result.jsonl)", []string{"fixture-"}, []string{"Report report/1", "[链接](https://example.test/logs/result.jsonl)"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := safeMarkdown(tc.input)
+			for _, part := range tc.hidden {
+				require.NotContains(t, got, part)
+			}
+			for _, part := range tc.kept {
+				require.Contains(t, got, part)
+			}
+		})
+	}
+}
+
 func TestRenderCardBoundsAndStatusMapping(t *testing.T) {
 	r := Renderer{}
 	for source, want := range map[string]string{"pending": "todo", "active": "in_progress", "blocked": "blocked", "completed": "done", "canceled": "cancel" + "led"} {
