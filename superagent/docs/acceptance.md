@@ -150,10 +150,11 @@ test input. Check the DWS Trigger's `consumerReady` status before sending.
 
 Send one message from the selected conversation. Include a unique check ID,
 ask the Issue to calculate `17 + 25`, and ask for one reply containing the
-check ID and the result. For a fresh Thread, give Router the test Issue title
-and an existing absolute test workspace. If the release requires Ticket
-execution, ask the Issue to start a Ticket, accept its ready Report, and reply
-with the accepted result.
+check ID and the result. Ask the Issue to complete with the check ID in its
+completion reason and evidence of the overall result. For a fresh Thread, give
+Router the test Issue title and an existing absolute test workspace. If the
+release requires Ticket execution, ask the Issue to delegate the calculation,
+accept the Ticket's ready Report, and then complete the Issue.
 
 - [ ] **Core admission.** Look up the native input ID through the
   [Trigger receipt API](../API.md#submit-message) using the Trigger's Source
@@ -165,13 +166,19 @@ with the accepted result.
   handled the input, the sent route request. Read the corresponding
   SessionBinding and its [stored history](../API.md#trusted-resource-reads). Verify the
   selected Runtime and an Agent turn for the check ID.
-- [ ] **Business result.** Run `superagent observe outbox-messages --message-id
-  MESSAGE_ID` and read the matching Outbox item. Require exactly one reply to
-  the test input with the check ID and `42`. If running the Ticket flow, use
-  `observe tickets --message-id MESSAGE_ID` to find the Ticket. Read its Report
-  history with `observe tickets TICKET_ID`. Use the full ID of the cited ready
-  Report in `observe reports REPORT_ID --ticket-id TICKET_ID`. Verify its goal
-  revision and SessionBinding against the completed Ticket.
+- [ ] **Business result.** Run `superagent observe issues ISSUE_ID` for the Issue
+  in the routing relation. Require `status: completed` and read
+  `completion.reason` and `completion.evidence`. Verify that they identify the
+  check ID and substantiate the overall result of `42`. Run
+  `superagent observe outbox-messages --message-id MESSAGE_ID` and require exactly
+  one reply to the test input with the check ID and `42`.
+- [ ] **Delegated result, if applicable.** Run
+  `superagent observe tickets --issue-id ISSUE_ID` to find the delegated Ticket.
+  Run `superagent observe tickets TICKET_ID`. Require `status: completed` and
+  find the ready Report cited in `completion.evidence`. Read that Report with
+  `superagent observe reports REPORT_ID --ticket-id TICKET_ID`. Verify its goal
+  revision and the submitting SessionBinding against the Ticket's goal and
+  execution history.
 - [ ] **Channel confirmation.** Require `sent` on that Outbox item with no
   uncertain receipt. Match any native task ID to the DWS send result. For
   stopped test-owned Triggers, `superagent triggers dws inspect-evidence

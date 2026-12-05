@@ -7,10 +7,19 @@ directories before performing any in-place upgrade.
 ## Cut over to Issues
 
 Core schema 32 routes Messages to Issues and stores delegated work in Tickets.
-Stop Core, preserve its data directory, and set `dataDir` to a new empty directory.
-Move the parent Session profile from `sessions.topic` to `sessions.issue` and
-keep delegated execution templates under `sessions.ticket`. Start Core and verify
-the Router binding and both role profiles before resuming intake.
+
+1. Pause intake and stop Core. Preserve its data directory for rollback and
+   set `dataDir` to a new empty directory.
+2. From schema 30, move `sessions.issue.templates` to
+   `sessions.ticket.templates` first. From schema 31, keep the templates already
+   under `sessions.ticket.templates`. In both cases, move the parent Session
+   profile from `sessions.topic` to `sessions.issue`.
+3. If you keep the existing standalone `massd` data directory, set
+   `sessions.namespace` to a new value that no Core store on that `massd` has
+   used. The old namespace can contain a Router Session that blocks the new
+   Router binding with `session_configuration_conflict`.
+4. Start Core. Verify that the Router binding is `ready` and that the Issue and
+   Ticket roles use the intended profiles before resuming intake.
 
 ## Cut over to Tickets
 

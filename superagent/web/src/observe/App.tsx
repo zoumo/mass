@@ -18,7 +18,7 @@ const views = {
   'issue-conversation': { title: 'Issue 会话', subtitle: '', icon: MessagesSquare, component: IssueConversation },
   message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
   router: { title: 'Router', subtitle: '路由', icon: GitBranch, component: RouterView },
-  issue: { title: 'Issue', subtitle: '主题', icon: Boxes, component: IssueView },
+  issue: { title: 'Issue', subtitle: '端到端工作', icon: Boxes, component: IssueView },
   ticket: { title: 'Ticket', subtitle: '事项', icon: CircleDot, component: TicketView },
   trace: { title: 'Trace', subtitle: '调用链', icon: ListTree, component: TraceView },
   metrics: { title: 'Metrics', subtitle: '', icon: BarChart3, component: MetricsView },
