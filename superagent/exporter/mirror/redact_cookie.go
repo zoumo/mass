@@ -5,10 +5,24 @@ import (
 	"strings"
 )
 
-const hiddenCredential = "[已隐藏凭据]"
+const (
+	hiddenCredential = "[已隐藏凭据]"
+	cookieLabel      = `(?:set-)?cookie`
+	jsonString       = `"(?:\\.|[^"\\])*"`
+)
 
 var (
-	cookieHeader = regexp.MustCompile(`(?mi)(^|[ \t(>])[\x60*_~]*(?:set-)?cookie[\x60*_~]*[ \t]*[:=][^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
+	// Object members are parsed by redactJSON. Copied members need no enclosing object.
+	jsonCookieMember = regexp.MustCompile(`(?i)("` + cookieLabel + `"[ \t\r\n]*:[ \t\r\n]*)(?:` + jsonString +
+		`|\[[ \t\r\n]*(?:` + jsonString + `[ \t\r\n]*(?:,[ \t\r\n]*` + jsonString + `[ \t\r\n]*)*)?\])`)
+	// A complete quoted HTTP header ends at its closing quote, unless the
+	// argument continues immediately after it. Let the line rule handle those.
+	quotedCookieHeader = regexp.MustCompile(`(?i)(?:"[ \t]*` + cookieLabel + `[ \t]*[:=](?:\\.|[^"\\\r\n])*(")|'[ \t]*` +
+		cookieLabel + `[ \t]*[:=](?:\\.|[^'\\\r\n])*('))([ \t\x60)]|$)`)
+	// Keep the opening-quote forms covered by the old line rule. A paired
+	// double-quoted label with a JSON string or array belongs to the member rule.
+	cookieHeader = regexp.MustCompile(`(?mi)(^|[ \t(>])(?:[\x60"'*_~]*` + cookieLabel + `[\x60'*_~]*[ \t]*[:=]|[\x60*_~]*"` +
+		cookieLabel + `"[\x60*_~]*[ \t]*(?:=|:[ \t]*[^ \t\r\n"\[]))[^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
 	delimited    = regexp.MustCompile(`\x60[^\x60\r\n]+\x60|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__`)
 	cookiePair   = regexp.MustCompile(`^[ \t\x60"']*[A-Za-z0-9!#$%&'*+.^_|~-]+[ \t]*=`)
 	tableDivider = regexp.MustCompile(`^:?-+:?$`)
@@ -18,10 +32,11 @@ func isCookieName(name string) bool {
 	return strings.EqualFold(name, "Cookie") || strings.EqualFold(name, "Set-Cookie")
 }
 
-func redactHTTPCookies(value string) string {
+func redactCookies(value string) string {
 	if !strings.Contains(strings.ToLower(value), "cookie") {
 		return value
 	}
+	value = jsonCookieMember.ReplaceAllString(value, "${1}\""+hiddenCredential+"\"")
 	if !strings.Contains(value, "|") {
 		return redactCookieText(value)
 	}
@@ -66,6 +81,7 @@ func redactHTTPCookies(value string) string {
 }
 
 func redactCookieText(value string) string {
+	value = quotedCookieHeader.ReplaceAllString(value, "${1}${2}"+hiddenCredential+"${1}${2}${3}")
 	// Handle headers inside a code span or bold phrase before interpreting
 	// trailing prose as part of a plain header line.
 	value = delimited.ReplaceAllStringFunc(value, func(span string) string {
@@ -153,5 +169,5 @@ func isTableDivider(line string, cells []tableCell) bool {
 }
 
 func isTableCookieLabel(value string) bool {
-	return isCookieName(strings.Trim(value, " \t\r:`*_~"))
+	return isCookieName(strings.Trim(value, " \t\r:`*_~\"'"))
 }

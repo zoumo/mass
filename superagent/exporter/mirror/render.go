@@ -344,7 +344,7 @@ func safeMarkdown(value string) string {
 	value = logBlock.ReplaceAllString(value, "[已隐藏运行日志]\n")
 	value = logLine.ReplaceAllString(value, "[已隐藏运行日志]")
 	value = redactJSON(value)
-	value = redactHTTPCookies(value)
+	value = redactCookies(value)
 	value = urlCredential.ReplaceAllString(value, "[已隐藏凭据]")
 	value = privateURI.ReplaceAllString(value, "[已隐藏链接]")
 	value = plainMention.ReplaceAllString(value, "$1＠$2")
