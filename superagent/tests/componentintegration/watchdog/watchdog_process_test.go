@@ -46,6 +46,23 @@ func TestWatchdogProcess(t *testing.T) {
 	require.Equal(t, core.WatchdogSnapshot{}, readWatchdogSnapshot(t, endpoint))
 	watchdogfixture.SeedReports(t, db)
 
+	// A reopened Ticket keeps its earlier acceptance while awaiting a new one.
+	_, err := db.ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,
+ '$.completion',json_object('reason','Accepted before reopening','completedAt',created_at),
+ '$.reopening',json_object('reason','Recheck the outcome','at',created_at))
+ WHERE id='mass-i1-t9'`)
+	require.NoError(t, err)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+core.APIPrefix+"/tickets/mass-i1-t9?view=summary", nil)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	var summary core.TicketSummary
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&summary))
+	require.Equal(t, "active", summary.Status)
+	require.False(t, summary.Completed)
+
 	for range 2 {
 		result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 		require.Equal(t, "finding", result.Status, "%+v", result)

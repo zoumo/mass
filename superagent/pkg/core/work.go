@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
@@ -482,7 +483,7 @@ func (r CompleteRequest) completion(b SessionBinding, at string) (*Completion, e
 }
 
 // Report IDs in completion evidence identify a specific Ticket and goal.
-var reportIDPattern = regexp.MustCompile(`^mass-i[1-9]\d*-t[1-9]\d*-r[1-9]\d*$`)
+var reportIDPattern = regexp.MustCompile(`^(mass-i[1-9]\d*-t[1-9]\d*)-r[1-9]\d*$`)
 
 func completeTicket(r CompleteTicketRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
@@ -548,6 +549,9 @@ func completeIssue(r CompleteRequest) workMutation {
 		if unfinished {
 			return nil, problem("failed_precondition", "every Ticket must be terminal before Issue completion")
 		}
+		if err := validateIssueReportEvidence(ctx, tx, t.ID, r.Evidence); err != nil {
+			return nil, err
+		}
 		t.Status, t.UpdatedAt = "completed", at
 		t.Revision++
 		if err := closeIssueScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
@@ -556,4 +560,26 @@ func completeIssue(r CompleteRequest) workMutation {
 
 		return t, saveIssue(ctx, tx, t)
 	}
+}
+
+func validateIssueReportEvidence(ctx context.Context, tx *sql.Tx, issueID string, evidence []string) error {
+	for _, ref := range evidence {
+		match := reportIDPattern.FindStringSubmatch(ref)
+		if match == nil {
+			continue
+		}
+		ticket, err := readTicket(ctx, tx, match[1], entticket.IssueIDEQ(issueID))
+		if err != nil && errorCode(err) != "not_found" {
+			return err
+		}
+		report, found := ticket.findReport(ref)
+		// The accepted Session is retired. Current status and its recorded
+		// acceptance link the Report to this Ticket's latest completed work.
+		if !found || report.Historical || report.Revision != ticket.RequirementsRevision ||
+			ticket.Status != "completed" || ticket.Completion == nil ||
+			!slices.Contains(ticket.Completion.Evidence, ref) {
+			return problem("failed_precondition", "Report evidence must be accepted for the current goal of a completed Ticket in this Issue")
+		}
+	}
+	return nil
 }
