@@ -1,0 +1,25 @@
+superagent/exporter/README.md
+  s_bd15c34a931ca3::t_57b61d25ca9e0e 58-65
+superagent/exporter/process_cli_test.go
+  s_bd15c34a931ca3::t_dd8d8027621432 49,218-221
+superagent/exporter/process_test.go
+  s_bd15c34a931ca3::t_5b4e1a2cb93ded 530-555
+superagent/exporter/reconcile.go
+  s_bd15c34a931ca3::t_c4d9c2828759bd 289-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8502030a7c98ea7b4816eb3c92a0d68e3ac480d2",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
