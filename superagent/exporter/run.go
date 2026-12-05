@@ -110,7 +110,7 @@ func (runner Runner) Run(ctx context.Context, config Config, once bool) error {
 		return err
 	}
 	reconcile := &reconciler{
-		queue: queue, core: client, remote: remote, from: discovery.from, pageSize: config.PageSize,
+		queue: queue, core: client, remote: remote, from: discovery.from,
 		render: mirror.Renderer{DetailBaseURL: config.Endpoint()},
 	}
 

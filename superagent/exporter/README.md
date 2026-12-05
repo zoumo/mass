@@ -67,10 +67,6 @@ another project in that workspace keeps its binding and notes. Changing
 `multica.project` does not move cards or require a new state file.
 The exporter resolves the project only when it needs to create a card.
 
-Multica can report a card in a private project as missing if the CLI account
-cannot see it. Give that account access before moving mirrored cards to a
-private project to avoid missing-card recovery.
-
 ## Enable Report notes
 
 Set `multica.noteSupportVerified` only after confirming that the CLI profile's
@@ -81,8 +77,7 @@ reconcile other cards.
 
 The exporter publishes Reports in Core order. `meta.multica.issueId` stores the
 card ID on each Core Issue or Ticket. A Ticket can also have
-`meta.multica.lastPublishedReportId`. A replacement child card starts its
-Report history from the beginning. To recover an uncertain card create, the
+`meta.multica.lastPublishedReportId`. To recover an uncertain card create, the
 exporter searches the workspace for the exact marker for that persisted
 attempt. A source ID alone cannot identify a card when multiple Core
 deployments export to the same workspace. Note recovery checks the exact
@@ -98,6 +93,13 @@ exact marker instead of sending the write again. The candidate remains pending
 if the marker is missing. Check the configured workspace, the card or note, and
 the writer's access. Restoring access lets the exporter resume recovery on its
 next retry.
+
+Multica CLI 0.9.0 returns the same issue 404 for a deleted card and for a
+card the account cannot see. The exporter logs `multica_card_unavailable`,
+keeps the binding and Report progress, and retries the same card ID. It
+does not create a replacement. Other objects that do not depend on the
+unavailable card continue to sync. Restore access or restore the original
+card to resume sync.
 
 See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
 for both the existing Issue/Ticket exporter and the older Topic/Issue exporter.

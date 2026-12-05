@@ -71,13 +71,6 @@ func fixtureCLI() *CLI {
 	return cli
 }
 
-func workspaceStep() cliStep {
-	return cliStep{
-		args:   scoped("workspace", "get", workspaceID, "--output", "json"),
-		output: fmt.Sprintf(`{"id":%q}`, workspaceID),
-	}
-}
-
 func projectStep() cliStep {
 	return cliStep{
 		args:   scoped("project", "get", projectID, "--output", "json"),
@@ -168,7 +161,6 @@ func TestCLICardGetRejectsOtherWorkspace(t *testing.T) {
 	})
 	_, err := cli.Get(t.Context(), cardID)
 	require.ErrorIs(t, err, ErrTarget)
-	require.NotErrorIs(t, err, ErrCardMissing)
 }
 
 func TestCLIWriteNotStartedPreservesCancellation(t *testing.T) {
@@ -240,17 +232,15 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 	}
 }
 
-func TestCLICardMissingRequiresSpecific404AndAvailableWorkspace(t *testing.T) {
+func TestCLICard404MeansUnavailable(t *testing.T) {
 	specific := "[debug] http: GET /api/issues/" + cardID + ` status=404 body={"error":"issue not found"}`
 	get := scoped("issue", "get", cardID, "--output", "json")
 	for _, tc := range []struct {
 		name   string
 		stderr string
-		extra  []cliStep
 		want   error
 	}{
-		{name: "removed", stderr: specific, extra: []cliStep{workspaceStep()}, want: ErrCardMissing},
-		{name: "workspace failure", stderr: specific, extra: []cliStep{{args: workspaceStep().args, err: errors.New("exit 4")}}, want: ErrTarget},
+		{name: "missing or hidden issue", stderr: specific, want: ErrCardUnavailable},
 		{name: "wrong issue", stderr: strings.ReplaceAll(specific, cardID, otherID), want: ErrCommand},
 		{name: "workspace absent", stderr: strings.ReplaceAll(specific, "issue not found", "workspace not found"), want: ErrCommand},
 		{name: "permission denied", stderr: strings.ReplaceAll(specific, "404", "403"), want: ErrCommand},
@@ -258,8 +248,7 @@ func TestCLICardMissingRequiresSpecific404AndAvailableWorkspace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cli := fixtureCLI()
-			steps := append([]cliStep{{args: get, stderr: tc.stderr, err: errors.New("exit 4")}}, tc.extra...)
-			cli.run = sequence(t, steps...)
+			cli.run = sequence(t, cliStep{args: get, stderr: tc.stderr, err: errors.New("exit 4")})
 			_, err := cli.Get(t.Context(), cardID)
 			require.ErrorIs(t, err, tc.want)
 			require.NotContains(t, err.Error(), "sensitive payload")
@@ -270,10 +259,10 @@ func TestCLICardMissingRequiresSpecific404AndAvailableWorkspace(t *testing.T) {
 	cli.run = sequence(t, cliStep{
 		args: scoped("issue", "update", cardID, "--title", card.Title, "--description-stdin", "--status", card.Status,
 			"--parent", "", "--pr-auto-complete", "off", "--no-start", "--output", "json"),
-		stdin: card.Description, stderr: strings.ReplaceAll(specific, "GET", "PATCH"), err: errors.New("exit 4"),
-	}, cliStep{args: get, stderr: specific, err: errors.New("exit 4")}, workspaceStep())
+		stdin: card.Description, stderr: strings.ReplaceAll(specific, "GET", "PUT"), err: errors.New("exit 4"),
+	})
 	_, err := cli.Update(t.Context(), cardID, card)
-	require.ErrorIs(t, err, ErrCardMissing)
+	require.ErrorIs(t, err, ErrCardUnavailable)
 }
 
 func TestCLIReportAddUsesTopLevelNoteAndTrustsReceipt(t *testing.T) {

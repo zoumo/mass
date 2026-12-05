@@ -80,14 +80,6 @@ func (c *CoreClient) ListTickets(ctx context.Context, updatedSince, issueCreated
 	return page, err
 }
 
-func (c *CoreClient) Children(ctx context.Context, issueID, cursor string, limit int) (changePage[Ticket], error) {
-	var page changePage[Ticket]
-	query := pageQuery("", cursor, limit)
-	query.Set("issueId", issueID)
-	err := c.request(ctx, http.MethodGet, "/apis/core/v1/tickets", query, nil, &page)
-	return page, err
-}
-
 func pageQuery(since, cursor string, limit int) url.Values {
 	query := url.Values{"limit": {strconv.Itoa(limit)}}
 	if since != "" {
