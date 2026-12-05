@@ -3,8 +3,9 @@ package runtime
 // ToolOptions are the persisted Session tool requests. An omitted field
 // inherits its Runtime default before the request is converted to SDK options.
 type ToolOptions struct {
-	Elicitation   *bool `json:"elicitation,omitempty"`
-	RestrictLocal *bool `json:"restrictLocal,omitempty"`
+	Elicitation      *bool `json:"elicitation,omitempty"`
+	RestrictLocal    *bool `json:"restrictLocal,omitempty"`
+	DisableSubagents *bool `json:"disableSubagents,omitempty"`
 }
 
 func cloneBool(value *bool) *bool {
@@ -22,6 +23,7 @@ func CloneToolOptions(tools *ToolOptions) *ToolOptions {
 	cloned := *tools
 	cloned.Elicitation = cloneBool(tools.Elicitation)
 	cloned.RestrictLocal = cloneBool(tools.RestrictLocal)
+	cloned.DisableSubagents = cloneBool(tools.DisableSubagents)
 	return &cloned
 }
 
@@ -40,6 +42,9 @@ func MergeToolOptions(defaults, overrides *ToolOptions) *ToolOptions {
 	}
 	if overrides.RestrictLocal != nil {
 		merged.RestrictLocal = cloneBool(overrides.RestrictLocal)
+	}
+	if overrides.DisableSubagents != nil {
+		merged.DisableSubagents = cloneBool(overrides.DisableSubagents)
 	}
 	return merged
 }
