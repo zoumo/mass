@@ -267,18 +267,18 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	const publicLink = "https://example.test/releases/42?view=summary"
 	sourceIssue, err := json.Marshal(map[string]any{
 		"title":       "Release Issue " + roleCredential,
-		"description": "**Publish results**\n\nCookie: sid=fixture-request; another=fixture-second",
+		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second",
 		"goal":        "Confirm [release](" + publicLink + ")",
 	})
 	require.NoError(t, err)
 	f.patchSource(t, "issues", fixtureParent, firstTime, string(sourceIssue))
 	sourceTicket, err := json.Marshal(map[string]any{
-		"title": "Release Ticket Set-Cookie: sid=fixture-response; Secure",
-		"goal":  "**Validate release**\n\nLocal output: ../fixture-workspace/raw.log",
+		"title": "Release Ticket **Set-Cookie**: sid=fixture-response; Secure",
+		"goal":  "**Validate release**\n\nLocal output: \x60logs/fixture-workspace\x60",
 		"reports": []mirror.Report{{
 			ID: "r1", GoalRevision: 1, Kind: "progress", CreatedAt: firstTime,
 			Summary:  "**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
-			Details:  "Core grant " + roleCredential + "\n\n" + `{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}`,
+			Details:  "Core grant " + roleCredential + "\n\nObserved: \x60" + `[{"tests":"passed"},{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}]` + "\x60",
 			Evidence: []string{"42 tests passed", "[Release](" + publicLink + ")", "logs/fixture-trace.jsonl"},
 		}},
 	})
@@ -319,6 +319,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.True(t, strings.HasPrefix(note, "/note\n\n<!-- superagent-report:r1 -->\n"))
 	require.Contains(t, note, "**Verified**")
 	require.Contains(t, note, "42 tests passed")
+	require.Contains(t, note, `{"tests":"passed"}`)
 	require.Contains(t, note, "[Release]("+publicLink+")")
 }
 

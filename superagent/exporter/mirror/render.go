@@ -2,7 +2,6 @@
 package mirror
 
 import (
-	"encoding/json"
 	"errors"
 	"net"
 	"net/url"
@@ -324,10 +323,6 @@ var (
 	//nolint:gocritic // Both fences must start a line, including after the multiline body.
 	logBlock        = regexp.MustCompile("(?ms)^[ \\t]*(?:```|~~~)(?i:log|logs|console)[ \\t]*\\r?\\n.*?(?:^[ \\t]*(?:```|~~~)[ \\t]*(?:\\r?\\n|$)|$)")
 	logLine         = regexp.MustCompile(`(?mi)^[ \t]*\[?\d{4}-\d{2}-\d{2}[T ][0-9:.+Z-]+\]?[ \t]+\[?(?:DEBUG|INFO|WARN(?:ING)?|ERROR|TRACE|FATAL)\b[^\r\n]*`)
-	jsonLogStart    = regexp.MustCompile(`(?mi)^[ \t]*(?:>[ \t]*)?(?:[-+*][ \t]+)?(?:(?:stdout|stderr|log)[ \t]*[:=][ \t]*)?\x60?(\{[ \t\r\n]*"|\[[ \t\r\n]*\{)`)
-	jsonLogLevel    = regexp.MustCompile(`(?i)^(?:"(?:trace|debug|info|notice|warn(?:ing)?|error|fatal|critical|panic)"|[1-6]0)$`)
-	jsonCookie      = regexp.MustCompile(`(?i)("(?:set-)?cookie"[ \t\r\n]*:[ \t\r\n]*)(?:"(?:\\.|[^"\\])*"|\[[ \t\r\n]*(?:"(?:\\.|[^"\\])*"[ \t\r\n]*(?:,[ \t\r\n]*"(?:\\.|[^"\\])*"[ \t\r\n]*)*)?\])`)
-	cookieHeader    = regexp.MustCompile(`(?mi)(^|[ \t(>])[\x60"'*]*(?:set-)?cookie[ \t]*[:=][^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
 	urlCredential   = regexp.MustCompile(`(?i)\b(?:authorization|[A-Z0-9_-]*(?:token|password|secret|api[_-]?key|credential)[A-Z0-9_-]*)[\x60"']?[ \t]*[:=][ \t]*https?://[^\s<>()\x60"']+`)
 	embeddedComment = regexp.MustCompile(`(?s)<!--.*?(?:-->|$)`)
 	privateKey      = regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)`)
@@ -335,9 +330,10 @@ var (
 	privateURI      = regexp.MustCompile(`(?i)(?:mention|file)://[^\s<>\x60)\]"']+`)
 	plainMention    = regexp.MustCompile(`(^|[\s(])@([\pL\pN][\pL\pN_.-]*)`)
 	httpURL         = regexp.MustCompile(`(?i)https?://[^\s<>()\x60"']+`)
-	// For bare relative paths, require a hidden directory or a filename extension
-	// so identifiers like report/1 stay visible.
-	localPath = regexp.MustCompile(`(?m)(^|[\s(\[=:\x60"'*>])(?:(?:[A-Za-z]:\\|\\\\|~/|/|\.\.?[/\\]|\.[\pL\pN_-]+[/\\])[^\s<>()\[\]{}\x60"']+|(?:[\pL\pN_.-]+[/\\])+[\pL\pN_.-]+\.[\pL\pN_.-]+)`)
+	// Bare relative paths need a file extension, a conventional runtime
+	// directory, or an explicit path label. Keep identifiers like report/1.
+	localPath   = regexp.MustCompile(`(?m)(^|[\s(\[=:\x60"'*>])(?:(?:[A-Za-z]:\\|\\\\|~/|/|\.\.?[/\\]|\.[\pL\pN_-]+[/\\]|(?i:logs?|out(?:put)?|runtime|runs?|state|tmp|temp|workspace|sessions?)[/\\])[^\s<>()\[\]{}\x60"']+|(?:[\pL\pN_.-]+[/\\])+[\pL\pN_.-]+\.[\pL\pN_.-]+)`)
+	labeledPath = regexp.MustCompile(`(?i)(\b(?:cwd|workdir|workspace|path|(?:log|output)[ _-]+(?:file|path))[\x60*_]*[ \t]*[:=][\x60*_ \t"']*)(?:[\pL\pN_.-]+[/\\])+[\pL\pN_.-]+`)
 	// Core issues role credentials as newID("cap") + newID("key").
 	roleCredential = regexp.MustCompile(`(?i)cap_[0-9a-f]{32}key_[0-9a-f]{32}`)
 )
@@ -347,9 +343,8 @@ func safeMarkdown(value string) string {
 	value = embeddedComment.ReplaceAllString(value, "")
 	value = logBlock.ReplaceAllString(value, "[已隐藏运行日志]\n")
 	value = logLine.ReplaceAllString(value, "[已隐藏运行日志]")
-	value = redactJSONLogs(value)
-	value = jsonCookie.ReplaceAllString(value, "${1}\"[已隐藏凭据]\"")
-	value = cookieHeader.ReplaceAllString(value, "${1}[已隐藏凭据]")
+	value = redactJSON(value)
+	value = redactHTTPCookies(value)
 	value = urlCredential.ReplaceAllString(value, "[已隐藏凭据]")
 	value = privateURI.ReplaceAllString(value, "[已隐藏链接]")
 	value = plainMention.ReplaceAllString(value, "$1＠$2")
@@ -373,67 +368,8 @@ func safeMarkdown(value string) string {
 func safePlain(value string) string {
 	value = roleCredential.ReplaceAllString(value, "[已隐藏凭据]")
 	value = credential.ReplaceAllString(value, "[已隐藏凭据]")
+	value = labeledPath.ReplaceAllString(value, "${1}[已隐藏本机路径]")
 	return localPath.ReplaceAllString(value, "${1}[已隐藏本机路径]")
-}
-
-// Parse JSON records before filtering individual strings. A log record can
-// carry arbitrary private attributes in addition to its message.
-func redactJSONLogs(value string) string {
-	var result strings.Builder
-	last, scanned := 0, 0
-	for _, match := range jsonLogStart.FindAllStringSubmatchIndex(value, -1) {
-		start := match[2]
-		if start < scanned {
-			continue
-		}
-		decoder := json.NewDecoder(strings.NewReader(value[start:]))
-		var raw json.RawMessage
-		if err := decoder.Decode(&raw); err != nil {
-			continue
-		}
-		scanned = start + int(decoder.InputOffset())
-		if !isJSONLog(raw) {
-			continue
-		}
-		result.WriteString(value[last:start])
-		result.WriteString("[已隐藏运行日志]")
-		last = scanned
-	}
-	if last == 0 {
-		return value
-	}
-	result.WriteString(value[last:])
-	return result.String()
-}
-
-func isJSONLog(raw json.RawMessage) bool {
-	var records []map[string]json.RawMessage
-	if raw[0] == '[' {
-		if json.Unmarshal(raw, &records) != nil || len(records) == 0 {
-			return false
-		}
-	} else {
-		var record map[string]json.RawMessage
-		if json.Unmarshal(raw, &record) != nil {
-			return false
-		}
-		records = append(records, record)
-	}
-	for _, record := range records {
-		var level, message bool
-		for key, val := range record {
-			switch strings.ToLower(key) {
-			case "level", "levelname", "severity":
-				level = level || jsonLogLevel.Match(val)
-			case "msg", "message":
-				message = message || len(val) > 0 && val[0] == '"'
-			}
-		}
-		if !level || !message {
-			return false
-		}
-	}
-	return true
 }
 
 func safeURL(raw string) bool {
