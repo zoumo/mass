@@ -1,0 +1,64 @@
+superagent/exporter/process_test.go
+  s_e49aba1162cfff::t_077b34cd8ddb97 509
+  s_e49aba1162cfff::t_55fb102886c9d2 77-78,179-180,276-280,283,305
+  s_e49aba1162cfff::t_cc6e6cfd5fab32 488,491-493,495,502,507,510,516,518-529
+  s_e49aba1162cfff::t_e965b40318a9aa 315-327,342,356,373-374,441-450,461-487,489-490,494,496-501,503-506,508,511-515,517,530-550
+superagent/exporter/config.go
+  s_e49aba1162cfff::t_0cadf361549bb9 32,47-48,68-75,79-92
+  s_e49aba1162cfff::t_077b34cd8ddb97 76-78
+  s_e49aba1162cfff::t_a77bb6fa23d02b 93-94
+superagent/exporter/candidate_queue_test.go
+  s_e49aba1162cfff::t_55fb102886c9d2 14,146,201,211
+superagent/exporter/config_test.go
+  s_e49aba1162cfff::t_077b34cd8ddb97 1-32
+superagent/exporter/candidate_state.go
+  s_e49aba1162cfff::t_3ed2242e9a3917 4-5,11-12,16-17,21,57-59,64-93
+  s_e49aba1162cfff::t_c8f7bd4ffd60d4 94
+superagent/exporter/mirror/cli.go
+  s_e49aba1162cfff::t_55fb102886c9d2 41-42
+  s_e49aba1162cfff::t_ccba469bbcff8c 6,10,35,43,94-135,139-142,147,164-165,214-217,235,339-345,347
+  s_e49aba1162cfff::t_077b34cd8ddb97 149-150,157,162
+  s_e49aba1162cfff::t_cc6e6cfd5fab32 23,77-78
+superagent/exporter/candidate_queue.go
+  s_e49aba1162cfff::t_3ed2242e9a3917 33,36,74,98,134-135,177-179,195-196,200,208-209,318-319
+  s_e49aba1162cfff::t_55fb102886c9d2 28
+superagent/exporter/mirror/render_test.go
+  s_e49aba1162cfff::t_55fb102886c9d2 21,26,53,105
+docs/upgrading.md
+  s_e49aba1162cfff::t_6539c4f5712bcc 82-118,138-139,144
+  s_e49aba1162cfff::t_077b34cd8ddb97 130-131
+superagent/exporter/README.md
+  s_e49aba1162cfff::t_6539c4f5712bcc 12-13,15-25,42-46,61-62,73
+  s_e49aba1162cfff::t_077b34cd8ddb97 50,59-60
+superagent/exporter/run.go
+  s_e49aba1162cfff::t_ccba469bbcff8c 6,70,72,79,92
+superagent/exporter/mirror/render.go
+  s_e49aba1162cfff::t_0cadf361549bb9 90-91,104-135,190-191,197
+superagent/exporter/process_cli_test.go
+  s_e49aba1162cfff::t_55fb102886c9d2 17-24,50-51,63-65,67-79,117-119,122
+superagent/exporter/config.example.json
+  s_e49aba1162cfff::t_6539c4f5712bcc 5,10-11
+superagent/exporter/candidate_intent.go
+  s_e49aba1162cfff::t_3ed2242e9a3917 18-19,24,41,43-45,60-61,71
+  s_e49aba1162cfff::t_55fb102886c9d2 21-23
+superagent/exporter/mirror/cli_test.go
+  s_e49aba1162cfff::t_55fb102886c9d2 34-41,56-62,64,68-69,95-96,106,139-140,148,159-161,169,281-306
+superagent/exporter/reconcile.go
+  s_e49aba1162cfff::t_3ed2242e9a3917 5,25,60,94-97,264,277,338-351,355,358-363,365,368-374,378,380,386-396,497
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "182ead3024f22d34c39597e1435528b87c11b22a",
+  "prompts": {},
+  "sessions": {
+    "s_e49aba1162cfff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24615-41ea-7130-91d5-976b5ad255ca",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
