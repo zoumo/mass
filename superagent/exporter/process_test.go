@@ -171,13 +171,7 @@ func report(id string) mirror.Report {
 
 func (f *exportProcess) run(t *testing.T, want ...string) fixtureMultica {
 	t.Helper()
-	raw, err := json.Marshal(f.config)
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(f.configPath, raw, 0o600))
-
-	cmd := exec.CommandContext(t.Context(), f.binary, "run", "--config", f.configPath, "--once")
-	cmd.Env = append(os.Environ(), fixtureCLIEnv+"="+f.multicaPath, "GORACE=atexit_sleep_ms=0",
-		"MULTICA_SERVER_URL=https://ignored.example.test", "MULTICA_TASK_ID=ignored")
+	cmd := f.command(t)
 	output, err := cmd.CombinedOutput()
 	if len(want) == 0 {
 		require.NoError(t, err, "%s", output)
@@ -191,6 +185,18 @@ func (f *exportProcess) run(t *testing.T, want ...string) fixtureMultica {
 	state, err := loadMulticaFixture(f.multicaPath)
 	require.NoError(t, err)
 	return state
+}
+
+func (f *exportProcess) command(t *testing.T) *exec.Cmd {
+	t.Helper()
+	raw, err := json.Marshal(f.config)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(f.configPath, raw, 0o600))
+
+	cmd := exec.CommandContext(t.Context(), f.binary, "run", "--config", f.configPath, "--once")
+	cmd.Env = append(os.Environ(), fixtureCLIEnv+"="+f.multicaPath, "GORACE=atexit_sleep_ms=0",
+		"MULTICA_SERVER_URL=https://ignored.example.test", "MULTICA_TASK_ID=ignored")
+	return cmd
 }
 
 func (f *exportProcess) retryNow(t *testing.T) {

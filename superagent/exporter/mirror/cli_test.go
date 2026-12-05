@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -133,6 +134,25 @@ func TestCLICardCreateAndUpdateTrustIdentityReceipts(t *testing.T) {
 	updated, err := cli.Update(t.Context(), cardID, card)
 	require.NoError(t, err)
 	require.Equal(t, cardID, updated.ID)
+}
+
+func TestCLIWriteNotStartedPreservesCancellation(t *testing.T) {
+	cli := fixtureCLI()
+	cli.config.Binary = filepath.Join(t.TempDir(), "missing-cli")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.run = func(ctx context.Context, binary string, args []string, stdin string) ([]byte, []byte, error) {
+		if step := routeStep(); slices.Equal(args, step.args) {
+			cancel()
+			return []byte(step.output), nil, nil
+		}
+		return runCLI(ctx, binary, args, stdin, nil)
+	}
+	card := Card{Key: "mass/issue/a", Title: "issue", Status: "todo", Description: cardMarker("mass/issue/a")}
+	_, err := cli.Create(ctx, card)
+	require.ErrorIs(t, err, ErrCLINotStarted)
+	require.ErrorIs(t, err, context.Canceled)
+	require.NotContains(t, err.Error(), cli.config.Binary)
 }
 
 func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {

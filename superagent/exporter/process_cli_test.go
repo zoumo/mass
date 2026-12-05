@@ -66,6 +66,9 @@ func runMulticaFixture(path string, args []string) error {
 	}
 	service := args[1:]
 	if slices.Equal(service, []string{"config", "show"}) {
+		if err := pauseFixtureCLI(path, "preflight"); err != nil {
+			return err
+		}
 		server := state.Server
 		if server == "" {
 			server = testServerURL
@@ -90,6 +93,11 @@ func runMulticaFixture(path string, args []string) error {
 	}
 	if requestErr != nil {
 		return requestErr
+	}
+	if service[0] == "issue" && (service[1] == "create" || (service[1] == "comment" && service[2] == "add")) {
+		if err := pauseFixtureCLI(path, "receipt"); err != nil {
+			return err
+		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(out)
 }
