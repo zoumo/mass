@@ -44,6 +44,7 @@ type fixtureMultica struct {
 	Cards        map[string]*fixtureCard
 	Calls        [][]string
 	Denied       string
+	Invisible    string
 	HideFromList string
 	LoseCreate   string
 	LoseComment  bool
@@ -144,7 +145,7 @@ func (f *fixtureMultica) request(args []string, body string) (any, error) {
 		}
 		var cards []*fixtureCard
 		for card := range maps.Values(f.Cards) {
-			if card.WorkspaceID == testWorkspaceID && card.ID != f.HideFromList {
+			if card.WorkspaceID == testWorkspaceID && card.ID != f.Invisible && card.ID != f.HideFromList {
 				cards = append(cards, card)
 			}
 		}
@@ -166,7 +167,7 @@ func (f *fixtureMultica) get(id string) (*fixtureCard, error) {
 		return nil, fmt.Errorf("[debug] http: GET /api/issues/%s status=403 body=%s", id, `{"error":"issue not found"}`)
 	}
 	card := f.Cards[id]
-	if card == nil {
+	if card == nil || id == f.Invisible {
 		return nil, fmt.Errorf("[debug] http: GET /api/issues/%s status=404 body=%s", id, `{"error":"issue not found"}`)
 	}
 	return card, nil

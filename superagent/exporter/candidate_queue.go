@@ -308,8 +308,8 @@ func (q *CandidateQueue) enqueue(ctx context.Context, candidate Candidate, ready
 	})
 }
 
-// Requeue schedules a bounded set again even at the same business version,
-// such as children of a rebuilt parent. A running claim cannot consume it.
+// Requeue schedules a bounded set again even at the same business version.
+// A running claim cannot consume it.
 func (q *CandidateQueue) Requeue(ctx context.Context, candidates []Candidate) error {
 	return q.requeue(ctx, candidates, time.Now())
 }

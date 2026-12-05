@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	ErrCardMissing            = errors.New("card does not exist")
+	ErrCardUnavailable        = errors.New("card may be missing or inaccessible")
 	ErrAmbiguous              = errors.New("multiple Multica objects have the same source identity")
 	ErrTarget                 = errors.New("target could not be confirmed")
 	ErrCLIRoute               = errors.New("server unavailable or changed in the Multica CLI. Check the selected profile with multica config show and restart")
@@ -265,8 +265,8 @@ func (m *CLI) Find(ctx context.Context, key, attempt string) (*RemoteCard, error
 	}
 }
 
-// Get confirms scope. Only a resource-specific absence in an available workspace
-// yields ErrCardMissing.
+// Get confirms scope. Multica uses the same issue 404 for a missing card and
+// one the CLI account cannot see.
 func (m *CLI) Get(ctx context.Context, id string) (*RemoteCard, error) {
 	if m.target.WorkspaceID == "" || !fullUUID(id) {
 		return nil, ErrTarget
@@ -274,13 +274,7 @@ func (m *CLI) Get(ctx context.Context, id string) (*RemoteCard, error) {
 	var card RemoteCard
 	stderr, err := m.request(ctx, &card, "", "issue", "get", id, "--output", "json")
 	if err != nil {
-		if errors.Is(err, ErrCommand) && missingIssue(stderr, id) {
-			if _, workspaceErr := m.readWorkspace(ctx, m.target.WorkspaceID); workspaceErr != nil {
-				return nil, fmt.Errorf("%w: verify workspace access: %w", ErrTarget, workspaceErr)
-			}
-			return nil, ErrCardMissing
-		}
-		return nil, err
+		return nil, cardCommandError(id, stderr, err)
 	}
 	return m.cardReceipt(card, id)
 }
@@ -325,12 +319,7 @@ func (m *CLI) Update(ctx context.Context, id string, card Card) (*RemoteCard, er
 		"--description-stdin", "--status", card.Status, "--parent", card.ParentID,
 		"--pr-auto-complete", "off", "--no-start", "--output", "json")
 	if err != nil {
-		if errors.Is(err, ErrCommand) && missingIssue(stderr, id) {
-			if _, readErr := m.Get(ctx, id); readErr != nil {
-				return nil, readErr
-			}
-		}
-		return nil, err
+		return nil, cardCommandError(id, stderr, err)
 	}
 	return m.cardReceipt(updated, id)
 }
@@ -389,7 +378,10 @@ func (m *CLI) request(ctx context.Context, out any, stdin string, args ...string
 	return stderr, nil
 }
 
-func missingIssue(stderr []byte, id string) bool {
+func cardCommandError(id string, stderr []byte, err error) error {
+	if !errors.Is(err, ErrCommand) {
+		return err
+	}
 	for line := range strings.SplitSeq(string(stderr), "\n") {
 		for _, method := range []string{"GET", "PATCH", "PUT"} {
 			prefix := "[debug] http: " + method + " /api/issues/" + id + " status=404 body="
@@ -401,11 +393,11 @@ func missingIssue(stderr []byte, id string) bool {
 				Error string `json:"error"`
 			}
 			if json.Unmarshal([]byte(encoded), &body) == nil && body.Error == "issue not found" {
-				return true
+				return ErrCardUnavailable
 			}
 		}
 	}
-	return false
+	return err
 }
 
 func fullUUID(value string) bool {

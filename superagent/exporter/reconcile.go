@@ -16,7 +16,6 @@ import (
 type reconcileCore interface {
 	Issue(context.Context, string) (mirror.Issue, error)
 	Ticket(context.Context, string) (mirror.Ticket, error)
-	Children(context.Context, string, string, int) (changePage[Ticket], error)
 	binding(context.Context, CandidateKey) (multicaBinding, error)
 	saveBinding(context.Context, CandidateKey, multicaBinding) error
 }
@@ -32,12 +31,11 @@ type reconcileMirror interface {
 }
 
 type reconciler struct {
-	queue    *CandidateQueue
-	core     reconcileCore
-	remote   reconcileMirror
-	render   mirror.Renderer
-	pageSize int
-	from     time.Time
+	queue  *CandidateQueue
+	core   reconcileCore
+	remote reconcileMirror
+	render mirror.Renderer
+	from   time.Time
 }
 
 type reconcileFailure struct {
@@ -103,6 +101,8 @@ func failureCategory(err error) string {
 		return "multica_initial_project"
 	case errors.Is(err, mirror.ErrAmbiguous):
 		return "multica_ambiguous"
+	case errors.Is(err, mirror.ErrCardUnavailable):
+		return "multica_card_unavailable"
 	case errors.Is(err, mirror.ErrCommand):
 		return "multica_command"
 	case errors.Is(err, mirror.ErrTarget):
@@ -178,12 +178,12 @@ func (r *reconciler) pending(ctx context.Context, result *roundResult) error {
 
 func (r *reconciler) reconcile(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
 	if claim.Kind == IssueCandidate {
-		return r.reconcileIssue(ctx, claim, cutoff)
+		return r.reconcileIssue(ctx, claim)
 	}
 	return r.reconcileTicket(ctx, claim, cutoff)
 }
 
-func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim, cutoff time.Time) (time.Time, error) {
+func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim) (time.Time, error) {
 	issue, err := r.core.Issue(ctx, claim.ID)
 	if err != nil {
 		return time.Time{}, atStage("detail", err)
@@ -212,7 +212,7 @@ func (r *reconciler) reconcileIssue(ctx context.Context, claim *CandidateClaim, 
 	if err != nil {
 		return time.Time{}, atStage("read_meta", err)
 	}
-	_, err = r.reconcileCard(ctx, claim, card, binding, cutoff)
+	_, err = r.reconcileCard(ctx, claim, card, binding)
 	return version, err
 }
 
@@ -237,7 +237,7 @@ func (r *reconciler) reconcileTicket(ctx context.Context, claim *CandidateClaim,
 	if err != nil {
 		return time.Time{}, atStage("read_meta", err)
 	}
-	binding, err = r.reconcileCard(ctx, claim, card, binding, cutoff)
+	binding, err = r.reconcileCard(ctx, claim, card, binding)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -267,10 +267,7 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 		return "", err
 	}
 	if binding.IssueID != "" {
-		err = r.checkBoundCard(ctx, binding.IssueID, mirror.SourceKey(key.Kind, key.ID))
-		if !errors.Is(err, mirror.ErrCardMissing) {
-			return binding.IssueID, err
-		}
+		return binding.IssueID, r.checkBoundCard(ctx, binding.IssueID, mirror.SourceKey(key.Kind, key.ID))
 	}
 	if err := r.queue.enqueue(ctx, Candidate{CandidateKey: key}, cutoff); err != nil {
 		return "", err
@@ -286,43 +283,27 @@ func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) e
 	return err
 }
 
-func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, card mirror.Card, binding multicaBinding, cutoff time.Time) (multicaBinding, error) {
+func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, card mirror.Card, binding multicaBinding) (multicaBinding, error) {
 	if binding.IssueID != "" {
-		// Check the bound card's workspace and source marker before writing.
-		err := r.checkBoundCard(ctx, binding.IssueID, card.Key)
-		if err == nil {
-			_, err = r.remote.Update(ctx, binding.IssueID, card)
-		}
-		if err == nil {
-			if claim.Intent.Kind == CardWrite {
-				err = r.queue.SetIntent(ctx, claim, WriteIntent{})
-			}
-			return binding, atStage("settle_card", err)
-		}
-		if !errors.Is(err, mirror.ErrCardMissing) {
+		// Keep the binding even on a 404. The CLI cannot prove deletion.
+		if err := r.checkBoundCard(ctx, binding.IssueID, card.Key); err != nil {
 			return binding, atStage("update_card", err)
 		}
-		// A missing child makes an unresolved note on its old card obsolete.
-		if claim.Intent.Kind == ReportWrite {
-			if err := r.queue.SetIntent(ctx, claim, WriteIntent{}); err != nil {
-				return binding, atStage("settle_report", err)
-			}
+		if _, err := r.remote.Update(ctx, binding.IssueID, card); err != nil {
+			return binding, atStage("update_card", err)
 		}
-	} else if claim.Intent.Kind == ReportWrite {
+		if claim.Intent.Kind == CardWrite {
+			return binding, atStage("settle_card", r.queue.SetIntent(ctx, claim, WriteIntent{}))
+		}
+		return binding, nil
+	}
+	if claim.Intent.Kind == ReportWrite {
 		return binding, atStage("read_meta", errBinding)
 	}
 
-	remote, adopted, err := r.findOrCreate(ctx, claim, card, binding.IssueID)
+	remote, adopted, err := r.findOrCreate(ctx, claim, card)
 	if err != nil {
 		return binding, err
-	}
-	if claim.Kind == IssueCandidate && binding.IssueID != "" {
-		// Durably enqueue children before publishing the new parent identity.
-		// A retry can repeat the enqueue. A crash after the meta write cannot
-		// lose any of the reparenting work.
-		if err := r.enqueueChildren(ctx, claim.ID, cutoff); err != nil {
-			return binding, atStage("queue_children", err)
-		}
 	}
 	binding = multicaBinding{IssueID: remote.ID}
 	if err := r.core.saveBinding(ctx, claim.CandidateKey, binding); err != nil {
@@ -339,7 +320,7 @@ func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, c
 	return binding, nil
 }
 
-func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, card mirror.Card, missingID string) (*mirror.RemoteCard, bool, error) {
+func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, card mirror.Card) (*mirror.RemoteCard, bool, error) {
 	intent := claim.Intent
 	if intent.Kind == CardWrite && intent.CreateAttempt == "" {
 		if intent.Phase != IntentPrepared {
@@ -359,9 +340,6 @@ func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, ca
 		}
 		if found == nil {
 			return nil, false, atStage("find_card", errUnknownWrite)
-		}
-		if found.ID == missingID {
-			return nil, false, atStage("find_card", mirror.ErrAmbiguous)
 		}
 		intent.Phase = IntentAcknowledged
 		if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
@@ -400,36 +378,6 @@ func (r *reconciler) deferUnsent(ctx context.Context, claim *CandidateClaim, err
 	intent := claim.Intent
 	intent.Phase = IntentPrepared
 	return errors.Join(err, r.queue.SetIntent(persist, claim, intent))
-}
-
-func (r *reconciler) enqueueChildren(ctx context.Context, issueID string, cutoff time.Time) error {
-	seen := make(map[string]bool)
-	for cursor := ""; ; {
-		page, err := r.core.Children(ctx, issueID, cursor, r.pageSize)
-		if err != nil {
-			return err
-		}
-		candidates := make([]Candidate, 0, len(page.Items))
-		for _, ticket := range page.Items {
-			version, err := time.Parse(time.RFC3339Nano, ticket.UpdatedAt)
-			if err != nil || ticket.ID == "" || ticket.IssueID != issueID {
-				return errSourceRecord
-			}
-			key := CandidateKey{Kind: TicketCandidate, ID: ticket.ID}
-			candidates = append(candidates, Candidate{CandidateKey: key, Version: version})
-		}
-		if err := r.queue.requeue(ctx, candidates, cutoff); err != nil {
-			return err
-		}
-		cursor = page.NextCursor
-		if cursor == "" {
-			return nil
-		}
-		if seen[cursor] {
-			return errCoreReceipt
-		}
-		seen[cursor] = true
-	}
 }
 
 func (r *reconciler) publishReports(ctx context.Context, claim *CandidateClaim, binding multicaBinding, reports []mirror.Report) error {

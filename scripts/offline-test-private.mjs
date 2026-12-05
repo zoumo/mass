@@ -54,6 +54,16 @@ const privateGoTests = [
       moveWhen: 'Public Core setup and a controlled retry clock allow the CLI peer and Core metadata to prove that rejection preserves Report progress.',
     },
     {
+      test: 'TestExporterProcessWorkspacePlacement',
+      privateAccess: 'Seed Core records in SQLite and make retries due while the CLI peer changes card visibility and project placement.',
+      moveWhen: 'Public Core setup and retry controls let the CLI peer verify workspace resolution, card placement, and recovery.',
+    },
+    {
+      test: 'TestExporterProcessAmbiguous404KeepsBinding',
+      privateAccess: 'Add Reports in the Core store and make retries due while the CLI peer hides and restores a bound card.',
+      moveWhen: 'Public Core writes and retry controls reproduce the same 404 and verify card identity and Report progress.',
+    },
+    {
       test: 'TestExporterProcessRecovery',
       privateAccess: 'Seed and patch Core records in SQLite, build legacy state, and make candidate retries due for receipt-loss recovery.',
       moveWhen: 'A public fixture can supply the same Core changes, legacy state, and retry timing while the CLI peer injects receipt loss.',
