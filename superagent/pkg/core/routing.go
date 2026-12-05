@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-type Topic struct {
+type Issue struct {
 	ID                  string           `json:"id"`
 	Title               string           `json:"title"`
 	Description         string           `json:"description,omitempty"`
@@ -46,8 +46,8 @@ type SessionBinding struct {
 	SessionUID               string           `json:"sessionUid,omitempty"`
 	LastError                string           `json:"lastError,omitempty"`
 	NextAttemptAt            string           `json:"nextAttemptAt,omitempty"`
-	TopicID                  string           `json:"topicId,omitempty"`
 	IssueID                  string           `json:"issueId,omitempty"`
+	TicketID                 string           `json:"ticketId,omitempty"`
 	PreparationStarted       bool             `json:"preparationStarted"`
 	CapabilityFileID         string           `json:"capabilityFileId,omitempty"`
 	PreviousSessionBindingID string           `json:"previousSessionBindingId,omitempty"`
@@ -64,21 +64,21 @@ type SessionBinding struct {
 }
 
 func (b SessionBinding) eventRecipientID() string {
-	if b.Role == "issue" {
+	if b.Role == "ticket" {
 		return b.ID
 	}
 	return b.OwnerID
 }
 
-type NewTopic struct {
+type NewIssue struct {
 	Title       string `json:"title"`
 	Description string `json:"description,omitempty"`
 	Goal        string `json:"goal,omitempty"`
 	Workspace   string `json:"workspace"`
 }
 type RouteTarget struct {
-	TopicID    string            `json:"topicId,omitempty"`
-	Create     *NewTopic         `json:"create,omitempty"`
+	IssueID    string            `json:"issueId,omitempty"`
+	Create     *NewIssue         `json:"create,omitempty"`
 	MessageIDs []string          `json:"messageIds"`
 	EventIDs   map[string]string `json:"eventIds,omitempty"`
 }
@@ -102,7 +102,7 @@ type DeclineMessageRequest struct {
 type Relation struct {
 	ID         string `json:"id"`
 	MessageID  string `json:"messageId"`
-	TopicID    string `json:"topicId"`
+	IssueID    string `json:"issueId"`
 	Action     string `json:"action"`
 	Round      int    `json:"round"`
 	Reason     string `json:"reason"`
@@ -115,7 +115,7 @@ type Relation struct {
 
 type Subscription struct {
 	ID            string `json:"id"`
-	TopicID       string `json:"topicId"`
+	IssueID       string `json:"issueId"`
 	ThreadID      string `json:"threadId"`
 	MessageID     string `json:"messageId,omitempty"`
 	PullRequestID string `json:"pullRequestId,omitempty"`
@@ -171,18 +171,18 @@ func validateRoute(r RouteRequest) error {
 	covered := map[string]bool{}
 	targets := map[string]bool{}
 	for _, target := range r.Targets {
-		if len(target.EventIDs) != 0 || (target.Create == nil) == (target.TopicID == "") || len(target.MessageIDs) == 0 {
-			return problem("invalid_argument", "each target needs one topicId or create and explicit messageIds")
+		if len(target.EventIDs) != 0 || (target.Create == nil) == (target.IssueID == "") || len(target.MessageIDs) == 0 {
+			return problem("invalid_argument", "each target needs one issueId or create and explicit messageIds")
 		}
 		if target.Create != nil {
 			if strings.TrimSpace(target.Create.Title) == "" || !filepath.IsAbs(target.Create.Workspace) {
-				return problem("invalid_argument", "new Topic needs title and an absolute workspace selected by Router")
+				return problem("invalid_argument", "new Issue needs title and an absolute workspace selected by Router")
 			}
 		} else {
-			if targets[target.TopicID] {
-				return problem("invalid_argument", "combine duplicate target Topic entries")
+			if targets[target.IssueID] {
+				return problem("invalid_argument", "combine duplicate target Issue entries")
 			}
-			targets[target.TopicID] = true
+			targets[target.IssueID] = true
 		}
 		seen := map[string]bool{}
 		for _, id := range target.MessageIDs {

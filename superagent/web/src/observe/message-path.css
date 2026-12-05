@@ -14,8 +14,8 @@
 .path-channel { --node-color: #62cdbf; }
 .path-core { --node-color: #8da6c5; }
 .path-router { --node-color: #bc9cef; }
-.path-topic { --node-color: #88dfa7; }
-.path-issue { --node-color: #a7bfdf; }
+.path-issue { --node-color: #88dfa7; }
+.path-ticket { --node-color: #a7bfdf; }
 .path-edge { align-self: center; display: grid; justify-items: center; min-width: 60px; max-width: 100%; padding: 4px; color: #c2d2e3; font-size: 12px; line-height: 1.4; border: 1px solid transparent; border-radius: 5px; }
 .path-edge span { display: flex; align-items: center; gap: 4px; }
 .path-edge svg, .reference-edge svg, .path-return > svg { color: var(--link); flex-shrink: 0; }
@@ -34,8 +34,8 @@
 .path-return { margin: 4px 0; }
 .path-references { display: grid; gap: 4px; margin: 0; padding: 2px 0; }
 .path-references li { gap: 5px; }
-.path-node.path-issue { padding: 4px 8px; min-height: 29px; font-size: 12px; }
-.path-issue small { display: inline; margin-right: 5px; }
+.path-node.path-ticket { padding: 4px 8px; min-height: 29px; font-size: 12px; }
+.path-ticket small { display: inline; margin-right: 5px; }
 .path-materials .path-references { margin-left: 8px; }
 .reference-edge { flex: 0 0 auto; border-radius: 4px; color: #bfcee0; font-size: 12px; padding: 4px; }
 .path-muted, .path-error, .path-more, .path-materials { margin-top: 13px; font-size: 12px; }

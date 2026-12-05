@@ -1,0 +1,177 @@
+package core_test
+
+import (
+	"database/sql"
+	"encoding/json"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/pkg/core"
+)
+
+const dropTicketQueryIndexes = `DROP INDEX tickets_issue_status;
+DROP INDEX tickets_unfinished;`
+
+func assertTicketQueryIndexes(t *testing.T, db *sql.DB, want int) {
+	t.Helper()
+	var count int
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
+ WHERE type='index' AND name IN ('tickets_issue_status','tickets_unfinished')`).Scan(&count))
+	require.Equal(t, want, count)
+}
+
+func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
+	f := corefixture.New(t)
+	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	binding, _ := workBoundaryIssue(t, f, p)
+	issue := startRoleMCP(t, f, binding)
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	router := startRoleMCP(t, f, routerBinding)
+	other := corefixture.TriggerInput("ticket-list-other-issue")
+	other.Message.ThreadID, other.ReplyTarget = corefixture.FixtureThreadID("ticket-list-other"), nil
+	message := corefixture.SubmitTriggerInput(t, p, f, other)
+	decision := corefixture.Decide(t, p, router.token, corefixture.NewRoute("ticket-list-other", []string{message.MessageID}, f.Dir))
+	foreignBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	foreign := startRoleMCP(t, f, foreignBinding)
+
+	create := func(c *roleMCPClient, op string) core.Ticket {
+		t.Helper()
+		return mcpWork[core.WorkReceipt](t, c, "create_ticket", corefixture.TicketInput(f.Dir, op)).Ticket
+	}
+	first := create(issue, "first-pending")
+	active := create(issue, "active")
+	active = mcpWork[core.WorkReceipt](t, issue, "start_ticket", corefixture.StartRequest("start-active", active)).Ticket
+	blocked := blockers(t, issue, create(issue, "blocked"), "block", corefixture.Human("Await approval"))
+	completed := create(issue, "completed")
+	completed = mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{
+		TicketID: completed.ID, CompleteRequest: acceptance("complete", completed.Revision, "verified.txt"),
+	}).Ticket
+	canceled := create(issue, "canceled")
+	canceled = mcpWork[core.WorkReceipt](t, issue, "ticket_cancel", corefixture.TicketLifecycle("cancel", canceled)).Ticket
+	second := create(issue, "second-pending")
+	foreignTicket := create(foreign, "foreign-pending")
+
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	assertTicketQueryIndexes(t, db, 2)
+	const tied = "2026-01-01T00:00:00.000000000Z"
+	setCreatedAt := func(id string) {
+		t.Helper()
+		_, err := db.ExecContext(t.Context(), `UPDATE tickets SET created_at=?,body=json_set(body,'$.createdAt',?) WHERE id=?`, tied, tied, id)
+		require.NoError(t, err)
+	}
+	setCreatedAt(first.ID)
+	setCreatedAt(second.ID)
+	_, err = db.ExecContext(t.Context(), dropTicketQueryIndexes)
+	require.NoError(t, err)
+	assertTicketQueryIndexes(t, db, 0)
+
+	cases := []struct {
+		status string
+		ids    []string
+	}{
+		{"", []string{first.ID, second.ID, active.ID, blocked.ID, completed.ID, canceled.ID}},
+		{"pending", []string{first.ID, second.ID}},
+		{"active", []string{active.ID}},
+		{"blocked", []string{blocked.ID}},
+		{"completed", []string{completed.ID}},
+		{"canceled", []string{canceled.ID}},
+	}
+	list := func(c *roleMCPClient, status string, limit int, cursor string) core.Page {
+		t.Helper()
+		return mcpWork[core.Page](t, c, "list_tickets", map[string]any{"status": status, "limit": limit, "cursor": cursor})
+	}
+	assertItems := func(page core.Page, ids ...string) {
+		t.Helper()
+		require.Len(t, page.Items, len(ids))
+		for i, id := range ids {
+			var row map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(page.Items[i], &row))
+			require.JSONEq(t, `"`+id+`"`, string(row["id"]))
+			require.NotContains(t, row, "reports")
+			require.NotContains(t, row, "pullRequests")
+		}
+	}
+	read := func(c *roleMCPClient) map[string]json.RawMessage {
+		t.Helper()
+		return mcpWork[map[string]json.RawMessage](t, c, "get_ticket", map[string]any{
+			"ticketId": first.ID, "include": []string{"reports"},
+		})
+	}
+	baseline := map[string]core.Page{}
+	for _, c := range cases {
+		baseline[c.status] = list(issue, c.status, 50, "")
+		assertItems(baseline[c.status], c.ids...)
+	}
+	schemas := issue.call("tools/list", struct{}{})["result"]
+	detail := read(issue)
+	require.JSONEq(t, `[]`, string(detail["reports"]))
+	delete(detail, "reports")
+	delete(detail, "pullRequests")
+	full, err := json.Marshal(detail)
+	require.NoError(t, err)
+	require.JSONEq(t, string(baseline["pending"].Items[0]), string(full))
+	filtered := list(issue, "pending", 1, "")
+	all := list(issue, "", 1, "")
+	assertItems(filtered, first.ID)
+	assertItems(all, first.ID)
+	require.NotEmpty(t, filtered.NextCursor)
+	require.NotEmpty(t, all.NextCursor)
+	newTicket := create(issue, "new-but-backdated")
+	setCreatedAt(newTicket.ID)
+	p.Stop(t, false)
+	var version int
+	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
+	require.Equal(t, 32, version)
+
+	f.Start()
+	assertTicketQueryIndexes(t, db, 2)
+	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
+	require.Equal(t, 32, version)
+	issue = startRoleMCP(t, f, binding)
+	foreign = startRoleMCP(t, f, foreignBinding)
+	router = startRoleMCP(t, f, routerBinding)
+	listed := issue.call("tools/list", struct{}{})["result"]
+	require.JSONEq(t, string(schemas), string(listed))
+	var tools struct {
+		Tools []struct {
+			Name        string          `json:"name"`
+			InputSchema json.RawMessage `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	require.NoError(t, json.Unmarshal(listed, &tools))
+	inputs := map[string]json.RawMessage{}
+	for _, tool := range tools.Tools {
+		inputs[tool.Name] = tool.InputSchema
+	}
+	require.JSONEq(t, `{"type":"object","required":[],"additionalProperties":false,"properties":{
+ "status":{"type":"string","enum":["pending","active","blocked","completed","canceled"]},
+ "cursor":{"type":"string","minLength":1},"limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(inputs["list_tickets"]))
+	require.JSONEq(t, `{"type":"object","required":["ticketId"],"additionalProperties":false,"properties":{
+ "ticketId":{"type":"string","minLength":1},"include":{"type":"array","items":{"type":"string","enum":["reports"]},"uniqueItems":true}}}`, string(inputs["get_ticket"]))
+
+	for _, c := range cases[2:] {
+		require.Equal(t, baseline[c.status], list(issue, c.status, 50, ""))
+	}
+	for status, previous := range map[string]core.Page{"": all, "pending": filtered} {
+		next := list(issue, status, 50, previous.NextCursor)
+		require.Equal(t, baseline[status].Items[1:], next.Items)
+		require.Empty(t, next.NextCursor)
+	}
+	assertItems(list(issue, "pending", 50, ""), first.ID, second.ID, newTicket.ID)
+	assertItems(list(foreign, "pending", 50, ""), foreignTicket.ID)
+	assertItems(list(foreign, "active", 50, ""))
+	mcpWorkError(t, foreign, "list_tickets", "invalid_argument", map[string]string{"status": "pending", "cursor": filtered.NextCursor})
+	mcpWorkError(t, issue, "list_tickets", "invalid_argument", map[string]string{"cursor": filtered.NextCursor})
+	mcpWorkError(t, issue, "list_tickets", "invalid_argument", map[string]string{"status": "Active"})
+	mcpWorkError(t, router, "list_tickets", "forbidden", struct{}{})
+	mcpWorkError(t, router, "get_ticket", "forbidden", map[string]string{"ticketId": first.ID})
+	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]string{"ticketId": first.ID})
+	require.JSONEq(t, string(full), string(mcpWork[json.RawMessage](t, issue, "get_ticket", map[string]string{"ticketId": first.ID})))
+	require.JSONEq(t, `[]`, string(read(issue)["reports"]))
+}

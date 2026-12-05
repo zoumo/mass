@@ -1,5 +1,5 @@
 # Use a separate, empty directory for a fresh rollout.
-# Before upgrading schema 29, stop Core and back up its dataDir.
+# Keep the previous Core data directory for rollback. Schema 32 starts in a new directory.
 dataDir: ./superagent-core-data
 # Optional. Use an IP address or hostname with a port. Wrap IPv6 in brackets.
 listen: 127.0.0.1:24370
@@ -36,7 +36,7 @@ storageMaxPages: 0
 # massd:
 #   endpoint: wss://massd.example.com/jsonrpc
 #   tokenFile: ./secrets/external-massd.token
-# Optional static CUA Relay for Topic and Issue Sessions.
+# Optional static CUA Relay for Issue and Ticket Sessions.
 # remoteComputer:
 #   cua:
 #     relayURL: https://relay.example.com
@@ -46,7 +46,7 @@ storageMaxPages: 0
 #       mode: static
 #       adminTokenFile: ./secrets/relay-admin.token
 #       accessTokenFile: ./secrets/cua-access.token
-# Omit sessions to use Claude for Router and Codex for Topic and the default Issue template.
+# Omit sessions to use Claude for Router and Codex for Issue and the default Ticket template.
 # The Router workspace defaults to <dataDir>/router-workspace. Core creates it on startup.
 # Omitted model and effort use Agent defaults. A custom template list supplies the complete set.
 # Uncomment the fields you want to override. New Sessions use fullAccess.
@@ -57,11 +57,11 @@ storageMaxPages: 0
 #     runtimeRef: codex-fast
 #     model: gpt-6.2-sol
 #     effort: low
-#   topic:
+#   issue:
 #     runtimeRef: codex-standard
 #     model: gpt-6.2-sol
 #     effort: medium
-#   issue:
+#   ticket:
 #     templates:
 #       - name: default
 #         runtimeRef: codex-deepseek

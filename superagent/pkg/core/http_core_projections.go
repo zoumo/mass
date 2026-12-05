@@ -25,20 +25,20 @@ type traceAssociationProjection struct {
 	TraceID string `json:"traceId"`
 }
 
-type issueReadProjection struct {
-	Issue
+type ticketReadProjection struct {
+	Ticket
 	TraceAssociations              []traceAssociationProjection            `json:"traceAssociations,omitempty"`
 	Reports                        []reportReadProjection                  `json:"reports,omitempty"`
 	LatestRequirementsNotification *internalEventReadProjection            `json:"latestRequirementsNotification,omitempty"`
 	LifecycleTraces                map[string][]traceAssociationProjection `json:"lifecycleTraces,omitempty"`
-	SessionObservation             *issueSessionObservation                `json:"issueSession,omitempty"`
-	TopicTitle                     *string                                 `json:"topicTitle,omitempty" nullable:"true"`
+	SessionObservation             *ticketSessionObservation               `json:"ticketSession,omitempty"`
+	IssueTitle                     *string                                 `json:"issueTitle,omitempty" nullable:"true"`
 }
 
-// IssueSummary contains current Issue facts for bounded resource reads.
-type IssueSummary struct {
+// TicketSummary contains current Ticket facts for bounded resource reads.
+type TicketSummary struct {
 	ID                      string `json:"id"`
-	TopicID                 string `json:"topicId"`
+	IssueID                 string `json:"issueId"`
 	Title                   string `json:"title"`
 	Goal                    string `json:"goal"`
 	GoalRevision            int    `json:"goalRevision"`
@@ -78,22 +78,22 @@ type internalEventReadProjection struct {
 	Body            json.RawMessage  `json:"body,omitempty"`
 	Revision        *int             `json:"revision,omitempty" nullable:"true"`
 	MessageID       *string          `json:"messageId,omitempty" nullable:"true"`
-	TopicID         *string          `json:"topicId,omitempty" nullable:"true"`
-	TopicTitle      *string          `json:"topicTitle,omitempty" nullable:"true"`
+	IssueID         *string          `json:"issueId,omitempty" nullable:"true"`
+	IssueTitle      *string          `json:"issueTitle,omitempty" nullable:"true"`
 	ReturnedEventID *string          `json:"returnedEventId,omitempty" nullable:"true"`
 	Returned        bool             `json:"returned,omitempty"`
 	GoalUpdate      bool             `json:"goalUpdate,omitempty"`
 }
 
-type topicActivityProjection struct {
+type issueActivityProjection struct {
 	traceReadProjection
 	ID               string          `json:"id"`
 	Kind             string          `json:"kind"`
 	At               string          `json:"at"`
 	Actor            *string         `json:"actor,omitempty" nullable:"true"`
 	Recipient        string          `json:"recipient,omitempty"`
-	TopicID          string          `json:"topicId,omitempty"`
-	IssueID          *string         `json:"issueId,omitempty" nullable:"true"`
+	IssueID          string          `json:"issueId,omitempty"`
+	TicketID         *string         `json:"ticketId,omitempty" nullable:"true"`
 	MessageID        *string         `json:"messageId,omitempty" nullable:"true"`
 	ThreadID         string          `json:"threadId,omitempty"`
 	Title            *string         `json:"title,omitempty" nullable:"true"`

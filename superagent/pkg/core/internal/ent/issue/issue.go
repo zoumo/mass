@@ -11,10 +11,6 @@ const (
 	Label = "issue"
 	// FieldID holds the string denoting the id field in the database.
 	FieldID = "seq"
-	// FieldTopicID holds the string denoting the topic_id field in the database.
-	FieldTopicID = "topic_id"
-	// FieldNumber holds the string denoting the number field in the database.
-	FieldNumber = "number"
 	// FieldBusinessID holds the string denoting the business_id field in the database.
 	FieldBusinessID = "id"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
@@ -25,8 +21,8 @@ const (
 	FieldCreationKey = "creation_key"
 	// FieldCreationDigest holds the string denoting the creation_digest field in the database.
 	FieldCreationDigest = "creation_digest"
-	// FieldReportCreations holds the string denoting the report_creations field in the database.
-	FieldReportCreations = "report_creations"
+	// FieldTicketNumber holds the string denoting the ticket_number field in the database.
+	FieldTicketNumber = "ticket_number"
 	// Table holds the table name of the issue in the database.
 	Table = "issues"
 )
@@ -34,14 +30,12 @@ const (
 // Columns holds all SQL columns for issue fields.
 var Columns = []string{
 	FieldID,
-	FieldTopicID,
-	FieldNumber,
 	FieldBusinessID,
 	FieldCreatedAt,
 	FieldBody,
 	FieldCreationKey,
 	FieldCreationDigest,
-	FieldReportCreations,
+	FieldTicketNumber,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -55,10 +49,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
-	// NumberValidator is a validator for the "number" field. It is called by the builders before save.
-	NumberValidator func(int64) error
-	// DefaultReportCreations holds the default value on creation for the "report_creations" field.
-	DefaultReportCreations string
+	// DefaultTicketNumber holds the default value on creation for the "ticket_number" field.
+	DefaultTicketNumber int64
 )
 
 // OrderOption defines the ordering options for the Issue queries.
@@ -67,16 +59,6 @@ type OrderOption func(*sql.Selector)
 // ByID orders the results by the id field.
 func ByID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldID, opts...).ToFunc()
-}
-
-// ByTopicID orders the results by the topic_id field.
-func ByTopicID(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTopicID, opts...).ToFunc()
-}
-
-// ByNumber orders the results by the number field.
-func ByNumber(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldNumber, opts...).ToFunc()
 }
 
 // ByBusinessID orders the results by the business_id field.
@@ -99,7 +81,7 @@ func ByCreationDigest(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldCreationDigest, opts...).ToFunc()
 }
 
-// ByReportCreations orders the results by the report_creations field.
-func ByReportCreations(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldReportCreations, opts...).ToFunc()
+// ByTicketNumber orders the results by the ticket_number field.
+func ByTicketNumber(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldTicketNumber, opts...).ToFunc()
 }

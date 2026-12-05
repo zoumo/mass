@@ -21,8 +21,8 @@ type Counts = Record<string, number>
 type Health = {
   ingress: string
   router: string
-  topicStates: Counts
   issueStates: Counts
+  ticketStates: Counts
   eventStates: Counts
   outboxStates: Counts
   scheduledTaskStates: Counts | null
@@ -32,8 +32,8 @@ const statusCounts = (counts: Counts | null, labels: Record<string, string> = {}
   Object.entries(counts || {})
     .map(([k, v]) => v + ' ' + (labels[k] || stateLabel(k)))
     .join(' · ') || '无'
-const workViews = { messages: 'message', issues: 'issue', topics: 'topic' } as const
-function href(view: Kind, filterId = '', scope: Filter = 'topicId', id = '') {
+const workViews = { messages: 'message', tickets: 'ticket', issues: 'issue' } as const
+function href(view: Kind, filterId = '', scope: Filter = 'issueId', id = '') {
   const q = new URLSearchParams({ view })
   if (id) q.set('id', id)
   if (filterId) q.set(scope, filterId)
@@ -56,8 +56,8 @@ function columns(kind: Kind): Column[] {
   switch (kind) {
     case 'messages':
       return [['来源', (r) => r.source]]
-    case 'topics':
     case 'issues':
+    case 'tickets':
       return [['业务状态', (r) => stateLabel(r.status)]]
     case 'outbox':
       return [['发送状态', (r) => replyLabel(r.status)]]
@@ -90,10 +90,10 @@ function Overview({ stack }: { stack: StackStatus }) {
         <dd>{stateLabel(health.router)}</dd>
       </dl>
       <dl>
-        <dt>Topic</dt>
-        <dd>{statusCounts(health.topicStates)}</dd>
         <dt>Issue</dt>
         <dd>{statusCounts(health.issueStates)}</dd>
+        <dt>Ticket</dt>
+        <dd>{statusCounts(health.ticketStates)}</dd>
       </dl>
       <dl>
         <dt>待处理输入</dt>
@@ -122,15 +122,15 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
   const { online } = useRefresh()
   const report = query.get('view') === 'reports'
   const kind: Kind = report ? 'reports' : kinds.find(k => k === query.get('view')) || 'messages'
-  const issueId = query.get('issueId') || ''
+  const ticketId = query.get('ticketId') || ''
   const id = query.get('id') || ''
-  const scope = (['threadId', 'topicId', 'messageId', 'issueId'] as const).find((key) => query.has(key))
+  const scope = (['threadId', 'issueId', 'messageId', 'ticketId'] as const).find((key) => query.has(key))
   const filter = scope ? query.get(scope) || '' : ''
   const params = new URLSearchParams({ limit: '50', preview: 'true' })
   if (scope && filter) params.set(scope, filter)
   if (kind === 'internal-events') params.set('trace', 'true')
   const list = usePages<DiagnosticRow>(report ? '' : kind + '?' + params)
-  const recordPath = report ? issueId && id && reportPath(issueId, id) : id && kind + '/' + encodeURIComponent(id)
+  const recordPath = report ? ticketId && id && reportPath(ticketId, id) : id && kind + '/' + encodeURIComponent(id)
   const detail = useRecord<DiagnosticRow>(recordPath ? recordPath + '?trace=true' : '')
   const status = useRecord<StackStatus>('status')
   const [draft, setDraft] = useState(filter)
@@ -156,7 +156,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
       history.back()
       return
     }
-    history.replaceState(history.state, '', report ? viewHref('issue', issueId) : href(kind, filter, scope))
+    history.replaceState(history.state, '', report ? viewHref('ticket', ticketId) : href(kind, filter, scope))
     window.dispatchEvent(new PopStateEvent('popstate'))
   }
   return (
@@ -181,7 +181,7 @@ export default function Diagnostics({ query }: { query: URLSearchParams }) {
         ))}
       </nav>
       {report ? <section className="panel empty">
-        <p>请从所属 Issue 查看报告历史。 <a href={viewHref('issue', issueId)}>{issueId ? '打开 Issue' : '前往 Issue 列表'}</a></p>
+        <p>请从所属 Ticket 查看报告历史。 <a href={viewHref('ticket', ticketId)}>{ticketId ? '打开 Ticket' : '前往 Ticket 列表'}</a></p>
       </section> : <section className="panel diag-table-panel">
         <div className="panel-heading">
           <h2>{viewLabel(kind)}</h2>

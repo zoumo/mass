@@ -9,40 +9,40 @@ import (
 )
 
 type UpdateRequirementsRequest struct {
-	OperationID        string `json:"operationId"`
-	IssueID            string `json:"issueId"`
-	ExpectedRevision   int    `json:"expectedRevision"`
-	Goal               string `json:"goal,omitempty"`
-	NotifyIssueSession bool   `json:"notifyIssueSession,omitempty"`
+	OperationID         string `json:"operationId"`
+	TicketID            string `json:"ticketId"`
+	ExpectedRevision    int    `json:"expectedRevision"`
+	Goal                string `json:"goal,omitempty"`
+	NotifyTicketSession bool   `json:"notifyTicketSession,omitempty"`
 }
 
-func editableIssue(ctx context.Context, tx *sql.Tx, b SessionBinding, id string, expected int) (Issue, error) {
-	if _, err := currentTopic(ctx, tx, b); err != nil {
-		return Issue{}, err
+func editableTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string, expected int) (Ticket, error) {
+	if _, err := currentIssue(ctx, tx, b); err != nil {
+		return Ticket{}, err
 	}
-	issue, err := topicIssue(ctx, tx, b, id)
+	ticket, err := issueTicket(ctx, tx, b, id)
 	if err != nil {
-		return issue, err
+		return ticket, err
 	}
-	if err := checkRevision(issue.ID, expected, issue.Revision); err != nil {
-		return issue, err
+	if err := checkRevision(ticket.ID, expected, ticket.Revision); err != nil {
+		return ticket, err
 	}
-	if terminal(issue.Status) {
-		return issue, problem("failed_precondition", "Issue must not be terminal")
+	if terminal(ticket.Status) {
+		return ticket, problem("failed_precondition", "Ticket must not be terminal")
 	}
-	return issue, nil
+	return ticket, nil
 }
 
 const (
-	issueSessionStarted    = "issue_session_started"
-	issueSessionUpdateKind = "issue_session_update"
-	reportSubmittedKind    = "report_submitted"
-	reportReminderKind     = "report_reminder"
+	ticketSessionStarted    = "ticket_session_started"
+	ticketSessionUpdateKind = "ticket_session_update"
+	reportSubmittedKind     = "report_submitted"
+	reportReminderKind      = "report_reminder"
 )
 
-type IssueSessionInputRequest struct {
+type TicketSessionInputRequest struct {
 	OperationID      string             `json:"operationId"`
-	IssueID          string             `json:"issueId"`
+	TicketID         string             `json:"ticketId"`
 	ExpectedRevision int                `json:"expectedRevision"`
 	Mode             string             `json:"mode"`
 	Content          *StructuredContent `json:"content,omitempty"`
@@ -56,44 +56,44 @@ func validateGoal(goal string) error {
 	return nil
 }
 
-func issueGoalRef(issue Issue) eventReference {
-	return eventReference{Kind: "issue", ID: issue.ID, GoalRevision: issue.RequirementsRevision}
+func ticketGoalRef(ticket Ticket) eventReference {
+	return eventReference{Kind: "ticket", ID: ticket.ID, GoalRevision: ticket.RequirementsRevision}
 }
 
 func updateRequirements(r UpdateRequirementsRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		issue, err := editableIssue(ctx, tx, b, r.IssueID, r.ExpectedRevision)
+		ticket, err := editableTicket(ctx, tx, b, r.TicketID, r.ExpectedRevision)
 		if err != nil {
 			return nil, err
 		}
 		if err := validateGoal(r.Goal); err != nil {
 			return nil, err
 		}
-		if r.Goal != issue.Requirements {
-			issue.Requirements, issue.UpdatedAt = r.Goal, now()
-			issue.Revision++
-			issue.RequirementsRevision++
+		if r.Goal != ticket.Requirements {
+			ticket.Requirements, ticket.UpdatedAt = r.Goal, now()
+			ticket.Revision++
+			ticket.RequirementsRevision++
 		}
-		if !r.NotifyIssueSession {
-			return WorkReceipt{Issue: issue}, saveIssue(ctx, tx, issue)
+		if !r.NotifyTicketSession {
+			return WorkReceipt{Ticket: ticket}, saveTicket(ctx, tx, ticket)
 		}
 		key := creationKey("goal-update", b.ID, r.OperationID)
 		id := creationID(key, r)
 		if existing, err := existingCreation(ctx, tx, "internal_events", "event_id", key, id); err != nil {
 			return nil, err
 		} else if existing {
-			return WorkReceipt{Issue: issue, NotificationEventID: id}, nil
+			return WorkReceipt{Ticket: ticket, NotificationEventID: id}, nil
 		}
-		issue.LatestRequirementsEventID = id
-		if err := saveIssue(ctx, tx, issue); err != nil {
+		ticket.LatestRequirementsEventID = id
+		if err := saveTicket(ctx, tx, ticket); err != nil {
 			return nil, err
 		}
 		commitGate("requirements_before_notification")
-		return notifyIssueSession(ctx, tx, issue, issue.LatestRequirementsEventID, issueSessionUpdateKind, nil, nil)
+		return notifyTicketSession(ctx, tx, ticket, ticket.LatestRequirementsEventID, ticketSessionUpdateKind, nil, nil)
 	}
 }
 
-func issueSessionInput(r IssueSessionInputRequest) workMutation {
+func ticketSessionInput(r TicketSessionInputRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		if r.Content != nil {
 			if err := r.Content.normalize(); err != nil {
@@ -105,14 +105,14 @@ func issueSessionInput(r IssueSessionInputRequest) workMutation {
 		if existing, err := existingCreation(ctx, tx, "internal_events", "event_id", key, id); err != nil {
 			return nil, err
 		} else if existing {
-			issue, err := topicIssue(ctx, tx, b, r.IssueID)
-			return WorkReceipt{Issue: issue, NotificationEventID: id}, err
+			ticket, err := issueTicket(ctx, tx, b, r.TicketID)
+			return WorkReceipt{Ticket: ticket, NotificationEventID: id}, err
 		}
-		issue, err := editableIssue(ctx, tx, b, r.IssueID, r.ExpectedRevision)
+		ticket, err := editableTicket(ctx, tx, b, r.TicketID, r.ExpectedRevision)
 		if err != nil {
 			return nil, err
 		}
-		kind := issueSessionUpdateKind
+		kind := ticketSessionUpdateKind
 		switch r.Mode {
 		case "continue":
 		case contextSupplement:
@@ -123,49 +123,49 @@ func issueSessionInput(r IssueSessionInputRequest) workMutation {
 		default:
 			return nil, problem("invalid_argument", "mode must be continue or context_supplement")
 		}
-		if err := validateMaterials(ctx, tx, issue.TopicID, r.Materials); err != nil {
+		if err := validateMaterials(ctx, tx, ticket.IssueID, r.Materials); err != nil {
 			return nil, err
 		}
-		if appendMaterials(&issue, r.Materials) {
-			issue.Revision++
-			issue.UpdatedAt = now()
-			if err := saveIssue(ctx, tx, issue); err != nil {
+		if appendMaterials(&ticket, r.Materials) {
+			ticket.Revision++
+			ticket.UpdatedAt = now()
+			if err := saveTicket(ctx, tx, ticket); err != nil {
 				return nil, err
 			}
 		}
-		return notifyIssueSession(ctx, tx, issue, id, kind, r.Content, r.Materials)
+		return notifyTicketSession(ctx, tx, ticket, id, kind, r.Content, r.Materials)
 	}
 }
 
-func appendMaterials(issue *Issue, materials []Material) bool {
-	before := len(issue.Materials)
+func appendMaterials(ticket *Ticket, materials []Material) bool {
+	before := len(ticket.Materials)
 	for _, material := range materials {
-		if !slices.Contains(issue.Materials, material) {
-			issue.Materials = append(issue.Materials, material)
+		if !slices.Contains(ticket.Materials, material) {
+			ticket.Materials = append(ticket.Materials, material)
 		}
 	}
-	return len(issue.Materials) != before
+	return len(ticket.Materials) != before
 }
 
-func canContinueIssue(issue Issue) bool {
-	return issue.Status == "active" && len(issue.Blockers) == 0
+func canContinueTicket(ticket Ticket) bool {
+	return ticket.Status == "active" && len(ticket.Blockers) == 0
 }
 
-func notifyIssueSession(ctx context.Context, tx *sql.Tx, issue Issue, id, kind string, content *StructuredContent, materials []Material) (WorkReceipt, error) {
-	if issue.CurrentSessionBindingID == "" {
-		return WorkReceipt{}, problem("failed_precondition", "Issue Session update requires a current SessionBinding")
+func notifyTicketSession(ctx context.Context, tx *sql.Tx, ticket Ticket, id, kind string, content *StructuredContent, materials []Material) (WorkReceipt, error) {
+	if ticket.CurrentSessionBindingID == "" {
+		return WorkReceipt{}, problem("failed_precondition", "Ticket Session update requires a current SessionBinding")
 	}
-	if kind == issueSessionUpdateKind && !canContinueIssue(issue) {
-		return WorkReceipt{}, problem("failed_precondition", "Issue Session continuation requires an active Issue with all blockers resolved")
+	if kind == ticketSessionUpdateKind && !canContinueTicket(ticket) {
+		return WorkReceipt{}, problem("failed_precondition", "Ticket Session continuation requires an active Ticket with all blockers resolved")
 	}
-	binding, err := loadIssueBinding(ctx, tx, issue.CurrentSessionBindingID)
+	binding, err := loadTicketBinding(ctx, tx, ticket.CurrentSessionBindingID)
 	if err != nil {
 		return WorkReceipt{}, err
 	}
-	if binding.State == "revoked" || binding.OwnerID != issue.ID || binding.TopicID != issue.TopicID {
-		return WorkReceipt{}, problem("failed_precondition", "Issue Session update requires a current SessionBinding")
+	if binding.State == "revoked" || binding.OwnerID != ticket.ID || binding.IssueID != ticket.IssueID {
+		return WorkReceipt{}, problem("failed_precondition", "Ticket Session update requires a current SessionBinding")
 	}
-	refs := []eventReference{issueGoalRef(issue)}
+	refs := []eventReference{ticketGoalRef(ticket)}
 	for _, material := range materials {
 		if material.MessageID != "" {
 			refs = append(refs, eventReference{Kind: "trigger_message", ID: material.MessageID})
@@ -183,26 +183,26 @@ func notifyIssueSession(ctx context.Context, tx *sql.Tx, issue Issue, id, kind s
 	}
 	err = enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: id, Kind: kind,
-		Sender:    eventIdentity{Kind: "topic", TopicID: issue.TopicID},
-		Recipient: eventIdentity{Kind: "issue", SessionBindingID: binding.ID},
+		Sender:    eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
+		Recipient: eventIdentity{Kind: "ticket", SessionBindingID: binding.ID},
 		Content:   content,
 		Body:      body,
 		Refs:      refs,
 	})
-	return WorkReceipt{Issue: issue, NotificationEventID: id}, err
+	return WorkReceipt{Ticket: ticket, NotificationEventID: id}, err
 }
 
 func workEventCurrent(ctx context.Context, tx *sql.Tx, d internalEvent) (bool, error) {
 	switch d.Kind {
-	case issueSessionUpdateKind, reportReminderKind:
+	case ticketSessionUpdateKind, reportReminderKind:
 	default:
 		return true, nil
 	}
-	binding, err := loadIssueBinding(ctx, tx, d.Recipient.SessionBindingID)
+	binding, err := loadTicketBinding(ctx, tx, d.Recipient.SessionBindingID)
 	if err != nil {
 		return false, err
 	}
-	issue, err := issueForBinding(ctx, tx, binding)
+	ticket, err := ticketForBinding(ctx, tx, binding)
 	if errorCode(err) == "stale_binding" || errorCode(err) == "not_found" {
 		return false, nil
 	}
@@ -210,7 +210,7 @@ func workEventCurrent(ctx context.Context, tx *sql.Tx, d internalEvent) (bool, e
 		return false, err
 	}
 	if d.Kind == reportReminderKind {
-		return d.ID == binding.ReminderEventID && !issueHasCurrentReport(issue), nil
+		return d.ID == binding.ReminderEventID && !ticketHasCurrentReport(ticket), nil
 	}
-	return canContinueIssue(issue) && slices.Contains(d.Refs, issueGoalRef(issue)), nil
+	return canContinueTicket(ticket) && slices.Contains(d.Refs, ticketGoalRef(ticket)), nil
 }

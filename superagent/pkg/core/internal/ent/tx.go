@@ -24,8 +24,8 @@ type Tx struct {
 	SessionBinding *SessionBindingClient
 	// Thread is the client for interacting with the Thread builders.
 	Thread *ThreadClient
-	// Topic is the client for interacting with the Topic builders.
-	Topic *TopicClient
+	// Ticket is the client for interacting with the Ticket builders.
+	Ticket *TicketClient
 	// TriggerMessage is the client for interacting with the TriggerMessage builders.
 	TriggerMessage *TriggerMessageClient
 
@@ -165,7 +165,7 @@ func (tx *Tx) init() {
 	tx.ScheduledTask = NewScheduledTaskClient(tx.config)
 	tx.SessionBinding = NewSessionBindingClient(tx.config)
 	tx.Thread = NewThreadClient(tx.config)
-	tx.Topic = NewTopicClient(tx.config)
+	tx.Ticket = NewTicketClient(tx.config)
 	tx.TriggerMessage = NewTriggerMessageClient(tx.config)
 }
 

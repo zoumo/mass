@@ -25,8 +25,8 @@ type WatchdogCheck struct {
 	ObservedAt         time.Time `json:"observedAt"`
 	Status             string    `json:"status" enum:"finding,no_finding,incomplete"`
 	Reason             string    `json:"reason"`
-	TopicID            string    `json:"topicId,omitempty"`
 	IssueID            string    `json:"issueId,omitempty"`
+	TicketID           string    `json:"ticketId,omitempty"`
 	Judgment           string    `json:"judgment,omitempty"`
 	Recommendation     string    `json:"recommendation,omitempty"`
 }

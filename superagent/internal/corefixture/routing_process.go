@@ -273,14 +273,14 @@ const FixtureSessions = `sessions:
     runtimeRef: agent
     model: router-model
     effort: low
-  topic:
-    runtimeRef: agent
-    model: topic-model
   issue:
+    runtimeRef: agent
+    model: issue-model
+  ticket:
     templates:
       - name: default
         runtimeRef: agent
-        model: issue-model
+        model: ticket-model
         effort: medium
         description: Implement changes
       - name: review
@@ -335,7 +335,7 @@ func WaitBinding(t *testing.T, p *Process, role, identity, state string) core.Se
 	require.Eventually(t, func() bool {
 		for _, b := range Bindings(t, p) {
 			id := b.OwnerID
-			if b.Role == "issue" {
+			if b.Role == "ticket" {
 				id = b.ID
 			}
 			if b.Role == role && id == identity {
@@ -387,7 +387,7 @@ func NewRoute(op string, ids []string, workspace string) core.RouteRequest {
 	for _, id := range ids {
 		rounds[id] = 1
 	}
-	return core.RouteRequest{OperationID: op, MessageIDs: ids, Rounds: rounds, Kind: "route", Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewTopic{Title: "Topic " + op, Workspace: workspace}, MessageIDs: ids}}}
+	return core.RouteRequest{OperationID: op, MessageIDs: ids, Rounds: rounds, Kind: "route", Reason: "independent requested work", Targets: []core.RouteTarget{{Create: &core.NewIssue{Title: "Issue " + op, Workspace: workspace}, MessageIDs: ids}}}
 }
 
 func Decide(t *testing.T, p *Process, token string, r core.RouteRequest) core.RouteDecision {
@@ -404,11 +404,11 @@ type ObservedRoutingEvent struct {
 	Status string `json:"status"`
 	Sender struct {
 		Kind    string `json:"kind"`
-		TopicID string `json:"topic_id"`
+		IssueID string `json:"issue_id"`
 	} `json:"sender"`
 	Recipient struct {
 		Kind    string `json:"kind"`
-		TopicID string `json:"topic_id"`
+		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
 	Body            string `json:"body"`
 	Returned        bool   `json:"returned"`
@@ -436,7 +436,7 @@ func WaitDelivered(t *testing.T, p *Process, message, role, owner string) string
 	var id string
 	require.Eventually(t, func() bool {
 		for _, d := range RoutingEvents(t, p, message) {
-			if d.Recipient.Kind == role && d.Recipient.TopicID == owner && d.Status == "sent" && !d.Returned {
+			if d.Recipient.Kind == role && d.Recipient.IssueID == owner && d.Status == "sent" && !d.Returned {
 				id = d.ID
 			}
 		}

@@ -4,6 +4,30 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Cut over to Issues
+
+Core schema 32 routes Messages to Issues and stores delegated work in Tickets.
+
+1. Pause intake and stop Core. Preserve its data directory for rollback and
+   set `dataDir` to a new empty directory.
+2. From schema 30, move `sessions.issue.templates` to
+   `sessions.ticket.templates` first. From schema 31, keep the templates already
+   under `sessions.ticket.templates`. In both cases, move the parent Session
+   profile from `sessions.topic` to `sessions.issue`.
+3. If you keep the existing standalone `massd` data directory, set
+   `sessions.namespace` to a new value that no Core store on that `massd` has
+   used. The old namespace can contain a Router Session that blocks the new
+   Router binding with `session_configuration_conflict`.
+4. Start Core. Verify that the Router binding is `ready` and that the Issue and
+   Ticket roles use the intended profiles before resuming intake.
+
+## Cut over to Tickets
+
+Core schema 31 stores delegated work in Tickets. Stop the previous Core, preserve
+its data directory, and configure a new empty `dataDir`. Move the child Session
+profile from `sessions.issue` to `sessions.ticket` and start Core. Check the
+Router binding and the Topic and Ticket role profiles before resuming intake.
+
 ## Cut over to structured capabilities and tools
 
 Start the new release with empty MASS and Core data directories. Keep the old

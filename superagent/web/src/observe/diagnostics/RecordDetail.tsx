@@ -79,18 +79,18 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
         >{`查看线程 ${detail.threadId}`}</button>
       )}
       <ChannelEvidence kind={kind} detail={detail} navigate={navigate} />
-      {detail.topicId && (
+      {detail.issueId && (
         <button
-          onClick={() => showRecord('topics', String(detail.topicId))}
+          onClick={() => showRecord('issues', String(detail.issueId))}
           type="button"
-        >{`查看 Topic ${detail.topicId}`}</button>
+        >{`查看 Issue ${detail.issueId}`}</button>
       )}
       {detail.sessionBindingId && (
         <button onClick={() => showRecord('session-bindings', String(detail.sessionBindingId))} type="button">
           查看 SessionBinding
         </button>
       )}
-      {kind === 'topics' && (
+      {kind === 'issues' && (
         <>
           {detail.description && <p>{detail.description}</p>}
           <dl>
@@ -104,14 +104,14 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           查看来源消息
         </button>
       )}
-      {kind === 'topics' && (
-        <button onClick={() => navigate('issues', identity(detail), 'topicId')} type="button">
-          查看 Topic 下的 Issue
+      {kind === 'issues' && (
+        <button onClick={() => navigate('tickets', identity(detail), 'issueId')} type="button">
+          查看 Issue 下的 Ticket
         </button>
       )}
-      {detail.issueId && (
-        <button onClick={() => showRecord('issues', String(detail.issueId))} type="button">
-          查看 Issue
+      {detail.ticketId && (
+        <button onClick={() => showRecord('tickets', String(detail.ticketId))} type="button">
+          查看 Ticket
         </button>
       )}
       {(detail.cancellation || detail.reopening) && (
@@ -134,29 +134,29 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           )}
         </dl>
       )}
-      {kind === 'topics' && detail.cancellation?.sessionBindingId && detail.cancellation.sessionBindingId !== detail.sessionBindingId && (
+      {kind === 'issues' && detail.cancellation?.sessionBindingId && detail.cancellation.sessionBindingId !== detail.sessionBindingId && (
         <button onClick={() => showRecord('session-bindings', detail.cancellation!.sessionBindingId)} type="button">
-          已停用的 Topic Session
+          已停用的 Issue Session
         </button>
       )}
-      {kind === 'topics' && detail.goal && <p>{detail.goal}</p>}
-      {kind === 'issues' && (
+      {kind === 'issues' && detail.goal && <p>{detail.goal}</p>}
+      {kind === 'tickets' && (
         <>
           <h2>目标</h2>
           <pre className="body-text">{detail.goal}</pre>
           <dl>
             <dt>工作目录</dt>
             <dd>{detail.workspace}</dd>
-            <dt>Issue 版本</dt>
+            <dt>Ticket 版本</dt>
             <dd>{detail.revision}</dd>
             <dt>目标版本</dt>
             <dd>{detail.goalRevision}</dd>
             {detail.executionProfile && <ExecutionProfileFields profile={detail.executionProfile}/>}
-            <dt>Issue Session</dt>
+            <dt>Ticket Session</dt>
             <dd>
-              {detail.currentSessionBindingId ? stateLabel(detail.issueSession?.state) : '当前没有会话'}
-              {detail.issueSession?.observedAt && <span> · {detail.issueSession.observedAt}</span>}
-              {detail.issueSession?.observationGap && <span> · {detail.issueSession.observationGap}</span>}
+              {detail.currentSessionBindingId ? stateLabel(detail.ticketSession?.state) : '当前没有会话'}
+              {detail.ticketSession?.observedAt && <span> · {detail.ticketSession.observedAt}</span>}
+              {detail.ticketSession?.observationGap && <span> · {detail.ticketSession.observationGap}</span>}
             </dd>
             <dt>最近一次目标变更通知</dt>
             {detail.latestRequirementsNotification && (
@@ -198,12 +198,12 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
               <ul>
                 {detail.blockers.map((blocker) => (
                   <li key={blocker.id}>
-                    <strong>{blocker.kind === 'human' ? '等待人工处理' : '依赖的 Issue'}</strong>· {blocker.reason}
-                    {blocker.dependencyIssueId && (
+                    <strong>{blocker.kind === 'human' ? '等待人工处理' : '依赖的 Ticket'}</strong>· {blocker.reason}
+                    {blocker.dependencyTicketId && (
                       <button
-                        onClick={() => showRecord('issues', blocker.dependencyIssueId!)}
+                        onClick={() => showRecord('tickets', blocker.dependencyTicketId!)}
                         type="button"
-                      >{`查看依赖的 Issue ${blocker.dependencyIssueId}`}</button>
+                      >{`查看依赖的 Ticket ${blocker.dependencyTicketId}`}</button>
                     )}
                   </li>
                 ))}
@@ -212,7 +212,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           )}
         </>
       )}
-      {!!(kind === 'issues' && detail.materials?.length) && (
+      {!!(kind === 'tickets' && detail.materials?.length) && (
         <>
           <h2>材料</h2>
           <ul>
@@ -234,14 +234,14 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
           </ul>
         </>
       )}
-      {kind === 'issues' && (
+      {kind === 'tickets' && (
         <>
           {detail.currentSessionBindingId && (
             <button onClick={() => showRecord('session-bindings', detail.currentSessionBindingId!)} type="button">
               当前会话
             </button>
           )}
-          <button onClick={() => navigate('session-bindings', identity(detail), 'issueId')} type="button">
+          <button onClick={() => navigate('session-bindings', identity(detail), 'ticketId')} type="button">
             会话绑定历史
           </button>
           <h2>报告历史</h2>
@@ -279,7 +279,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
             </ul>
           )}
           <button onClick={() => showRecord('internal-events', String(detail.eventId))} type="button">
-            Topic 通知
+            Issue 通知
           </button>
         </>
       )}

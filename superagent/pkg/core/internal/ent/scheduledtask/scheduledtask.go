@@ -19,8 +19,8 @@ const (
 	FieldOwnerType = "owner_type"
 	// FieldOwnerID holds the string denoting the owner_id field in the database.
 	FieldOwnerID = "owner_id"
-	// FieldTopicGeneration holds the string denoting the topic_generation field in the database.
-	FieldTopicGeneration = "topic_generation"
+	// FieldIssueGeneration holds the string denoting the issue_generation field in the database.
+	FieldIssueGeneration = "issue_generation"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldScheduleAnchor holds the string denoting the schedule_anchor field in the database.
@@ -47,7 +47,7 @@ var Columns = []string{
 	FieldBusinessID,
 	FieldOwnerType,
 	FieldOwnerID,
-	FieldTopicGeneration,
+	FieldIssueGeneration,
 	FieldCreatedAt,
 	FieldScheduleAnchor,
 	FieldDeletedAt,
@@ -69,8 +69,8 @@ func ValidColumn(column string) bool {
 }
 
 var (
-	// DefaultTopicGeneration holds the default value on creation for the "topic_generation" field.
-	DefaultTopicGeneration int
+	// DefaultIssueGeneration holds the default value on creation for the "issue_generation" field.
+	DefaultIssueGeneration int
 )
 
 // OwnerType defines the type for the "owner_type" enum field.
@@ -78,7 +78,7 @@ type OwnerType string
 
 // OwnerType values.
 const (
-	OwnerTypeTopic OwnerType = "topic"
+	OwnerTypeIssue OwnerType = "issue"
 )
 
 func (ot OwnerType) String() string {
@@ -88,7 +88,7 @@ func (ot OwnerType) String() string {
 // OwnerTypeValidator is a validator for the "owner_type" field enum values. It is called by the builders before save.
 func OwnerTypeValidator(ot OwnerType) error {
 	switch ot {
-	case OwnerTypeTopic:
+	case OwnerTypeIssue:
 		return nil
 	default:
 		return fmt.Errorf("scheduledtask: invalid enum value for owner_type field: %q", ot)
@@ -142,9 +142,9 @@ func ByOwnerID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldOwnerID, opts...).ToFunc()
 }
 
-// ByTopicGeneration orders the results by the topic_generation field.
-func ByTopicGeneration(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldTopicGeneration, opts...).ToFunc()
+// ByIssueGeneration orders the results by the issue_generation field.
+func ByIssueGeneration(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIssueGeneration, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

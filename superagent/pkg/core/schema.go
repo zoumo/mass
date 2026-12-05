@@ -4,12 +4,12 @@ import _ "embed"
 
 // schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0029.sql
+//go:embed schema/0032.sql
 var schema string
 
 const (
-	issueStatus     = `json_extract(body,'$.status')`
-	unfinishedIssue = issueStatus + ` NOT IN ('completed','canceled')`
+	ticketStatus     = `json_extract(body,'$.status')`
+	unfinishedTicket = ticketStatus + ` NOT IN ('completed','canceled')`
 )
 
 //go:embed schema/0028-trace-associations.sql
@@ -32,10 +32,10 @@ var queryIndexSchema = baseQueryIndexes + reportEventIndexes + outboxDeliveryInd
 var queryIndexNames = []string{
 	"session_bindings_pending",
 	"session_bindings_ready_owner",
-	"topics_created_at",
-	"issues_topic_status",
-	"issues_unfinished",
-	"internal_events_report_topics",
+	"issues_created_at",
+	"tickets_issue_status",
+	"tickets_unfinished",
+	"internal_events_report_issues",
 	"internal_events_watchdog_sent",
 	"outbox_delivery_pending",
 	"outbox_delivery_retry",

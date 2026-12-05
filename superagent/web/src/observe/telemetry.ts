@@ -4,11 +4,11 @@ import type { createTelemetry, TelemetryCapabilities } from './telemetry_sdk'
 const apiCollections = new Set([
   'session-bindings',
   'internal-events',
-  'issues',
+  'tickets',
   'messages',
   'outbox',
   'threads',
-  'topics',
+  'issues',
   'watchdog',
 ])
 

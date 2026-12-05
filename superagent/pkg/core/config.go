@@ -179,7 +179,7 @@ const routerWorkspaceDir = "router-workspace"
 func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 	sessions := SessionsConfig{
 		Router: RouterSessionConfig{ExecutionProfile: ExecutionProfile{RuntimeRef: "claude"}},
-		Topic:  ExecutionProfile{RuntimeRef: "codex"},
+		Issue:  ExecutionProfile{RuntimeRef: "codex"},
 	}
 	var found bool
 	for name, raw := range fields {
@@ -218,8 +218,8 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 		}
 		delete(fields, name)
 	}
-	if sessions.Issue.Templates == nil {
-		sessions.Issue.Templates = []IssueTemplate{{Name: "default", RuntimeRef: "codex"}}
+	if sessions.Ticket.Templates == nil {
+		sessions.Ticket.Templates = []TicketTemplate{{Name: "default", RuntimeRef: "codex"}}
 	}
 	return sessions, nil
 }

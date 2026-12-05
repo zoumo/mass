@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 
-	entissue "github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
+	entticket "github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
 type Material struct {
@@ -25,9 +27,9 @@ type Completion struct {
 	SessionBindingID string   `json:"sessionBindingId"`
 }
 
-type Issue struct {
+type Ticket struct {
 	ID                        string           `json:"id"`
-	TopicID                   string           `json:"topicId"`
+	IssueID                   string           `json:"issueId"`
 	Title                     string           `json:"title"`
 	Requirements              string           `json:"goal"`
 	RequirementsRevision      int              `json:"goalRevision"`
@@ -50,9 +52,9 @@ type Issue struct {
 	promptEventKind           string           // Set only on the copy used for dispatch.
 }
 
-var _ AgentPromptView = Issue{}
+var _ AgentPromptView = Ticket{}
 
-func (i Issue) MarshalAgentPromptJSON() ([]byte, error) {
+func (i Ticket) MarshalAgentPromptJSON() ([]byte, error) {
 	view := map[string]any{"id": i.ID, "status": i.Status}
 	switch i.promptEventKind {
 	case routedMessageKind:
@@ -73,7 +75,7 @@ func (i Issue) MarshalAgentPromptJSON() ([]byte, error) {
 	return json.Marshal(view)
 }
 
-type CreateIssueRequest struct {
+type CreateTicketRequest struct {
 	OperationID string     `json:"operationId"`
 	Title       string     `json:"title"`
 	Goal        string     `json:"goal,omitempty"`
@@ -83,17 +85,17 @@ type CreateIssueRequest struct {
 	Start       bool       `json:"start,omitempty"`
 }
 
-type StartIssueRequest struct {
+type StartTicketRequest struct {
 	OperationID      string              `json:"operationId"`
-	IssueID          string              `json:"issueId"`
+	TicketID         string              `json:"ticketId"`
 	ExpectedRevision int                 `json:"expectedRevision"`
 	Resolve          []BlockerResolution `json:"resolve,omitempty"`
 	Template         *string             `json:"template,omitempty"`
 }
 
 // UnmarshalJSON distinguishes omitted selections from explicit null values.
-func (r *StartIssueRequest) UnmarshalJSON(data []byte) error {
-	type request StartIssueRequest
+func (r *StartTicketRequest) UnmarshalJSON(data []byte) error {
+	type request StartTicketRequest
 	wire := struct {
 		*request
 		Template json.RawMessage `json:"template"`
@@ -116,56 +118,56 @@ type CompleteRequest struct {
 	Evidence         []string `json:"evidence"`
 }
 
-type CompleteIssueRequest struct {
+type CompleteTicketRequest struct {
 	CompleteRequest
-	IssueID string `json:"issueId"`
+	TicketID string `json:"ticketId"`
 }
 
 type WorkReceipt struct {
-	Issue               Issue           `json:"issue"`
+	Ticket              Ticket          `json:"ticket"`
 	SessionBinding      *SessionBinding `json:"sessionBinding,omitempty"`
 	NotificationEventID string          `json:"notificationEventId,omitempty"`
 }
 
 func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, raw []byte) (json.RawMessage, error) {
-	if b.Role != "topic" {
-		return nil, problem("forbidden", "only Topic can manage its work")
+	if b.Role != "issue" {
+		return nil, problem("forbidden", "only Issue can manage its work")
 	}
 	switch tool {
-	case "create_issue":
-		var r CreateIssueRequest
+	case "create_ticket":
+		var r CreateTicketRequest
 		if err := decodeStrict(raw, &r); err != nil {
 			return nil, err
 		}
-		return s.commitWork(ctx, b, tool, r.OperationID, s.createIssue(r))
-	case "start_issue":
-		var r StartIssueRequest
+		return s.commitWork(ctx, b, tool, r.OperationID, s.createTicket(r))
+	case "start_ticket":
+		var r StartTicketRequest
 		if err := decodeStrict(raw, &r); err != nil {
 			return nil, err
 		}
-		return s.commitWork(ctx, b, tool, r.OperationID, s.startIssue(r))
-	case "issue_update_requirements":
+		return s.commitWork(ctx, b, tool, r.OperationID, s.startTicket(r))
+	case "ticket_update_requirements":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateRequirementsRequest) string { return r.OperationID }, updateRequirements)
-	case "issue_session_input":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r IssueSessionInputRequest) string { return r.OperationID }, issueSessionInput)
-	case "issue_update_blockers":
+	case "ticket_session_input":
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r TicketSessionInputRequest) string { return r.OperationID }, ticketSessionInput)
+	case "ticket_update_blockers":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateBlockersRequest) string { return r.OperationID }, updateBlockers)
+	case "ticket_complete":
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteTicketRequest) string { return r.OperationID }, completeTicket)
 	case "issue_complete":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteIssueRequest) string { return r.OperationID }, completeIssue)
-	case "topic_complete":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteRequest) string { return r.OperationID }, completeTopic)
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteRequest) string { return r.OperationID }, completeIssue)
 	case "create_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CreateScheduledTaskRequest) string { return r.OperationID }, createScheduledTask)
 	case "update_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateScheduledTaskRequest) string { return r.OperationID }, updateScheduledTask)
 	case "delete_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r ScheduledTaskRevision) string { return r.OperationID }, deleteScheduledTask)
+	case "ticket_cancel", "ticket_reopen":
+		return decodeWorkCommand(ctx, s, b, tool, raw, func(r TicketLifecycleRequest) string { return r.OperationID },
+			func(r TicketLifecycleRequest) workMutation { return changeTicketLifecycle(tool, r) })
 	case "issue_cancel", "issue_reopen":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r IssueLifecycleRequest) string { return r.OperationID },
-			func(r IssueLifecycleRequest) workMutation { return changeIssueLifecycle(tool, r) })
-	case "topic_cancel", "topic_reopen":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r LifecycleRequest) string { return r.OperationID },
-			func(r LifecycleRequest) workMutation { return changeTopicLifecycle(tool, r) })
+			func(r LifecycleRequest) workMutation { return changeIssueLifecycle(tool, r) })
 	default:
 		return nil, problem("forbidden", "tool is outside current role capability")
 	}
@@ -220,9 +222,9 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 	switch kind {
 	case "submit_report":
 		commitGate("report_after_commit")
-	case "issue_update_requirements":
+	case "ticket_update_requirements":
 		commitGate("requirements_after_commit")
-	case "issue_cancel", "issue_reopen", "topic_cancel", "topic_reopen":
+	case "ticket_cancel", "ticket_reopen", "issue_cancel", "issue_reopen":
 		commitGate("lifecycle_after_commit")
 	}
 	return json.Marshal(result)
@@ -230,20 +232,20 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 
 func workTraceOperation(tool string) string {
 	switch tool {
-	case "create_issue":
-		return "issue.create"
-	case "start_issue":
-		return "issue.start"
+	case "create_ticket":
+		return "ticket.create"
+	case "start_ticket":
+		return "ticket.start"
 	case "submit_report":
 		return "report.submit"
+	case "update_ticket":
+		return "ticket.update"
 	case "update_issue":
 		return "issue.update"
-	case "update_topic":
-		return "topic.update"
+	case "ticket_complete":
+		return "ticket.complete"
 	case "issue_complete":
 		return "issue.complete"
-	case "topic_complete":
-		return "topic.complete"
 	case "create_scheduled_task":
 		return "scheduled_task.create"
 	case "update_scheduled_task":
@@ -255,27 +257,27 @@ func workTraceOperation(tool string) string {
 	}
 }
 
-func currentTopic(ctx context.Context, tx *sql.Tx, b SessionBinding) (Topic, error) {
-	t, err := readTopic(ctx, tx, b.OwnerID)
+func currentIssue(ctx context.Context, tx *sql.Tx, b SessionBinding) (Issue, error) {
+	t, err := readIssue(ctx, tx, b.OwnerID)
 	if err != nil {
 		return t, err
 	}
 	if t.Status != "active" {
-		return t, problem("failed_precondition", "Topic must be active")
+		return t, problem("failed_precondition", "Issue must be active")
 	}
 	return t, nil
 }
 
-func topicIssue(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Issue, error) {
-	var issue Issue
+func issueTicket(ctx context.Context, tx *sql.Tx, b SessionBinding, id string) (Ticket, error) {
+	var ticket Ticket
 	if id == "" {
-		return issue, problem("invalid_argument", "issueId is required")
+		return ticket, problem("invalid_argument", "ticketId is required")
 	}
-	issue, err := readIssue(ctx, tx, id, entissue.TopicIDEQ(b.OwnerID))
+	ticket, err := readTicket(ctx, tx, id, entticket.IssueIDEQ(b.OwnerID))
 	if err == nil {
-		markMCPIssueTarget(ctx, issue.ID)
+		markMCPTicketTarget(ctx, ticket.ID)
 	}
-	return issue, err
+	return ticket, err
 }
 
 func checkRevision(id string, expected, current int) error {
@@ -292,41 +294,41 @@ func terminal(status string) bool {
 	return status == "completed" || status == "canceled"
 }
 
-func validateMaterials(ctx context.Context, tx *sql.Tx, topicID string, materials []Material) error {
+func validateMaterials(ctx context.Context, tx *sql.Tx, issueID string, materials []Material) error {
 	for _, m := range materials {
 		if (m.URI == "") == (m.MessageID == "") || (m.URI != "" && strings.TrimSpace(m.URI) == "") || (m.MessageID != "" && strings.TrimSpace(m.MessageID) == "") {
 			return problem("invalid_argument", "each material requires exactly one of uri or messageId")
 		}
 		if m.MessageID != "" {
 			var scoped bool
-			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM topic_message_history WHERE topic_id=? AND message_id=?)", topicID, m.MessageID).Scan(&scoped); err != nil {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM issue_message_history WHERE issue_id=? AND message_id=?)", issueID, m.MessageID).Scan(&scoped); err != nil {
 				return storageError()
 			}
 			if !scoped {
-				return problem("not_found", "material Message not found in Topic scope")
+				return problem("not_found", "material Message not found in Issue scope")
 			}
 		}
 	}
 	return nil
 }
 
-func (s *Store) createIssue(r CreateIssueRequest) workMutation {
+func (s *Store) createTicket(r CreateTicketRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		key := creationKey("issue", b.ID, r.OperationID)
+		key := creationKey("ticket", b.ID, r.OperationID)
 		digest := creationDigest(r)
-		issues := entClientForTx(tx).Issue
-		if id, err := issueCreationReplay(ctx, issues, key, digest); err != nil {
+		tickets := entClientForTx(tx).Ticket
+		if id, err := ticketCreationReplay(ctx, tickets, key, digest); err != nil {
 			return nil, err
 		} else if id != "" {
-			issue, err := topicIssue(ctx, tx, b, id)
+			ticket, err := issueTicket(ctx, tx, b, id)
 			if err != nil || !r.Start {
-				return WorkReceipt{Issue: issue}, err
+				return WorkReceipt{Ticket: ticket}, err
 			}
 			original, err := readBinding(ctx, entClientForTx(tx).SessionBinding,
-				sessionbinding.RoleEQ("issue"), sessionbinding.OwnerIDEQ(id), sessionbinding.GenerationEQ(1))
-			return WorkReceipt{Issue: issue, SessionBinding: &original}, err
+				sessionbinding.RoleEQ("ticket"), sessionbinding.OwnerIDEQ(id), sessionbinding.GenerationEQ(1))
+			return WorkReceipt{Ticket: ticket, SessionBinding: &original}, err
 		}
-		t, err := currentTopic(ctx, tx, b)
+		t, err := currentIssue(ctx, tx, b)
 		if err != nil {
 			return nil, err
 		}
@@ -343,7 +345,7 @@ func (s *Store) createIssue(r CreateIssueRequest) workMutation {
 		if !filepath.IsAbs(workspace) {
 			return nil, problem("invalid_argument", "workspace must be an absolute path")
 		}
-		profile, err := s.config.Sessions.Issue.issueProfile(r.Template)
+		profile, err := s.config.Sessions.Ticket.ticketProfile(r.Template)
 		if err != nil {
 			return nil, err
 		}
@@ -351,37 +353,37 @@ func (s *Store) createIssue(r CreateIssueRequest) workMutation {
 			return nil, err
 		}
 		at := now()
-		issue := Issue{
-			TopicID: t.ID, Title: r.Title, Requirements: r.Goal, Workspace: filepath.Clean(workspace),
+		ticket := Ticket{
+			IssueID: t.ID, Title: r.Title, Requirements: r.Goal, Workspace: filepath.Clean(workspace),
 			Template: r.Template, ExecutionProfile: profile, Materials: r.Materials, Status: "pending", Revision: 1, RequirementsRevision: 1, CreatedAt: at, UpdatedAt: at,
 		}
-		if err := checkWorkspace(issue.Workspace); err != nil {
+		if err := checkWorkspace(ticket.Workspace); err != nil {
 			return nil, err
 		}
-		// Allocate and return the per-Topic number in one SQLite statement.
+		// Allocate and return the per-Issue number in one SQLite statement.
 		var number int64
-		if err := tx.QueryRowContext(ctx, `UPDATE topics SET issue_number=issue_number+1
- WHERE id=? RETURNING issue_number`, t.ID).Scan(&number); err != nil {
+		if err := tx.QueryRowContext(ctx, `UPDATE issues SET ticket_number=ticket_number+1
+ WHERE id=? RETURNING ticket_number`, t.ID).Scan(&number); err != nil {
 			return nil, storageError()
 		}
-		row, err := issues.Create().SetTopicID(t.ID).SetNumber(number).SetCreatedAt(at).SetBody([]byte("{}")).
+		row, err := tickets.Create().SetIssueID(t.ID).SetNumber(number).SetCreatedAt(at).SetBody([]byte("{}")).
 			SetCreationKey(key).SetCreationDigest(digest).Save(ctx)
 		if err != nil {
 			return nil, storageError()
 		}
-		stored, err := issues.Query().Where(entissue.IDEQ(row.ID)).Select(entissue.FieldBusinessID).Only(ctx)
+		stored, err := tickets.Query().Where(entticket.IDEQ(row.ID)).Select(entticket.FieldBusinessID).Only(ctx)
 		if err != nil || stored.BusinessID == "" {
 			return nil, storageError()
 		}
-		issue.ID = stored.BusinessID
-		if err := issueCreation.save(ctx, tx, issue.ID, 1); err != nil {
+		ticket.ID = stored.BusinessID
+		if err := ticketCreation.save(ctx, tx, ticket.ID, 1); err != nil {
 			return nil, err
 		}
-		markMCPIssueTarget(ctx, issue.ID)
+		markMCPTicketTarget(ctx, ticket.ID)
 		if r.Start {
-			return s.scheduleIssue(ctx, tx, issue, eventIdentity{Kind: "topic", TopicID: b.OwnerID})
+			return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 		}
-		return WorkReceipt{Issue: issue}, saveIssue(ctx, tx, issue)
+		return WorkReceipt{Ticket: ticket}, saveTicket(ctx, tx, ticket)
 	}
 }
 
@@ -392,77 +394,77 @@ func checkWorkspace(path string) error {
 	return nil
 }
 
-func (s *Store) startIssue(r StartIssueRequest) workMutation {
+func (s *Store) startTicket(r StartTicketRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		issue, err := editableIssue(ctx, tx, b, r.IssueID, r.ExpectedRevision)
+		ticket, err := editableTicket(ctx, tx, b, r.TicketID, r.ExpectedRevision)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkWorkspace(issue.Workspace); err != nil {
+		if err := checkWorkspace(ticket.Workspace); err != nil {
 			return nil, err
 		}
-		if issue.CurrentSessionBindingID != "" {
-			return nil, problem("conflict", "Issue already has a current SessionBinding")
+		if ticket.CurrentSessionBindingID != "" {
+			return nil, problem("conflict", "Ticket already has a current SessionBinding")
 		}
 		if r.Template != nil {
-			issue.ExecutionProfile, err = s.config.Sessions.Issue.issueProfile(*r.Template)
+			ticket.ExecutionProfile, err = s.config.Sessions.Ticket.ticketProfile(*r.Template)
 			if err != nil {
 				return nil, err
 			}
-			issue.Template = *r.Template
+			ticket.Template = *r.Template
 		}
-		if err := resolveBlockers(ctx, tx, &issue, r.Resolve); err != nil {
+		if err := resolveBlockers(ctx, tx, &ticket, r.Resolve); err != nil {
 			return nil, err
 		}
-		return s.scheduleIssue(ctx, tx, issue, eventIdentity{Kind: "topic", TopicID: b.OwnerID})
+		return s.scheduleTicket(ctx, tx, ticket, eventIdentity{Kind: "issue", IssueID: b.OwnerID})
 	}
 }
 
-func (s *Store) scheduleIssue(ctx context.Context, tx *sql.Tx, issue Issue, sender eventIdentity) (WorkReceipt, error) {
-	if issue.CurrentSessionBindingID != "" {
-		return WorkReceipt{}, problem("conflict", "Issue already has a current SessionBinding")
+func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, sender eventIdentity) (WorkReceipt, error) {
+	if ticket.CurrentSessionBindingID != "" {
+		return WorkReceipt{}, problem("conflict", "Ticket already has a current SessionBinding")
 	}
-	if len(issue.Blockers) != 0 {
-		return WorkReceipt{}, problem("failed_precondition", "starting an Issue requires resolving its blockers")
+	if len(ticket.Blockers) != 0 {
+		return WorkReceipt{}, problem("failed_precondition", "starting a Ticket requires resolving its blockers")
 	}
-	previous, err := previousIssueBinding(ctx, tx, issue.ID)
+	previous, err := previousTicketBinding(ctx, tx, ticket.ID)
 	if err != nil {
 		return WorkReceipt{}, err
 	}
 	at := now()
-	b, err := createIssueBinding(ctx, tx, s.config, issue, previous, at)
+	b, err := createTicketBinding(ctx, tx, s.config, ticket, previous, at)
 	if err != nil {
 		return WorkReceipt{}, err
 	}
-	issue.Status = "active"
-	issue.Revision++
-	issue.UpdatedAt, issue.CurrentSessionBindingID = at, b.ID
-	if err := saveIssue(ctx, tx, issue); err != nil {
+	ticket.Status = "active"
+	ticket.Revision++
+	ticket.UpdatedAt, ticket.CurrentSessionBindingID = at, b.ID
+	if err := saveTicket(ctx, tx, ticket); err != nil {
 		return WorkReceipt{}, err
 	}
 	payload, err := json.Marshal(map[string]any{
-		"topicId": issue.TopicID, "issueId": issue.ID,
-		"materials": issue.Materials, "completion": issue.Completion,
-		"instruction": "Use get_issue to read the current goal and materials as needed. Check existing workspace results before repeating work. Verify the result and submit a Report.",
+		"issueId": ticket.IssueID, "ticketId": ticket.ID,
+		"materials": ticket.Materials, "completion": ticket.Completion,
+		"instruction": "Use get_ticket to read the current goal and materials as needed. Check existing workspace results before repeating work. Verify the result and submit a Report.",
 	})
 	if err != nil {
 		return WorkReceipt{}, err
 	}
 	err = enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: b.StartEventID, Kind: issueSessionStarted,
+		ID: b.StartEventID, Kind: ticketSessionStarted,
 		Sender:    sender,
-		Recipient: eventIdentity{Kind: "issue", SessionBindingID: b.ID},
-		Body:      payload, Refs: []eventReference{issueGoalRef(issue)},
+		Recipient: eventIdentity{Kind: "ticket", SessionBindingID: b.ID},
+		Body:      payload, Refs: []eventReference{ticketGoalRef(ticket)},
 	})
-	return WorkReceipt{Issue: issue, SessionBinding: &b}, err
+	return WorkReceipt{Ticket: ticket, SessionBinding: &b}, err
 }
 
-func saveIssue(ctx context.Context, tx *sql.Tx, issue Issue) error {
-	body, err := json.Marshal(issue)
+func saveTicket(ctx context.Context, tx *sql.Tx, ticket Ticket) error {
+	body, err := json.Marshal(ticket)
 	if err != nil {
 		return storageError()
 	}
-	if err := entClientForTx(tx).Issue.Update().Where(entissue.BusinessIDEQ(issue.ID)).SetBody(body).Exec(ctx); err != nil {
+	if err := entClientForTx(tx).Ticket.Update().Where(entticket.BusinessIDEQ(ticket.ID)).SetBody(body).Exec(ctx); err != nil {
 		return storageError()
 	}
 	return nil
@@ -480,44 +482,55 @@ func (r CompleteRequest) completion(b SessionBinding, at string) (*Completion, e
 	return &Completion{Reason: r.Reason, Evidence: r.Evidence, SessionBindingID: b.ID, CompletedAt: at}, nil
 }
 
-func completeIssue(r CompleteIssueRequest) workMutation {
+// Report IDs in completion evidence identify a specific Ticket and goal.
+var reportIDPattern = regexp.MustCompile(`^(mass-i[1-9]\d*-t[1-9]\d*)-r[1-9]\d*$`)
+
+func completeTicket(r CompleteTicketRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		if _, err := currentTopic(ctx, tx, b); err != nil {
+		if _, err := currentIssue(ctx, tx, b); err != nil {
 			return nil, err
 		}
-		issue, err := topicIssue(ctx, tx, b, r.IssueID)
+		ticket, err := issueTicket(ctx, tx, b, r.TicketID)
 		if err != nil {
 			return nil, err
 		}
-		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
+		if err := checkRevision(ticket.ID, r.ExpectedRevision, ticket.Revision); err != nil {
 			return nil, err
 		}
-		if terminal(issue.Status) {
-			return nil, problem("failed_precondition", "Issue is already terminal")
+		if terminal(ticket.Status) {
+			return nil, problem("failed_precondition", "Ticket is already terminal")
 		}
 		at := now()
-		issue.Completion, err = r.completion(b, at)
+		ticket.Completion, err = r.completion(b, at)
 		if err != nil {
 			return nil, err
 		}
+		for _, ref := range r.Evidence {
+			if reportIDPattern.MatchString(ref) {
+				report, ok := ticket.findReport(ref)
+				if !ok || !reportIsCurrent(report, ticket) {
+					return nil, problem("failed_precondition", "Report evidence must belong to this Ticket's current Session and goal")
+				}
+			}
+		}
 		var x *SessionBinding
-		if issue.CurrentSessionBindingID != "" {
-			retired, err := retireIssueBinding(ctx, tx, issue, at, false)
+		if ticket.CurrentSessionBindingID != "" {
+			retired, err := retireTicketBinding(ctx, tx, ticket, at, false)
 			if err != nil {
 				return nil, err
 			}
 			x = &retired
 		}
-		previousStatus := issue.Status
-		issue.Status, issue.UpdatedAt, issue.CurrentSessionBindingID = "completed", at, ""
-		issue.Revision++
-		return WorkReceipt{Issue: issue, SessionBinding: x}, saveIssueLifecycleTransition(ctx, tx, issue, previousStatus)
+		previousStatus := ticket.Status
+		ticket.Status, ticket.UpdatedAt, ticket.CurrentSessionBindingID = "completed", at, ""
+		ticket.Revision++
+		return WorkReceipt{Ticket: ticket, SessionBinding: x}, saveTicketLifecycleTransition(ctx, tx, ticket, previousStatus)
 	}
 }
 
-func completeTopic(r CompleteRequest) workMutation {
+func completeIssue(r CompleteRequest) workMutation {
 	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		t, err := currentTopic(ctx, tx, b)
+		t, err := currentIssue(ctx, tx, b)
 		if err != nil {
 			return nil, err
 		}
@@ -530,18 +543,43 @@ func completeTopic(r CompleteRequest) workMutation {
 			return nil, err
 		}
 		var unfinished bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedIssuesInTopic+")", t.ID).Scan(&unfinished); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", t.ID).Scan(&unfinished); err != nil {
 			return nil, storageError()
 		}
 		if unfinished {
-			return nil, problem("failed_precondition", "every Issue must be terminal before Topic completion")
+			return nil, problem("failed_precondition", "every Ticket must be terminal before Issue completion")
+		}
+		if err := validateIssueReportEvidence(ctx, tx, t.ID, r.Evidence); err != nil {
+			return nil, err
 		}
 		t.Status, t.UpdatedAt = "completed", at
 		t.Revision++
-		if err := closeTopicScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
+		if err := closeIssueScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
 			return nil, err
 		}
 
-		return t, saveTopic(ctx, tx, t)
+		return t, saveIssue(ctx, tx, t)
 	}
+}
+
+func validateIssueReportEvidence(ctx context.Context, tx *sql.Tx, issueID string, evidence []string) error {
+	for _, ref := range evidence {
+		match := reportIDPattern.FindStringSubmatch(ref)
+		if match == nil {
+			continue
+		}
+		ticket, err := readTicket(ctx, tx, match[1], entticket.IssueIDEQ(issueID))
+		if err != nil && errorCode(err) != "not_found" {
+			return err
+		}
+		report, found := ticket.findReport(ref)
+		// The accepted Session is retired. Current status and its recorded
+		// acceptance link the Report to this Ticket's latest completed work.
+		if !found || report.Historical || report.Revision != ticket.RequirementsRevision ||
+			ticket.Status != "completed" || ticket.Completion == nil ||
+			!slices.Contains(ticket.Completion.Evidence, ref) {
+			return problem("failed_precondition", "Report evidence must be accepted for the current goal of a completed Ticket in this Issue")
+		}
+	}
+	return nil
 }

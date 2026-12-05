@@ -3,15 +3,15 @@ import { ArrowRight, Boxes, ChevronDown, CircleDot, FileText, GitBranch, Mail, M
 import './perspective-flow.css'
 
 export type FlowNode = {
-  kind: 'message' | 'router' | 'topic' | 'issue' | 'session' | 'report' | 'state'
+  kind: 'message' | 'router' | 'issue' | 'ticket' | 'session' | 'report' | 'state'
   label: string
   href?: string
 }
 export type FlowLane = { id: string; nodes: FlowNode[]; edges: string[]; detail?: ReactNode }
 
 const types = {
-  message: [Mail, 'Message'], router: [GitBranch, 'Router'], topic: [Boxes, 'Topic'],
-  issue: [CircleDot, 'Issue'], session: [Play, 'Session'], report: [FileText, '报告'], state: [Milestone, '状态'],
+  message: [Mail, 'Message'], router: [GitBranch, 'Router'], issue: [Boxes, 'Issue'],
+  ticket: [CircleDot, 'Ticket'], session: [Play, 'Session'], report: [FileText, '报告'], state: [Milestone, '状态'],
 } as const
 
 function Node({ node }: { node: FlowNode }) {

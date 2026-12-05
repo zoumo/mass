@@ -15,17 +15,17 @@ import (
 type mcpCallTelemetryContextKey struct{}
 
 type mcpCallTelemetry struct {
-	role, callerID, topicID, issueID, sessionBindingID string
-	targetIssueID, eventID, action                     string
+	role, callerID, issueID, ticketID, sessionBindingID string
+	targetTicketID, eventID, action                     string
 }
 
 func newMCPCallTelemetry(b SessionBinding) *mcpCallTelemetry {
 	u := &mcpCallTelemetry{role: b.Role, callerID: b.OwnerID, sessionBindingID: b.ID}
 	switch b.Role {
-	case "topic":
-		u.topicID = b.OwnerID
 	case "issue":
-		u.topicID, u.issueID = b.TopicID, b.OwnerID
+		u.issueID = b.OwnerID
+	case "ticket":
+		u.issueID, u.ticketID = b.IssueID, b.OwnerID
 	}
 	return u
 }
@@ -35,9 +35,9 @@ func mcpCallTelemetryFrom(ctx context.Context) *mcpCallTelemetry {
 	return u
 }
 
-func markMCPIssueTarget(ctx context.Context, issueID string) {
-	if u := mcpCallTelemetryFrom(ctx); u != nil && u.role == "topic" {
-		u.targetIssueID = issueID
+func markMCPTicketTarget(ctx context.Context, ticketID string) {
+	if u := mcpCallTelemetryFrom(ctx); u != nil && u.role == "issue" {
+		u.targetTicketID = ticketID
 	}
 }
 
@@ -69,10 +69,10 @@ func (s *Store) recordMCPTool(ctx context.Context, start time.Time, usage *mcpCa
 	span.SetAttributes(attrs...)
 	for key, value := range map[string]string{
 		"superagent.caller.id":          usage.callerID,
-		"superagent.topic.id":           usage.topicID,
 		"superagent.issue.id":           usage.issueID,
+		"superagent.ticket.id":          usage.ticketID,
 		"superagent.session_binding.id": usage.sessionBindingID,
-		"superagent.target.issue.id":    usage.targetIssueID,
+		"superagent.target.ticket.id":   usage.targetTicketID,
 		"superagent.event.id":           usage.eventID,
 	} {
 		if value != "" {

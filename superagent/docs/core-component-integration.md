@@ -29,12 +29,12 @@ or calls role operations where required.
 | [`TestInternalEventRestartAfterLostReceipt`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, test-only event producer, WebSocket proxy, commit gate | The peer accepts an Inject batch and the proxy drops the successful MASS response. Public reads show the original IDs still `dispatching` without `sentAt`. After Core exits and restarts, the same Session and UID get one retry with the original payload. A separate pending batch follows. A second restart preserves all three settlements and the proxy observes no further Inject call. |
 | [`TestInternalEventRetiredSessionBinding`](../tests/componentintegration/core/internal_event_process_test.go) | Standalone massd, test-only event producer and a seeded stale row | A late Inject acceptance and restart leave retired binding inputs superseded. Starting a replacement sends only its own start event. |
 | [`TestTraceAssociationsRestartEvent`](../tests/componentintegration/core/trace_associations_process_test.go) | Controlled Driver, WebSocket proxy, local OTLP receiver | Trigger HTTP admission exposes the pending event IDs before restart. The Driver observes two submissions of the same Prompt batch on one Session after the first successful MASS response is dropped. The dispatch trace reports the unknown outcome and both public event records settle as `sent`. |
-| [`TestRoutingLostCreateAndPreparationRetry`](../tests/componentintegration/core/routing_process_test.go) | Controlled Driver, WebSocket proxy | Core reconciles the fixed Session name after a lost create response. It retries a failed Topic preparation after restart and refuses to adopt an unrelated Session at a conflicting name. |
+| [`TestRoutingLostCreateAndPreparationRetry`](../tests/componentintegration/core/routing_process_test.go) | Controlled Driver, WebSocket proxy | Core reconciles the fixed Session name after a lost create response. It retries a failed Issue preparation after restart and refuses to adopt an unrelated Session at a conflicting name. |
 | [`TestRoutingRestartWithPendingEvents`](../tests/componentintegration/core/routing_process_test.go) | Controlled Driver, unavailable MASS endpoint before restart | Core preserves public ingress and the pending Router binding until MASS becomes reachable. Delivery and binding identity survive a subsequent restart. |
-| [`TestRoutingTargetRecoveryAndLateReceipt`](../tests/componentintegration/core/routing_process_test.go) | Standalone massd, held native reply | Restart replays only the unsettled Topic target. A later acceptance preserves supersession after that target returns the Message. The confirmed target keeps its original event. |
+| [`TestRoutingTargetRecoveryAndLateReceipt`](../tests/componentintegration/core/routing_process_test.go) | Standalone massd, held native reply | Restart replays only the unsettled Issue target. A later acceptance preserves supersession after that target returns the Message. The confirmed target keeps its original event. |
 | [`TestEmbeddedMASSRestartAfterLostSettlement`](../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, commit gate | After public ingress and native acceptance, Core exits before persisting settlement. On restart a blocked binding requires operator recovery. One authorized retry goes to the original Session, and the next restart preserves history and skips settled input. |
 | [`TestEmbeddedMASSDispatchDuringShutdown`](../tests/componentintegration/core/massd_process_test.go) | Embedded MASS, input admission gate | Shutdown closes new MASS admission and drains already admitted input. The resumed Core exposes its settled output. |
-| [`TestIssueStopDispatchCrashStaysUnknown`](../tests/componentintegration/core/work_process_test.go) | Controlled Driver, stop gate | A crash after Core records stop dispatch leaves a public unknown stop on restart. Replaying the Issue completion preserves the original stop record. |
+| [`TestTicketStopDispatchCrashStaysUnknown`](../tests/componentintegration/core/work_process_test.go) | Controlled Driver, stop gate | A crash after Core records stop dispatch leaves a public unknown stop on restart. Replaying the Ticket completion preserves the original stop record. |
 | [`TestOutboxDurableResultAndRetry`](../tests/componentintegration/core/outbox_process_test.go) | Trigger client, controlled clock, local OTLP receiver | A pending task receipt survives restart. Replaying the same result is idempotent, a mismatched task conflicts, and retry eligibility follows the saved deadline. A final result removes the item from delivery. |
 | [`TestOutboxPermanentFailureEvent`](../tests/componentintegration/core/outbox_process_test.go) | Trigger client | A terminal failure survives restart and produces one failure event for the author. The item remains ineligible for delivery. |
 
@@ -57,7 +57,7 @@ events='InternalEvent(BatchProcess|RestartAfterLostReceipt|RetiredSessionBinding
 routing='Routing(LostCreateAndPreparationRetry|RestartWithPendingEvents|TargetRecoveryAndLateReceipt)'
 embedded='EmbeddedMASS(RestartAfterLostSettlement|DispatchDuringShutdown)'
 outbox='Outbox(DurableResultAndRetry|PermanentFailureEvent)'
-run="^Test(${events}|${routing}|${embedded}|${outbox}|TraceAssociationsRestartEvent|IssueStopDispatchCrashStaysUnknown)$"
+run="^Test(${events}|${routing}|${embedded}|${outbox}|TraceAssociationsRestartEvent|TicketStopDispatchCrashStaysUnknown)$"
 GOWORK=off GOPROXY=off GOSUMDB=off GOFLAGS=-mod=readonly \
   SUPERAGENT_ACCEPTANCE_OTLP_ENDPOINT= go test -race -count=1 -v -timeout=600s \
   ./superagent/tests/componentintegration/core -run "$run"
@@ -93,7 +93,7 @@ standalone massd and Agent peers. With `superagentweb` enabled, the gated Core
 fallback also embeds Web assets. Each package caches its own direct Go fallback
 builds.
 
-The Issue system test runs in `superagent/tests/system`, and both browser entry
+The Ticket system test runs in `superagent/tests/system`, and both browser entry
 points run in `superagent/tests/system/browserfixture`. The browser audit and
 its scenario-specific seeding live beside those entry points. Playwright supplies
 the Web-enabled Core and the browser process-group setting. The independent load

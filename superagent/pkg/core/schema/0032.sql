@@ -19,31 +19,31 @@ CREATE TABLE trigger_messages (
 CREATE INDEX trigger_messages_thread ON trigger_messages(thread_id,accepted_at,id);
 CREATE INDEX trigger_messages_scheduled_task ON trigger_messages(scheduled_task_id,accepted_at,id) WHERE scheduled_task_id IS NOT NULL;
 CREATE INDEX trigger_messages_source ON trigger_messages(source,accepted_at,id);
-CREATE TABLE topics (
+CREATE TABLE issues (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
- id TEXT GENERATED ALWAYS AS ('mass-t' || seq) STORED NOT NULL UNIQUE,
+ id TEXT GENERATED ALWAYS AS ('mass-i' || seq) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- issue_number INTEGER NOT NULL DEFAULT 0
+ ticket_number INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, UNIQUE(role,owner_id,generation));
 CREATE UNIQUE INDEX sole_router ON session_bindings(role) WHERE role='router' AND state<>'revoked';
-CREATE TABLE issues (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, topic_id TEXT NOT NULL REFERENCES topics(id),
+CREATE TABLE tickets (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, issue_id TEXT NOT NULL REFERENCES issues(id),
  number INTEGER NOT NULL CHECK(number>0),
- id TEXT GENERATED ALWAYS AS (topic_id || '-i' || number) STORED NOT NULL UNIQUE,
+ id TEXT GENERATED ALWAYS AS (issue_id || '-t' || number) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
- report_creations TEXT NOT NULL DEFAULT '{}', UNIQUE(topic_id,number)
+ report_creations TEXT NOT NULL DEFAULT '{}', UNIQUE(issue_id,number)
 );
-CREATE INDEX issues_topic ON issues(topic_id,created_at,id);
-CREATE UNIQUE INDEX current_issue_session_binding ON session_bindings(owner_id) WHERE role='issue' AND state<>'revoked';
+CREATE INDEX tickets_issue ON tickets(issue_id,created_at,id);
+CREATE UNIQUE INDEX current_ticket_session_binding ON session_bindings(owner_id) WHERE role='ticket' AND state<>'revoked';
 CREATE INDEX session_bindings_stop ON session_bindings(id) WHERE json_extract(body,'$.stop.status')='requested';
 CREATE TABLE scheduled_tasks (
  seq INTEGER PRIMARY KEY AUTOINCREMENT,
  id TEXT GENERATED ALWAYS AS ('mass-st' || seq) STORED NOT NULL UNIQUE,
- owner_type TEXT CHECK(owner_type='topic'), owner_id TEXT REFERENCES topics(id),
- topic_generation INTEGER NOT NULL DEFAULT 0,
+ owner_type TEXT CHECK(owner_type='issue'), owner_id TEXT REFERENCES issues(id),
+ issue_generation INTEGER NOT NULL DEFAULT 0,
  created_at TEXT NOT NULL, schedule_anchor TEXT NOT NULL, deleted_at TEXT, body BLOB NOT NULL,
  status TEXT GENERATED ALWAYS AS (body->>'$.status') STORED NOT NULL CHECK(status IN ('active','paused','completed')),
  next_run_at TEXT GENERATED ALWAYS AS (body->>'$.nextRunAt') STORED,
@@ -70,7 +70,7 @@ CREATE TABLE internal_events (
  body TEXT, refs TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
  status TEXT NOT NULL CHECK(status IN ('pending','dispatching','sent','superseded')), sent_at TEXT
 );
-CREATE INDEX internal_events_pending ON internal_events(json_extract(recipient,'$.kind'), COALESCE(json_extract(recipient,'$.topic_id'),json_extract(recipient,'$.session_binding_id'),''))
+CREATE INDEX internal_events_pending ON internal_events(json_extract(recipient,'$.kind'), COALESCE(json_extract(recipient,'$.issue_id'),json_extract(recipient,'$.session_binding_id'),''))
  WHERE status IN ('pending','dispatching');
 
 CREATE INDEX internal_events_route_message ON internal_events(json_extract(refs,'$[0].id'))
@@ -80,24 +80,24 @@ CREATE UNIQUE INDEX internal_events_return ON internal_events(json_extract(refs,
 
 CREATE VIEW thread_subscriptions AS
  SELECT t.seq, t.id AS thread_id, json_extract(sub.value,'$.id') AS id,
- json_extract(sub.value,'$.topicId') AS topic_id,
+ json_extract(sub.value,'$.issueId') AS issue_id,
  json_extract(sub.value,'$.createdAt') AS created_at, sub.value AS body
  FROM threads t,json_each(t.subscriptions) sub;
 
 CREATE VIEW routing_events AS
  SELECT rowid AS seq, event_id, kind, created_at, status, sent_at, sender, recipient, content, body, refs,
  json_extract(refs,'$[0].id') AS message_id, json_extract(refs,'$[1].id') AS returned_event_id,
- coalesce(json_extract(recipient,'$.topic_id'),json_extract(sender,'$.topic_id')) AS topic_id
+ coalesce(json_extract(recipient,'$.issue_id'),json_extract(sender,'$.issue_id')) AS issue_id
  FROM internal_events WHERE kind IN ('routed_message','route_request');
 
 CREATE VIEW routing_relations AS
- SELECT d.seq,d.event_id AS id,d.message_id,d.topic_id,d.created_at,
- json_object('id',d.event_id,'messageId',d.message_id,'topicId',d.topic_id,'createdAt',d.created_at,
+ SELECT d.seq,d.event_id AS id,d.message_id,d.issue_id,d.created_at,
+ json_object('id',d.event_id,'messageId',d.message_id,'issueId',d.issue_id,'createdAt',d.created_at,
  'action',CASE d.kind WHEN 'routed_message' THEN 'received' ELSE 'returned' END,
  'status',d.status,'eventId',coalesce(d.returned_event_id,d.event_id),'reason',json_extract(d.body,'$'),
  'returned',json(CASE WHEN EXISTS(SELECT 1 FROM internal_events r WHERE r.kind='route_request'
  AND json_extract(refs,'$[1].id')=d.event_id) THEN 'true' ELSE 'false' END)) AS body
- FROM routing_events d WHERE d.topic_id IS NOT NULL;
+ FROM routing_events d WHERE d.issue_id IS NOT NULL;
 
-CREATE VIEW topic_message_history AS
- SELECT message_id,topic_id FROM routing_events WHERE kind='routed_message';
+CREATE VIEW issue_message_history AS
+ SELECT message_id,issue_id FROM routing_events WHERE kind='routed_message';

@@ -56,7 +56,7 @@ type Message struct {
 }
 
 type scheduledTaskActivation struct {
-	taskID, topicID, method, scheduledFor string
+	taskID, issueID, method, scheduledFor string
 	revision                              int
 }
 
