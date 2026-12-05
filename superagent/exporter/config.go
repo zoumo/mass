@@ -51,15 +51,15 @@ func LoadConfig(path string) (Config, error) {
 			return Config{}, err
 		}
 	}
-	config.ApplyDefaults()
+	config = config.WithDefaults()
 	if err := config.Validate(); err != nil {
 		return Config{}, err
 	}
 	return config, nil
 }
 
-// ApplyDefaults fills optional paths and the default CLI name.
-func (c *Config) ApplyDefaults() {
+// WithDefaults fills optional paths and the default CLI name in a copy.
+func (c Config) WithDefaults() Config {
 	if c.Multica.Binary == "" {
 		c.Multica.Binary = "multica"
 	}
@@ -68,6 +68,7 @@ func (c *Config) ApplyDefaults() {
 	}
 	c.StateFile = expandHome(c.StateFile)
 	c.OperatorTokenFile = expandHome(c.OperatorTokenFile)
+	return c
 }
 
 func checkConfigFields(fields map[string]json.RawMessage) error {
