@@ -228,6 +228,33 @@ func TestSafeMarkdownRedactsWholeCookieValues(t *testing.T) {
 	}
 }
 
+func TestSafeMarkdownRequiresJSONCookieMemberBoundary(t *testing.T) {
+	const link = "[Evidence](https://example.test/releases/42)"
+	for _, tc := range []struct {
+		name, input string
+		want        string
+	}{
+		{"numeric HTTP name", `"Cookie": 12sid=fixture-boundary-number; a=fixture-boundary-extra`, "[已隐藏凭据]"},
+		{"numeric HTTP name with equals", `"Set-Cookie": 42=fixture-boundary-number; Secure`, "[已隐藏凭据]"},
+		{"exponent HTTP name", `"Cookie": 1e3sid=fixture-boundary-exponent`, "[已隐藏凭据]"},
+		{"true HTTP name", `"Set-Cookie": trueSession=fixture-boundary-true; Secure`, "[已隐藏凭据]"},
+		{"false HTTP name", `"Cookie": false=fixture-boundary-false`, "[已隐藏凭据]"},
+		{"null HTTP name", `"Cookie": null.sid=fixture-boundary-null`, "[已隐藏凭据]"},
+		{"backtick in HTTP name", "\"Cookie\": true\x60sid=fixture-boundary-backtick", "[已隐藏凭据]"},
+		{"quoted value followed by non-JSON text", `"Cookie": "sid=fixture-boundary-quoted" extra=fixture-boundary-text`, "[已隐藏凭据]"},
+		{"placeholder followed by non-JSON text", `"Cookie": "[已隐藏凭据]"sid=fixture-boundary-marker`, "[已隐藏凭据]"},
+		{"non-JSON suffix after comma", `"Cookie": true, sid=fixture-boundary-comma`, "[已隐藏凭据]"},
+		{"JSON number followed by sibling", "\"Cookie\": 12,\n\"status\": 200", "\"Cookie\": \"[已隐藏凭据]\",\n\"status\": 200"},
+		{"JSON null followed by sibling", `"Set-Cookie": null, "status": 201`, `"Set-Cookie": "[已隐藏凭据]", "status": 201`},
+		{"JSON false at end of line", `"Cookie": false`, `"Cookie": "[已隐藏凭据]"`},
+		{"JSON true in inline code", "Copied: \x60\"Cookie\": true\x60 and **approved**", "Copied: \x60\"Cookie\": \"[已隐藏凭据]\"\x60 and **approved**"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want+"\n\n"+link, safeMarkdown(tc.input+"\n\n"+link))
+		})
+	}
+}
+
 func BenchmarkSafeMarkdownLong(b *testing.B) {
 	const paragraph = "**Goal**\n\nConfirm [release](https://example.test/releases/42?view=summary) for report/1.\n\n" +
 		"Evidence: " + `[{"tests":"passed","count":42},{"level":"info","msg":"synthetic log"}]` + "\n\n"

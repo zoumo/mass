@@ -8,6 +8,7 @@ import (
 
 var (
 	jsonRedactionStart = regexp.MustCompile(`(?i)\{[ \t\r\n]*"|"` + cookieLabel + `"[ \t\r\n]*:[ \t\r\n]*`)
+	jsonMemberName     = regexp.MustCompile(`^"(?:\\.|[^"\\\r\n])*"[ \t\r\n]*:`)
 	jsonLogLevel       = regexp.MustCompile(`(?i)^(?:trace|debug|info|notice|warn(?:ing)?|error|fatal|critical|panic)$`)
 )
 
@@ -46,7 +47,13 @@ func redactJSON(value string) string {
 			if err := decoder.Decode(&raw); err != nil {
 				continue
 			}
-			consumed = valueStart + int(decoder.InputOffset())
+			end := valueStart + int(decoder.InputOffset())
+			if !hasCopiedJSONMemberBoundary(value[:start], value[end:]) {
+				// Decode can accept just a prefix, for example true in
+				// trueSession=... . Leave the original header to HTTP redaction.
+				continue
+			}
+			consumed = end
 			result.WriteString(value[last:valueStart])
 			result.WriteString(hiddenJSONCredential)
 			last = consumed
@@ -65,6 +72,36 @@ func redactJSON(value string) string {
 	}
 	result.WriteString(value[last:])
 	return result.String()
+}
+
+// A copied JSON member can end at a JSON delimiter, the end of its line,
+// or the matching inline code delimiter. A decoder offset alone is not
+// enough to distinguish a complete member from an HTTP cookie name.
+func hasCopiedJSONMemberBoundary(prefix, suffix string) bool {
+	suffix = strings.TrimLeft(suffix, " \t")
+	if strings.HasPrefix(suffix, ",") {
+		suffix = strings.TrimLeft(suffix[1:], " \t")
+		if jsonMemberName.MatchString(suffix) {
+			return true
+		}
+	}
+	if suffix == "" || strings.ContainsRune("}\r\n", rune(suffix[0])) {
+		return true
+	}
+	if suffix[0] != '\x60' {
+		return false
+	}
+	open := strings.LastIndexAny(prefix, "\x60\r\n")
+	if open < 0 || prefix[open] != '\x60' {
+		return false
+	}
+	openRun := 1
+	for open-openRun >= 0 && prefix[open-openRun] == '\x60' {
+		openRun++
+	}
+	after := strings.TrimLeft(suffix, "\x60")
+	return len(suffix)-len(after) == openRun &&
+		(after == "" || strings.ContainsRune(" \t\r\n.,;:!?)]}>", rune(after[0])))
 }
 
 func scanJSONObject(source string) ([]jsonRedaction, int) {
