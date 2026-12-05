@@ -17,10 +17,11 @@ var (
 	// argument continues immediately after it. Let the line rule handle those.
 	quotedCookieHeader = regexp.MustCompile(`(?i)(?:"[ \t]*` + cookieLabel + `[ \t]*[:=](?:\\.|[^"\\\r\n])*(")|'[ \t]*` +
 		cookieLabel + `[ \t]*[:=](?:\\.|[^'\\\r\n])*('))([ \t\x60)]|$)`)
-	// Keep the opening-quote forms covered by the old line rule. A paired
-	// double-quoted label with a JSON value has already been handled by redactJSON.
+	// The line rule also handles double-quoted labels whose values were not JSON.
 	cookieHeader = regexp.MustCompile(`(?mi)(^|[ \t(>])(?:[\x60"'*_~]*` + cookieLabel + `[\x60'*_~]*[ \t]*[:=]|[\x60*_~]*"` +
-		cookieLabel + `"[\x60*_~]*[ \t]*(?:=|:[ \t]*[^ \t\r\n"\[]))[^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
+		cookieLabel + `"[\x60*_~]*[ \t]*[:=])[^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
+	redactedCookieMember = regexp.MustCompile(`(?i)^([ \t(>]?[\x60*_~]*)"` + cookieLabel + `"[ \t]*:[ \t]*` +
+		regexp.QuoteMeta(hiddenJSONCredential))
 	delimited    = regexp.MustCompile(`\x60[^\x60\r\n]+\x60|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__`)
 	cookiePair   = regexp.MustCompile(`^[ \t\x60"']*[A-Za-z0-9!#$%&'*+.^_|~-]+[ \t]*=`)
 	tableDivider = regexp.MustCompile(`^:?-+:?$`)
@@ -156,10 +157,21 @@ func redactCookieText(value string) string {
 			// A formatted label can have its value outside the span.
 			return span
 		}
-		content = cookieHeader.ReplaceAllString(content, "${1}"+hiddenCredential)
+		content = redactCookieLines(content)
 		return span[:width] + content + span[len(span)-width:]
 	})
-	return cookieHeader.ReplaceAllString(value, "${1}"+hiddenCredential)
+	return redactCookieLines(value)
+}
+
+func redactCookieLines(value string) string {
+	return cookieHeader.ReplaceAllStringFunc(value, func(header string) string {
+		match := redactedCookieMember.FindStringSubmatchIndex(header)
+		if len(match) >= 4 && hasCopiedJSONMemberBoundary(header[:match[3]], header[match[1]:]) {
+			// Preserve structured output, but not a placeholder embedded in an HTTP value.
+			return header
+		}
+		return cookieHeader.ReplaceAllString(header, "${1}"+hiddenCredential)
+	})
 }
 
 type tableCell struct{ start, end int }

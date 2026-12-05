@@ -272,9 +272,18 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	const jsonCookieArray = `"Set-Cookie": ["a=fixture-quote-json-first", "b=fixture-quote-json-second; Secure"]`
 	const attachedCookie = "curl --header='Cookie: sid='" + "fixture-boundary-tail'fixture-boundary spaced' --request GET "
 	const jsonCookieObject = "\"Cookie\": {\n  \"session\": {\"id\": \"fixture-boundary-object}\"},\n  \"extras\": [\"fixture-boundary-list\"]\n},\n\"status\": 202"
+	primitiveHeaders := strings.Join([]string{
+		"**HTTP header examples**",
+		`"Cookie": {{SECRET_d5s6bnwx}}; {{SECRET_dl5gbgin}}`,
+		`"Set-Cookie": {{SECRET_ujjtx247}}; Secure`,
+		`"Cookie": {{SECRET_06bdbli8}}`,
+		`"Set-Cookie": {{SECRET_mcb0drub}}`,
+		"**Header review complete**",
+	}, "\n")
+	const primitiveJSON = `"Cookie": false, "status": 203`
 	sourceIssue, err := json.Marshal(map[string]any{
 		"title":       "Release Issue " + roleCredential,
-		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink,
+		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink + "\n\n" + primitiveHeaders + "\n\n" + primitiveJSON,
 		"goal":        "Confirm [release](" + publicLink + ")",
 	})
 	require.NoError(t, err)
@@ -293,6 +302,8 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 				"Copied: \x60" + jsonCookieField + "\x60",
 				jsonCookieArray + ",\n" + `"status": 200`,
 				jsonCookieObject,
+				primitiveHeaders,
+				primitiveJSON,
 				singleQuotedHeader + publicLink,
 				doubleQuotedHeader + publicLink,
 				attachedCookie + publicLink,
@@ -328,6 +339,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 		require.NotContains(t, outbound, roleCredential)
 		require.NotContains(t, outbound, "fixture-quote-")
 		require.NotContains(t, outbound, "fixture-boundary")
+		require.NotContains(t, outbound, "fixture-primitive")
 		for _, hidden := range []string{"fixture-request", "fixture-second", "fixture-response", "fixture-workspace", "fixture-note", "fixture-runtime-record", "fixture-trace"} {
 			require.NotContains(t, outbound, hidden)
 		}
@@ -336,6 +348,9 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, parent.Description, "[release]("+publicLink+")")
 	require.Contains(t, parent.Description, "curl -H '[已隐藏凭据]' "+publicLink)
 	require.Contains(t, parent.Description, "curl --header='[已隐藏凭据]' --request GET "+publicLink)
+	expectedHeaders := "**HTTP header examples**" + strings.Repeat("\n[已隐藏凭据]", 4) + "\n**Header review complete**"
+	require.Contains(t, parent.Description, expectedHeaders)
+	require.Contains(t, parent.Description, `"Cookie": "[已隐藏凭据]", "status": 203`)
 	require.Contains(t, child.Description, "**Validate release**")
 	require.Contains(t, child.Description, "curl -H \"[已隐藏凭据]\" "+publicLink)
 	require.Contains(t, child.Description, `"Cookie": "[已隐藏凭据]",`)
@@ -352,6 +367,8 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, note, `"Set-Cookie": "[已隐藏凭据]",`)
 	require.Contains(t, note, `"status": 200`)
 	require.Contains(t, note, `"status": 202`)
+	require.Contains(t, note, strings.ReplaceAll(expectedHeaders, "\n", "\n  "))
+	require.Contains(t, note, `"Cookie": "[已隐藏凭据]", "status": 203`)
 }
 
 func TestExporterProcessRecovery(t *testing.T) {
