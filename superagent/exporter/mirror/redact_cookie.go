@@ -8,6 +8,7 @@ import (
 const (
 	hiddenCredential = "[已隐藏凭据]"
 	cookieLabel      = `(?:set-)?cookie`
+	cookieFold       = `\r?\n[ \t]+;?[ \t]*[A-Za-z0-9._-]+[ \t]*=[^\r\n]*`
 )
 
 var (
@@ -19,8 +20,9 @@ var (
 		cookieLabel + `[ \t]*[:=](?:\\.|[^'\\\r\n])*('))([ \t\x60)]|$)`)
 	// The line rule also handles double-quoted labels whose values were not JSON.
 	cookieHeader = regexp.MustCompile(`(?mi)(^|[ \t(>])(?:[\x60"'*_~]*` + cookieLabel + `[\x60'*_~]*[ \t]*[:=]|[\x60*_~]*"` +
-		cookieLabel + `"[\x60*_~]*[ \t]*[:=])[^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
-	redactedCookieMember = regexp.MustCompile(`(?i)^([ \t(>]?[\x60*_~]*)"` + cookieLabel + `"[ \t]*:[ \t]*` +
+		cookieLabel + `"[\x60*_~]*[ \t]*[:=])[^\r\n]*(?:` + cookieFold + `)*`)
+	foldedCookieLine     = regexp.MustCompile(`^` + cookieFold)
+	redactedCookieMember = regexp.MustCompile(`(?i)^([ \t(>]?[\x60*_~]*)"` + cookieLabel + `"` + jsonMemberSeparator +
 		regexp.QuoteMeta(hiddenJSONCredential))
 	delimited    = regexp.MustCompile(`\x60[^\x60\r\n]+\x60|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__`)
 	cookiePair   = regexp.MustCompile(`^[ \t\x60"']*[A-Za-z0-9!#$%&'*+.^_|~-]+[ \t]*=`)
@@ -164,14 +166,48 @@ func redactCookieText(value string) string {
 }
 
 func redactCookieLines(value string) string {
-	return cookieHeader.ReplaceAllStringFunc(value, func(header string) string {
-		match := redactedCookieMember.FindStringSubmatchIndex(header)
-		if len(match) >= 4 && hasCopiedJSONMemberBoundary(header[:match[3]], header[match[1]:]) {
-			// Preserve structured output, but not a placeholder embedded in an HTTP value.
-			return header
+	var result strings.Builder
+	last := 0
+	for _, match := range cookieHeader.FindAllStringSubmatchIndex(value, -1) {
+		start := match[0]
+		// Match the entire member, not just the line where its key starts.
+		jsonMember := redactedCookieMember.FindStringSubmatchIndex(value[start:])
+		if len(jsonMember) >= 4 && hasCopiedJSONMemberBoundary(value[start:start+jsonMember[3]], value[start+jsonMember[1]:], true) {
+			continue
 		}
-		return cookieHeader.ReplaceAllString(header, "${1}"+hiddenCredential)
-	})
+		result.WriteString(value[last:match[3]])
+		result.WriteString(hiddenCredential)
+		last = match[1]
+	}
+	if last == 0 {
+		return value
+	}
+	result.WriteString(value[last:])
+	return result.String()
+}
+
+// A closed quoted value may be followed by evidence on the same line.
+// Outside public URLs, assignments and separators still indicate possible
+// cookie parameters. In that case leave the field to full HTTP redaction.
+func hasCookieEvidenceSuffix(suffix string) bool {
+	if suffix == "" || suffix[0] != ' ' && suffix[0] != '\t' {
+		return false
+	}
+	line := suffix
+	if newline := strings.IndexAny(suffix, "\r\n"); newline >= 0 {
+		if foldedCookieLine.MatchString(suffix[newline:]) {
+			return false
+		}
+		line = suffix[:newline]
+	}
+	last := 0
+	for _, loc := range httpURL.FindAllStringIndex(line, -1) {
+		if strings.ContainsAny(line[last:loc[0]], "=;,") || !safeURL(line[loc[0]:loc[1]]) {
+			return false
+		}
+		last = loc[1]
+	}
+	return !strings.ContainsAny(line[last:], "=;,")
 }
 
 type tableCell struct{ start, end int }

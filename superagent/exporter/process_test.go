@@ -281,9 +281,14 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 		"**Header review complete**",
 	}, "\n")
 	const primitiveJSON = `"Cookie": false, "status": 203`
+	const jsonFence = "\x60\x60\x60json\n"
+	const splitJSON = jsonFence + "{\n  \"Cookie\":\n    [\"sid=fixture-evidence-json\"],\n  \"Set-Cookie\"\n  :\n  {\"sid\":\"fixture-evidence-object\"},\n  \"status\": 204\n}\n\x60\x60\x60"
+	const evidenceLink = "[Evidence](https://example.test/verification?run=42)"
+	const quotedEvidence = `Copied "Cookie": "{{SECRET_g5akunu2}}" and ` + evidenceLink
+	const expectedEvidence = `Copied "Cookie": "[已隐藏凭据]" and ` + evidenceLink
 	sourceIssue, err := json.Marshal(map[string]any{
 		"title":       "Release Issue " + roleCredential,
-		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink + "\n\n" + primitiveHeaders + "\n\n" + primitiveJSON,
+		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink + "\n\n" + primitiveHeaders + "\n\n" + primitiveJSON + "\n\n" + splitJSON + "\n\n" + quotedEvidence,
 		"goal":        "Confirm [release](" + publicLink + ")",
 	})
 	require.NoError(t, err)
@@ -294,7 +299,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 		"reports": []mirror.Report{{
 			ID: "r1", GoalRevision: 1, Kind: "progress", CreatedAt: firstTime,
 			Summary: "**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
-			Details: "Core grant " + roleCredential + "\n\nObserved: \x60" + `[{"tests":"passed"},{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}]` + "\x60",
+			Details: "Core grant " + roleCredential + "\n\nObserved: \x60" + `[{"tests":"passed"},{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}]` + "\x60\n\n" + splitJSON + "\n\n" + quotedEvidence,
 			Evidence: []string{
 				"42 tests passed",
 				"[Release](" + publicLink + ")",
@@ -340,6 +345,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 		require.NotContains(t, outbound, "fixture-quote-")
 		require.NotContains(t, outbound, "fixture-boundary")
 		require.NotContains(t, outbound, "fixture-primitive")
+		require.NotContains(t, outbound, "fixture-evidence")
 		for _, hidden := range []string{"fixture-request", "fixture-second", "fixture-response", "fixture-workspace", "fixture-note", "fixture-runtime-record", "fixture-trace"} {
 			require.NotContains(t, outbound, hidden)
 		}
@@ -369,6 +375,14 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, note, `"status": 202`)
 	require.Contains(t, note, strings.ReplaceAll(expectedHeaders, "\n", "\n  "))
 	require.Contains(t, note, `"Cookie": "[已隐藏凭据]", "status": 203`)
+	for _, outbound := range []string{parent.Description, note} {
+		require.Contains(t, outbound, expectedEvidence)
+		_, jsonBlock, found := strings.Cut(outbound, jsonFence)
+		require.True(t, found, "exported JSON block is missing")
+		jsonBody, _, found := strings.Cut(jsonBlock, "\n\x60\x60\x60")
+		require.True(t, found, "exported JSON fence is not closed")
+		require.JSONEq(t, `{"Cookie":"[已隐藏凭据]","Set-Cookie":"[已隐藏凭据]","status":204}`, jsonBody)
+	}
 }
 
 func TestExporterProcessRecovery(t *testing.T) {
