@@ -99,6 +99,8 @@ func failureCategory(err error) string {
 		return "multica_cli_server_changed_or_unavailable"
 	case errors.Is(err, mirror.ErrCLINotStarted):
 		return "multica_cli_not_started"
+	case errors.Is(err, mirror.ErrCreateProject):
+		return "multica_initial_project"
 	case errors.Is(err, mirror.ErrAmbiguous):
 		return "multica_ambiguous"
 	case errors.Is(err, mirror.ErrCommand):
@@ -286,8 +288,7 @@ func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) e
 
 func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, card mirror.Card, binding multicaBinding, cutoff time.Time) (multicaBinding, error) {
 	if binding.IssueID != "" {
-		// Check the bound card's scope and source marker. This read does not
-		// constrain the later workspace-scoped write.
+		// Check the bound card's workspace and source marker before writing.
 		err := r.checkBoundCard(ctx, binding.IssueID, card.Key)
 		if err == nil {
 			_, err = r.remote.Update(ctx, binding.IssueID, card)
@@ -390,7 +391,7 @@ func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, ca
 // Only failures that prove the write command never started allow another
 // attempt. Cancellation after launch does not provide that proof.
 func (r *reconciler) deferUnsent(ctx context.Context, claim *CandidateClaim, err error) error {
-	if !errors.Is(err, mirror.ErrCLIRoute) && !errors.Is(err, mirror.ErrCLINotStarted) {
+	if !errors.Is(err, mirror.ErrCLIRoute) && !errors.Is(err, mirror.ErrCLINotStarted) && !errors.Is(err, mirror.ErrCreateProject) {
 		return err
 	}
 	// Persist locally even if shutdown interrupted the CLI preflight.

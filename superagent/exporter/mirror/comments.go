@@ -90,7 +90,7 @@ func (m *CLI) FindReport(ctx context.Context, cardID, reportID string) (string, 
 }
 
 func (m *CLI) validateReport(cardID, reportID string) error {
-	if m.target.ProjectID == "" || !fullUUID(cardID) {
+	if m.target.WorkspaceID == "" || !fullUUID(cardID) {
 		return ErrTarget
 	}
 	// The complete marker and newline must fit in the 200-rune summary.

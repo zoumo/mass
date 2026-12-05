@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	stateVersion       = 2
+	stateVersion       = 3
 	issueTicketStateV1 = 1
+	issueTicketStateV2 = 2
 	stateApplicationID = 0x53414558 // SAEX
 )
 
@@ -67,7 +68,7 @@ func checkStateHeader(f io.Reader) error {
 	}
 	version := binary.BigEndian.Uint32(header[60:64])
 	if n != len(header) || string(header[:16]) != "SQLite format 3\x00" ||
-		(version != stateVersion && version != issueTicketStateV1) || binary.BigEndian.Uint32(header[68:72]) != stateApplicationID {
+		(version < issueTicketStateV1 || version > stateVersion) || binary.BigEndian.Uint32(header[68:72]) != stateApplicationID {
 		return errOldState
 	}
 	return nil
@@ -78,15 +79,28 @@ func checkStateHeader(f io.Reader) error {
 // marker. Reconciliation can settle it if Core already has the card UUID.
 func migrateCandidateState(ctx context.Context, tx *sql.Tx, binding QueueBinding) error {
 	var version int
-	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version != issueTicketStateV1 {
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
+	if version == issueTicketStateV1 {
+		if err := migrateIssueTicketV1(ctx, tx, binding); err != nil {
+			return err
+		}
+	}
+	if version == issueTicketStateV1 || version == issueTicketStateV2 {
+		_, err := tx.ExecContext(ctx, "ALTER TABLE queue_binding DROP COLUMN project_id")
+		return err
+	}
+	return nil
+}
+
+func migrateIssueTicketV1(ctx context.Context, tx *sql.Tx, binding QueueBinding) error {
 	var old QueueBinding
 	var oldServer string
 	if err := tx.QueryRowContext(ctx, `
-SELECT core_endpoint, target_instance, workspace_id, project_id, issue_created_from
+SELECT core_endpoint, target_instance, workspace_id, issue_created_from
 FROM queue_binding WHERE singleton = 1`).Scan(&old.CoreEndpoint, &oldServer, &old.WorkspaceID,
-		&old.ProjectID, &old.IssueCreatedAtFrom); err != nil {
+		&old.IssueCreatedAtFrom); err != nil {
 		return err
 	}
 	old.TargetRoute = mirror.RouteFingerprint(oldServer)

@@ -83,19 +83,20 @@ reconciliation.
 
 1. Stop the old exporter. Keep the old binary and configuration. Back up
    the stopped exporter's SQLite state and the Core data. Keep the same Core
-   endpoint, SQLite file, Issue filter, workspace, and project.
+   endpoint, SQLite file, Issue filter, and workspace.
 2. Sign in to the same Multica server with the CLI. Check the saved server
    with `multica config show` and the session with `multica auth status`.
    If you use a named profile, pass `--profile NAME` to both checks.
 3. Remove `coreId` and `multica.serverUrl` from the exporter configuration.
-   Keep the workspace and project explicit. Before leaving
-   `multica.noteSupportVerified` enabled, confirm silent note support on the
-   server used by the selected CLI profile.
+   Keep the workspace explicit. The project is optional and only affects
+   new cards. Confirm silent note support on the server used by the selected
+   CLI profile before leaving `multica.noteSupportVerified` enabled.
 4. Run the new exporter once with the updated configuration. It upgrades the
    SQLite file in place after checking the source and destination. It keeps
    discovery checkpoints, candidates, and Report progress. Cards already
    identified by UUID in Core meta keep their UUIDs and notes. The exporter
-   replaces an old source marker on the next update of a bound card.
+   replaces an old source marker on the next update of a bound card. The
+   queue no longer stores the project as part of the destination.
 5. Read back the Core bindings, card UUIDs, and Report notes for a known
    Issue and Ticket. Restart with the same state file and verify that the
    exporter adds no duplicate cards or notes.

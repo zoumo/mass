@@ -8,12 +8,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestConfigRequiresExplicitMulticaTarget(t *testing.T) {
+func TestConfigRequiresMulticaWorkspace(t *testing.T) {
 	config := DefaultConfig()
 	config.OperatorTokenFile = "/example/operator.token"
 	require.ErrorContains(t, config.Validate(), "multica.workspace is required")
 	config.Multica.Workspace = "example-workspace"
-	require.ErrorContains(t, config.Validate(), "multica.project is required")
+	require.NoError(t, config.Validate())
 	config.Multica.Project = "Example Project"
 	require.NoError(t, config.Validate())
 }

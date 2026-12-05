@@ -28,13 +28,17 @@ func TestComposeExporterConfig(t *testing.T) {
 	require.Empty(t, enabled.exporter.CoreEndpoint)
 	require.Empty(t, enabled.exporter.OperatorTokenFile)
 
+	workspaceOnly, err := decodeComposeConfig(strings.NewReader(coreSection + "exporter: {multica: {workspace: fixture-workspace}}\n"))
+	require.NoError(t, err)
+	require.Equal(t, "fixture-workspace", workspaceOnly.exporter.Multica.Workspace)
+	require.Empty(t, workspaceOnly.exporter.Multica.Project)
+
 	const private = "PRIVATE-FIXTURE-CONFIG-VALUE"
 	for _, tc := range []struct {
 		input, failure string
 	}{
 		{"null", "exporter configuration must be a mapping"},
 		{"{}", "multica.workspace is required"},
-		{"{multica: {workspace: fixture-workspace}}", "multica.project is required"},
 		{"{multica: null}", "exporter.multica must be a mapping"},
 		{"{multica: {workspace: null}}", "non-null values"},
 		{"{interval: null}", "must not contain null"},
