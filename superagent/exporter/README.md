@@ -9,14 +9,20 @@ subscriptions.
 ## Configure and run
 
 Copy [config.example.json](config.example.json). Set `coreEndpoint` and point
-`operatorTokenFile` to the Core instance's private `credentials/admin.token`
-file. Set a stable `coreId` unique to the Core deployment. Card markers include
-this ID. Use a Core release that supports Issue/Ticket change lists.
+`operatorTokenFile` to that Core's private `credentials/admin.token` file.
+Use a Core release that supports Issue/Ticket change lists.
 
-Set `multica.serverUrl`, `multica.workspace`, and `multica.project` for the
-destination. The project accepts a UUID or a unique title in the workspace.
-An empty `multica.profile` selects the CLI's base profile. To use a named
-profile, set its exact name. Authenticate the profile with the Multica CLI.
+Set `multica.workspace` to a workspace UUID or slug. Set `multica.project`
+to a project UUID or a unique title in that workspace. Sign in to the
+intended server with the Multica CLI as the operating system user who runs
+the exporter. Use `multica config show` and `multica auth status` to check
+the CLI's saved server and session.
+
+Omit `multica.profile` to use the CLI's default profile selection. To select a
+named profile, set its exact name and use `multica --profile NAME` for the
+checks above. The exporter does not supply a server flag or inherit
+`MULTICA_*` environment overrides and agent context. It does not log in for
+you.
 
 `issueCreatedAtFrom` selects Issues created at or after the given RFC 3339
 timestamp. Tickets inherit their Issue's scope. Omit the field to include
@@ -33,14 +39,15 @@ with per-object backoff. Stop it with `SIGINT` or `SIGTERM`. The `--once` comman
 returns a nonzero status if a scan fails or candidates remain pending.
 
 Use one exporter instance and one SQLite `stateFile` per Core deployment.
-The process locks this file and binds it to the Core endpoint and ID, the
-resolved Multica target, and the Issue scope. Keep the database across
-restarts. Coordinate changes to the destination with the Core metadata
-before moving a source to another project.
+The process locks this file and binds it to the Core endpoint, the resolved
+Multica server, workspace, and project, and the Issue scope. Keep the
+database across restarts. Stop the exporter before changing the CLI profile
+or server. To change the source or destination, review the existing Core
+metadata and pending writes before using another state file.
 
 ## Enable Report notes
 
-Set `multica.noteSupportVerified` only after confirming that the configured
+Set `multica.noteSupportVerified` only after confirming that the CLI profile's
 server handles `/note` before it dispatches mentions or assignee work. The
 exporter also checks the CLI build for the verified stdin behavior. If
 either check is missing, it leaves Reports pending and continues to
@@ -49,8 +56,10 @@ reconcile other cards.
 The exporter publishes Reports in Core order. `meta.multica.issueId` stores the
 card ID on each Core Issue or Ticket. A Ticket can also have
 `meta.multica.lastPublishedReportId`. A replacement child card starts its
-Report history from the beginning. The exporter checks exact markers to
-recover card or note writes with an uncertain result.
+Report history from the beginning. The exporter recovers an uncertain card
+create only by the marker for that specific persisted attempt. A source ID alone cannot identify a card
+when multiple Core deployments export to the same project. Note recovery
+checks the exact Report marker on the bound Ticket card.
 
 ## Recover a pending write
 
@@ -61,4 +70,4 @@ project, the card or note, and the writer's access. Restoring access lets the
 exporter resume recovery on its next retry.
 
 See the [upgrade guide](../../docs/upgrading.md#upgrade-the-superagent-exporter)
-to move from the old Topic/Issue exporter without changing its files or cards.
+for both the existing Issue/Ticket exporter and the older Topic/Issue exporter.

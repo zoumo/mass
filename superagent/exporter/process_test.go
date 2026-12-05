@@ -69,14 +69,13 @@ func newExportProcess(t *testing.T) *exportProcess {
 		admin: strings.TrimSpace(string(token)), source: db,
 	}
 	f.config = DefaultConfig()
-	f.config.CoreID = "fresh-core"
 	f.config.OperatorTokenFile = adminPath
 	f.config.StateFile = filepath.Join(dir, "state.sqlite")
 	f.config.IssueCreatedAtFrom = "2026-01-01T00:00:00Z"
 	f.config.PageSize = 1
 	f.config.Multica = mirror.Config{
-		Binary: mockCLI, ServerURL: "https://multica.example.test",
-		Workspace: "fixture", Project: "mass", NoteSupportVerified: true,
+		Binary:    mockCLI,
+		Workspace: "fixture", Project: "Sample Project", NoteSupportVerified: true,
 	}
 
 	initial.Stop(t, false)
@@ -177,7 +176,8 @@ func (f *exportProcess) run(t *testing.T, want ...string) fixtureMultica {
 	require.NoError(t, os.WriteFile(f.configPath, raw, 0o600))
 
 	cmd := exec.CommandContext(t.Context(), f.binary, "run", "--config", f.configPath, "--once")
-	cmd.Env = append(os.Environ(), fixtureCLIEnv+"="+f.multicaPath, "GORACE=atexit_sleep_ms=0")
+	cmd.Env = append(os.Environ(), fixtureCLIEnv+"="+f.multicaPath, "GORACE=atexit_sleep_ms=0",
+		"MULTICA_SERVER_URL=https://ignored.example.test", "MULTICA_TASK_ID=ignored")
 	output, err := cmd.CombinedOutput()
 	if len(want) == 0 {
 		require.NoError(t, err, "%s", output)
@@ -273,10 +273,14 @@ func TestExporterProcessRecovery(t *testing.T) {
 	}
 	blocked := &fixtureCard{
 		ID: testBlockedCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID,
-		Description: "<!-- superagent-export:" + mirror.SourceKey(f.config.CoreID, IssueCandidate, blockedIssue.ID) + " -->",
+		Description: "<!-- superagent-export:" + "issue-ticket-v1/previous-core/issue/" + blockedIssue.ID + " -->",
+	}
+	sameSource := &fixtureCard{
+		ID: testSameSourceCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID, Title: "Other Core: Ticket two", Status: "done",
+		Description: "<!-- superagent-export:" + mirror.SourceKey(TicketCandidate, fixtureSecond) + " -->\n<!-- superagent-create:other-attempt -->",
 	}
 	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{
-		Cards:  map[string]*fixtureCard{testLegacyCard: legacy, testBlockedCard: blocked},
+		Cards:  map[string]*fixtureCard{testLegacyCard: legacy, testBlockedCard: blocked, testSameSourceCard: sameSource},
 		Denied: testBlockedCard, LoseCreate: "Ticket two", LoseComment: true,
 	}))
 
@@ -298,7 +302,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 			before, err := os.ReadFile(path)
 			require.NoError(t, err)
 			f.config.StateFile = path
-			state := f.run(t, "unsupported exporter state", "new stateFile and coreId")
+			state := f.run(t, "unsupported exporter state", "new stateFile")
 			require.Empty(t, state.Calls)
 			require.Equal(t, legacy, state.Cards[testLegacyCard])
 			after, err := os.ReadFile(path)
@@ -306,6 +310,19 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 			require.Equal(t, before, after)
 			require.NoFileExists(t, path+".lock")
 		}
+	})
+
+	t.Run("unavailable login stops before writes", func(t *testing.T) {
+		state, err := loadMulticaFixture(f.multicaPath)
+		require.NoError(t, err)
+		state.NotLoggedIn = true
+		require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+		after := f.run(t, "prepare Multica target", "multica auth status")
+		require.Equal(t, state.Cards, after.Cards)
+		require.Len(t, after.Calls, 1)
+		require.NoFileExists(t, f.config.StateFile)
+		state.NotLoggedIn = false
+		require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	})
 
 	state := f.run(t, "publish_report", "create_card", "parent_pending", "multica_command")
@@ -322,7 +339,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	f.checkBinding(t, secondKey, "", "")
 	f.checkBinding(t, blockedIssue, testBlockedCard, "")
 	f.checkBinding(t, CandidateKey{Kind: TicketCandidate, ID: fixtureOther}, "", "")
-	require.Len(t, state.Cards, 5)
+	require.Len(t, state.Cards, 6)
 
 	// Recover the committed comment and card from exact markers. Lose the
 	// first successful meta response, then settle it by a Core read on restart.
@@ -336,7 +353,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	assertReportNotes(t, first, "r1")
 	f.checkBinding(t, firstKey, first.ID, "r1")
 	f.checkBinding(t, secondKey, "", "")
-	require.Len(t, state.Cards, 5)
+	require.Len(t, state.Cards, 6)
 	state.HideFromList = ""
 	state.Cards[testBlockedCard].ProjectID = testOtherProject
 	state.Denied = ""
@@ -353,7 +370,8 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	f.retryNow(t)
 	state = f.run(t)
-	require.Len(t, state.Cards, 6)
+	require.Len(t, state.Cards, 7)
+	require.Equal(t, sameSource, state.Cards[testSameSourceCard])
 	require.Equal(t, testBlockedCard, fixtureByTitle(t, state, "Other Ticket").ParentID)
 	require.Equal(t, legacy.Assignee, state.Cards[testLegacyCard].Assignee)
 	require.Equal(t, legacy.Labels, state.Cards[testLegacyCard].Labels)
@@ -420,6 +438,16 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 		{"project", "get", testProjectID, "--output", "json"},
 	}, rerun.Calls[len(state.Calls):])
 
+	t.Run("another CLI server with the same target IDs is rejected", func(t *testing.T) {
+		switched := rerun
+		switched.Server = "https://other-multica.example.test"
+		require.NoError(t, saveMulticaFixture(f.multicaPath, switched))
+		after := f.run(t, "different Core endpoint, Multica CLI target or Issue filter")
+		require.Equal(t, rerun.Cards, after.Cards)
+		require.Len(t, after.Calls[len(rerun.Calls):], 3)
+		require.NoError(t, saveMulticaFixture(f.multicaPath, rerun))
+	})
+
 	t.Run("old card cannot be used even through stale metadata", func(t *testing.T) {
 		status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(firstKey)+"/meta/multica", f.admin,
 			multicaBinding{IssueID: testLegacyCard})
@@ -429,4 +457,94 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 		after := f.run(t, "core_binding")
 		require.Equal(t, rerun.Cards, after.Cards)
 	})
+}
+
+func TestExporterUpgradesIssueTicketState(t *testing.T) {
+	f := newExportProcess(t)
+	parentKey := CandidateKey{Kind: IssueCandidate, ID: fixtureParent}
+	firstKey := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
+	secondKey := CandidateKey{Kind: TicketCandidate, ID: fixtureSecond}
+	legacy := func(id string, key CandidateKey) *fixtureCard {
+		card := &fixtureCard{ID: id, WorkspaceID: testWorkspaceID, ProjectID: testProjectID}
+		card.Description = "<!-- superagent-export:issue-ticket-v1/previous-core/" + key.Kind + "/" + key.ID + " -->"
+		return card
+	}
+	parent := legacy(testLegacyCard, parentKey)
+	first := legacy(testBlockedCard, firstKey)
+	second := legacy(testSameSourceCard, secondKey)
+	first.ParentID = parent.ID
+	first.Notes = []fixtureComment{
+		{ID: "00000000-0000-4000-8000-000000000007", IssueID: first.ID, Content: "/note\n\n<!-- superagent-report:r1 -->\n\nReport r1"},
+		{ID: "00000000-0000-4000-8000-000000000008", IssueID: first.ID, Content: "/note\n\n<!-- superagent-report:r2 -->\n\nReport r2"},
+	}
+	for key, binding := range map[CandidateKey]multicaBinding{
+		parentKey: {IssueID: parent.ID},
+		firstKey:  {IssueID: first.ID, LastPublishedReportID: "r1"},
+	} {
+		status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(key)+"/meta/multica", f.admin, binding)
+		require.Equal(t, http.StatusNoContent, status, "%s", body)
+	}
+	state := fixtureMultica{Cards: map[string]*fixtureCard{parent.ID: parent, first.ID: first, second.ID: second}}
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+
+	db, err := sql.Open("sqlite", f.config.StateFile)
+	require.NoError(t, err)
+	// Reconstitute the v1 layout with history already scanned, an uncertain
+	// Report on a bound card, and an uncertain create.
+	_, err = db.ExecContext(t.Context(), candidateQueueSchema)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+ALTER TABLE queue_binding ADD COLUMN core_id TEXT NOT NULL DEFAULT 'previous-core';
+ALTER TABLE queue_binding RENAME COLUMN target_route TO target_instance;
+ALTER TABLE candidate DROP COLUMN create_attempt;
+PRAGMA user_version=1;
+`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+INSERT INTO queue_binding (singleton, core_endpoint, target_instance, workspace_id, project_id, issue_created_from)
+VALUES (1, ?, ?, ?, ?, ?)
+`, f.config.Endpoint(), testServerURL, testWorkspaceID, testProjectID, f.config.IssueCreatedAtFrom)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(),
+		"INSERT INTO discovery_checkpoint (kind, since) VALUES ('issue', ?), ('ticket', ?)", firstTime, firstTime)
+	require.NoError(t, err)
+	_, err = db.ExecContext(t.Context(), `
+INSERT INTO candidate (kind, source_id, version, ready_at, claim, intent_kind, intent_phase, report_id)
+VALUES ('ticket', ?, ?, 0, 'abandoned', 'report', 'result_unknown', 'r2'),
+       ('ticket', ?, ?, 0, 'abandoned', 'card', 'acknowledged', '')
+`, firstKey.ID, firstTime, secondKey.ID, firstTime)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	before, err := os.ReadFile(f.config.StateFile)
+	require.NoError(t, err)
+	otherServer := state
+	otherServer.Server = "https://other-multica.example.test"
+	require.NoError(t, saveMulticaFixture(f.multicaPath, otherServer))
+	stopped := f.run(t, "different Core endpoint, Multica CLI target or Issue filter")
+	afterMismatch, err := os.ReadFile(f.config.StateFile)
+	require.NoError(t, err)
+	require.Equal(t, before, afterMismatch, "mismatched target must not upgrade the state")
+	require.Equal(t, state.Cards, stopped.Cards)
+	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
+
+	after := f.run(t, "pre_upgrade_create_requires_review")
+	f.checkBinding(t, firstKey, first.ID, "r2")
+	f.checkBinding(t, secondKey, "", "")
+	require.Len(t, after.Cards, 3, "migration must not reset discovery")
+	require.Equal(t, second, after.Cards[second.ID], "legacy unbound same-ID card must not be adopted")
+	require.Equal(t, first.Notes, after.Cards[first.ID].Notes)
+	require.True(t, mirror.HasSourceMarker(after.Cards[first.ID].Description, mirror.SourceKey(firstKey.Kind, firstKey.ID)))
+
+	// An independently confirmed UUID in Core meta is enough to settle the
+	// old intent. Unlike guessing by marker, this is an explicit binding.
+	status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(secondKey)+"/meta/multica", f.admin, multicaBinding{IssueID: second.ID})
+	require.Equal(t, http.StatusNoContent, status, "%s", body)
+	f.retryNow(t)
+	settled := f.run(t)
+	f.checkBinding(t, secondKey, second.ID, "")
+	require.Len(t, settled.Cards, 3)
+	require.Equal(t, parent.ID, settled.Cards[second.ID].ParentID)
+	require.Equal(t, first.Notes, settled.Cards[first.ID].Notes)
+	require.True(t, mirror.HasSourceMarker(settled.Cards[second.ID].Description, mirror.SourceKey(secondKey.Kind, secondKey.ID)))
 }

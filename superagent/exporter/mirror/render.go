@@ -83,13 +83,12 @@ type Card struct {
 }
 
 type Renderer struct {
-	CoreID        string
 	DetailBaseURL string
 }
 
 // SourceKey uses a distinct namespace for the Issue/Ticket model.
-func SourceKey(coreID, kind, id string) string {
-	return "issue-ticket-v1/" + url.PathEscape(coreID) + "/" + kind + "/" + url.PathEscape(id)
+func SourceKey(kind, id string) string {
+	return "issue-ticket-v2/" + kind + "/" + url.PathEscape(id)
 }
 
 func cardMarker(key string) string {
@@ -100,6 +99,38 @@ func cardMarker(key string) string {
 func HasSourceMarker(description, key string) bool {
 	line, _, _ := strings.Cut(description, "\n")
 	return line == cardMarker(key)
+}
+
+// HasBoundSourceMarker also accepts the 08 format, but only after the caller
+// has fetched the card UUID already stored in Core meta.
+func HasBoundSourceMarker(description, key string) bool {
+	if HasSourceMarker(description, key) {
+		return true
+	}
+	line, _, _ := strings.Cut(description, "\n")
+	legacy, ok := strings.CutPrefix(line, "<!-- superagent-export:issue-ticket-v1/")
+	instance, suffix, split := strings.Cut(legacy, "/")
+	resource, current := strings.CutPrefix(key, "issue-ticket-v2/")
+	decoded, err := url.PathUnescape(instance)
+	return ok && split && current && decoded != "" && err == nil &&
+		url.PathEscape(decoded) == instance && suffix == resource+" -->"
+}
+
+func createMarker(attempt string) string {
+	return "<!-- superagent-create:" + attempt + " -->"
+}
+
+func (c Card) ForCreate(attempt string) Card {
+	first, rest, _ := strings.Cut(c.Description, "\n")
+	c.Description = first + "\n" + createMarker(attempt) + "\n" +
+		bounded(rest, cardBodyLimit-len(first)-len(createMarker(attempt))-2, "\n\n[正文已截断]\n")
+	return c
+}
+
+func hasCreateMarker(description, key, attempt string) bool {
+	_, rest, _ := strings.Cut(description, "\n")
+	second, _, _ := strings.Cut(rest, "\n")
+	return attempt != "" && HasSourceMarker(description, key) && second == createMarker(attempt)
 }
 
 func reportMarker(reportID string) string {
@@ -156,14 +187,14 @@ func (r Renderer) Ticket(ticket Ticket, parentID string) (Card, error) {
 }
 
 func (r Renderer) card(kind string, source Resource, parent string) (Card, *strings.Builder, error) {
-	if r.CoreID == "" || source.ID == "" {
-		return Card{}, nil, errors.New("render card requires source instance and ID")
+	if source.ID == "" {
+		return Card{}, nil, errors.New("render card requires source ID")
 	}
 	status, err := targetStatus(source.Status)
 	if err != nil {
 		return Card{}, nil, err
 	}
-	key := SourceKey(r.CoreID, kind, source.ID)
+	key := SourceKey(kind, source.ID)
 	title := strings.Join(strings.Fields(safeMarkdown(source.Title)), " ")
 	if title == "" {
 		title = safeMarkdown(source.ID)

@@ -15,12 +15,13 @@ const (
 )
 
 // WriteIntent is scoped to one candidate and, for a report, to the current
-// binding in Core meta. The card marker is derived from the bound Core ID and
-// candidate key. No Multica identifiers are persisted here.
+// binding in Core meta. The create attempt identifies one card write, not a
+// Core instance or a Multica card. An empty attempt can be read from v1 state.
 type WriteIntent struct {
-	Kind     string
-	Phase    string
-	ReportID string
+	Kind          string
+	Phase         string
+	ReportID      string
+	CreateAttempt string
 }
 
 // SetIntent compares the claim's current intent and persists the next phase.
@@ -37,11 +38,11 @@ func (q *CandidateQueue) SetIntent(ctx context.Context, claim *CandidateClaim, n
 		return errors.New("invalid candidate intent transition")
 	}
 	result, err := q.db.ExecContext(ctx, `
-UPDATE candidate SET intent_kind = ?, intent_phase = ?, report_id = ?
+UPDATE candidate SET intent_kind = ?, intent_phase = ?, report_id = ?, create_attempt = ?
 WHERE kind = ? AND source_id = ? AND claim = ? AND claim <> ''
-  AND intent_kind = ? AND intent_phase = ? AND report_id = ?`,
-		next.Kind, next.Phase, next.ReportID, claim.Kind, claim.ID, claim.token,
-		current.Kind, current.Phase, current.ReportID)
+  AND intent_kind = ? AND intent_phase = ? AND report_id = ? AND create_attempt = ?`,
+		next.Kind, next.Phase, next.ReportID, next.CreateAttempt, claim.Kind, claim.ID, claim.token,
+		current.Kind, current.Phase, current.ReportID, current.CreateAttempt)
 	if err := requireCandidateClaim(result, err); err != nil {
 		return err
 	}
@@ -56,8 +57,8 @@ func (i WriteIntent) validFor(candidateKind string) bool {
 	if i.Phase != IntentPrepared && i.Phase != IntentResultUnknown && i.Phase != IntentAcknowledged {
 		return false
 	}
-	return (i.Kind == CardWrite && i.ReportID == "") ||
-		(i.Kind == ReportWrite && candidateKind == TicketCandidate && i.ReportID != "")
+	return (i.Kind == CardWrite && i.ReportID == "" && i.CreateAttempt != "") ||
+		(i.Kind == ReportWrite && i.CreateAttempt == "" && candidateKind == TicketCandidate && i.ReportID != "")
 }
 
 func intentTransition(current, next WriteIntent) bool {
@@ -67,7 +68,7 @@ func intentTransition(current, next WriteIntent) bool {
 	if current == (WriteIntent{}) {
 		return next.Phase == IntentPrepared
 	}
-	if current.Kind != next.Kind || current.ReportID != next.ReportID {
+	if current.Kind != next.Kind || current.ReportID != next.ReportID || current.CreateAttempt != next.CreateAttempt {
 		return false
 	}
 	switch current.Phase {
