@@ -3,6 +3,7 @@ package exporter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
@@ -66,16 +67,16 @@ func Run(ctx context.Context, config Config, once bool) error {
 			return nil
 		}
 		if once {
-			return atStage("prepare_target", err)
+			return fmt.Errorf("prepare Multica target: %w", err)
 		}
-		slog.Warn("Multica target unavailable", "category", failureCategory(err), "retry_in", interval)
+		slog.Warn("Multica target unavailable", "error", err, "retry_in", interval)
 		if !wait(ctx, interval) {
 			return nil
 		}
 	}
 
 	queue, err := OpenCandidateQueue(ctx, config.StateFile, QueueBinding{
-		CoreID: config.CoreID, CoreEndpoint: config.Endpoint(), TargetInstance: config.Multica.ServerURL,
+		CoreEndpoint: config.Endpoint(), TargetRoute: target.RouteFingerprint,
 		WorkspaceID: target.WorkspaceID, ProjectID: target.ProjectID, IssueCreatedAtFrom: config.IssueCreatedAtFrom,
 	})
 	if err != nil {
@@ -88,7 +89,7 @@ func Run(ctx context.Context, config Config, once bool) error {
 	}
 	reconcile := &reconciler{
 		queue: queue, core: client, remote: remote, from: discovery.from, pageSize: config.PageSize,
-		render: mirror.Renderer{CoreID: config.CoreID, DetailBaseURL: config.Endpoint()},
+		render: mirror.Renderer{DetailBaseURL: config.Endpoint()},
 	}
 
 	for {

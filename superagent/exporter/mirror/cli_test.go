@@ -31,6 +31,14 @@ type cliStep struct {
 
 func sequence(t *testing.T, steps ...cliStep) func(context.Context, string, []string, string) ([]byte, []byte, error) {
 	t.Helper()
+	var commands []cliStep
+	for _, step := range steps {
+		if slices.Contains(step.args, "issue") {
+			commands = append(commands, routeStep())
+		}
+		commands = append(commands, step)
+	}
+	steps = commands
 	index := 0
 	t.Cleanup(func() { require.Equal(t, len(steps), index) })
 	return func(_ context.Context, binary string, args []string, stdin string) ([]byte, []byte, error) {
@@ -45,13 +53,20 @@ func sequence(t *testing.T, steps ...cliStep) func(context.Context, string, []st
 	}
 }
 
+func routeStep() cliStep {
+	return cliStep{
+		args:   []string{"--debug", "--profile", "exporter", "config", "show"},
+		output: "server_url: " + testServer + "\n",
+	}
+}
+
 func scoped(args ...string) []string {
-	return append([]string{"--debug", "--profile", "exporter", "--server-url", testServer, "--workspace-id", workspaceID}, args...)
+	return append([]string{"--debug", "--profile", "exporter", "--workspace-id", workspaceID}, args...)
 }
 
 func fixtureCLI() *CLI {
-	cli := NewCLI(Config{Profile: "exporter", ServerURL: testServer, Workspace: "workspace", Project: "project"})
-	cli.target = Target{WorkspaceID: workspaceID, ProjectID: projectID}
+	cli := NewCLI(Config{Profile: "exporter", Workspace: "workspace", Project: "project"})
+	cli.target = Target{WorkspaceID: workspaceID, ProjectID: projectID, RouteFingerprint: RouteFingerprint(testServer)}
 	return cli
 }
 
@@ -77,7 +92,8 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 			cli := fixtureCLI()
 			cli.config.NoteSupportVerified = tc.attested
 			steps := []cliStep{
-				{args: []string{"--debug", "--profile", "exporter", "--server-url", testServer, "workspace", "get", "workspace", "--output", "json"}, output: fmt.Sprintf(`{"id":%q}`, workspaceID)},
+				routeStep(),
+				{args: []string{"--debug", "--profile", "exporter", "workspace", "get", "workspace", "--output", "json"}, output: fmt.Sprintf(`{"id":%q}`, workspaceID)},
 				{args: scoped("project", "list", "--output", "json"), output: fmt.Sprintf(`[{"id":%q,"title":"Project"}]`, projectID)},
 				projectStep(),
 			}
@@ -87,7 +103,7 @@ func TestCLICardPrepareCanVerifyNoteCapability(t *testing.T) {
 			cli.run = sequence(t, steps...)
 			target, err := cli.Prepare(t.Context())
 			require.NoError(t, err)
-			require.Equal(t, Target{WorkspaceID: workspaceID, ProjectID: projectID}, target)
+			require.Equal(t, Target{WorkspaceID: workspaceID, ProjectID: projectID, RouteFingerprint: RouteFingerprint(testServer)}, target)
 			require.Equal(t, tc.allowed, cli.SilentNotesAvailable())
 			if !tc.allowed {
 				_, err = cli.AddReport(t.Context(), cardID, Report{ID: "report-a"})
@@ -120,7 +136,8 @@ func TestCLICardCreateAndUpdateTrustIdentityReceipts(t *testing.T) {
 }
 
 func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
-	key := SourceKey("mass", "issue", "a")
+	key := SourceKey("issue", "a")
+	const attempt = "create-attempt"
 	list := func(offset string) []string {
 		return scoped("issue", "list", "--project", projectID, "--limit", "100", "--sort", "created_at", "--direction", "asc", "--offset", offset, "--output", "json")
 	}
@@ -128,7 +145,7 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 		return fmt.Sprintf(`{"id":%q,"workspace_id":%q,"project_id":%q,"description":%q,"metadata":{%s}}`, id, workspaceID, projectID, description, legacy)
 	}
 	unrelated := card(otherID, "quote\n"+cardMarker(key), "")
-	byMarker := card(cardID, cardMarker(key)+"\n", "")
+	byMarker := card(cardID, cardMarker(key)+"\n"+createMarker(attempt)+"\n", "")
 	legacy := card(otherID, cardMarker("mass/issue/a"), fmt.Sprintf(`"superagent_export_key":%q`, key))
 	for _, tc := range []struct {
 		name   string
@@ -139,7 +156,9 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 		{name: "marker", second: byMarker},
 		{name: "old marker and legacy metadata", second: legacy, absent: true},
 		{name: "new marker beside old card", second: byMarker + "," + legacy},
-		{name: "multiple distinct cards", second: byMarker + "," + card(parentID, cardMarker(key), ""), want: ErrAmbiguous},
+		{name: "same source ID different attempt", second: card(otherID, cardMarker(key)+"\n"+createMarker("other"), ""), absent: true},
+		{name: "same source ID without attempt", second: card(otherID, cardMarker(key), ""), absent: true},
+		{name: "multiple distinct cards", second: byMarker + "," + card(parentID, cardMarker(key)+"\n"+createMarker(attempt), ""), want: ErrAmbiguous},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cli := fixtureCLI()
@@ -147,7 +166,7 @@ func TestCLICardFindChecksExactIdentityAcrossPages(t *testing.T) {
 				cliStep{args: list("0"), output: `{"issues":[` + unrelated + `],"has_more":true}`},
 				cliStep{args: list("1"), output: `{"issues":[` + tc.second + `],"has_more":false}`},
 			)
-			result, err := cli.Find(t.Context(), key)
+			result, err := cli.Find(t.Context(), key, attempt)
 			if tc.want != nil {
 				require.ErrorIs(t, err, tc.want)
 				return
@@ -258,4 +277,30 @@ func TestCLIReportFindPagesExactRootNotes(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestCLIDefaultProfileAndAuthFailure(t *testing.T) {
+	cli := NewCLI(Config{Workspace: workspaceID, Project: projectID})
+	cli.run = sequence(t,
+		cliStep{args: []string{"--debug", "config", "show"}, output: "server_url: " + testServer},
+		cliStep{
+			args:   []string{"--debug", "workspace", "get", workspaceID, "--output", "json"},
+			stderr: "Not authenticated. Synthetic sensitive value.",
+			err:    errors.New("exit 1"),
+		},
+	)
+	_, err := cli.Prepare(t.Context())
+	require.ErrorIs(t, err, ErrTarget)
+	require.ErrorContains(t, err, "multica auth status")
+	require.NotContains(t, err.Error(), "Synthetic sensitive value")
+}
+
+func TestCLIRefusesWriteAfterRouteChange(t *testing.T) {
+	cli := fixtureCLI()
+	cli.silentNote = true
+	step := routeStep()
+	step.output = "server_url: https://different.example.test"
+	cli.run = sequence(t, step)
+	_, err := cli.AddReport(t.Context(), cardID, Report{ID: "report-one"})
+	require.ErrorIs(t, err, ErrCLIRoute)
 }

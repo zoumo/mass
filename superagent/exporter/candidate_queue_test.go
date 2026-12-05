@@ -11,7 +11,7 @@ import (
 
 func discoveryTestBinding() QueueBinding {
 	return QueueBinding{
-		CoreID: "source", CoreEndpoint: "http://core.example", TargetInstance: "https://multica.example",
+		CoreEndpoint: "http://core.example", TargetRoute: "example-route",
 		WorkspaceID: "workspace", ProjectID: "project",
 	}
 }
@@ -143,7 +143,7 @@ func TestCandidateQueueConcurrentClaims(t *testing.T) {
 }
 
 func TestCandidateQueueIntentRecovery(t *testing.T) {
-	for _, write := range []WriteIntent{{Kind: CardWrite}, {Kind: ReportWrite, ReportID: "report-1"}} {
+	for _, write := range []WriteIntent{{Kind: CardWrite, CreateAttempt: "attempt"}, {Kind: ReportWrite, ReportID: "report-1"}} {
 		t.Run(write.Kind, func(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "exporter.sqlite")
@@ -197,9 +197,8 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 	require.NoError(t, queue.Close())
 
 	mutations := map[string]func(*QueueBinding){
-		"source":          func(b *QueueBinding) { b.CoreID = "other" },
 		"source endpoint": func(b *QueueBinding) { b.CoreEndpoint = "https://other-core.example" },
-		"target endpoint": func(b *QueueBinding) { b.TargetInstance = "https://other-multica.example" },
+		"target endpoint": func(b *QueueBinding) { b.TargetRoute = "other-route" },
 		"workspace":       func(b *QueueBinding) { b.WorkspaceID = "other" },
 		"project":         func(b *QueueBinding) { b.ProjectID = "other" },
 		"filter":          func(b *QueueBinding) { b.IssueCreatedAtFrom = "2026-12-04T00:00:00Z" },
@@ -209,7 +208,7 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 			different := binding
 			mutate(&different)
 			_, err := OpenCandidateQueue(t.Context(), path, different)
-			require.ErrorContains(t, err, "different source, target or Issue filter")
+			require.ErrorIs(t, err, errQueueBinding)
 		})
 	}
 }

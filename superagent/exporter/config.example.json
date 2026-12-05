@@ -1,17 +1,14 @@
 {
   "coreEndpoint": "http://127.0.0.1:24370",
   "operatorTokenFile": "/path/to/core/data/credentials/admin.token",
-  "coreId": "mass-issue-ticket-installation-1",
   "issueCreatedAtFrom": "2026-12-01T00:00:00+08:00",
-  "stateFile": "/path/to/issue-ticket-exporter/state.sqlite",
+  "stateFile": "/path/to/exporter/state.sqlite",
   "interval": "1m",
   "pageSize": 50,
   "multica": {
     "binary": "multica",
-    "profile": "",
-    "serverUrl": "https://antmultica.alipay.com",
-    "workspace": "zoumo-zj",
-    "project": "mass",
+    "workspace": "example-workspace",
+    "project": "Example Project",
     "noteSupportVerified": false
   }
 }

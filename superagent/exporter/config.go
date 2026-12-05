@@ -16,7 +16,6 @@ import (
 type Config struct {
 	CoreEndpoint       string        `json:"coreEndpoint,omitempty"`
 	OperatorTokenFile  string        `json:"operatorTokenFile,omitempty"`
-	CoreID             string        `json:"coreId,omitempty"`
 	IssueCreatedAtFrom string        `json:"issueCreatedAtFrom,omitempty"`
 	StateFile          string        `json:"stateFile,omitempty"`
 	Interval           string        `json:"interval,omitempty"`
@@ -30,12 +29,7 @@ func DefaultConfig() Config {
 		StateFile:    "~/.local/state/superagent-exporter/state.sqlite",
 		Interval:     "1m",
 		PageSize:     50,
-		Multica: mirror.Config{
-			Binary:    "multica",
-			ServerURL: "https://antmultica.alipay.com",
-			Workspace: "zoumo-zj",
-			Project:   "mass",
-		},
+		Multica:      mirror.Config{Binary: "multica"},
 	}
 }
 
@@ -50,10 +44,8 @@ func LoadConfig(path string) (Config, error) {
 		if err := json.Unmarshal(raw, &fields); err != nil {
 			return Config{}, err
 		}
-		for key := range fields {
-			if strings.EqualFold(key, "legacyStateFile") || strings.EqualFold(key, "topicCreatedAtFrom") {
-				return Config{}, errOldState
-			}
+		if err := checkConfigFields(fields); err != nil {
+			return Config{}, err
 		}
 		if err := json.Unmarshal(raw, &config); err != nil {
 			return Config{}, err
@@ -73,20 +65,43 @@ func LoadConfig(path string) (Config, error) {
 	return config, nil
 }
 
+func checkConfigFields(fields map[string]json.RawMessage) error {
+	for key := range fields {
+		switch strings.ToLower(key) {
+		case "legacystatefile", "topiccreatedatfrom":
+			return errOldState
+		}
+	}
+	for key, raw := range fields {
+		if strings.EqualFold(key, "coreId") {
+			return errors.New("remove coreId from exporter configuration and follow the exporter upgrade guide")
+		}
+		if !strings.EqualFold(key, "multica") {
+			continue
+		}
+		var multica map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &multica); err != nil {
+			return err
+		}
+		for name := range multica {
+			if strings.EqualFold(name, "serverUrl") {
+				return errors.New("remove multica.serverUrl and sign in to the intended server with the Multica CLI")
+			}
+		}
+	}
+	return nil
+}
+
 func (c Config) Validate() error {
 	switch {
 	case !validEndpoint(c.CoreEndpoint):
 		return errors.New("coreEndpoint must be an HTTP(S) URL without credentials, query, or fragment")
 	case strings.TrimSpace(c.OperatorTokenFile) == "":
 		return errors.New("operatorTokenFile is required")
-	case strings.TrimSpace(c.CoreID) == "":
-		return errors.New("coreId is required")
 	case strings.TrimSpace(c.StateFile) == "":
 		return errors.New("stateFile is required")
 	case strings.TrimSpace(c.Multica.Binary) == "":
 		return errors.New("multica.binary is required")
-	case !validEndpoint(c.Multica.ServerURL):
-		return errors.New("multica.serverUrl must be an HTTP(S) URL without credentials, query, or fragment")
 	case strings.TrimSpace(c.Multica.Workspace) == "":
 		return errors.New("multica.workspace is required")
 	case strings.TrimSpace(c.Multica.Project) == "":

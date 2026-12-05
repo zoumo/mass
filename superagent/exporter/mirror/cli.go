@@ -3,9 +3,11 @@ package mirror
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -18,6 +20,7 @@ var (
 	ErrCardMissing            = errors.New("card does not exist")
 	ErrAmbiguous              = errors.New("multiple Multica objects have the same source identity")
 	ErrTarget                 = errors.New("target could not be confirmed")
+	ErrCLIRoute               = errors.New("server unavailable or changed in the Multica CLI. Check the selected profile with multica config show and restart")
 	ErrCommand                = errors.New("command failed")
 	ErrReceipt                = errors.New("invalid Multica receipt")
 	ErrSilentNotesUnavailable = errors.New("silent notes are unverified")
@@ -26,18 +29,18 @@ var (
 type Config struct {
 	Binary    string `json:"binary,omitempty"`
 	Profile   string `json:"profile,omitempty"`
-	ServerURL string `json:"serverUrl,omitempty"`
 	Workspace string `json:"workspace,omitempty"`
 	Project   string `json:"project,omitempty"`
 
-	// NoteSupportVerified attests that this ServerURL implements /note before
+	// NoteSupportVerified attests that the CLI profile's server implements /note before
 	// mention and assignee dispatch. A CLI version alone cannot attest a server.
 	NoteSupportVerified bool `json:"noteSupportVerified,omitempty"`
 }
 
 type Target struct {
-	WorkspaceID string `json:"workspaceId"`
-	ProjectID   string `json:"projectId"`
+	WorkspaceID      string `json:"workspaceId"`
+	ProjectID        string `json:"projectId"`
+	RouteFingerprint string `json:"-"`
 }
 
 type RemoteCard struct {
@@ -71,7 +74,8 @@ func runCLI(ctx context.Context, binary string, args []string, stdin string) ([]
 	var stderr bytes.Buffer
 	command.Stderr = &stderr
 	// Export writes are standalone operations, even when the exporter was started
-	// inside an agent runtime. Clear its request identity and task context.
+	// inside an agent runtime. Use the CLI account on disk without inherited
+	// routing overrides, request identity or task context.
 	inherited := command.Environ()
 	command.Env = make([]string, 0, len(inherited))
 	for _, entry := range inherited {
@@ -87,31 +91,78 @@ func runCLI(ctx context.Context, binary string, args []string, stdin string) ([]
 	return stdout, stderr.Bytes(), err
 }
 
+// RouteFingerprint compares CLI routing without storing the server URL.
+func RouteFingerprint(raw string) string {
+	raw = strings.TrimRight(raw, "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
+}
+
+func (m *CLI) flags() []string {
+	flags := []string{"--debug"}
+	if m.config.Profile != "" {
+		flags = append(flags, "--profile", m.config.Profile)
+	}
+	return flags
+}
+
+func (m *CLI) readRoute(ctx context.Context) (string, error) {
+	out, _, err := m.run(ctx, m.config.Binary, append(m.flags(), "config", "show"), "")
+	if err != nil {
+		return "", ErrCLIRoute
+	}
+	var fingerprint string
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if raw, ok := strings.CutPrefix(line, "server_url:"); ok {
+			if fingerprint != "" {
+				return "", ErrCLIRoute
+			}
+			fingerprint = RouteFingerprint(strings.TrimSpace(raw))
+			if fingerprint == "" {
+				return "", ErrCLIRoute
+			}
+		}
+	}
+	if fingerprint == "" {
+		return "", ErrCLIRoute
+	}
+	return fingerprint, nil
+}
+
 func (m *CLI) Prepare(ctx context.Context) (Target, error) {
 	m.target = Target{}
 	m.silentNote = false
+	route, err := m.readRoute(ctx)
+	if err != nil {
+		return Target{}, err
+	}
 	var workspace struct {
 		ID string `json:"id"`
 	}
 	if _, err := m.request(ctx, &workspace, "", "workspace", "get", m.config.Workspace, "--output", "json"); err != nil {
-		return Target{}, fmt.Errorf("%w: resolve workspace: %w", ErrTarget, err)
+		return Target{}, fmt.Errorf("%w: cannot read Multica workspace; verify multica auth status for the selected profile, sign in if needed, and check multica.workspace: %w", ErrTarget, err)
 	}
-	if !fullUUID(workspace.ID) {
-		return Target{}, ErrTarget
+	if !fullUUID(workspace.ID) || (fullUUID(m.config.Workspace) && !strings.EqualFold(workspace.ID, m.config.Workspace)) {
+		return Target{}, fmt.Errorf("%w: check multica.workspace", ErrTarget)
 	}
 	m.target.WorkspaceID = workspace.ID
 
 	projectID, err := m.resolveProject(ctx)
 	if err != nil {
 		m.target = Target{}
-		return Target{}, err
+		return Target{}, fmt.Errorf("check multica.project in the selected workspace: %w", err)
 	}
 	m.target.ProjectID = projectID
 	if err := m.confirmProject(ctx); err != nil {
 		m.target = Target{}
-		return Target{}, err
+		return Target{}, fmt.Errorf("verify project access in the selected workspace: %w", err)
 	}
-	if m.config.NoteSupportVerified && m.config.ServerURL != "" {
+	m.target.RouteFingerprint = route
+	if m.config.NoteSupportVerified {
 		raw, _, versionErr := m.run(ctx, m.config.Binary, []string{"version"}, "")
 		// This client build has the verified --content-stdin path. A different
 		// build requires checking that it still preserves the first token.
@@ -160,9 +211,10 @@ func (m *CLI) confirmProject(ctx context.Context) error {
 	return nil
 }
 
-// Find scans the prepared project for an exact first-line marker. A nil result leaves any unresolved create intent for the caller to keep.
-func (m *CLI) Find(ctx context.Context, key string) (*RemoteCard, error) {
-	if m.target.ProjectID == "" || key == "" {
+// Find scans the prepared project for the source and this create attempt.
+// A nil result leaves the intent unresolved.
+func (m *CLI) Find(ctx context.Context, key, attempt string) (*RemoteCard, error) {
+	if m.target.ProjectID == "" || key == "" || attempt == "" {
 		return nil, ErrTarget
 	}
 	var match *RemoteCard
@@ -180,7 +232,7 @@ func (m *CLI) Find(ctx context.Context, key string) (*RemoteCard, error) {
 		}
 		for i := range page.Issues {
 			card := &page.Issues[i]
-			if !HasSourceMarker(card.Description, key) {
+			if !hasCreateMarker(card.Description, key, attempt) {
 				continue
 			}
 			if !m.inTarget(card) {
@@ -284,10 +336,15 @@ func (m *CLI) inTarget(card *RemoteCard) bool {
 }
 
 func (m *CLI) request(ctx context.Context, out any, stdin string, args ...string) ([]byte, error) {
-	flags := []string{"--debug", "--profile", m.config.Profile}
-	if m.config.ServerURL != "" {
-		flags = append(flags, "--server-url", m.config.ServerURL)
+	// An operator can change CLI routing between separate subprocesses.
+	// Never update a card, recover an intent, or post a note after a detected change.
+	if args[0] == "issue" {
+		route, err := m.readRoute(ctx)
+		if err != nil || route != m.target.RouteFingerprint {
+			return nil, ErrCLIRoute
+		}
 	}
+	flags := m.flags()
 	if m.target.WorkspaceID != "" {
 		flags = append(flags, "--workspace-id", m.target.WorkspaceID)
 	}

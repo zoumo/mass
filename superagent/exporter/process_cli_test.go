@@ -14,12 +14,14 @@ import (
 )
 
 const (
-	fixtureCLIEnv    = "MASS_EXPORTER_TEST_MULTICA_STATE"
-	testWorkspaceID  = "00000000-0000-4000-8000-000000000001"
-	testProjectID    = "00000000-0000-4000-8000-000000000002"
-	testOtherProject = "00000000-0000-4000-8000-000000000003"
-	testLegacyCard   = "00000000-0000-4000-8000-000000000004"
-	testBlockedCard  = "00000000-0000-4000-8000-000000000005"
+	testServerURL      = "https://multica.example.test"
+	fixtureCLIEnv      = "MASS_EXPORTER_TEST_MULTICA_STATE"
+	testWorkspaceID    = "00000000-0000-4000-8000-000000000001"
+	testProjectID      = "00000000-0000-4000-8000-000000000002"
+	testOtherProject   = "00000000-0000-4000-8000-000000000003"
+	testLegacyCard     = "00000000-0000-4000-8000-000000000004"
+	testSameSourceCard = "00000000-0000-4000-8000-000000000006"
+	testBlockedCard    = "00000000-0000-4000-8000-000000000005"
 )
 
 type fixtureCard struct {
@@ -45,6 +47,8 @@ type fixtureMultica struct {
 	LoseCreate   string
 	LoseComment  bool
 	Next         int
+	Server       string
+	NotLoggedIn  bool
 }
 
 func runMulticaFixture(path string, args []string) error {
@@ -56,13 +60,23 @@ func runMulticaFixture(path string, args []string) error {
 	if err != nil {
 		return err
 	}
-	workspaceCommand := slices.Contains(args, "workspace")
-	if !slices.Contains(args, "--profile") || fixtureFlag(args, "--profile") != "" || fixtureFlag(args, "--server-url") != "https://multica.example.test" ||
-		(!workspaceCommand && fixtureFlag(args, "--workspace-id") != testWorkspaceID) {
-		return errors.New("fixture target is not scoped")
+	if slices.Contains(args, "--server-url") || slices.Contains(args, "--profile") ||
+		os.Getenv("MULTICA_SERVER_URL") != "" || os.Getenv("MULTICA_TASK_ID") != "" {
+		return errors.New("fixture CLI default routing was overridden")
 	}
-	service := args[5:]
-	if !workspaceCommand {
+	service := args[1:]
+	if slices.Equal(service, []string{"config", "show"}) {
+		server := state.Server
+		if server == "" {
+			server = testServerURL
+		}
+		_, err := fmt.Println("server_url: " + server)
+		return err
+	}
+	if service[0] != "workspace" {
+		if fixtureFlag(args, "--workspace-id") != testWorkspaceID {
+			return errors.New("fixture target is not scoped")
+		}
 		service = service[2:]
 	}
 	state.Calls = append(state.Calls, service)
@@ -100,9 +114,12 @@ func saveMulticaFixture(path string, state fixtureMultica) error {
 func (f *fixtureMultica) request(args []string, body string) (any, error) {
 	switch args[0] + " " + args[1] {
 	case "workspace get":
+		if f.NotLoggedIn {
+			return nil, errors.New("not authenticated")
+		}
 		return map[string]string{"id": testWorkspaceID}, nil
 	case "project list":
-		return []map[string]string{{"id": testProjectID, "title": "mass"}}, nil
+		return []map[string]string{{"id": testProjectID, "title": "Sample Project"}}, nil
 	case "project get":
 		return map[string]string{"id": testProjectID, "workspace_id": testWorkspaceID}, nil
 	case "issue list":

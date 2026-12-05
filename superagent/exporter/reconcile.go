@@ -2,6 +2,7 @@ package exporter
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,7 +22,7 @@ type reconcileCore interface {
 }
 
 type reconcileMirror interface {
-	Find(context.Context, string) (*mirror.RemoteCard, error)
+	Find(context.Context, string, string) (*mirror.RemoteCard, error)
 	Get(context.Context, string) (*mirror.RemoteCard, error)
 	Create(context.Context, mirror.Card) (*mirror.RemoteCard, error)
 	Update(context.Context, string, mirror.Card) (*mirror.RemoteCard, error)
@@ -56,6 +57,7 @@ func atStage(stage string, err error) error {
 
 var (
 	errParentPending = errors.New("parent reconciliation pending")
+	errLegacyCreate  = errors.New("unconfirmed pre-upgrade create; see the exporter upgrade guide")
 	errUnknownWrite  = errors.New("remote write is not confirmed")
 	errSourceRecord  = errors.New("invalid or older Core record")
 	errReportHistory = errors.New("invalid Core Report history or progress")
@@ -89,6 +91,10 @@ func failureCategory(err error) string {
 		return "parent_pending"
 	case errors.Is(err, errUnknownWrite):
 		return "unconfirmed_write"
+	case errors.Is(err, errLegacyCreate):
+		return "pre_upgrade_create_requires_review"
+	case errors.Is(err, mirror.ErrCLIRoute):
+		return "multica_cli_server_changed_or_unavailable"
 	case errors.Is(err, mirror.ErrAmbiguous):
 		return "multica_ambiguous"
 	case errors.Is(err, mirror.ErrCommand):
@@ -255,7 +261,7 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 		return "", err
 	}
 	if binding.IssueID != "" {
-		err = r.checkBoundCard(ctx, binding.IssueID, mirror.SourceKey(r.render.CoreID, key.Kind, key.ID))
+		err = r.checkBoundCard(ctx, binding.IssueID, mirror.SourceKey(key.Kind, key.ID))
 		if !errors.Is(err, mirror.ErrCardMissing) {
 			return binding.IssueID, err
 		}
@@ -268,7 +274,7 @@ func (r *reconciler) parent(ctx context.Context, sourceID string, cutoff time.Ti
 
 func (r *reconciler) checkBoundCard(ctx context.Context, id, sourceKey string) error {
 	card, err := r.remote.Get(ctx, id)
-	if err == nil && !mirror.HasSourceMarker(card.Description, sourceKey) {
+	if err == nil && !mirror.HasBoundSourceMarker(card.Description, sourceKey) {
 		return errBinding
 	}
 	return err
@@ -329,42 +335,63 @@ func (r *reconciler) reconcileCard(ctx context.Context, claim *CandidateClaim, c
 }
 
 func (r *reconciler) findOrCreate(ctx context.Context, claim *CandidateClaim, card mirror.Card, missingID string) (*mirror.RemoteCard, bool, error) {
-	if claim.Intent.Phase != IntentPrepared {
-		found, err := r.remote.Find(ctx, card.Key)
+	intent := claim.Intent
+	if intent.Kind == CardWrite && intent.CreateAttempt == "" {
+		if intent.Phase != IntentPrepared {
+			return nil, false, atStage("find_card", errLegacyCreate)
+		}
+		// v1 Prepared proves the old process never called create.
+		if err := r.queue.SetIntent(ctx, claim, WriteIntent{}); err != nil {
+			return nil, false, atStage("prepare_card", err)
+		}
+		intent = claim.Intent
+	}
+
+	if intent.Phase == IntentResultUnknown || intent.Phase == IntentAcknowledged {
+		found, err := r.remote.Find(ctx, card.Key, intent.CreateAttempt)
 		if err != nil {
 			return nil, false, atStage("find_card", err)
 		}
-		if found != nil {
-			if found.ID == missingID {
-				return nil, false, atStage("find_card", mirror.ErrAmbiguous)
-			}
-			if claim.Intent.Phase == IntentResultUnknown {
-				intent := claim.Intent
-				intent.Phase = IntentAcknowledged
-				if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
-					return nil, false, atStage("ack_card", err)
-				}
-			}
-			return found, true, nil
-		}
-		if claim.Intent.Kind != "" {
+		if found == nil {
 			return nil, false, atStage("find_card", errUnknownWrite)
 		}
-		if err := r.queue.SetIntent(ctx, claim, WriteIntent{Kind: CardWrite, Phase: IntentPrepared}); err != nil {
+		if found.ID == missingID {
+			return nil, false, atStage("find_card", mirror.ErrAmbiguous)
+		}
+		intent.Phase = IntentAcknowledged
+		if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
+			return nil, false, atStage("ack_card", err)
+		}
+		return found, true, nil
+	}
+
+	if intent.Kind == "" {
+		intent = WriteIntent{Kind: CardWrite, Phase: IntentPrepared, CreateAttempt: rand.Text()}
+		if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
 			return nil, false, atStage("prepare_card", err)
 		}
 	}
-
-	intent := WriteIntent{Kind: CardWrite, Phase: IntentResultUnknown}
+	intent.Phase = IntentResultUnknown
 	if err := r.queue.SetIntent(ctx, claim, intent); err != nil {
 		return nil, false, atStage("prepare_card", err)
 	}
-	remote, err := r.remote.Create(ctx, card)
+	remote, err := r.remote.Create(ctx, card.ForCreate(intent.CreateAttempt))
 	if err != nil {
-		return nil, false, atStage("create_card", err)
+		return nil, false, atStage("create_card", r.deferUnsent(ctx, claim, err))
 	}
 	intent.Phase = IntentAcknowledged
 	return remote, false, atStage("ack_card", r.queue.SetIntent(ctx, claim, intent))
+}
+
+// A route check failure occurs before executing the write, so this intent
+// can retry without treating the result as unknown.
+func (r *reconciler) deferUnsent(ctx context.Context, claim *CandidateClaim, err error) error {
+	if !errors.Is(err, mirror.ErrCLIRoute) {
+		return err
+	}
+	intent := claim.Intent
+	intent.Phase = IntentPrepared
+	return errors.Join(err, r.queue.SetIntent(ctx, claim, intent))
 }
 
 func (r *reconciler) enqueueChildren(ctx context.Context, issueID string, cutoff time.Time) error {
@@ -467,7 +494,7 @@ func (r *reconciler) confirmReport(ctx context.Context, claim *CandidateClaim, c
 		return atStage("prepare_report", err)
 	}
 	if _, err := r.remote.AddReport(ctx, cardID, report); err != nil {
-		return atStage("publish_report", err)
+		return atStage("publish_report", r.deferUnsent(ctx, claim, err))
 	}
 	intent.Phase = IntentAcknowledged
 	return atStage("ack_report", r.queue.SetIntent(ctx, claim, intent))

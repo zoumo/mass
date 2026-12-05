@@ -18,12 +18,12 @@ func TestRenderIssueUsesCompleteBusinessFields(t *testing.T) {
 		"pullRequests":[{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://example.test/pull/42"},{"canonicalUrl":"https://user:synthetic-pw@example.test/pull/43"},{"canonicalUrl":"https://example.test/pull/42?access%5Ftoken=sensitive"}],
 		"completion":{"reason":"验收通过","evidence":["匹配 42 条结果"],"completedAt":"2026-12-01T12:00:00Z","sessionBindingId":"private-completion"}
 	}`), &issue))
-	r := Renderer{CoreID: "legacy / ID", DetailBaseURL: "https://core.example.test/base"}
+	r := Renderer{DetailBaseURL: "https://core.example.test/base"}
 	card, err := r.Issue(issue)
 	require.NoError(t, err)
 	require.Equal(t, "产品验收", card.Title)
 	require.Equal(t, "done", card.Status)
-	require.Equal(t, "issue-ticket-v1/legacy%20%2F%20ID/issue/issue-1", card.Key)
+	require.Equal(t, "issue-ticket-v2/issue/issue-1", card.Key)
 	require.True(t, strings.HasPrefix(card.Description, cardMarker(card.Key)+"\n"))
 	for _, want := range []string{
 		"**核心描述**\n\n1. 一级范围\n2. 后续范围", "[链接](https://example.test/goal)",
@@ -50,7 +50,7 @@ func TestRenderTicketKeepsOpenBlockersAndOrderedReports(t *testing.T) {
 		"ticketSession":{"id":"private-session"},"latestRequirementsNotification":{"body":"private-event"},
 		"reports":[{"id":"report-5","goalRevision":2,"summary":"first","sessionBindingId":"private-session"},{"id":"report-4","goalRevision":3,"summary":"second"}]
 	}`), &ticket))
-	r := Renderer{CoreID: "mass", DetailBaseURL: "http://127.0.0.1:24370"}
+	r := Renderer{DetailBaseURL: "http://127.0.0.1:24370"}
 	card, err := r.Ticket(ticket, parentID)
 	require.NoError(t, err)
 	require.Equal(t, parentID, card.ParentID)
@@ -102,7 +102,7 @@ func TestRenderReportIsSilentSafeAndBounded(t *testing.T) {
 }
 
 func TestRenderCardBoundsAndStatusMapping(t *testing.T) {
-	r := Renderer{CoreID: "mass"}
+	r := Renderer{}
 	for source, want := range map[string]string{"pending": "todo", "active": "in_progress", "blocked": "blocked", "completed": "done", "canceled": "cancel" + "led"} {
 		resource := Resource{ID: "issue-1", Status: source, Title: strings.Repeat("长", 400)}
 		card, err := r.Issue(Issue{Resource: resource, Goal: strings.Repeat("文", cardBodyLimit)})
