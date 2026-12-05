@@ -1,0 +1,25 @@
+superagent/exporter/mirror/redact_cookie.go
+  s_bd15c34a931ca3::t_78730b80ea91c2 8-12,15-25,35,39,84,172
+superagent/exporter/mirror/render.go
+  s_bd15c34a931ca3::t_de6cc523f73ee7 347
+superagent/exporter/mirror/render_test.go
+  s_bd15c34a931ca3::t_0adcd44a3ead5b 168-194
+superagent/exporter/process_test.go
+  s_bd15c34a931ca3::t_17eed17eb2c671 268-272,275,282,285-295,325,332,334,340-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "88b0fb72ab83dba393502f404ef04c6c73d19e15",
+  "prompts": {},
+  "sessions": {
+    "s_bd15c34a931ca3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2415c-7983-7800-be36-2adf078ce3a4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
