@@ -192,6 +192,42 @@ func TestSafeMarkdownRedactsQuotedCookieHeadersAndJSONFragments(t *testing.T) {
 	}
 }
 
+func TestSafeMarkdownRedactsWholeCookieValues(t *testing.T) {
+	const public = "https://example.test/releases/42"
+	const link = "[Evidence](" + public + ")"
+	for _, tc := range []struct {
+		name, input string
+		kept        []string
+	}{
+		{"attached header with bare suffix", "Read \x60curl --header='Cookie: sid='" + "fixture-tail --request GET " + public + "\x60", []string{"Read \x60curl --header=", "--request GET " + public + "\x60"}},
+		{
+			"attached header with quoted and escaped suffix", `curl --header="Set-Cookie: sid="'fixture-quoted suffix'fixture-escaped\ part --header 'Accept: application/json' ` + public,
+			[]string{"curl --header=", "--header 'Accept: application/json' " + public},
+		},
+		{"header name split across fragments", `curl -H 'Set-'Cookie:\ fixture-split ` + public, []string{"curl -H", public}},
+		{
+			"detached object member", "\"Cookie\": {\n  \"sid\": \"fixture-session}\",\n  \"details\": {\"items\": [\"fixture-list\", {\"misc\": \"fixture-nested\"}]}\n},\n\"status\": 200\n\n" + link,
+			[]string{`"Cookie": "[已隐藏凭据]",`, `"status": 200`, link},
+		},
+		{
+			"detached heterogeneous array member", `"Set-Cookie": [{"value":"fixture-object"}, "fixture-string", 42], "status": 201` + "\n\n" + link,
+			[]string{`"Set-Cookie": "[已隐藏凭据]", "status": 201`, link},
+		},
+		{
+			"ordinary header and JSON", `curl --header='Accept: application/json' ` + public + "\n\n" + `"evidence": {"status":"passed"}`,
+			[]string{`curl --header='Accept: application/json' ` + public, `"evidence": {"status":"passed"}`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			output := safeMarkdown(tc.input)
+			require.NotContains(t, output, "fixture-")
+			for _, want := range tc.kept {
+				require.Contains(t, output, want)
+			}
+		})
+	}
+}
+
 func BenchmarkSafeMarkdownLong(b *testing.B) {
 	const paragraph = "**Goal**\n\nConfirm [release](https://example.test/releases/42?view=summary) for report/1.\n\n" +
 		"Evidence: " + `[{"tests":"passed","count":42},{"level":"info","msg":"synthetic log"}]` + "\n\n"

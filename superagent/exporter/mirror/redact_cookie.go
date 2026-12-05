@@ -8,19 +8,17 @@ import (
 const (
 	hiddenCredential = "[已隐藏凭据]"
 	cookieLabel      = `(?:set-)?cookie`
-	jsonString       = `"(?:\\.|[^"\\])*"`
 )
 
 var (
-	// Object members are parsed by redactJSON. Copied members need no enclosing object.
-	jsonCookieMember = regexp.MustCompile(`(?i)("` + cookieLabel + `"[ \t\r\n]*:[ \t\r\n]*)(?:` + jsonString +
-		`|\[[ \t\r\n]*(?:` + jsonString + `[ \t\r\n]*(?:,[ \t\r\n]*` + jsonString + `[ \t\r\n]*)*)?\])`)
+	headerArgument    = regexp.MustCompile(`(?m)(^|[ \t(>|\x60])(?:--header(?:=|[ \t]+)|-H[ \t]*)`)
+	headerNameLiteral = strings.NewReplacer(`"`, "", "'", "", `\`, "", "\r", "", "\n", "")
 	// A complete quoted HTTP header ends at its closing quote, unless the
 	// argument continues immediately after it. Let the line rule handle those.
 	quotedCookieHeader = regexp.MustCompile(`(?i)(?:"[ \t]*` + cookieLabel + `[ \t]*[:=](?:\\.|[^"\\\r\n])*(")|'[ \t]*` +
 		cookieLabel + `[ \t]*[:=](?:\\.|[^'\\\r\n])*('))([ \t\x60)]|$)`)
 	// Keep the opening-quote forms covered by the old line rule. A paired
-	// double-quoted label with a JSON string or array belongs to the member rule.
+	// double-quoted label with a JSON value has already been handled by redactJSON.
 	cookieHeader = regexp.MustCompile(`(?mi)(^|[ \t(>])(?:[\x60"'*_~]*` + cookieLabel + `[\x60'*_~]*[ \t]*[:=]|[\x60*_~]*"` +
 		cookieLabel + `"[\x60*_~]*[ \t]*(?:=|:[ \t]*[^ \t\r\n"\[]))[^\r\n]*(?:\r?\n[ \t]+;?[ \t]*[A-Z0-9._-]+[ \t]*=[^\r\n]*)*`)
 	delimited    = regexp.MustCompile(`\x60[^\x60\r\n]+\x60|\*\*[^*\r\n]+\*\*|__[^_\r\n]+__`)
@@ -36,7 +34,7 @@ func redactCookies(value string) string {
 	if !strings.Contains(strings.ToLower(value), "cookie") {
 		return value
 	}
-	value = jsonCookieMember.ReplaceAllString(value, "${1}\""+hiddenCredential+"\"")
+	value = redactCookieArguments(value)
 	if !strings.Contains(value, "|") {
 		return redactCookieText(value)
 	}
@@ -78,6 +76,70 @@ func redactCookies(value string) string {
 		chunks = append(chunks, redactCookieText(strings.Join(lines[plain:], "\n")))
 	}
 	return strings.Join(chunks, "\n")
+}
+
+func redactCookieArguments(value string) string {
+	var result strings.Builder
+	last := 0
+	for _, match := range headerArgument.FindAllStringIndex(value, -1) {
+		if match[0] < last {
+			continue
+		}
+		start := match[1]
+		end := start + headerArgumentEnd(value[start:])
+		word := value[start:end]
+		separator := strings.IndexAny(word, ":=")
+		if separator < 0 || !isCookieName(strings.TrimSpace(headerNameLiteral.Replace(word[:separator]))) {
+			continue
+		}
+		quote := byte('\'')
+		if word[0] == '"' {
+			quote = '"'
+		}
+		result.WriteString(value[last:start])
+		result.WriteByte(quote)
+		result.WriteString(hiddenCredential)
+		result.WriteByte(quote)
+		last = end
+	}
+	if last == 0 {
+		return value
+	}
+	result.WriteString(value[last:])
+	return result.String()
+}
+
+// Scan a literal shell word without evaluating it. Adjacent quoted, unquoted
+// and escaped pieces belong to one argument. A Markdown backtick outside the
+// argument ends the span, and an unmatched quote cannot consume the next line.
+func headerArgumentEnd(value string) int {
+	var quote byte
+	for i := 0; i < len(value); i++ {
+		ch := value[i]
+		if ch == '\\' && quote != '\'' && i+1 < len(value) {
+			i++
+			if value[i] == '\r' && i+1 < len(value) && value[i+1] == '\n' {
+				i++
+			}
+			continue
+		}
+		if ch == '\n' || ch == '\r' {
+			return i
+		}
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '\'', '"':
+			quote = ch
+		case ' ', '\t', '|', '&', ';', '(', ')', '<', '>', '\x60':
+			return i
+		}
+	}
+	return len(value)
 }
 
 func redactCookieText(value string) string {
