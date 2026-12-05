@@ -1,0 +1,25 @@
+docs/upgrading.md
+  s_cb25b150057ac6::t_48ad66332e7221 10-22
+superagent/API.md
+  s_cb25b150057ac6::t_79f905644fdc42 395-400
+superagent/docs/acceptance.md
+  s_cb25b150057ac6::t_c275d9d603edee 153-157,169-181
+superagent/web/src/observe/App.tsx
+  s_cb25b150057ac6::t_7b1689d7bd1954 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b84244d396be1074f667cd6d6a4f190c97f05e2e",
+  "prompts": {},
+  "sessions": {
+    "s_cb25b150057ac6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a242a3-72e5-7d01-891e-f7e6e4c207da",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
