@@ -1,0 +1,29 @@
+go.mod
+  s_825ea169a00efe::t_d433f407b43578 25
+go.sum
+  s_825ea169a00efe::t_8198fbede9b8fd 156-157
+internal/recordingtest/versions.go
+  s_825ea169a00efe::t_1f4e05c019e80a 15
+internal/testpeer/build.go
+  s_825ea169a00efe::t_d6d013c3f4ef1b 17
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_825ea169a00efe::t_6a0f0da8072170 205-215
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_825ea169a00efe::t_df4f8a06f98588 148-150,152-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "136d372e142627983f7ec2580c472fde72ade32a",
+  "prompts": {},
+  "sessions": {
+    "s_825ea169a00efe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c5e-6174-7272-80ce-f969e26d5d5f",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
