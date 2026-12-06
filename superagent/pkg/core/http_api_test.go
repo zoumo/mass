@@ -46,7 +46,8 @@ func TestMCPHTTPInitializeClosesConnection(t *testing.T) {
 	api := (&Server{store: store}).newHTTPAPI()
 	server := httptest.NewServer(api.router)
 	t.Cleanup(server.Close)
-	conn, err := net.DialTimeout("tcp", server.Listener.Addr().String(), 5*time.Second)
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	conn, err := dialer.DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
