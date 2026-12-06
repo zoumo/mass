@@ -552,6 +552,10 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	ref := bindingSessionRef(b)
 	var found resource.Session
 	err = c.GetSession(call, ref, &found)
+	if b.State == "blocked" {
+		outcome = s.reconcileReleasedIssueOwner(ctx, call, c, b, spec, found, err)
+		return
+	}
 	if !s.config.matchesSessionTools(b, spec) {
 		switch {
 		case errorCode(err) == "not_found" && firstPreparation && b.SessionID == "" && b.SessionUID == "":
@@ -650,7 +654,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				}
 			}
 		case ownershipUnconfirmed(found):
-			b.State, b.LastError, b.NextAttemptAt = "blocked", "session_native_owner_unknown", ""
+			b.State, b.LastError, b.NextAttemptAt = "blocked", sessionNativeOwnerUnknown, ""
 			b.SessionUID, b.SessionID = found.Metadata.UID, found.Status.SessionID
 			if s.store.updateBinding(ctx, b) == nil {
 				outcome = "unknown"
@@ -786,6 +790,7 @@ func (s *Server) coordinate(ctx context.Context) {
 	ticker := time.NewTicker(25 * time.Millisecond)
 	defer ticker.Stop()
 	ticketSlots := make(chan struct{}, 4)
+	var nextOwnerRecheck time.Time
 	for ctx.Err() == nil {
 		s.internalEventDispatchRetries.Range(func(id, due any) bool {
 			if !time.Now().Before(due.(time.Time)) {
@@ -793,7 +798,12 @@ func (s *Server) coordinate(ctx context.Context) {
 			}
 			return true
 		})
-		for _, candidate := range s.store.eventCandidates(ctx) {
+		candidates := s.store.eventCandidates(ctx)
+		if !time.Now().Before(nextOwnerRecheck) {
+			nextOwnerRecheck = time.Now().Add(issueOwnerRecheckInterval)
+			candidates = append(candidates, s.store.issueOwnerRecheckCandidates(ctx)...)
+		}
+		for _, candidate := range candidates {
 			if ctx.Err() != nil {
 				break
 			}
@@ -893,8 +903,8 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 	case "revoked":
 		s.stopTicketWatch(b.ID)
 		s.stopBinding(ctx, call, b, spec)
-	case "pending":
-		if b.NextAttemptAt <= now() && ctx.Err() == nil {
+	case "pending", "blocked":
+		if (b.State == "pending" || b.recheckableIssueOwner()) && b.NextAttemptAt <= now() && ctx.Err() == nil {
 			s.prepare(ctx, call, b, token, spec)
 		}
 	case "ready":

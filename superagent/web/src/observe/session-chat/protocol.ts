@@ -19,6 +19,7 @@ export type Binding = {
   sessionId?: string
   sessionUid?: string
   state: string
+  lastError?: string
 }
 
 export const eventLabels: Record<string, string> = {
