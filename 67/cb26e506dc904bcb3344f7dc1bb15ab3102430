@@ -1,0 +1,22 @@
+superagent/pkg/core/http_api_test.go
+  s_08b4c4930da51e::t_0aea466ae40808 49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "67cb26e506dc904bcb3344f7dc1bb15ab3102430",
+  "prompts": {},
+  "sessions": {
+    "s_08b4c4930da51e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24cda-c452-7310-a7c4-c498e7f71558",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0aea466ae40808": 2
+  }
+}
