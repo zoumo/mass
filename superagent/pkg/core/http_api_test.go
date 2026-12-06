@@ -1,9 +1,15 @@
 package core
 
 import (
+	"bufio"
+	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/require"
@@ -27,4 +33,56 @@ func TestMCPHTTPRouteContract(t *testing.T) {
 		require.True(t, op)
 		require.True(t, api.router.Match(chi.NewRouteContext(), method, cuaMCPPath))
 	}
+}
+
+func TestMCPHTTPInitializeClosesConnection(t *testing.T) {
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	var token string
+	require.NoError(t, store.db.QueryRowContext(t.Context(),
+		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
+
+	api := (&Server{store: store}).newHTTPAPI()
+	server := httptest.NewServer(api.router)
+	t.Cleanup(server.Close)
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	conn, err := dialer.DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	require.NoError(t, conn.SetDeadline(time.Now().Add(5*time.Second)))
+
+	const payload = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL+mcpPath, strings.NewReader(payload))
+	require.NoError(t, err)
+	request.Header.Set("Authorization", "Bearer "+token)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	require.NoError(t, request.Write(conn))
+
+	reader := bufio.NewReader(conn)
+	response, err := http.ReadResponse(reader, request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, "HTTP/1.1", response.Proto)
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	require.True(t, response.Close, "expected Connection: close on the HTTP/1.1 response")
+
+	body, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	var reply struct {
+		JSONRPC string
+		ID      int
+		Result  mcpInitializeResult
+		Error   json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(body, &reply))
+	require.Equal(t, "2.0", reply.JSONRPC)
+	require.Equal(t, 1, reply.ID)
+	require.Empty(t, reply.Error)
+	require.Equal(t, mcpProtocolVersion, reply.Result.ProtocolVersion)
+	require.Equal(t, "superagent", reply.Result.ServerInfo["name"])
+
+	_, err = reader.ReadByte()
+	require.ErrorIs(t, err, io.EOF, "expected the server to close the TCP connection after the response")
 }
