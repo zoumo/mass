@@ -155,6 +155,7 @@
 .sc-interaction .sc-actions { flex-wrap: wrap }
 .sc-interaction small { color: var(--muted) }
 .sc-unavailable { width: min(100% - 48px, 740px); margin: 22px auto; padding: 14px 16px }
+.sc-unavailable code { overflow-wrap: anywhere }
 .sc-error { color: #fda4af; margin-block: 4px; font-size: 12px }
 @media (max-width: 560px) {
   .sc-width { width: calc(100% - 26px) }

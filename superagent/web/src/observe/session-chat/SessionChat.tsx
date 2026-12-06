@@ -10,6 +10,20 @@ import './session-chat.css'
 const targetLabel = (role: string) => role === 'issue' ? 'Issue Session' : 'Ticket Session'
 const sessionRetryMs = 2000
 
+function blockedHint(reason?: string) {
+  switch (reason) {
+    case 'session_native_owner_unknown':
+      return '无法确认原 Session 的归属，请联系管理员核验。'
+    case 'session_configuration_conflict':
+    case 'remote_computer_configuration_changed':
+      return '原 Session 的配置与绑定不匹配，请联系管理员核验。'
+    case 'session_missing':
+      return '找不到原 Session，请联系管理员核验。'
+    default:
+      return 'Session 绑定已阻塞，请联系管理员核验。'
+  }
+}
+
 export default function SessionChat({ query }: ViewProps) {
   const demo = import.meta.env.DEV && !query.has('chat')
   const role = query.get('chat') === 'ticket' ? 'ticket' : 'issue'
@@ -47,11 +61,23 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   const target = demo ? demoBindings[demoIndex] : binding.data
   const back = demo ? viewHref('issue-conversation') : viewHref(role === 'issue' ? 'issue-conversation' : 'ticket', ownerID)
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
-  const ready = target?.sessionId && target.sessionUid && target.state === 'ready' &&
-    (demo || (target.ownerId === ownerID && target.role === role))
+  const readFailed = Boolean(owner.error || binding.error)
+  const current = demo || (target?.id === bindingID && target?.ownerId === ownerID && target.role === role)
+  const ready = !readFailed && current && target?.state === 'ready' && target.sessionId && target.sessionUid
   useEffect(() => { onAvailable(Boolean(ready)) }, [onAvailable, ready])
-  const unavailable = owner.error || binding.error || (ownerID && (owner.loading || (bindingID && binding.loading))
-    ? '正在读取 Session 绑定…' : '当前没有可用的 Session')
+
+  let unavailable = '当前没有 Session 绑定'
+  let blockedID: string | undefined
+  if (readFailed || (target && !current)) {
+    unavailable = '无法读取 Session 绑定，正在重试。'
+  } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
+    unavailable = '正在读取 Session 绑定…'
+  } else if (target?.state === 'blocked') {
+    unavailable = blockedHint(target.lastError)
+    blockedID = target.id
+  } else if (bindingID && target?.state !== 'revoked') {
+    unavailable = '正在等待 Session 就绪…'
+  }
   return <div className="observer sc-observer">
     <header className="topbar">
       <div className="shell top-inner">
@@ -65,7 +91,9 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
     </header>
     <main className="shell sc-main">
       {target && ready ? <Chat key={`${target.id}:${target.sessionUid}`} binding={target} title={title || target.name} demo={demo}/>
-        : <p className="panel sc-unavailable" role="status">{unavailable}</p>}
+        : <p className="panel sc-unavailable" role="status">{unavailable}
+          {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
+        </p>}
     </main>
   </div>
 }

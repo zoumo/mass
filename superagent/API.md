@@ -308,7 +308,14 @@ token from `<dataDir>/credentials/admin.token`:
   [Inspect delivery and recover input](README.md#inspect-delivery-and-recover-input)
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
-Recovery modes:
+Core periodically rechecks current Issue bindings blocked with
+`session_native_owner_unknown`. Core resumes the same Session only if MASS
+reports `offline` with `session_owner_released`, the identity and configuration
+match, and no prior owner or `dispatching` input remains unconfirmed. Core
+keeps the binding blocked until MASS confirms the resumed Session. This check
+does not retry input or replace a binding.
+
+Operator recovery modes:
 
 - `retry`: Targets a current blocked Router, Issue, or Ticket binding after the
   operator records checked facts and accepts possible duplication. Core verifies
