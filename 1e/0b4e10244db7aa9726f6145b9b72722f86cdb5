@@ -1,0 +1,25 @@
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_0ca9e7819461be::t_3dc24ff2772cf2 4,11,16-39,52
+superagent/web/tests/session-chat.spec.ts
+  s_0ca9e7819461be::t_2d47d44c0fc19e 9-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e0b4e10244db7aa9726f6145b9b72722f86cdb5",
+  "prompts": {},
+  "sessions": {
+    "s_0ca9e7819461be": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24cbb-78e7-78d2-9a08-c7442d476777",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2d47d44c0fc19e": 1,
+    "t_3dc24ff2772cf2": 1
+  }
+}
