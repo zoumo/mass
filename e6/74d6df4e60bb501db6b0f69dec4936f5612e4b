@@ -1,0 +1,40 @@
+superagent/web/src/observe/session-chat/session-chat.css
+  s_f4b6573de72288::t_631a6e0f91c9e4 158
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f4b6573de72288::t_631a6e0f91c9e4 1-236
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_f4b6573de72288::t_631a6e0f91c9e4 13-26,64-66,68-80,94-96
+superagent/pkg/core/internal_event_recovery.go
+  s_f4b6573de72288::t_631a6e0f91c9e4 181,236-238,245-260
+  s_f4b6573de72288::t_9ed7890c972c55 261
+superagent/pkg/core/execution.go
+  s_f4b6573de72288::t_631a6e0f91c9e4 555-558,657,793,801-806,906-907
+superagent/web/tests/session-chat.spec.ts
+  s_f4b6573de72288::t_631a6e0f91c9e4 30,35-99
+  s_f4b6573de72288::t_b9235312cb9463 100
+superagent/web/src/observe/session-chat/protocol.ts
+  s_f4b6573de72288::t_631a6e0f91c9e4 22
+superagent/API.md
+  s_f4b6573de72288::t_631a6e0f91c9e4 311-318
+superagent/pkg/core/issue_session_recovery.go
+  s_f4b6573de72288::t_631a6e0f91c9e4 1-103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e674d6df4e60bb501db6b0f69dec4936f5612e4b",
+  "prompts": {},
+  "sessions": {
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_631a6e0f91c9e4": 3
+  }
+}
