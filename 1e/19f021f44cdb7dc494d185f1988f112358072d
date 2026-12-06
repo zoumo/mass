@@ -1,0 +1,27 @@
+superagent/pkg/core/roles.go
+  s_f4b6573de72288::t_dc484449d5a9c4 220
+superagent/pkg/core/issue_session_recovery.go
+  s_f4b6573de72288::t_dc484449d5a9c4 17-23,59-61,63-65,67-68,70,76,81,84-89,93,97,101,105,107-136,138
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_f4b6573de72288::t_d44aeb078a89b6 55,227-237
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f4b6573de72288::t_dc484449d5a9c4 74,77
+  s_f4b6573de72288::t_37132838b3c6a2 104-106
+  s_f4b6573de72288::t_d44aeb078a89b6 15,69-73,75-76,78-82,86-103,107-108,121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1e19f021f44cdb7dc494d185f1988f112358072d",
+  "prompts": {},
+  "sessions": {
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
