@@ -1,0 +1,43 @@
+superagent/web/tests/session-chat.spec.ts
+  s_f282fd626addc9::t_08e74ad9a61f0e 43-80
+  s_f282fd626addc9::t_db8eb737396713 30,35-42,81-100
+superagent/web/src/observe/session-chat/protocol.ts
+  s_f282fd626addc9::t_08e74ad9a61f0e 22
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_f282fd626addc9::t_08e74ad9a61f0e 13-26,64-66,68-80,94-96
+superagent/pkg/core/internal_event_recovery.go
+  s_f282fd626addc9::t_897d513d586df1 181,236-238,245-260
+  s_f282fd626addc9::t_f091bf5b56f7e9 261
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f282fd626addc9::t_24789c492f43cf 5,9,13,17,35-36,38,43-48,67,80-85,87-88,90-102,104-109,111-117,119-144,146,151-153,159-180,183-210,213,215-233,235
+  s_f282fd626addc9::t_1e319c0ace49ad 1-3,7,10-12,14-16,18-34,37,39-40,49-65,69-79,236
+  s_f282fd626addc9::t_8aaa2a5d84dfeb 4,6,8,41-42,66,68,86,89,103,110,118,145,147-150,154-158,181-182,211-212,214,234
+superagent/pkg/core/issue_session_recovery.go
+  s_f282fd626addc9::t_897d513d586df1 1-12,14-17,19-34,36-50,52-58,60-103
+  s_f282fd626addc9::t_24789c492f43cf 51,59
+  s_f282fd626addc9::t_bb6f89258ae85f 13,18,35
+superagent/pkg/core/execution.go
+  s_f282fd626addc9::t_24789c492f43cf 556
+  s_f282fd626addc9::t_897d513d586df1 555,557-558,793,801-806
+  s_f282fd626addc9::t_6955a3e672c154 657,906-907
+superagent/API.md
+  s_f282fd626addc9::t_5ace8b09286a6b 311-318
+superagent/web/src/observe/session-chat/session-chat.css
+  s_f282fd626addc9::t_a7bf9a91837f14 158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f32ff8e9538a6668d0e2c8056f7926d427be99c5",
+  "prompts": {},
+  "sessions": {
+    "s_f282fd626addc9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d46-3216-72d1-8748-6716fa67446a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
