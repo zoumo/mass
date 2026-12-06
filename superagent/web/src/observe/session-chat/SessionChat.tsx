@@ -1,17 +1,42 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUp, ChevronDown, FlaskConical, Hash, Info, List, MessageSquare, Square, Terminal } from 'lucide-react'
 import { Button } from '../../components/ui/button'
-import { sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
+import { RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
 import { eventLabels, isPersistentEvent, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'issue' ? 'Issue Session' : 'Ticket Session'
+const sessionRetryMs = 2000
 
 export default function SessionChat({ query }: ViewProps) {
   const demo = import.meta.env.DEV && !query.has('chat')
   const role = query.get('chat') === 'ticket' ? 'ticket' : 'issue'
+  const [revision, setRevision] = useState(0)
+  const [available, setAvailable] = useState(false)
+  useEffect(() => {
+    if (demo || available) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setRevision(value => value + 1)
+    }, sessionRetryMs)
+    return () => window.clearInterval(timer)
+  }, [available, demo])
+  return <RefreshContext.Provider value={{
+    revision,
+    online: navigator.onLine,
+    view: role === 'ticket' ? 'ticket' : 'issue-conversation',
+  }}>
+    <SessionChatRecords query={query} demo={demo} role={role} onAvailable={setAvailable}/>
+  </RefreshContext.Provider>
+}
+
+function SessionChatRecords({ query, demo, role, onAvailable }: {
+  query: URLSearchParams
+  demo: boolean
+  role: 'issue' | 'ticket'
+  onAvailable: (available: boolean) => void
+}) {
   const ownerID = query.get('id') || ''
   const owner = useRecord<{ title: string; sessionBindingId?: string; currentSessionBindingId?: string }>(
     !demo && ownerID ? `${role}s/${encodeURIComponent(ownerID)}` : '',
@@ -24,6 +49,7 @@ export default function SessionChat({ query }: ViewProps) {
   const title = demo ? demoIndex === 0 ? '发布评审' : '检查 README' : owner.data?.title || target?.name
   const ready = target?.sessionId && target.sessionUid && target.state === 'ready' &&
     (demo || (target.ownerId === ownerID && target.role === role))
+  useEffect(() => { onAvailable(Boolean(ready)) }, [onAvailable, ready])
   const unavailable = owner.error || binding.error || (ownerID && (owner.loading || (bindingID && binding.loading))
     ? '正在读取 Session 绑定…' : '当前没有可用的 Session')
   return <div className="observer sc-observer">

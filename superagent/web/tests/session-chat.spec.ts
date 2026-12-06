@@ -6,6 +6,32 @@ const message = (sessionId: string, number: number) => ({
   payload: { content: [{ type: 'text', text: sessionId + ' message ' + number }] },
 })
 
+test('Session chat retries a pending Ticket Session until it becomes ready', async ({ page }) => {
+  let bindingReads = 0
+  await page.route('**/apis/core/v1/tickets/pending-ticket', route => route.fulfill({
+    json: { title: 'Pending Ticket', currentSessionBindingId: 'pending-binding' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/pending-binding', route => {
+    bindingReads++
+    return route.fulfill({ json: {
+      id: 'pending-binding', name: 'pending-binding', namespace: 'fixture',
+      role: 'ticket', ownerId: 'pending-ticket', state: bindingReads === 1 ? 'pending' : 'ready',
+      sessionId: bindingReads === 1 ? '' : 'pending-session',
+      sessionUid: bindingReads === 1 ? '' : 'pending-session-uid',
+    } })
+  })
+  await page.route('**/session-bindings/pending-binding/chat/live', route => route.fulfill({
+    contentType: 'text/plain',
+    body: JSON.stringify({ kind: 'connected', state: 'idle' }) + '\n',
+  }))
+  await page.route('**/session-bindings/pending-binding/chat/history', route => route.fulfill({ json: { events: [] } }))
+
+  await page.goto('/console/?chat=ticket&id=pending-ticket')
+  await expect(page.getByText('当前没有可用的 Session', { exact: true })).toBeVisible()
+  await expect(page.locator('.sc-chat')).toBeVisible({ timeout: 5000 })
+  expect(bindingReads).toBeGreaterThanOrEqual(2)
+})
+
 test('Session chat keeps paged and live durable messages across reconnect and isolates the next binding', async ({ page }) => {
   const stored = Array.from({ length: 101 }, (_, i) => message('first', i + 1))
   await page.route('**/apis/core/v1/issues/*', route => {
