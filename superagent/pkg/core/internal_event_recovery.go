@@ -178,8 +178,7 @@ func (s *Store) beginRecovery(ctx context.Context, req RecoveryRequest) (Recover
 	}
 	if !known {
 		if req.Mode == "retry" {
-			var blocked bool
-			err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE "+eventRecipientKind+"=? AND "+eventRecipientOwner+"=? AND status='dispatching')", b.Role, b.eventRecipientID()).Scan(&blocked)
+			blocked, err := hasUnsettledBindingInput(ctx, tx, b)
 			if err != nil {
 				return r, b, spec, storageError()
 			}
@@ -234,16 +233,30 @@ func (s *Server) reconcileSession(ctx context.Context, b SessionBinding, spec re
 		}
 		r.ClosedResource = closed.Metadata.ResourceVersion
 	}
-	var resumed resource.Session
-	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
-		return problem("failed_precondition", "massd could not resume the verified original Session")
-	}
-	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) {
-		return problem("failed_precondition", "massd did not confirm the resumed Session binding")
+	found, err = resumeOriginalSession(ctx, c, ref, b, spec)
+	if err != nil {
+		return err
 	}
 	r.ResumedResource = found.Metadata.ResourceVersion
 	r.SessionID, r.SessionUID = found.Status.SessionID, found.Metadata.UID
 	return nil
+}
+
+func resumeOriginalSession(ctx context.Context, c *client.Client, ref resource.SessionRef, b SessionBinding, spec resource.SessionSpec) (resource.Session, error) {
+	var resumed, found resource.Session
+	if err := c.ResumeSession(ctx, ref, &resumed); err != nil || !bindingMatches(b, spec, resumed) {
+		return found, problem("failed_precondition", "massd could not resume the verified original Session")
+	}
+	if err := c.GetSession(ctx, ref, &found); err != nil || !bindingMatches(b, spec, found) || !ownedOnlineSession(found) {
+		return found, problem("failed_precondition", "massd did not confirm the resumed Session binding")
+	}
+	return found, nil
+}
+
+func hasUnsettledBindingInput(ctx context.Context, tx *sql.Tx, b SessionBinding) (bool, error) {
+	var found bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM internal_events WHERE "+eventRecipientKind+"=? AND "+eventRecipientOwner+"=? AND status='dispatching')", b.Role, b.eventRecipientID()).Scan(&found)
+	return found, err
 }
 
 func sessionOwnsClose(session resource.Session) bool {

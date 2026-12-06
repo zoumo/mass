@@ -27,9 +27,75 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
   await page.route('**/session-bindings/pending-binding/chat/history', route => route.fulfill({ json: { events: [] } }))
 
   await page.goto('/console/?chat=ticket&id=pending-ticket')
-  await expect(page.getByText('当前没有可用的 Session', { exact: true })).toBeVisible()
+  await expect(page.getByText('正在等待 Session 就绪…', { exact: true })).toBeVisible()
   await expect(page.locator('.sc-chat')).toBeVisible({ timeout: 5000 })
   expect(bindingReads).toBeGreaterThanOrEqual(2)
+})
+
+test('Session chat explains a blocked Issue and opens the original chat after recovery', async ({ page }) => {
+  let ready = false
+  const privateValue = 'synthetic-private-binding-value'
+  await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
+    json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
+    json: {
+      id: 'original-binding', name: 'original-session', namespace: 'fixture',
+      role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'blocked',
+      lastError: ready ? '' : 'session_native_owner_unknown',
+      sessionId: 'original-session', sessionUid: 'original-uid', token: privateValue,
+    },
+  }))
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      if (!String(input).endsWith('/original-binding/chat/live')) return fetch(input, init)
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"kind":"connected","state":"idle"}\n'))
+          init?.signal?.addEventListener('abort', () => controller.close(), { once: true })
+        },
+      })
+      return Promise.resolve(new Response(stream))
+    }
+  })
+  await page.route('**/session-bindings/original-binding/chat/history', route => route.fulfill({
+    json: { events: [message('original-session', 1)] },
+  }))
+
+  await page.goto('/console/?chat=issue&id=blocked-issue')
+  const status = page.getByRole('status')
+  await expect(status).toContainText('无法确认原 Session 的归属')
+  await expect(status).toContainText('original-binding')
+  await expect(page.getByText(privateValue)).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
+
+  ready = true
+  await expect(page.getByText('original-session message 1')).toBeVisible({ timeout: 7000 })
+  await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
+  const sent = page.waitForRequest(request => request.url().endsWith('/original-binding/chat') && request.method() === 'POST')
+  await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied_new_work' } }))
+  await page.getByRole('button', { name: '发送' }).click()
+  expect((await sent).postDataJSON()).toEqual({ action: 'prompt', text: '继续原会话' })
+})
+
+test('Session chat distinguishes a failed read from an Issue with no binding', async ({ page }) => {
+  await page.route('**/apis/core/v1/issues/failed-read', route => route.fulfill({
+    json: { title: 'Failed read', sessionBindingId: 'failed-binding' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/failed-binding', route => route.fulfill({
+    status: 503, json: { message: 'fixture-secret' },
+  }))
+  await page.route('**/apis/core/v1/issues/no-binding', route => route.fulfill({
+    json: { title: 'No binding' },
+  }))
+
+  await page.goto('/console/?chat=issue&id=failed-read')
+  await expect(page.getByRole('status')).toHaveText('无法读取 Session 绑定，正在重试。')
+  await expect(page.getByText('fixture-secret')).toHaveCount(0)
+  await page.goto('/console/?chat=issue&id=no-binding')
+  await expect(page.getByRole('status')).toHaveText('当前没有 Session 绑定')
 })
 
 test('Session chat keeps paged and live durable messages across reconnect and isolates the next binding', async ({ page }) => {
