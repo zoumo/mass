@@ -202,15 +202,21 @@ approvalLoop:
 	for {
 		e, err := watch.Next(fixture.Context(t))
 		require.NoError(t, err)
+		if p, ok := e.Payload().(events.UnsupportedNativeEvent); ok {
+			meta := codexMeta(e)
+			require.Equal(t, "codex", p.AgentType)
+			require.Equal(t, "thread/started", meta["method"])
+			require.Equal(t, "approval-child", meta["sourceThreadId"])
+			require.Contains(t, string(p.Raw), `"id":"approval-child"`)
+			require.False(t, e.Persistent())
+			require.False(t, childNotice)
+			childNotice = true
+			continue
+		}
 		if p, ok := e.Payload().(events.SessionError); ok {
 			meta := codexMeta(e)
 			itemID, _ := meta["itemId"].(string)
 			switch {
-			case p.Reason == "child_thread_notification_unsupported":
-				require.Equal(t, "thread/started", meta["method"])
-				require.Equal(t, "approval-child", meta["sourceThreadId"])
-				childNotice = true
-				continue
 			case expectRejected && itemID == "foreign-request":
 				require.Equal(t, "foreign_thread_request", p.Reason)
 				require.Equal(t, true, meta["requestRejected"])
