@@ -21,6 +21,9 @@ const mcpMaxRequestBytes = 1 << 20
 // The Core MCP endpoint uses stateless Streamable HTTP with JSON responses.
 // Each request authenticates independently using the capability bearer token.
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
+	// This stateless endpoint closes connections to avoid clients stalling tools/call on a reused idle connection.
+	w.Header().Set("Connection", "close")
+
 	start := time.Now()
 	var parent trace.SpanContext
 	var binding SessionBinding
