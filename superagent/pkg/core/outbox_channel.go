@@ -22,7 +22,7 @@ func decodeOutboxResult(w http.ResponseWriter, r *http.Request, request any) err
 	if err != nil || contentType != "application/json" {
 		return problem("invalid_argument", "Content-Type must be application/json")
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	dec := json.NewDecoder(httpMaxBytesReader(w, r.Body, 32<<10))
 	dec.DisallowUnknownFields()
 	if err = dec.Decode(request); err != nil || dec.Decode(new(any)) != io.EOF {
 		return problem("invalid_argument", "invalid Outbox command JSON")

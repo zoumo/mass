@@ -79,7 +79,7 @@ func (s *Server) resourceMetaHandler(table string) http.HandlerFunc {
 			}
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, resourceMetaLimit))
+		raw, err := io.ReadAll(httpMaxBytesReader(w, r.Body, resourceMetaLimit))
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			s.write(w, http.StatusRequestEntityTooLarge, coreHTTPError{Error: problem("invalid_argument", "meta value exceeds 64 KiB")})
 			return

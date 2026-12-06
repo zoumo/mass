@@ -53,7 +53,7 @@ func (s *Server) recoverBindingInput(w http.ResponseWriter, r *http.Request, id 
 	if !s.authorizeOperator(w, r) {
 		return
 	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8192))
+	data, err := io.ReadAll(httpMaxBytesReader(w, r.Body, 8192))
 	var input bindingRecoveryInput
 	if err != nil || decodeStrict(data, &input) != nil {
 		s.fail(w, problem("invalid_argument", "invalid recovery request"))
