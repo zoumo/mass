@@ -188,7 +188,7 @@ func readObserverOTLP(w http.ResponseWriter, r *http.Request) ([]byte, int) {
 		return nil, http.StatusServiceUnavailable
 	}
 	defer func() { _ = controller.SetReadDeadline(time.Time{}) }()
-	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, observerOTLPMaxRequest))
+	payload, err := io.ReadAll(httpMaxBytesReader(w, r.Body, observerOTLPMaxRequest))
 	if err == nil {
 		return payload, http.StatusOK
 	}

@@ -40,6 +40,7 @@ type Config struct {
 	ComposeTriggerStatus func(context.Context) TriggerStatuses `mapstructure:"-"`
 	WatchdogInterval     time.Duration                         `mapstructure:"-"`
 	WatchdogLogger       *slog.Logger                          `mapstructure:"-"`
+	HTTPLogger           *slog.Logger                          `mapstructure:"-"`
 }
 
 func LoadConfig(path string) (Config, error) {

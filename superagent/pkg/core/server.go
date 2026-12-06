@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -46,6 +47,7 @@ type Server struct {
 	credentials                  instanceCredentials
 	store                        *Store
 	config                       Config
+	httpLogger                   *slog.Logger
 	http                         *http.Server
 	listener                     net.Listener
 	listenAuthority              string
@@ -145,7 +147,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	_, port, _ := net.SplitHostPort(l.Addr().String())
 	s := &Server{
 		store: store, config: c, listener: l, embeddedMassd: instance, credentials: credentials,
-		observerTelemetry: gateway, metricsQuery: metrics, traceQuery: traces,
+		observerTelemetry: gateway, metricsQuery: metrics, traceQuery: traces, httpLogger: c.HTTPLogger,
 	}
 	if host != "" && net.ParseIP(host) == nil {
 		s.listenAuthority = net.JoinHostPort(host, port)
@@ -165,7 +167,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	go s.coordinate(life)
 	s.observerLife, s.observerCancel = context.WithCancel(context.WithoutCancel(ctx))
 	routes := s.newHTTPAPI()
-	s.http = &http.Server{Handler: s.guardHTTP(routes.router), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+	s.http = &http.Server{Handler: s.accessLogHTTP(s.guardHTTP(routes.router)), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	s.admitting.Store(true)
 	if c.WatchdogInterval > 0 {
 		s.watchdogStatus = WatchdogSnapshot{Enabled: true, Running: true}
@@ -173,6 +175,13 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		go s.watchdogLoop(life)
 	}
 	return s, nil
+}
+
+func (s *Server) httpLog() *slog.Logger {
+	if s.httpLogger != nil {
+		return s.httpLogger
+	}
+	return slog.Default()
 }
 
 func (s *Server) Endpoint() string {
