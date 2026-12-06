@@ -74,7 +74,7 @@
       "session.unsupported_native_event",
       "session.unsupported_native_event",
       "user.message",
-      "session.error",
+      "session.unsupported_native_event",
       "agent.thinking_chunk",
       "agent.thinking_chunk",
       "agent.thinking_chunk",
