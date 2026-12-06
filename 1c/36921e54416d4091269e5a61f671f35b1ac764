@@ -1,0 +1,47 @@
+cmd/superagent/subcommand/root.go
+  s_dcfcff95673970::t_e8734f2d572b95 224
+superagent/pkg/core/config.go
+  s_dcfcff95673970::t_168aed2c12a7dd 43
+superagent/pkg/core/http_access.go
+  s_dcfcff95673970::t_eb7aec6efb952b 1-249
+superagent/pkg/core/http_access_test.go
+  s_dcfcff95673970::t_3a780633d61521 1-111
+superagent/pkg/core/http_api.go
+  s_dcfcff95673970::t_f7c7c21ff4b0ff 37
+superagent/pkg/core/http_resource_meta.go
+  s_dcfcff95673970::t_afbe38968b6f27 82
+superagent/pkg/core/http_scheduled_tasks.go
+  s_dcfcff95673970::t_e0a6c40a24dda4 225
+superagent/pkg/core/internal_event_recovery.go
+  s_dcfcff95673970::t_2c5f196322b5d8 56
+superagent/pkg/core/mcp_http.go
+  s_dcfcff95673970::t_6a289e6ad52ed7 25-30,40-53,61,64,69,71,76,78,81-82,85,87,90,92,95-96,98,104,106,110,112,115,119-120,123,129,145-147,155-157,161
+superagent/pkg/core/mcp_http_logs.go
+  s_dcfcff95673970::t_6d1b000cefd047 1-185
+superagent/pkg/core/observer_telemetry.go
+  s_dcfcff95673970::t_5d80d2e16f43a9 191
+superagent/pkg/core/outbox_channel.go
+  s_dcfcff95673970::t_efcd2288935943 25
+superagent/pkg/core/server.go
+  s_dcfcff95673970::t_9761c46ae5b59d 9,50,150,170,180-186
+superagent/pkg/core/session_chat.go
+  s_dcfcff95673970::t_a427923beed22f 267
+superagent/tests/componentintegration/core/http_request_logs_process_test.go
+  s_dcfcff95673970::t_603078434a56f1 1-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c36921e54416d4091269e5a61f671f35b1ac764",
+  "prompts": {},
+  "sessions": {
+    "s_dcfcff95673970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c7a-c552-78f2-96f9-52861a3bcd3c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
