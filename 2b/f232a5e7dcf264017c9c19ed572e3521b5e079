@@ -1,0 +1,19 @@
+massd/tests/testdata/simulation/recordings-4959190bc518/codex/permission/index.json
+  s_825ea169a00efe::t_803ceb9c84c598 77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2bf232a5e7dcf264017c9c19ed572e3521b5e079",
+  "prompts": {},
+  "sessions": {
+    "s_825ea169a00efe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c5e-6174-7272-80ce-f969e26d5d5f",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
