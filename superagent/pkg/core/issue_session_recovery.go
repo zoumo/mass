@@ -14,6 +14,13 @@ const (
 	issueOwnerRecheckInterval = 2 * time.Second
 )
 
+type issueOwnerResumeProof struct {
+	SessionID      string `json:"sessionId"`
+	SessionUID     string `json:"sessionUid"`
+	SpecGeneration uint64 `json:"specGeneration"`
+	ReleaseVersion string `json:"releaseVersion"`
+}
+
 func (b SessionBinding) recheckableIssueOwner() bool {
 	return b.Role == "issue" && b.State == "blocked" && b.LastError == sessionNativeOwnerUnknown &&
 		b.RetiredAt == "" && b.SessionID != "" && b.SessionUID != "" && !b.PreviousOwnerUnknown
@@ -49,55 +56,84 @@ func (s *Store) issueOwnerRecheckCandidates(ctx context.Context) []eventCandidat
 }
 
 func (s *Server) reconcileReleasedIssueOwner(ctx, call context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, found resource.Session, readErr error) string {
-	if !s.store.recordIssueOwnerRecheck(ctx, b, spec, false) {
-		return "blocked"
+	var observed *resource.Session
+	if readErr == nil && s.config.matchesSessionTools(b, spec) {
+		observed = &found
 	}
-	if readErr != nil || found.Archived || found.Status.State != "offline" || found.Status.Reason != resource.SessionReasonOwnerReleased ||
-		!bindingMatches(b, spec, found) || !s.config.matchesSessionTools(b, spec) {
-		return "blocked"
+	action := s.store.recordIssueOwnerRecheck(ctx, b, spec, observed)
+	if action != "resume" {
+		return action
 	}
-	if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err != nil || resumed.Archived {
-		return "blocked"
+	if resumed, err := resumeOriginalSession(call, c, bindingSessionRef(b), b, spec); err == nil {
+		return s.store.recordIssueOwnerRecheck(ctx, b, spec, &resumed)
 	}
-	if !s.store.recordIssueOwnerRecheck(ctx, b, spec, true) {
-		return "blocked"
-	}
-	return "ready"
+	return "blocked"
 }
 
 // The coordinator holds bindingOperations across this attempt. Revalidate in
 // the store at both boundaries because Issue lifecycle changes need not take
 // that lock. Keep the binding blocked during RPC so it cannot admit input.
-func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, spec resource.SessionSpec, ready bool) bool {
+func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, spec resource.SessionSpec, observed *resource.Session) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false
+		return "blocked"
 	}
 	defer func() { _ = tx.Rollback() }()
-	current, err := readBindingByID(ctx, tx, b.ID)
+	var stored struct {
+		SessionBinding
+		Proof issueOwnerResumeProof `json:"issueOwnerResume"`
+	}
+	err = readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE id=?", &stored, b.ID)
+	current := stored.SessionBinding
 	if err != nil || !current.recheckableIssueOwner() || !sameBinding(current, b) ||
 		current.SessionID != b.SessionID || current.SessionUID != b.SessionUID ||
 		current.Namespace != b.Namespace || current.Name != b.Name {
-		return false
+		return "blocked"
 	}
 	issue, err := readIssue(ctx, tx, b.OwnerID)
 	if err != nil || issue.SessionBindingID != b.ID {
-		return false
+		return "blocked"
 	}
 	currentSpec, err := readBindingSpec(ctx, tx, b.ID)
 	if err != nil || !reflect.DeepEqual(currentSpec, spec) {
-		return false
+		return "blocked"
 	}
 	unsettled, err := hasUnsettledBindingInput(ctx, tx, b)
 	if err != nil || unsettled {
-		return false
+		return "blocked"
 	}
-	if ready {
-		current.State, current.LastError, current.NextAttemptAt = "ready", "", ""
-	} else {
-		current.NextAttemptAt = after(issueOwnerRecheckInterval)
+
+	patch := struct {
+		NextAttemptAt string                 `json:"nextAttemptAt"`
+		Proof         *issueOwnerResumeProof `json:"issueOwnerResume,omitempty"`
+	}{NextAttemptAt: after(issueOwnerRecheckInterval)}
+	action := "blocked"
+	if observed != nil && !observed.Archived && observed.Metadata.ResourceVersion != "" && bindingMatches(current, spec, *observed) {
+		version := observed.Metadata.ResourceVersion
+		proof := stored.Proof
+		if ownedOnlineSession(*observed) && proof.ReleaseVersion != "" && proof.ReleaseVersion != version &&
+			proof.SessionID == current.SessionID && proof.SessionUID == current.SessionUID && proof.SpecGeneration == observed.Metadata.Generation {
+			current.State, current.LastError, current.NextAttemptAt = "ready", "", ""
+			if saveBinding(ctx, tx, current) == nil && tx.Commit() == nil {
+				return "ready"
+			}
+			return "blocked"
+		}
+		if observed.Status.State == "offline" && observed.Status.Reason == resource.SessionReasonOwnerReleased && proof.ReleaseVersion != version {
+			patch.Proof = &issueOwnerResumeProof{
+				SessionID:      current.SessionID,
+				SessionUID:     current.SessionUID,
+				SpecGeneration: observed.Metadata.Generation,
+				ReleaseVersion: version,
+			}
+			action = "resume"
+		}
 	}
-	return saveBinding(ctx, tx, current) == nil && tx.Commit() == nil
+	if putJSON(ctx, tx, `UPDATE session_bindings SET next_attempt_at=?2,body=json_patch(body,json(?3)) WHERE id=?1`,
+		patch, current.ID, patch.NextAttemptAt) != nil || tx.Commit() != nil {
+		return "blocked"
+	}
+	return action
 }

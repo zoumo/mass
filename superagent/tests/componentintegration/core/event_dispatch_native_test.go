@@ -52,6 +52,7 @@ type nativeSubmitPeer struct {
 	resumePrompts  sync.Map
 	nativeConfigs  sync.Map
 	resumeGates    sync.Map
+	resumeIdle     sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
 }
 
@@ -223,7 +224,17 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 					"thread": thread(), "approvalPolicy": req.Params.ApprovalPolicy, "approvalsReviewer": reviewer, "cwd": workspace(),
 					"model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]string{"type": sandbox},
 				})
-				notify("thread/status/changed", map[string]any{"threadId": session, "status": idle})
+				publishIdle := func() {
+					notify("thread/status/changed", map[string]any{"threadId": session, "status": idle})
+				}
+				if wait, found := p.resumeIdle.Load(session); found && req.Method == "thread/resume" {
+					select {
+					case wait.(chan func()) <- publishIdle:
+					case <-p.done:
+					}
+					return
+				}
+				publishIdle()
 			}
 			var gate *nativeOpenGate
 			if req.Method == "thread/start" {
