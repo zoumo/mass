@@ -34,6 +34,7 @@ func OpenAPI() *huma.OpenAPI {
 
 func (s *Server) newHTTPAPI() *httpAPI {
 	router := chi.NewRouter()
+	router.Use(s.captureHTTPRoute)
 	router.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		if !s.testDispatch(w, r) {
 			s.fail(w, problem("not_found", "route not found"))

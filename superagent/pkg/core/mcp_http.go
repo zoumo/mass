@@ -25,6 +25,12 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "close")
 
 	start := time.Now()
+	lifecycle := newMCPRequestLogger(s, r)
+	responseWriter := &mcpResponseStatusWriter{ResponseWriter: w}
+	w = responseWriter
+	defer func() { lifecycle.finished(responseWriter.statusCode()) }()
+	lifecycle.received()
+
 	var parent trace.SpanContext
 	var binding SessionBinding
 	var observed *telemetryResponse
@@ -34,6 +40,20 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			w = observed
 		}
 	}
+	send := func(status int, value any) {
+		lifecycle.responseReady(status)
+		s.write(w, status, value)
+		lifecycle.responseWritten(status)
+	}
+	sendStatus := func(status int) {
+		lifecycle.responseReady(status)
+		w.WriteHeader(status)
+		lifecycle.responseWritten(status)
+	}
+	fail := func(err error) {
+		status, body := coreFailure(err)
+		send(status, body)
+	}
 	defer func() {
 		if observed != nil {
 			observed.finishRequest()
@@ -41,62 +61,75 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	if r.Method != http.MethodPost {
+		lifecycle.rejected("invalid_argument", "method_not_allowed")
 		observe()
 		w.Header().Set("Allow", http.MethodPost)
-		w.WriteHeader(http.StatusMethodNotAllowed)
+		sendStatus(http.StatusMethodNotAllowed)
 		return
 	}
 	version := r.Header.Get("MCP-Protocol-Version")
 	if version != "" && !supportedMCPVersion(version) {
+		lifecycle.rejected("invalid_argument", "unsupported_protocol_version")
 		observe()
-		s.fail(w, problem("invalid_argument", "unsupported MCP-Protocol-Version"))
+		fail(problem("invalid_argument", "unsupported MCP-Protocol-Version"))
 		return
 	}
 	binding, err := s.store.authenticateRole(r.Context(), r.Header.Get("Authorization"))
 	if err != nil {
+		lifecycle.rejected(mcpOutcome(err), "authentication_failed")
 		observe()
-		s.fail(w, err)
+		fail(err)
 		return
 	}
+	lifecycle.authenticated(binding)
+	bodyStart := time.Now()
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaType != "application/json" {
+		lifecycle.rejected("invalid_argument", "unsupported_media_type")
 		observe()
-		w.WriteHeader(http.StatusUnsupportedMediaType)
+		sendStatus(http.StatusUnsupportedMediaType)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, mcpMaxRequestBytes))
+	body, err := io.ReadAll(httpMaxBytesReader(w, r.Body, mcpMaxRequestBytes))
 	if err != nil {
+		lifecycle.rejected("invalid_argument", "body_read_failed")
 		observe()
 		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			lifecycle.reason = "body_too_large"
+			sendStatus(http.StatusRequestEntityTooLarge)
 		} else {
-			s.fail(w, problem("invalid_argument", "cannot read MCP request"))
+			fail(problem("invalid_argument", "cannot read MCP request"))
 		}
 		return
 	}
 	var request mcpHTTPRequest
 	if !json.Valid(body) {
+		lifecycle.rejected("invalid_argument", "invalid_json")
 		observe()
-		s.write(w, http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeParseError, "Parse error"))
+		send(http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeParseError, "Parse error"))
 		return
 	}
 	if err := decodeStrict(body, &request); err != nil || !request.valid() {
+		lifecycle.rejected("invalid_argument", "invalid_request")
 		observe()
-		s.write(w, http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeInvalidRequest, "Invalid Request"))
+		send(http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeInvalidRequest, "Invalid Request"))
 		return
 	}
+	lifecycle.decoded(request, mcpRequestToolName(request), len(body), time.Since(bodyStart).Milliseconds())
 	if request.ID == nil {
 		observe()
 		if request.Method != "notifications/initialized" && request.Method != "notifications/cancelled" { //nolint:misspell // MCP wire method.
-			w.WriteHeader(http.StatusBadRequest)
+			lifecycle.rejected("invalid_argument", "notification_id_required")
+			sendStatus(http.StatusBadRequest)
 			return
 		}
-		w.WriteHeader(http.StatusAccepted)
+		sendStatus(http.StatusAccepted)
 		return
 	}
 
 	var result any
 	if request.Method == "tools/call" {
+		toolStart := time.Now()
 		call, protocolErr := prepareMCPTool(request.Params, binding)
 		usage := newMCPCallTelemetry(binding)
 		var toolErr error
@@ -112,7 +145,9 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			}
 			result, err = makeMCPToolResult(value, toolErr)
 		}
-		s.store.recordMCPTool(r.Context(), start, usage, call.metricName, errors.Join(toolErr, err))
+		toolResultErr := errors.Join(toolErr, err)
+		lifecycle.toolFinished(toolStart, toolResultErr)
+		s.store.recordMCPTool(r.Context(), start, usage, call.metricName, toolResultErr)
 	} else {
 		observe()
 		result, err = s.mcpRequest(request, binding)
@@ -120,10 +155,13 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	response := mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID}
 	if err != nil {
 		response.Error = mcpRPCError(err)
+		if request.Method != "tools/call" {
+			lifecycle.outcome = mcpOutcome(err)
+		}
 	} else {
 		response.Result = result
 	}
-	s.write(w, http.StatusOK, response)
+	send(http.StatusOK, response)
 }
 
 // Retain the wire ID so signed numbers and their original precision round-trip.

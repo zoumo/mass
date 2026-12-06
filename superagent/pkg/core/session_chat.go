@@ -264,7 +264,7 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) controlSessionChat(w http.ResponseWriter, r *http.Request) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := json.NewDecoder(httpMaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	var command sessionChatCommand
 	if err != nil || mediaType != "application/json" || decoder.Decode(&command) != nil || decoder.Decode(new(any)) != io.EOF {

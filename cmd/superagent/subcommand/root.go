@@ -221,6 +221,7 @@ func runCore(ctx context.Context, cmd *cobra.Command, config core.Config) (resul
 	}
 	logger := slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), nil))
 	config.WatchdogLogger = logger
+	config.HTTPLogger = logger
 	telemetry, err := newTelemetryRuntime(ctx, logger)
 	if err != nil {
 		return err
