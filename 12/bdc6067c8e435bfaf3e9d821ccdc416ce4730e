@@ -1,0 +1,26 @@
+go.mod
+  s_99aa925e47a100::t_e3c22e9b470e05 25
+internal/testpeer/build.go
+  s_99aa925e47a100::t_e3c22e9b470e05 17
+go.sum
+  s_99aa925e47a100::t_82de13eca88b56 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "12bdc6067c8e435bfaf3e9d821ccdc416ce4730e",
+  "prompts": {},
+  "sessions": {
+    "s_99aa925e47a100": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ffa-1521-7211-af8c-ea5b4dd332a6",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e3c22e9b470e05": 16
+  }
+}
