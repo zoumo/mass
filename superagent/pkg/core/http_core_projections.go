@@ -85,6 +85,7 @@ type reportReadProjection struct {
 type bindingReadProjection struct {
 	SessionBinding
 	traceReadProjection
+	IssueResumeStatus   string                       `json:"issueResumeStatus,omitempty"`
 	Startup             *internalEventReadProjection `json:"startup,omitempty"`
 	Reminder            *internalEventReadProjection `json:"reminder,omitempty"`
 	ReminderScheduled   bool                         `json:"reminderScheduled,omitempty"`

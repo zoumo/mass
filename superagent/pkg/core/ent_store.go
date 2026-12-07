@@ -193,14 +193,14 @@ func (s *Store) replacePendingBindingSpec(ctx context.Context, id string, spec, 
 		SetSpec(spec).SetBody(body).SetNextAttemptAt("").Exec(ctx)
 }
 
-func (s *Store) bindingAndSpec(ctx context.Context, id string) (SessionBinding, resource.SessionSpec, error) {
+func (s *Store) bindingSnapshot(ctx context.Context, id string) (issueOwnerRecheckState, resource.SessionSpec, error) {
 	row, err := s.entities.SessionBinding.Query().Where(sessionbinding.BusinessIDEQ(id)).
 		Select(sessionbinding.FieldBody, sessionbinding.FieldSpec).Only(ctx)
 	if err != nil {
-		binding, err := decodeEntityJSON[SessionBinding](nil, err)
+		binding, err := decodeEntityJSON[issueOwnerRecheckState](nil, err)
 		return binding, resource.SessionSpec{}, err
 	}
-	binding, err := decodeEntityJSON[SessionBinding](row.Body, nil)
+	binding, err := decodeEntityJSON[issueOwnerRecheckState](row.Body, nil)
 	if err != nil {
 		return binding, resource.SessionSpec{}, err
 	}

@@ -34,6 +34,7 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
 
 test('Session chat explains a blocked Issue and opens the original chat after recovery', async ({ page }) => {
   let ready = false
+  let issueResumeStatus = ''
   const privateValue = 'synthetic-private-binding-value'
   await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
     json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
@@ -43,6 +44,7 @@ test('Session chat explains a blocked Issue and opens the original chat after re
       id: 'original-binding', name: 'original-session', namespace: 'fixture',
       role: 'issue', ownerId: 'blocked-issue', state: ready ? 'ready' : 'blocked',
       lastError: ready ? '' : 'session_native_owner_unknown',
+      issueResumeStatus,
       sessionId: 'original-session', sessionUid: 'original-uid', token: privateValue,
     },
   }))
@@ -71,6 +73,10 @@ test('Session chat explains a blocked Issue and opens the original chat after re
   await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
 
+  issueResumeStatus = 'waiting_online'
+  await expect(status).toContainText('正在等待连接上线')
+  await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
+
   ready = true
   await expect(page.getByText('original-session message 1')).toBeVisible({ timeout: 7000 })
   await page.getByRole('textbox', { name: '消息' }).fill('继续原会话')
@@ -78,6 +84,35 @@ test('Session chat explains a blocked Issue and opens the original chat after re
   await page.route('**/session-bindings/original-binding/chat', route => route.fulfill({ json: { result: 'applied_new_work' } }))
   await page.getByRole('button', { name: '发送' }).click()
   expect((await sent).postDataJSON()).toEqual({ action: 'prompt', text: '继续原会话' })
+})
+
+test('Session chat shows only the public Issue resume classification', async ({ page }) => {
+  let issueResumeStatus = ''
+  const privateReason = '/private/provider/material.json'
+  await page.route('**/apis/core/v1/issues/blocked-issue', route => route.fulfill({
+    json: { title: 'Blocked Issue', sessionBindingId: 'original-binding' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
+    json: {
+      id: 'original-binding', name: 'original-session', namespace: 'fixture',
+      role: 'issue', ownerId: 'blocked-issue', state: 'blocked',
+      lastError: 'session_resume_failed', issueResumeStatus, errorReason: privateReason,
+    },
+  }))
+  const classifications = {
+    temporarily_unavailable: '原 Session 暂时无法恢复',
+    owner_conflict: '原 Session 已有控制者或仍有操作未结算',
+    recovery_material_missing: '缺少原 Session 的恢复材料',
+    outcome_unknown: '无法确认原 Session 的恢复结果',
+    failed: '原 Session 恢复失败，原因未分类',
+  }
+  for (const [classification, hint] of Object.entries(classifications)) {
+    issueResumeStatus = classification
+    await page.goto('/console/?chat=issue&id=blocked-issue')
+    await expect(page.getByRole('status')).toContainText(hint)
+    await expect(page.getByText(privateReason)).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: '消息' })).toHaveCount(0)
+  }
 })
 
 test('Session chat distinguishes a failed read from an Issue with no binding', async ({ page }) => {

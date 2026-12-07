@@ -65,6 +65,9 @@
           "issueId": {
             "type": "string"
           },
+          "issueResumeStatus": {
+            "type": "string"
+          },
           "lastError": {
             "type": "string"
           },
@@ -1327,6 +1330,24 @@
           "title",
           "status",
           "createdAt"
+        ],
+        "type": "object"
+      },
+      "IssueResumeDiagnostic": {
+        "additionalProperties": false,
+        "properties": {
+          "classification": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "classification"
         ],
         "type": "object"
       },
@@ -3876,6 +3897,9 @@
       "SessionBindingInspection": {
         "additionalProperties": false,
         "properties": {
+          "issueResume": {
+            "$ref": "#/components/schemas/IssueResumeDiagnostic"
+          },
           "observationGap": {
             "type": "string"
           },

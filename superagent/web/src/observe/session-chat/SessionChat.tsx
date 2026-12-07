@@ -10,7 +10,23 @@ import './session-chat.css'
 const targetLabel = (role: string) => role === 'issue' ? 'Issue Session' : 'Ticket Session'
 const sessionRetryMs = 2000
 
-function blockedHint(reason?: string) {
+function blockedHint(reason?: string, resume?: string) {
+  switch (resume) {
+    case 'attempting':
+      return '正在恢复原 Session。'
+    case 'waiting_online':
+      return '原 Session 已接纳恢复，正在等待连接上线。'
+    case 'temporarily_unavailable':
+      return '原 Session 暂时无法恢复，请联系管理员核验。'
+    case 'owner_conflict':
+      return '原 Session 已有控制者或仍有操作未结算，请联系管理员核验。'
+    case 'recovery_material_missing':
+      return '缺少原 Session 的恢复材料，请联系管理员核验。'
+    case 'outcome_unknown':
+      return '无法确认原 Session 的恢复结果，请联系管理员核验。'
+    case 'failed':
+      return '原 Session 恢复失败，原因未分类，请联系管理员核验。'
+  }
   switch (reason) {
     case 'session_native_owner_unknown':
       return '无法确认原 Session 的归属，请联系管理员核验。'
@@ -73,7 +89,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
     unavailable = '正在读取 Session 绑定…'
   } else if (target?.state === 'blocked') {
-    unavailable = blockedHint(target.lastError)
+    unavailable = blockedHint(target.lastError, role === 'issue' ? target.issueResumeStatus : undefined)
     blockedID = target.id
   } else if (bindingID && target?.state !== 'revoked') {
     unavailable = '正在等待 Session 就绪…'

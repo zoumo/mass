@@ -297,6 +297,9 @@ token from `<dataDir>/credentials/admin.token`:
 
 - `GET /apis/core/v1/session-bindings/{bindingId}/runtime-evidence` returns the
   saved binding, stop evidence, and a live identity-checked `massd` snapshot.
+  If Core attempted to resume an Issue Session from `unknown`, the optional
+  `issueResume` field reports the classification and any diagnostic `code`
+  and `reason`. It omits error text and internal attempt metadata.
 - `POST /apis/core/v1/session-bindings/{bindingId}/recoveries` submits recovery
   for that binding with required fields `operationId`, `mode`, `reconciliation`
   note, and `acceptPossibleDuplicate: true` (required for `retry`, `settle`, and
@@ -318,7 +321,13 @@ stays blocked until MASS reports the same Session online with its configuration
 generation applied. Resuming an `unknown` Session does not confirm that the
 previous owner released it. A failed or unconfirmed attempt leaves the binding
 blocked with a diagnostic. The automatic recheck does not replay input or
-replace the binding.
+replace the binding. Ordinary Issue binding reads expose only the optional
+`issueResumeStatus` classification while blocked. Possible values are
+`attempting`, `waiting_online`, `temporarily_unavailable`, `owner_conflict`,
+`recovery_material_missing`, `outcome_unknown`, and `failed`. The operator
+diagnostic also reports `recovered` after Core observes the original Session
+online. Missing material does not confirm release. Neither a temporary failure
+nor a lost reply resets the attempt budget.
 
 Operator recovery modes:
 

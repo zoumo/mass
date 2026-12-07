@@ -420,6 +420,43 @@ func sessionRecoveryMissing() error {
 	}
 }
 
+func resumeCapacityExceeded() error {
+	return resumeRejection(runtime.ResumeReasonCapacity, "Session resume capacity exhausted")
+}
+
+func resumeRuntimeUnavailable() error {
+	return resumeRejection(runtime.ResumeReasonRuntimeUnavailable, "Runtime cannot currently admit a session resume")
+}
+
+func resumeOwnerConflict() error {
+	return resumeRejection(runtime.ResumeReasonOwnerConflict, "Session already has a controller or an unsettled lifecycle operation")
+}
+
+func resumeRejection(reason, message string) error {
+	return errors.Join(runtime.ErrFailedPrecondition, &runtime.OperationError{Code: "conflict", Reason: reason, Message: message})
+}
+
+func unconfirmedResume(err error) error {
+	if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "outcome_unknown" {
+		return err
+	}
+	return errors.Join(unknownOutcome("operation_unconfirmed", "Session resume outcome is unconfirmed; inspect state before further action"), err)
+}
+
+func upstreamResumeError(err error) error {
+	if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "conflict" {
+		switch public.Reason {
+		case runtime.ResumeReasonCapacity, runtime.ResumeReasonRuntimeUnavailable, runtime.ResumeReasonOwnerConflict,
+			runtime.ResumeReasonRecoveryMaterialMissing, resource.SessionReasonRecoveryMissing:
+			if errors.Is(err, runtime.ErrResourcesReleased) {
+				return runtime.ErrResourcesReleased
+			}
+			return unconfirmedResume(err)
+		}
+	}
+	return err
+}
+
 func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (_ resource.SessionResumed, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.resume")
 	defer func() { finishOperation(span, resultErr, "") }()
@@ -430,7 +467,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	ref = resource.SessionRef{SessionID: r.Status.SessionID}
 	unlock, err := s.sessionOperation(r.Status.SessionID, false)
 	if err != nil {
-		return resource.SessionResumed{Session: r}, err
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 	}
 	defer unlock()
 	r, err = s.GetSession(ref)
@@ -447,7 +484,16 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	switch r.Status.State {
 	case "offline", events.Unknown:
 	default:
-		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("previous session release remains unsettled")
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+	}
+	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
+	k := addressKey(a)
+	s.mu.Lock()
+	original := s.runs[r.Spec.RuntimeRef]
+	owned := original != nil && (original.lanes[r.Status.SessionID] != nil || original.pending[k] != nil)
+	s.mu.Unlock()
+	if owned {
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 	}
 	// Read every committed page before touching the adapter or native process.
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
@@ -473,13 +519,21 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		q.After = page.Next
 	}
 	if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
+		switch {
+		case errors.Is(err, runtime.ErrResumeCapacity):
+			err = resumeCapacityExceeded()
+		case errors.Is(err, runtime.ErrResumeUnavailable):
+			err = resumeRuntimeUnavailable()
+		default:
+			err = upstreamResumeError(err)
+		}
 		return resource.SessionResumed{Session: r}, err
 	}
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
 	s.mu.Unlock()
 	if run == nil {
-		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("start original runtime before resume")
+		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
 	}
 	span.SetAttributes(providerAttribute(run.provider))
 	resolvedSpec, err := s.resolveSessionSpec(run, spec, false)
@@ -500,12 +554,6 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	run.admission.RLock()
 	defer run.admission.RUnlock()
-	s.mu.Lock()
-	if s.closing || run.stopping || run.err != nil || !run.started || run.lanes[r.Status.SessionID] != nil {
-		s.mu.Unlock()
-		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("runtime unavailable or session already controlled")
-	}
-	s.mu.Unlock()
 	r, err = s.GetSession(ref)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
@@ -513,10 +561,8 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	switch r.Status.State {
 	case "offline", events.Unknown:
 	default:
-		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("previous session release remains unsettled")
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
 	}
-	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
-	k := addressKey(a)
 	nativeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	op := &opening{address: a, done: make(chan struct{}), requested: r, restoring: true, buffering: true, cancel: cancel}
@@ -527,9 +573,22 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	defer op.finish()
 	s.mu.Lock()
-	if s.closing || run.stopping || run.pending[k] != nil || len(run.pending)+len(run.lanes) >= queueCapacity {
+	if run.lanes[r.Status.SessionID] != nil || run.pending[k] != nil {
 		s.mu.Unlock()
-		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("original restore responsibility remains or capacity exhausted")
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+	}
+	if s.closing || run.stopping || !run.started {
+		s.mu.Unlock()
+		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
+	}
+	if run.err != nil {
+		err := run.err
+		s.mu.Unlock()
+		return resource.SessionResumed{Session: r}, upstreamResumeError(err)
+	}
+	if len(run.pending)+len(run.lanes) >= queueCapacity {
+		s.mu.Unlock()
+		return resource.SessionResumed{Session: r}, resumeCapacityExceeded()
 	}
 	run.pending[k] = op
 	s.mu.Unlock()
@@ -555,42 +614,70 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	if err != nil {
 		// A failed input dispatch can still return a verified native connection.
 		// Retain its source and settle only that original connection's resources.
+		released := errors.Is(err, runtime.ErrResourcesReleased)
 		if native.SessionID != "" {
 			cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
-			s.mu.Lock()
-			op.native = native
-			s.mu.Unlock()
+			released = cleanup == nil
 			err = errors.Join(err, cleanup)
-			if cleanup == nil {
+			if released {
 				err = errors.Join(err, runtime.ErrResourcesReleased)
 			}
 		}
 		s.mu.Lock()
-		op.err = err
-		op.released = errors.Is(err, runtime.ErrResourcesReleased)
+		op.native = native
+		op.released = released
+		op.err = errors.Join(err, op.err)
+		buffered := len(op.events) != 0
 		s.mu.Unlock()
-		_, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
+		current, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
 			r.Status.State = events.Unknown
-			if errors.Is(err, runtime.ErrResourcesReleased) {
+			if released {
 				r.Status = op.requested.Status
 			}
 		})
 		var deliveryErr error
-		if errors.Is(err, runtime.ErrResourcesReleased) && statusErr == nil {
+		if released && statusErr == nil {
 			deliveryErr = s.settleFailedRestore(ctx, run, op, k)
-			if deliveryErr == nil && native.SessionID == "" && op.requested.Status.State == "offline" &&
-				op.requested.Status.Reason == resource.SessionReasonOwnerReleased &&
-				errors.Is(err, runtime.ErrRecoveryMaterialMissing) {
-				var failed resource.Session
-				failed, statusErr = s.sessionStatus(ref, func(r *resource.Session) {
-					r.Status.Reason = resource.SessionReasonRecoveryMissing
-				})
-				if statusErr == nil {
+		}
+		s.mu.Lock()
+		streamErr := run.err
+		s.mu.Unlock()
+		if !released || statusErr != nil || deliveryErr != nil || streamErr != nil {
+			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, statusErr, deliveryErr, streamErr))
+		}
+		if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "outcome_unknown" {
+			return resource.SessionResumed{Session: r}, err
+		}
+		beforeInput := native.SessionID == "" && native.InitialInputReceipt == nil && !buffered &&
+			!errors.Is(err, runtime.ErrWorkUnsettled)
+		if beforeInput {
+			switch {
+			case errors.Is(err, runtime.ErrResumeCapacity):
+				return resource.SessionResumed{Session: current}, resumeCapacityExceeded()
+			case errors.Is(err, runtime.ErrResumeUnavailable):
+				return resource.SessionResumed{Session: current}, resumeRuntimeUnavailable()
+			case errors.Is(err, runtime.ErrRecoveryMaterialMissing):
+				switch {
+				case op.requested.Status.State == "offline" && op.requested.Status.Reason == resource.SessionReasonOwnerReleased:
+					failed, writeErr := s.sessionStatus(ref, func(r *resource.Session) {
+						r.Status.Reason = resource.SessionReasonRecoveryMissing
+					})
+					if writeErr != nil {
+						return resource.SessionResumed{Session: r}, unconfirmedResume(writeErr)
+					}
 					return resource.SessionResumed{Session: failed}, sessionRecoveryMissing()
+				case op.requested.Status.State == events.Unknown:
+					return resource.SessionResumed{Session: current}, &runtime.OperationError{
+						Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing,
+						Message: "Recovery material for the original session is missing",
+					}
 				}
 			}
 		}
-		return resource.SessionResumed{Session: r}, errors.Join(err, statusErr, deliveryErr)
+		if initial != nil && !beforeInput && errors.Is(err, runtime.ErrRecoveryMaterialMissing) {
+			return resource.SessionResumed{Session: r}, unconfirmedResume(err)
+		}
+		return resource.SessionResumed{Session: r}, upstreamResumeError(err)
 	}
 	s.mu.Lock()
 	op.native = native
@@ -620,7 +707,10 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		if statusErr == nil {
 			deliveryErr = s.settleFailedRestore(ctx, run, op, k)
 		}
-		return resource.SessionResumed{Session: r}, errors.Join(identityErr, statusErr, deliveryErr)
+		if statusErr != nil || deliveryErr != nil {
+			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(identityErr, statusErr, deliveryErr))
+		}
+		return resource.SessionResumed{Session: r}, identityErr
 	}
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
 		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
@@ -633,7 +723,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		if initial != nil {
 			err = errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_commit_unknown", Message: "New input was submitted but resume binding commit failed; do not resend"}, err)
 		}
-		return resource.SessionResumed{Session: r}, errors.Join(err, cleanup)
+		return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, cleanup))
 	}
 	s.mu.Lock()
 	var l *lane
@@ -670,7 +760,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
-		return resource.SessionResumed{Session: r}, err
+		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
 	}
 	s.mu.Lock()
 	delete(run.pending, k)
@@ -680,6 +770,8 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	result := resource.SessionResumed{Session: r}
 	if resumeErr == nil {
 		result.InitialInputReceipt = native.InitialInputReceipt
+	} else {
+		resumeErr = unconfirmedResume(resumeErr)
 	}
 	return result, resumeErr
 }
@@ -918,7 +1010,7 @@ func (s *Service) resumeSessionOwned(ctx context.Context, ref resource.SessionRe
 	select {
 	case s.resumeSlots <- struct{}{}:
 	default:
-		return resource.SessionResumed{}, runtime.FailedPrecondition("resume capacity exhausted")
+		return resource.SessionResumed{}, resumeCapacityExceeded()
 	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.SessionResumed, error) {
 		defer func() { <-s.resumeSlots }()
