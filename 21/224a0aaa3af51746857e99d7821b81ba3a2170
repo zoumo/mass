@@ -1,0 +1,21 @@
+extensions/cua/pty_tools.go
+  s_eee947f1e7de4b::t_136540cf69be74 86,104
+extensions/cua/pty.go
+  s_eee947f1e7de4b::t_136540cf69be74 49,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "21224a0aaa3af51746857e99d7821b81ba3a2170",
+  "prompts": {},
+  "sessions": {
+    "s_eee947f1e7de4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24eeb-f3f6-7f81-b29e-4fb557d31666",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
