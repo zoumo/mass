@@ -5,18 +5,47 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
 type SessionBindingInspection struct {
-	SessionBinding         SessionBinding `json:"sessionBinding"`
-	SessionState           string         `json:"sessionState,omitempty"`
-	SessionResourceVersion string         `json:"sessionResourceVersion,omitempty"`
-	RuntimeType            string         `json:"runtimeType,omitempty"`
-	RuntimeState           string         `json:"runtimeState,omitempty"`
-	ObservationGap         string         `json:"observationGap,omitempty"`
+	SessionBinding         SessionBinding         `json:"sessionBinding"`
+	SessionState           string                 `json:"sessionState,omitempty"`
+	SessionResourceVersion string                 `json:"sessionResourceVersion,omitempty"`
+	RuntimeType            string                 `json:"runtimeType,omitempty"`
+	RuntimeState           string                 `json:"runtimeState,omitempty"`
+	ObservationGap         string                 `json:"observationGap,omitempty"`
+	IssueResume            *IssueResumeDiagnostic `json:"issueResume,omitempty"`
+}
+
+type IssueResumeDiagnostic struct {
+	Classification string `json:"classification"`
+	Code           string `json:"code,omitempty"`
+	Reason         string `json:"reason,omitempty"`
+}
+
+var diagnosticToken = regexp.MustCompile(`^[a-z][a-z0-9_]{0,79}$`)
+
+func inspectIssueResume(binding issueOwnerRecheckState) *IssueResumeDiagnostic {
+	retry := binding.Retry
+	if binding.Role != "issue" || retry == nil || retry.SessionID != binding.SessionID || retry.SessionUID != binding.SessionUID {
+		return nil
+	}
+	classification := retry.classification()
+	if classification == "" {
+		return nil
+	}
+	diagnostic := &IssueResumeDiagnostic{Classification: classification}
+	if diagnosticToken.MatchString(retry.ErrorCode) {
+		diagnostic.Code = retry.ErrorCode
+	}
+	if diagnosticToken.MatchString(retry.ErrorReason) {
+		diagnostic.Reason = retry.ErrorReason
+	}
+	return diagnostic
 }
 
 func (s *Server) authorizeOperator(w http.ResponseWriter, r *http.Request) bool {
@@ -34,12 +63,12 @@ func (s *Server) authorizeOperator(w http.ResponseWriter, r *http.Request) bool 
 }
 
 func (s *Server) bindingEvidence(w http.ResponseWriter, r *http.Request, id string) {
-	binding, spec, err := s.store.bindingAndSpec(r.Context(), id)
+	binding, spec, err := s.store.bindingSnapshot(r.Context(), id)
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	inspection := SessionBindingInspection{SessionBinding: binding}
+	inspection := SessionBindingInspection{SessionBinding: binding.SessionBinding, IssueResume: inspectIssueResume(binding)}
 	s.observeBinding(r.Context(), spec, &inspection)
 	s.write(w, http.StatusOK, inspection)
 }

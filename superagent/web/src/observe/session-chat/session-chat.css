@@ -156,6 +156,8 @@
 .sc-interaction small { color: var(--muted) }
 .sc-unavailable { width: min(100% - 48px, 740px); margin: 22px auto; padding: 14px 16px }
 .sc-unavailable code { overflow-wrap: anywhere }
+.sc-rebuilt { width: min(100% - 48px, 740px); margin: 14px auto 0; padding: 10px 14px; font-size: 12px }
+.sc-rebuilt a { margin-inline-start: 6px }
 .sc-error { color: #fda4af; margin-block: 4px; font-size: 12px }
 @media (max-width: 560px) {
   .sc-width { width: calc(100% - 26px) }

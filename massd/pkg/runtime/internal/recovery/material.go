@@ -76,9 +76,17 @@ func (v Vault) Load(id string, a runtime.Address, spec runtime.SessionSpec) (Mat
 	if err != nil {
 		return Material{}, err
 	}
-	b, err := os.ReadFile(p)
+	dir, err := os.OpenRoot(filepath.Dir(p))
+	if err != nil {
+		return Material{}, err
+	}
+	defer func() { _ = dir.Close() }()
+	name := filepath.Base(p)
+	b, err := dir.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
-		return Material{}, errors.Join(runtime.ErrRecoveryMaterialMissing, err)
+		if _, statErr := dir.Lstat(name); errors.Is(statErr, os.ErrNotExist) {
+			return Material{}, errors.Join(runtime.ErrRecoveryMaterialMissing, err)
+		}
 	}
 	if err != nil {
 		return Material{}, err

@@ -465,6 +465,60 @@ func TestCloseUnknownWithoutHandleCompletesOfflineCleanup(t *testing.T) {
 	require.Zero(t, f.driver.stops.Load())
 }
 
+func TestCloseSessionWithPreconditionRejectsTakenOverSession(t *testing.T) {
+	f := newCloseFixture(t)
+	f.driver.releaseClose()
+	f.driver.releaseResume()
+	beforeClose := mustSession(t, f.svc, f.ref)
+	staleVersion := beforeClose.Metadata.ResourceVersion
+	_, err := f.svc.CloseSession(context.Background(), f.ref)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, f.driver.closes.Load())
+
+	_, err = f.svc.ResumeSession(context.Background(), f.ref)
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return mustSession(t, f.svc, f.ref).Status.State == events.Idle
+	}, time.Second, time.Millisecond)
+
+	_, err = f.svc.CloseSessionWithPrecondition(context.Background(), f.ref, &resource.SessionClosePrecondition{ResourceVersion: staleVersion})
+	var public *runtime.OperationError
+	require.ErrorAs(t, err, &public)
+	require.Equal(t, "conflict", public.Code)
+	require.Equal(t, "session_resource_version_conflict", public.Reason)
+	require.EqualValues(t, 1, f.driver.closes.Load(), "stale close must not reach the reattached Session")
+	require.NotEqual(t, events.SessionState("closing"), mustSession(t, f.svc, f.ref).Status.State)
+
+	reattached := mustSession(t, f.svc, f.ref)
+	closed, err := f.svc.CloseSessionWithPrecondition(context.Background(), f.ref, &resource.SessionClosePrecondition{ResourceVersion: reattached.Metadata.ResourceVersion})
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("offline"), closed.Status.State)
+	require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
+	require.EqualValues(t, 2, f.driver.closes.Load())
+}
+
+func TestCloseSessionWithPreconditionLeavesChangedUnknownUntouched(t *testing.T) {
+	f := newCloseFixture(t)
+	f.driver.releaseClose()
+	f.setState(t, events.Unknown)
+	stale := mustSession(t, f.svc, f.ref)
+	changed, err := f.svc.ArchiveSession(f.ref)
+	require.NoError(t, err)
+	require.NotEqual(t, stale.Metadata.ResourceVersion, changed.Metadata.ResourceVersion)
+
+	_, err = f.svc.CloseSessionWithPrecondition(context.Background(), f.ref, &resource.SessionClosePrecondition{
+		ResourceVersion: stale.Metadata.ResourceVersion,
+	})
+	var public *runtime.OperationError
+	require.ErrorAs(t, err, &public)
+	require.Equal(t, "conflict", public.Code)
+	require.Equal(t, "session_resource_version_conflict", public.Reason)
+	require.Zero(t, f.driver.closes.Load())
+	current := mustSession(t, f.svc, f.ref)
+	require.Equal(t, events.Unknown, current.Status.State)
+	require.Equal(t, changed.Metadata.ResourceVersion, current.Metadata.ResourceVersion)
+}
+
 func TestCloseUnknownWithHandleCallsSDK(t *testing.T) {
 	f := newCloseFixture(t)
 	f.setState(t, events.Unknown)

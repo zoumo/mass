@@ -11,6 +11,27 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
+func TestLoadRequiresConfirmedMaterialAbsence(t *testing.T) {
+	vault := Vault{Dir: t.TempDir(), Kind: "codex", Owner: "agent", Executable: "/agent"}
+	address := runtime.Address{Namespace: "one", SessionName: "demo"}
+	spec := runtime.SessionSpec{Cwd: "/work"}
+	path, err := vault.path("native")
+	require.NoError(t, err)
+
+	_, err = vault.Load("native", address, spec)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NotErrorIs(t, err, runtime.ErrRecoveryMaterialMissing)
+
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	_, err = vault.Load("native", address, spec)
+	require.ErrorIs(t, err, runtime.ErrRecoveryMaterialMissing)
+
+	require.NoError(t, os.Symlink("missing", path))
+	_, err = vault.Load("native", address, spec)
+	require.ErrorIs(t, err, os.ErrNotExist)
+	require.NotErrorIs(t, err, runtime.ErrRecoveryMaterialMissing)
+}
+
 func TestSaveKeepsExistingRecoveryMaterial(t *testing.T) {
 	v := Vault{Dir: t.TempDir(), Kind: "codex", Owner: "agent", Executable: "/agent"}
 	address := runtime.Address{Namespace: "one", SessionName: "demo"}

@@ -23,22 +23,32 @@ func closeOperationError() error {
 }
 
 func (s *Service) CloseSession(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
+	return s.CloseSessionWithPrecondition(ctx, ref, nil)
+}
+
+// CloseSessionWithPrecondition optionally rejects a close after the Session
+// changed from the caller's inspected resource version. The check runs inside
+// the same sessionOperation as close, after the acceptance fence is established.
+func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.Session{}, err
 	}
+	if precondition != nil && precondition.ResourceVersion == "" {
+		return resource.Session{}, runtime.InvalidArgument("resourceVersion must not be empty")
+	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
-		return s.closeSession(owner, ref)
+		return s.closeSession(owner, ref, precondition)
 	})
 }
 
-func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
+func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.close")
-	value, err := s.closeSessionWithGuard(ctx, ref, nil)
+	value, err := s.closeSessionWithGuard(ctx, ref, precondition, nil)
 	finishOperation(span, err, "")
 	return value, err
 }
 
-func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, guard func(resource.Session) bool) (resource.Session, error) {
+func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session) bool) (resource.Session, error) {
 	r, err := s.GetSession(ref)
 	if err != nil {
 		return r, err
@@ -58,6 +68,12 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	r, err = s.GetSession(ref)
 	if err != nil {
 		return r, s.failClose(ref, err)
+	}
+	if precondition != nil && (r.Status.SessionID != id || r.Metadata.ResourceVersion != precondition.ResourceVersion) {
+		return r, errors.Join(runtime.ErrFailedPrecondition, &runtime.OperationError{
+			Code: "conflict", Reason: "session_resource_version_conflict",
+			Message: "Session identity or resourceVersion changed before close",
+		})
 	}
 	prior := r.Status.State
 	s.mu.Lock()

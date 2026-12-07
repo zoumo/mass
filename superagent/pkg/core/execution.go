@@ -553,7 +553,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 	var found resource.Session
 	err = c.GetSession(call, ref, &found)
 	if b.State == "blocked" {
-		outcome = s.reconcileReleasedIssueOwner(ctx, call, c, b, spec, found, err)
+		outcome = s.reconcileIssueOwner(ctx, call, c, b, spec, found, err)
 		return
 	}
 	if !s.config.matchesSessionTools(b, spec) {
