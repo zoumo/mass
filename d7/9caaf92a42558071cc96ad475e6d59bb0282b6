@@ -1,0 +1,22 @@
+massd/tests/componentintegration/service/pending_native_restore_test.go
+  s_8fa7826eb46b00::t_8c93c7e180eb52 305-313
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d79caaf92a42558071cc96ad475e6d59bb0282b6",
+  "prompts": {},
+  "sessions": {
+    "s_8fa7826eb46b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e67-bd28-7850-89c8-305ea2c5ff98",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8c93c7e180eb52": 10
+  }
+}
