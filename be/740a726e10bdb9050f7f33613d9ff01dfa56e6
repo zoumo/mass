@@ -1,0 +1,52 @@
+superagent/triggers/github/outbox.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-370
+superagent/triggers/github/run.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 20-27,86-89,130-136,138,253
+superagent/triggers/github/schedule_test.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 97
+superagent/triggers/github/store.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 38-40,66-68,73,550-552
+  s_48c721cc1cfd64::t_fe8545c7c8decb 553
+superagent/triggers/github.config.example.yaml
+  s_48c721cc1cfd64::t_4e340610ce5f81 12-13
+superagent/triggers/github/outbox_api.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-168
+superagent/triggers/internal/triggerdb/database.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 11,22-35,166,194-197,199
+superagent/triggers/internal/triggerdb/database_test.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 65,76
+superagent/triggers/README.md
+  s_48c721cc1cfd64::t_4e340610ce5f81 166-199
+superagent/triggers/github/outbox_test.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-166
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 26-31
+superagent/triggers/github/api.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 27,43-51,92-93,108-109,112-119,128,162-165
+  s_48c721cc1cfd64::t_375b6c12dbb0c3 166-167
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-513
+superagent/triggers/github/migrations/0006_outbox_evidence.sql
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-17
+superagent/triggers/github/outbox_store.go
+  s_48c721cc1cfd64::t_4e340610ce5f81 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "be740a726e10bdb9050f7f33613d9ff01dfa56e6",
+  "prompts": {},
+  "sessions": {
+    "s_48c721cc1cfd64": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25141-7997-70a0-9677-bcc46e6ea4d1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4e340610ce5f81": 5
+  }
+}
