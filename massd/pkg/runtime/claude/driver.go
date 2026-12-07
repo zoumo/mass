@@ -71,11 +71,12 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	}
 	life, cancel := context.WithCancel(context.Background())
 	provider := agentclaude.New(agentclaude.Config{
-		CLIPath:        o.Executable,
-		Env:            o.Environment("claude"),
-		ConfigDir:      o.Env["CLAUDE_CONFIG_DIR"],
-		TracerProvider: f.TracerProvider,
-		MeterProvider:  f.MeterProvider,
+		CLIPath:                o.Executable,
+		Env:                    o.Environment("claude"),
+		ConfigDir:              o.Env["CLAUDE_CONFIG_DIR"],
+		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
+		TracerProvider:         f.TracerProvider,
+		MeterProvider:          f.MeterProvider,
 	})
 	return &Driver{
 		provider: provider,

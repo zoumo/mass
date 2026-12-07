@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T14:00:00+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -105,6 +105,14 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 断线后不能证明工作已停止时进入 `unknown`，不能推断为 `offline` 或 `idle`。取消被接受后仍保持 `running` 或 `requires_action`，直到有工作终止证据才进入 `idle`；若连接同时失效，则按实际证据确定状态，不能强制为空闲。
 
 `archived` 不是 SessionState 或 SessionQuery.state 的合法值。新请求使用该值时在查询或写入前返回参数错误，不能当作空结果或兼容别名。
+
+### 上下文快照
+
+`SessionStatus.contextUsage` 只保存从内部 Session lane 收到的实时 `session.usage_update.context`。`turn`、`totals` 和费用只走复合事件订阅，不进入 Session 状态、EventStore 或 `session.history`。快照复用 MetaStore 的 Session 记录，不新增表。
+
+快照以当前服务进程的本地绑定和 stream 状态核对归属。只有当前绑定已成功投影观测时才返回 `fresh`；close、stream EOF、服务重启或换绑后保留原读数和 `observedAt`，但只返回 `stale`。新绑定首次保存与旧值相同的读数也恢复为 `fresh` 并更新观测时间。`unknown` 作废旧读数，不携带 token、窗口、百分比或模型；没有观测时省略该字段，不显示为零。
+
+`session.get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 Driver、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
 
 ## Session 归档
 

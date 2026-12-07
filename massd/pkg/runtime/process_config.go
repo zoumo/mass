@@ -13,6 +13,8 @@ import (
 	"github.com/zoumo/agent-sdk-go/mcp"
 )
 
+const ContextSamplingDisabled = "disabled"
+
 // ProcessConfig fixes launch inputs without reading provider credentials or data.
 //
 //nolint:recvcheck // Preserve the public value methods. ResolveEnvironment replaces Env.
@@ -22,6 +24,9 @@ type ProcessConfig struct {
 	Args       []string
 	EnvPolicy  string
 	Env        map[string]string
+	// ContextSampling disables proactive context reads for strict Replay
+	// fixtures. It never changes native push handling.
+	ContextSampling string
 
 	envEntries []mcp.NamedValue
 	envFrom    []mcp.ImportSource
@@ -31,7 +36,7 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 	o := ProcessConfig{EnvPolicy: "inherit", Env: map[string]string{}}
 	for key, value := range config {
 		switch key {
-		case "executable", "scenario", "envPolicy":
+		case "executable", "scenario", "envPolicy", "contextSampling":
 			s, ok := value.(string)
 			if !ok {
 				return o, fmt.Errorf("%s must be a string", key)
@@ -43,6 +48,8 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 				o.Scenario = s
 			case "envPolicy":
 				o.EnvPolicy = s
+			case "contextSampling":
+				o.ContextSampling = s
 			}
 		case "args":
 			switch args := value.(type) {
@@ -84,6 +91,9 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 	}
 	if o.EnvPolicy != "inherit" && o.EnvPolicy != "replace" {
 		return o, errors.New("envPolicy must be inherit or replace")
+	}
+	if o.ContextSampling != "" && o.ContextSampling != ContextSamplingDisabled {
+		return o, errors.New("contextSampling must be disabled when set")
 	}
 	for _, arg := range o.Args {
 		if strings.ContainsRune(arg, 0) {

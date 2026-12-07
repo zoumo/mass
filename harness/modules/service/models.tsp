@@ -232,6 +232,16 @@ model Session {
   archived: boolean;
 }
 
+/** Latest context observation saved for this Session, independent of this turn
+ * and cumulative usage. Freshness is evaluated against the current local
+ * attachment when the Session is read. */
+model SessionContextUsage extends AgentSDK.ContextUsage {
+  /** fresh only while the current local attachment has a successfully projected
+   * observation. close, stream EOF, service restart and rebinding make a saved
+   * observation stale without deleting its reading or observedAt. */
+  freshness: "fresh" | "stale";
+}
+
 model SessionStatus {
   historyLoad?: HistoryLoadStatus;
 
@@ -252,6 +262,10 @@ model SessionStatus {
 
   /** SDK Session.effectiveTools() 返回的本次工具配置。确认 close 后清除。 */
   effectiveTools?: AgentSDK.EffectiveTools;
+
+  /** 只保存主 Session 的上下文快照；turn、totals 和费用仅实时分发。
+   * 没有观测时省略，不从其他用量推导，也不显示为零。 */
+  contextUsage?: SessionContextUsage;
 
   reason?: Reason;
 }
