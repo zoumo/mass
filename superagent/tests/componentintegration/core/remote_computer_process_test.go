@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -335,32 +334,24 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
 	cuaToken := corefixture.RoleToken(t, f, issue)
-	requestCUA := func(method, session, payload string) (http.Header, []byte) {
+	requestCUA := func(method string, params any) []byte {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, p.Endpoint+"/apis/mcp/cua", strings.NewReader(payload))
+		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, cuaToken, method, 1, params)
 		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+cuaToken)
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
-		if session != "" {
-			req.Header.Set("Mcp-Session-Id", session)
-		}
+		req.URL.Path = "/apis/mcp/cua"
 		response, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
-		require.Less(t, response.StatusCode, 300, "%s", body)
-		return response.Header, body
+		require.Equal(t, http.StatusOK, response.StatusCode, "%s", body)
+		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		return body
 	}
-	headers, _ := requestCUA(http.MethodPost, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
-	session := headers.Get("Mcp-Session-Id")
-	require.NotEmpty(t, session)
-	requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	_, tools := requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	discover := requestCUA("server/discover", nil)
+	require.Contains(t, string(discover), `"name":"cua-mcp"`)
+	tools := requestCUA("tools/list", nil)
 	require.Contains(t, string(tools), "list_computers")
-	const toolCall = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_computers","arguments":{}}}`
 	for _, tc := range []struct {
 		state int32
 		want  string
@@ -375,7 +366,7 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 		{6, "invalid machine directory", true},
 	} {
 		upstream.Store(tc.state)
-		_, body := requestCUA(http.MethodPost, session, toolCall)
+		body := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{}})
 		var response struct {
 			Result struct {
 				Structured json.RawMessage `json:"structuredContent"`
@@ -393,20 +384,7 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 			require.NotContains(t, string(body), private)
 		}
 	}
-	_, rejected := requestCUA(http.MethodPost, session, strings.Replace(toolCall, `"arguments":{}`, `"arguments":{"relayURL":"https://ignored.test"}`, 1))
+	rejected := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{"relayURL": "https://ignored.test"}})
 	require.Contains(t, string(rejected), "unexpected additional properties")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Endpoint+"/apis/mcp/cua", http.NoBody)
-	require.NoError(t, err)
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+cuaToken)
-	req.Header.Set("Mcp-Session-Id", session)
-	stream, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer stream.Body.Close()
-	require.Equal(t, http.StatusOK, stream.StatusCode)
 	p.Stop(t, false)
-	_, err = io.Copy(io.Discard, stream.Body)
-	require.NoError(t, err)
 }
