@@ -70,9 +70,14 @@ func run(ctx context.Context, args []string) error {
 	case "mock":
 		// The daemon's native startup arguments are for a real Agent. The
 		// library checks the protocol frames sent to this peer.
-		return mock(ctx, fixture, true)
+		return mock(ctx, fixture, true, "")
 	case "strict-mock":
-		return mock(ctx, fixture, false)
+		return mock(ctx, fixture, false, "")
+	case "strict-permission-mock":
+		if len(args) < 3 || args[2] == "" {
+			return errors.New("expected permission receipt path")
+		}
+		return mock(ctx, fixture, false, args[2])
 	default:
 		return fmt.Errorf("unknown replay action %q", args[0])
 	}
@@ -91,7 +96,7 @@ func record(ctx context.Context, fixture *replay.Fixture, options replay.RecordA
 	return nil
 }
 
-func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool) error {
+func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool, permissionReceipt string) error {
 	input, err := pollablePipe(os.Stdin)
 	if err != nil {
 		return err
@@ -103,8 +108,13 @@ func mock(ctx context.Context, fixture *replay.Fixture, legacyConfigRead bool) e
 	}
 	defer output.Close()
 	if !legacyConfigRead {
+		var writer io.WriteCloser = output
+		if permissionReceipt != "" {
+			writer = newPermissionResolutionWriter(ctx, output, permissionReceipt)
+			defer writer.Close()
+		}
 		run, err := fixture.StartMockAgent(ctx, replay.MockAgentOptions{}, replay.StartMockAgentStreams{
-			Reader: input, Writer: output, Stderr: os.Stderr,
+			Reader: input, Writer: writer, Stderr: os.Stderr,
 		})
 		if run == nil {
 			return err
