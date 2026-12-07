@@ -36,31 +36,32 @@ type SessionBinding struct {
 	Namespace  string `json:"namespace"`
 	Name       string `json:"name"`
 	ExecutionProfile
-	RuntimeType              string           `json:"runtimeType,omitempty"`
-	RuntimeUID               string           `json:"runtimeUid,omitempty"`
-	RuntimeVersion           string           `json:"runtimeResourceVersion,omitempty"`
-	PreviousOwnerUnknown     bool             `json:"previousOwnerUnknown,omitempty"`
-	State                    string           `json:"state"`
-	CreatedAt                string           `json:"createdAt"`
-	SessionID                string           `json:"sessionId,omitempty"`
-	SessionUID               string           `json:"sessionUid,omitempty"`
-	LastError                string           `json:"lastError,omitempty"`
-	NextAttemptAt            string           `json:"nextAttemptAt,omitempty"`
-	IssueID                  string           `json:"issueId,omitempty"`
-	TicketID                 string           `json:"ticketId,omitempty"`
-	PreparationStarted       bool             `json:"preparationStarted"`
-	CapabilityFileID         string           `json:"capabilityFileId,omitempty"`
-	PreviousSessionBindingID string           `json:"previousSessionBindingId,omitempty"`
-	Close                    *BindingClose    `json:"close,omitempty"`
-	ReuseError               string           `json:"reuseError,omitempty"`
-	Stop                     *StopRequest     `json:"stop,omitempty"`
-	Recovery                 *Recovery        `json:"recovery,omitempty"`
-	StartEventID             string           `json:"startEventId,omitempty"`
-	StartGoalRevision        int              `json:"startGoalRevision,omitempty"`
-	RetiredGoalRevision      int              `json:"retiredGoalRevision,omitempty"`
-	RetiredAt                string           `json:"retiredAt,omitempty"`
-	WorkObservation          *WorkObservation `json:"workObservation,omitempty"`
-	ReminderEventID          string           `json:"reminderEventId,omitempty"`
+	RuntimeType              string             `json:"runtimeType,omitempty"`
+	RuntimeUID               string             `json:"runtimeUid,omitempty"`
+	RuntimeVersion           string             `json:"runtimeResourceVersion,omitempty"`
+	PreviousOwnerUnknown     bool               `json:"previousOwnerUnknown,omitempty"`
+	State                    string             `json:"state"`
+	CreatedAt                string             `json:"createdAt"`
+	SessionID                string             `json:"sessionId,omitempty"`
+	SessionUID               string             `json:"sessionUid,omitempty"`
+	LastError                string             `json:"lastError,omitempty"`
+	NextAttemptAt            string             `json:"nextAttemptAt,omitempty"`
+	IssueID                  string             `json:"issueId,omitempty"`
+	TicketID                 string             `json:"ticketId,omitempty"`
+	PreparationStarted       bool               `json:"preparationStarted"`
+	CapabilityFileID         string             `json:"capabilityFileId,omitempty"`
+	PreviousSessionBindingID string             `json:"previousSessionBindingId,omitempty"`
+	Close                    *BindingClose      `json:"close,omitempty"`
+	IssueOwnerRebuild        *issueOwnerRebuild `json:"issueOwnerRebuild,omitempty" hidden:"true"`
+	ReuseError               string             `json:"reuseError,omitempty"`
+	Stop                     *StopRequest       `json:"stop,omitempty"`
+	Recovery                 *Recovery          `json:"recovery,omitempty"`
+	StartEventID             string             `json:"startEventId,omitempty"`
+	StartGoalRevision        int                `json:"startGoalRevision,omitempty"`
+	RetiredGoalRevision      int                `json:"retiredGoalRevision,omitempty"`
+	RetiredAt                string             `json:"retiredAt,omitempty"`
+	WorkObservation          *WorkObservation   `json:"workObservation,omitempty"`
+	ReminderEventID          string             `json:"reminderEventId,omitempty"`
 }
 
 func (b SessionBinding) eventRecipientID() string {

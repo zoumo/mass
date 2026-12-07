@@ -138,7 +138,7 @@ func (s *Service) turnReconcileReadyLocked(l *lane) bool {
 func (s *Service) releaseObservationOwner(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) bool {
 	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
 	defer cancel()
-	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, func(current resource.Session) bool {
+	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, nil, func(current resource.Session) bool {
 		return current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&
 			current.Status.Reason == sessionObservationLost &&
 			s.observationCurrentLocked(run, l, native) && s.turnReconcileReadyLocked(l)

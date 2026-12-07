@@ -65,6 +65,7 @@ type SessionService interface {
 	ArchiveSession(resource.SessionRef) (resource.Session, error)
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
+	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
 	ResumeSession(context.Context, resource.SessionRef) (resource.Session, error)
 	ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)

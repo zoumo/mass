@@ -76,8 +76,13 @@ interface SessionService {
    * 操作，不新建 open/resume。offline 重试直接成功。失败或结果未知保持 closing；
    * 重复调用幂等，closing 可再次 close 显式重试。不隐式 resume、不停止 Runtime，
    * 也不删除身份、历史、恢复材料、Broadcast 或订阅。
+   * precondition 省略时行为不变；提供时在取得同一 Session 操作顺序后核对最新持久
+   * metadata.resourceVersion。版本或身份已变化返回 conflict，且不得关闭已重新接管的 Session。
    */
-  closeSession(session: SessionRef): Session | OperationError;
+  closeSession(
+    session: SessionRef,
+    precondition?: SessionClosePrecondition,
+  ): Session | OperationError;
 
   /**
    * 仅对当前运行绑定且状态为 idle、running 或 requires_action 的 Session 派发；

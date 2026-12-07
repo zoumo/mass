@@ -141,6 +141,12 @@ type SessionRef struct {
 	SessionID string `json:"sessionId,omitempty"`
 }
 
+// SessionClosePrecondition fences close to the Session snapshot a caller
+// inspected. An omitted precondition preserves the ordinary close contract.
+type SessionClosePrecondition struct {
+	ResourceVersion string `json:"resourceVersion" minLength:"1"`
+}
+
 type RuntimeQuery struct {
 	Type  string `json:"type,omitempty"`
 	State string `json:"state,omitempty"`

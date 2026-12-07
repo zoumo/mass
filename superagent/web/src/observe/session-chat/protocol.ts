@@ -21,6 +21,8 @@ export type Binding = {
   state: string
   lastError?: string
   issueResumeStatus?: string
+  issueRebuildStatus?: string
+  previousSessionBindingId?: string
 }
 
 export const eventLabels: Record<string, string> = {

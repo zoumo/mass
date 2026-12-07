@@ -290,7 +290,9 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Equal(t, unarchived, again)
 
 	var closed resource.Session
-	require.NoError(t, wsClient.CloseSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: "one"}, &closed))
+	require.NoError(t, wsClient.CloseSessionWithPrecondition(
+		t.Context(), resource.SessionRef{Namespace: "demo", Name: "one"}, unarchived.Metadata.ResourceVersion, &closed,
+	))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
 	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}

@@ -115,6 +115,56 @@ test('Session chat shows only the public Issue resume classification', async ({ 
   }
 })
 
+test('Session chat shows Issue Session rebuild progress and links the retired conversation', async ({ page }) => {
+  let rebuilt = false
+  await page.route('**/apis/core/v1/issues/rebuilt-issue', route => route.fulfill({
+    json: { title: 'Rebuilt Issue', sessionBindingId: rebuilt ? 'rebuilt-binding' : 'original-binding' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/original-binding', route => route.fulfill({
+    json: {
+      id: 'original-binding', name: 'original-session', namespace: 'fixture',
+      role: 'issue', ownerId: 'rebuilt-issue', state: 'blocked',
+      lastError: 'session_native_owner_unknown', issueRebuildStatus: 'rebuilding',
+      sessionId: 'original-session', sessionUid: 'original-uid',
+    },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/rebuilt-binding', route => route.fulfill({
+    json: {
+      id: 'rebuilt-binding', name: 'rebuilt-session', namespace: 'fixture',
+      role: 'issue', ownerId: 'rebuilt-issue', state: 'ready',
+      sessionId: 'rebuilt-session', sessionUid: 'rebuilt-uid',
+      issueRebuildStatus: 'rebuilt', previousSessionBindingId: 'original-binding',
+    },
+  }))
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      if (!String(input).endsWith('/rebuilt-binding/chat/live')) return fetch(input, init)
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"kind":"connected","state":"idle"}\n'))
+          init?.signal?.addEventListener('abort', () => controller.close(), { once: true })
+        },
+      })
+      return Promise.resolve(new Response(stream))
+    }
+  })
+  await page.route('**/session-bindings/rebuilt-binding/chat/history', route => route.fulfill({
+    json: { events: [message('rebuilt-session', 1)] },
+  }))
+
+  await page.goto('/console/?chat=issue&id=rebuilt-issue')
+  const status = page.getByRole('status')
+  await expect(status).toContainText('正在重建新的 Session')
+
+  rebuilt = true
+  await expect(page.getByText('rebuilt-session message 1')).toBeVisible({ timeout: 7000 })
+  await expect(page.getByText('已在新的 Session 上恢复，可继续对话。')).toBeVisible()
+  await expect(page.getByRole('link', { name: '查看原会话绑定' }))
+    .toHaveAttribute('href', /view=session-bindings&id=original-binding/)
+  await expect(page.getByRole('textbox', { name: '消息' })).toBeVisible()
+})
+
 test('Session chat distinguishes a failed read from an Issue with no binding', async ({ page }) => {
   await page.route('**/apis/core/v1/issues/failed-read', route => route.fulfill({
     json: { title: 'Failed read', sessionBindingId: 'failed-binding' },

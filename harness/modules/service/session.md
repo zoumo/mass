@@ -116,6 +116,8 @@ Session 的 `archived` 标记在 MASS 实例内共享。新建 Session 的标记
 
 closeSession 从任意 SessionState 接纳，和已接纳操作、resume 及其他 close 在同一 Session 序列中确定先后。先接纳的业务操作保留原运行及目标，close 接管清理。关闭栅栏拒绝新的 prompt、answer、cancel、setSessionConfig 和 resume；get、list、history 和 watch 继续可用。调用者放弃等待只结束此次等待。已发生的外部副作用保持原结果。[^idle-session-close]
 
+closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时上述行为不变。提供时，Service 在取得该 Session 的操作顺序并建立本次接纳后读取最新持久快照；Session 身份或 resourceVersion 与前置条件不一致时返回 `conflict/session_resource_version_conflict`，不得调用 SDK close、改写关闭状态或关闭已被其他调用方重新接管的 Session。匹配时继续按下表结算。
+
 | close 接纳或显式重试时的证据 | Service 的处理 |
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
