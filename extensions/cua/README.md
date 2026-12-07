@@ -34,6 +34,8 @@ an MCP image content block.
 4. Call `pty_read` again with the last confirmed cursor. Read the output through `output_end_cursor` and check the exit code once the process reports `exited`. To terminate a running process, call `pty_stop` and read back its exit status.
 
 After a Relay interruption, retry the read with the original handle and the
-last confirmed cursor once the target reconnects. The handle belongs to the
-MCP session that created it. Open a new PTY if Core restarts or you establish
-a new MCP session.
+last confirmed cursor once the target reconnects. Use the same binding even
+if the HTTP connection changes. Handles expire when Core restarts or reclaims
+idle PTY state. Reusing an `operation_id` after that point can start a new
+process. After `pty_stop`, you can still read retained output and exit status
+until the state or the target's retained output expires.

@@ -1,8 +1,9 @@
 package core_test
 
 import (
-	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -335,32 +336,24 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, router), "cua-directory")
 	cuaToken := corefixture.RoleToken(t, f, issue)
-	requestCUA := func(method, session, payload string) (http.Header, []byte) {
+	requestCUA := func(method string, params any) []byte {
 		t.Helper()
-		req, err := http.NewRequestWithContext(t.Context(), method, p.Endpoint+"/apis/mcp/cua", strings.NewReader(payload))
+		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, cuaToken, method, 1, params)
 		require.NoError(t, err)
-		req.Header.Set("Authorization", "Bearer "+cuaToken)
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("MCP-Protocol-Version", "2025-11-25")
-		if session != "" {
-			req.Header.Set("Mcp-Session-Id", session)
-		}
+		req.URL.Path = "/apis/mcp/cua"
 		response, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
 		defer response.Body.Close()
 		body, err := io.ReadAll(response.Body)
 		require.NoError(t, err)
-		require.Less(t, response.StatusCode, 300, "%s", body)
-		return response.Header, body
+		require.Equal(t, http.StatusOK, response.StatusCode, "%s", body)
+		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		return body
 	}
-	headers, _ := requestCUA(http.MethodPost, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`)
-	session := headers.Get("Mcp-Session-Id")
-	require.NotEmpty(t, session)
-	requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	_, tools := requestCUA(http.MethodPost, session, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	discover := requestCUA("server/discover", nil)
+	require.Contains(t, string(discover), `"name":"cua-mcp"`)
+	tools := requestCUA("tools/list", nil)
 	require.Contains(t, string(tools), "list_computers")
-	const toolCall = `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_computers","arguments":{}}}`
 	for _, tc := range []struct {
 		state int32
 		want  string
@@ -375,7 +368,7 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 		{6, "invalid machine directory", true},
 	} {
 		upstream.Store(tc.state)
-		_, body := requestCUA(http.MethodPost, session, toolCall)
+		body := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{}})
 		var response struct {
 			Result struct {
 				Structured json.RawMessage `json:"structuredContent"`
@@ -393,20 +386,156 @@ func TestRemoteComputerHTTPDirectory(t *testing.T) {
 			require.NotContains(t, string(body), private)
 		}
 	}
-	_, rejected := requestCUA(http.MethodPost, session, strings.Replace(toolCall, `"arguments":{}`, `"arguments":{"relayURL":"https://ignored.test"}`, 1))
+	rejected := requestCUA("tools/call", map[string]any{"name": "list_computers", "arguments": map[string]any{"relayURL": "https://ignored.test"}})
 	require.Contains(t, string(rejected), "unexpected additional properties")
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.Endpoint+"/apis/mcp/cua", http.NoBody)
-	require.NoError(t, err)
-	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+cuaToken)
-	req.Header.Set("Mcp-Session-Id", session)
-	stream, err := http.DefaultClient.Do(req)
-	require.NoError(t, err)
-	defer stream.Body.Close()
-	require.Equal(t, http.StatusOK, stream.StatusCode)
 	p.Stop(t, false)
-	_, err = io.Copy(io.Discard, stream.Body)
+}
+
+type claudeCUACall struct {
+	Method    string
+	NativePID int
+	Binding   struct {
+		ID       string
+		Role     string
+		IssueID  string `json:"issueId"`
+		TicketID string `json:"ticketId"`
+	}
+	Resumed           bool
+	Server            string
+	MCPURL            string `json:"mcpUrl"`
+	MCPPath           string `json:"mcpPath"`
+	ProtocolVersion   string
+	SupportedVersions []string `json:"supportedVersions"`
+	Tool              string
+	CredentialSHA256  string          `json:"credentialSha256"`
+	StructuredContent json.RawMessage `json:"structuredContent"`
+}
+
+func readClaudeCUACalls(t *testing.T, dir string) []claudeCUACall {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "mcp.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var calls []claudeCUACall
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		var call claudeCUACall
+		if json.Unmarshal([]byte(line), &call) == nil && call.Method == "cua_mcp" {
+			calls = append(calls, call)
+		}
+	}
+	return calls
+}
+
+// The controlled Claude peer reads the real --mcp-config produced by MASS,
+// then calls the injected CUA URL with the injected Authorization value on
+// both a fresh Session and its resumed generation.
+func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
+	endpoint, c, native, _, workspace, _ := startClaudeBindingPeer(t)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	raw, err := os.ReadFile(f.Config)
 	require.NoError(t, err)
+	fixtureWorkspace, err := filepath.EvalSymlinks(f.Dir)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, strings.Replace(
+		string(raw), fmt.Sprintf("workspace: %q", fixtureWorkspace), fmt.Sprintf("workspace: %q", workspace), 1,
+	))
+	corefixture.RemoteComputerFixtureFiles(t, f)
+
+	var directoryRequests atomic.Int32
+	relay := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/proxy/cua/relay/v1/machines" {
+			t.Errorf("unexpected Relay request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		if auth := r.Header.Values("Authorization"); len(auth) != 1 || auth[0] != "Bearer "+corefixture.RelayAdminFixture {
+			t.Error("Relay directory request did not carry the administrator credential")
+			http.Error(w, "bad authorization", http.StatusUnauthorized)
+			return
+		}
+		directoryRequests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":"machine-01","name":"Online One"}]`))
+	}))
+	defer relay.Close()
+	corefixture.WriteTestCA(t, f, relay.Certificate())
+	current, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config,
+		string(current)+fmt.Sprintf(corefixture.RemoteComputerFixture, relay.URL)+"    caFile: ./relay-ca.pem\n")
+
+	p := f.Start()
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	router := startRoleMCP(t, f, routerBinding)
+	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-cua"))
+	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+	decision := mcpWork[core.RouteDecision](t, router, "route_messages",
+		corefixture.NewRoute("claude-cua", []string{source.MessageID}, workspace))
+	issueBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	issue := startRoleMCP(t, f, issueBinding)
+	corefixture.WaitDelivered(t, p, source.MessageID, "issue", decision.Targets[0].IssueID)
+	create := corefixture.TicketInput(workspace, "claude-cua-ticket")
+	create.Start = true
+	work := mcpWork[core.WorkReceipt](t, issue, "create_ticket", create)
+	opened := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+
+	const wantComputers = `{"computers":[{"computer_id":"machine-01","name":"Online One","online":true}]}`
+	fingerprint := func(binding core.SessionBinding) string {
+		sum := sha256.Sum256([]byte("Bearer " + corefixture.RoleToken(t, f, binding)))
+		return hex.EncodeToString(sum[:])
+	}
+	find := func(resumed bool) (claudeCUACall, bool) {
+		for _, call := range readClaudeCUACalls(t, native) {
+			if call.Binding.TicketID == work.Ticket.ID && call.Tool == "list_computers" && call.Resumed == resumed {
+				return call, true
+			}
+		}
+		return claudeCUACall{}, false
+	}
+	assertCall := func(call claudeCUACall, resumed bool, credential string) {
+		require.Equal(t, resumed, call.Resumed)
+		require.Equal(t, "cua-mcp", call.Server)
+		require.Equal(t, p.Endpoint+"/apis/mcp/cua", call.MCPURL)
+		require.Equal(t, "/apis/mcp/cua", call.MCPPath)
+		require.Equal(t, corefixture.MCPTestProtocolVersion, call.ProtocolVersion)
+		require.Equal(t, []string{corefixture.MCPTestProtocolVersion}, call.SupportedVersions)
+		require.Equal(t, "list_computers", call.Tool)
+		require.Equal(t, credential, call.CredentialSHA256)
+		require.JSONEq(t, wantComputers, string(call.StructuredContent))
+	}
+
+	var openCall claudeCUACall
+	openCredential := fingerprint(opened)
+	var found bool
+	require.Eventually(t, func() bool {
+		openCall, found = find(false)
+		return found
+	}, 10*time.Second, 25*time.Millisecond, "fresh Ticket Session must call CUA through the injected MCP config")
+	assertCall(openCall, false, openCredential)
+
+	var released resource.Session
+	require.NoError(t, c.CloseSession(t.Context(), resource.SessionRef{SessionID: opened.SessionID}, &released))
+	ticket := mcpWork[core.Ticket](t, issue, "get_ticket", map[string]string{"ticketId": work.Ticket.ID})
+	update := mcpWork[core.WorkReceipt](t, issue, "ticket_update_requirements", core.UpdateRequirementsRequest{
+		OperationID: "claude-cua-resume", TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
+		Goal: "Continue after closing the Session.", NotifyTicketSession: true,
+	})
+	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+	resumed := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	require.Equal(t, opened.SessionID, resumed.SessionID)
+	require.Equal(t, opened.SessionUID, resumed.SessionUID)
+
+	var resumeCall claudeCUACall
+	resumeCredential := fingerprint(resumed)
+	found = false
+	require.Eventually(t, func() bool {
+		resumeCall, found = find(true)
+		return found
+	}, 10*time.Second, 25*time.Millisecond, "resumed Ticket Session must call CUA through the injected MCP config")
+	assertCall(resumeCall, true, resumeCredential)
+	require.Equal(t, openCall.Binding.ID, resumeCall.Binding.ID)
+	require.Positive(t, directoryRequests.Load(), "Core must read the temporary Relay directory")
+	p.Stop(t, false)
 }

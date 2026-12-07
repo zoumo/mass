@@ -73,7 +73,7 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 		check(json.Unmarshal([]byte(header), &batch))
 		expect(len(batch.Events) != 0, "empty internal event batch")
 		if mcp.binding.ID == "" {
-			mcp.initialize()
+			mcp.discover()
 			expect(mcp.binding.ID != "", "MCP did not identify the SessionBinding")
 		}
 		state("running")

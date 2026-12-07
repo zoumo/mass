@@ -10,27 +10,30 @@ import (
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 )
 
-func initializeMCP(t *testing.T, endpoint, token string) json.RawMessage {
+func discoverMCP(t *testing.T, endpoint, token string) json.RawMessage {
 	t.Helper()
-	req, err := corefixture.NewMCPRequest(t.Context(), endpoint, token, "initialize", "initialize", map[string]any{
-		"protocolVersion": corefixture.MCPTestProtocolVersion,
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]string{"name": "core-test", "version": "1"},
-	})
+	req, err := corefixture.NewMCPRequest(t.Context(), endpoint, token, "server/discover", "discover", nil)
 	require.NoError(t, err)
 	status, body := corefixture.SendMCPRequest(t, req)
 	require.Equal(t, http.StatusOK, status, string(body))
-	response := corefixture.DecodeMCPResponse(t, body, `"initialize"`)
+	response := corefixture.DecodeMCPResponse(t, body, `"discover"`)
 	require.Nil(t, response.Error)
 	var result struct {
-		ProtocolVersion string                     `json:"protocolVersion"`
-		Capabilities    map[string]json.RawMessage `json:"capabilities"`
-		Meta            map[string]json.RawMessage `json:"_meta"`
+		ResultType        string                     `json:"resultType"`
+		SupportedVersions []string                   `json:"supportedVersions"`
+		Capabilities      map[string]json.RawMessage `json:"capabilities"`
+		TTLMs             int                        `json:"ttlMs"`
+		CacheScope        string                     `json:"cacheScope"`
+		Meta              map[string]json.RawMessage `json:"_meta"`
 	}
 	require.NoError(t, json.Unmarshal(response.Result, &result))
-	require.Equal(t, corefixture.MCPTestProtocolVersion, result.ProtocolVersion)
+	require.Equal(t, "complete", result.ResultType)
+	require.Equal(t, []string{corefixture.MCPTestProtocolVersion}, result.SupportedVersions)
 	require.Contains(t, result.Capabilities, "tools")
+	require.Zero(t, result.TTLMs)
+	require.Equal(t, "private", result.CacheScope)
 	require.NotContains(t, string(response.Result), token)
 	require.Contains(t, result.Meta, "mass.dev/session-binding")
+	require.Contains(t, result.Meta, "io.modelcontextprotocol/serverInfo")
 	return result.Meta["mass.dev/session-binding"]
 }

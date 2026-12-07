@@ -446,7 +446,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.NoError(t, json.Unmarshal(historicalList["result"], &historicalTools))
 	require.Len(t, historicalTools.Tools, 1)
 	require.Equal(t, "submit_report", historicalTools.Tools[0].Name)
-	identity := initializeMCP(t, p.Endpoint, ticketToken)
+	identity := discoverMCP(t, p.Endpoint, ticketToken)
 	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"ticket","ownerId":%q,"generation":%d,"issueId":%q,"ticketId":%q}`,
 		ticketBinding.ID, ticketBinding.OwnerID, ticketBinding.Generation, ticketBinding.IssueID, ticketBinding.TicketID), string(identity))
 	late := core.ReportRequest{OperationID: "late", Kind: "progress", Summary: "Late report from retired Ticket Session", GoalRevision: x.StartGoalRevision}

@@ -680,6 +680,13 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		response, err := (&http.Client{Timeout: time.Second}).Do(req)
 		require.NoError(t, err)
 		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusMethodNotAllowed, response.StatusCode)
+		require.Equal(t, http.MethodPost, response.Header.Get("Allow"))
+		req, err = http.NewRequestWithContext(t.Context(), http.MethodPost, startup.Endpoint+"/apis/mcp/cua", http.NoBody)
+		require.NoError(t, err)
+		response, err = (&http.Client{Timeout: time.Second}).Do(req)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
 		require.Equal(t, http.StatusUnauthorized, response.StatusCode)
 		dial := &websocket.Dialer{HandshakeTimeout: time.Second}
 		for _, credential := range []string{"", trigger} {

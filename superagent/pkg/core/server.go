@@ -159,7 +159,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		return nil, err
 	}
 	if relay != nil {
-		s.cua = newCUAHTTP(ctx, store, cuaSessionTimeout, relay)
+		s.cua = newCUAHTTP(ctx, store, cuaPTYIdleTimeout, relay)
 	}
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.executionCancel = cancel
@@ -198,6 +198,9 @@ func (s *Server) Serve() error {
 }
 
 func (s *Server) Shutdown(ctx context.Context) (result error) {
+	if s.cua != nil {
+		s.cua.beginShutdown(ctx)
+	}
 	s.admitting.Store(false)
 	if s.embeddedMassd != nil {
 		// Stop admitting WebSocket work while Core drains its own calls.
@@ -221,13 +224,13 @@ func (s *Server) Shutdown(ctx context.Context) (result error) {
 	if s.cua != nil {
 		defer s.cua.relay.CloseIdleConnections()
 		cuaDone = make(chan error, 1)
-		// Drain MCP streams and stop accepting HTTP connections concurrently.
+		// Drain PTY state and stop accepting HTTP connections concurrently.
 		go func() { cuaDone <- s.cua.shutdown(ctx) }()
 	}
 	err := s.http.Shutdown(ctx)
 	var cuaErr error
 	if cuaDone != nil {
-		cuaErr = shutdownError("drain CUA sessions", <-cuaDone)
+		cuaErr = shutdownError("drain CUA PTYs", <-cuaDone)
 	}
 	if err != nil {
 		_ = s.http.Close()
