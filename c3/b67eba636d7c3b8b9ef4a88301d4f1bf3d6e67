@@ -1,0 +1,19 @@
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_f42751900ab6f8::t_53f56a1451e648 96,100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3b67eba636d7c3b8b9ef4a88301d4f1bf3d6e67",
+  "prompts": {},
+  "sessions": {
+    "s_f42751900ab6f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e6a-81ff-7722-8d33-021c98453c2e",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
