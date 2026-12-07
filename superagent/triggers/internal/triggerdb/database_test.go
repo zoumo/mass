@@ -62,7 +62,7 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	dest, initial := copyDatabaseAndWAL(t, path)
 
 	identity.Version++
-	identity.UpgradePrevious = "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"
+	identity.Upgrades = map[int]string{4: "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"}
 	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 	assertUnchangedDatabase(t, dest, initial)
 	db, closeDB, err := Open(t.Context(), dest, identity, "")
@@ -73,7 +73,7 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	require.Equal(t, "queued", payload)
 	require.Empty(t, reason)
 	// The new version is visible to the immutable probe even with the writer open.
-	identity.UpgradePrevious = ""
+	identity.Upgrades = nil
 	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 }
 

@@ -1,0 +1,166 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
+	"github.com/zoumo/mass/superagent/triggers/internal/triggerdb"
+)
+
+func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
+	for _, tc := range []struct {
+		name, target, content, outcome, code string
+		allow                                string
+		parent, post                         int
+		phase                                githubOutboxPhase
+		cancel                               bool
+	}{
+		{name: "no repository grants", outcome: "permanent_failure", code: "github_reply_disabled"},
+		{name: "not in repository grants", allow: "demo/other", outcome: "permanent_failure", code: "github_reply_disabled"},
+		{name: "unsupported target", allow: "demo/project", target: `"version":2,"kind":"discussion_comment","repository":"demo/project","subjectType":"issue","number":42,"subjectId":"123"`, outcome: "permanent_failure", code: "github_invalid_reply_target"},
+		{name: "uncanonical subject id", allow: "demo/project", target: `"version":1,"kind":"discussion_comment","repository":"demo/project","subjectType":"issue","number":42,"subjectId":"0123"`, outcome: "permanent_failure", code: "github_invalid_reply_target"},
+		{name: "unsafe repository", allow: "demo/project", target: `"version":1,"kind":"discussion_comment","repository":"demo/..","subjectType":"issue","number":42,"subjectId":"123"`, outcome: "permanent_failure", code: "github_invalid_reply_target"},
+		{name: "non Markdown", allow: "demo/project", content: `{"type":"options","data":{"prompt":"Choose"}}`, outcome: "permanent_failure", code: "github_reply_requires_markdown"},
+		{name: "reserved marker", allow: "demo/project", content: `{"type":"markdown","data":{"text":"<!-- mass-superagent:outbox:v1:fake -->"}}`, outcome: "permanent_failure", code: "github_reply_reserved_marker"},
+		{name: "missing parent", allow: "demo/project", parent: http.StatusNotFound, outcome: "permanent_failure", code: "github_http_404"},
+		{name: "parent redirect", allow: "demo/project", parent: http.StatusMovedPermanently, outcome: "permanent_failure", code: "github_http_301"},
+		{name: "parent replaced", allow: "demo/project", parent: http.StatusOK, outcome: "permanent_failure", code: "github_reply_target_changed"},
+		{name: "parent timeout", allow: "demo/project", parent: http.StatusGatewayTimeout, outcome: "retryable_failure", code: "github_http_504"},
+		{name: "POST redirect", allow: "demo/project", post: http.StatusTemporaryRedirect, outcome: "permanent_failure", code: "github_http_307", phase: githubOutboxRejected},
+		{name: "POST forbidden", allow: "demo/project", post: http.StatusForbidden, outcome: "permanent_failure", code: "github_http_403", phase: githubOutboxRejected},
+		{name: "POST 5xx", allow: "demo/project", post: http.StatusBadGateway, outcome: "unknown", code: githubOutboxUnknownCode, phase: githubOutboxUnknown},
+		{name: "POST invalid result", allow: "demo/project", post: http.StatusCreated, outcome: "unknown", code: githubOutboxUnknownCode, phase: githubOutboxUnknown},
+		{name: "shutdown during POST", allow: "demo/project", post: http.StatusCreated, cancel: true, outcome: "unknown", code: githubOutboxUnknownCode, phase: githubOutboxUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/demo/project/issues/42":
+					w.Header().Set("Location", "/redirected")
+					if tc.parent != 0 {
+						w.WriteHeader(tc.parent)
+						_, _ = io.WriteString(w, `{"id":456,"number":42}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"id":123,"number":42}`)
+				case "/repos/demo/project/issues/42/comments":
+					if r.Method == http.MethodGet {
+						_, _ = io.WriteString(w, `[]`)
+						return
+					}
+					calls.Add(1)
+					if tc.post == 0 {
+						t.Error("unexpected GitHub POST")
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					if tc.cancel {
+						_, _ = io.Copy(io.Discard, r.Body)
+						cancel()
+						select {
+						case <-r.Context().Done():
+						case <-time.After(time.Second):
+							t.Error("GitHub POST context did not cancel")
+						}
+						return
+					}
+					w.Header().Set("Location", "/redirected")
+					w.WriteHeader(tc.post)
+					_, _ = io.WriteString(w, `{"not":[}`)
+				default:
+					t.Errorf("unexpected GitHub request %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer upstream.Close()
+			writes := make(chan githubOutboxResult, 1)
+			core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var result githubOutboxResult
+				if r.Method != http.MethodPatch || r.URL.Path != coreclient.OutboxMessagesPath+"/item" ||
+					r.Header.Get("X-Superagent-Source") != "github" || r.Header.Get("X-Superagent-Account-Id") != "1" ||
+					json.NewDecoder(r.Body).Decode(&result) != nil {
+					t.Error("unexpected Core Outbox receipt request")
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				writes <- result
+				_, _ = io.WriteString(w, `{"id":"item","status":"failed"}`)
+			}))
+			defer core.Close()
+			client, err := coreclient.New(core.URL, time.Second, strings.Repeat("x", 32), githubSource, "1")
+			require.NoError(t, err)
+			config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+			if tc.allow != "" {
+				config.Repositories = []githubRepository{{Repository: tc.allow, ReplyEnabled: true}}
+			}
+			store, closeDB, err := openGitHubStore(t.Context(), config)
+			require.NoError(t, err)
+			defer closeDB()
+			adapter := githubTrigger{
+				config: config, api: newGitHubAPI(upstream.URL, "fixture", time.Second), store: store,
+				core: client, log: json.NewEncoder(io.Discard),
+			}
+			target := tc.target
+			if target == "" {
+				target = `"version":1,"kind":"discussion_comment","repository":"demo/project","subjectType":"issue","number":42,"subjectId":"123"`
+			}
+			content := tc.content
+			if content == "" {
+				content = `{"type":"markdown","data":{"text":"Hello"}}`
+			}
+			var item githubOutboxItem
+			input := `{"id":"item","source":"github","accountId":"1","status":"pending","replyTarget":{` + target + `},"content":` + content + `}`
+			require.NoError(t, json.Unmarshal([]byte(input), &item))
+			require.NoError(t, adapter.deliverOutbox(ctx, item))
+			require.Len(t, writes, 1)
+			command := <-writes
+			require.Equal(t, githubOutboxResult{Expected: githubOutboxState{Status: "pending"}, Outcome: tc.outcome, ErrorCode: tc.code}, command)
+			evidence, err := store.outboxEvidence(item.ID)
+			require.NoError(t, err)
+			require.Equal(t, tc.phase, evidence.Phase)
+			if tc.post == 0 {
+				require.Zero(t, calls.Load())
+			} else {
+				require.EqualValues(t, 1, calls.Load())
+			}
+		})
+	}
+}
+
+func TestGitHubOutboxMigratesVersionFiveWithoutResettingInboundState(t *testing.T) {
+	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
+	identity := githubDatabaseIdentity(config)
+	identity.Version, identity.Upgrades = 5, nil
+	old, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubBootstrapSchema+githubDeliveryRejectionSchema)
+	require.NoError(t, err)
+	t.Cleanup(closeOld)
+	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (name, accepted) VALUES ('demo/project', 7)`)
+	require.NoError(t, err)
+	closeOld()
+
+	store, closeDB, err := openGitHubStore(t.Context(), config)
+	require.NoError(t, err)
+	t.Cleanup(closeDB)
+	var version int
+	require.NoError(t, store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
+	require.Equal(t, 6, version)
+	status, err := store.readStatus(t.Context(), config)
+	require.NoError(t, err)
+	require.EqualValues(t, 7, status.Repositories["demo/project"].Accepted)
+	require.Equal(t, githubOutboxStatus{}, status.Outbox)
+}

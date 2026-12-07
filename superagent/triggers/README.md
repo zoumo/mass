@@ -163,15 +163,40 @@ and discussion. It can recover only the history GitHub exposes. It leaves read
 status and the inbox unchanged.
 
 `replyEnabled` defaults to `false`. Set it to `true` on a `repos` entry to let
-new Issue, PR, and main discussion comment messages carry a reply target.
-Omitting `repos` does not enable replies. Inline review, Actions, and existing
-messages do not get reply targets. Enabling replies does not send a comment on
-its own.
+the Trigger send Markdown replies to Issue and PR main discussions. New Issue,
+PR, and main discussion comment messages then carry a reply target for
+`send_reply`. Inline review, Actions, and existing messages do not get reply
+targets. Omitting `repos` does not enable replies. A Report does not send a
+comment. A reply becomes `sent` when the Trigger confirms the GitHub comment
+and Core records the delivery result.
 
-Use a dedicated GitHub account for reply-enabled repositories. The Trigger
-records but does not publish main discussion comments by that account, even
-if its login changes. In these repositories, a notification without an
-observable object or discussion change does not create a message.
+Give the dedicated GitHub account permission to comment on each enabled
+repository. Run one sender for each GitHub Source and Account on the same Core.
+Stop the old sender and keep its `trigger-state/github.sqlite` when you replace
+it. The Trigger uses that database to avoid sending a comment again after an
+interruption. If the database is lost, pause replies and check GitHub before
+replacing it.
+
+The Trigger does not send a second comment if the first result is unknown. It
+checks the original discussion for up to 24 hours. If it cannot confirm the
+comment, Core reports `github_reconciliation_expired` and keeps the reply marked
+`uncertain`. Check the original discussion before asking for a new reply.
+
+Turning off `replyEnabled` stops new comments in that repository. The Trigger
+can still check earlier attempts and report confirmed deliveries to Core. It
+suppresses main discussion comments by its own account and notification-only
+messages in enabled repositories and in discussions with retained delivery
+evidence. Changes from other users still enter Core.
+
+The status command shows `outbox.confirmed`, `outbox.unknown`, and
+`outbox.uncertain` counts from `github.sqlite`. These counts describe retained
+evidence, not Core's Outbox backlog. To look up a confirmed comment, query the
+same database:
+
+```sql
+SELECT outbox_id, comment_id, comment_url FROM github_outbox_evidence
+WHERE phase = 'sent';
+```
 
 If Core rejects a submission with a non-retryable `conflict` or
 `invalid_argument`, the Trigger logs `github_message_rejected` and continues

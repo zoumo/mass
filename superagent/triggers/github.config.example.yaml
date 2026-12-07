@@ -9,6 +9,8 @@ pollIntervalSeconds: 60
 # every repository accessible to the GitHub account.
 repos:
   - repo: example-org/example-sdk
+    # Set to true to deliver Markdown replies to Issue and PR main discussions.
+    # The configured GitHub account must have permission to comment.
     replyEnabled: false
     prompt: |
       Report changes that affect callers of the SDK.

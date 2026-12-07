@@ -94,7 +94,7 @@ func TestGitHubSQLiteDueScopeQueryPlansAndReads(t *testing.T) {
 			ctx := t.Context()
 			legacyIdentity := githubDatabaseIdentity(c)
 			legacyIdentity.Version = 4
-			legacyIdentity.UpgradePrevious = ""
+			legacyIdentity.Upgrades = nil
 			db, closeV4, err := triggerdb.Open(t.Context(), c.DatabasePath, legacyIdentity, githubBootstrapSchema)
 			require.NoError(t, err)
 			t.Cleanup(closeV4)

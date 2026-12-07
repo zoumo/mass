@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	_ "modernc.org/sqlite"
@@ -18,8 +19,20 @@ type Identity struct {
 	Version       int
 	Source        string
 	AccountID     string
-	// UpgradePrevious upgrades the immediately preceding schema version, if supported.
-	UpgradePrevious string
+	Upgrades      map[int]string
+}
+
+func (id Identity) upgradeSQL(version int) (string, bool) {
+	var script strings.Builder
+	for ; version < id.Version; version++ {
+		step := id.Upgrades[version]
+		if step == "" {
+			return "", false
+		}
+		script.WriteString(step)
+		script.WriteByte('\n')
+	}
+	return script.String(), version == id.Version
 }
 
 // Lock the configured destination before opening it.
@@ -150,8 +163,7 @@ func checkTriggerDatabase(ctx context.Context, path string, identity Identity) (
 	if applicationID != identity.ApplicationID {
 		return 0, errors.New("invalid Trigger database type")
 	}
-	canUpgrade := identity.UpgradePrevious != "" && version == identity.Version-1
-	if version != identity.Version && !canUpgrade {
+	if _, supported := identity.upgradeSQL(version); !supported {
 		return 0, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Use a run directory with fresh Trigger state", version, identity.Version)
 	}
 	var source, accountID string
@@ -179,8 +191,12 @@ func initializeTriggerDatabase(ctx context.Context, db *sql.DB, identity Identit
 		if err := db.QueryRowContext(ctx, "PRAGMA journal_mode = DELETE").Scan(&mode); err != nil || mode != "delete" {
 			return errors.New("cannot prepare Trigger database upgrade")
 		}
+		script, supported := identity.upgradeSQL(version)
+		if !supported {
+			return errors.New("cannot upgrade Trigger database")
+		}
 		if err := Transaction(db, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, identity.UpgradePrevious+fmt.Sprintf("\nPRAGMA user_version = %d", identity.Version))
+			_, err := tx.ExecContext(ctx, script+fmt.Sprintf("PRAGMA user_version = %d", identity.Version))
 			return err
 		}); err != nil {
 			return errors.New("cannot upgrade Trigger database")
