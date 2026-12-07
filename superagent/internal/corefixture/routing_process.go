@@ -198,6 +198,9 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 		if p := r.Header.Get("Sec-WebSocket-Protocol"); p != "" {
 			headers.Set("Sec-WebSocket-Protocol", p)
 		}
+		if authorization := r.Header.Get("Authorization"); authorization != "" {
+			headers.Set("Authorization", authorization)
+		}
 		up, resp, dialErr := websocket.DefaultDialer.DialContext(r.Context(), upstream, headers)
 		if resp != nil {
 			_ = resp.Body.Close()

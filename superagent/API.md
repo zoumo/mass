@@ -309,11 +309,16 @@ token from `<dataDir>/credentials/admin.token`:
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
 Core periodically rechecks current Issue bindings blocked with
-`session_native_owner_unknown`. Core resumes the same Session only if MASS
-reports `offline` with `session_owner_released`, the identity and configuration
-match, and no prior owner or `dispatching` input remains unconfirmed. Core
-keeps the binding blocked until MASS confirms the resumed Session. This check
-does not retry input or replace a binding.
+`session_native_owner_unknown`. Core checks the Session identity and configuration
+and requires that no prior owner or `dispatching` input remains unconfirmed.
+When MASS reports `offline` with `session_owner_released`, Core can resume the
+original Session. When MASS reports `unknown`, Core attempts to resume the
+original Session once without input. After MASS accepts the attempt, the binding
+stays blocked until MASS reports the same Session online with its configuration
+generation applied. Resuming an `unknown` Session does not confirm that the
+previous owner released it. A failed or unconfirmed attempt leaves the binding
+blocked with a diagnostic. The automatic recheck does not replay input or
+replace the binding.
 
 Operator recovery modes:
 
