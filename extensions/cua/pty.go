@@ -46,9 +46,9 @@ type ptyProcess struct {
 	input   ptyInputState
 }
 
-func (relay *StaticRelay) NewPTYState() *PTYState {
+func (r *StaticRelay) NewPTYState() *PTYState {
 	return &PTYState{
-		relay:   relay,
+		relay:   r,
 		starts:  make(map[string]*ptyProcess),
 		handles: make(map[string]*ptyProcess),
 	}
