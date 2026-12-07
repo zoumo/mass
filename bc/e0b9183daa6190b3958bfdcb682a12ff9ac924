@@ -1,0 +1,31 @@
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_da9390c4c9c7ce::t_50755e09aac098 4,6,393-510,512-531,533-539,541
+  s_da9390c4c9c7ce::t_5951f8fc3f2fbd 511,532
+  s_4fd9709de823f4::t_b8bad1d665c82e 540
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_da9390c4c9c7ce::t_1cc3795fc3e7fe 7-8,124-161,192,200-202,227-229,231-240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bce0b9183daa6190b3958bfdcb682a12ff9ac924",
+  "prompts": {},
+  "sessions": {
+    "s_4fd9709de823f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ecf-b9f1-7e60-983d-5f6477037d8f",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_da9390c4c9c7ce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f06-36aa-7052-a966-26bd4b6df641",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
