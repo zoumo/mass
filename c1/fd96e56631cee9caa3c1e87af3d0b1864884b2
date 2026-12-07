@@ -1,0 +1,45 @@
+superagent/internal/corefixture/routing_process.go
+  s_f4b6573de72288::t_2165de856ecfb7 201-203
+superagent/pkg/core/execution.go
+  s_f4b6573de72288::t_5478a8c44e2136 556
+superagent/pkg/core/roles.go
+  s_f4b6573de72288::t_5478a8c44e2136 220
+superagent/pkg/core/issue_session_recovery.go
+  s_f4b6573de72288::t_11b865a0d0ca27 24-28,38-41
+  s_f4b6573de72288::t_5478a8c44e2136 5,11,16-17,21-23,29-37,42-44,86,91-100,103-119,121,127,137-138,167,169-194,196-200,218-221,228,231-232
+  s_f4b6573de72288::t_c69ac48c7678dc 222-227
+  s_f4b6573de72288::t_2165de856ecfb7 161-166,195
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f4b6573de72288::t_2165de856ecfb7 12,36,40-41,63,113-152,334,339-342,352,359,379-381,406-408,410,436-437,449
+  s_f4b6573de72288::t_e5df99df5af663 153,165-320
+  s_2b46ffdd136812::t_51ec3848c92c23 154
+superagent/API.md
+  s_f4b6573de72288::t_2165de856ecfb7 318-321
+  s_f4b6573de72288::t_5478a8c44e2136 312-317
+superagent/pkg/core/ent_store.go
+  s_f4b6573de72288::t_5478a8c44e2136 148-152,165-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1fd96e56631cee9caa3c1e87af3d0b1864884b2",
+  "prompts": {},
+  "sessions": {
+    "s_2b46ffdd136812": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e62-3b7f-7c60-bc4f-8fbd263a3417",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
