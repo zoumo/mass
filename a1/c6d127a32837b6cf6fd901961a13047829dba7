@@ -1,0 +1,34 @@
+superagent/API.md
+  s_f4b6573de72288::t_1c0c5127e0e9a0 312-321
+superagent/pkg/core/execution.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 556
+superagent/pkg/core/issue_session_recovery.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 5,11,16-17,21-44,86,91-100,103-119,121,127,137-138,161-167,169-200,218-228,231-232
+superagent/pkg/core/ent_store.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 148-152,165-168
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 12,36,40-41,63,113-154,165-320,334,339-342,352,359,379-381,406-408,410,436-437,449
+superagent/pkg/core/roles.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 220
+superagent/internal/corefixture/routing_process.go
+  s_f4b6573de72288::t_1c0c5127e0e9a0 201-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1c6d127a32837b6cf6fd901961a13047829dba7",
+  "prompts": {},
+  "sessions": {
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c0c5127e0e9a0": 10
+  }
+}
