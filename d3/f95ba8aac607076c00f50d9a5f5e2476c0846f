@@ -1,0 +1,83 @@
+superagent/pkg/core/cua_http_test.go
+  s_eee947f1e7de4b::t_4e2e1e758f91e8 5,14-15,37,39,46-56,58-63,68-70,73-75,77-80,85,88-93,95-108,137-142,146,148-150,153-156,160-174,176-178,180-182,184-189,191-230
+  s_eee947f1e7de4b::t_73973a3ecaa73c 143-145,151-152,157-159
+  s_eee947f1e7de4b::t_419e36cc93a1b7 190
+  s_eee947f1e7de4b::t_d487650edea8bf 109-136
+superagent/pkg/core/cua_http_desktop_test.go
+  s_eee947f1e7de4b::t_b0250493d972a2 17,157,236-237
+  s_eee947f1e7de4b::t_5b34cc5ac3b8ef 127,154-155,161-162,168,176,193,199,211,224,230,238,241,243-245
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 163
+  s_eee947f1e7de4b::t_1b662445d8ae39 156
+superagent/pkg/core/server.go
+  s_eee947f1e7de4b::t_b30e4e5ebbf486 162,201,203,227,233
+  s_eee947f1e7de4b::t_73973a3ecaa73c 202
+superagent/docs/role-mcp.md
+  s_eee947f1e7de4b::t_1b662445d8ae39 123
+  s_eee947f1e7de4b::t_c27441ea0edd2b 122,124-136,138
+extensions/cua/pty_tools.go
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 81-84,86,97,100-112,169,175,178
+  s_eee947f1e7de4b::t_9244f1a583b43a 85,90,98-99,117,129-130,135,144,148,156-157,162-163,168,170-174,176-177,182
+  s_eee947f1e7de4b::t_f0d88db06e43d0 89
+  s_eee947f1e7de4b::t_d3a0bb04db3f23 128,155,167,179
+  s_eee947f1e7de4b::t_45c16b5eb0706a 180-181
+extensions/cua/pty.go
+  s_eee947f1e7de4b::t_9244f1a583b43a 24,26,49-50,198-202,205,262-263,267-268,278
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 57,65-70,78-80,93-96,106
+  s_eee947f1e7de4b::t_419e36cc93a1b7 27,51-53
+  s_eee947f1e7de4b::t_73973a3ecaa73c 264-265,296,309,321-327,334-335
+extensions/cua/static_process_test.go
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 42-43
+  s_eee947f1e7de4b::t_a19a295189c588 41,44
+  s_eee947f1e7de4b::t_c27441ea0edd2b 46
+  s_eee947f1e7de4b::t_73973a3ecaa73c 52,60
+superagent/pkg/core/cua_process_test.go
+  s_eee947f1e7de4b::t_5b34cc5ac3b8ef 295-296,583
+  s_eee947f1e7de4b::t_f0ed93d2e78d6a 10,13,31,36-42,44-46,50,52-67,69-90,92-105,107,112-114,116-126,129,131-165,167-178,239,282-284,286,288-291,297-301,304,306-310,313-321,323,325-344,346-365,367-371,381-385,421-426,448-458,472-475,477-481,509,528,530,538,541-579,581,584-587,589-597,600-602,605-607,614,666-681
+  s_eee947f1e7de4b::t_c27441ea0edd2b 68
+  s_eee947f1e7de4b::t_73973a3ecaa73c 166,406,582,588
+  s_eee947f1e7de4b::t_e6e3336b31c3ec 7,47-49,115,127,179-227,229-238,240-245,247-281,285,287,459-464,469,603-604,620-624
+superagent/pkg/core/cua_http.go
+  s_eee947f1e7de4b::t_73973a3ecaa73c 62
+  s_eee947f1e7de4b::t_b30e4e5ebbf486 4,7,9,18,20,25,28-31,34,43,66-68,71-76,80-82,85-87,90-94,96-97
+  s_eee947f1e7de4b::t_a19a295189c588 24,32-33,38-39
+  s_eee947f1e7de4b::t_419e36cc93a1b7 35
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_eee947f1e7de4b::t_17fdb85db78643 337,339,341,347-349,351-353,369,387
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_eee947f1e7de4b::t_17fdb85db78643 683-689
+extensions/cua/static_relay.go
+  s_eee947f1e7de4b::t_9244f1a583b43a 155-156
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 167
+superagent/pkg/core/cua_pty.go
+  s_eee947f1e7de4b::t_a19a295189c588 53-56
+  s_eee947f1e7de4b::t_73973a3ecaa73c 59,67,100,120,129,133-134,149,152,164,166,173,182,190,196
+  s_eee947f1e7de4b::t_5a53ebd7ef871f 30-34,37-43,65-66,68,74-79,89-91,95-99,105-108,125-128,181
+  s_eee947f1e7de4b::t_b30e4e5ebbf486 1-29,35-36,44-52,57-58,60-64,69-73,80-88,92-94,101-104,109-119,121-124,130-132,135-148,150-151,153-163,165,167-172,174-180,183-189,191-195,197-222
+superagent/pkg/core/http_api.go
+  s_eee947f1e7de4b::t_a19a295189c588 133-157
+superagent/openapi.json
+  s_eee947f1e7de4b::t_40ee3364632725 12238-12239,12246-12248,12254-12255,12261,12263,12269-12278,12282,12284,12288,12294-12301,12305,12307,12315,12317,12325,12327,12331-12338,12342,12344-12345,12379
+superagent/pkg/core/http_api_test.go
+  s_eee947f1e7de4b::t_5b34cc5ac3b8ef 42-44,46-51
+  s_eee947f1e7de4b::t_82d9848cf4dff3 45
+extensions/cua/README.md
+  s_eee947f1e7de4b::t_c27441ea0edd2b 37-41
+superagent/pkg/core/mcp.go
+  s_eee947f1e7de4b::t_82d9848cf4dff3 18-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3f95ba8aac607076c00f50d9a5f5e2476c0846f",
+  "prompts": {},
+  "sessions": {
+    "s_eee947f1e7de4b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24eeb-f3f6-7f81-b29e-4fb557d31666",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
