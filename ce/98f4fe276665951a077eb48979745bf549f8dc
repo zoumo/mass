@@ -1,0 +1,60 @@
+go.mod
+  s_dd3ea48d9289d3::t_9bbfba1bab0fb2 25
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 58
+internal/massdtest/fixture/config_peer.go
+  s_dd3ea48d9289d3::t_0b993783ceba1d 28,40,53-62,69,174,218-227
+internal/testpeer/build.go
+  s_dd3ea48d9289d3::t_9bbfba1bab0fb2 17
+massd/pkg/transport/claude_context_usage_test.go
+  s_dd3ea48d9289d3::t_c37a5fa112a545 139
+  s_dd3ea48d9289d3::t_f42bc87f72f5fe 99-100,102-103,171
+  s_dd3ea48d9289d3::t_40e44e028c7685 31
+  s_dd3ea48d9289d3::t_6fd8271a25d465 24,115-121,149-164
+  s_dd3ea48d9289d3::t_465e982dab1f3d 45,113,125
+  s_dd3ea48d9289d3::t_0b993783ceba1d 1-23,25-30,32-44,46-98,101,104-112,114,122-124,126-138,140-148,165-170,172-175
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 172
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 155
+massd/tests/component/driver/driver_interactions_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 34
+massd/tests/componentintegration/lifecycle_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 335,348
+massd/tests/componentintegration/failure_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 83,533
+massd/tests/componentintegration/claude_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 55,163,375
+massd/tests/component/driver/claude_observation_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 222
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 182,373,522,554,625
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_dd3ea48d9289d3::t_f0fa55c8bd3fad 39,85,119,223,443
+go.sum
+  s_c6d66b993c3741::t_054cad8d25970b 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce98f4fe276665951a077eb48979745bf549f8dc",
+  "prompts": {},
+  "sessions": {
+    "s_c6d66b993c3741": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f03-f6aa-7330-9b07-8b0b9dfd1e65",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_dd3ea48d9289d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f03-ec64-7120-bc0d-36ea4df64978",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
