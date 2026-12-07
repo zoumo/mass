@@ -495,7 +495,7 @@ func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
 		return claudeCUACall{}, false
 	}
 	assertCall := func(call claudeCUACall, resumed bool, credential string) {
-		require.True(t, call.Resumed == resumed)
+		require.Equal(t, resumed, call.Resumed)
 		require.Equal(t, "cua-mcp", call.Server)
 		require.Equal(t, p.Endpoint+"/apis/mcp/cua", call.MCPURL)
 		require.Equal(t, "/apis/mcp/cua", call.MCPPath)
