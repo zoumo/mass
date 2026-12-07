@@ -2,6 +2,7 @@
 package resource
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 	"unicode/utf8"
@@ -13,13 +14,28 @@ import (
 )
 
 type Metadata struct {
-	Namespace       string    `json:"namespace"`
-	Name            string    `json:"name" minLength:"1" maxLength:"253" pattern:"^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"`
-	UID             string    `json:"uid" readOnly:"true"`
-	CreatedAt       time.Time `json:"createdAt" readOnly:"true"`
-	Generation      uint64    `json:"generation" readOnly:"true" minimum:"1"`
-	ResourceVersion string    `json:"resourceVersion" readOnly:"true"`
+	Namespace       string            `json:"namespace"`
+	Name            string            `json:"name" minLength:"1" maxLength:"253" pattern:"^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"`
+	UID             string            `json:"uid" readOnly:"true"`
+	CreatedAt       time.Time         `json:"createdAt" readOnly:"true"`
+	Generation      uint64            `json:"generation" readOnly:"true" minimum:"1"`
+	ResourceVersion string            `json:"resourceVersion" readOnly:"true"`
+	Annotations     map[string]string `json:"annotations,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
 }
+
+func (m *Metadata) UnmarshalJSON(data []byte) error {
+	type metadata Metadata
+	var snapshot metadata
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&snapshot); err != nil {
+		return err
+	}
+	*m = Metadata(snapshot)
+	return nil
+}
+
 type RuntimeSpec struct {
 	Type             string                 `json:"type"`
 	Config           runtime.Config         `json:"config" nullable:"false"`
@@ -148,6 +164,12 @@ type SessionCreateInput struct {
 type SessionCreated struct {
 	Session
 	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+}
+
+// ConfigUpdated is the persistent Session and the evidence from one setConfig call.
+type ConfigUpdated struct {
+	Session Session               `json:"session"`
+	Receipt runtime.ConfigReceipt `json:"receipt"`
 }
 
 type SessionResume struct {

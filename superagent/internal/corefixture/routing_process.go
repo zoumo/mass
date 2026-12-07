@@ -121,7 +121,23 @@ func (*RouteDriver) CloseSession(context.Context, string) error { return nil }
 
 func (d *RouteDriver) Stop(context.Context) error { d.Pipe.End(nil); return nil }
 
-type routeFactory map[string]*RouteDriver
+type routeTitleDriver struct {
+	*RouteDriver
+	setTitle func(context.Context, string, string) error
+}
+
+func (d routeTitleDriver) SetSessionTitle(ctx context.Context, id, title string) error {
+	return d.setTitle(ctx, id, title)
+}
+
+func (d routeTitleDriver) SetSessionConfig(_ context.Context, _ string, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+	return runtime.ConfigReceipt{
+		Change:     change,
+		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
+	}, nil
+}
+
+type routeFactory map[string]runtime.Driver
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
@@ -149,14 +165,32 @@ func NewRouteBoundary(t *testing.T) *RouteBoundary {
 
 func NewRouteBoundaryWithRuntime(t *testing.T, runtimeType string, runtimeNames ...string) *RouteBoundary {
 	t.Helper()
+	return newRouteBoundary(t, runtimeType, nil, runtimeNames...)
+}
+
+func NewRouteTitleBoundary(t *testing.T, setTitle func(context.Context, string, string) error) *RouteBoundary {
+	t.Helper()
+	return newRouteBoundary(t, "claude", setTitle, "agent")
+}
+
+func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Context, string, string) error, runtimeNames ...string) *RouteBoundary {
+	t.Helper()
 	if len(runtimeNames) == 0 {
 		runtimeNames = []string{"agent"}
 	}
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	drivers := make(routeFactory, len(runtimeNames))
+	f := &RouteBoundary{meta: st.Meta}
 	for _, name := range runtimeNames {
-		drivers[name] = &RouteDriver{Pipe: events.NewEventPipe(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
+		driver := &RouteDriver{Pipe: events.NewEventPipe(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
+		if f.Driver == nil {
+			f.Driver = driver
+		}
+		drivers[name] = driver
+		if setTitle != nil {
+			drivers[name] = routeTitleDriver{RouteDriver: driver, setTitle: setTitle}
+		}
 	}
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{runtimeType: drivers}),
@@ -169,7 +203,7 @@ func NewRouteBoundaryWithRuntime(t *testing.T, runtimeType string, runtimeNames 
 	api, err := transport.New(svc, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-route-boundary"})
 	require.NoError(t, err)
 	upstream := httptest.NewServer(api)
-	f := &RouteBoundary{Driver: drivers[runtimeNames[0]], Svc: svc, meta: st.Meta}
+	f.Svc = svc
 	f.URL = DropRPCResponse(t, "ws"+strings.TrimPrefix(upstream.URL, "http")+"/jsonrpc", func(method string) bool {
 		return method == "session.create" && f.DropNextCreate.CompareAndSwap(true, false)
 	}, func() { f.Dropped.Add(1) })

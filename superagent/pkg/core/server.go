@@ -28,6 +28,7 @@ type Server struct {
 	cua                          *cuaHTTP
 	bindingOperations            sync.Map
 	sessionInputs                sync.Map
+	sessionTitleWrites           sync.Map
 	internalEventDispatchRetries sync.Map
 	runtimeOperations            sync.RWMutex
 	ticketWatches                sync.Map

@@ -22,14 +22,15 @@ import (
 )
 
 type ConfigNativeCall struct {
-	Method     string
-	Params     map[string]any
-	Respond    func(any)
-	Emit       func(any)
-	Notify     func(method string, params any)
-	Reject     func()
-	RejectCode func(int)
-	Disconnect func()
+	Method        string
+	Params        map[string]any
+	Respond       func(any)
+	Emit          func(any)
+	Notify        func(method string, params any)
+	Reject        func()
+	RejectCode    func(int)
+	RejectMessage func(string)
+	Disconnect    func()
 }
 
 type ConfigNativePeer struct {
@@ -184,7 +185,11 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			method = params["subtype"].(string)
 			requestID := v["request_id"]
 			respond = func(result any) {
-				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": requestID, "response": result}})
+				response := map[string]any{"subtype": "success", "request_id": requestID}
+				if result != nil {
+					response["response"] = result
+				}
+				send(map[string]any{"type": "control_response", "response": response})
 			}
 			reject = func() {
 				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": requestID, "error": "SECRET native rejection"}})
@@ -225,7 +230,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			case <-p.done:
 				return
 			}
-		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "set_model", "get_settings", "apply_flag_settings":
+		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "thread/name/set", "rename_session", "set_model", "get_settings", "apply_flag_settings":
 			if method == "get_settings" && startupSettings {
 				respond(testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))
 				startupSettings = false
@@ -236,6 +241,8 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 				send(map[string]any{"method": method, "params": params})
 			}, Reject: reject, RejectCode: func(code int) {
 				send(map[string]any{"id": v["id"], "error": map[string]any{"code": code, "message": "SECRET native rejection"}})
+			}, RejectMessage: func(message string) {
+				send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": v["request_id"], "error": message}})
 			}, Disconnect: disconnect}:
 			case <-p.done:
 				return

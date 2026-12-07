@@ -601,6 +601,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 			proof.SessionID == current.SessionID && proof.SessionUID == current.SessionUID && proof.SpecGeneration == observed.Metadata.Generation {
 			current.State, current.LastError, current.NextAttemptAt = "ready", "", ""
 			if saveBinding(ctx, tx, current) == nil && tx.Commit() == nil {
+				s.queueReadySessionTitle(current)
 				return "ready"
 			}
 			return "blocked"

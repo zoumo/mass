@@ -50,6 +50,12 @@ model ObjectMetadata {
    * 对外资源只读；MetaStore 条件写入使用读取快照中的值。 */
   @visibility(Lifecycle.Read)
   resourceVersion: string;
+
+  /** 任意字符串键值，不参与身份、筛选或索引；本版只保存和读回。 */
+  annotations?: Record<string>;
+
+  /** Kubernetes label 字符规则；不提供 selector 或索引。 */
+  labels?: Record<string>;
 }
 
 /** 两种寻址形式互斥；sessionId 在全部 Runtime 和 namespace 中唯一。 */
@@ -148,6 +154,7 @@ model SessionCreated extends Session {
 model SessionResume {
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
+
   /** 覆盖本次恢复的追加系统指令。省略使用保存值，空字符串清空本次恢复的追加值。 */
   systemPrompt?: string;
 }
@@ -237,6 +244,12 @@ model Session {
   /** MASS 实例内共享的归档标记。新建为 false，由归档与取消归档操作维护。 */
   @visibility(Lifecycle.Read)
   archived: boolean;
+}
+
+/** 一次 setConfig 的持久 Session 和分阶段回执。 */
+model ConfigUpdated {
+  session: Session;
+  receipt: ConfigReceipt;
 }
 
 /** Latest context observation saved for this Session, independent of this turn

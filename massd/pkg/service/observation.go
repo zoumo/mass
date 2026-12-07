@@ -57,7 +57,7 @@ func (s *Service) watchObservation(ctx context.Context, run *runBinding, l *lane
 }
 
 func (s *Service) observationLost(run *runBinding, l *lane, native runtime.DriverSession) bool {
-	unlock, err := s.sessionOperation(native.SessionID, false)
+	unlock, err := s.sessionOperation(native.SessionID)
 	if err != nil {
 		return false
 	}

@@ -173,6 +173,37 @@ func newTypedSessionServer(t *testing.T) (*httptest.Server, *typedSessionDriver,
 	return httpServer, driver, st
 }
 
+func TestClientSessionAnnotations(t *testing.T) {
+	server, _, _ := newTypedSessionServer(t)
+	wsClient := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = wsClient.Close() })
+	ctx := t.Context()
+	titleKey := resource.SessionTitleAnnotation
+	request := resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "one", Annotations: map[string]string{titleKey: "原 标题", "keep": "value"}, Labels: map[string]string{"app": "demo"}},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	}
+	var created resource.Session
+	require.NoError(t, wsClient.CreateSession(ctx, request, &created))
+	require.Equal(t, request.Metadata.Annotations, created.Metadata.Annotations)
+	require.Equal(t, request.Metadata.Labels, created.Metadata.Labels)
+
+	initial := runtime.Input{Content: []events.ContentBlock{events.Text("explicit initial input")}}
+	request.Metadata.Name = "two"
+	var withInput resource.SessionCreated
+	require.NoError(t, wsClient.CreateSessionWithInput(ctx, resource.SessionCreateInput{
+		Metadata: request.Metadata, Spec: request.Spec, InitialInput: &initial,
+	}, &withInput))
+	require.Equal(t, request.Metadata.Annotations, withInput.Metadata.Annotations)
+	require.Equal(t, request.Metadata.Labels, withInput.Metadata.Labels)
+	require.Equal(t, "typed-create", withInput.InitialInputReceipt.Submission)
+
+	var read resource.Session
+	require.NoError(t, wsClient.GetSession(ctx, resource.SessionRef{SessionID: created.Status.SessionID}, &read))
+	require.Equal(t, request.Metadata.Annotations, read.Metadata.Annotations)
+	require.Equal(t, request.Metadata.Labels, read.Metadata.Labels)
+}
+
 func TestClientResumeOutcomeEvidence(t *testing.T) {
 	server, driver, st := newTypedSessionServer(t)
 	ws := newTestClient(t, websocketURL(server), "test-token")

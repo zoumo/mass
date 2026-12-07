@@ -16,9 +16,10 @@ interface SessionService {
     | InjectReceipt
     | InjectFailure;
 
-  /** 当前运行瞬态单项更新；原运行接纳/在途责任及错误见配置合同。 */
+  /** 当前运行单项更新。model/effort 原生接受后写 spec.config，title 写 session.title。
+   * 原生接受与持久化分别返回；不重发未确认的原生调用。 */
   setSessionConfig(session: SessionRef, change: ConfigChange):
-    | ConfigReceipt
+    | ConfigUpdated
     | OperationError;
 
   /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
@@ -36,7 +37,8 @@ interface SessionService {
    * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 Driver。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
-   * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。 */
+   * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。
+   * 持久化 metadata.annotations 后，尝试用原附着设置 session.title。标题写入失败不改变创建结果。 */
   @parameterVisibility(Lifecycle.Create)
   createSession(input: SessionCreate): SessionCreated | OperationError;
 

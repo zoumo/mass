@@ -6,7 +6,9 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -64,17 +66,59 @@ type DriverSession struct {
 
 type Input = agent.Input
 
-// Configuration values and receipts retain the SDK contract in Go.
-type (
-	ConfigChange  = agent.ConfigChange
-	ConfigReceipt = agent.ConfigReceipt
+// ConfigChange is the MASS Session configuration contract. The SDK receives
+// only model and effort through an explicit conversion at the Driver seam.
+type ConfigChange struct {
+	ID    agent.ConfigID `json:"id"`
+	Value string         `json:"value"`
+}
+
+func (c ConfigChange) SDK() agent.ConfigChange {
+	return agent.ConfigChange{ID: c.ID, Value: c.Value}
+}
+
+// ConfigTitle is a MASS Session title change, not an SDK configuration ID.
+const ConfigTitle = agent.ConfigID("title")
+
+// ValidateConfigChange extends SDK validation with the MASS title ID.
+func ValidateConfigChange(change ConfigChange) error {
+	if change.ID != ConfigTitle {
+		return change.SDK().Validate()
+	}
+	if change.Value == "" || strings.ContainsRune(change.Value, 0) || !utf8.ValidString(change.Value) {
+		return InvalidArgument("Session title must be nonempty, valid UTF-8 and must not contain NUL")
+	}
+	return nil
+}
+
+type ConfigPersistence string
+
+const (
+	ConfigPersistenceCommitted    ConfigPersistence = "committed"
+	ConfigPersistenceUnchanged    ConfigPersistence = "unchanged"
+	ConfigPersistenceNotAttempted ConfigPersistence = "not_attempted"
+	ConfigPersistenceFailed       ConfigPersistence = "failed"
+	ConfigPersistenceUnknown      ConfigPersistence = "unknown"
 )
+
+// ConfigReceipt reports native acceptance and durable persistence separately.
+type ConfigReceipt struct {
+	Change      ConfigChange      `json:"change"`
+	Acceptance  Acceptance        `json:"acceptance"`
+	Persistence ConfigPersistence `json:"persistence"`
+	Skipped     string            `json:"skipped,omitempty"`
+}
+
+type SessionTitleDriver interface {
+	SetSessionTitle(ctx context.Context, sessionID, title string) error
+}
 
 // SessionConfigDriver is optional; custom Drivers need not implement it.
 type SessionConfigDriver interface {
 	SetSessionConfig(context.Context, string, ConfigChange) (ConfigReceipt, error)
 }
 
+// Acceptance is the MASS JSON contract for native acceptance evidence.
 type Acceptance struct {
 	Sent           *bool `json:"sent,omitempty"`
 	NativeAccepted *bool `json:"nativeAccepted,omitempty"`

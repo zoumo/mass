@@ -3,18 +3,72 @@ package recordingtest
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/replay"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/massd/pkg/events"
 )
+
+func TestObservePermissionTurnIdle(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		payloads []events.Payload
+		wantErr  string
+	}{
+		{
+			name:     "running before idle",
+			payloads: []events.Payload{events.StateUpdate{State: new(events.Running)}, events.StateUpdate{State: new(events.Idle)}},
+		},
+		{
+			name:     "requires action after close",
+			payloads: []events.Payload{events.StateUpdate{State: new(events.RequiresAction)}, events.StateUpdate{State: new(events.Idle)}},
+			wantErr:  "unexpected pending interaction",
+		},
+		{
+			name:     "second close after permission",
+			payloads: []events.Payload{events.InteractionClosed{Interaction: "second", Outcome: events.InteractionAnswered}},
+			wantErr:  "after the permission interaction closed",
+		},
+		{
+			name:     "subscription ends before idle",
+			payloads: []events.Payload{events.StateUpdate{State: new(events.Running)}},
+			wantErr:  "wait for the settled permission turn to become idle",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const sessionID = "original-session"
+			pending := tc.payloads
+			next := func(context.Context) (events.SessionEvent, error) {
+				if len(pending) == 0 {
+					return events.SessionEvent{}, io.EOF
+				}
+				payload := pending[0]
+				pending = pending[1:]
+				return events.NewEvent(events.EventBase{
+					EventID: uuid.NewString(), Time: time.Now(),
+					Namespace: "default", SessionName: "behavior", SessionID: sessionID,
+				}, payload, events.Source{})
+			}
+			err := observePermissionTurnIdle(t.Context(), sessionID, next)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Empty(t, pending)
+		})
+	}
+}
 
 func TestMassBehaviorSelection(t *testing.T) {
 	catalog, err := replay.BehaviorCatalog()

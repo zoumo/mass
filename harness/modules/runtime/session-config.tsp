@@ -9,16 +9,31 @@ model InitialSessionConfig {
   permissionPreset?: PermissionPreset;
 }
 
-/** 单项瞬态更新；value 非空、有效 UTF-8 且无 NUL。 */
+/** 单项更新；value 非空、有效 UTF-8 且无 NUL。 */
 model ConfigChange {
+  id: "model" | "effort" | "title";
+
+  @minLength(1)
+  value: string;
+}
+
+/** Driver 只接受 SDK 配置项；title 由 SessionTitleDriver 处理。 */
+model DriverConfigChange {
   id: "model" | "effort";
 
   @minLength(1)
   value: string;
 }
 
-/** 请求与接受阶段证据，不声明当前 turn 已切换或值已生效。 */
+/** 请求、原生接受与持久化分阶段证据，不声明当前 turn 已切换。 */
 model ConfigReceipt {
   change: ConfigChange;
   acceptance: AcceptanceEvidence;
+  persistence:
+    | "committed"
+    | "unchanged"
+    | "not_attempted"
+    | "failed"
+    | "unknown";
+  skipped?: "unsupported";
 }

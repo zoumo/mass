@@ -18,14 +18,21 @@ type sessionCreateParams struct {
 	Input sessionCreateInput `json:"input"`
 }
 type sessionCreateInput struct {
-	Metadata     sessionMetadata      `json:"metadata"`
+	Metadata     objectCreateMetadata `json:"metadata"`
 	Spec         resource.SessionSpec `json:"spec"`
 	InitialInput *runtime.Input       `json:"initialInput,omitempty"`
 }
-type sessionMetadata struct {
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
+type objectCreateMetadata struct {
+	Namespace   string            `json:"namespace,omitempty"`
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
 }
+
+func createMetadata(value resource.Metadata) objectCreateMetadata {
+	return objectCreateMetadata{Namespace: value.Namespace, Name: value.Name, Annotations: value.Annotations, Labels: value.Labels}
+}
+
 type sessionRefParams struct {
 	Session resource.SessionRef `json:"session"`
 }
@@ -64,7 +71,7 @@ type sessionLoadParams struct {
 	Input sessionLoadInput `json:"input"`
 }
 type sessionLoadInput struct {
-	Metadata   sessionMetadata               `json:"metadata"`
+	Metadata   objectCreateMetadata          `json:"metadata"`
 	RuntimeRef string                        `json:"runtimeRef"`
 	Cwd        string                        `json:"cwd"`
 	SessionID  string                        `json:"sessionId"`
@@ -73,12 +80,8 @@ type sessionLoadInput struct {
 	MCPServers *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
 }
 type sessionSetConfigParams struct {
-	Session resource.SessionRef      `json:"session"`
-	Change  sessionConfigChangeInput `json:"change"`
-}
-type sessionConfigChangeInput struct {
-	ID    string `json:"id"`
-	Value string `json:"value"`
+	Session resource.SessionRef  `json:"session"`
+	Change  runtime.ConfigChange `json:"change"`
 }
 type sessionCancelLoadParams struct {
 	Session resource.SessionRef `json:"session"`
@@ -96,18 +99,21 @@ type historyQuery struct {
 
 // CreateSession creates a Session without sending an initial input.
 func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any) error {
-	if v.Archived || v.Spec.Config.Validate() != nil {
+	if v.Archived {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
-		Metadata: sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name},
-		Spec:     v.Spec,
-	}}, out)
+	return c.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec}, out)
 }
 
 // CreateSessionWithInput sends create-only input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
 	if err := v.Spec.Config.Validate(); err != nil {
+		return invalid()
+	}
+	if title, present := v.Metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
+		return invalid()
+	}
+	if resource.ValidateLabels(v.Metadata.Labels) != nil {
 		return invalid()
 	}
 	var initial *runtime.Input
@@ -119,7 +125,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		initial = &copied
 	}
 	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
-		Metadata:     sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name},
+		Metadata:     createMetadata(v.Metadata),
 		Spec:         v.Spec,
 		InitialInput: initial,
 	}}, out)
@@ -299,18 +305,18 @@ func (c *Client) Answer(ctx context.Context, ref resource.SessionRef, interactio
 	}, out)
 }
 
-// SetSessionConfig applies one transient configuration change to the original
-// live Session and never retries an unconfirmed outcome.
+// SetSessionConfig applies one configuration change to the original live
+// Session and never retries an unconfirmed outcome.
 func (c *Client) SetSessionConfig(ctx context.Context, ref resource.SessionRef, change runtime.ConfigChange, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	if err := change.Validate(); err != nil {
+	if err := runtime.ValidateConfigChange(change); err != nil {
 		return invalid()
 	}
 	return c.callWork(ctx, "session.setConfig", sessionSetConfigParams{
 		Session: ref,
-		Change:  sessionConfigChangeInput{ID: string(change.ID), Value: change.Value},
+		Change:  change,
 	}, out)
 }
 
@@ -327,11 +333,17 @@ func (c *Client) LoadSession(ctx context.Context, input resource.SessionLoad, ou
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {
 		return err
 	}
+	if title, present := input.Metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
+		return invalid()
+	}
+	if resource.ValidateLabels(input.Metadata.Labels) != nil {
+		return invalid()
+	}
 	if err := input.Config.Validate(); err != nil {
 		return invalid()
 	}
 	return c.callWork(ctx, "session.load", sessionLoadParams{Input: sessionLoadInput{
-		Metadata:   sessionMetadata{Namespace: input.Metadata.Namespace, Name: input.Metadata.Name},
+		Metadata:   createMetadata(input.Metadata),
 		RuntimeRef: input.RuntimeRef,
 		Cwd:        input.Cwd,
 		SessionID:  input.SessionID,

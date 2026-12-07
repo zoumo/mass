@@ -52,6 +52,7 @@ func TestCodexDriverTestPeer(t *testing.T) {
 	enc := json.NewEncoder(os.Stdout)
 	scan := bufio.NewScanner(os.Stdin)
 	scan.Buffer(make([]byte, 4096), 1<<20)
+	var title string
 	for scan.Scan() {
 		var envelope struct {
 			ID     json.RawMessage `json:"id"`
@@ -107,8 +108,35 @@ func TestCodexDriverTestPeer(t *testing.T) {
 			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{"data": []any{}, "nextCursor": nil}}); err != nil {
 				os.Exit(5)
 			}
+		case "thread/name/set":
+			name, ok := envelope.Params["name"].(string)
+			if !ok || len(envelope.Params) != 2 || envelope.Params["threadId"] != "native-thread" {
+				os.Exit(4)
+			}
+			if err := appendCodexPeerTrace(trace, envelope.Method, envelope.Params); err != nil {
+				os.Exit(4)
+			}
+			response := map[string]any{"id": envelope.ID}
+			switch name {
+			case "unsupported fixture":
+				response["error"] = map[string]any{"code": -32601, "message": "Method not found"}
+			case "rejected fixture":
+				response["error"] = map[string]any{"code": -32602, "message": "Invalid name"}
+			case "timeout fixture":
+				continue
+			default:
+				title = name
+				response["result"] = map[string]any{}
+			}
+			if err := enc.Encode(response); err != nil {
+				os.Exit(5)
+			}
 		case "thread/read":
-			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{"thread": codexPeerThread(cwd)}}); err != nil {
+			thread := codexPeerThread(cwd)
+			if title != "" {
+				thread["name"] = title
+			}
+			if err := enc.Encode(map[string]any{"id": envelope.ID, "result": map[string]any{"thread": thread}}); err != nil {
 				os.Exit(5)
 			}
 		case "thread/unsubscribe":

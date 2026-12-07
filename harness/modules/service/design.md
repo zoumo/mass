@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T10:58:58+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -26,7 +26,7 @@ JSON-RPC、CLI 与进程内测试调用都进入 RuntimeService 或 SessionServi
 
 Service 决定业务前置条件、操作顺序、资源状态与失败补偿。MetaStore 提供资源 CRUD、唯一性约束、筛选分页及内置 generation 维护，EventStore 提供历史批量追加、读取和 syncedEventId 同步进度；RuntimeRegistry 提供配置校验和 Driver 构造，RuntimeDriver 提供实际运行能力；当前运行的查找、登记与移除统一由 Service 负责。Events 提供每 Session 一个 EventBroadcast，只管实时 Handler，Subscription 由队列 Handler 封装；历史直接由 Service 调用 EventStore，不进入 Broadcast；存储不启动 Agent，Runtime 不读取公共资源目录。
 
-Service 的 Runtime 配置写入使用完整替换。Session 的 setSessionConfig 遵循[瞬态更新合同](../runtime/session-config.md)。这两个接口都不提供 JSON Patch。
+Service 的 Runtime 配置写入使用完整替换。Session 的 setSessionConfig 遵循[在线单项更新合同](../runtime/session-config.md)。这两个接口都不提供 JSON Patch。
 
 Service 不能用普通“先查再写”代替 Store 的原子唯一性检查或配置修订分配。创建 Session 成功后保存失败时，由 Service 协调 Driver 清理并保留未知结果责任；Store 事务不能包含外部 Agent 副作用。
 
@@ -64,6 +64,8 @@ Service 解析 Session 身份，按[历史查询合同](history.md#统一历史�
 ## 统一资源结构
 
 Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 tools、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
+
+只有 Session metadata 支持 [annotation](session.md#session-annotation-与标题)。annotation 写入更新 `resourceVersion`，不更新 spec 的 `generation`。
 
 两类资源复用 ObjectMetadata；uid、createdAt、generation、resourceVersion 由系统生成。创建输入仅接受 namespace/name 与 spec；名称创建后不变，uid 区分同名重建。名称采用 DNS subdomain 规则，namespace 采用 DNS label 规则，名称限 1–253 个字符，各段以小写字母或数字开头和结束，段内可用连字符，以点分隔。namespace 为单个 1–63 字符的段。准确约束见 [models.tsp](models.tsp)。namespace 不自动代表权限隔离。
 

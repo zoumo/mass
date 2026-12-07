@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T18:02:12+08:00"
+  at: "2026-12-07T20:31:54+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -72,6 +72,8 @@ adapter 在获得真实 sessionId 前暂存原生早期通知，补齐名称和�
 5. 保存成功后安装连接、接受消费者并公开会话成功。原生连接建立不等于已经完成这一步。
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec、持久资源或恢复材料，resume/load/restart 绝不重放。
+
+`SessionCreate.metadata.annotations` 随 Session 持久保存。若包含有效的 `session.title`，Service 在提交后用同一在线附着尝试设置标题。不保证标题写入先于 `initialInput`。原生标题写入失败不改变创建结果或输入回执，不触发创建补偿。
 
 SDK 打开 Session 后，原 create 所有者在提交前登记工作，并在同一 Session 上提交一次调用者的显式输入。早到事实在有界缓冲中保持原来源和顺序。未知归属的观察不能结算当前工作，有待回答的权限请求必须保留原生身份。[SDK 打开与身份确认](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#core-接口)
 
@@ -211,13 +213,23 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Driver 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
 
-Session 的 metadata 共用 ObjectMetadata，保存 namespace、name、uid、createdAt、generation 和 resourceVersion。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
+`ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
 
 Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 
-当前未增加 updateSession。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
+当前未增加 updateSession，也没有启动后的通用 metadata 更新。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。`session.setConfig` 是唯一的在线配置入口：model 和 effort 在原生接受后写 spec.config，实际改变时递增 generation；title 在原生接受后写 annotation，不改变 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
 
-路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 和私有恢复材料由 Driver 管理；公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和瞬态更新见[配置合同](../runtime/session-config.md)。
+路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 和私有恢复材料由 Driver 管理；公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
+
+## Session annotation 与标题
+
+`session.title` 是显示文本，不是 Session 名称、恢复身份或 prompt。值必须是合法 UTF-8 字符串，不能仅含空白或包含 NUL。Service 在产生副作用前校验。创建和导入可携带 annotation 与 label；普通 annotation 不做内容校验。
+
+创建时携带的 `session.title` 与 Session 一起保存，再用同一附着尝试原生写入。原生能力缺失、明确不支持、拒绝或结果未知都不改变创建成功、持久 annotation 或 initialInput 回执。
+
+启动后仅通过 `session.setConfig` 的 `title` 项修改标题。Service 先调用可选标题 setter；明确接受后才用 resourceVersion 条件更新 annotation。无变化时不写，重复请求仍派发。原生能力缺失或明确不支持时静默跳过，不返回业务错误，也不写 annotation；拒绝或结果未知时返回错误且不写。没有清空标题的写路径。
+
+annotation 记录调用者请求的值，不是原生写回执。Service 不回读原生标题修正 annotation，也不在恢复时补写。`loadSession` 可保存 annotation 和 label，但不对导入的 Session 命名。普通 annotation 与同名 label 不触发命名。
 
 ## 创建名称校验
 

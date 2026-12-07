@@ -495,7 +495,11 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 	if err := saveBinding(ctx, tx, saved); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.queueReadySessionTitle(saved)
+	return nil
 }
 
 func (s *Store) bindingCreationContext(ctx context.Context, id string) trace.SpanContext {
@@ -617,7 +621,11 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			record()
 			return
 		}
-		err = c.CreateSession(call, resource.Session{Metadata: resource.Metadata{Namespace: b.Namespace, Name: b.Name}, Spec: spec}, &found)
+		metadata := resource.Metadata{Namespace: b.Namespace, Name: b.Name}
+		if title := s.store.bindingTitle(ctx, b); title != "" {
+			metadata.Annotations = map[string]string{resource.SessionTitleAnnotation: title}
+		}
+		err = c.CreateSession(call, resource.Session{Metadata: metadata, Spec: spec}, &found)
 		if err != nil {
 			// A missing create response is reconciled against the same persisted name, never a new Session.
 			if readBack(ref, &found) == nil {
@@ -776,9 +784,30 @@ func errorCode(err error) string {
 }
 
 func bindingMatches(b SessionBinding, spec resource.SessionSpec, found resource.Session) bool {
-	return found.Metadata.Namespace == b.Namespace && found.Metadata.Name == b.Name && reflect.DeepEqual(found.Spec, spec) &&
-		found.Status.SessionID != "" && found.Metadata.UID != "" && (b.SessionUID == "" || found.Metadata.UID == b.SessionUID) &&
-		(b.SessionID == "" || found.Status.SessionID == b.SessionID)
+	if found.Metadata.Namespace != b.Namespace || found.Metadata.Name != b.Name ||
+		found.Status.SessionID == "" || found.Metadata.UID == "" ||
+		(b.SessionUID != "" && found.Metadata.UID != b.SessionUID) ||
+		(b.SessionID != "" && found.Status.SessionID != b.SessionID) {
+		return false
+	}
+	if b.SessionUID != "" && b.SessionID != "" {
+		found.Spec.Config = configWithoutLiveValues(found.Spec.Config)
+		spec.Config = configWithoutLiveValues(spec.Config)
+	}
+	return reflect.DeepEqual(found.Spec, spec)
+}
+
+func configWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.InitialSessionConfig {
+	if config == nil {
+		return nil
+	}
+	copied := *config
+	copied.Model = ""
+	copied.Effort = ""
+	if copied == (runtime.InitialSessionConfig{}) {
+		return nil
+	}
+	return &copied
 }
 
 func (s *Server) coordinate(ctx context.Context) {
@@ -827,6 +856,7 @@ func (s *Server) coordinate(ctx context.Context) {
 				s.coordinateBinding(ctx, candidate.id)
 			})
 		}
+		s.coordinateSessionTitles(ctx, &running)
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:

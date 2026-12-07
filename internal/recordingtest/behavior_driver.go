@@ -3,6 +3,8 @@ package recordingtest
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +86,8 @@ type behaviorDriver struct {
 	stop     func()
 	phase    func(string)
 	facts    behaviorFacts
+
+	permissionReceipt string
 }
 
 func (d *behaviorDriver) startDaemon(name string) {
@@ -268,13 +272,13 @@ func (d *behaviorDriver) close(ref resource.SessionRef) {
 
 func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, value string) {
 	d.t.Helper()
-	var receipt runtime.ConfigReceipt
+	var updated resource.ConfigUpdated
 	change := runtime.ConfigChange{ID: id, Value: value}
-	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &receipt))
-	require.Equal(d.t, change, receipt.Change)
-	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
+	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &updated))
+	require.Equal(d.t, change, updated.Receipt.Change)
+	require.Equal(d.t, runtime.Bool(true), updated.Receipt.Acceptance.Sent)
 	if d.plan.observesClaudeEffort() {
-		require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+		require.Equal(d.t, runtime.Bool(true), updated.Receipt.Acceptance.NativeAccepted)
 	}
 }
 
@@ -597,10 +601,16 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 				}
 			}
 			require.NotEmpty(t, selected, "permission interaction must offer the requested decision")
+			if d.permissionReceipt != "" {
+				d.waitForBehaviorState(ref, events.RequiresAction)
+			}
 			var receipt runtime.InteractionReceipt
 			require.NoError(t, d.api.Answer(d.ctx, ref, interaction, map[string]any{"outcome": "selected", "optionId": selected}, &receipt))
 			require.Equal(t, interaction, receipt.Interaction)
 			require.Equal(t, runtime.Bool(true), receipt.Evidence.Sent)
+			if d.permissionReceipt != "" {
+				require.NoError(t, os.WriteFile(d.permissionReceipt, nil, 0o600))
+			}
 			if decision == agent.PermissionCancel || d.observesCodexCommandApproval() {
 				d.facts.ToolCallID = e.Request.ToolCallID
 			}
@@ -615,8 +625,45 @@ func (d *behaviorDriver) answerBehaviorPermission(ref resource.SessionRef, obser
 				require.Equal(t, agent.InteractionAnswered, e.Outcome)
 				require.Equal(t, "native_resolved", e.Reason)
 			}
+			if d.permissionReceipt != "" {
+				require.NoError(t, observePermissionTurnIdle(d.ctx, ref.SessionID, observer.Next))
+				d.waitForBehaviorState(ref, events.Idle)
+			}
 			d.facts.InteractionClosed = true
 			return
+		}
+	}
+}
+
+func (d *behaviorDriver) waitForBehaviorState(ref resource.SessionRef, state events.SessionState) {
+	d.t.Helper()
+	d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
+		return session.Status.State == state
+	})
+}
+
+func observePermissionTurnIdle(ctx context.Context, sessionID string, next func(context.Context) (events.SessionEvent, error)) error {
+	for {
+		event, err := next(ctx)
+		if err != nil {
+			return fmt.Errorf("wait for the settled permission turn to become idle: %w", err)
+		}
+		if event.SessionID != sessionID {
+			return fmt.Errorf("unexpected session %q while settling permission for %q", event.SessionID, sessionID)
+		}
+		switch payload := event.Payload().(type) {
+		case events.InteractionRequested, events.InteractionClosed:
+			return fmt.Errorf("unexpected %s after the permission interaction closed", event.Type())
+		case events.StateUpdate:
+			if payload.State == nil {
+				continue
+			}
+			switch *payload.State {
+			case events.RequiresAction:
+				return errors.New("unexpected pending interaction after the permission interaction closed")
+			case events.Idle:
+				return nil
+			}
 		}
 	}
 }

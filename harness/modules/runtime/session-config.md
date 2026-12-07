@@ -1,11 +1,11 @@
 ---
 type: Contract
 title: Session 配置选项
-description: 主 Session 初始配置、运行时单项更新与 ACP 配置观察。
+description: 主 Session 初始配置、在线单项更新与 ACP 配置观察。
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T16:00:00+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -14,8 +14,8 @@ sources:
 
 # Session 配置选项
 
-本页规定主 Session 初始与瞬态配置，并描述 Agent 暴露的 ACP `configOptions` 及其更新快照；不描述 Runtime
-`tools` 与 `mcpServers` 默认值；后者的归属和合并规则见
+本页规定主 Session 初始与在线单项配置，并描述 Agent 暴露的 ACP `configOptions` 及其更新快照。本页不描述 Runtime
+`tools` 与 `mcpServers` 默认值。后者的归属和合并规则见
 [Runtime Session 默认配置](session-defaults.md)。
 
 [MASS 配置声明](session-config.tsp)规定初始配置、单项变更与回执。SDK 提供的 `session.config_option_update` 是当前选项的完整快照；MASS 保留分组、选项和展示顺序，空数组清空先前列表。选项的字段、可选性和类型见 [SDK ConfigOption](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)。
@@ -38,15 +38,18 @@ ID、cwd、账号、数据归属及原生恢复材料验证仍然必需。旧 sp
 
 ## 运行时单项更新
 
-SessionService.setSessionConfig 通过可选 SessionConfigDriver 把请求交给原 Session 的配置接口。ConfigChange 为 `{id: "model" | "effort", value: string}`，
-value 必须非空、UTF-8 有效且不含 NUL；`default` 仅是普通原生字面值。每次只设置一项，
+SessionService.setSessionConfig 一次只设置一项。ConfigChange 的 id 为 `model`、`effort` 或 `title`。value 必须非空、UTF-8 有效且不含 NUL。保留原生字面值的大小写和空白，`default` 也只是字面值。model 和 effort 通过可选 SessionConfigDriver 交给原 Session 的配置接口，title 通过可选 SessionTitleDriver 写入。
 重复值仍派发。未实现接口返回 unsupported；SDK Capabilities map 没有配置项，不虚构能力。
 接口存在不保证每次原生更新可用；Codex experimental API 限制及 Claude effort 处理由 SDK 负责。
+title 能力缺失或明确不支持时静默跳过，不写 annotation；其他失败保持对应错误。
 
-setter 仅作用于当前主 Session 运行，不写回 spec、generation、appliedGeneration、恢复材料，
-不缓存当前值或接受回执。初始 A、在线 B、close/resume 后重新请求 A。成功只表示请求及接受
-阶段，不承诺当前 turn 切换；不从文本、耗时或 ACK 推断生效，不制造配置事件或完整目录。
-ACP 完整观察仅在 SDK 提供完整原生观察时继续转发。
+setter 仅作用于当前主 Session 运行。原生接受 model 或 effort 后，Service 将其写入
+`spec.config`，只在持久值实际改变时递增 generation。原生接受 title 后，Service 写入
+`metadata.annotations["session.title"]`，不递增 generation。写入使用原资源的
+resourceVersion 条件更新，不修改 appliedGeneration 或恢复材料。后续 resume 请求已保存的
+model 和 effort。成功只表示原生接受和持久结算，不承诺当前 turn 切换。不从文本、耗时或
+ACK 推断生效，不制造配置事件或完整目录。ACP 完整观察仅在 SDK 提供完整原生观察时
+继续转发。
 
 Service 接纳时一次解析持久身份，固定 runBinding、Driver、Session/source，并承担原运行在途责任。
 仅当前有效在线运行可派发，准入沿用 prompt（包括首次状态观察前已验证 live 绑定的例外）。
@@ -54,13 +57,17 @@ offline、detached unknown、opening、closing、未完成 load 及 Runtime stop
 active/running/requires_action 无需 idle。close/stop 封闭新更新；已接纳更新仍归原运行，
 旧响应不能改写后来运行。网络调用不持有全局锁；取消调用者 context 不证明未执行。
 
-不建立配置队列，不与 prompt/cancel/answer 隐式排序，不等待 idle、不重启、不自动重试、
-不增加 submission binding。并发更新无全局顺序或两项原子性；需要先 model 后 effort 再 prompt
-的调用者逐次等待回执。
+同一 Session 的原生派发与持久结算串行，不跨 Session 建立全局队列，也不与 prompt/cancel/answer
+隐式排序。不等待 idle、不重启、不自动重试、不增加 submission binding。没有多项原子性；
+需要先 model 后 effort 再 prompt 的调用者逐次等待回执。
 
 ## 接受证据与失败
 
-ConfigReceipt 包含原请求 change 与 AcceptanceEvidence，保留缺失/false/true。
+ConfigReceipt 包含原请求 change、AcceptanceEvidence 和持久状态。只有原生明确接受后才写：
+model/effort 写 spec.config，实际改变时递增 generation；title 写 `session.title`，不改变 generation。
+重复值仍派发，持久记录无变化时返回 persistence=unchanged。title 不支持时返回
+persistence=not_attempted 与 skipped=unsupported，不报业务错误。原生接受后持久化失败或结果未知时
+返回错误并保留接受证据，不重发原生调用。
 未发出 sent=false；明确原生拒绝 sent=true/nativeAccepted=false；派发未知 sent=true 且
 nativeAccepted 缺失。SDK 证据较弱时 MASS 不补强，不按本地入队填 sent。
 Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模型](../../bindings/jsonrpc.md#错误模型)。

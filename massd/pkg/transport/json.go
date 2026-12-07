@@ -6,11 +6,6 @@ import (
 	"io"
 )
 
-type createMetadata struct {
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name" minLength:"1" maxLength:"253" pattern:"^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"`
-}
-
 // ValidateJSON rejects duplicate members at every depth, including open maps.
 func ValidateJSON(b []byte) error { return validateJSON(b) }
 

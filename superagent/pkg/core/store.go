@@ -41,6 +41,7 @@ type Store struct {
 	entities             *coreent.Client
 	lock                 *os.File
 	mu                   sync.Mutex
+	pendingSessionTitles sync.Map
 	telemetry            *coreTelemetry
 	queueRegistration    metric.Registration
 	hasTraceAssociations bool

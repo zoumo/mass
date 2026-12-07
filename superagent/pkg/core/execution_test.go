@@ -135,6 +135,116 @@ func TestEventCandidates(t *testing.T) {
 	}
 }
 
+func TestBindingMatchesIgnoresOnlyConfirmedLiveConfig(t *testing.T) {
+	base := resource.SessionSpec{
+		RuntimeRef:   "agent",
+		Cwd:          "/work",
+		SystemPrompt: "role prompt",
+		Config:       &runtime.InitialSessionConfig{Model: "initial/model", Effort: "initial/effort", PermissionPreset: agent.PermissionPreset("manualReview")},
+		Tools:        &runtime.ToolOptions{RestrictLocal: new(true)},
+		MCPServers:   &[]runtime.MCPServer{{Name: "test"}},
+	}
+	binding := SessionBinding{
+		Namespace: "one", Name: "agent", SessionUID: "uid-1", SessionID: "session-1",
+	}
+	session := resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "agent", UID: "uid-1"},
+		Spec:     base,
+		Status:   resource.SessionStatus{SessionID: "session-1"},
+	}
+	clone := func(session resource.Session) resource.Session {
+		copied := session
+		spec := *session.Spec.Config
+		copied.Spec.Config = &spec
+		return copied
+	}
+	tests := []struct {
+		name     string
+		binding  SessionBinding
+		session  resource.Session
+		expected resource.SessionSpec
+		match    bool
+	}{
+		{name: "confirmed live model and effort", binding: binding, session: func() resource.Session {
+			found := clone(session)
+			found.Spec.Config.Model = "live/model"
+			found.Spec.Config.Effort = "live/effort"
+			return found
+		}(), expected: base, match: true},
+		{name: "unconfirmed live model differs", binding: SessionBinding{Namespace: "one", Name: "agent"}, session: func() resource.Session {
+			found := clone(session)
+			found.Spec.Config.Model = "live/model"
+			return found
+		}(), expected: base, match: false},
+		{name: "permission preset differs", binding: binding, session: func() resource.Session {
+			found := clone(session)
+			found.Spec.Config.PermissionPreset = agent.PermissionPreset("fullAccess")
+			return found
+		}(), expected: base, match: false},
+		{name: "system prompt differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.SystemPrompt = "other prompt"
+			return found
+		}(), expected: base, match: false},
+		{name: "tools differ", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.Tools = &runtime.ToolOptions{DisableSubagents: new(true)}
+			return found
+		}(), expected: base, match: false},
+		{name: "mcp servers differ", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.MCPServers = &[]runtime.MCPServer{{Name: "other"}}
+			return found
+		}(), expected: base, match: false},
+		{name: "cwd differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.Cwd = "/other"
+			return found
+		}(), expected: base, match: false},
+		{name: "runtime ref differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.RuntimeRef = "other"
+			return found
+		}(), expected: base, match: false},
+		{name: "additional dirs differ", binding: binding, session: func() resource.Session {
+			found := session
+			found.Spec.AdditionalDirs = []string{"/other"}
+			return found
+		}(), expected: base, match: false},
+		{name: "namespace differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Metadata.Namespace = "other"
+			return found
+		}(), expected: base, match: false},
+		{name: "name differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Metadata.Name = "other"
+			return found
+		}(), expected: base, match: false},
+		{name: "uid differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Metadata.UID = "uid-2"
+			return found
+		}(), expected: base, match: false},
+		{name: "session id differs", binding: binding, session: func() resource.Session {
+			found := session
+			found.Status.SessionID = "session-2"
+			return found
+		}(), expected: base, match: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			require.Equal(t, test.match, bindingMatches(test.binding, test.expected, test.session))
+		})
+	}
+	withoutInitialConfig := base
+	withoutInitialConfig.Config = nil
+	session.Spec.Config = &runtime.InitialSessionConfig{Model: "live/model", Effort: "live/effort"}
+	require.True(t, bindingMatches(binding, withoutInitialConfig, session))
+	binding.SessionUID = ""
+	require.False(t, bindingMatches(binding, withoutInitialConfig, session))
+}
+
 func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	previous := SessionBinding{
 		ID: "previous", Role: "ticket", SessionID: "native", SessionUID: "uid", Name: "old", Workspace: "/project", Namespace: "issue",

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -56,7 +57,7 @@ type RuntimeService interface {
 }
 type SessionService interface {
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
-	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (runtime.ConfigReceipt, error)
+	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (resource.ConfigUpdated, error)
 	ResolveSession(namespace, nameOrID string) (resource.SessionRef, error)
 	CreateSession(context.Context, resource.Session) (resource.Session, error)
 	CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error)
@@ -124,6 +125,7 @@ type delivery struct {
 type lane struct {
 	inputInFlight      bool          // protected by Service.mu
 	unknownInputSource events.Source // protected by Service.mu; fences this native run
+	configMu           sync.Mutex
 	load               *historyLoad
 	admission          sync.RWMutex
 	releasing          bool
@@ -287,6 +289,9 @@ func validateMetadata(m resource.Metadata, session bool) error {
 		}
 	} else if m.Namespace != "" {
 		return runtime.InvalidArgument("runtime namespace must be empty")
+	}
+	if err := resource.ValidateLabels(m.Labels); err != nil {
+		return err
 	}
 	return nil
 }
@@ -457,6 +462,13 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	if err := validateMetadata(r.Metadata, true); err != nil {
 		return resource.SessionCreated{Session: r}, err
 	}
+	if title, present := r.Metadata.Annotations[resource.SessionTitleAnnotation]; present {
+		if err := resource.ValidateSessionTitle(title); err != nil {
+			return resource.SessionCreated{}, err
+		}
+	}
+	r.Metadata.Annotations = maps.Clone(r.Metadata.Annotations)
+	r.Metadata.Labels = maps.Clone(r.Metadata.Labels)
 	if r.Archived {
 		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}
@@ -553,6 +565,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		err     error
 	}
 	resultCh := make(chan result, 1)
+	var settled *resource.SessionCreated
 	owned = true
 	go func() {
 		defer op.finish()
@@ -614,6 +627,16 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), cleanup)
 			}
 			r.Status = resource.SessionStatus{SessionID: native.SessionID, State: events.Unknown, AppliedGeneration: 1, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
+			unlock, err := s.sessionOperation(native.SessionID)
+			if err != nil {
+				cleanup := run.driver.CloseSession(context.WithoutCancel(owner), native.SessionID)
+				s.mu.Lock()
+				op.released = cleanup == nil
+				op.err = err
+				s.mu.Unlock()
+				return resource.Session{}, errors.Join(err, cleanup)
+			}
+			defer unlock()
 			s.mu.Lock()
 			op.requested = r
 			s.mu.Unlock()
@@ -645,6 +668,10 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				delete(run.pending, k)
 			}
 			creationErr := l.err
+			title := r.Metadata.Annotations[resource.SessionTitleAnnotation]
+			if !abandoned && creationErr == nil && title != "" {
+				settled = &resource.SessionCreated{Session: r, InitialInputReceipt: receipt}
+			}
 			s.mu.Unlock()
 			go s.process(context.WithoutCancel(ctx), run, l)
 			s.watchObservation(context.WithoutCancel(ctx), run, l, native)
@@ -655,10 +682,17 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				return resource.Session{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), cleanup)
 			}
-			op.finish()
 			if creationErr != nil {
 				return resource.Session{}, creationErr
 			}
+			if title != "" {
+				titleCtx, cancelTitle := context.WithTimeout(owner, sessionTitleTimeout)
+				defer cancelTitle()
+				if err := s.trySetSessionTitle(titleCtx, r, title, run); err != nil {
+					slog.Warn("Session created but native title write failed", "session_id", native.SessionID, "error", err)
+				}
+			}
+			op.finish()
 			return r, nil
 		}()
 		if err != nil {
@@ -672,6 +706,11 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 		return value.session, value.err
 	case <-ctx.Done():
 		s.mu.Lock()
+		if settled != nil {
+			value := *settled
+			s.mu.Unlock()
+			return value, nil
+		}
 		op.abandoned = true
 		s.mu.Unlock()
 		return resource.SessionCreated{}, errors.Join(unknownOutcome("create_outcome_unconfirmed", "Session creation outcome remains unconfirmed; inspect state before further action"), ctx.Err())

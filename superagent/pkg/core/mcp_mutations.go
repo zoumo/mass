@@ -129,7 +129,8 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 	if r.Title == nil && r.Description == nil && r.Goal == nil && len(urls) == 0 && r.Transition == nil {
 		return nil, problem("invalid_argument", "provide at least one Issue update")
 	}
-	result, err := s.commitWork(ctx, b, "update_issue", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	var titleBindingID string
+	result, err := s.commitWorkMutation(ctx, b, "update_issue", r.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		issue, err := readIssue(ctx, tx, b.OwnerID)
 		if err != nil {
 			return nil, err
@@ -144,6 +145,9 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 		if r.Title != nil {
 			if strings.TrimSpace(*r.Title) == "" {
 				return nil, problem("invalid_argument", "title must not be blank")
+			}
+			if issue.Title != *r.Title {
+				titleBindingID = issue.SessionBindingID
 			}
 			issue.Title = *r.Title
 		}
@@ -178,7 +182,7 @@ func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte
 			return nil, err
 		}
 		return issue, nil
-	})
+	}, func() { s.queueEditedSessionTitle(ctx, titleBindingID) })
 	if err == nil && r.Transition != nil {
 		commitGate("lifecycle_after_commit")
 	}
@@ -211,7 +215,8 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 	if r.Title == nil && r.Goal == nil && r.Materials == nil && len(urls) == 0 && r.Blockers == nil && r.SessionInput == nil && r.Transition == nil {
 		return nil, problem("invalid_argument", "provide at least one Ticket update")
 	}
-	result, err := s.commitWork(ctx, b, "update_ticket", r.OperationID, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
+	var titleBindingID string
+	result, err := s.commitWorkMutation(ctx, b, "update_ticket", r.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
 		var ticket Ticket
 		var issue Issue
 		if b.Role == "ticket" {
@@ -239,6 +244,9 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 		if r.Title != nil {
 			if strings.TrimSpace(*r.Title) == "" {
 				return nil, problem("invalid_argument", "title must not be blank")
+			}
+			if ticket.Title != *r.Title {
+				titleBindingID = ticket.CurrentSessionBindingID
 			}
 			ticket.Title = *r.Title
 		}
@@ -336,7 +344,7 @@ func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byt
 			commitGate("requirements_before_notification")
 		}
 		return notifyTicketSession(ctx, tx, ticket, id, kind, input.Content, materials)
-	})
+	}, func() { s.queueEditedSessionTitle(ctx, titleBindingID) })
 	if err == nil {
 		if r.Transition != nil {
 			commitGate("lifecycle_after_commit")

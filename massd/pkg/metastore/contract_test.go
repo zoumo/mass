@@ -45,6 +45,46 @@ func session(ns, name, id string) resource.Session {
 	return resource.Session{Metadata: resource.Metadata{Namespace: ns, Name: name}, Spec: resource.SessionSpec{RuntimeRef: "codex", SessionSpec: runtime.SessionSpec{Cwd: "/synthetic"}}, Status: resource.SessionStatus{SessionID: id, State: events.Unknown}}
 }
 
+func TestSessionAnnotationsSurviveMetaStoreReopen(t *testing.T) {
+	for _, name := range []string{"file", "sqlite"} {
+		t.Run(name, func(t *testing.T) {
+			titleKey := resource.SessionTitleAnnotation
+			meta, dir := open(t, name)
+			input := session("demo", "one", "annotations-native")
+			input.Metadata.Annotations = map[string]string{titleKey: "初始 标题", "keep": "original"}
+			created, err := meta.CreateSession(input)
+			require.NoError(t, err)
+			require.NoError(t, meta.Close())
+
+			config := metastore.Config{Backend: name}
+			reopened, err := backend.Open(dir, config, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			ref := resource.SessionRef{SessionID: input.Status.SessionID}
+			saved, err := reopened.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, input.Metadata.Annotations, saved.Metadata.Annotations)
+			saved.Metadata.Annotations[titleKey] = "新 标题"
+			renamed, err := reopened.UpdateSession(saved)
+			require.NoError(t, err)
+			require.Equal(t, created.Metadata.Generation, renamed.Metadata.Generation)
+			require.NotEqual(t, created.Metadata.ResourceVersion, renamed.Metadata.ResourceVersion)
+			delete(created.Metadata.Annotations, "keep")
+			_, err = reopened.UpdateSession(created)
+			require.ErrorIs(t, err, store.ErrConflict)
+			require.NoError(t, reopened.Close())
+
+			reader, err := backend.Open(dir, config, true)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reader.Close()) })
+			saved, err = reader.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, map[string]string{titleKey: "新 标题", "keep": "original"}, saved.Metadata.Annotations)
+			require.Equal(t, renamed, saved)
+		})
+	}
+}
+
 func (metaSuite *MetaStoreSuite) TestAtomicIdentityAndWriterOwnership() {
 	t := metaSuite.T()
 	s, dir := open(t, metaSuite.backend)
