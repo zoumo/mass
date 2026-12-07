@@ -115,6 +115,7 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 		l.nativeClosed = false
 		l.closing = true
 		l.releasing = true
+		s.clearContextBindingLocked(l)
 		run.lanes[native.SessionID] = l
 		if fresh {
 			go s.process(context.WithoutCancel(ctx), run, l)
@@ -142,7 +143,7 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 		return err
 	}
 	s.mu.Lock()
-	retireLane(run, l)
+	s.retireLane(run, l)
 	delete(run.pending, key)
 	s.mu.Unlock()
 	return nil

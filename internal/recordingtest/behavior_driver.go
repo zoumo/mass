@@ -126,7 +126,7 @@ func (d *behaviorDriver) startDaemon(name string) {
 	require.NoError(t, api.CreateRuntime(d.ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "recording"},
 		Spec: resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{
-			"executable": d.launcher, "envPolicy": "replace", "env": testpeer.RuntimeEnv(d.env),
+			"executable": d.launcher, "envPolicy": "replace", "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
 		}},
 	}, &rt))
 	require.NoError(t, api.StartRuntime(d.ctx, "recording", &rt))

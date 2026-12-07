@@ -25,6 +25,7 @@ type ConfigNativeCall struct {
 	Method     string
 	Params     map[string]any
 	Respond    func(any)
+	Emit       func(any)
 	Notify     func(method string, params any)
 	Reject     func()
 	RejectCode func(int)
@@ -36,6 +37,7 @@ type ConfigNativePeer struct {
 	Kind, CWD, ID string
 	Executable    string
 	version       string
+	contextUsage  bool
 	Listener      net.Listener
 	Calls         chan ConfigNativeCall
 	Opened        chan []string
@@ -49,12 +51,22 @@ type ConfigNativePeer struct {
 
 func NewConfigNativePeer(t *testing.T, bin, kind string, version ...string) *ConfigNativePeer {
 	t.Helper()
+	return newConfigNativePeer(t, bin, kind, false, version...)
+}
+
+func NewContextUsageNativePeer(t *testing.T, bin string) *ConfigNativePeer {
+	t.Helper()
+	return newConfigNativePeer(t, bin, "claude", true)
+}
+
+func newConfigNativePeer(t *testing.T, bin, kind string, contextUsage bool, version ...string) *ConfigNativePeer {
+	t.Helper()
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	var listenConfig net.ListenConfig
 	listener, err := listenConfig.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: "native-thread", Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}}
+	p := &ConfigNativePeer{Kind: kind, CWD: cwd, ID: "native-thread", Executable: bin, Listener: listener, Calls: make(chan ConfigNativeCall, 64), Opened: make(chan []string, 8), done: make(chan struct{}), conns: map[net.Conn]bool{}, contextUsage: contextUsage}
 	p.version = nativeclaude.MinimumCLIVersion
 	if len(version) > 0 {
 		p.version = version[0]
@@ -159,7 +171,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			}
 			if v["type"] == "user" {
 				select {
-				case p.Calls <- ConfigNativeCall{Method: "user", Params: v, Disconnect: disconnect}:
+				case p.Calls <- ConfigNativeCall{Method: "user", Params: v, Emit: send, Disconnect: disconnect}:
 				case <-p.done:
 					return
 				}
@@ -203,6 +215,16 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			respond(map[string]any{"thread": thread()})
 		case "thread/unsubscribe":
 			respond(map[string]any{"status": "unsubscribed"})
+		case "get_context_usage":
+			if !p.contextUsage {
+				reject()
+				continue
+			}
+			select {
+			case p.Calls <- ConfigNativeCall{Method: method, Params: params, Respond: respond, Emit: send, Reject: reject}:
+			case <-p.done:
+				return
+			}
 		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "thread/name/set", "set_model", "get_settings", "apply_flag_settings":
 			if method == "get_settings" && startupSettings {
 				respond(testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))

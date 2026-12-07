@@ -6,6 +6,11 @@ const message = (sessionId: string, number: number) => ({
   payload: { content: [{ type: 'text', text: sessionId + ' message ' + number }] },
 })
 
+const usage = (sessionId: string, number: number, payload: Record<string, unknown>) => ({
+  namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-usage-' + number,
+  time: '2026-12-07T12:00:00Z', type: 'session.usage_update', payload,
+})
+
 test('Session chat retries a pending Ticket Session until it becomes ready', async ({ page }) => {
   let bindingReads = 0
   await page.route('**/apis/core/v1/tickets/pending-ticket', route => route.fulfill({
@@ -256,4 +261,74 @@ test('Session chat keeps paged and live durable messages across reconnect and is
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
   await expect(messages).toHaveText(['second message 1'])
+})
+
+test('Session usage keeps context, turn, and totals independent', async ({ page }) => {
+  const events = [
+    usage('usage', 1, {
+      context: {
+        state: 'available', observedAt: '2026-12-07T12:00:00Z',
+        usedTokens: 120, windowTokens: 1000, usedPercent: 12, model: 'synthetic-model',
+      },
+      turn: { turnId: 'turn-1', totalTokens: 40, coverage: 'main' },
+      totals: {
+        scope: 'session', coverage: 'main', totalTokens: 900,
+        cost: { amount: 0.03, currency: 'USD' },
+      },
+    }),
+    usage('usage', 2, { context: { state: 'unknown', observedAt: '2026-12-07T12:01:00Z' } }),
+    usage('usage', 3, { turn: { turnId: 'turn-2', totalTokens: 77, coverage: 'tree' } }),
+    usage('usage', 4, { totals: { scope: 'attachment', coverage: 'native', cost: { amount: 0.25, currency: 'USD' } } }),
+    usage('usage', 5, { totals: { scope: 'session', coverage: 'native', totalTokens: 0 } }),
+  ]
+  await page.route('**/apis/core/v1/issues/usage', route => route.fulfill({
+    json: { title: 'Usage', sessionBindingId: 'usage' },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/usage', route => route.fulfill({
+    json: {
+      id: 'usage', name: 'usage', namespace: 'fixture', role: 'issue', ownerId: 'usage',
+      sessionId: 'usage', sessionUid: 'usage-uid', state: 'ready',
+    },
+  }))
+  await page.route('**/session-bindings/usage/chat/live', route => route.fulfill({
+    contentType: 'text/plain',
+    body: JSON.stringify({ kind: 'connected', state: 'idle' }) + '\n',
+  }))
+  await page.route('**/session-bindings/usage/chat/history', route => route.fulfill({ json: { events } }))
+
+  await page.goto('/console/?chat=issue&id=usage')
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  const cards = page.locator('[data-event-type="session.usage_update"]')
+  await expect(cards).toHaveCount(events.length)
+
+  const mixed = cards.nth(0)
+  await expect(mixed.locator('[data-usage-block="context"]')).toContainText('120 tokens')
+  await expect(mixed.locator('[data-usage-block="context"]')).toContainText('/ 1,000 tokens')
+  await expect(mixed.locator('[data-usage-block="context"]')).toContainText('12%')
+  await expect(mixed.locator('[data-usage-block="turn"]')).toContainText('本轮')
+  await expect(mixed.locator('[data-usage-block="turn"]')).toContainText('40 tokens')
+  await expect(mixed.locator('[data-usage-block="turn"]')).toContainText('主线程')
+  await expect(mixed.locator('[data-usage-block="totals"]')).toContainText('Session 累计')
+  await expect(mixed.locator('[data-usage-block="totals"]')).toContainText('900 tokens')
+  await expect(mixed.locator('[data-usage-block="totals"]')).toContainText('0.03 USD')
+  await expect(mixed.locator('progress')).toHaveCount(1)
+
+  const unknown = cards.nth(1).locator('[data-usage-block="context"]')
+  await expect(unknown).toContainText('上下文')
+  await expect(unknown).toContainText('未知')
+  await expect(unknown).not.toContainText('0%')
+  await expect(cards.nth(1).locator('progress')).toHaveCount(0)
+
+  await expect(cards.nth(2).locator('[data-usage-block="turn"]')).toContainText('含子 Agent')
+  await expect(cards.nth(2).locator('progress')).toHaveCount(0)
+
+  const costOnly = cards.nth(3).locator('[data-usage-block="totals"]')
+  await expect(costOnly).toContainText('本次附着累计')
+  await expect(costOnly).toContainText('原生口径')
+  await expect(costOnly).toContainText('0.25 USD')
+  await expect(costOnly).not.toContainText('tokens')
+  await expect(cards.nth(3).locator('progress')).toHaveCount(0)
+
+  await expect(cards.nth(4).locator('[data-usage-block="totals"]')).toContainText('0 tokens')
+  await expect(page.locator('.sc-usage progress')).toHaveCount(1)
 })

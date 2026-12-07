@@ -5,7 +5,7 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T12:11:40+08:00"
+  at: "2026-12-07T20:31:54+08:00"
 interface_version: v0.3.20
 sources:
 - id: direction

@@ -492,7 +492,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			_ = h.diagnostic.save()
 		}
 	}()
-	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
+	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "envPolicy": "replace", "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
 	require.NoError(t, api.StartRuntime(h.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
 	if h.diagnostic != nil {

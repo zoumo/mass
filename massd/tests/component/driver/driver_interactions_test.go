@@ -31,7 +31,7 @@ func startQuestionDriver(t *testing.T, kind string) *questionDriver {
 		factory = claude.Factory{RecoveryDir: dir}
 		bin = claudeMock
 	}
-	driver, err := factory.New("questions", runtime.Config{"executable": bin, "scenario": path})
+	driver, err := factory.New("questions", runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled})
 	require.NoError(t, err)
 	stream, err := driver.Events()
 	require.NoError(t, err)

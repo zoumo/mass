@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
@@ -37,6 +37,83 @@ export const json = (value: unknown) => JSON.stringify(value, null, 2)
 const label = (dictionary: Record<string, string>, value: unknown) => dictionary[text(value)] || text(value)
 const configValue = (value: unknown) => typeof value === 'boolean' ? (value ? '开启' : '关闭') : text(value)
 const stateName = (value: unknown) => value === 'unknown' ? '未知' : label(workLabels, value) || '未知'
+const usageCoverage: Record<string, string> = { main: '主线程', tree: '含子 Agent', native: '原生口径' }
+const usageScope: Record<string, string> = { session: 'Session 累计', attachment: '本次附着累计' }
+
+function usageBlock(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function usageNumber(value: unknown, positive = false) {
+  return typeof value === 'number' && Number.isFinite(value) && (positive ? value > 0 : value >= 0) ? value : undefined
+}
+
+function tokenCount(value: unknown) {
+  const count = usageNumber(value)
+  return count === undefined ? '' : `${count.toLocaleString('zh-CN')} tokens`
+}
+
+function UsageCost({ value }: { value: unknown }) {
+  const cost = record(value)
+  const amount = typeof cost.amount === 'number' || typeof cost.amount === 'string' ? String(cost.amount) : ''
+  const currency = text(cost.currency)
+  if (!amount || !currency) return null
+  return <span>{amount} {currency}</span>
+}
+
+function UsageBlocks({ payload }: { payload: Record<string, unknown> }) {
+  const context = usageBlock(payload.context)
+  const turn = usageBlock(payload.turn)
+  const totals = usageBlock(payload.totals)
+  const blocks: ReactNode[] = []
+
+  if (context) {
+    const state = text(context.state)
+    const used = usageNumber(context.usedTokens)
+    const window = usageNumber(context.windowTokens, true)
+    const percent = usageNumber(context.usedPercent)
+    blocks.push(<div className="sc-usage-block" data-usage-block="context" key="context">
+      <div className="sc-event-inline">
+        <strong>上下文</strong>
+        {state === 'unknown'
+          ? <span className="sc-event-chip">未知</span>
+          : used === undefined
+            ? <span className="sc-event-chip">读数不完整</span>
+            : <span>{tokenCount(used)}{window !== undefined && ` / ${tokenCount(window)}`}</span>}
+        {state !== 'unknown' && percent !== undefined && percent <= 100 && <small>{percent}%</small>}
+        {state !== 'unknown' && !!context.model && <code>{text(context.model)}</code>}
+        {!!context.observedAt && <time dateTime={text(context.observedAt)}>{clock.format(new Date(text(context.observedAt)))}</time>}
+      </div>
+      {state !== 'unknown' && used !== undefined && window !== undefined &&
+        <progress value={Math.min(used, window)} max={window} aria-label="上下文占用"/>}
+    </div>)
+  }
+
+  if (turn) {
+    blocks.push(<div className="sc-usage-block" data-usage-block="turn" key="turn">
+      <div className="sc-event-inline">
+        <strong>本轮</strong>
+        <span>{tokenCount(turn.totalTokens) || '未提供 token 读数'}</span>
+        {!!turn.coverage && <span className="sc-event-chip">{label(usageCoverage, turn.coverage)}</span>}
+        {!!turn.turnId && <code>{text(turn.turnId)}</code>}
+      </div>
+    </div>)
+  }
+
+  if (totals) {
+    const tokens = tokenCount(totals.totalTokens)
+    blocks.push(<div className="sc-usage-block" data-usage-block="totals" key="totals">
+      <div className="sc-event-inline">
+        <strong>{label(usageScope, totals.scope) || '累计'}</strong>
+        {tokens && <span>{tokens}</span>}
+        {!!totals.coverage && <span className="sc-event-chip">{label(usageCoverage, totals.coverage)}</span>}
+        {!!totals.cost && <UsageCost value={totals.cost}/>}
+      </div>
+    </div>)
+  }
+
+  return blocks.length > 0 ? <div className="sc-usage">{blocks}</div> : <small>没有可显示的用量块</small>
+}
 
 function safeURL(value: unknown) {
   try {
@@ -218,16 +295,7 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
             break
           }
           case 'session.usage_update': {
-            const used = Number(payload.used)
-            const limit = Number(payload.size)
-            const cost = record(payload.cost)
-            body = <div className="sc-usage">
-              <div className="sc-event-inline">
-                <strong>{used.toLocaleString()} / {limit.toLocaleString()} tokens</strong>
-                {!!payload.cost && <small>{String(cost.amount)} {text(cost.currency)}</small>}
-              </div>
-              {limit > 0 && <progress value={Math.min(used, limit)} max={limit} aria-label="上下文用量"/>}
-            </div>
+            body = <UsageBlocks payload={payload}/>
             break
           }
           case 'session.available_commands_update':

@@ -55,7 +55,7 @@ exec "$MASS_AGENT" "$@"
 	r := resource.Runtime{
 		Metadata: resource.Metadata{Name: name},
 		Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
-			"executable": launcher, "envPolicy": "replace", "scenario": scenario,
+			"executable": launcher, "envPolicy": "replace", "scenario": scenario, "contextSampling": runtime.ContextSamplingDisabled,
 			"env": []any{
 				map[string]any{"name": "MASS_SOURCE", "value": source},
 				map[string]any{"name": "MASS_EVIDENCE", "value": evidence},

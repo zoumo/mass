@@ -179,7 +179,7 @@ func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.S
 }
 
 func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.SessionRef, resource.Session, string) {
-	config := runtime.Config{"executable": bin, "scenario": path}
+	config := runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}
 	if kind == "claude" {
 		s.claudeConfig = s.T().TempDir()
 		config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
@@ -370,7 +370,7 @@ func (s *entrypointSuite) basic(kind string) {
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
 	}
-	spec := resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": resumePath}}
+	spec := resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled}}
 	if kind == "claude" {
 		spec.Config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
 	}
@@ -519,7 +519,7 @@ func (s *entrypointSuite) TestFailedCreateCleanup() {
 			"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "unexpected-initialize"},
 		})},
 	})
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "session"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}}
@@ -551,7 +551,7 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 			bin = claudeMock
 		}
 		name := kind + "-fixture"
-		r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path}}}
+		r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
 		s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 		s.call("runtime.start", workflowParams{Name: name}, nil)
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
@@ -622,7 +622,7 @@ func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 				bin = claudeMock
 			}
 			name := "named-" + kind
-			r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path}}}
+			r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
 			s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 			s.call("runtime.start", workflowParams{Name: name}, nil)
 			create := resource.Session{Metadata: resource.Metadata{Namespace: "cli", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
