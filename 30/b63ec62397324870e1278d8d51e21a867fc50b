@@ -1,0 +1,22 @@
+superagent/pkg/core/issue_session_recovery.go
+  s_f4b6573de72288::t_4cc0791b44f3ba 193,257,589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30b63ec62397324870e1278d8d51e21a867fc50b",
+  "prompts": {},
+  "sessions": {
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4cc0791b44f3ba": 13
+  }
+}
