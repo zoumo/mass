@@ -1,0 +1,48 @@
+superagent/pkg/core/work.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 187,191,194,222-223
+  s_759c0ba5a5b8f0::t_de4e3bb892bb12 224
+superagent/internal/corefixture/routing_process.go
+  s_759c0ba5a5b8f0::t_f0c71ff46b7316 166
+  s_759c0ba5a5b8f0::t_8f3111e5cec646 124-133,160-165,167-169,177,179-186,199
+superagent/pkg/core/issue_session_recovery.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 120
+superagent/docs/role-mcp.md
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 58-68
+superagent/pkg/core/mcp_mutations.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 132-133,149-151,185,218-219,248-250,347
+superagent/pkg/core/server.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 31
+superagent/pkg/core/internal_event_recovery.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 439-445
+superagent/pkg/core/store.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 44
+superagent/pkg/core/session_title.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 1-13,15-39,42-59,62,67-113
+  s_759c0ba5a5b8f0::t_7b66310a47b5c8 14,40-41,60-61,63-66
+superagent/pkg/core/execution.go
+  s_759c0ba5a5b8f0::t_25bb54df5847dc 498-502,624-628,838
+superagent/pkg/core/session_title_process_test.go
+  s_759c0ba5a5b8f0::t_8521c16fa1513a 30-32,34-35
+  s_759c0ba5a5b8f0::t_4d74b016fc2124 259-262
+  s_759c0ba5a5b8f0::t_8f3111e5cec646 1-5,8-11,13-14,16-29,36-39,42-159,161-196,200-241,264-272,275,277
+  s_759c0ba5a5b8f0::t_43ba2366cbcb9b 12,15,247,250,255-257
+  s_759c0ba5a5b8f0::t_f0c71ff46b7316 6-7,33,40-41,197-199,242-246,248-249,258,263,273-274,276
+  s_759c0ba5a5b8f0::t_7b66310a47b5c8 160
+  s_759c0ba5a5b8f0::t_4b86509c27c96b 251-254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "70b5e1477ce132302c063e43e2dcfb1a3fe17f46",
+  "prompts": {},
+  "sessions": {
+    "s_759c0ba5a5b8f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e7c-ccac-7d60-a616-a75c298108c0",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
