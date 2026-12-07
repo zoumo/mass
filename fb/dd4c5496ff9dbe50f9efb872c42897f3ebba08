@@ -1,0 +1,72 @@
+superagent/triggers/github/outbox_api.go
+  s_02bb418ad9e57e::t_dfde4291f6f3b1 146,150,152
+  s_02bb418ad9e57e::t_e62f8240759a2e 66,82,86,88-93
+  s_02bb418ad9e57e::t_d06a4328c071cb 1-60,63-65,67-81,83-85,87,94-101,111-113,115-145,147-149,151,153-168
+  s_02bb418ad9e57e::t_8c7eb89cce2fea 61-62,102-110,114
+superagent/triggers/github/store.go
+  s_02bb418ad9e57e::t_ecb0eff32c7912 68
+  s_02bb418ad9e57e::t_9d62c426d8565c 38-40,66-67,73,550-552
+  s_02bb418ad9e57e::t_a45901fd9108b2 553
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_02bb418ad9e57e::t_b31b6df9b30c03 30
+  s_02bb418ad9e57e::t_d69e8496492eaf 26-29,31
+superagent/triggers/github/schedule_test.go
+  s_02bb418ad9e57e::t_9d62c426d8565c 97
+superagent/triggers/github/outbox_test.go
+  s_02bb418ad9e57e::t_8c2b0e60f98837 114-117
+  s_02bb418ad9e57e::t_8f93db0c28fb61 73,75-79,127-128
+  s_02bb418ad9e57e::t_3dc8d0f9ba42a7 1-72,74,80-113,118-126,129-166
+superagent/triggers/github/outbox.go
+  s_02bb418ad9e57e::t_8c7eb89cce2fea 101-107,132,231-232
+  s_02bb418ad9e57e::t_3f2f04882a162a 59-71,190-192,194-195,213
+  s_02bb418ad9e57e::t_bc63e0c17b1eeb 215
+  s_02bb418ad9e57e::t_50d647623d5e20 1-53,56-58,72-100,108,115-121,125-131,133-189,193,196-202,209,211,214,216-230,233-370
+  s_02bb418ad9e57e::t_e62f8240759a2e 54-55,122-124
+  s_02bb418ad9e57e::t_aa4cf5526c23f0 203-208,210,212
+  s_02bb418ad9e57e::t_b31b6df9b30c03 109-114
+superagent/triggers/internal/triggerdb/database_test.go
+  s_02bb418ad9e57e::t_9d62c426d8565c 65,76
+superagent/triggers/internal/triggerdb/database.go
+  s_02bb418ad9e57e::t_9d62c426d8565c 11,25-35,166,194-197,199
+  s_02bb418ad9e57e::t_ecb0eff32c7912 22
+  s_02bb418ad9e57e::t_53355ed6b5bd43 23-24
+superagent/triggers/github.config.example.yaml
+  s_02bb418ad9e57e::t_aa4cf5526c23f0 12-13
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_02bb418ad9e57e::t_3f2f04882a162a 396-397,399-403
+  s_02bb418ad9e57e::t_d69e8496492eaf 31-36,38-39,41-44
+  s_02bb418ad9e57e::t_747519f21f787b 65-75,178,183,331-335,350
+  s_02bb418ad9e57e::t_dfde4291f6f3b1 313-315,392-395,398,404-405,411,418,435
+  s_02bb418ad9e57e::t_bc63e0c17b1eeb 180-181
+  s_02bb418ad9e57e::t_b31b6df9b30c03 1-30,37,40,45-64,76-177,179,182,184-312,316-330,336-349,351-391,406-410,412-417,419-434,436-513
+superagent/triggers/github/run.go
+  s_02bb418ad9e57e::t_50d647623d5e20 26-27,86-89,130-136,138,253
+  s_02bb418ad9e57e::t_ecb0eff32c7912 20-25
+superagent/triggers/github/api.go
+  s_02bb418ad9e57e::t_3f2f04882a162a 115-116
+  s_02bb418ad9e57e::t_dfde4291f6f3b1 27,43-51
+  s_02bb418ad9e57e::t_d06a4328c071cb 92-93,108-109,112-114,117-119,128,162-165
+  s_02bb418ad9e57e::t_0da6a8e424419b 166-167
+superagent/triggers/README.md
+  s_02bb418ad9e57e::t_aa4cf5526c23f0 166-199
+superagent/triggers/github/outbox_store.go
+  s_02bb418ad9e57e::t_9d62c426d8565c 1-83
+superagent/triggers/github/migrations/0006_outbox_evidence.sql
+  s_02bb418ad9e57e::t_9d62c426d8565c 1-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbdd4c5496ff9dbe50f9efb872c42897f3ebba08",
+  "prompts": {},
+  "sessions": {
+    "s_02bb418ad9e57e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2516f-8fb7-7733-97ba-2538793c2f2c",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
