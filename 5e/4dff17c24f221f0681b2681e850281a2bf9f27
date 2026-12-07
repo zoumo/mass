@@ -1,0 +1,36 @@
+internal/massdtest/fixture/config_peer.go
+  s_99aa925e47a100::t_111be4518dfc87 25-33,188-192,233,244-245
+harness/log.md
+  s_99aa925e47a100::t_111be4518dfc87 5-6
+go.mod
+  s_99aa925e47a100::t_e1b9a01d4e147b 25
+harness/modules/runtime/design.md
+  s_99aa925e47a100::t_111be4518dfc87 112
+massd/pkg/runtime/claude/title.go
+  s_99aa925e47a100::t_111be4518dfc87 1-30
+massd/tests/componentintegration/live_config_test.go
+  s_99aa925e47a100::t_111be4518dfc87 84-88,103-123,221,223-227,234-246,248-263,289,291-299
+internal/testpeer/build.go
+  s_99aa925e47a100::t_c4c66705ce45a6 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e4dff17c24f221f0681b2681e850281a2bf9f27",
+  "prompts": {},
+  "sessions": {
+    "s_99aa925e47a100": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ffa-1521-7211-af8c-ea5b4dd332a6",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_111be4518dfc87": 15,
+    "t_c4c66705ce45a6": 15,
+    "t_e1b9a01d4e147b": 15
+  }
+}
