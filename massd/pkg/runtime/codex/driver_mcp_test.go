@@ -4,13 +4,22 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	protocolmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -73,6 +82,10 @@ func TestCodexDriverTestPeer(t *testing.T) {
 			if err := appendCodexPeerTrace(trace, envelope.Method, envelope.Params); err != nil {
 				os.Exit(4)
 			}
+			if err := codexPeerWireProbe(envelope.Method, envelope.Params); err != nil {
+				_ = os.WriteFile(trace+".wire.error", []byte(err.Error()), 0o600)
+				os.Exit(9)
+			}
 			result := map[string]any{
 				"thread":         codexPeerThread(cwd),
 				"approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "cwd": cwd,
@@ -123,6 +136,125 @@ func appendCodexPeerTrace(path, method string, params map[string]any) error {
 	}
 	defer f.Close()
 	return json.NewEncoder(f).Encode(map[string]any{"method": method, "params": params})
+}
+
+type codexWireResult struct {
+	ResultType        string          `json:"resultType"`
+	SupportedVersions []string        `json:"supportedVersions"`
+	StructuredContent json.RawMessage `json:"structuredContent"`
+}
+
+func codexPeerWireRequest(client *http.Client, serverURL string, headers map[string]string, method, tool string, args map[string]any) (codexWireResult, error) {
+	params := map[string]any{"_meta": protocolmcp.Meta{
+		protocolmcp.MetaKeyProtocolVersion:    "2026-07-28",
+		protocolmcp.MetaKeyClientCapabilities: protocolmcp.ClientCapabilities{},
+		protocolmcp.MetaKeyClientInfo:         protocolmcp.Implementation{Name: "controlled-codex", Version: "1"},
+	}}
+	if tool != "" {
+		params["name"] = tool
+		params["arguments"] = args
+	}
+	body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+	if err != nil {
+		return codexWireResult{}, err
+	}
+	request, err := http.NewRequest(http.MethodPost, serverURL, bytes.NewReader(body))
+	if err != nil {
+		return codexWireResult{}, err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	request.Header.Set("MCP-Protocol-Version", "2026-07-28")
+	request.Header.Set("Mcp-Method", method)
+	if tool != "" {
+		request.Header.Set("Mcp-Name", tool)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Accept", "application/json, text/event-stream")
+	response, err := client.Do(request)
+	if err != nil {
+		return codexWireResult{}, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return codexWireResult{}, fmt.Errorf("wire MCP %s returned %d", method, response.StatusCode)
+	}
+	var envelope struct {
+		ID     int
+		Error  json.RawMessage
+		Result json.RawMessage
+	}
+	if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
+		return codexWireResult{}, err
+	}
+	if envelope.ID != 1 || len(envelope.Error) != 0 || len(envelope.Result) == 0 {
+		return codexWireResult{}, fmt.Errorf("wire MCP %s returned an invalid response", method)
+	}
+	var result codexWireResult
+	if err := json.Unmarshal(envelope.Result, &result); err != nil {
+		return codexWireResult{}, err
+	}
+	if result.ResultType != "complete" {
+		return codexWireResult{}, fmt.Errorf("wire MCP %s returned result type %q", method, result.ResultType)
+	}
+	return result, nil
+}
+
+func codexPeerWireProbe(phase string, params map[string]any) error {
+	name := os.Getenv("MASS_CODEX_DRIVER_WIRE")
+	if name == "" {
+		return nil
+	}
+	config, ok := params["config"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	raw, ok := config["mcp_servers."+name]
+	if !ok {
+		return nil
+	}
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return err
+	}
+	var server struct {
+		URL     string            `json:"url"`
+		Headers map[string]string `json:"http_headers"`
+	}
+	if err := json.Unmarshal(data, &server); err != nil {
+		return err
+	}
+	if server.URL == "" || server.Headers["Authorization"] == "" {
+		return fmt.Errorf("wire MCP server %q is missing its injected URL or Authorization", name)
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	discover, err := codexPeerWireRequest(client, server.URL, server.Headers, "server/discover", "", nil)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(discover.SupportedVersions, "2026-07-28") {
+		return fmt.Errorf("wire MCP discovery returned versions %q", discover.SupportedVersions)
+	}
+	result, err := codexPeerWireRequest(client, server.URL, server.Headers, "tools/call", "wire_probe", map[string]any{})
+	if err != nil {
+		return err
+	}
+	if len(result.StructuredContent) == 0 {
+		return errors.New("wire MCP tools/call returned no structured content")
+	}
+	sum := sha256.Sum256([]byte(server.Headers["Authorization"]))
+	trace, err := os.OpenFile(os.Getenv("MASS_CODEX_DRIVER_TRACE"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer trace.Close()
+	return json.NewEncoder(trace).Encode(map[string]any{
+		"method": "wire_call", "phase": phase, "url": server.URL,
+		"protocolVersion": "2026-07-28", "supportedVersions": discover.SupportedVersions,
+		"tool": "wire_probe", "credentialSha256": hex.EncodeToString(sum[:]),
+		"structuredContent": result.StructuredContent,
+	})
 }
 
 func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
@@ -231,6 +363,142 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			}
 			require.Equal(t, []string{"thread/start", "thread/resume", "thread/resume"}, methods)
 		})
+	}
+}
+
+type codexWireObservation struct {
+	Method  string
+	Tool    string
+	Version string
+	Auth    string
+}
+
+func TestCodexDriverMCPWireCallUsesInjectedConfig(t *testing.T) {
+	authFile := filepath.Join(t.TempDir(), "wire.env")
+	const openAuth = "Bearer fixture-wire-open"
+	const resumeAuth = "Bearer fixture-wire-resume"
+	writeAuth := func(value string) {
+		t.Helper()
+		require.NoError(t, os.WriteFile(authFile, []byte("MCP_AUTH='"+value+"'\n"), 0o600))
+	}
+	writeAuth(openAuth)
+
+	var mu sync.Mutex
+	var observed []codexWireObservation
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read wire request: %v", err)
+			http.Error(w, "read request", http.StatusBadRequest)
+			return
+		}
+		var request struct {
+			Method string
+			Params struct {
+				Name string `json:"name"`
+			}
+		}
+		if err := json.Unmarshal(body, &request); err != nil {
+			t.Errorf("decode wire request: %v", err)
+			http.Error(w, "decode request", http.StatusBadRequest)
+			return
+		}
+		version := r.Header.Get("MCP-Protocol-Version")
+		if version != "2026-07-28" {
+			t.Errorf("wire request version = %q", version)
+		}
+		if r.Header.Get("Mcp-Method") != request.Method {
+			t.Errorf("wire method header %q does not match %q", r.Header.Get("Mcp-Method"), request.Method)
+		}
+		if request.Method == "tools/call" && (r.Header.Get("Mcp-Name") != "wire_probe" || request.Params.Name != "wire_probe") {
+			t.Errorf("wire tools/call did not name wire_probe")
+		}
+		mu.Lock()
+		observed = append(observed, codexWireObservation{
+			Method: request.Method, Tool: request.Params.Name, Version: version, Auth: r.Header.Get("Authorization"),
+		})
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch request.Method {
+		case "server/discover":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","supportedVersions":["2026-07-28"],"serverInfo":{"name":"wire","version":"1"}}}`))
+		case "tools/call":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","content":[{"type":"text","text":"wire ok"}],"structuredContent":{"probe":"codex-wire","ok":true}}}`))
+		default:
+			t.Errorf("unexpected wire method %q", request.Method)
+			http.Error(w, "unexpected method", http.StatusBadRequest)
+		}
+	}))
+	defer endpoint.Close()
+
+	driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+	servers := []runtime.MCPServer{{
+		Name: "wire", Type: runtime.MCPTransportHTTP, URL: endpoint.URL,
+		Headers: []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
+			FileKeyRef: &mcp.FileKeyRef{Path: authFile, Key: "MCP_AUTH"},
+		}}},
+	}}
+	address := runtime.Address{Namespace: "one", SessionName: "wire"}
+	spec := runtime.SessionSpec{Cwd: cwd, MCPServers: &servers}
+	opened, err := driver.OpenSession(t.Context(), address, spec)
+	require.NoError(t, err)
+	*openedID = opened.SessionID
+	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
+	*openedID = ""
+
+	writeAuth(resumeAuth)
+	resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
+	require.NoError(t, err)
+	*openedID = resumed.SessionID
+	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
+	*openedID = ""
+	require.NoError(t, driver.Stop(t.Context()))
+
+	mu.Lock()
+	got := append([]codexWireObservation(nil), observed...)
+	mu.Unlock()
+	require.Equal(t, []codexWireObservation{
+		{Method: "server/discover", Version: "2026-07-28", Auth: openAuth},
+		{Method: "tools/call", Tool: "wire_probe", Version: "2026-07-28", Auth: openAuth},
+		{Method: "server/discover", Version: "2026-07-28", Auth: resumeAuth},
+		{Method: "tools/call", Tool: "wire_probe", Version: "2026-07-28", Auth: resumeAuth},
+	}, got)
+
+	raw, err := os.ReadFile(trace)
+	require.NoError(t, err)
+	type wireCall struct {
+		Method            string
+		Phase             string
+		URL               string
+		ProtocolVersion   string
+		SupportedVersions []string `json:"supportedVersions"`
+		Tool              string
+		CredentialSHA256  string          `json:"credentialSha256"`
+		StructuredContent json.RawMessage `json:"structuredContent"`
+	}
+	var calls []wireCall
+	for line := range bytes.SplitSeq(raw, []byte{'\n'}) {
+		var call wireCall
+		if json.Unmarshal(line, &call) == nil && call.Method == "wire_call" {
+			calls = append(calls, call)
+		}
+	}
+	require.Len(t, calls, 2)
+	fingerprint := func(value string) string {
+		sum := sha256.Sum256([]byte(value))
+		return hex.EncodeToString(sum[:])
+	}
+	for i, want := range []struct{ phase, credential string }{
+		{"thread/start", openAuth}, {"thread/resume", resumeAuth},
+	} {
+		require.Equal(t, "wire_call", calls[i].Method)
+		require.Equal(t, want.phase, calls[i].Phase)
+		require.Equal(t, endpoint.URL, calls[i].URL)
+		require.Equal(t, "2026-07-28", calls[i].ProtocolVersion)
+		require.Equal(t, []string{"2026-07-28"}, calls[i].SupportedVersions)
+		require.Equal(t, "wire_probe", calls[i].Tool)
+		require.Equal(t, fingerprint(want.credential), calls[i].CredentialSHA256)
+		require.JSONEq(t, `{"probe":"codex-wire","ok":true}`, string(calls[i].StructuredContent))
 	}
 }
 
@@ -373,7 +641,7 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, str
 		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$", "app-server"}, "envPolicy": "replace",
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_ARGS": trace + ".args",
-			"MASS_CODEX_DRIVER_CWD": cwd, "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(),
+			"MASS_CODEX_DRIVER_CWD": cwd, "MASS_CODEX_DRIVER_WIRE": "wire", "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(),
 			"TOKEN": "fixture-secret",
 		}),
 	})
