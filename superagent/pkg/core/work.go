@@ -184,14 +184,14 @@ func decodeWorkCommand[T any](ctx context.Context, s *Store, b SessionBinding, k
 type workMutation func(context.Context, *sql.Tx, SessionBinding) (any, error)
 
 func (s *Store) commitWork(ctx context.Context, b SessionBinding, kind, operationID string, apply workMutation) (json.RawMessage, error) {
-	return s.commitWorkMutation(ctx, b, kind, operationID, kind != "submit_report", apply)
+	return s.commitWorkMutation(ctx, b, kind, operationID, kind != "submit_report", apply, nil)
 }
 
 func (s *Store) commitScheduledTaskOperator(ctx context.Context, kind, operationID string, apply workMutation) (json.RawMessage, error) {
-	return s.commitWorkMutation(ctx, SessionBinding{Role: "operator"}, kind, operationID, false, apply)
+	return s.commitWorkMutation(ctx, SessionBinding{Role: "operator"}, kind, operationID, false, apply, nil)
 }
 
-func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, operationID string, requireBinding bool, apply workMutation) (_ json.RawMessage, retErr error) {
+func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, operationID string, requireBinding bool, apply workMutation, afterCommit func()) (_ json.RawMessage, retErr error) {
 	if operation := workTraceOperation(kind); operation != "" {
 		var finish func(string)
 		ctx, finish = s.telemetry.startOperation(ctx, operation, b.Role)
@@ -218,6 +218,9 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, storageError()
+	}
+	if afterCommit != nil {
+		afterCommit()
 	}
 	switch kind {
 	case "submit_report":

@@ -495,7 +495,11 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 	if err := saveBinding(ctx, tx, saved); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.queueReadySessionTitle(saved)
+	return nil
 }
 
 func (s *Store) bindingCreationContext(ctx context.Context, id string) trace.SpanContext {
@@ -617,7 +621,11 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			record()
 			return
 		}
-		err = c.CreateSession(call, resource.Session{Metadata: resource.Metadata{Namespace: b.Namespace, Name: b.Name}, Spec: spec}, &found)
+		metadata := resource.Metadata{Namespace: b.Namespace, Name: b.Name}
+		if title := s.store.bindingTitle(ctx, b); title != "" {
+			metadata.Annotations = map[string]string{resource.SessionTitleAnnotation: title}
+		}
+		err = c.CreateSession(call, resource.Session{Metadata: metadata, Spec: spec}, &found)
 		if err != nil {
 			// A missing create response is reconciled against the same persisted name, never a new Session.
 			if readBack(ref, &found) == nil {
@@ -827,6 +835,7 @@ func (s *Server) coordinate(ctx context.Context) {
 				s.coordinateBinding(ctx, candidate.id)
 			})
 		}
+		s.coordinateSessionTitles(ctx, &running)
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
