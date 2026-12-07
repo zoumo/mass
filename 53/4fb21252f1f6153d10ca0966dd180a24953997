@@ -1,0 +1,100 @@
+superagent/internal/corefixture/mcp_process.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 17-23,52-55,60,74-77,82-126
+  s_1f4853086bdf35::t_da57be5ac9339e 127-128
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 76
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 7-8,11-14,17-18,22,41-49,86-89,169-287,349-355,397-532,669-674
+superagent/pkg/core/mcp.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 18-20,23-25,27-28,30-31,33
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 180,207-213,221,439
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 13,216-225,227,255,262,268-269,276,293,312,321
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 590-593,597
+superagent/triggers/internal/triggertest/core.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 17-18,22-23,112,200-233,245
+superagent/pkg/core/cua_pty.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 1-222
+superagent/openapi.json
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 1441-1442,12130-12149,12213-12225,12258,12265-12266,12273-12275,12281-12282,12288,12290,12296-12305,12309,12311,12315,12321-12328,12332,12334,12342,12344,12352,12354,12358-12365,12369,12371-12372,12406
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 7-8,21-22,26-27,59-61,63-69,77-80,90-92,102-106,110,112-117,124-161,192,200-202,215,218,228-229,231-240
+superagent/tests/componentintegration/core/mcp_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 13,15,19,22-27,30-31,33-34,37
+superagent/web/tests/readonly.spec.ts
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 125-136
+internal/testpeer/build.go
+  s_1f4853086bdf35::t_55b0e3cb161a3d 17
+superagent/pkg/core/server.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 163,202-204,228,234
+extensions/cua/pty.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 24,26-27,49-53,57,65-70,78-80,93-96,106,198-202,205,262-265,267-268,278,296,309,321-327,334-335
+extensions/cua/static_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 41-44,46,52,60
+extensions/cua/pty_tools.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 81-86,89-90,97-112,117,128-130,135,144,148,155-157,162-163,167-182
+superagent/pkg/core/http_api.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 109-115,122-123,133-157
+superagent/pkg/core/cua_http_desktop_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 17,127,154-157,161-163,168,176,193,199,211,224,230,236-238,241,243-245
+superagent/pkg/core/cua_http_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 5,14-15,37,39,46-56,58-63,68-70,73-75,77-80,85,88-93,95-146,148-174,176-178,180-182,184-230
+extensions/cua/README.md
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 37-41
+superagent/pkg/core/mcp_admission.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 1-126
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 4,6,339,341,343,349-351,353-355,371,389,391-436,438,440-463,465-540
+internal/recordingtest/versions.go
+  s_1f4853086bdf35::t_55b0e3cb161a3d 15
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 683-689
+superagent/docs/role-mcp.md
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 80-93,101,103-105,133-147,149
+go.mod
+  s_1f4853086bdf35::t_55b0e3cb161a3d 25
+superagent/pkg/core/cua_http.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 4,7,9,18,20,24-25,28-35,38-39,43,62,66-68,71-76,80-82,85-87,90-94,96-97
+superagent/pkg/core/http_api_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 15,24-33,42-51,55,72,78-79,95-103,109-116
+extensions/cua/static_relay.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 155-156,167
+superagent/pkg/core/mcp_http.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 7,27,100-106,108,112-113,115,145,148-150,157-172,183-193,210,216-218,220-222,224-227,229-230,239,245-260,290,324,328
+superagent/pkg/core/mcp_http_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 1-266
+superagent/pkg/core/cua_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 7,10,13,31,36-42,44-50,52-90,92-105,107,112-127,129,131-227,229-245,247-291,295-301,304,306-310,313-321,323,325-344,346-365,367-371,381-385,406,421-426,448-464,469,472-475,477-481,509,528,530,538,541-579,581-597,600-607,614,620-624,666-681
+superagent/pkg/core/mcp_http_logs.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 30,141,144
+superagent/tests/componentintegration/core/work_process_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 449
+scripts/offline-test-private.mjs
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 85,89-90,107-108
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_1f4853086bdf35::t_6e5b9d78bdb86b 96,100
+go.sum
+  s_1f4853086bdf35::t_e6eba9f08fa948 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "534fb21252f1f6153d10ca0966dd180a24953997",
+  "prompts": {},
+  "sessions": {
+    "s_1f4853086bdf35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d49-adfe-79e2-b710-c9218c58899c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_55b0e3cb161a3d": 37,
+    "t_6e5b9d78bdb86b": 37
+  }
+}
