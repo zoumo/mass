@@ -158,7 +158,7 @@ func codexPeerWireRequest(client *http.Client, serverURL string, headers map[str
 	if err != nil {
 		return codexWireResult{}, err
 	}
-	request, err := http.NewRequest(http.MethodPost, serverURL, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, serverURL, bytes.NewReader(body))
 	if err != nil {
 		return codexWireResult{}, err
 	}
