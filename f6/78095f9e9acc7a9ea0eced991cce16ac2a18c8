@@ -1,0 +1,109 @@
+superagent/web/src/observe/session-chat/session-chat.css
+  s_99aa925e47a100::t_596172194d90f9 124-127
+harness/modules/service/models.tsp
+  s_99aa925e47a100::t_596172194d90f9 255-264,286-288
+  s_99aa925e47a100::t_8d5a8c5b796772 289
+massd/pkg/transport/claude_context_usage_test.go
+  s_99aa925e47a100::t_596172194d90f9 1-175
+harness/modules/service/session.md
+  s_99aa925e47a100::t_596172194d90f9 111-117
+  s_99aa925e47a100::t_cf64794a23797f 8
+  s_99aa925e47a100::t_2ab08bb73c1b52 118
+massd/tests/component/driver/claude_observation_test.go
+  s_99aa925e47a100::t_596172194d90f9 222
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_99aa925e47a100::t_596172194d90f9 39,85,119,223,443
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_99aa925e47a100::t_596172194d90f9 1,40-116,298
+massd/pkg/runtime/process_config.go
+  s_99aa925e47a100::t_596172194d90f9 16-17,27-29,39,51-52,95-96
+  s_99aa925e47a100::t_5ef5e02bcc4def 97
+massd/pkg/service/close.go
+  s_99aa925e47a100::t_596172194d90f9 108,148,204
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_99aa925e47a100::t_596172194d90f9 182,373,522,554,625
+massd/tests/componentintegration/service/pending_native_restore_test.go
+  s_99aa925e47a100::t_596172194d90f9 305-313
+internal/recordingtest/codex.go
+  s_99aa925e47a100::t_596172194d90f9 495
+massd/tests/component/driver/driver_interactions_test.go
+  s_99aa925e47a100::t_596172194d90f9 34
+massd/pkg/service/context_usage_internal_test.go
+  s_99aa925e47a100::t_596172194d90f9 1-232
+harness/log.md
+  s_99aa925e47a100::t_596172194d90f9 7
+  s_99aa925e47a100::t_113803547f4db8 6
+massd/pkg/service/context_usage.go
+  s_99aa925e47a100::t_596172194d90f9 1-310
+massd/pkg/service/lifecycle.go
+  s_99aa925e47a100::t_596172194d90f9 92,96,162,301,349,719,721,762,1114,1116
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_99aa925e47a100::t_596172194d90f9 155
+massd/tests/componentintegration/claude_test.go
+  s_99aa925e47a100::t_596172194d90f9 55,163,375
+internal/massdtest/fixture/config_peer.go
+  s_99aa925e47a100::t_596172194d90f9 28,40,53-62,69,174,218-227
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_99aa925e47a100::t_596172194d90f9 58
+internal/testpeer/build.go
+  s_99aa925e47a100::t_2f61ec65154b52 17
+massd/pkg/service/idle.go
+  s_99aa925e47a100::t_596172194d90f9 73
+superagent/web/tests/session-chat.spec.ts
+  s_99aa925e47a100::t_596172194d90f9 9-13,265-334
+harness/typespec/README.md
+  s_99aa925e47a100::t_cf64794a23797f 8
+massd/pkg/runtime/config_test.go
+  s_99aa925e47a100::t_596172194d90f9 34-35,55-65
+  s_99aa925e47a100::t_095fb9a485fffb 66-67
+massd/pkg/runtime/claude/driver.go
+  s_99aa925e47a100::t_596172194d90f9 74-79
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_99aa925e47a100::t_596172194d90f9 172
+internal/recordingtest/versions.go
+  s_99aa925e47a100::t_1927b50c4db0b9 15
+massd/pkg/service/service.go
+  s_99aa925e47a100::t_596172194d90f9 157-158,188-196,223-227,230,656-658,735-737,826,900,915,1203,1360,1376
+go.mod
+  s_99aa925e47a100::t_61c53b5d5f2478 25
+massd/pkg/service/opening.go
+  s_99aa925e47a100::t_596172194d90f9 118,146
+massd/pkg/resource/models.go
+  s_99aa925e47a100::t_596172194d90f9 61-86,101
+massd/pkg/service/context_usage_test.go
+  s_99aa925e47a100::t_596172194d90f9 1-741
+massd/tests/componentintegration/lifecycle_test.go
+  s_99aa925e47a100::t_596172194d90f9 335,348
+massd/tests/testdata/session-events.json
+  s_99aa925e47a100::t_596172194d90f9 302-322
+internal/recordingtest/behavior_driver.go
+  s_99aa925e47a100::t_596172194d90f9 129
+massd/tests/componentintegration/failure_test.go
+  s_99aa925e47a100::t_596172194d90f9 83,533
+go.sum
+  s_99aa925e47a100::t_4bfd0a13a12bc5 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f678095f9e9acc7a9ea0eced991cce16ac2a18c8",
+  "prompts": {},
+  "sessions": {
+    "s_99aa925e47a100": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ffa-1521-7211-af8c-ea5b4dd332a6",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_097eb0e7607e38": 8,
+    "t_1927b50c4db0b9": 8,
+    "t_2f61ec65154b52": 8,
+    "t_596172194d90f9": 8,
+    "t_61c53b5d5f2478": 8,
+    "t_cf64794a23797f": 8
+  }
+}
