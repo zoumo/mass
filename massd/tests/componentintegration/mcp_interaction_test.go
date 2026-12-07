@@ -169,7 +169,7 @@ func openMCPScenario(t *testing.T, kind, executable string, scenario map[string]
 	path, work := fixture.WriteNativeScenario(t, scenario)
 	const name = "mcp"
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{
-		Type: kind, Config: runtime.Config{"executable": executable, "scenario": path},
+		Type: kind, Config: runtime.Config{"executable": executable, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled},
 	}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), name)

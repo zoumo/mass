@@ -219,7 +219,7 @@ func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriv
 		}
 	}
 	path, work := fixture.WriteNativeScenario(t, scenario)
-	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New(name, runtime.Config{"executable": claudeMock, "scenario": path})
+	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New(name, runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled})
 	require.NoError(t, err)
 	stream, err := driver.Events()
 	require.NoError(t, err)
