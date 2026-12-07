@@ -548,8 +548,10 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	closeReleasedIssueSession(t, mass, original)
 	vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(original.RuntimeRef))))
 	require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))))
-	err := mass.ResumeSession(t.Context(), ref, nil)
-	require.Error(t, err)
+	var resumeError *runtime.OperationError
+	require.ErrorAs(t, mass.ResumeSession(t.Context(), ref, nil), &resumeError)
+	require.Equal(t, "conflict", resumeError.Code)
+	require.Equal(t, resource.SessionReasonRecoveryMissing, resumeError.Reason)
 	var settled resource.Session
 	require.NoError(t, mass.GetSession(t.Context(), ref, &settled))
 	require.Equal(t, "offline", string(settled.Status.State))
@@ -557,7 +559,7 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	require.Equal(t, original.SessionUID, settled.Metadata.UID)
 
 	db := issueRecoveryDB(t, f)
-	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET state='blocked',
+	_, err := db.ExecContext(t.Context(), `UPDATE session_bindings SET state='blocked',
  body=json_set(body,'$.state','blocked','$.lastError','session_native_owner_unknown','$.nextAttemptAt','') WHERE id=?`, original.ID)
 	require.NoError(t, err)
 
@@ -590,6 +592,14 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: original.Namespace, Limit: 20}, &sessions))
 	require.Len(t, sessions.Items, 2)
 	requireBindingHistory(t, p, original.ID, history)
+	recovery := peer.next(t, "turn/start")
+	require.Equal(t, ready.SessionID, recovery.session)
+	events := decodeInternalBatch(t, recovery)
+	require.Len(t, events, 1)
+	require.Equal(t, "binding_recovered", events[0].Kind)
+	recovery.answer <- nativeSubmitAnswer{complete: true}
+	require.NotEmpty(t, waitInternalEvent(t, f, events[0].ID, "sent").SentAt)
+	peer.quiet(t, 300*time.Millisecond)
 }
 
 // Resume results other than a settled missing-material conflict never admit a
@@ -909,7 +919,7 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		binding core.SessionBinding
 	}
 	var cases []guardCase
-	for _, name := range []string{"fenced-unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner", "resume-error"} {
+	for _, name := range []string{"fenced-unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner"} {
 		b, _ := nativeWorkIssue(t, f, p, peer, router, name)
 		cases = append(cases, guardCase{name, b})
 	}
@@ -920,7 +930,7 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 	}
 	p = f.Start()
 	mass := mountedMASSClient(t, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/apis/massd", token, 8)
-	var unsettledID, missingMaterialSessionID string
+	var unsettledID string
 	for _, tc := range cases {
 		b := tc.binding
 		blocked := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "blocked")
@@ -947,22 +957,11 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		}
 		require.NoError(t, err)
 		require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))
-		if tc.name == "resume-error" {
-			// The next resume fails before opening a native attachment.
-			vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(b.RuntimeRef))))
-			require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(b.SessionID))))))
-			missingMaterialSessionID = b.SessionID
-		}
 		closeReleasedIssueSession(t, mass, b)
 		if tc.name != "previous-owner" {
 			setIssueOwnerRecheckFence(t, db, b.ID, false)
 		}
 	}
-	require.Eventually(t, func() bool {
-		var session resource.Session
-		err := mass.GetSession(t.Context(), resource.SessionRef{SessionID: missingMaterialSessionID}, &session)
-		return err == nil && session.Status.Reason == resource.SessionReasonRecoveryMissing
-	}, 10*time.Second, 50*time.Millisecond, "MASS should report the resume failure on the original Session")
 	// Observe at least one more coordinator sweep and reject any native input replay.
 	peer.quiet(t, 2500*time.Millisecond)
 	require.Empty(t, waitInternalEvent(t, f, unsettledID, "dispatching").SentAt)
@@ -987,9 +986,6 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			switch tc.name {
 			case "fenced-unknown":
 				require.Equal(t, "unknown", string(session.Status.State))
-			case "resume-error":
-				require.Equal(t, "offline", string(session.Status.State))
-				require.Equal(t, resource.SessionReasonRecoveryMissing, session.Status.Reason)
 			case "no-release-proof":
 				require.Equal(t, "offline", string(session.Status.State))
 				require.NotEqual(t, resource.SessionReasonOwnerReleased, session.Status.Reason)
