@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -212,7 +213,18 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	issueToken := corefixture.RoleToken(t, f, issue)
 	start := corefixture.TicketInput(f.Dir, "http-mcp-ticket")
 	start.Start = true
+	fenced := start
+	fenced.Title = "This title must not be committed"
+	mismatch, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, issueToken, "create_ticket", fenced)
+	require.NoError(t, err)
+	mismatch.Header.Set("Mcp-Name", "get_issue")
+	rejectedStatus, rejectedBody := corefixture.SendMCPRequest(t, mismatch)
+	require.Equal(t, http.StatusBadRequest, rejectedStatus, string(rejectedBody))
+	rejection := corefixture.DecodeMCPResponse(t, rejectedBody, "1")
+	require.NotNil(t, rejection.Error)
+	require.Equal(t, mcp.CodeHeaderMismatch, rejection.Error.Code)
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
+	require.Equal(t, start.Title, work.Ticket.Title)
 	retried := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", start)
 	require.Equal(t, work.Ticket.ID, retried.Ticket.ID)
 	ticketBinding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
@@ -240,29 +252,28 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			"get_internal_event", "get_ticket", "get_message", "update_ticket", "submit_report",
 		}},
 	} {
-		identity := initializeMCP(t, p.Endpoint, check.token)
+		identity := discoverMCP(t, p.Endpoint, check.token)
 		var binding core.SessionBinding
 		require.NoError(t, json.Unmarshal(identity, &binding))
 		require.Equal(t, check.role, binding.Role)
-		status, body := call(check.token, "notifications/initialized", nil, nil)
-		require.Equal(t, http.StatusAccepted, status)
-		require.Empty(t, body)
 		req, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, check.token, "tools/list", -9007199254740993, nil)
 		require.NoError(t, err)
 		req.Header.Set("Accept", "application/json")
-		status, body = corefixture.SendMCPRequest(t, req)
+		status, body := corefixture.SendMCPRequest(t, req)
 		require.Equal(t, http.StatusOK, status)
 		response := corefixture.DecodeMCPResponse(t, body, "-9007199254740993")
 		require.Equal(t, "-9007199254740993", string(response.ID))
 		require.Nil(t, response.Error)
 		var listed struct {
-			Tools []struct {
+			ResultType string `json:"resultType"`
+			Tools      []struct {
 				Name        string          `json:"name"`
 				Description string          `json:"description"`
 				InputSchema json.RawMessage `json:"inputSchema"`
 			} `json:"tools"`
 		}
 		require.NoError(t, json.Unmarshal(response.Result, &listed))
+		require.Equal(t, "complete", listed.ResultType)
 		names := make([]string, 0, len(listed.Tools))
 		for _, tool := range listed.Tools {
 			names = append(names, tool.Name)
@@ -279,7 +290,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		require.Equal(t, check.tools, names)
 		require.JSONEq(t, `{"type":"object","properties":{"event_id":{"type":"string","minLength":1}},"required":["event_id"],"additionalProperties":false}`, string(listed.Tools[0].InputSchema))
 	}
-	status, body := call(issueToken, "notifications/initialized", json.RawMessage(`null`), nil)
+	status, body := call(issueToken, "notifications/initialized", nil, nil)
 	require.Equal(t, http.StatusBadRequest, status)
 	require.Contains(t, string(body), "Invalid Request")
 	status, body = call(issueToken, "ping", json.RawMessage(`1.5`), nil)
@@ -298,6 +309,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	response := corefixture.DecodeMCPResponse(t, body, "2")
 	require.Nil(t, response.Error)
 	var result struct {
+		ResultType        string     `json:"resultType"`
 		StructuredContent core.Issue `json:"structuredContent"`
 		IsError           *bool      `json:"isError"`
 		Content           []struct {
@@ -306,6 +318,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		} `json:"content"`
 	}
 	require.NoError(t, json.Unmarshal(response.Result, &result))
+	require.Equal(t, "complete", result.ResultType)
 	require.NotNil(t, result.IsError)
 	require.False(t, *result.IsError)
 	require.Equal(t, issueID, result.StructuredContent.ID)

@@ -66,13 +66,20 @@ its permissions. A revoked Ticket SessionBinding can still discover and call
 or call its former tools. Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
-`Accept: application/json, text/event-stream` (up to 1 MiB). Start with
-`initialize`, send `notifications/initialized`, then use `tools/list`,
-`tools/call`, or `ping`. Send the negotiated version in `MCP-Protocol-Version`
-after initialization. Core recognizes `2024-11-05`, `2025-03-26`, `2025-06-18`,
-and `2025-11-25` (unknown versions negotiate `2025-11-25`). Core returns one
-JSON response per request and an empty HTTP 202 for accepted notifications.
-`GET /apis/mcp/core_tools` returns HTTP 405. The business MCP is stateless.
+`Accept: application/json, text/event-stream`. The request body limit is 1 MiB.
+Core accepts only MCP `2026-07-28`. Clients can call `server/discover`,
+`tools/list`, or `tools/call` without a handshake. Each request includes
+`MCP-Protocol-Version: 2026-07-28`, a `Mcp-Method` header matching the JSON-RPC
+method, and `params._meta` with `io.modelcontextprotocol/protocolVersion` set
+to the same version and `io.modelcontextprotocol/clientCapabilities` set to
+an object. For `tools/call`, `Mcp-Name` must match `params.name` after decoding
+any MCP Base64 sentinel.
+
+Core returns one JSON response per request. Missing required headers or
+header and body mismatches return HTTP 400 with `HeaderMismatch`. A version
+that Core does not support returns HTTP 400 with `UnsupportedProtocolVersionError`.
+`GET` and `DELETE` return HTTP 405. Core ignores `Mcp-Session-Id` and
+`Last-Event-ID` and does not issue an MCP session ID.
 
 Successful tool results contain `structuredContent` and a text block with the
 same JSON. Tool validation and business failures set `result.isError: true` and
@@ -80,9 +87,11 @@ include the Core error under `result.structuredContent.error`. JSON-RPC errors
 cover malformed requests and capability violations. Unauthenticated requests
 return HTTP 401.
 
-`initialize` returns binding metadata under `_meta["mass.dev/session-binding"]`
+`server/discover` returns binding metadata under `_meta["mass.dev/session-binding"]`
 with `id`, `role`, `ownerId`, `generation`, and the applicable `issueId` and
-`ticketId`. Issue and Ticket Agents use `get_issue` and `get_ticket` for scoped
+`ticketId`. Discovery and tool lists have a private cache scope and a TTL
+of zero. Core also sends `Cache-Control: no-store`.
+Issue and Ticket Agents use `get_issue` and `get_ticket` for scoped
 business state. External Message text, metadata, tool arguments, and
 native-subagent suggestions cannot select permissions.
 

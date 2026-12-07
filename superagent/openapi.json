@@ -1414,7 +1414,8 @@
           "result": {}
         },
         "required": [
-          "jsonrpc"
+          "jsonrpc",
+          "id"
         ],
         "type": "object"
       },
@@ -12099,6 +12100,26 @@
           {
             "in": "header",
             "name": "MCP-Protocol-Version",
+            "required": true,
+            "schema": {
+              "enum": [
+                "2026-07-28"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Mcp-Method",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for tools/call. Mirrors params.name.",
+            "in": "header",
+            "name": "Mcp-Name",
             "schema": {
               "type": "string"
             }
@@ -12124,9 +12145,6 @@
               }
             },
             "description": "JSON-RPC reply"
-          },
-          "202": {
-            "description": "Notification accepted"
           },
           "400": {
             "content": {
@@ -12165,6 +12183,19 @@
             },
             "description": "Role request forbidden"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpHTTPResponse"
+                }
+              }
+            },
+            "description": "MCP method not found"
+          },
+          "405": {
+            "description": "Only POST is supported"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12197,7 +12228,7 @@
             "roleBearer": []
           }
         ],
-        "summary": "Exchange role MCP JSON-RPC messages",
+        "summary": "Exchange stateless role MCP 2026-07-28 JSON-RPC messages",
         "tags": [
           "MCP"
         ]

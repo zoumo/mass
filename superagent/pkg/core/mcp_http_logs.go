@@ -27,7 +27,7 @@ func newMCPRequestLogger(s *Server, r *http.Request) *mcpRequestLogger {
 		logger:          s.httpLog(),
 		requestID:       requestIDFromContext(r.Context()),
 		remoteAddr:      r.RemoteAddr,
-		protocolVersion: r.Header.Get("MCP-Protocol-Version"),
+		protocolVersion: boundedLogString(r.Header.Get(mcpProtocolVersionHeader), maxMCPLogIdentifier),
 		contentLength:   r.ContentLength,
 		traceID:         requestTraceIDFromContext(r.Context()),
 		start:           time.Now(),
@@ -138,18 +138,10 @@ func mcpJSONRPCID(raw json.RawMessage) string {
 }
 
 func mcpRequestToolName(request mcpHTTPRequest) string {
-	if request.Method != "tools/call" || request.Params == nil {
+	if request.Method != "tools/call" {
 		return ""
 	}
-	var params map[string]json.RawMessage
-	if json.Unmarshal(*request.Params, &params) != nil {
-		return ""
-	}
-	var name string
-	if json.Unmarshal(params["name"], &name) != nil {
-		return ""
-	}
-	return boundedLogString(name, maxMCPLogIdentifier)
+	return boundedLogString(mcpToolName(request.Params), maxMCPLogIdentifier)
 }
 
 type mcpResponseStatusWriter struct {
