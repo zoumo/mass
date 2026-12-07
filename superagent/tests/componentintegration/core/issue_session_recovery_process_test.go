@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,25 +33,12 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 	issue, _ := nativeWorkIssue(t, f, p, peer, startRoleMCP(t, f, routerBinding), "issue-owner-recovery")
 	chat := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
 	const history = "Original Issue history before owner loss"
-	done := make(chan int, 1)
-	go func(endpoint string) {
-		status, _ := corefixture.Request(t, http.MethodPost, endpoint, chat, "", map[string]string{"action": "prompt", "text": "Leave a history marker"})
-		done <- status
-	}(p.Endpoint)
-	call := peer.next(t, "turn/start")
-	require.Equal(t, issue.SessionID, call.session)
-	require.Equal(t, "Leave a history marker", call.text)
-	call.answer <- nativeSubmitAnswer{workID: "issue-history", complete: true, final: history}
-	select {
-	case status := <-done:
-		require.Equal(t, http.StatusOK, status)
-	case <-time.After(11 * time.Second):
-		t.Fatal("chat prompt did not return")
-	}
-	requireBindingHistory(t, p, issue.ID, history)
+	sendIssueRecoveryChat(t, p, peer, issue, "Leave a history marker", "issue-history", history)
 
 	// A killed Core leaves embedded MASS without proof of the old owner's release.
 	p.Stop(t, true)
+	db := issueRecoveryDB(t, f)
+	setIssueOwnerRecheckFence(t, db, issue.ID, true)
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "blocked")
 	require.Equal(t, issue.ID, blocked.ID)
@@ -72,6 +60,7 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 		return err == nil && session.Status.State == "idle"
 	}, 5*time.Second, 25*time.Millisecond)
 	atIdle := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
+	setIssueOwnerRecheckFence(t, db, issue.ID, false)
 	require.Eventually(t, func() bool {
 		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
 		return current.NextAttemptAt > atIdle.NextAttemptAt
@@ -121,6 +110,48 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 	require.Empty(t, idle, "there must be no second native resume after delaying the idle observation")
 }
 
+func sendIssueRecoveryChat(t *testing.T, p *corefixture.Process, peer *nativeSubmitPeer, binding core.SessionBinding, text, workID, history string) {
+	t.Helper()
+	chat := "/apis/core/v1/session-bindings/" + binding.ID + "/chat"
+	done := make(chan int, 1)
+	go func() {
+		status, _ := corefixture.Request(t, http.MethodPost, p.Endpoint, chat, "", map[string]string{"action": "prompt", "text": text})
+		done <- status
+	}()
+	call := peer.next(t, "turn/start")
+	require.Equal(t, binding.SessionID, call.session)
+	require.Equal(t, text, call.text)
+	call.answer <- nativeSubmitAnswer{workID: workID, complete: true, final: history}
+	select {
+	case status := <-done:
+		require.Equal(t, http.StatusOK, status)
+	case <-time.After(11 * time.Second):
+		t.Fatal("chat prompt did not return")
+	}
+	requireBindingHistory(t, p, binding.ID, history)
+}
+
+func issueRecoveryDB(t *testing.T, f *corefixture.Fixture) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	return db
+}
+
+func setIssueOwnerRecheckFence(t *testing.T, db *sql.DB, bindingID string, enabled bool) {
+	t.Helper()
+	patch := `json_remove(body,'$.previousOwnerUnknown')`
+	if enabled {
+		patch = `json_set(body,'$.previousOwnerUnknown',json('true'))`
+	}
+	result, err := db.ExecContext(t.Context(), "UPDATE session_bindings SET body="+patch+" WHERE id=?", bindingID)
+	require.NoError(t, err)
+	count, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.EqualValues(t, 1, count)
+}
+
 // Closing with an attached owner is what provides release evidence.
 func closeReleasedIssueSession(t *testing.T, mass *client.Client, b core.SessionBinding) {
 	t.Helper()
@@ -129,6 +160,162 @@ func closeReleasedIssueSession(t *testing.T, mass *client.Client, b core.Session
 	require.Equal(t, "offline", string(released.Status.State))
 	require.Equal(t, resource.SessionReasonOwnerReleased, released.Status.Reason)
 	require.Equal(t, b.SessionUID, released.Metadata.UID)
+}
+
+func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
+	cases := []struct {
+		name       string
+		outcome    string
+		errorCode  string
+		reason     string
+		diagnostic string
+	}{
+		{name: "accepted", outcome: "accepted"},
+		{name: "conflicting-owner", outcome: "failed", errorCode: "conflict", reason: "operation_rejected", diagnostic: "session_resume_failed"},
+		{name: "lost-reply", outcome: "outcome_unknown", errorCode: "outcome_unknown", reason: "operation_unconfirmed", diagnostic: "session_resume_outcome_unknown"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			peer := newNativeSubmitPeer(t)
+			f, config, _ := embeddedProcessFixture(t, peer)
+			corefixture.WriteFile(t, f.Config, config)
+			p := f.Start()
+			router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+			binding, _ := nativeWorkIssue(t, f, p, peer, router, "unknown-"+tc.name)
+			const history = "Issue history saved before the owner was lost"
+			sendIssueRecoveryChat(t, p, peer, binding, "Remember this Issue", "history-before-retry", history)
+			p.Stop(t, true)
+
+			endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+			ref := resource.SessionRef{SessionID: binding.SessionID}
+			var original resource.Session
+			require.NoError(t, mass.GetSession(t.Context(), ref, &original))
+			require.EqualValues(t, "unknown", original.Status.State)
+			require.Equal(t, binding.SessionUID, original.Metadata.UID)
+
+			db := issueRecoveryDB(t, f)
+			idle := make(chan func(), 2)
+			peer.resumeIdle.Store(binding.SessionID, idle)
+			gate := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
+			release := sync.OnceFunc(func() { close(gate.release) })
+			defer release()
+			if tc.name == "accepted" {
+				peer.resumeGates.Store(binding.SessionID, gate)
+			}
+			var calls atomic.Int32
+			competing := make(chan error, 1)
+			proxy := corefixture.DropRPCResponse(t, endpoint, func(method string) bool {
+				if method != "session.resume" || calls.Add(1) != 1 {
+					return false
+				}
+				if tc.name == "conflicting-owner" {
+					competing <- mass.ResumeSession(t.Context(), ref, nil)
+				}
+				return tc.name == "lost-reply"
+			}, func() {})
+			f.SeedToken("massd-fixture.token", token)
+			corefixture.WriteFile(t, f.Config, config+fmt.Sprintf("massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, filepath.Join(f.Data, "credentials", "massd-fixture.token")))
+			p = f.Start()
+			if tc.name == "accepted" {
+				select {
+				case <-gate.entered:
+				case <-time.After(8 * time.Second):
+					t.Fatal("Core did not resume the unknown Session")
+				}
+				blocked := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "blocked")
+				require.Equal(t, "session_native_owner_unknown", blocked.LastError)
+				var sessionID, sessionUID, outcome string
+				var generation uint64
+				require.NoError(t, db.QueryRowContext(t.Context(), `SELECT body->>'$.issueOwnerUnknownRetry.sessionId',
+ body->>'$.issueOwnerUnknownRetry.sessionUid',body->>'$.issueOwnerUnknownRetry.specGeneration',
+ body->>'$.issueOwnerUnknownRetry.outcome' FROM session_bindings WHERE id=?`, binding.ID).Scan(&sessionID, &sessionUID, &generation, &outcome))
+				require.Equal(t, binding.SessionID, sessionID)
+				require.Equal(t, binding.SessionUID, sessionUID)
+				require.Equal(t, original.Metadata.Generation, generation)
+				require.Equal(t, "attempted", outcome)
+				release()
+			}
+			var publishIdle func()
+			select {
+			case publishIdle = <-idle:
+			case <-time.After(8 * time.Second):
+				t.Fatal("MASS did not attach to the original Session")
+			}
+			if tc.name == "conflicting-owner" {
+				select {
+				case err := <-competing:
+					require.NoError(t, err)
+				case <-time.After(8 * time.Second):
+					t.Fatal("competing MASS control did not settle")
+				}
+			}
+			require.EventuallyWithT(t, func(collect *assert.CollectT) {
+				var outcome, code, reason string
+				err := db.QueryRowContext(t.Context(), `SELECT COALESCE(body->>'$.issueOwnerUnknownRetry.outcome',''),
+ COALESCE(body->>'$.issueOwnerUnknownRetry.errorCode',''),COALESCE(body->>'$.issueOwnerUnknownRetry.errorReason','')
+ FROM session_bindings WHERE id=?`, binding.ID).Scan(&outcome, &code, &reason)
+				assert.NoError(collect, err)
+				assert.Equal(collect, tc.outcome, outcome)
+				assert.Equal(collect, tc.errorCode, code)
+				assert.Equal(collect, tc.reason, reason)
+			}, 8*time.Second, 25*time.Millisecond)
+			if tc.diagnostic != "" {
+				publishIdle()
+			}
+
+			p.Stop(t, true)
+			p = f.Start()
+			path := "session-bindings/" + binding.ID
+			blocked := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "blocked")
+			if tc.diagnostic == "" {
+				require.Equal(t, "session_native_owner_unknown", blocked.LastError)
+				require.Eventually(t, func() bool {
+					current := corefixture.ReadRecord[core.SessionBinding](t, p, path)
+					return current.NextAttemptAt > blocked.NextAttemptAt
+				}, 6*time.Second, 25*time.Millisecond)
+			} else {
+				require.Equal(t, tc.diagnostic, blocked.LastError)
+				require.Empty(t, blocked.NextAttemptAt)
+				require.Never(t, func() bool { return calls.Load() > 1 }, 2300*time.Millisecond, 25*time.Millisecond)
+			}
+			visible := corefixture.ReadRecord[map[string]any](t, p, path)
+			require.Equal(t, "blocked", visible["state"])
+			require.NotContains(t, visible, "issueOwnerUnknownRetry")
+			chat := "/apis/core/v1/" + path + "/chat/history"
+			status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, chat, "", nil)
+			require.Equal(t, http.StatusConflict, status)
+
+			if tc.diagnostic == "" {
+				publishIdle()
+				ready := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "ready")
+				require.True(t, ready.PreviousOwnerUnknown)
+				status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, chat, "", nil)
+				require.Equal(t, http.StatusOK, status)
+				require.Contains(t, string(data), history)
+				sendIssueRecoveryChat(t, p, peer, binding, "Continue this Issue", "history-after-retry", "Issue continued on the original Session")
+			}
+
+			var online resource.Session
+			require.Eventually(t, func() bool {
+				return mass.GetSession(t.Context(), ref, &online) == nil && online.Status.State == "idle"
+			}, 5*time.Second, 25*time.Millisecond)
+			require.Equal(t, original.Spec, online.Spec)
+			require.Equal(t, original.Metadata.Generation, online.Status.AppliedGeneration)
+			current := corefixture.ReadRecord[core.SessionBinding](t, p, path)
+			require.Equal(t, binding.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+binding.OwnerID).SessionBindingID)
+			require.Equal(t, binding.ID, current.ID)
+			require.Equal(t, binding.SessionID, current.SessionID)
+			require.Equal(t, binding.SessionUID, current.SessionUID)
+			require.Len(t, corefixture.Bindings(t, p), 2)
+			var sessions resource.SessionPage
+			require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: binding.Namespace}, &sessions))
+			require.Len(t, sessions.Items, 1)
+			require.Equal(t, binding.SessionUID, sessions.Items[0].Metadata.UID)
+			requireBindingHistory(t, p, binding.ID, history)
+			require.EqualValues(t, 1, calls.Load())
+			peer.quiet(t, 300*time.Millisecond)
+		})
+	}
 }
 
 func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
@@ -144,16 +331,17 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		binding core.SessionBinding
 	}
 	var cases []guardCase
-	for _, name := range []string{"unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner", "resume-error"} {
+	for _, name := range []string{"fenced-unknown", "no-release-proof", "wrong-uid", "wrong-spec", "dispatching", "previous-owner", "resume-error"} {
 		b, _ := nativeWorkIssue(t, f, p, peer, router, name)
 		cases = append(cases, guardCase{name, b})
 	}
 	p.Stop(t, true)
+	db := issueRecoveryDB(t, f)
+	for _, tc := range cases {
+		setIssueOwnerRecheckFence(t, db, tc.binding.ID, true)
+	}
 	p = f.Start()
 	mass := mountedMASSClient(t, "ws"+strings.TrimPrefix(p.Endpoint, "http")+"/apis/massd", token, 8)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
-	require.NoError(t, err)
-	defer db.Close()
 	var unsettledID, missingMaterialSessionID string
 	for _, tc := range cases {
 		b := tc.binding
@@ -161,13 +349,14 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 		require.Equal(t, b.ID, blocked.ID)
 		require.Equal(t, "session_native_owner_unknown", blocked.LastError)
 		switch tc.name {
-		case "unknown":
+		case "fenced-unknown":
 			continue
 		case "no-release-proof":
 			var closed resource.Session
 			require.NoError(t, mass.CloseSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &closed))
 			require.Equal(t, "offline", string(closed.Status.State))
 			require.NotEqual(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
+			setIssueOwnerRecheckFence(t, db, b.ID, false)
 			continue
 		case "wrong-uid":
 			_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','other-uid') WHERE id=?`, b.ID)
@@ -177,8 +366,6 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			// Simulate a lost Core settlement for input that already reached the native peer.
 			err = db.QueryRowContext(t.Context(), `UPDATE internal_events SET status='dispatching',sent_at=NULL
  WHERE json_extract(recipient,'$.issue_id')=? AND status='sent' RETURNING event_id`, b.OwnerID).Scan(&unsettledID)
-		case "previous-owner":
-			_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.previousOwnerUnknown',json('true')) WHERE id=?`, b.ID)
 		}
 		require.NoError(t, err)
 		require.NoError(t, mass.ResumeSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, nil))
@@ -189,6 +376,9 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			missingMaterialSessionID = b.SessionID
 		}
 		closeReleasedIssueSession(t, mass, b)
+		if tc.name != "previous-owner" {
+			setIssueOwnerRecheckFence(t, db, b.ID, false)
+		}
 	}
 	require.Eventually(t, func() bool {
 		var session resource.Session
@@ -213,8 +403,11 @@ func TestIssueSessionOwnerRecoveryGuards(t *testing.T) {
 			var session resource.Session
 			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: b.SessionID}, &session))
 			require.Equal(t, b.SessionUID, session.Metadata.UID)
+			var attempted bool
+			require.NoError(t, db.QueryRowContext(t.Context(), `SELECT body->'$.issueOwnerUnknownRetry' IS NOT NULL FROM session_bindings WHERE id=?`, b.ID).Scan(&attempted))
+			require.False(t, attempted)
 			switch tc.name {
-			case "unknown":
+			case "fenced-unknown":
 				require.Equal(t, "unknown", string(session.Status.State))
 			case "resume-error":
 				require.Equal(t, "offline", string(session.Status.State))
@@ -240,6 +433,8 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 	router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 	b, _ := nativeWorkIssue(t, f, p, peer, router, "retire-during-recovery")
 	p.Stop(t, true)
+	db := issueRecoveryDB(t, f)
+	setIssueOwnerRecheckFence(t, db, b.ID, true)
 	p = f.Start()
 	blocked := corefixture.WaitBinding(t, p, "issue", b.OwnerID, "blocked")
 	require.Equal(t, "session_native_owner_unknown", blocked.LastError)
@@ -251,6 +446,7 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 	defer finishResume()
 	peer.resumeGates.Store(b.SessionID, gate)
 	closeReleasedIssueSession(t, mass, b)
+	setIssueOwnerRecheckFence(t, db, b.ID, false)
 	select {
 	case <-gate.entered:
 	case <-time.After(8 * time.Second):

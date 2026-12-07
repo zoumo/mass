@@ -145,6 +145,11 @@ func (s *Store) bindingTokens(ctx context.Context) ([]string, error) {
 }
 
 func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+	if b.Role == "issue" {
+		return putJSON(ctx, tx, `UPDATE session_bindings SET state=?2,next_attempt_at=?3,
+ body=json_patch(json(?4),json_object('issueOwnerUnknownRetry',body->'$.issueOwnerUnknownRetry')) WHERE id=?1`,
+			b, b.ID, b.State, b.NextAttemptAt)
+	}
 	body, err := json.Marshal(b)
 	if err != nil {
 		return storageError()
@@ -157,6 +162,10 @@ func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 }
 
 func saveBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
+	if b.Role == "issue" {
+		return putJSON(ctx, tx, `UPDATE session_bindings SET
+ body=json_patch(json(?2),json_object('issueOwnerUnknownRetry',body->'$.issueOwnerUnknownRetry')) WHERE id=?1`, b, b.ID)
+	}
 	body, err := json.Marshal(b)
 	if err != nil {
 		return storageError()
