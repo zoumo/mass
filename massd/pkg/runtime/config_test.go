@@ -31,6 +31,8 @@ func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
 			{"executable": "relative"},
 			{"executable": "/agent", "scenario": "/scenario\x00.json"},
 			{"executable": "/agent", "envPolicy": "implicit"},
+			{"executable": "/agent", "contextSampling": "enabled"},
+			{"executable": "/agent", "contextSampling": true},
 			{"executable": "/agent", "env": map[string]any{"TOKEN": "legacy"}},
 			{"executable": "/agent", "env": testpeer.RuntimeEnv(map[string]string{"BAD=KEY": "value"})},
 			{"executable": "/agent", "env": []any{map[string]any{"name": "MISSING"}}},
@@ -48,6 +50,19 @@ func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
 		}
 	}
 	require.Error(t, (claude.Factory{}).Validate(runtime.Config{"executable": "/agent", "args": []string{"--ignored"}}))
+}
+
+func TestContextSamplingAcceptsOnlyDisabled(t *testing.T) {
+	config, err := runtime.ParseProcessConfig(runtime.Config{
+		"executable":      "/agent",
+		"contextSampling": runtime.ContextSamplingDisabled,
+	})
+	require.NoError(t, err)
+	require.Equal(t, runtime.ContextSamplingDisabled, config.ContextSampling)
+
+	config, err = runtime.ParseProcessConfig(runtime.Config{"executable": "/agent"})
+	require.NoError(t, err)
+	require.Empty(t, config.ContextSampling)
 }
 
 func TestRuntimeEnvironmentPolicyIsExplicit(t *testing.T) {

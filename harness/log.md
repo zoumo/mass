@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-07
+
+- **v0.3.17** [Session 上下文快照](modules/service/session.md#上下文快照)在 `SessionStatus.contextUsage` 保存当前绑定最近一次实时 `context` 观测。`session.get` 按本地绑定返回 `fresh` 或 `stale`，关闭、stream EOF、重启和换绑后保留原读数与观测时间但不声称仍新鲜。`turn`、`totals` 和费用不持久化。[TypeSpec](modules/service/models.tsp)直接复用 SDK `ContextUsage`。
+
 ## 2026-12-06
 
 - **v0.3.16** [Runtime 和 Session 工具选项](modules/runtime/session-defaults.md#disablesubagents)采用 SDK 的 `disableSubagents`。默认不请求限制。Session 省略时继承 Runtime，显式 `false` 可覆盖 Runtime 的 `true`。[massctl](modules/massctl/design.md) 通过 `--tools-json` 设置该字段。更新只影响后续创建、恢复或加载，Codex 热恢复成功不证明限制生效。

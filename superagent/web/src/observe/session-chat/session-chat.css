@@ -121,7 +121,10 @@
 .sc-config-list, .sc-command-list { display: grid; gap: 4px }
 .sc-config-list > div, .sc-command-list > li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 9px; padding: 5px 8px; border-radius: 5px; background: color-mix(in srgb, var(--event-accent) 6%, transparent); font-size: 12px }
 .sc-config-list > div { justify-content: space-between }
-.sc-usage progress { display: block; width: 100%; height: 6px; margin-block: 8px 3px; border: 0; border-radius: 9px; overflow: hidden; background: #050c16; color: var(--event-accent); accent-color: var(--event-accent) }
+.sc-usage { display: grid; gap: 6px }
+.sc-usage-block { display: grid; gap: 4px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--event-accent) 5%, transparent) }
+.sc-usage-block .sc-event-inline time { margin-inline-start: auto }
+.sc-usage progress { display: block; width: 100%; height: 6px; margin-block: 3px; border: 0; border-radius: 9px; overflow: hidden; background: #050c16; color: var(--event-accent); accent-color: var(--event-accent) }
 .sc-usage progress::-webkit-progress-bar { background: #050c16 }
 .sc-usage progress::-webkit-progress-value { background: var(--event-accent) }
 .sc-text { white-space: pre-wrap }

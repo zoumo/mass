@@ -89,10 +89,11 @@ func (s *Service) ListSessions(q resource.SessionQuery) (resource.SessionPage, e
 	if err != nil {
 		return resource.SessionPage{}, err
 	}
-	for _, r := range page.Items {
+	for i, r := range page.Items {
 		if err := resource.ValidateSessionID(r.Status.SessionID); err != nil {
 			return resource.SessionPage{}, err
 		}
+		page.Items[i] = s.contextUsageForRead(r)
 	}
 	return page, nil
 }
@@ -158,6 +159,7 @@ func offlineStatus(r *resource.Session) {
 	r.Status.RuntimeGeneration = 0
 	r.Status.Capabilities = nil
 	r.Status.EffectiveTools = nil
+	r.Status.ContextUsage = contextUsageStale(r.Status.ContextUsage)
 }
 
 // closeOverloadedSession targets only the over-capacity owner observed by the
@@ -296,6 +298,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	for id, l := range run.lanes {
 		l.closing = true
 		stopIdleTimerLocked(l)
+		s.clearContextBindingLocked(l)
 		lanes[id] = l
 	}
 	s.mu.Unlock()
@@ -343,6 +346,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		if !seen[l] && run.lanes[l.session.Status.SessionID] != l {
 			retired = append(retired, l)
 			seen[l] = true
+			s.clearContextBindingLocked(l)
 		}
 	}
 	s.mu.Unlock()
@@ -622,8 +626,9 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		}
 		return resource.SessionResumed{Session: r}, errors.Join(identityErr, statusErr, deliveryErr)
 	}
+	priorContextUsage := contextUsageStale(r.Status.ContextUsage)
 	r, err = s.sessionStatus(ref, func(r *resource.Session) {
-		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools)}
+		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools), ContextUsage: priorContextUsage}
 	})
 	if err != nil {
 		cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
@@ -664,6 +669,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	l.interactions = nil
 	l.err = errors.Join(l.err, op.err)
 	run.lanes[r.Status.SessionID] = l
+	s.bindContextLocked(run, l)
 	s.mu.Unlock()
 	if fresh {
 		go s.process(context.WithoutCancel(ctx), run, l)
@@ -1013,8 +1019,9 @@ func awaitSessionLifecycle[T any](ctx context.Context, operation func(context.Co
 // Keep the original delivery owner until its Driver stream ends. Close confirms
 // native release, but facts already in the shared stream may still arrive here.
 // Caller holds s.mu; state projection is sealed by l.closing.
-func retireLane(run *runBinding, l *lane) {
+func (s *Service) retireLane(run *runBinding, l *lane) {
 	stopIdleTimerLocked(l)
+	s.clearContextBindingLocked(l)
 	if run.retired == nil {
 		run.retired = map[events.Source]*lane{}
 	}
