@@ -1,0 +1,24 @@
+massd/pkg/runtime/codex/cancel_test.go
+  s_c80b7cb316d3e8::t_925a40f067a92c 1-161
+massd/pkg/runtime/codex/driver.go
+  s_c80b7cb316d3e8::t_925a40f067a92c 519,522-525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "39fc3930ca36a598f08b64ca0ca3ce78447a5188",
+  "prompts": {},
+  "sessions": {
+    "s_c80b7cb316d3e8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fcb-d814-7352-b57f-f7bd2c425e36",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_925a40f067a92c": 5
+  }
+}
