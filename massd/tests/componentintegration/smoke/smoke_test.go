@@ -93,14 +93,11 @@ func TestSmokePeerProcess(t *testing.T) {
 }
 
 func serveSmokePeer(args []string) int {
-	if len(args) != 2 {
-		return 2
-	}
-	if args[1] == "--version" {
+	if len(args) == 2 && args[1] == "--version" {
 		fmt.Println("codex-cli 1.0.0")
 		return 0
 	}
-	if args[1] != "app-server" {
+	if len(args) != 4 || args[1] != "app-server" || args[2] != "--enable" || args[3] != "mcp_2026_07_28" {
 		return 2
 	}
 
