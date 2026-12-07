@@ -1,0 +1,39 @@
+superagent/docs/role-mcp.md
+  s_1f4853086bdf35::t_21eb969ec192d1 58-68
+superagent/internal/corefixture/routing_process.go
+  s_1f4853086bdf35::t_8b72b860466c5f 124-133,160-169,177,179-186,199
+superagent/pkg/core/execution.go
+  s_1f4853086bdf35::t_aa36d9cf4e65c0 498-502,624-628,838
+superagent/pkg/core/internal_event_recovery.go
+  s_1f4853086bdf35::t_47eedbcb6183db 439-445
+superagent/pkg/core/issue_session_recovery.go
+  s_1f4853086bdf35::t_78f505f3ede31c 120
+superagent/pkg/core/mcp_mutations.go
+  s_1f4853086bdf35::t_d6629d52a04d5b 132-133,149-151,185,218-219,248-250,347
+superagent/pkg/core/server.go
+  s_1f4853086bdf35::t_75ea49dbde1cf2 31
+superagent/pkg/core/session_title.go
+  s_1f4853086bdf35::t_80fc65813016c5 1-113
+superagent/pkg/core/session_title_process_test.go
+  s_1f4853086bdf35::t_d2b0dacbaa506d 1-277
+superagent/pkg/core/store.go
+  s_1f4853086bdf35::t_c7352c8adc0150 44
+superagent/pkg/core/work.go
+  s_1f4853086bdf35::t_9ecabbbeb96635 187,191,194,222-224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "94f9c28c08e02ec0140b4cd7f9899339408d9fcb",
+  "prompts": {},
+  "sessions": {
+    "s_1f4853086bdf35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d49-adfe-79e2-b710-c9218c58899c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
