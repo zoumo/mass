@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T10:58:58+08:00"
+  at: "2026-12-07T12:11:40+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -101,7 +101,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session.archive` | `{session: SessionRef}` | Session |
 | `session.unarchive` | `{session: SessionRef}` | Session |
 | `session.resume` | `{session: SessionRef, input?: SessionResume}` | SessionResumed |
-| `session.close` | `{session: SessionRef}` | Session |
+| `session.close` | `{session: SessionRef, precondition?: SessionClosePrecondition}` | Session |
 | `session.inject` | `{session: SessionRef, input: SessionInput}` | InjectReceipt |
 | `session.prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
 | `session.answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
@@ -127,6 +127,10 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 
 `runtime.create`、`session.create` 和 `session.load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session.setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
+
+`session.resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
+
+`session.close` 的 `precondition.resourceVersion` 可选。省略时保持既有调用与结果；提供时 Service 在取得同一 Session 操作顺序后核对最新持久版本。身份或版本不符返回 `conflict/session_resource_version_conflict`，不建立关闭栅栏，也不关闭已被重新接管的 Session。
 
 所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session.setConfig` 在原生接受后持久化 model/effort 到 spec 或 title 到 annotation，成功返回持久 Session 和分阶段 receipt；失败在 error.data.receipt 保留已有证据。新协议不新增 Session 删除或任意事件注入。
 

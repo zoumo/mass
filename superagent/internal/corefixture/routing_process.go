@@ -232,6 +232,9 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 		if p := r.Header.Get("Sec-WebSocket-Protocol"); p != "" {
 			headers.Set("Sec-WebSocket-Protocol", p)
 		}
+		if authorization := r.Header.Get("Authorization"); authorization != "" {
+			headers.Set("Authorization", authorization)
+		}
 		up, resp, dialErr := websocket.DefaultDialer.DialContext(r.Context(), upstream, headers)
 		if resp != nil {
 			_ = resp.Body.Close()
@@ -290,6 +293,108 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 				}
 			}
 			if down.WriteMessage(kind, data) != nil {
+				break
+			}
+		}
+		_ = down.Close()
+		_ = up.Close()
+		<-done
+	}))
+	t.Cleanup(proxy.Close)
+	return "ws" + strings.TrimPrefix(proxy.URL, "http") + "/jsonrpc"
+}
+
+// ControlRPC proxies JSON-RPC frames while giving the test two hooks. fail can
+// answer a method with a synthetic service error without forwarding it; before
+// runs exactly once per forwarded call and may block.
+func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string)) string {
+	t.Helper()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers := http.Header{}
+		if p := r.Header.Get("Sec-WebSocket-Protocol"); p != "" {
+			headers.Set("Sec-WebSocket-Protocol", p)
+		}
+		if authorization := r.Header.Get("Authorization"); authorization != "" {
+			headers.Set("Authorization", authorization)
+		}
+		up, resp, dialErr := websocket.DefaultDialer.DialContext(r.Context(), upstream, headers)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		if dialErr != nil {
+			http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		upgrader := websocket.Upgrader{Subprotocols: []string{up.Subprotocol()}}
+		down, upgradeErr := upgrader.Upgrade(w, r, nil)
+		if upgradeErr != nil {
+			_ = up.Close()
+			return
+		}
+		var writeMu sync.Mutex
+		writeDown := func(messageType int, payload []byte) error {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			return down.WriteMessage(messageType, payload)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			defer func() { _ = up.Close(); _ = down.Close() }()
+			for {
+				kind, data, readErr := down.ReadMessage()
+				if readErr != nil {
+					return
+				}
+				var req struct {
+					Method string          `json:"method"`
+					ID     json.RawMessage `json:"id"`
+				}
+				if json.Unmarshal(data, &req) == nil && req.Method != "" {
+					if fail != nil {
+						if code, reason, ok := fail(req.Method); ok {
+							response := struct {
+								JSONRPC string          `json:"jsonrpc"`
+								ID      json.RawMessage `json:"id"`
+								Error   struct {
+									Code    int    `json:"code"`
+									Message string `json:"message"`
+									Data    struct {
+										Code    string `json:"code"`
+										Reason  string `json:"reason"`
+										Message string `json:"message"`
+									} `json:"data"`
+								} `json:"error"`
+							}{JSONRPC: "2.0", ID: req.ID}
+							response.Error.Code = -32000
+							response.Error.Message = "Synthetic failure"
+							response.Error.Data = struct {
+								Code    string `json:"code"`
+								Reason  string `json:"reason"`
+								Message string `json:"message"`
+							}{Code: code, Reason: reason, Message: "Synthetic failure"}
+							payload, _ := json.Marshal(response)
+							if writeDown(websocket.TextMessage, payload) != nil {
+								return
+							}
+							continue
+						}
+					}
+					if before != nil {
+						before(req.Method)
+					}
+				}
+				if up.WriteMessage(kind, data) != nil {
+					return
+				}
+			}
+		}()
+		for {
+			kind, data, readErr := up.ReadMessage()
+			if readErr != nil {
+				break
+			}
+			if writeDown(kind, data) != nil {
 				break
 			}
 		}

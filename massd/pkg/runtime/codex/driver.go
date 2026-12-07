@@ -247,6 +247,10 @@ func (d *Driver) ResumeSessionWithInput(ctx context.Context, id string, address 
 	}
 	receipt, err := d.sendPrompt(context.WithoutCancel(ctx), native.SessionID, input)
 	if err != nil {
+		if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "unavailable" &&
+			(receipt.Acceptance.Sent == nil || *receipt.Acceptance.Sent) {
+			err = outcomeUnknown("resume_input_unverified", "New input dispatch was not verified; do not resend", err)
+		}
 		return native, err
 	}
 	native.InitialInputReceipt = &receipt
@@ -255,8 +259,16 @@ func (d *Driver) ResumeSessionWithInput(ctx context.Context, id string, address 
 
 func (d *Driver) open(ctx context.Context, resume string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
 	d.mu.Lock()
-	if d.stopped || d.stopping || len(d.sessions)+d.opening >= 128 {
+	unavailable := d.stopped || d.stopping || resume != "" && !d.providerReady
+	if unavailable || len(d.sessions)+d.opening >= 128 {
 		d.mu.Unlock()
+		if resume != "" {
+			reason := runtime.ErrResumeCapacity
+			if unavailable {
+				reason = runtime.ErrResumeUnavailable
+			}
+			return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, reason)
+		}
 		return runtime.DriverSession{}, noResources("driver unavailable or session capacity exhausted")
 	}
 	d.opening++

@@ -214,7 +214,16 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	}
 	d.mu.Lock()
 	if d.stopped || d.stopping || len(d.sessions)+d.opening >= 128 {
+		var reason error
+		if d.stopped || d.stopping {
+			reason = runtime.ErrResumeUnavailable
+		} else {
+			reason = runtime.ErrResumeCapacity
+		}
 		d.mu.Unlock()
+		if resume != "" {
+			return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, reason)
+		}
 		return runtime.DriverSession{}, noResources("driver unavailable or session capacity exhausted")
 	}
 	d.opening++
@@ -268,6 +277,9 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	stopped := d.stopped || d.stopping
 	d.mu.Unlock()
 	if !started || stopped {
+		if resume != "" {
+			return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeUnavailable)
+		}
 		return runtime.DriverSession{}, noResources("driver not running")
 	}
 

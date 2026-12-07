@@ -297,6 +297,9 @@ token from `<dataDir>/credentials/admin.token`:
 
 - `GET /apis/core/v1/session-bindings/{bindingId}/runtime-evidence` returns the
   saved binding, stop evidence, and a live identity-checked `massd` snapshot.
+  If Core attempted to resume an Issue Session from `unknown`, the optional
+  `issueResume` field reports the classification and any diagnostic `code`
+  and `reason`. It omits error text and internal attempt metadata.
 - `POST /apis/core/v1/session-bindings/{bindingId}/recoveries` submits recovery
   for that binding with required fields `operationId`, `mode`, `reconciliation`
   note, and `acceptPossibleDuplicate: true` (required for `retry`, `settle`, and
@@ -309,11 +312,33 @@ token from `<dataDir>/credentials/admin.token`:
   for CLI usage (`inspect-session-binding`, `recover-input`).
 
 Core periodically rechecks current Issue bindings blocked with
-`session_native_owner_unknown`. Core resumes the same Session only if MASS
-reports `offline` with `session_owner_released`, the identity and configuration
-match, and no prior owner or `dispatching` input remains unconfirmed. Core
-keeps the binding blocked until MASS confirms the resumed Session. This check
-does not retry input or replace a binding.
+`session_native_owner_unknown`. Core checks the Session identity and configuration
+and requires that no prior owner or `dispatching` input remains unconfirmed.
+When MASS reports `offline` with `session_owner_released`, Core can resume the
+original Session. When MASS reports `unknown`, Core attempts to resume the
+original Session once without input. After MASS accepts the attempt, the binding
+stays blocked until MASS reports the same Session online with its configuration
+generation applied. Resuming an `unknown` Session does not confirm that the
+previous owner released it. A failed or unconfirmed attempt leaves the binding
+blocked with a diagnostic. The automatic recheck does not replay input or
+replace the binding. Ordinary Issue binding reads expose only the optional
+`issueResumeStatus` classification while blocked. Possible values are
+`attempting`, `waiting_online`, `temporarily_unavailable`, `owner_conflict`,
+`recovery_material_missing`, `outcome_unknown`, and `failed`. The operator
+diagnostic also reports `recovered` after Core observes the original Session
+online. Missing material does not confirm release. Neither a temporary failure
+nor a lost reply resets the attempt budget.
+
+Only a settled `conflict/session_recovery_missing` result admits a replacement.
+Core durably records the close intent, conditionally closes the same Session
+with its inspected `resourceVersion`, and requires the matching identity to
+read back `offline` before one transactional replacement creates a new binding
+and Session. The retired binding keeps its history, receives no further input,
+and never replays old input. A version or identity conflict, unsettled close,
+pending `dispatching` input, or any other resume result leaves the binding
+blocked. Ordinary Issue binding reads expose `issueRebuildStatus` as
+`rebuilding` while the replacement is pending and `rebuilt` on the new ready
+binding.
 
 Operator recovery modes:
 

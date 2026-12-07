@@ -36,6 +36,10 @@ func createMetadata(value resource.Metadata) objectCreateMetadata {
 type sessionRefParams struct {
 	Session resource.SessionRef `json:"session"`
 }
+type sessionCloseParams struct {
+	Session      resource.SessionRef                `json:"session"`
+	Precondition *resource.SessionClosePrecondition `json:"precondition,omitempty"`
+}
 type sessionPromptParams struct {
 	Session resource.SessionRef `json:"session"`
 	Input   runtime.Input       `json:"input"`
@@ -204,6 +208,20 @@ func (c *Client) CloseSession(ctx context.Context, ref resource.SessionRef, out 
 		return err
 	}
 	return c.callWork(ctx, "session.close", sessionRefParams{Session: ref}, out)
+}
+
+// CloseSessionWithPrecondition closes only the Session snapshot matching resourceVersion.
+// A changed identity or version returns conflict without closing the Session.
+func (c *Client) CloseSessionWithPrecondition(ctx context.Context, ref resource.SessionRef, resourceVersion string, out any) error {
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	if resourceVersion == "" {
+		return invalid()
+	}
+	return c.callWork(ctx, "session.close", sessionCloseParams{
+		Session: ref, Precondition: &resource.SessionClosePrecondition{ResourceVersion: resourceVersion},
+	}, out)
 }
 
 // SendPrompt submits one runtime Input and returns only observed acceptance evidence.

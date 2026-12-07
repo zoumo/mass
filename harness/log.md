@@ -2,8 +2,12 @@
 
 ## 2026-12-07
 
-- **v0.3.18** [Session metadata 与 setConfig](modules/service/session.md#session-annotation-与标题) 改为共享 `ObjectMetadata` 的可选 `annotations` 和 `labels`，删除 `SessionMetadata`、`session.patchAnnotations` 与 `session.update`。`session.setConfig` 新增 title，并在原生明确接受后持久化 model/effort 到 spec、title 到 annotation；成功返回 `ConfigUpdated`，失败保留分阶段 receipt。
-- **v0.3.17** [Session annotation](modules/service/session.md#session-annotation-与标题) 随创建保存，并支持通过 `session.patchAnnotations` 合并或删除。新增或改值的 `session.title` 在提交后通过可选 Driver 能力写入原在线附着。删除不清空原生标题，原生失败不回滚 annotation。
+- **v0.3.20** [Session metadata 与 setConfig](modules/service/session.md#session-annotation-与标题) 改为共享 `ObjectMetadata` 的可选 `annotations` 和 `labels`，删除 `SessionMetadata`、`session.patchAnnotations` 与 `session.update`。`session.setConfig` 新增 title，并在原生明确接受后持久化 model/effort 到 spec、title 到 annotation；成功返回 `ConfigUpdated`，失败保留分阶段 receipt。
+- **v0.3.19** [Session annotation](modules/service/session.md#session-annotation-与标题) 随创建保存，并支持通过 `session.patchAnnotations` 合并或删除。新增或改值的 `session.title` 在提交后通过可选 Driver 能力写入原在线附着。删除不清空原生标题，原生失败不回滚 annotation。
+
+- **v0.3.18** [Session close](modules/service/session.md#session-close)增加可选 `SessionClosePrecondition.resourceVersion`。Service 在同一 Session 操作顺序内核对最新持久版本；不匹配返回 conflict 且不关闭已被重新接管的 Session。省略保持既有行为，并同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)。
+
+- **v0.3.17** [Session 恢复失败](modules/service/session.md#恢复失败)通过现有 `OperationError` 区分容量不足、Runtime 暂不可用、控制冲突和恢复材料缺失。`unknown` 下的缺件不证明旧控制已释放。保留成功形状、数值 JSON-RPC 错误码和已释放 `offline` 的缺件语义。
 
 ## 2026-12-06
 

@@ -32,6 +32,7 @@ type sessionRPCDriver struct {
 	resumeInputs    []*runtime.Input
 	plainOpens      int
 	plainResumes    int
+	resumeErr       error
 	loadEntry       chan struct{}
 	loadRelease     chan struct{}
 	blockNativeLoad bool
@@ -81,7 +82,11 @@ func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Add
 func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
 	d.mu.Lock()
 	d.plainResumes++
+	err := d.resumeErr
 	d.mu.Unlock()
+	if err != nil {
+		return runtime.DriverSession{}, err
+	}
 	session := d.nativeSession(spec)
 	session.SessionID = id
 	return session, nil
@@ -346,6 +351,63 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture.driver.mu.Lock()
 	require.Equal(t, 1, fixture.driver.plainResumes)
 	fixture.driver.mu.Unlock()
+}
+
+func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	fixture.driver.mu.Lock()
+	fixture.driver.resumeErr = errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing, errors.New("/private/native/path"))
+	fixture.driver.mu.Unlock()
+	_, err := fixture.store.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "detached"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+		Status:   resource.SessionStatus{SessionID: "detached", State: events.Unknown},
+	})
+	require.NoError(t, err)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "resume", "session.resume", `{"session":{"sessionId":"detached"}}`)
+	response := readRPC(t, conn)
+	requireRPCError(t, response, -32000, `"resume"`, runtime.ResumeReasonRecoveryMaterialMissing)
+	require.Empty(t, response.Result)
+	var data map[string]string
+	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
+	require.Equal(t, map[string]string{
+		"code": "conflict", "reason": runtime.ResumeReasonRecoveryMaterialMissing,
+		"message": "Recovery material for the original session is missing",
+	}, data)
+}
+
+func TestRPCSessionClosePrecondition(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	created, err := fixture.svc.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "conditional"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	})
+	require.NoError(t, err)
+	changed, err := fixture.svc.ArchiveSession(resource.SessionRef{SessionID: created.Status.SessionID})
+	require.NoError(t, err)
+
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	sendCall(t, conn, "stale-close", "session.close", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"precondition":{"resourceVersion":%q}
+	}`, created.Status.SessionID, created.Metadata.ResourceVersion))
+	requireServiceRPCError(t, readRPC(t, conn), "conflict", "session_resource_version_conflict")
+
+	sendCall(t, conn, "conditional-close", "session.close", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"precondition":{"resourceVersion":%q}
+	}`, changed.Status.SessionID, changed.Metadata.ResourceVersion))
+	response := readRPC(t, conn)
+	require.Nil(t, response.Error)
+	var closed resource.Session
+	require.NoError(t, json.Unmarshal(response.Result, &closed))
+	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 }
 
 func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {

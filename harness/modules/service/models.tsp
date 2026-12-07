@@ -74,6 +74,13 @@ union SessionRef {
   },
 }
 
+/** 可选的 close 前置条件；省略时保持普通 close 语义。 */
+model SessionClosePrecondition {
+  /** 调用者检查过的 Session metadata.resourceVersion，不得为空。 */
+  @minLength(1)
+  resourceVersion: string;
+}
+
 /** config 是类型专属配置，只保存秘密引用且公开结果不返回解析后的秘密；
  * tools、mcpServers 与 permissionPreset 是所属 Session 的默认值，不进入 config，
  * Runtime 启动和 Driver 构造也不消费它们。 */
