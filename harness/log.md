@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+- [Runtime 标题接口](modules/runtime/design.md)覆盖 Claude 已确认的原生附着，沿用现有 title 回执和持久化规则。
+
 - **v0.3.20** [Session metadata 与 setConfig](modules/service/session.md#session-annotation-与标题) 改为共享 `ObjectMetadata` 的可选 `annotations` 和 `labels`，删除 `SessionMetadata`、`session.patchAnnotations` 与 `session.update`。`session.setConfig` 新增 title，并在原生明确接受后持久化 model/effort 到 spec、title 到 annotation；成功返回 `ConfigUpdated`，失败保留分阶段 receipt。
 
 - **v0.3.19** [Session 上下文快照](modules/service/session.md#上下文快照)在 `SessionStatus.contextUsage` 保存当前绑定最近一次实时 `context` 观测。`session.get` 按本地绑定返回 `fresh` 或 `stale`，关闭、stream EOF、重启和换绑后保留原读数与观测时间但不声称仍新鲜。`turn`、`totals` 和费用不持久化。[TypeSpec](modules/service/models.tsp)直接复用 SDK `ContextUsage`。

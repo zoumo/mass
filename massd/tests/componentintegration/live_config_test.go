@@ -81,15 +81,11 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 	}
 	createDone := make(chan error, 1)
 	go func() { createDone <- c.CreateSession(fixture.Context(t), request, &created) }()
-	if kind == "codex" {
-		call := peer.Next(t)
-		require.Equal(t, "thread/name/set", call.Method)
-		require.Equal(t, map[string]any{"threadId": peer.ID, "name": "initial title"}, call.Params)
-		saved, err := svc.GetSession(resource.SessionRef{SessionID: peer.ID})
-		require.NoError(t, err)
-		require.Equal(t, "initial title", saved.Metadata.Annotations[resource.SessionTitleAnnotation])
-		call.Respond(map[string]any{})
-	}
+	call := liveTitleCall(t, peer, "initial title")
+	saved, err := svc.GetSession(resource.SessionRef{SessionID: peer.ID})
+	require.NoError(t, err)
+	require.Equal(t, "initial title", saved.Metadata.Annotations[resource.SessionTitleAnnotation])
+	ackLiveTitle(peer, call)
 	require.NoError(t, <-createDone)
 	require.Equal(t, "initial title", created.Metadata.Annotations[resource.SessionTitleAnnotation])
 	if kind == "claude" {
@@ -102,6 +98,27 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 		require.NoError(t, os.WriteFile(filepath.Join(dir, created.Status.SessionID+".jsonl"), append(raw, '\n'), 0o600))
 	}
 	return svc, c, fixture.RPCEndpoint(server.URL), peer, created
+}
+
+func liveTitleCall(t *testing.T, peer *fixture.ConfigNativePeer, title string) fixture.ConfigNativeCall {
+	t.Helper()
+	call := peer.Next(t)
+	if peer.Kind == "claude" {
+		require.Equal(t, "rename_session", call.Method)
+		require.Equal(t, map[string]any{"subtype": "rename_session", "session_id": peer.ID, "title": title, "source": "host"}, call.Params)
+	} else {
+		require.Equal(t, "thread/name/set", call.Method)
+		require.Equal(t, map[string]any{"threadId": peer.ID, "name": title}, call.Params)
+	}
+	return call
+}
+
+func ackLiveTitle(peer *fixture.ConfigNativePeer, call fixture.ConfigNativeCall) {
+	if peer.Kind == "claude" {
+		call.Respond(nil)
+	} else {
+		call.Respond(map[string]any{})
+	}
 }
 
 type configCallResult struct {
@@ -201,53 +218,49 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 					require.Equal(t, created.Status.AppliedGeneration, result.updated.Session.Status.AppliedGeneration)
 				}
 			}
-			title := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: " renamed title "}
+			title := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "  中文  标题  "}
 			titleDone := liveConfigAsync(t, c, ref, title)
-			if kind == "codex" {
-				call := peer.Next(t)
-				require.Equal(t, "thread/name/set", call.Method)
-				require.Equal(t, map[string]any{"threadId": peer.ID, "name": title.Value}, call.Params)
-				before, err := svc.GetSession(ref)
-				require.NoError(t, err)
-				require.Equal(t, "initial title", before.Metadata.Annotations[resource.SessionTitleAnnotation])
-				call.Respond(map[string]any{})
-			}
+			call := liveTitleCall(t, peer, title.Value)
+			before, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, "initial title", before.Metadata.Annotations[resource.SessionTitleAnnotation])
+			ackLiveTitle(peer, call)
 			titleResult := liveConfigResult(t, titleDone)
 			require.NoError(t, titleResult.err)
 			require.Equal(t, expected, titleResult.updated.Session.Spec)
 			require.Equal(t, generation, titleResult.updated.Session.Metadata.Generation)
 			require.Equal(t, created.Metadata.UID, titleResult.updated.Session.Metadata.UID)
 			require.Equal(t, created.Status.SessionID, titleResult.updated.Session.Status.SessionID)
-			if kind == "codex" {
-				require.Equal(t, title.Value, titleResult.updated.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
-				require.Equal(t, runtime.ConfigPersistenceCommitted, titleResult.updated.Receipt.Persistence)
-				unaccepted := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "unaccepted title"}
-				for _, code := range []int{-32601, -32602} {
-					done := liveConfigAsync(t, c, ref, unaccepted)
-					call := peer.Next(t)
-					require.Equal(t, "thread/name/set", call.Method)
-					call.RejectCode(code)
-					result := liveConfigResult(t, done)
-					require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.updated.Receipt.Persistence)
-					if code == -32601 {
-						require.NoError(t, result.err)
-						require.Equal(t, "unsupported", result.updated.Receipt.Skipped)
-						require.Nil(t, result.updated.Receipt.Acceptance.NativeAccepted)
-					} else {
-						var problem *runtime.OperationError
-						require.ErrorAs(t, result.err, &problem)
-						require.Equal(t, "native_rejected", problem.Code)
-						require.Equal(t, runtime.Bool(true), result.updated.Receipt.Acceptance.Sent)
-						require.Equal(t, runtime.Bool(false), result.updated.Receipt.Acceptance.NativeAccepted)
-					}
-					saved, err := svc.GetSession(ref)
-					require.NoError(t, err)
-					require.Equal(t, title.Value, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
+			require.Equal(t, title.Value, titleResult.updated.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
+			require.Equal(t, runtime.ConfigPersistenceCommitted, titleResult.updated.Receipt.Persistence)
+			unaccepted := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "unaccepted title"}
+			for _, unsupported := range []bool{true, false} {
+				done := liveConfigAsync(t, c, ref, unaccepted)
+				call := liveTitleCall(t, peer, unaccepted.Value)
+				switch {
+				case kind == "codex" && unsupported:
+					call.RejectCode(-32601)
+				case kind == "claude" && unsupported:
+					call.RejectMessage("Unsupported control request subtype: rename_session")
+				default:
+					call.Reject()
 				}
-			} else {
-				require.Equal(t, "initial title", titleResult.updated.Session.Metadata.Annotations[resource.SessionTitleAnnotation])
-				require.Equal(t, "unsupported", titleResult.updated.Receipt.Skipped)
-				require.Equal(t, runtime.ConfigPersistenceNotAttempted, titleResult.updated.Receipt.Persistence)
+				result := liveConfigResult(t, done)
+				require.Equal(t, runtime.ConfigPersistenceNotAttempted, result.updated.Receipt.Persistence)
+				if unsupported {
+					require.NoError(t, result.err)
+					require.Equal(t, "unsupported", result.updated.Receipt.Skipped)
+					require.Nil(t, result.updated.Receipt.Acceptance.NativeAccepted)
+				} else {
+					var problem *runtime.OperationError
+					require.ErrorAs(t, result.err, &problem)
+					require.Equal(t, "native_rejected", problem.Code)
+					require.Equal(t, runtime.Bool(true), result.updated.Receipt.Acceptance.Sent)
+					require.Equal(t, runtime.Bool(false), result.updated.Receipt.Acceptance.NativeAccepted)
+				}
+				var saved resource.Session
+				require.NoError(t, c.GetSession(fixture.Context(t), ref, &saved))
+				require.Equal(t, title.Value, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
 			}
 			// A native refusal is preserved and public diagnostics do not expose the peer's secret.
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "rejected/model"}
@@ -273,7 +286,17 @@ func TestLiveSessionConfigurationNativePublic(t *testing.T) {
 			require.Equal(t, expected, resumed.Spec)
 			require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
 			require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+			require.Equal(t, title.Value, resumed.Metadata.Annotations[resource.SessionTitleAnnotation])
 			if kind == "claude" {
+				afterResume := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: "after resume"}
+				done := liveConfigAsync(t, c, ref, afterResume)
+				liveTitleCall(t, peer, afterResume.Value).Respond(nil)
+				require.NoError(t, liveConfigResult(t, done).err)
+				var saved resource.Session
+				require.NoError(t, c.GetSession(fixture.Context(t), ref, &saved))
+				require.Equal(t, afterResume.Value, saved.Metadata.Annotations[resource.SessionTitleAnnotation])
+				require.Equal(t, resumed.Metadata.Generation, saved.Metadata.Generation)
+				require.Equal(t, resumed.Status.AppliedGeneration, saved.Status.AppliedGeneration)
 				for _, config := range []*runtime.InitialSessionConfig{created.Spec.Config, &expectedConfig} {
 					select {
 					case args := <-peer.Opened:

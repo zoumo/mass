@@ -109,7 +109,7 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 
 ## Session 标题写入能力
 
-可选的 `SessionTitleDriver` 对原在线附着写入显示标题。Codex Driver 调用该 SDK Session 的可选 `TitleSetter`，由 SDK 向 `thread/name/set` 传入相同的 `threadId` 和标题 `name`。不支持时返回 `unsupported`，不使用 prompt 代替。
+可选的 `SessionTitleDriver` 对原在线附着写入显示标题。Codex 和 Claude Driver 调用该 SDK Session 的可选 `TitleSetter`。原生方法和身份边界见 [SDK 标题合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#设置原生标题)。不支持时返回 `unsupported`，不使用 prompt 代替。
 
 Driver 保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
 
