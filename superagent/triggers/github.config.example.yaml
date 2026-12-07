@@ -9,6 +9,7 @@ pollIntervalSeconds: 60
 # every repository accessible to the GitHub account.
 repos:
   - repo: example-org/example-sdk
+    replyEnabled: false
     prompt: |
       Report changes that affect callers of the SDK.
   - repo: example-org/example-app

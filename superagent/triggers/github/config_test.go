@@ -26,6 +26,7 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	repo, accepted := loaded.repository("any/repo")
 	require.True(t, accepted)
 	require.Equal(t, "any/repo", repo.Repository)
+	require.False(t, repo.ReplyEnabled)
 
 	const composed = "http://127.0.0.1:8081"
 	const full = "pollIntervalSeconds: 120\nrepos:\n  - repo: Example/Demo\n    prompt: |-\n      第一行\n      第二行\n"
@@ -36,6 +37,10 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	require.Equal(t, []githubRepository{{Repository: "example/demo", Prompt: "第一行\n第二行"}}, loaded.Repositories)
 	_, accepted = loaded.repository("other/repo")
 	require.False(t, accepted)
+
+	loaded, err = loadGitHubConfig(path, strings.NewReader(auth+"repos: [{repo: Example/Demo, replyEnabled: true}, {repo: example/other}]"), composed)
+	require.NoError(t, err)
+	require.Equal(t, []githubRepository{{Repository: "example/demo", ReplyEnabled: true}, {Repository: "example/other"}}, loaded.Repositories)
 
 	for _, config := range []string{
 		full + "  - repo: example/DEMO\n",

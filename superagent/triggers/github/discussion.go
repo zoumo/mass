@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -161,7 +163,7 @@ func readGitHubInlineComments(ctx context.Context, api *githubAPI, repo string, 
 	return comments, nil
 }
 
-func githubCommentObservations(repo string, expectedNumber int, scope *githubStreamState, objectType string, comments []githubComment) ([]githubObservation, error) {
+func githubCommentObservations(repo string, expectedNumber int, scope *githubStreamState, objectType string, comments []githubComment, suppress func(*githubComment) bool) ([]githubObservation, error) {
 	byID := make(map[int64]githubComment, len(comments))
 	for _, comment := range comments {
 		if comment.ID <= 0 || comment.CreatedAt.IsZero() || comment.UpdatedAt.Before(comment.CreatedAt) {
@@ -188,6 +190,10 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 		}
 		data := githubBodyDigest(comment.Body)
 		if known && string(data) == string(previous.Data) && comment.UpdatedAt.Equal(previous.UpdatedAt) {
+			continue
+		}
+		if suppress != nil && suppress(&comment) {
+			observations = append(observations, githubObservation{Key: key, Data: data, UpdatedAt: comment.UpdatedAt, SnapshotOnly: true})
 			continue
 		}
 		kind := ""
@@ -222,6 +228,52 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 	}
 	githubSortObservations(observations)
 	return observations, nil
+}
+
+func suppressGitHubMainComment(ctx context.Context, api *githubAPI, repo, accountID string, comment *githubComment) bool {
+	if comment.User == nil {
+		return false
+	}
+	if comment.User.Type == "User" && comment.User.User.DatabaseID <= 0 {
+		authorID := api.issueCommentAuthorID(ctx, repo, comment.ID)
+		if authorID == 0 {
+			return true
+		}
+		author := *comment.User
+		author.User.DatabaseID = authorID
+		comment.User = &author
+	}
+	return strconv.FormatInt(comment.User.User.DatabaseID, 10) == accountID
+}
+
+func (a *githubAPI) issueCommentAuthorID(ctx context.Context, repo string, commentID int64) int64 {
+	if time.Now().Before(a.pauseUntil) {
+		return 0
+	}
+	endpoint := fmt.Sprintf("%s/repos/%s/issues/comments/%d", a.origin, repo, commentID)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
+	if err != nil {
+		return 0
+	}
+	response, err := a.http.Do(request)
+	if err != nil {
+		return 0
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return 0
+	}
+	var comment struct {
+		ID   int64 `json:"id"`
+		User struct {
+			ID int64 `json:"id"`
+		} `json:"user"`
+	}
+	body, err := io.ReadAll(response.Body)
+	if err != nil || json.Unmarshal(body, &comment) != nil || comment.ID != commentID || comment.User.ID <= 0 {
+		return 0
+	}
+	return comment.User.ID
 }
 
 func githubBodyDigest(body string) json.RawMessage {

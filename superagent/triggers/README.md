@@ -162,6 +162,17 @@ One notification can yield several changes after the Trigger reads the object
 and discussion. It can recover only the history GitHub exposes. It leaves read
 status and the inbox unchanged.
 
+`replyEnabled` defaults to `false`. Set it to `true` on a `repos` entry to let
+new Issue, PR, and main discussion comment messages carry a reply target.
+Omitting `repos` does not enable replies. Inline review, Actions, and existing
+messages do not get reply targets. Enabling replies does not send a comment on
+its own.
+
+Use a dedicated GitHub account for reply-enabled repositories. The Trigger
+records but does not publish main discussion comments by that account, even
+if its login changes. In these repositories, a notification without an
+observable object or discussion change does not create a message.
+
 If Core rejects a submission with a non-retryable `conflict` or
 `invalid_argument`, the Trigger logs `github_message_rejected` and continues
 with the next message from that repository. To inspect retained rejections in
