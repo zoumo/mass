@@ -163,7 +163,7 @@ func readGitHubInlineComments(ctx context.Context, api *githubAPI, repo string, 
 	return comments, nil
 }
 
-func githubCommentObservations(repo string, expectedNumber int, scope *githubStreamState, objectType string, comments []githubComment, suppress func(*githubComment) bool) ([]githubObservation, error) {
+func githubCommentObservations(repo string, expectedNumber int, scope *githubStreamState, objectType string, comments []githubComment, suppress func(*githubComment) (bool, error)) ([]githubObservation, error) {
 	byID := make(map[int64]githubComment, len(comments))
 	for _, comment := range comments {
 		if comment.ID <= 0 || comment.CreatedAt.IsZero() || comment.UpdatedAt.Before(comment.CreatedAt) {
@@ -192,9 +192,15 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 		if known && string(data) == string(previous.Data) && comment.UpdatedAt.Equal(previous.UpdatedAt) {
 			continue
 		}
-		if suppress != nil && suppress(&comment) {
-			observations = append(observations, githubObservation{Key: key, Data: data, UpdatedAt: comment.UpdatedAt, SnapshotOnly: true})
-			continue
+		if suppress != nil {
+			echo, err := suppress(&comment)
+			if err != nil {
+				return nil, err
+			}
+			if echo {
+				observations = append(observations, githubObservation{Key: key, Data: data, UpdatedAt: comment.UpdatedAt, SnapshotOnly: true})
+				continue
+			}
 		}
 		kind := ""
 		if !known && !comment.CreatedAt.Before(scope.EnabledAt) {
@@ -230,20 +236,20 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 	return observations, nil
 }
 
-func suppressGitHubMainComment(ctx context.Context, api *githubAPI, repo, accountID string, comment *githubComment) bool {
+func suppressGitHubMainComment(ctx context.Context, api *githubAPI, repo, accountID string, comment *githubComment) (bool, error) {
 	if comment.User == nil {
-		return false
+		return false, nil
 	}
 	if comment.User.Type == "User" && comment.User.User.DatabaseID <= 0 {
 		authorID := api.issueCommentAuthorID(ctx, repo, comment.ID)
 		if authorID == 0 {
-			return true
+			return false, errors.New("github_comment_author_unconfirmed")
 		}
 		author := *comment.User
 		author.User.DatabaseID = authorID
 		comment.User = &author
 	}
-	return strconv.FormatInt(comment.User.User.DatabaseID, 10) == accountID
+	return strconv.FormatInt(comment.User.User.DatabaseID, 10) == accountID, nil
 }
 
 func (a *githubAPI) issueCommentAuthorID(ctx context.Context, repo string, commentID int64) int64 {

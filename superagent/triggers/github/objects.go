@@ -329,19 +329,22 @@ func readGitHubNotifiedDiscussion(ctx context.Context, api *githubAPI, repo stri
 		}
 	}
 
-	var suppress func(*githubComment) bool
+	var suppress func(*githubComment) (bool, error)
 	if echoAccountID != "" {
-		suppress = func(comment *githubComment) bool {
+		suppress = func(comment *githubComment) (bool, error) {
 			return suppressGitHubMainComment(ctx, api, repo, echoAccountID, comment)
 		}
 	}
 	items, err := githubCommentObservations(repo, notice.Number, stream, "issue_comment", comments, suppress)
+	if err != nil {
+		return nil, err
+	}
 	for i := range items {
 		if items[i].Kind != "" {
 			items[i].ReplyTarget = target
 		}
 	}
-	return slices.Concat(items, reviews, inlineItems), err
+	return slices.Concat(items, reviews, inlineItems), nil
 }
 
 func githubHistoricalDiscussion(discussion []githubObservation) string {

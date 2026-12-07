@@ -19,7 +19,6 @@ import (
 
 const (
 	githubOutboxScanInterval = time.Second
-	githubOutboxReadTimeout  = 15 * time.Second
 	githubOutboxBudget       = 24 * time.Hour
 	githubOutboxMarkerPrefix = "mass-superagent:outbox:"
 	githubOutboxUnknownCode  = "github_comment_outcome_unknown"
@@ -228,8 +227,7 @@ func githubDefinitiveRejection(err error) bool {
 }
 
 func (t *githubTrigger) lookupOutbox(ctx context.Context, id string, evidence githubOutboxEvidence) (githubOutboxComment, error, error) {
-	timeout := min(githubOutboxReadTimeout, time.Until(evidence.StartedAt.Add(githubOutboxBudget)))
-	read, cancel := context.WithTimeout(ctx, timeout)
+	read, cancel := context.WithDeadline(ctx, evidence.StartedAt.Add(githubOutboxBudget))
 	defer cancel()
 	before := t.api.pauseUntil
 	err := t.api.verifyOutboxTarget(read, evidence.Target)
