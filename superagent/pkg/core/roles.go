@@ -217,7 +217,7 @@ func projection(kind string, b *SessionBinding) string {
 		return `json_patch(issues.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
  WHERE st.id=json_extract(issues.body,'$.cancellation.sessionBindingId')),'{}'))`
 	case "session-bindings":
-		return `CASE WHEN role<>'ticket' THEN body ELSE json_set(body,
+		return `CASE WHEN role='issue' THEN json_remove(body,'$.issueOwnerResume') WHEN role<>'ticket' THEN body ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
  '$.reminderScheduled',json(CASE WHEN json_extract(body,'$.reminderEventId') IS NULL THEN 'false' ELSE 'true' END),
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -65,8 +66,45 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 
 	// Reattach the original Session in MASS so that it has an owner to release.
 	require.NoError(t, mass.ResumeSession(t.Context(), ref, nil))
+	require.Eventually(t, func() bool {
+		var session resource.Session
+		err := mass.GetSession(t.Context(), ref, &session)
+		return err == nil && session.Status.State == "idle"
+	}, 5*time.Second, 25*time.Millisecond)
+	atIdle := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
+		return current.NextAttemptAt > atIdle.NextAttemptAt
+	}, 5*time.Second, 25*time.Millisecond)
+	require.Equal(t, "blocked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID).State)
+
+	idle := make(chan func(), 2)
+	peer.resumeIdle.Store(issue.SessionID, idle)
 	closeReleasedIssueSession(t, mass, issue)
 	t.Logf("MASS confirmed release of the original Session %s while Core binding %s was blocked", issue.SessionID, issue.ID)
+
+	var publishIdle func()
+	select {
+	case publishIdle = <-idle:
+	case <-time.After(8 * time.Second):
+		t.Fatal("Core did not ask MASS to resume the released Session")
+	}
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		var session resource.Session
+		err := mass.GetSession(t.Context(), ref, &session)
+		assert.NoError(collect, err)
+		assert.EqualValues(collect, "unknown", session.Status.State)
+		assert.NotZero(collect, session.Status.AppliedGeneration)
+	}, 5*time.Second, 25*time.Millisecond)
+	atResume := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
+		return current.NextAttemptAt > atResume.NextAttemptAt
+	}, 6*time.Second, 25*time.Millisecond)
+	pending := corefixture.ReadRecord[map[string]any](t, p, "session-bindings/"+issue.ID)
+	require.Equal(t, "blocked", pending["state"])
+	require.NotContains(t, pending, "issueOwnerResume")
+	publishIdle()
 
 	recovered := corefixture.WaitBinding(t, p, "issue", issue.OwnerID, "ready")
 	require.Equal(t, issue.ID, recovered.ID)
@@ -80,6 +118,7 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 	status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, chat+"/history", "", nil)
 	require.Equal(t, http.StatusOK, status)
 	require.Contains(t, string(data), history)
+	require.Empty(t, idle, "there must be no second native resume after delaying the idle observation")
 }
 
 // Closing with an attached owner is what provides release evidence.
