@@ -1,0 +1,47 @@
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 59,296,349,490
+superagent/triggers/github/config.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 33-37,75-76
+  s_4c10b16f9787e0::t_c9d041a03aed18 77
+superagent/triggers/github/outbox_test.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 109
+superagent/triggers/tests/componentintegration/github/wire_test.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 22
+superagent/compose.example.yaml
+  s_4c10b16f9787e0::t_61dbd4722423a2 71-72,75
+superagent/triggers/github/config_test.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 29,37,68-109
+  s_4c10b16f9787e0::t_bdd0d6683abd40 110-112
+superagent/triggers/tests/componentintegration/github/reply_target_process_test.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 163
+superagent/triggers/README.md
+  s_4c10b16f9787e0::t_d1c633ad4c470b 131-132,166-176
+cmd/superagent/subcommand/compose_test.go
+  s_4c10b16f9787e0::t_61dbd4722423a2 87-107
+superagent/triggers/github/outbox.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 182
+superagent/triggers/github/run.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 130
+superagent/triggers/github.config.example.yaml
+  s_4c10b16f9787e0::t_d1c633ad4c470b 9-10,16
+superagent/triggers/tests/componentintegration/github/process_test.go
+  s_4c10b16f9787e0::t_4fe2bc4fe14ba0 253
+superagent/triggers/github/objects.go
+  s_4c10b16f9787e0::t_d1c633ad4c470b 294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7e39fc90b7da9b04f65678e6e4a26ecf6c18f62d",
+  "prompts": {},
+  "sessions": {
+    "s_4c10b16f9787e0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a251cd-42b2-7eb1-ac9e-f55e5fdc5fdb",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
