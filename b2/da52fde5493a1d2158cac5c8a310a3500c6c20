@@ -1,0 +1,21 @@
+superagent/triggers/github/outbox.go
+  s_48c721cc1cfd64::t_c06d9ae351475d 232-233
+superagent/triggers/github/outbox_test.go
+  s_48c721cc1cfd64::t_0207b5f77920b6 10,28,41,50-51,58-61,141-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b2da52fde5493a1d2158cac5c8a310a3500c6c20",
+  "prompts": {},
+  "sessions": {
+    "s_48c721cc1cfd64": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25141-7997-70a0-9677-bcc46e6ea4d1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
