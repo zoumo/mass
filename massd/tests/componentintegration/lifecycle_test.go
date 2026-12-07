@@ -332,7 +332,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	// dynamic caller UUID while preserving every retained baseline frame.
 	bin := filepath.Join(t.TempDir(), "claude-linked-replay")
 	linkFixture(t, bin, "claude-linked-replay")
-	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "scenario": path, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
+	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: spec})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
@@ -345,7 +345,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
 	require.NotEmpty(t, history.Events)
-	spec.Config = runtime.Config{"executable": bin, "scenario": resumePath, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}
+	spec.Config = runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}
 	_, err = svc.UpdateRuntime("agent", spec)
 	require.NoError(t, err)
 	_, err = svc.StopRuntime(fixture.Context(t), "agent")

@@ -70,6 +70,7 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	if item.Control != nil || e.Replay != nil || !l.source.SameRun(e.Source()) {
 		return entry
 	}
+	s.captureContextUsageLocked(l, e)
 	switch payload := e.Payload().(type) {
 	case events.StateUpdate, events.ToolChunk, events.ToolCall, events.ToolResult, events.InteractionClosed:
 	case events.InteractionRequested:

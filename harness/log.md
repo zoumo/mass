@@ -2,6 +2,8 @@
 
 ## 2026-12-07
 
+- **v0.3.19** [Session 上下文快照](modules/service/session.md#上下文快照)在 `SessionStatus.contextUsage` 保存当前绑定最近一次实时 `context` 观测。`session.get` 按本地绑定返回 `fresh` 或 `stale`，关闭、stream EOF、重启和换绑后保留原读数与观测时间但不声称仍新鲜。`turn`、`totals` 和费用不持久化。[TypeSpec](modules/service/models.tsp)直接复用 SDK `ContextUsage`。
+
 - **v0.3.18** [Session close](modules/service/session.md#session-close)增加可选 `SessionClosePrecondition.resourceVersion`。Service 在同一 Session 操作顺序内核对最新持久版本；不匹配返回 conflict 且不关闭已被重新接管的 Session。省略保持既有行为，并同步 [JSON-RPC](bindings/jsonrpc.md#方法与寻址)。
 
 - **v0.3.17** [Session 恢复失败](modules/service/session.md#恢复失败)通过现有 `OperationError` 区分容量不足、Runtime 暂不可用、控制冲突和恢复材料缺失。`unknown` 下的缺件不证明旧控制已释放。保留成功形状、数值 JSON-RPC 错误码和已释放 `offline` 的缺件语义。

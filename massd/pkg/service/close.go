@@ -105,6 +105,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if l != nil {
 		l.closing = true
 		l.releasing = true
+		s.clearContextBindingLocked(l)
 	}
 	s.mu.Unlock()
 	if l == nil && pending == nil {
@@ -144,6 +145,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		if l != nil {
 			l.closing = true
 			l.releasing = true
+			s.clearContextBindingLocked(l)
 		}
 		s.mu.Unlock()
 		if l == nil {
@@ -199,7 +201,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		return r, err
 	}
 	s.mu.Lock()
-	retireLane(run, l)
+	s.retireLane(run, l)
 	if run.pending[key] == pending {
 		delete(run.pending, key)
 	}

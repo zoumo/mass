@@ -152,7 +152,7 @@ func TestTicket04DriverCloseWaitsForEventRouting(t *testing.T) {
 				factory = claude.Factory{RecoveryDir: t.TempDir()}
 			}
 			path, work := fixture.NativeScenario(t, kind, "ticket04-close-drain")
-			d, err := factory.New("test", runtime.Config{"executable": bin, "scenario": path})
+			d, err := factory.New("test", runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled})
 			require.NoError(t, err)
 			stream, err := d.Events()
 			require.NoError(t, err)

@@ -302,7 +302,15 @@ func pendingNativeRestore(t *testing.T, mode string) {
 		assert.NoError(t, svc.Shutdown(cleanup))
 	})
 	configDir := filepath.Join(dir, "claude-config")
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "pending"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"MASS_PENDING_RESTORE_PEER": dir, "CLAUDE_CONFIG_DIR": configDir})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{
+		Metadata: resource.Metadata{Name: "pending"},
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+			"executable":      peer,
+			"envPolicy":       "replace",
+			"env":             testpeer.RuntimeEnv(map[string]string{"MASS_PENDING_RESTORE_PEER": dir, "CLAUDE_CONFIG_DIR": configDir}),
+			"contextSampling": runtime.ContextSamplingDisabled,
+		}},
+	})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

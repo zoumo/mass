@@ -152,6 +152,8 @@ type lane struct {
 	idlePrompt             promptIdleFence
 	idleChangeReceived     uint64 // newest queued state or pending-work change
 	idleChangeApplied      uint64 // newest such change reflected in this lane
+	contextBindingOrder    uint64 // protected by Service.mu
+	contextSequence        uint64 // protected by Service.mu
 }
 type InteractionPolicy func(events.InteractionRequested) (map[string]any, bool)
 
@@ -181,6 +183,15 @@ type Service struct {
 	clock              Clock
 	telemetry          serviceTelemetry
 
+	contextMu                 sync.Mutex
+	contextCommitMu           sync.Mutex
+	contextBindings           map[string]contextBinding
+	nextContextBindingOrder   uint64
+	contextProjections        chan contextObservation
+	contextProjectionStop     chan struct{}
+	contextProjectionDone     chan struct{}
+	contextProjectionStopOnce sync.Once
+
 	stopHistoryRetry chan struct{}
 }
 
@@ -207,9 +218,14 @@ func NewWithOptions(meta metastore.MetaStore, history EventStore, registry *runt
 		idleTimeout:   options.SessionIdleTimeout,
 		clock:         clock,
 
-		stopHistoryRetry: make(chan struct{}),
+		contextBindings:       map[string]contextBinding{},
+		contextProjections:    make(chan contextObservation, queueCapacity),
+		contextProjectionStop: make(chan struct{}),
+		contextProjectionDone: make(chan struct{}),
+		stopHistoryRetry:      make(chan struct{}),
 	}
 	s.configureTelemetry(options)
+	go s.runContextProjection()
 	return s
 }
 
@@ -614,6 +630,9 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
+			if !abandoned {
+				s.bindContextLocked(run, l)
+			}
 			for _, e := range op.events {
 				if !native.Source.SameRun(e.Route().Source) {
 					l.err = errors.New("creation event source mismatch")
@@ -673,6 +692,9 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 	r, err := s.meta.GetSession(ref)
 	if err == nil {
 		err = resource.ValidateSessionID(r.Status.SessionID)
+	}
+	if err == nil {
+		r = s.contextUsageForRead(r)
 	}
 	return r, err
 }
@@ -762,6 +784,7 @@ func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error
 
 func (s *Service) consume(ctx context.Context, run *runBinding, stream events.Stream) {
 	defer close(run.done)
+	defer s.clearRunContextBindings(run)
 	for {
 		e, err := stream.Next(ctx)
 		if err != nil {
@@ -835,6 +858,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
 				l.source = route.Source.WithWork("")
 				l.load.bound = true
+				s.bindContextLocked(run, l)
 			}
 		}
 		if !oldSource && !l.source.SameRun(route.Source) || route.Namespace != l.session.Metadata.Namespace || route.SessionName != l.session.Metadata.Name {
@@ -849,6 +873,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		if len(l.queue) >= queueCapacity && !l.overloaded && !l.closing && !oldSource {
 			l.overloaded = true
 			l.closing = true
+			s.clearContextBindingLocked(l)
 			l.err = runtime.Exhausted(sessionDeliveryOverloaded)
 			diagnostic, diagnosticErr := events.NewEvent(events.EventBase{
 				EventID: uuid.NewString(), Namespace: route.Namespace, SessionName: route.SessionName,
@@ -1136,7 +1161,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	for _, b := range broadcasts {
 		result = errors.Join(result, b.Close())
 	}
-	return result
+	return errors.Join(result, s.stopContextProjection())
 }
 
 // Cancel targets the original lane and remains available during drain. A receipt
@@ -1293,6 +1318,7 @@ func (s *Service) ReconcileDelivery(ctx context.Context, name string) error {
 func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane) error {
 	s.mu.Lock()
 	l.closing = true
+	s.clearContextBindingLocked(l)
 	s.mu.Unlock()
 	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	if _, err := s.sessionStatus(ref, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
@@ -1308,7 +1334,7 @@ func (s *Service) settleAbandoned(ctx context.Context, run *runBinding, l *lane)
 		return err
 	}
 	s.mu.Lock()
-	retireLane(run, l)
+	s.retireLane(run, l)
 	s.mu.Unlock()
 	return nil
 }

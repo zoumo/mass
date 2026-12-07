@@ -1,0 +1,232 @@
+package service
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/resource"
+)
+
+func newContextCaptureLane(source events.Source) *lane {
+	return &lane{
+		session: resource.Session{
+			Metadata: resource.Metadata{UID: "uid-1", Namespace: "one", Name: "demo"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+			Status:   resource.SessionStatus{SessionID: "native-1"},
+		},
+		source: source,
+	}
+}
+
+func contextCaptureEvent(t *testing.T, source events.Source, replay *events.ReplaySource) events.SessionEvent {
+	t.Helper()
+	used := int64(42)
+	event, err := events.NewEvent(events.EventBase{
+		EventID:     uuid.NewString(),
+		Namespace:   "one",
+		SessionName: "demo",
+		SessionID:   "native-1",
+		Time:        time.Now().UTC(),
+		Replay:      replay,
+	}, events.UsageUpdate{Context: &agent.ContextUsagePayload{
+		State:      agent.ContextUsageAvailable,
+		ObservedAt: time.Now().UTC(),
+		UsedTokens: &used,
+	}}, source)
+	require.NoError(t, err)
+	return event
+}
+
+func TestCaptureContextUsageRejectsReplayAndForeignSource(t *testing.T) {
+	source := events.NewSource()
+	l := newContextCaptureLane(source)
+	svc := &Service{
+		contextBindings:    map[string]contextBinding{},
+		contextProjections: make(chan contextObservation, 2),
+	}
+	svc.bindContextLocked(&runBinding{}, l)
+
+	svc.captureContextUsageLocked(l, contextCaptureEvent(t, source, &events.ReplaySource{LoadID: "load-1"}))
+	require.Empty(t, svc.contextProjections)
+
+	foreign := events.NewSource()
+	svc.captureContextUsageLocked(l, contextCaptureEvent(t, foreign, nil))
+	require.Empty(t, svc.contextProjections)
+
+	svc.captureContextUsageLocked(l, contextCaptureEvent(t, source.WithWork("work-1"), nil))
+	require.Len(t, svc.contextProjections, 1)
+	observation := <-svc.contextProjections
+	require.Equal(t, "native-1", observation.sessionID)
+	require.Equal(t, source.WithWork(""), observation.source)
+	require.Equal(t, uint64(1), observation.sequence)
+}
+
+type fenceMetaStore struct {
+	metastore.MetaStore
+	session resource.Session
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+	updates atomic.Int32
+}
+
+func (s *fenceMetaStore) GetSession(resource.SessionRef) (resource.Session, error) {
+	return s.session, nil
+}
+
+func (s *fenceMetaStore) UpdateSession(r resource.Session) (resource.Session, error) {
+	s.updates.Add(1)
+	s.once.Do(func() {
+		close(s.entered)
+		<-s.release
+	})
+	return r, nil
+}
+
+func newFenceService(t *testing.T) (*Service, *lane, *fenceMetaStore, contextObservation) {
+	t.Helper()
+	source := events.NewSource()
+	l := newContextCaptureLane(source)
+	meta := &fenceMetaStore{
+		session: l.session,
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	svc := &Service{meta: meta, contextBindings: map[string]contextBinding{}}
+	svc.bindContextLocked(&runBinding{}, l)
+	used := int64(120)
+	observation := contextObservation{
+		uid:          l.session.Metadata.UID,
+		namespace:    l.session.Metadata.Namespace,
+		sessionName:  l.session.Metadata.Name,
+		sessionID:    l.session.Status.SessionID,
+		runtimeName:  l.session.Spec.RuntimeRef,
+		source:       source.WithWork(""),
+		bindingOrder: l.contextBindingOrder,
+		sequence:     1,
+		payload: agent.ContextUsagePayload{
+			State:      agent.ContextUsageAvailable,
+			ObservedAt: time.Now().UTC(),
+			UsedTokens: &used,
+		},
+	}
+	return svc, l, meta, observation
+}
+
+func TestContextReattachmentWaitsForInflightCommit(t *testing.T) {
+	svc, l, meta, observation := newFenceService(t)
+	committed := make(chan struct{})
+	go func() {
+		svc.projectContextUsage(observation)
+		close(committed)
+	}()
+	select {
+	case <-meta.entered:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "projection did not enter the fenced write")
+	}
+
+	cleared := make(chan struct{})
+	go func() {
+		svc.clearContextBinding(l.session.Status.SessionID, l.session.Metadata.UID, l.session.Spec.RuntimeRef, l.source.WithWork(""), l.contextBindingOrder)
+		close(cleared)
+	}()
+	select {
+	case <-cleared:
+		require.FailNow(t, "unbind crossed the in-flight commit")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(meta.release)
+	select {
+	case <-cleared:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "unbind did not finish after the commit fence released")
+	}
+	<-committed
+	require.Equal(t, int32(1), meta.updates.Load())
+	_, bound := svc.contextBindings[l.session.Status.SessionID]
+	require.False(t, bound)
+	svc.projectContextUsage(observation)
+	require.Equal(t, int32(1), meta.updates.Load(), "old observation wrote after unbind")
+}
+
+func TestContextRebindWaitsForInflightCommit(t *testing.T) {
+	svc, l, meta, observation := newFenceService(t)
+	committed := make(chan struct{})
+	go func() {
+		svc.projectContextUsage(observation)
+		close(committed)
+	}()
+	select {
+	case <-meta.entered:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "projection did not enter the fenced write")
+	}
+
+	replacement := newContextCaptureLane(events.NewSource())
+	rebound := make(chan struct{})
+	go func() {
+		svc.bindContextLocked(&runBinding{}, replacement)
+		close(rebound)
+	}()
+	select {
+	case <-rebound:
+		require.FailNow(t, "rebind crossed the in-flight commit")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(meta.release)
+	select {
+	case <-rebound:
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "rebind did not finish after the commit fence released")
+	}
+	<-committed
+	require.Equal(t, l.contextBindingOrder+1, replacement.contextBindingOrder)
+	binding := svc.contextBindings[l.session.Status.SessionID]
+	require.Equal(t, replacement.contextBindingOrder, binding.order)
+	require.True(t, binding.source.SameRun(replacement.source.WithWork("")))
+	require.Nil(t, binding.snapshot)
+	svc.projectContextUsage(observation)
+	require.Equal(t, int32(1), meta.updates.Load(), "old observation wrote after rebind")
+}
+
+func TestSameContextUsageIdentity(t *testing.T) {
+	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	used, zero := int64(120), int64(0)
+	model := "synthetic-model"
+	base := func() *resource.ContextUsage {
+		return &resource.ContextUsage{
+			State:        resource.ContextUsageAvailable,
+			Freshness:    resource.ContextUsageFresh,
+			ObservedAt:   at,
+			UsedTokens:   &used,
+			WindowTokens: new(int64(1000)),
+			UsedPercent:  new(float64(12)),
+			Model:        &model,
+		}
+	}
+	require.True(t, sameContextUsage(base(), base()))
+	stale := base()
+	stale.Freshness = resource.ContextUsageStale
+	require.True(t, sameContextUsage(base(), stale))
+
+	differentTime := base()
+	differentTime.ObservedAt = at.Add(time.Nanosecond)
+	require.False(t, sameContextUsage(base(), differentTime))
+
+	zeroRead := base()
+	zeroRead.UsedTokens = &zero
+	require.False(t, sameContextUsage(base(), zeroRead))
+
+	absentRead := base()
+	absentRead.UsedTokens = nil
+	require.False(t, sameContextUsage(base(), absentRead))
+}

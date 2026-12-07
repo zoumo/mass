@@ -42,6 +42,32 @@ type SessionSpec struct {
 	RuntimeRef string `json:"runtimeRef"`
 }
 
+type ContextUsageState string
+
+const (
+	ContextUsageAvailable ContextUsageState = "available"
+	ContextUsageUnknown   ContextUsageState = "unknown"
+)
+
+type ContextUsageFreshness string
+
+const (
+	ContextUsageFresh ContextUsageFreshness = "fresh"
+	ContextUsageStale ContextUsageFreshness = "stale"
+)
+
+// ContextUsage is the latest context observation saved for a Session. The
+// observation belongs to native context, not to this turn or cumulative usage.
+type ContextUsage struct {
+	State        ContextUsageState     `json:"state" enum:"available,unknown"`
+	Freshness    ContextUsageFreshness `json:"freshness" enum:"fresh,stale"`
+	ObservedAt   time.Time             `json:"observedAt"`
+	UsedTokens   *int64                `json:"usedTokens,omitempty"`
+	WindowTokens *int64                `json:"windowTokens,omitempty"`
+	UsedPercent  *float64              `json:"usedPercent,omitempty"`
+	Model        *string               `json:"model,omitempty"`
+}
+
 const (
 	SessionReasonOwnerReleased   = "session_owner_released"
 	SessionReasonRecoveryMissing = "session_recovery_missing"
@@ -56,6 +82,7 @@ type SessionStatus struct {
 	RuntimeGeneration uint64                `json:"runtimeGeneration,omitempty"`
 	Capabilities      *agent.Capabilities   `json:"capabilities,omitempty"`
 	EffectiveTools    *agent.EffectiveTools `json:"effectiveTools,omitempty"`
+	ContextUsage      *ContextUsage         `json:"contextUsage,omitempty"`
 }
 
 // MarshalJSON gives the SDK tool result its public wire names. The standard
