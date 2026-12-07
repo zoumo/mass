@@ -1,0 +1,59 @@
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_f42751900ab6f8::t_cd9e675286dce7 19-20,24-25,57-59,61-67,75-78,88-90,100-104,108,110-115,171,174,183
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 13,216-225,227,255,262,268-269,276,293,312,321
+superagent/pkg/core/http_api_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 15,24-33,48,65,71-72,88-96,102-109
+superagent/triggers/internal/triggertest/core.go
+  s_f42751900ab6f8::t_cd9e675286dce7 17-18,22-23,112,200-233,245
+superagent/pkg/core/mcp_admission.go
+  s_f42751900ab6f8::t_cd9e675286dce7 1-126
+superagent/internal/corefixture/mcp_process.go
+  s_f42751900ab6f8::t_cd9e675286dce7 17-23,52-55,60,74-77,82-126
+  s_f42751900ab6f8::t_80cec1e9d8287a 127-128
+superagent/pkg/core/mcp.go
+  s_f42751900ab6f8::t_cd9e675286dce7 18-21,26,33-35,37-38,40-41,43
+superagent/pkg/core/mcp_http_logs.go
+  s_f42751900ab6f8::t_cd9e675286dce7 30,141,144
+superagent/pkg/core/http_api.go
+  s_f42751900ab6f8::t_cd9e675286dce7 109-115,122-123
+superagent/pkg/core/mcp_http.go
+  s_f42751900ab6f8::t_cd9e675286dce7 7,27,100-106,108,112-113,115,145,148-150,157-172,183-193,210,216-218,220-222,224-227,229-230,239,245-260,290,324,328
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 590-593,597
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_f42751900ab6f8::t_cd9e675286dce7 76
+superagent/docs/role-mcp.md
+  s_f42751900ab6f8::t_cd9e675286dce7 69-82,90,92-94
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 180,207-213,221,439
+superagent/tests/componentintegration/core/work_process_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 449
+superagent/tests/componentintegration/core/mcp_process_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 13,15,19,22-27,30-31,33-34,37
+superagent/web/tests/readonly.spec.ts
+  s_f42751900ab6f8::t_cd9e675286dce7 114-125
+superagent/pkg/core/mcp_http_test.go
+  s_f42751900ab6f8::t_cd9e675286dce7 1-266
+superagent/openapi.json
+  s_f42751900ab6f8::t_cd9e675286dce7 1417-1418,12103-12122,12186-12198,12231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7629449395508f6e0cf6368c7f48301739ac682a",
+  "prompts": {},
+  "sessions": {
+    "s_f42751900ab6f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e6a-81ff-7722-8d33-021c98453c2e",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cd9e675286dce7": 9
+  }
+}
