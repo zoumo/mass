@@ -1,0 +1,22 @@
+massd/pkg/runtime/codex/driver.go
+  s_c80b7cb316d3e8::t_63cc4dd61d93d6 519,522-525
+massd/pkg/runtime/codex/cancel_test.go
+  s_c80b7cb316d3e8::t_b690c5bb620628 18-23
+  s_c80b7cb316d3e8::t_8d61c5405d453e 1-17,24-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b422110ad103e97c1878b96b5904a3f6ad82864",
+  "prompts": {},
+  "sessions": {
+    "s_c80b7cb316d3e8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fcb-d814-7352-b57f-f7bd2c425e36",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
