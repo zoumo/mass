@@ -229,6 +229,8 @@ func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem
 		return nil
 	case page.comment.ID > 0:
 		return t.confirmOutbox(ctx, item, intent, page.comment)
+	case time.Now().Before(t.api.pauseUntil):
+		t.settleOutbox(ctx, item, "retryable_failure", errGitHubRateLimited.Error())
 	default:
 		return t.sendOutbox(ctx, item, intent, body)
 	}

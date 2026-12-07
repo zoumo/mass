@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,7 +25,7 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 		allow                                string
 		parent, post                         int
 		phase                                githubOutboxPhase
-		cancel                               bool
+		cancel, limitOnFinalParent           bool
 	}{
 		{name: "no repository grants", outcome: "permanent_failure", code: "github_reply_disabled"},
 		{name: "not in repository grants", allow: "demo/other", outcome: "permanent_failure", code: "github_reply_disabled"},
@@ -37,6 +38,7 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 		{name: "parent redirect", allow: "demo/project", parent: http.StatusMovedPermanently, outcome: "permanent_failure", code: "github_http_301"},
 		{name: "parent replaced", allow: "demo/project", parent: http.StatusOK, outcome: "permanent_failure", code: "github_reply_target_changed"},
 		{name: "parent timeout", allow: "demo/project", parent: http.StatusGatewayTimeout, outcome: "retryable_failure", code: "github_http_504"},
+		{name: "final parent exhausts quota", allow: "demo/project", limitOnFinalParent: true, outcome: "retryable_failure", code: "github_rate_limited"},
 		{name: "POST redirect", allow: "demo/project", post: http.StatusTemporaryRedirect, outcome: "permanent_failure", code: "github_http_307", phase: githubOutboxRejected},
 		{name: "POST forbidden", allow: "demo/project", post: http.StatusForbidden, outcome: "permanent_failure", code: "github_http_403", phase: githubOutboxRejected},
 		{name: "POST 5xx", allow: "demo/project", post: http.StatusBadGateway, outcome: "unknown", code: githubOutboxUnknownCode, phase: githubOutboxUnknown},
@@ -45,13 +47,18 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls atomic.Int32
+			var parentCalls, calls atomic.Int32
+			reset := time.Now().Add(5 * time.Minute).Unix()
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/repos/demo/project/issues/42":
 					w.Header().Set("Location", "/redirected")
+					if tc.limitOnFinalParent && parentCalls.Add(1) == 2 {
+						w.Header().Set("X-RateLimit-Remaining", "0")
+						w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(reset, 10))
+					}
 					if tc.parent != 0 {
 						w.WriteHeader(tc.parent)
 						_, _ = io.WriteString(w, `{"id":456,"number":42}`)
@@ -129,9 +136,16 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 			require.NoError(t, adapter.deliverOutbox(ctx, item))
 			require.Len(t, writes, 1)
 			command := <-writes
-			require.Equal(t, githubOutboxResult{Expected: githubOutboxState{Status: "pending"}, Outcome: tc.outcome, ErrorCode: tc.code}, command)
 			evidence, err := store.outboxEvidence(item.ID)
 			require.NoError(t, err)
+			if tc.limitOnFinalParent {
+				require.EqualValues(t, 2, parentCalls.Load())
+				pause, err := store.rateLimit()
+				require.NoError(t, err)
+				require.True(t, pause.Equal(time.Unix(reset, 0)))
+				require.Empty(t, evidence)
+			}
+			require.Equal(t, githubOutboxResult{Expected: githubOutboxState{Status: "pending"}, Outcome: tc.outcome, ErrorCode: tc.code}, command)
 			require.Equal(t, tc.phase, evidence.Phase)
 			if tc.post == 0 {
 				require.Zero(t, calls.Load())
