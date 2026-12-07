@@ -4,6 +4,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -119,6 +121,44 @@ func (m *roleMCP) discover() json.RawMessage {
 	return binding
 }
 
+func (m *roleMCP) discoverVersions() []string {
+	var response struct {
+		SupportedVersions []string
+	}
+	m.request("server/discover", nil, &response)
+	if !slices.Contains(response.SupportedVersions, roleMCPVersion) {
+		check(fmt.Errorf("native HTTP MCP discovery returned versions %q", response.SupportedVersions))
+	}
+	return response.SupportedVersions
+}
+
+func credentialFingerprint(headers map[string]string) string {
+	sum := sha256.Sum256([]byte(os.ExpandEnv(headers["Authorization"])))
+	return hex.EncodeToString(sum[:])
+}
+
+func (m *roleMCP) cuaEvidence() map[string]any {
+	versions := m.discoverVersions()
+	var response struct {
+		IsError           bool
+		StructuredContent json.RawMessage
+	}
+	m.request("tools/call", map[string]any{
+		"name": "list_computers", "arguments": map[string]any{},
+	}, &response)
+	if response.IsError || len(response.StructuredContent) == 0 {
+		check(fmt.Errorf("native HTTP MCP list_computers failed: %s", response.StructuredContent))
+	}
+	endpoint, err := url.Parse(m.server.URL)
+	check(err)
+	return map[string]any{
+		"server": "cua-mcp", "mcpUrl": m.server.URL, "mcpPath": endpoint.Path,
+		"protocolVersion": roleMCPVersion, "supportedVersions": versions,
+		"tool": "list_computers", "credentialSha256": credentialFingerprint(m.server.Headers),
+		"structuredContent": response.StructuredContent,
+	}
+}
+
 func toolResult[T any](m *roleMCP, tool string, args any) T {
 	var response struct {
 		IsError           bool
@@ -149,12 +189,16 @@ func main() {
 		Servers map[string]mcpServer `json:"mcpServers"`
 	}
 	questionsDisabled := false
+	resumed := false
 	for _, arg := range args {
 		if raw, ok := strings.CutPrefix(arg, "--mcp-config="); ok {
 			check(json.Unmarshal([]byte(raw), &config))
 		}
 		if tools, ok := strings.CutPrefix(arg, "--disallowedTools="); ok {
 			questionsDisabled = slices.Contains(strings.Split(tools, ","), "AskUserQuestion")
+		}
+		if strings.HasPrefix(arg, "--resume=") {
+			resumed = true
 		}
 	}
 	server := config.Servers["superagent"]
@@ -180,8 +224,20 @@ func main() {
 	log := json.NewEncoder(record)
 	check(log.Encode(map[string]any{
 		"method": "opened", "nativePid": native.Process.Pid, "binding": binding,
-		"questionsDisabled": questionsDisabled, "mcpPath": endpoint.Path, "tool": tool, "protocolVersion": roleMCPVersion,
+		"questionsDisabled": questionsDisabled, "mcpPath": endpoint.Path, "tool": tool,
+		"protocolVersion": roleMCPVersion, "resumed": resumed,
+		"credentialSha256": credentialFingerprint(server.Headers),
 	}))
+	if cua, ok := config.Servers["cua-mcp"]; ok {
+		evidence := (&roleMCP{
+			server: cua, client: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}},
+		}).cuaEvidence()
+		evidence["method"] = "cua_mcp"
+		evidence["nativePid"] = native.Process.Pid
+		evidence["binding"] = binding
+		evidence["resumed"] = resumed
+		check(log.Encode(evidence))
+	}
 	nativeErr := native.Wait()
 	check(log.Encode(map[string]any{"method": "released", "nativePid": native.Process.Pid, "binding": binding}))
 	check(record.Close())
