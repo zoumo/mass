@@ -1,0 +1,22 @@
+scripts/offline-test-private.mjs
+  s_f42751900ab6f8::t_966c7c6113ec46 85,89-90,107-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "28d9ac70fa99d09dc69f9ba230b030685c92c9b6",
+  "prompts": {},
+  "sessions": {
+    "s_f42751900ab6f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e6a-81ff-7722-8d33-021c98453c2e",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_966c7c6113ec46": 9
+  }
+}
