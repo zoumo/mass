@@ -1,0 +1,35 @@
+go.mod
+  s_da9390c4c9c7ce::t_dfe23495187479 25
+internal/recordingtest/versions.go
+  s_da9390c4c9c7ce::t_73b0092541aa7b 15
+internal/testpeer/build.go
+  s_da9390c4c9c7ce::t_73b0092541aa7b 17
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_da9390c4c9c7ce::t_c313615d809fd1 32-40,189-195,373-378
+go.sum
+  s_55d55db84d99e3::t_5991ea80a79fb7 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bb695d62acbd5ccaf208a1f5f33d4a03c1b2edd0",
+  "prompts": {},
+  "sessions": {
+    "s_55d55db84d99e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ecf-6215-7bd3-ac96-602a9a1a86cf",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_da9390c4c9c7ce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f06-36aa-7052-a966-26bd4b6df641",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
