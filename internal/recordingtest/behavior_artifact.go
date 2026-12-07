@@ -469,8 +469,12 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 		env["CLAUDE_CONFIG_DIR"] = filepath.Join(scratch, "config")
 		require.NoError(t, makePrivateDir(env["CLAUDE_CONFIG_DIR"]))
 	}
+	var permissionReceipt string
+	if plan.Provider == "codex" && strings.HasPrefix(plan.Case, "decision.") {
+		permissionReceipt = filepath.Join(scratch, "permission-receipt")
+	}
 	for _, phase := range phases {
-		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase])
+		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase], permissionReceipt)
 		if plan.observesClaudeEffort() {
 			programs[phase] = h.claudeEffortLauncher(sessions[phase], programs[phase])
 		}
@@ -483,6 +487,7 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 			installBehaviorClaudeHistory(t, filepath.Join(root, claudeBehaviorHistoryFile(phase)), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
 		}
 	})
+	driver.permissionReceipt = permissionReceipt
 	observed := driver.run()
 	require.Equal(t, index.Facts, observed)
 	for _, phase := range phases {
@@ -521,11 +526,14 @@ func (h *harness) claudeEffortLauncher(session, next string) string {
 	return launcher
 }
 
-func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, session string) string {
+func (h *harness) behaviorMockLauncher(plan behaviorPlan, project, material, session, permissionReceipt string) string {
 	t := h.t
 	t.Helper()
 	peer := filepath.Join(session, "mock-native")
 	script := "#!/bin/sh\nexec " + quote(h.peer) + " strict-mock " + quote(session) + " \"$@\"\n"
+	if permissionReceipt != "" {
+		script = "#!/bin/sh\nexec " + quote(h.peer) + " strict-permission-mock " + quote(session) + " " + quote(permissionReceipt) + " \"$@\"\n"
+	}
 	require.NoError(t, os.WriteFile(peer, []byte(script), 0o700))
 	if plan.Provider != "claude" {
 		return peer
