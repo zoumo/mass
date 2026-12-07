@@ -40,6 +40,8 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 		return comment
 	}
 	var selfLookup, externalLookup, unresolvedLookup atomic.Int32
+	var unresolvedStatus, lastUnresolvedStatus atomic.Int32
+	unresolvedStatus.Store(http.StatusServiceUnavailable)
 	upstream := githubFixtureHandler(t, func(w http.ResponseWriter, _ *http.Request) {
 		current := phase.Load()
 		notices := []githubNotification{}
@@ -77,7 +79,7 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 				items = append(items,
 					issueComment(803, "sender confirmed through REST", "renamed-sender", "", fresh),
 					issueComment(804, "external comment "+marker, "SENDER", "", fresh),
-					issueComment(805, "unresolved identity text", "unknown", "", fresh))
+					issueComment(805, "external comment awaiting author confirmation", "other-reviewer", "", fresh))
 			}
 			githubFixtureObject(w, q, map[string]any{"comments": githubFixturePage(items, "")})
 		case pullRepo, "/":
@@ -129,8 +131,13 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 			authorID = "444"
 		case "805":
 			unresolvedLookup.Add(1)
-			w.WriteHeader(http.StatusNotFound)
-			return
+			status := unresolvedStatus.Load()
+			lastUnresolvedStatus.Store(status)
+			if status != http.StatusOK {
+				w.WriteHeader(int(status))
+				return
+			}
+			authorID = "555"
 		default:
 			t.Errorf("unexpected GitHub identity lookup for %s", id)
 			w.WriteHeader(http.StatusBadRequest)
@@ -196,22 +203,43 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 	}
 	waitForReadback(1, 1)
 	waitForReadback(2, 1)
-	waitForReadback(3, 2)
+	phase.Store(3)
+	var lastAttempt time.Time
+	for _, status := range []int32{http.StatusServiceUnavailable, http.StatusNotFound} {
+		unresolvedStatus.Store(status)
+		triggertest.Wait(t, "unconfirmed author keeps the notice pending", func() bool {
+			repo := readGitHubStatus(t, statusURL).Repositories[issueRepo]
+			readback := repo.Streams["notification/100"]
+			if lastUnresolvedStatus.Load() != status || repo.PendingReadbacks != 1 ||
+				readback.LastError != "github_comment_author_unconfirmed" || !readback.NextAttemptAt.After(lastAttempt) {
+				return false
+			}
+			lastAttempt = readback.NextAttemptAt
+			return true
+		})
+		require.Len(t, triggertest.ReadMessages(t, f.Endpoint), 5)
+	}
+	unresolvedStatus.Store(http.StatusOK)
+	waitForReadback(3, 3)
+	require.Positive(t, selfLookup.Load())
+	require.Positive(t, externalLookup.Load())
+	require.GreaterOrEqual(t, unresolvedLookup.Load(), int32(3))
 	triggertest.Terminate(t, process)
+	selfReads, externalReads, recoveredReads := selfLookup.Load(), externalLookup.Load(), unresolvedLookup.Load()
 	process, statusURL = startGitHubFixture(t, fixture.URL, c)
 	previousReadbacks = 0
-	waitForReadback(4, 2)
-	require.EqualValues(t, 1, selfLookup.Load())
-	require.EqualValues(t, 1, externalLookup.Load())
-	require.EqualValues(t, 1, unresolvedLookup.Load())
+	waitForReadback(4, 3)
+	require.Equal(t, selfReads, selfLookup.Load())
+	require.Equal(t, externalReads, externalLookup.Load())
+	require.Equal(t, recoveredReads, unresolvedLookup.Load())
 
 	captureMu.Lock()
 	admissions := append([]coreclient.TriggerSubmission(nil), captures...)
 	captureMu.Unlock()
-	require.Len(t, admissions, 6)
+	require.Len(t, admissions, 7)
 	issueTarget := `{"version":1,"kind":"discussion_comment","repository":"demo/issues","subjectType":"issue","number":42,"subjectId":"9007199254740995"}`
 	prTarget := `{"version":1,"kind":"discussion_comment","repository":"demo/pulls","subjectType":"pull_request","number":42,"subjectId":"742"}`
-	targets := map[string]string{"9007199254740995": issueTarget, "804": issueTarget, "742": prTarget, "900": prTarget, "901": "", "642": ""}
+	targets := map[string]string{"9007199254740995": issueTarget, "804": issueTarget, "805": issueTarget, "742": prTarget, "900": prTarget, "901": "", "642": ""}
 	for _, admission := range admissions {
 		var meta map[string]any
 		require.NoError(t, json.Unmarshal(admission.Message.Meta, &meta))
@@ -228,12 +256,15 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 	}
 	require.Empty(t, targets)
 	messages := triggertest.ReadMessages(t, f.Endpoint)
-	require.Len(t, messages, 6)
+	require.Len(t, messages, 7)
 	opened := githubFixtureMessageText(t, githubMessage(t, f, issueRepo, "opened", "9007199254740995"))
 	require.Contains(t, opened, "historical external text")
 	require.NotContains(t, opened, "historical sender text")
 	human := githubMessage(t, f, issueRepo, "comment_created", "804")
 	require.Contains(t, githubFixtureMessageText(t, human), "external comment "+marker)
 	require.Equal(t, "444", githubMessageMeta(human)["authorId"])
+	recovered := githubMessage(t, f, issueRepo, "comment_created", "805")
+	require.Contains(t, githubFixtureMessageText(t, recovered), "external comment awaiting author confirmation")
+	require.Equal(t, "555", githubMessageMeta(recovered)["authorId"])
 	require.NotNil(t, githubMessage(t, f, inboundRepo, "notification_received", "642"))
 }

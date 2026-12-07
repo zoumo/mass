@@ -41,6 +41,7 @@ type githubOutboxFixture struct {
 	lastBody, created               atomic.Pointer[string]
 	paginate                        atomic.Bool
 	hideCreated                     atomic.Bool
+	failSecondPage                  atomic.Bool
 	post                            func(http.ResponseWriter, *http.Request, string, int32)
 }
 
@@ -173,6 +174,10 @@ func (f *githubOutboxFixture) commentPage(w http.ResponseWriter, r *http.Request
 	items := []map[string]any{}
 	if r.URL.Query().Get("page") == "2" {
 		f.secondPages.Add(1)
+		if f.failSecondPage.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 	}
 	if f.paginate.Load() && r.URL.Query().Get("page") == "1" {
 		w.Header().Set("Link", fmt.Sprintf("<http://%s%s?per_page=100&page=2>; rel=\"next\"", r.Host, path))
@@ -308,6 +313,37 @@ func TestGitHubOutboxIssueAndPullDiscussionRoundTrip(t *testing.T) {
 	}
 }
 
+func TestGitHubOutboxDefiniteNonDeliveryRestoresFallbackWhenDisabled(t *testing.T) {
+	for _, scenario := range []struct {
+		kind, code string
+		status     int
+	}{
+		{kind: "Issue", code: "github_http_403", status: http.StatusForbidden},
+		{kind: "PullRequest", code: "github_rate_limited", status: http.StatusTooManyRequests},
+	} {
+		t.Run(scenario.kind, func(t *testing.T) {
+			t.Parallel()
+			f := newGitHubOutboxFixture(t, "demo/"+strings.ToLower(scenario.kind)+"-fallback", scenario.kind)
+			f.post = func(w http.ResponseWriter, _ *http.Request, _ string, _ int32) {
+				if scenario.status == http.StatusTooManyRequests {
+					w.Header().Set("Retry-After", "1")
+				}
+				w.WriteHeader(scenario.status)
+			}
+			f.start()
+			item := f.reply(f.core.RoleToken, f.origin(), "definite-non-delivery", "GitHub rejects this reply")
+			require.False(t, f.await(item.ID, "failed", scenario.code).Receipt.Uncertain)
+			triggertest.Terminate(t, f.process)
+
+			f.config.Repositories[0].ReplyEnabled = new(false)
+			f.start()
+			f.waitForEchoPhase(2, 2)
+			require.NotNil(t, githubMessage(t, f.core, f.repo, "notification_received", f.parentID))
+			require.EqualValues(t, 1, f.posts.Load())
+		})
+	}
+}
+
 func assertReportDoesNotSend(t *testing.T, f *githubOutboxFixture, token string) {
 	t.Helper()
 	create := corefixture.TicketInput(f.core.Dir, "report-only")
@@ -345,10 +381,20 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 	})
 	require.True(t, f.outbox(item.ID).Receipt.Uncertain)
 	require.EqualValues(t, 1, f.posts.Load())
+	previous := f.outbox(item.ID).Receipt.RetryAt
+	before = f.secondPages.Load()
+	f.failSecondPage.Store(true)
+	f.core.Advance(122)
+	triggertest.Wait(t, "a failed comment page keeps the original attempt uncertain", func() bool {
+		current := f.outbox(item.ID)
+		return f.secondPages.Load() > before && current.Receipt != nil && current.Receipt.Uncertain && current.Receipt.RetryAt != previous
+	})
+	require.EqualValues(t, 1, f.posts.Load())
 	triggertest.Terminate(t, f.process)
 	f.config.Repositories[0].ReplyEnabled = new(false)
+	f.failSecondPage.Store(false)
 	f.hideCreated.Store(false)
-	f.core.Advance(122)
+	f.core.Advance(300)
 	f.start()
 	sent := f.await(item.ID, "sent", "")
 	require.True(t, sent.Receipt.Uncertain)

@@ -142,6 +142,76 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 	}
 }
 
+type githubOutboxTestTransport func(*http.Request) (*http.Response, error)
+
+func (transport githubOutboxTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
+func TestGitHubOutboxLookupRequestDeadlines(t *testing.T) {
+	const origin = "https://api.github.test"
+	target := githubReplyTarget{Repository: "demo/project", SubjectType: "issue", Number: 42, SubjectID: "123"}
+	marker := githubOutboxMarker("item")
+	for _, scenario := range []string{"per request", "reconciliation budget", "caller deadline"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := t.Context()
+			now := time.Now()
+			var limit time.Time
+			evidence := githubOutboxEvidence{Target: target, StartedAt: now}
+			switch scenario {
+			case "reconciliation budget":
+				evidence.StartedAt = now.Add(-githubOutboxBudget + 10*time.Second)
+				limit = evidence.StartedAt.Add(githubOutboxBudget)
+			case "caller deadline":
+				limit = now.Add(10 * time.Second)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithDeadline(ctx, limit)
+				defer cancel()
+			}
+			var deadlines []time.Time
+			var paths []string
+			client := &http.Client{Transport: githubOutboxTestTransport(func(request *http.Request) (*http.Response, error) {
+				deadline, ok := request.Context().Deadline()
+				require.True(t, ok)
+				deadlines = append(deadlines, deadline)
+				paths = append(paths, request.URL.RequestURI())
+				header := make(http.Header)
+				var body string
+				switch request.URL.Path {
+				case "/repos/demo/project/issues/42":
+					body = `{"id":123,"number":42}`
+				case target.discussionPath():
+					if request.URL.Query().Get("page") == "1" {
+						body = `[]`
+						header.Set("Link", "<"+origin+target.discussionPath()+`?per_page=100&page=2>; rel="next"`)
+					} else {
+						body = `[{"id":815,"html_url":"https://github.com/demo/project/issues/42#issuecomment-815","body":"` + marker + `","user":{"id":1}}]`
+					}
+				default:
+					t.Fatalf("unexpected GitHub request %s", request.URL)
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			adapter := githubTrigger{config: githubConfig{AccountID: "1"}, api: &githubAPI{origin: origin, http: client}}
+			comment, lookupErr, storeErr := adapter.lookupOutbox(ctx, "item", evidence)
+			require.NoError(t, lookupErr)
+			require.NoError(t, storeErr)
+			require.EqualValues(t, 815, comment.ID)
+			require.Equal(t, []string{
+				"/repos/demo/project/issues/42",
+				target.discussionPath() + "?per_page=100&page=1",
+				target.discussionPath() + "?per_page=100&page=2",
+			}, paths)
+			if limit.IsZero() {
+				require.True(t, deadlines[1].After(deadlines[0]), "first page must get a fresh request deadline")
+				require.True(t, deadlines[2].After(deadlines[1]), "second page must get a fresh request deadline")
+			} else {
+				require.Equal(t, []time.Time{limit, limit, limit}, deadlines)
+			}
+		})
+	}
+}
+
 func TestGitHubOutboxMigratesVersionFiveWithoutResettingInboundState(t *testing.T) {
 	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	identity := githubDatabaseIdentity(config)

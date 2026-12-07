@@ -16,6 +16,8 @@ import (
 
 var errGitHubReplyTargetChanged = errors.New("github_reply_target_changed")
 
+const githubOutboxRequestTimeout = 15 * time.Second
+
 func (target githubReplyTarget) discussionPath() string {
 	return fmt.Sprintf("/repos/%s/issues/%d/comments", target.Repository, target.Number)
 }
@@ -125,6 +127,8 @@ func (a *githubAPI) readOutboxREST(ctx context.Context, path string, result any)
 	if time.Now().Before(a.pauseUntil) {
 		return nil, errGitHubRateLimited
 	}
+	ctx, cancel := context.WithTimeout(ctx, githubOutboxRequestTimeout)
+	defer cancel()
 	return a.outboxREST(ctx, http.MethodGet, path, nil, http.StatusOK, result)
 }
 

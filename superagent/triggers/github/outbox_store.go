@@ -64,7 +64,8 @@ func (s githubStore) outboxDiscussion(repo string, notice githubNotice) (bool, e
 	}
 	var found bool
 	err := s.db.QueryRowContext(s.ctx, `SELECT EXISTS (SELECT 1 FROM github_outbox_evidence
-		WHERE repository = ? AND subject_type = ? AND number = ?)`, repo, subject, notice.Number).Scan(&found)
+		WHERE repository = ? AND subject_type = ? AND number = ? AND phase IN (?, ?, ?))`,
+		repo, subject, notice.Number, githubOutboxSent, githubOutboxUnknown, githubOutboxUncertain).Scan(&found)
 	return found, err
 }
 
