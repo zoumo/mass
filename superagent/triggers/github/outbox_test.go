@@ -157,7 +157,7 @@ func TestGitHubOutboxLookupRequestDeadlines(t *testing.T) {
 			ctx := t.Context()
 			now := time.Now()
 			var limit time.Time
-			evidence := githubOutboxEvidence{Target: target, StartedAt: now}
+			evidence := githubOutboxEvidence{Target: target, Phase: githubOutboxUnknown, StartedAt: now}
 			switch scenario {
 			case "reconciliation budget":
 				evidence.StartedAt = now.Add(-githubOutboxBudget + 10*time.Second)
@@ -193,21 +193,77 @@ func TestGitHubOutboxLookupRequestDeadlines(t *testing.T) {
 				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})}
 			adapter := githubTrigger{config: githubConfig{AccountID: "1"}, api: &githubAPI{origin: origin, http: client}}
-			comment, lookupErr, storeErr := adapter.lookupOutbox(ctx, "item", evidence)
+			item := githubOutboxItem{ID: "item"}
+			page, lookupErr, storeErr := adapter.lookupOutbox(ctx, item, target, evidence, githubOutboxScan{})
 			require.NoError(t, lookupErr)
 			require.NoError(t, storeErr)
-			require.EqualValues(t, 815, comment.ID)
+			require.Zero(t, page.comment.ID)
+			require.Equal(t, 2, page.next.page)
+			require.Len(t, paths, 2)
+			page, lookupErr, storeErr = adapter.lookupOutbox(ctx, item, target, evidence, adapter.outboxScans[item.ID])
+			require.NoError(t, lookupErr)
+			require.NoError(t, storeErr)
+			require.EqualValues(t, 815, page.comment.ID)
 			require.Equal(t, []string{
 				"/repos/demo/project/issues/42",
 				target.discussionPath() + "?per_page=100&page=1",
+				"/repos/demo/project/issues/42",
 				target.discussionPath() + "?per_page=100&page=2",
 			}, paths)
 			if limit.IsZero() {
 				require.True(t, deadlines[1].After(deadlines[0]), "first page must get a fresh request deadline")
-				require.True(t, deadlines[2].After(deadlines[1]), "second page must get a fresh request deadline")
+				require.True(t, deadlines[3].After(deadlines[2]), "second page must get a fresh request deadline")
 			} else {
-				require.Equal(t, []time.Time{limit, limit, limit}, deadlines)
+				require.Equal(t, []time.Time{limit, limit, limit, limit}, deadlines)
 			}
+		})
+	}
+}
+
+func TestGitHubOutboxResumesOnlyUnchangedScans(t *testing.T) {
+	const origin = "https://api.github.test"
+	for _, scenario := range []string{"unchanged", "target changed", "Core receipt changed", "local evidence changed", "scan expired"} {
+		t.Run(scenario, func(t *testing.T) {
+			target := githubReplyTarget{Repository: "demo/project", SubjectType: "issue", Number: 42, SubjectID: "123"}
+			pending := githubOutboxState{Status: "pending"}
+			item := githubOutboxItem{ID: "item", githubOutboxState: pending}
+			var evidence githubOutboxEvidence
+			client := &http.Client{Transport: githubOutboxTestTransport(func(request *http.Request) (*http.Response, error) {
+				header := make(http.Header)
+				body := `{"id":` + target.SubjectID + `,"number":42}`
+				if request.URL.Path == target.discussionPath() {
+					body = `[]`
+					if request.URL.Query().Get("page") == "1" {
+						body = `[{"body":"` + githubOutboxMarker(item.ID) + `"}]`
+						header.Set("Link", "<"+origin+target.discussionPath()+`?per_page=100&page=2>; rel="next"`)
+					}
+				}
+				return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}
+			adapter := githubTrigger{config: githubConfig{AccountID: "1"}, api: &githubAPI{origin: origin, http: client}}
+			page, lookupErr, storeErr := adapter.lookupOutbox(t.Context(), item, target, evidence, githubOutboxScan{})
+			require.NoError(t, lookupErr)
+			require.NoError(t, storeErr)
+			require.Equal(t, githubCommentCursor{page: 2, incomplete: true}, page.next)
+			scan := adapter.outboxScans[item.ID]
+			switch scenario {
+			case "target changed":
+				target.SubjectID = "456"
+			case "Core receipt changed":
+				item.Receipt = &githubOutboxReceipt{Uncertain: true}
+			case "local evidence changed":
+				evidence = githubOutboxEvidence{Target: target, Phase: githubOutboxUnknown, StartedAt: time.Now()}
+			case "scan expired":
+				scan.deadline = time.Now().Add(-time.Second)
+			}
+			page, lookupErr, storeErr = adapter.lookupOutbox(t.Context(), item, target, evidence, scan)
+			require.NoError(t, storeErr)
+			if scenario == "unchanged" {
+				require.ErrorContains(t, lookupErr, "github_invalid_matching_comment")
+				return
+			}
+			require.NoError(t, lookupErr)
+			require.Equal(t, githubCommentCursor{page: 2, incomplete: true}, page.next)
 		})
 	}
 }

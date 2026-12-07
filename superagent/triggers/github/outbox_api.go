@@ -64,37 +64,46 @@ func (c githubOutboxComment) matches(target githubReplyTarget, account, marker s
 		target.SubjectType == "pull_request" && thread == githubObjectURL(target.Repository, "pull", number)
 }
 
-func (a *githubAPI) findOutboxComment(ctx context.Context, target githubReplyTarget, account, marker string) (githubOutboxComment, error) {
-	incomplete := false
-	for page := 1; ; page++ {
-		var comments []githubOutboxComment
-		path := fmt.Sprintf("%s?per_page=100&page=%d", target.discussionPath(), page)
-		headers, err := a.readOutboxREST(ctx, path, &comments)
-		if err != nil {
-			return githubOutboxComment{}, err
+type githubCommentCursor struct {
+	page       int
+	incomplete bool
+}
+
+type githubCommentPage struct {
+	comment githubOutboxComment
+	next    githubCommentCursor
+}
+
+func (a *githubAPI) readOutboxCommentPage(ctx context.Context, target githubReplyTarget, account, marker string, cursor githubCommentCursor) (githubCommentPage, error) {
+	var comments []githubOutboxComment
+	path := fmt.Sprintf("%s?per_page=100&page=%d", target.discussionPath(), cursor.page)
+	headers, err := a.readOutboxREST(ctx, path, &comments)
+	if err != nil {
+		return githubCommentPage{}, err
+	}
+	if comments == nil {
+		return githubCommentPage{}, errors.New("github_invalid_comment_page")
+	}
+	for _, comment := range comments {
+		if comment.matches(target, account, marker) {
+			return githubCommentPage{comment: comment}, nil
 		}
-		if comments == nil {
-			return githubOutboxComment{}, errors.New("github_invalid_comment_page")
-		}
-		for _, comment := range comments {
-			if comment.matches(target, account, marker) {
-				return comment, nil
-			}
-			if strings.Contains(comment.Body, marker) && (comment.User.ID == 0 || strconv.FormatUint(comment.User.ID, 10) == account) {
-				incomplete = true
-			}
-		}
-		next, err := a.nextOutboxCommentPage(headers.Values("Link"), page)
-		if err != nil {
-			return githubOutboxComment{}, err
-		}
-		if !next {
-			if incomplete {
-				return githubOutboxComment{}, errors.New("github_invalid_matching_comment")
-			}
-			return githubOutboxComment{}, nil
+		if strings.Contains(comment.Body, marker) && (comment.User.ID == 0 || strconv.FormatUint(comment.User.ID, 10) == account) {
+			cursor.incomplete = true
 		}
 	}
+	next, err := a.nextOutboxCommentPage(headers.Values("Link"), cursor.page)
+	if err != nil {
+		return githubCommentPage{}, err
+	}
+	if next {
+		cursor.page++
+		return githubCommentPage{next: cursor}, nil
+	}
+	if cursor.incomplete {
+		return githubCommentPage{}, errors.New("github_invalid_matching_comment")
+	}
+	return githubCommentPage{}, nil
 }
 
 func (a *githubAPI) nextOutboxCommentPage(links []string, page int) (bool, error) {

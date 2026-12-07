@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -34,6 +35,19 @@ type githubOutboxReceipt struct {
 type githubOutboxState struct {
 	Status  string               `json:"status"`
 	Receipt *githubOutboxReceipt `json:"receipt,omitempty"`
+}
+
+type githubOutboxScanKey struct {
+	target   githubReplyTarget
+	status   string
+	receipt  githubOutboxReceipt
+	evidence githubOutboxEvidence
+}
+
+type githubOutboxScan struct {
+	key      githubOutboxScanKey
+	deadline time.Time
+	cursor   githubCommentCursor
 }
 
 func (s githubOutboxState) receipt() githubOutboxReceipt {
@@ -107,7 +121,11 @@ func (t *githubTrigger) pollOutbox(ctx context.Context) error {
 	}
 	defer func() {
 		if t.outboxCursor == "" {
-			t.outboxNext = time.Now().Add(githubOutboxScanInterval)
+			now := time.Now()
+			t.outboxNext = now.Add(githubOutboxScanInterval)
+			maps.DeleteFunc(t.outboxScans, func(_ string, scan githubOutboxScan) bool {
+				return !now.Before(scan.deadline)
+			})
 		}
 	}()
 	path := coreclient.OutboxMessagesPath + "?view=delivery&limit=1&cursor=" + url.QueryEscape(t.outboxCursor)
@@ -132,6 +150,7 @@ func (t *githubTrigger) pollOutbox(ctx context.Context) error {
 		}
 		if item.ID == "" || item.Source != githubSource || item.AccountID != t.config.AccountID ||
 			(item.Status != "pending" && item.Status != "failed") {
+			delete(t.outboxScans, item.ID)
 			continue
 		}
 		if err := t.deliverOutbox(ctx, item); err != nil {
@@ -146,6 +165,8 @@ func (t *githubTrigger) pollOutbox(ctx context.Context) error {
 }
 
 func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem) error {
+	scan := t.outboxScans[item.ID]
+	delete(t.outboxScans, item.ID)
 	evidence, err := t.store.outboxEvidence(item.ID)
 	if err != nil {
 		return errors.New("cannot read GitHub Outbox evidence")
@@ -165,7 +186,7 @@ func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem
 	target, valid := parseGitHubOutboxTarget(item.ReplyTarget)
 	prior := item.receipt()
 	if evidence.Phase == githubOutboxUnknown {
-		return t.reconcileOutbox(ctx, item, evidence, valid && evidence.Target == target)
+		return t.reconcileOutbox(ctx, item, evidence, scan, valid && evidence.Target == target)
 	}
 	if !valid || evidence.Phase != "" && evidence.Target != target {
 		t.settleOutbox(ctx, item, "permanent_failure", "github_invalid_reply_target")
@@ -176,7 +197,7 @@ func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem
 		if err := t.store.saveOutboxEvidence(item.ID, evidence); err != nil {
 			return err
 		}
-		return t.reconcileOutbox(ctx, item, evidence, true)
+		return t.reconcileOutbox(ctx, item, evidence, scan, true)
 	}
 	if repo, _ := t.config.repository(target.Repository); !repo.repliesEnabled() {
 		t.settleOutbox(ctx, item, "permanent_failure", "github_reply_disabled")
@@ -194,22 +215,22 @@ func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem
 	if time.Now().Before(t.api.pauseUntil) {
 		return nil
 	}
-	evidence = githubOutboxEvidence{Target: target, Phase: githubOutboxUnknown, StartedAt: time.Now()}
-	comment, lookupErr, storeErr := t.lookupOutbox(ctx, item.ID, evidence)
+	page, lookupErr, storeErr := t.lookupOutbox(ctx, item, target, evidence, scan)
 	if storeErr != nil || ctx.Err() != nil {
 		return storeErr
 	}
+	intent := githubOutboxEvidence{Target: target, Phase: githubOutboxUnknown, StartedAt: time.Now()}
 	switch {
 	case githubDefinitiveRejection(lookupErr):
 		t.settleOutbox(ctx, item, "permanent_failure", lookupErr.Error())
 	case lookupErr != nil:
 		t.settleOutbox(ctx, item, "retryable_failure", lookupErr.Error())
-	case comment.ID > 0:
-		return t.confirmOutbox(ctx, item, evidence, comment)
-	case time.Now().Before(t.api.pauseUntil):
-		t.settleOutbox(ctx, item, "retryable_failure", errGitHubRateLimited.Error())
+	case page.next.page != 0:
+		return nil
+	case page.comment.ID > 0:
+		return t.confirmOutbox(ctx, item, intent, page.comment)
 	default:
-		return t.sendOutbox(ctx, item, evidence, body)
+		return t.sendOutbox(ctx, item, intent, body)
 	}
 	return nil
 }
@@ -226,19 +247,42 @@ func githubDefinitiveRejection(err error) bool {
 	return errors.Is(err, errGitHubReplyTargetChanged)
 }
 
-func (t *githubTrigger) lookupOutbox(ctx context.Context, id string, evidence githubOutboxEvidence) (githubOutboxComment, error, error) {
-	read, cancel := context.WithDeadline(ctx, evidence.StartedAt.Add(githubOutboxBudget))
+func (t *githubTrigger) lookupOutbox(ctx context.Context, item githubOutboxItem, target githubReplyTarget, evidence githubOutboxEvidence, scan githubOutboxScan) (githubCommentPage, error, error) {
+	now := time.Now()
+	key := githubOutboxScanKey{target: target, status: item.Status, receipt: item.receipt(), evidence: evidence}
+	reconciling := evidence.Phase == githubOutboxUnknown
+	if scan.key != key || !now.Before(scan.deadline) {
+		deadline := now.Add(githubOutboxBudget)
+		if reconciling {
+			deadline = evidence.StartedAt.Add(githubOutboxBudget)
+		}
+		scan = githubOutboxScan{key: key, deadline: deadline, cursor: githubCommentCursor{page: 1}}
+	}
+	read, cancel := context.WithDeadline(ctx, scan.deadline)
 	defer cancel()
 	before := t.api.pauseUntil
-	err := t.api.verifyOutboxTarget(read, evidence.Target)
-	var comment githubOutboxComment
+	err := t.api.verifyOutboxTarget(read, target)
+	var page githubCommentPage
 	if err == nil {
-		comment, err = t.api.findOutboxComment(read, evidence.Target, t.config.AccountID, githubOutboxMarker(id))
+		page, err = t.api.readOutboxCommentPage(read, target, t.config.AccountID, githubOutboxMarker(item.ID), scan.cursor)
 	}
-	return comment, err, t.persistOutboxRateLimit(before)
+	if err == nil && page.next.page == 0 && page.comment.ID == 0 && !reconciling {
+		err = t.api.verifyOutboxTarget(read, target)
+	}
+	if err == nil && read.Err() != nil {
+		err = errors.New("github_outbox_request_failed")
+	}
+	if err == nil && page.next.page != 0 {
+		scan.cursor = page.next
+		if t.outboxScans == nil {
+			t.outboxScans = make(map[string]githubOutboxScan)
+		}
+		t.outboxScans[item.ID] = scan
+	}
+	return page, err, t.persistOutboxRateLimit(before)
 }
 
-func (t *githubTrigger) reconcileOutbox(ctx context.Context, item githubOutboxItem, evidence githubOutboxEvidence, sameTarget bool) error {
+func (t *githubTrigger) reconcileOutbox(ctx context.Context, item githubOutboxItem, evidence githubOutboxEvidence, scan githubOutboxScan, sameTarget bool) error {
 	if !time.Now().Before(evidence.StartedAt.Add(githubOutboxBudget)) {
 		evidence.Phase = githubOutboxUncertain
 		evidence.ErrorCode = "github_reconciliation_expired"
@@ -255,12 +299,17 @@ func (t *githubTrigger) reconcileOutbox(ctx context.Context, item githubOutboxIt
 		return nil
 	}
 	if _, allowed := t.config.repository(evidence.Target.Repository); sameTarget && allowed {
-		comment, _, storeErr := t.lookupOutbox(ctx, item.ID, evidence)
+		page, lookupErr, storeErr := t.lookupOutbox(ctx, item, evidence.Target, evidence, scan)
 		if storeErr != nil || ctx.Err() != nil {
 			return storeErr
 		}
-		if comment.ID > 0 {
-			return t.confirmOutbox(ctx, item, evidence, comment)
+		if lookupErr == nil {
+			switch {
+			case page.next.page != 0:
+				return nil
+			case page.comment.ID > 0:
+				return t.confirmOutbox(ctx, item, evidence, page.comment)
+			}
 		}
 	}
 	t.settleOutbox(ctx, item, "unknown", githubOutboxUnknownCode)

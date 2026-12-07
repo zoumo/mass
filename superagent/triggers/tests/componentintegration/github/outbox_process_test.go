@@ -37,11 +37,14 @@ type githubOutboxFixture struct {
 	repo, kind, parentID, objectURL string
 	at                              time.Time
 	phase                           atomic.Int32
+	firstPages                      atomic.Int32
 	posts, reads, secondPages       atomic.Int32
 	lastBody, created               atomic.Pointer[string]
 	paginate                        atomic.Bool
 	hideCreated                     atomic.Bool
 	failSecondPage                  atomic.Bool
+	replaceParent                   atomic.Bool
+	readCommentPage                 func(string)
 	post                            func(http.ResponseWriter, *http.Request, string, int32)
 }
 
@@ -147,7 +150,11 @@ func (f *githubOutboxFixture) rest(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == parent:
-		githubFixtureJSON(w, map[string]any{"id": json.Number(f.parentID), "number": replyNumber})
+		id := f.parentID
+		if f.replaceParent.Load() {
+			id = "123"
+		}
+		githubFixtureJSON(w, map[string]any{"id": json.Number(id), "number": replyNumber})
 	case r.Method == http.MethodGet && r.URL.Path == issue+"/comments":
 		f.commentPage(w, r, issue+"/comments")
 	case r.Method == http.MethodPost && r.URL.Path == issue+"/comments":
@@ -172,14 +179,21 @@ func (f *githubOutboxFixture) rest(w http.ResponseWriter, r *http.Request) {
 
 func (f *githubOutboxFixture) commentPage(w http.ResponseWriter, r *http.Request, path string) {
 	items := []map[string]any{}
-	if r.URL.Query().Get("page") == "2" {
+	page := r.URL.Query().Get("page")
+	if page == "1" {
+		f.firstPages.Add(1)
+	}
+	if f.readCommentPage != nil {
+		f.readCommentPage(page)
+	}
+	if page == "2" {
 		f.secondPages.Add(1)
 		if f.failSecondPage.Load() {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
 	}
-	if f.paginate.Load() && r.URL.Query().Get("page") == "1" {
+	if f.paginate.Load() && page == "1" {
 		w.Header().Set("Link", fmt.Sprintf("<http://%s%s?per_page=100&page=2>; rel=\"next\"", r.Host, path))
 		if body := f.lastBody.Load(); body != nil {
 			items = append(items, f.restComment(900, "444", *body),
@@ -360,6 +374,38 @@ func assertReportDoesNotSend(t *testing.T, f *githubOutboxFixture, token string)
 	require.Zero(t, f.posts.Load())
 }
 
+func TestGitHubOutboxYieldsBetweenPagesAndRechecksParentBeforePost(t *testing.T) {
+	t.Parallel()
+	f := newGitHubOutboxFixture(t, "demo/replaced", "Issue")
+	f.paginate.Store(true)
+	pages := make(chan string, 16)
+	f.readCommentPage = func(page string) {
+		select {
+		case pages <- page:
+		default:
+			t.Error("unexpected additional comment page")
+		}
+		if page == "2" {
+			f.replaceParent.Store(true)
+		}
+	}
+	f.start()
+	origin := f.origin()
+	triggertest.Terminate(t, f.process)
+	first := f.reply(f.core.RoleToken, origin, "earlier-reply", "Earlier reply")
+	second := f.reply(f.core.RoleToken, origin, "later-reply", "Later reply")
+	f.start()
+
+	f.await(first.ID, "failed", "github_reply_target_changed")
+	f.await(second.ID, "failed", "github_reply_target_changed")
+	require.Len(t, pages, 3)
+	require.Equal(t, []string{"1", "1", "2"}, []string{<-pages, <-pages, <-pages})
+	require.Zero(t, f.posts.Load())
+	var evidence int
+	require.NoError(t, f.evidenceDB().QueryRowContext(t.Context(), `SELECT count(*) FROM github_outbox_evidence`).Scan(&evidence))
+	require.Zero(t, evidence)
+}
+
 func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) {
 	t.Parallel()
 	f := newGitHubOutboxFixture(t, "demo/lost", "Issue")
@@ -374,21 +420,25 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 	unknown := f.await(item.ID, "failed", "github_comment_outcome_unknown")
 	require.True(t, unknown.Receipt.Uncertain)
 	before := f.secondPages.Load()
+	firstBefore := f.firstPages.Load()
 	f.core.Advance(61)
 	triggertest.Wait(t, "pagination with forged marker did not settle", func() bool {
 		current := f.outbox(item.ID)
 		return f.secondPages.Load() > before && current.Receipt != nil && current.Receipt.RetryAt != unknown.Receipt.RetryAt
 	})
+	require.Greater(t, f.firstPages.Load(), firstBefore)
 	require.True(t, f.outbox(item.ID).Receipt.Uncertain)
 	require.EqualValues(t, 1, f.posts.Load())
 	previous := f.outbox(item.ID).Receipt.RetryAt
 	before = f.secondPages.Load()
+	firstBefore = f.firstPages.Load()
 	f.failSecondPage.Store(true)
 	f.core.Advance(122)
 	triggertest.Wait(t, "a failed comment page keeps the original attempt uncertain", func() bool {
 		current := f.outbox(item.ID)
 		return f.secondPages.Load() > before && current.Receipt != nil && current.Receipt.Uncertain && current.Receipt.RetryAt != previous
 	})
+	require.Greater(t, f.firstPages.Load(), firstBefore)
 	require.EqualValues(t, 1, f.posts.Load())
 	triggertest.Terminate(t, f.process)
 	f.config.Repositories[0].ReplyEnabled = new(false)

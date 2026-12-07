@@ -150,7 +150,7 @@ func checkTriggerDatabase(ctx context.Context, path string, identity Identity) (
 		// Older databases could first write their identity to WAL. The
 		// immutable probe cannot treat that database as an empty file.
 		if info, err := os.Stat(path + "-wal"); err == nil && info.Size() != 0 {
-			return 0, errors.New("cannot identify Trigger database with an uncheckpointed schema. Use a run directory with fresh Trigger state")
+			return 0, errors.New("cannot identify Trigger database with an uncheckpointed schema. Preserve the database and its WAL, and confirm the original Trigger version and database state before restarting")
 		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return 0, errors.New("cannot inspect Trigger database WAL")
 		}
@@ -164,7 +164,7 @@ func checkTriggerDatabase(ctx context.Context, path string, identity Identity) (
 		return 0, errors.New("invalid Trigger database type")
 	}
 	if _, supported := identity.upgradeSQL(version); !supported {
-		return 0, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Use a run directory with fresh Trigger state", version, identity.Version)
+		return 0, fmt.Errorf("unsupported Trigger database schema version %d (expected %d). Preserve the database and its WAL, and confirm a compatible Trigger version or upgrade path before restarting", version, identity.Version)
 	}
 	var source, accountID string
 	if db.QueryRowContext(ctx, "SELECT source, account_id FROM trigger_identity WHERE id = 1").

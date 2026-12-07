@@ -25,6 +25,7 @@ type githubTrigger struct {
 	log          *json.Encoder
 	outboxNext   time.Time
 	outboxCursor string
+	outboxScans  map[string]githubOutboxScan
 }
 
 func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer) error {
