@@ -1,0 +1,29 @@
+internal/recordingtest/behavior_artifact.go
+  s_99aa925e47a100::t_f72642bd8b5d76 472-475,477,490,529,534-536
+internal/recordingtest/behavior_driver.go
+  s_99aa925e47a100::t_bc538cff5ce8c2 6-7,89-90,604-606,611-613,628-631,638-670
+internal/recordingtest/behavior_test.go
+  s_99aa925e47a100::t_be52dd26ba931c 6,13,19,22-72
+internal/recordingtest/cmd/replaypeer/main.go
+  s_99aa925e47a100::t_4989787aa3b712 73,75-80,99,111-115,117
+internal/recordingtest/cmd/replaypeer/permission.go
+  s_99aa925e47a100::t_fab8ffda02a5d4 1-64
+internal/recordingtest/cmd/replaypeer/permission_test.go
+  s_99aa925e47a100::t_4250e26daa3543 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14385dbf737e0d2e20c428151c150b29fccbe4bd",
+  "prompts": {},
+  "sessions": {
+    "s_99aa925e47a100": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ffa-1521-7211-af8c-ea5b4dd332a6",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
