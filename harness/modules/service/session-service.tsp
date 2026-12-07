@@ -16,9 +16,10 @@ interface SessionService {
     | InjectReceipt
     | InjectFailure;
 
-  /** 当前运行瞬态单项更新；原运行接纳/在途责任及错误见配置合同。 */
+  /** 当前运行单项更新。model/effort 原生接受后写 spec.config，title 写 session.title。
+   * 原生接受与持久化分别返回；不重发未确认的原生调用。 */
   setSessionConfig(session: SessionRef, change: ConfigChange):
-    | ConfigReceipt
+    | ConfigUpdated
     | OperationError;
 
   /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
@@ -40,13 +41,6 @@ interface SessionService {
    * 持久化 metadata.annotations 后，尝试用原附着设置 session.title。标题写入失败不改变创建结果。 */
   @parameterVisibility(Lifecycle.Create)
   createSession(input: SessionCreate): SessionCreated | OperationError;
-
-  /** 合并 Session annotation。null 删除对应键，省略的键保持不变。
-   * 仅新增或改值的 session.title 在提交后尝试写入当前在线附着。
-   * 原生能力缺失时跳过。原生错误不回滚已提交的 annotation。 */
-  patchAnnotations(session: SessionRef, annotations: SessionAnnotationPatch):
-    | Session
-    | OperationError;
 
   /** 以 SessionRef 查询会话，包含已归档记录。查询不隐式恢复或启动。 */
   getSession(session: SessionRef): Session | OperationError;

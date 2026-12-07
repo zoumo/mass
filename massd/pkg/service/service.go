@@ -57,11 +57,10 @@ type RuntimeService interface {
 }
 type SessionService interface {
 	Inject(context.Context, resource.SessionRef, runtime.Input) (runtime.InjectReceipt, error)
-	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (runtime.ConfigReceipt, error)
+	SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (resource.ConfigUpdated, error)
 	ResolveSession(namespace, nameOrID string) (resource.SessionRef, error)
 	CreateSession(context.Context, resource.Session) (resource.Session, error)
 	CreateSessionWithInput(context.Context, resource.SessionCreateInput) (resource.SessionCreated, error)
-	PatchAnnotations(context.Context, resource.SessionRef, map[string]*string) (resource.Session, error)
 	GetSession(resource.SessionRef) (resource.Session, error)
 	ListSessions(resource.SessionQuery) (resource.SessionPage, error)
 	ArchiveSession(resource.SessionRef) (resource.Session, error)
@@ -125,6 +124,7 @@ type delivery struct {
 type lane struct {
 	inputInFlight      bool          // protected by Service.mu
 	unknownInputSource events.Source // protected by Service.mu; fences this native run
+	configMu           sync.Mutex
 	load               *historyLoad
 	admission          sync.RWMutex
 	releasing          bool
@@ -270,8 +270,11 @@ func validateMetadata(m resource.Metadata, session bool) error {
 		if !validNamespace(m.Namespace) {
 			return runtime.InvalidArgument("invalid DNS namespace")
 		}
-	} else if m.Namespace != "" || m.Annotations != nil {
-		return runtime.InvalidArgument("runtime namespace must be empty and annotations must be omitted")
+	} else if m.Namespace != "" {
+		return runtime.InvalidArgument("runtime namespace must be empty")
+	}
+	if err := resource.ValidateLabels(m.Labels); err != nil {
+		return err
 	}
 	return nil
 }
@@ -442,12 +445,13 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 	if err := validateMetadata(r.Metadata, true); err != nil {
 		return resource.SessionCreated{Session: r}, err
 	}
-	for key, value := range r.Metadata.Annotations {
-		if err := resource.ValidateSessionAnnotation(key, value); err != nil {
+	if title, present := r.Metadata.Annotations[resource.SessionTitleAnnotation]; present {
+		if err := resource.ValidateSessionTitle(title); err != nil {
 			return resource.SessionCreated{}, err
 		}
 	}
 	r.Metadata.Annotations = maps.Clone(r.Metadata.Annotations)
+	r.Metadata.Labels = maps.Clone(r.Metadata.Labels)
 	if r.Archived {
 		return resource.SessionCreated{}, runtime.InvalidArgument("session archived flag is read-only on creation")
 	}

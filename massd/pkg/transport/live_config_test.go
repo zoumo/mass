@@ -2,6 +2,7 @@ package transport_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"strconv"
@@ -10,8 +11,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
-	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -20,14 +21,23 @@ import (
 type liveConfigAPI struct {
 	transport.API
 	calls atomic.Int32
+	err   error
 }
 
-func (a *liveConfigAPI) SetSessionConfig(_ context.Context, _ resource.SessionRef, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+func (a *liveConfigAPI) SetSessionConfig(_ context.Context, _ resource.SessionRef, change runtime.ConfigChange) (resource.ConfigUpdated, error) {
 	a.calls.Add(1)
-	return runtime.ConfigReceipt{
-		Change:     change,
-		Acceptance: agent.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)},
-	}, nil
+	return resource.ConfigUpdated{
+		Session: resource.Session{
+			Metadata: resource.Metadata{Namespace: "one", Name: "name"},
+			Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+			Status:   resource.SessionStatus{SessionID: "native", State: events.Idle},
+		},
+		Receipt: runtime.ConfigReceipt{
+			Change:      change,
+			Acceptance:  runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)},
+			Persistence: runtime.ConfigPersistenceNotAttempted,
+		},
+	}, a.err
 }
 
 func newLiveConfigRPCFixture(t *testing.T) (*liveConfigAPI, *httptest.Server) {
@@ -109,10 +119,60 @@ func TestLiveSessionConfigurationRPCWireReceipt(t *testing.T) {
 		}`, session))
 		response := readRPC(t, conn)
 		require.Nil(t, response.Error)
+		var wire struct {
+			Receipt json.RawMessage `json:"receipt"`
+		}
+		require.NoError(t, json.Unmarshal(response.Result, &wire))
 		require.JSONEq(t, `{
 			"change":{"id":"model","value":" Native Model "},
-			"acceptance":{"sent":true,"nativeAccepted":false}
-		}`, string(response.Result))
+			"acceptance":{"sent":true,"nativeAccepted":false},
+			"persistence":"not_attempted"
+		}`, string(wire.Receipt))
+		require.NotContains(t, string(wire.Receipt), `"ID"`)
+		require.NotContains(t, string(wire.Receipt), `"NativeAccepted"`)
+		var updated resource.ConfigUpdated
+		require.NoError(t, json.Unmarshal(response.Result, &updated))
+		require.Equal(t, "native", updated.Session.Status.SessionID)
+		require.Equal(t, "model", string(updated.Receipt.Change.ID))
+		require.Equal(t, " Native Model ", updated.Receipt.Change.Value)
+		require.Equal(t, runtime.ConfigPersistenceNotAttempted, updated.Receipt.Persistence)
 	}
 	require.EqualValues(t, 2, api.calls.Load())
+}
+
+func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
+	api, server := newLiveConfigRPCFixture(t)
+	api.err = &runtime.OperationError{Code: "outcome_unknown", Reason: "native_outcome_unknown", Message: "do not resend"}
+	conn := dialRPC(t, server, nil)
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+	sendCall(t, conn, "set", "session.setConfig", `{
+		"session":{"sessionId":"native"},
+		"change":{"id":"effort","value":"high"}
+	}`)
+	response := readRPC(t, conn)
+	require.NotNil(t, response.Error)
+	require.Equal(t, int64(-32000), response.Error.Code)
+	var data struct {
+		Receipt json.RawMessage `json:"receipt"`
+	}
+	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
+	require.JSONEq(t, `{
+		"change":{"id":"effort","value":"high"},
+		"acceptance":{"sent":true,"nativeAccepted":false},
+		"persistence":"not_attempted"
+	}`, string(data.Receipt))
+}
+
+func TestRemovedSessionMetadataMethodsAreMethodNotFound(t *testing.T) {
+	_, server := newLiveConfigRPCFixture(t)
+	conn := dialRPC(t, server, nil)
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+	for i, method := range []string{"session.patchAnnotations", "session.update"} {
+		sendCall(t, conn, fmt.Sprintf("removed-%d", i), method, `{"session":{"sessionId":"native"},"annotations":{"note":"x"}}`)
+		response := readRPC(t, conn)
+		require.NotNil(t, response.Error)
+		require.Equal(t, int64(-32601), response.Error.Code, method)
+	}
 }

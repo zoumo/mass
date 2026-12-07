@@ -50,14 +50,13 @@ model ObjectMetadata {
    * 对外资源只读；MetaStore 条件写入使用读取快照中的值。 */
   @visibility(Lifecycle.Read)
   resourceVersion: string;
-}
 
-model SessionMetadata extends ObjectMetadata {
-  /** Session 专用的字符串键值。session.title 是非空白且不含 NUL 的 UTF-8 显示文本。 */
+  /** 任意字符串键值，不参与身份、筛选或索引；本版只保存和读回。 */
   annotations?: Record<string>;
-}
 
-alias SessionAnnotationPatch = Record<string | null>;
+  /** Kubernetes label 字符规则；不提供 selector 或索引。 */
+  labels?: Record<string>;
+}
 
 /** 两种寻址形式互斥；sessionId 在全部 Runtime 和 namespace 中唯一。 */
 union SessionRef {
@@ -132,7 +131,7 @@ model SessionSpec extends Execution.DriverSessionSpec {
 
 /** 创建名称须符合 ResourceName 且不得为 UUID 形式；由 SessionService 按 session.md 的创建名称校验规则在副作用前拒绝。 */
 model SessionCreate {
-  metadata: SessionMetadata;
+  metadata: ObjectMetadata;
   spec: SessionSpec;
 
   /** 仅本次 create 使用；省略则不发送输入，显式空输入拒绝。不得持久为恢复配置。 */
@@ -231,13 +230,19 @@ model SessionQuery {
 }
 
 model Session {
-  metadata: SessionMetadata;
+  metadata: ObjectMetadata;
   spec: SessionSpec;
   status: SessionStatus;
 
   /** MASS 实例内共享的归档标记。新建为 false，由归档与取消归档操作维护。 */
   @visibility(Lifecycle.Read)
   archived: boolean;
+}
+
+/** 一次 setConfig 的持久 Session 和分阶段回执。 */
+model ConfigUpdated {
+  session: Session;
+  receipt: ConfigReceipt;
 }
 
 model SessionStatus {

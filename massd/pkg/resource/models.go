@@ -21,6 +21,7 @@ type Metadata struct {
 	Generation      uint64            `json:"generation" readOnly:"true" minimum:"1"`
 	ResourceVersion string            `json:"resourceVersion" readOnly:"true"`
 	Annotations     map[string]string `json:"annotations,omitempty"`
+	Labels          map[string]string `json:"labels,omitempty"`
 }
 
 func (m *Metadata) UnmarshalJSON(data []byte) error {
@@ -136,6 +137,12 @@ type SessionCreateInput struct {
 type SessionCreated struct {
 	Session
 	InitialInputReceipt *runtime.InputReceipt `json:"initialInputReceipt,omitempty"`
+}
+
+// ConfigUpdated is the persistent Session and the evidence from one setConfig call.
+type ConfigUpdated struct {
+	Session Session               `json:"session"`
+	Receipt runtime.ConfigReceipt `json:"receipt"`
 }
 
 type SessionResume struct {

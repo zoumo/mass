@@ -22,7 +22,7 @@ type runtimeCreateRPCParams struct {
 	Input *runtimeCreateRPC `json:"input"`
 }
 type runtimeCreateRPC struct {
-	Metadata *createMetadata       `json:"metadata"`
+	Metadata json.RawMessage       `json:"metadata"`
 	Spec     *resource.RuntimeSpec `json:"spec"`
 }
 type runtimeRefRPCParams struct {
@@ -40,13 +40,17 @@ func (c *rpcConnection) prepareRuntimeCall(method string, raw *json.RawMessage) 
 	switch method {
 	case "runtime.create":
 		var params runtimeCreateRPCParams
-		if err := decodeRPCParams(raw, &params); err != nil || params.Input == nil || params.Input.Metadata == nil || params.Input.Spec == nil {
+		if err := decodeRPCParams(raw, &params); err != nil || params.Input == nil || len(params.Input.Metadata) == 0 || params.Input.Spec == nil {
 			return nil, true, errInvalidRPCParams
 		}
 		input := params.Input
+		metadata, err := decodeObjectMetadata(input.Metadata)
+		if err != nil {
+			return nil, true, err
+		}
 		return func(context.Context) (any, error) {
 			return c.api.CreateRuntime(resource.Runtime{
-				Metadata: resource.Metadata{Name: input.Metadata.Name, Namespace: input.Metadata.Namespace},
+				Metadata: metadata,
 				Spec:     *input.Spec,
 			})
 		}, true, nil
@@ -149,11 +153,22 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 	}
 	result, err := call(context.WithoutCancel(ctx))
 	if err != nil {
-		if receipt, ok := result.(runtime.InjectReceipt); req.Method == "session.inject" && ok {
-			replyServiceError(ctx, conn, req.ID, err, receipt)
-		} else {
-			replyServiceError(ctx, conn, req.ID, err)
+		var receipt any
+		switch req.Method {
+		case "session.inject":
+			if value, ok := result.(runtime.InjectReceipt); ok {
+				receipt = value
+			}
+		case "session.setConfig":
+			if value, ok := result.(resource.ConfigUpdated); ok {
+				receipt = value.Receipt
+			}
 		}
+		if receipt != nil {
+			replyServiceError(ctx, conn, req.ID, err, receipt)
+			return
+		}
+		replyServiceError(ctx, conn, req.ID, err)
 		return
 	}
 	if err := rpcwire.ValidateLossless(result); err != nil {
@@ -172,14 +187,14 @@ func (c *rpcConnection) dispatchCall(ctx context.Context, conn *rpc2.Conn, req *
 	}
 }
 
-func replyServiceError(ctx context.Context, conn *rpc2.Conn, id rpc2.ID, err error, receipt ...runtime.InjectReceipt) {
+func replyServiceError(ctx context.Context, conn *rpc2.Conn, id rpc2.ID, err error, receipt ...any) {
 	response := serviceErrorResponse(ctx, id, err, receipt...)
 	if err := sendRPCResponse(ctx, conn, response); err != nil && response.Error.Code != rpc2.CodeInternalError {
 		replyInternalError(ctx, conn, id)
 	}
 }
 
-func serviceErrorResponse(ctx context.Context, id rpc2.ID, err error, receipt ...runtime.InjectReceipt) *rpc2.Response {
+func serviceErrorResponse(ctx context.Context, id rpc2.ID, err error, receipt ...any) *rpc2.Response {
 	// Only explicit Service outcomes are business errors. Unclassified Go
 	// failures are implementation errors and must stay redacted.
 	public, ok := publicError(err)
@@ -191,7 +206,7 @@ func serviceErrorResponse(ctx context.Context, id rpc2.ID, err error, receipt ..
 	if len(receipt) > 0 {
 		value = struct {
 			*Error
-			Receipt runtime.InjectReceipt `json:"receipt"`
+			Receipt any `json:"receipt"`
 		}{public, receipt[0]}
 	}
 	if err := rpcwire.ValidateLossless(value); err != nil {

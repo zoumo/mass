@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -221,14 +222,23 @@ func (c *Client) callWith(ctx context.Context, method string, params, out any, w
 	}
 	var raw json.RawMessage
 	if err = waiter.Wait(ctx, &raw); err != nil {
-		if method == "session.inject" && out != nil {
-			var rpcErr *rpc2.Error
-			if errors.As(err, &rpcErr) && rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil {
-				var data struct {
-					Receipt json.RawMessage `json:"receipt"`
+		var rpcErr *rpc2.Error
+		if errors.As(err, &rpcErr) && rpcErr.Code == rpcwire.CodeServiceError && rpcErr.Data != nil {
+			var data struct {
+				Receipt json.RawMessage `json:"receipt"`
+			}
+			if json.Unmarshal(*rpcErr.Data, &data) == nil && len(data.Receipt) > 0 {
+				var target any
+				switch method {
+				case "session.inject":
+					target = out
+				case "session.setConfig":
+					if updated, ok := out.(*resource.ConfigUpdated); ok {
+						target = &updated.Receipt
+					}
 				}
-				if json.Unmarshal(*rpcErr.Data, &data) == nil && len(data.Receipt) > 0 {
-					if decodeErr := decodeResult(data.Receipt, out); decodeErr != nil {
+				if target != nil {
+					if decodeErr := decodeResult(data.Receipt, target); decodeErr != nil {
 						return decodeErr
 					}
 				}

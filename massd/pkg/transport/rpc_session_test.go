@@ -540,7 +540,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 
 	sendCall(t, conn, "load", "session.load", `{
 		"input":{
-			"metadata":{"namespace":"demo","name":"loaded"},
+			"metadata":{"namespace":"demo","name":"loaded","annotations":{"notes":"  imported\n"},"labels":{"example.org/source":"native"}},
 			"runtimeRef":"agent",
 			"cwd":"/work",
 			"sessionId":"native/load ?#",
@@ -553,6 +553,8 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	require.NoError(t, json.Unmarshal(accepted.Result, &receipt))
 	require.NotEmpty(t, receipt.LoadID)
 	require.Equal(t, "native/load ?#", receipt.Session.Status.SessionID)
+	require.Equal(t, map[string]string{"notes": "  imported\n"}, receipt.Session.Metadata.Annotations)
+	require.Equal(t, map[string]string{"example.org/source": "native"}, receipt.Session.Metadata.Labels)
 	require.Equal(t, events.SessionState("opening"), receipt.Session.Status.State)
 	require.NotNil(t, receipt.Session.Status.HistoryLoad)
 	require.Equal(t, "accepted", receipt.Session.Status.HistoryLoad.Phase)
@@ -567,6 +569,10 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	duringLoad := readRPC(t, conn)
 	require.Nil(t, duringLoad.Error)
 	require.Contains(t, string(duringLoad.Result), `"phase":"accepted"`)
+	var loaded resource.Session
+	require.NoError(t, json.Unmarshal(duringLoad.Result, &loaded))
+	require.Equal(t, receipt.Session.Metadata.Annotations, loaded.Metadata.Annotations)
+	require.Equal(t, receipt.Session.Metadata.Labels, loaded.Metadata.Labels)
 
 	sendCall(t, conn, "cancel", "session.cancelLoad", fmt.Sprintf(`{"session":{"sessionId":"native/load ?#"},"loadId":%q}`, receipt.LoadID))
 	canceled := readRPC(t, conn)

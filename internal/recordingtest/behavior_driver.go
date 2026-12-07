@@ -268,13 +268,13 @@ func (d *behaviorDriver) close(ref resource.SessionRef) {
 
 func (d *behaviorDriver) setConfig(ref resource.SessionRef, id agent.ConfigID, value string) {
 	d.t.Helper()
-	var receipt runtime.ConfigReceipt
+	var updated resource.ConfigUpdated
 	change := runtime.ConfigChange{ID: id, Value: value}
-	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &receipt))
-	require.Equal(d.t, change, receipt.Change)
-	require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.Sent)
+	require.NoError(d.t, d.api.SetSessionConfig(d.ctx, ref, change, &updated))
+	require.Equal(d.t, change, updated.Receipt.Change)
+	require.Equal(d.t, runtime.Bool(true), updated.Receipt.Acceptance.Sent)
 	if d.plan.observesClaudeEffort() {
-		require.Equal(d.t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
+		require.Equal(d.t, runtime.Bool(true), updated.Receipt.Acceptance.NativeAccepted)
 	}
 }
 

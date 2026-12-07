@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -75,18 +76,26 @@ func (f *titleFixture) session(t *testing.T, binding core.SessionBinding) resour
 
 func (f *titleFixture) expectWrite(t *testing.T, binding core.SessionBinding, title string) {
 	t.Helper()
+	f.expectNativeWrite(t, binding, title)
+	require.Eventually(t, func() bool {
+		return f.session(t, binding).Metadata.Annotations[resource.SessionTitleAnnotation] == title
+	}, 3*time.Second, 10*time.Millisecond)
+}
+
+func (f *titleFixture) expectNativeWrite(t *testing.T, binding core.SessionBinding, title string) {
+	t.Helper()
 	select {
 	case actual := <-f.writes:
-		require.Equal(t, titleWrite{binding.SessionID, title}, actual)
+		require.Equal(t, title, actual.title)
+		require.Equal(t, binding.SessionID, actual.sessionID)
 	case <-time.After(7 * time.Second):
 		t.Fatalf("no title write for %s", binding.ID)
 	}
-	require.Equal(t, title, f.session(t, binding).Metadata.Annotations[resource.SessionTitleAnnotation])
 }
 
-func (f *titleFixture) expectQuiet(t *testing.T, patches int64) {
+func (f *titleFixture) expectQuiet(t *testing.T) {
 	t.Helper()
-	require.Never(t, func() bool { return len(f.writes) != 0 || f.patches.Load() != patches }, 200*time.Millisecond, 10*time.Millisecond)
+	require.Never(t, func() bool { return len(f.writes) != 0 || f.patches.Load() != 0 }, 200*time.Millisecond, 10*time.Millisecond)
 }
 
 func (f *titleFixture) createTicket(t *testing.T, title string, start bool) core.WorkReceipt {
@@ -127,7 +136,7 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	f.expectWrite(t, f.issue, renamed.Title)
 	require.Equal(t, active.Ticket.Title, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
 	require.Equal(t, renamed.Revision, f.editIssue(t, renamed.Revision, renamed.Title).Revision)
-	f.expectQuiet(t, 1)
+	f.expectQuiet(t)
 
 	started := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "start_ticket", core.StartTicketRequest{
 		OperationID: "start", TicketID: pending.ID, ExpectedRevision: pending.Revision,
@@ -147,7 +156,7 @@ func TestIssueTitleAndTicketTitleStayIndependent(t *testing.T) {
 	require.Equal(t, initial.Metadata.Generation, current.Metadata.Generation)
 	require.Equal(t, initial.Metadata.Name, current.Metadata.Name)
 	require.Equal(t, renamed.Title, current.Metadata.Annotations[resource.SessionTitleAnnotation])
-	f.expectQuiet(t, 1)
+	f.expectQuiet(t)
 }
 
 func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
@@ -162,17 +171,26 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	issue := corefixture.ReadRecord[core.Issue](t, f.process, "issues/"+f.issue.OwnerID)
 	require.Equal(t, "原 Issue 标题", issue.Title)
 	require.Equal(t, 1, issue.Revision)
-	f.expectQuiet(t, 0)
+	f.expectQuiet(t)
 
+	ref := resource.SessionRef{SessionID: f.issue.SessionID}
+	for _, change := range []runtime.ConfigChange{
+		{ID: agent.ConfigModel, Value: "live/model"},
+		{ID: agent.ConfigEffort, Value: "live/effort"},
+	} {
+		updated, err := f.Svc.SetSessionConfig(t.Context(), ref, change)
+		require.NoError(t, err)
+		require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
+	}
 	f.Driver.Mu.Lock()
 	f.Driver.AllowResume = true
 	f.Driver.Mu.Unlock()
-	closed, err := f.Svc.CloseSession(t.Context(), resource.SessionRef{SessionID: f.issue.SessionID})
+	closed, err := f.Svc.CloseSession(t.Context(), ref)
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", closed.Status.State)
 	offline := f.editIssue(t, issue.Revision, "offline edit")
 	latest := f.editIssue(t, offline.Revision, "恢复后的最新标题")
-	f.expectQuiet(t, 0)
+	f.expectQuiet(t)
 	observed := f.session(t, f.issue)
 	require.EqualValues(t, "offline", observed.Status.State)
 	require.Equal(t, issue.Title, observed.Metadata.Annotations[resource.SessionTitleAnnotation])
@@ -183,8 +201,17 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	require.Equal(t, f.issue.ID, resumed.ID)
 	require.Equal(t, f.issue.SessionUID, resumed.SessionUID)
 	require.Equal(t, f.issue.SessionID, resumed.SessionID)
+	require.Equal(t, f.issue.ExecutionProfile, resumed.ExecutionProfile)
+	require.Equal(t, "live/model", f.session(t, resumed).Spec.Config.Model)
+	require.Equal(t, "live/effort", f.session(t, resumed).Spec.Config.Effort)
 	f.expectWrite(t, resumed, latest.Title)
-	f.expectQuiet(t, 1)
+	router := corefixture.WaitBinding(t, f.process, "router", "", "ready")
+	message := corefixture.SubmitTriggerInput(t, f.process, f.Fixture, corefixture.TriggerInput("after live configuration"))
+	route := corefixture.NewRoute("route-after-config", []string{message.MessageID}, f.Dir)
+	route.Targets = []core.RouteTarget{{IssueID: resumed.OwnerID, MessageIDs: route.MessageIDs}}
+	corefixture.Decide(t, f.process, corefixture.RoleToken(t, f.Fixture, router), route)
+	corefixture.WaitDelivered(t, f.process, message.MessageID, "issue", resumed.OwnerID)
+	f.expectQuiet(t)
 }
 
 func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
@@ -210,24 +237,30 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 	work := f.createTicket(t, "ticket", true)
 	ticket := corefixture.WaitBinding(t, f.process, "ticket", work.SessionBinding.ID, "ready")
 	f.expectWrite(t, ticket, work.Ticket.Title)
+	updated, err := f.Svc.SetSessionConfig(t.Context(), resource.SessionRef{SessionID: ticket.SessionID}, runtime.ConfigChange{ID: agent.ConfigModel, Value: "live/ticket-model"})
+	require.NoError(t, err)
+	require.Equal(t, runtime.ConfigPersistenceCommitted, updated.Receipt.Persistence)
 	token := corefixture.RoleToken(t, f.Fixture, ticket)
 	current := f.editTicket(t, token, work.Ticket, "first rename")
-	f.expectWrite(t, ticket, current.Title)
+	f.expectNativeWrite(t, ticket, current.Title)
+	require.Equal(t, work.Ticket.Title, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
 	current = f.editTicket(t, f.issueToken, current, "intermediate rename")
 	current = f.editTicket(t, token, current, "latest rename")
-	f.expectQuiet(t, 1)
+	f.expectQuiet(t)
 	release <- struct{}{}
 	f.expectWrite(t, ticket, current.Title)
+	saved := current.Title
 
-	for index, title := range []string{"unsupported rename", "unknown rename"} {
+	for _, title := range []string{"unsupported rename", "unknown rename"} {
 		current = f.editTicket(t, f.issueToken, current, title)
-		f.expectWrite(t, ticket, title)
+		f.expectNativeWrite(t, ticket, title)
 		require.Equal(t, title, corefixture.ReadRecord[core.Ticket](t, f.process, "tickets/"+current.ID).Title)
-		f.expectQuiet(t, int64(3+index))
+		f.expectQuiet(t)
+		require.Equal(t, saved, f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
 	}
 
 	current = f.editTicket(t, token, current, "retiring rename")
-	f.expectWrite(t, ticket, current.Title)
+	f.expectNativeWrite(t, ticket, current.Title)
 	current = f.editTicket(t, token, current, "queued before retirement")
 	retired := corefixture.RoleWork[core.WorkReceipt](t, f.process, f.issueToken, "update_ticket", map[string]any{
 		"operationId": "cancel", "expectedRevision": current.Revision, "ticketId": current.ID,
@@ -236,7 +269,7 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 	require.Empty(t, retired.Ticket.CurrentSessionBindingID)
 	require.Equal(t, "revoked", retired.SessionBinding.State)
 	release <- struct{}{}
-	f.expectQuiet(t, 5)
+	f.expectQuiet(t)
 	require.Equal(t, "retiring rename", f.session(t, ticket).Metadata.Annotations[resource.SessionTitleAnnotation])
 
 	if goruntime.GOOS != "darwin" && goruntime.GOOS != "linux" {
@@ -272,6 +305,8 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 	require.NotEqual(t, ticket.ID, replacement.ID)
 	require.Equal(t, ticket.SessionID, replacement.SessionID)
 	require.Equal(t, ticket.SessionUID, replacement.SessionUID)
+	require.Equal(t, ticket.ExecutionProfile, replacement.ExecutionProfile)
+	require.Equal(t, "live/ticket-model", f.session(t, replacement).Spec.Config.Model)
 	f.expectWrite(t, replacement, reopened.Ticket.Title)
-	f.expectQuiet(t, 6)
+	f.expectQuiet(t)
 }

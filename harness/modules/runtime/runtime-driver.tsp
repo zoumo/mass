@@ -119,7 +119,7 @@ interface SessionTitleDriver {
 interface SessionConfigDriver {
   /** 固定原 SDK Session 并调用 ConfigController.SetConfig；不等待 idle、不重启、不重试。
    * 接受证据保留缺失/false/true；Go 映射保留失败 receipt 与 error。 */
-  setSessionConfig(sessionId: string, change: ConfigChange):
+  setSessionConfig(sessionId: string, change: DriverConfigChange):
     | ConfigReceipt
     | OperationError;
 }

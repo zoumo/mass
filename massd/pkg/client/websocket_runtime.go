@@ -13,12 +13,8 @@ type runtimeCreateParams struct {
 	Input runtimeCreateInput `json:"input"`
 }
 type runtimeCreateInput struct {
-	Metadata runtimeCreateMetadata `json:"metadata"`
-	Spec     resource.RuntimeSpec  `json:"spec"`
-}
-type runtimeCreateMetadata struct {
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
+	Metadata objectCreateMetadata `json:"metadata"`
+	Spec     resource.RuntimeSpec `json:"spec"`
 }
 type runtimeRefParams struct {
 	RuntimeRef string `json:"runtimeRef"`
@@ -33,14 +29,14 @@ type runtimeListParams struct {
 
 // CreateRuntime registers Runtime metadata and spec without starting a Driver.
 func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any) error {
-	if v.Metadata.Annotations != nil {
+	if resource.ValidateLabels(v.Metadata.Labels) != nil {
 		return invalid()
 	}
 	if err := events.CheckDynamicJSON(map[string]any(v.Spec.Config)); err != nil {
 		return invalid()
 	}
 	params := runtimeCreateParams{Input: runtimeCreateInput{
-		Metadata: runtimeCreateMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name},
+		Metadata: createMetadata(v.Metadata),
 		Spec:     v.Spec,
 	}}
 	return c.callWork(ctx, "runtime.create", params, out)

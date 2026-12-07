@@ -18,19 +18,21 @@ type sessionCreateParams struct {
 	Input sessionCreateInput `json:"input"`
 }
 type sessionCreateInput struct {
-	Metadata     sessionMetadata      `json:"metadata"`
+	Metadata     objectCreateMetadata `json:"metadata"`
 	Spec         resource.SessionSpec `json:"spec"`
 	InitialInput *runtime.Input       `json:"initialInput,omitempty"`
 }
-type sessionMetadata struct {
+type objectCreateMetadata struct {
 	Namespace   string            `json:"namespace,omitempty"`
 	Name        string            `json:"name"`
 	Annotations map[string]string `json:"annotations,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
 }
-type sessionPatchAnnotationsParams struct {
-	Session     resource.SessionRef `json:"session"`
-	Annotations map[string]*string  `json:"annotations"`
+
+func createMetadata(value resource.Metadata) objectCreateMetadata {
+	return objectCreateMetadata{Namespace: value.Namespace, Name: value.Name, Annotations: value.Annotations, Labels: value.Labels}
 }
+
 type sessionRefParams struct {
 	Session resource.SessionRef `json:"session"`
 }
@@ -65,7 +67,7 @@ type sessionLoadParams struct {
 	Input sessionLoadInput `json:"input"`
 }
 type sessionLoadInput struct {
-	Metadata   sessionMetadata               `json:"metadata"`
+	Metadata   objectCreateMetadata          `json:"metadata"`
 	RuntimeRef string                        `json:"runtimeRef"`
 	Cwd        string                        `json:"cwd"`
 	SessionID  string                        `json:"sessionId"`
@@ -74,12 +76,8 @@ type sessionLoadInput struct {
 	MCPServers *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
 }
 type sessionSetConfigParams struct {
-	Session resource.SessionRef      `json:"session"`
-	Change  sessionConfigChangeInput `json:"change"`
-}
-type sessionConfigChangeInput struct {
-	ID    string `json:"id"`
-	Value string `json:"value"`
+	Session resource.SessionRef  `json:"session"`
+	Change  runtime.ConfigChange `json:"change"`
 }
 type sessionCancelLoadParams struct {
 	Session resource.SessionRef `json:"session"`
@@ -108,10 +106,11 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 	if err := v.Spec.Config.Validate(); err != nil {
 		return invalid()
 	}
-	for key, value := range v.Metadata.Annotations {
-		if resource.ValidateSessionAnnotation(key, value) != nil {
-			return invalid()
-		}
+	if title, present := v.Metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
+		return invalid()
+	}
+	if resource.ValidateLabels(v.Metadata.Labels) != nil {
+		return invalid()
 	}
 	var initial *runtime.Input
 	if v.InitialInput != nil {
@@ -122,7 +121,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		initial = &copied
 	}
 	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
-		Metadata:     sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name, Annotations: v.Metadata.Annotations},
+		Metadata:     createMetadata(v.Metadata),
 		Spec:         v.Spec,
 		InitialInput: initial,
 	}}, out)
@@ -134,23 +133,6 @@ func (c *Client) GetSession(ctx context.Context, ref resource.SessionRef, out an
 		return err
 	}
 	return c.call(ctx, "session.get", sessionRefParams{Session: ref}, out)
-}
-
-// PatchAnnotations merges keys, with nil values deleting their keys.
-// A native title error can follow a successful metadata commit.
-func (c *Client) PatchAnnotations(ctx context.Context, ref resource.SessionRef, patch map[string]*string, out any) error {
-	if err := validateSessionRef(ref); err != nil {
-		return err
-	}
-	for key, value := range patch {
-		if !utf8.ValidString(key) || value != nil && resource.ValidateSessionAnnotation(key, *value) != nil {
-			return invalid()
-		}
-	}
-	if patch == nil {
-		patch = map[string]*string{}
-	}
-	return c.callWork(ctx, "session.patchAnnotations", sessionPatchAnnotationsParams{Session: ref, Annotations: patch}, out)
 }
 
 // ListSessions uses the nested page object and returns the same page shape as Service.
@@ -305,18 +287,18 @@ func (c *Client) Answer(ctx context.Context, ref resource.SessionRef, interactio
 	}, out)
 }
 
-// SetSessionConfig applies one transient configuration change to the original
-// live Session and never retries an unconfirmed outcome.
+// SetSessionConfig applies one configuration change to the original live
+// Session and never retries an unconfirmed outcome.
 func (c *Client) SetSessionConfig(ctx context.Context, ref resource.SessionRef, change runtime.ConfigChange, out any) error {
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	if err := change.Validate(); err != nil {
+	if err := runtime.ValidateConfigChange(change); err != nil {
 		return invalid()
 	}
 	return c.callWork(ctx, "session.setConfig", sessionSetConfigParams{
 		Session: ref,
-		Change:  sessionConfigChangeInput{ID: string(change.ID), Value: change.Value},
+		Change:  change,
 	}, out)
 }
 
@@ -330,17 +312,20 @@ func (c *Client) Cancel(ctx context.Context, ref resource.SessionRef, out any) e
 
 // LoadSession returns only the Service acceptance result.
 func (c *Client) LoadSession(ctx context.Context, input resource.SessionLoad, out any) error {
-	if input.Metadata.Annotations != nil {
-		return invalid()
-	}
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {
 		return err
+	}
+	if title, present := input.Metadata.Annotations[resource.SessionTitleAnnotation]; present && resource.ValidateSessionTitle(title) != nil {
+		return invalid()
+	}
+	if resource.ValidateLabels(input.Metadata.Labels) != nil {
+		return invalid()
 	}
 	if err := input.Config.Validate(); err != nil {
 		return invalid()
 	}
 	return c.callWork(ctx, "session.load", sessionLoadParams{Input: sessionLoadInput{
-		Metadata:   sessionMetadata{Namespace: input.Metadata.Namespace, Name: input.Metadata.Name},
+		Metadata:   createMetadata(input.Metadata),
 		RuntimeRef: input.RuntimeRef,
 		Cwd:        input.Cwd,
 		SessionID:  input.SessionID,
