@@ -83,7 +83,7 @@ type ptyStopResult struct {
 // Release a lease once and report whether the operation passed validation.
 type AcquirePTY func(ctx context.Context, handle *string, create bool) (operation context.Context, state *PTYState, release func(valid bool), err error)
 
-func (relay *StaticRelay) registerPTY(server *mcp.Server, acquire AcquirePTY) {
+func (r *StaticRelay) registerPTY(server *mcp.Server, acquire AcquirePTY) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_start",
 		Description: "Start a detached PTY with stdin. The handle works across HTTP connections for the same binding. Retry an uncertain start on the same computer with the same operation_id, argv and cwd.",
@@ -101,7 +101,7 @@ func (relay *StaticRelay) registerPTY(server *mcp.Server, acquire AcquirePTY) {
 		if state != nil {
 			return state.start(ctx, args, nil, release)
 		}
-		target, err := relay.resolveComputer(ctx, args.ComputerID)
+		target, err := r.resolveComputer(ctx, args.ComputerID)
 		if err != nil {
 			return ptyStartResult{}, err
 		}
