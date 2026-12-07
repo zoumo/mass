@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T10:58:58+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -64,6 +64,8 @@ Service 解析 Session 身份，按[历史查询合同](history.md#统一历史�
 ## 统一资源结构
 
 Runtime 与 Session 都采用 metadata/spec/status。Session 另有只读布尔字段 `archived`。RuntimeSpec 包含 type、类型专属 config，以及顶层 Session 默认值 tools、mcpServers 和 permissionPreset。Runtime namespace 为空，name 全局唯一。Session 的名称键是 namespace/name，sessionId 跨 Runtime 和 namespace 唯一。
+
+只有 Session metadata 支持 [annotation](session.md#session-annotation-与标题)。annotation 写入更新 `resourceVersion`，不更新 spec 的 `generation`。
 
 两类资源复用 ObjectMetadata；uid、createdAt、generation、resourceVersion 由系统生成。创建输入仅接受 namespace/name 与 spec；名称创建后不变，uid 区分同名重建。名称采用 DNS subdomain 规则，namespace 采用 DNS label 规则，名称限 1–253 个字符，各段以小写字母或数字开头和结束，段内可用连字符，以点分隔。namespace 为单个 1–63 字符的段。准确约束见 [models.tsp](models.tsp)。namespace 不自动代表权限隔离。
 

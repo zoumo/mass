@@ -48,7 +48,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	if err := validateMetadata(m, true); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
-	if uuidSessionName.MatchString(m.Name) || m.UID != "" || m.Generation != 0 || m.ResourceVersion != "" || !m.CreatedAt.IsZero() || !validName(input.RuntimeRef) || !filepath.IsAbs(input.Cwd) {
+	if uuidSessionName.MatchString(m.Name) || m.Annotations != nil || m.UID != "" || m.Generation != 0 || m.ResourceVersion != "" || !m.CreatedAt.IsZero() || !validName(input.RuntimeRef) || !filepath.IsAbs(input.Cwd) {
 		return resource.SessionLoadAccepted{}, runtime.InvalidArgument("invalid load metadata, runtime or absolute cwd")
 	}
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {

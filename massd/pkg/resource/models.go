@@ -13,13 +13,25 @@ import (
 )
 
 type Metadata struct {
-	Namespace       string    `json:"namespace"`
-	Name            string    `json:"name" minLength:"1" maxLength:"253" pattern:"^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"`
-	UID             string    `json:"uid" readOnly:"true"`
-	CreatedAt       time.Time `json:"createdAt" readOnly:"true"`
-	Generation      uint64    `json:"generation" readOnly:"true" minimum:"1"`
-	ResourceVersion string    `json:"resourceVersion" readOnly:"true"`
+	Namespace       string            `json:"namespace"`
+	Name            string            `json:"name" minLength:"1" maxLength:"253" pattern:"^[a-z0-9]([-a-z0-9]*[a-z0-9])?([.][a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"`
+	UID             string            `json:"uid" readOnly:"true"`
+	CreatedAt       time.Time         `json:"createdAt" readOnly:"true"`
+	Generation      uint64            `json:"generation" readOnly:"true" minimum:"1"`
+	ResourceVersion string            `json:"resourceVersion" readOnly:"true"`
+	Annotations     map[string]string `json:"annotations,omitempty"`
 }
+
+func (m *Metadata) UnmarshalJSON(data []byte) error {
+	type metadata Metadata
+	var snapshot metadata
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return err
+	}
+	*m = Metadata(snapshot)
+	return nil
+}
+
 type RuntimeSpec struct {
 	Type             string                 `json:"type"`
 	Config           runtime.Config         `json:"config" nullable:"false"`

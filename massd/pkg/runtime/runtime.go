@@ -70,6 +70,10 @@ type (
 	ConfigReceipt = agent.ConfigReceipt
 )
 
+type SessionTitleDriver interface {
+	SetSessionTitle(ctx context.Context, sessionID, title string) error
+}
+
 // SessionConfigDriver is optional; custom Drivers need not implement it.
 type SessionConfigDriver interface {
 	SetSessionConfig(context.Context, string, ConfigChange) (ConfigReceipt, error)

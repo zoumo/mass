@@ -23,8 +23,13 @@ type sessionCreateInput struct {
 	InitialInput *runtime.Input       `json:"initialInput,omitempty"`
 }
 type sessionMetadata struct {
-	Namespace string `json:"namespace,omitempty"`
-	Name      string `json:"name"`
+	Namespace   string            `json:"namespace,omitempty"`
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+}
+type sessionPatchAnnotationsParams struct {
+	Session     resource.SessionRef `json:"session"`
+	Annotations map[string]*string  `json:"annotations"`
 }
 type sessionRefParams struct {
 	Session resource.SessionRef `json:"session"`
@@ -92,19 +97,21 @@ type historyQuery struct {
 
 // CreateSession creates a Session without sending an initial input.
 func (c *Client) CreateSession(ctx context.Context, v resource.Session, out any) error {
-	if v.Archived || v.Spec.Config.Validate() != nil {
+	if v.Archived {
 		return invalid()
 	}
-	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
-		Metadata: sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name},
-		Spec:     v.Spec,
-	}}, out)
+	return c.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: v.Metadata, Spec: v.Spec}, out)
 }
 
 // CreateSessionWithInput sends create-only input and preserves its receipt.
 func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionCreateInput, out any) error {
 	if err := v.Spec.Config.Validate(); err != nil {
 		return invalid()
+	}
+	for key, value := range v.Metadata.Annotations {
+		if resource.ValidateSessionAnnotation(key, value) != nil {
+			return invalid()
+		}
 	}
 	var initial *runtime.Input
 	if v.InitialInput != nil {
@@ -115,7 +122,7 @@ func (c *Client) CreateSessionWithInput(ctx context.Context, v resource.SessionC
 		initial = &copied
 	}
 	return c.callWork(ctx, "session.create", sessionCreateParams{Input: sessionCreateInput{
-		Metadata:     sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name},
+		Metadata:     sessionMetadata{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name, Annotations: v.Metadata.Annotations},
 		Spec:         v.Spec,
 		InitialInput: initial,
 	}}, out)
@@ -127,6 +134,23 @@ func (c *Client) GetSession(ctx context.Context, ref resource.SessionRef, out an
 		return err
 	}
 	return c.call(ctx, "session.get", sessionRefParams{Session: ref}, out)
+}
+
+// PatchAnnotations merges keys, with nil values deleting their keys.
+// A native title error can follow a successful metadata commit.
+func (c *Client) PatchAnnotations(ctx context.Context, ref resource.SessionRef, patch map[string]*string, out any) error {
+	if err := validateSessionRef(ref); err != nil {
+		return err
+	}
+	for key, value := range patch {
+		if !utf8.ValidString(key) || value != nil && resource.ValidateSessionAnnotation(key, *value) != nil {
+			return invalid()
+		}
+	}
+	if patch == nil {
+		patch = map[string]*string{}
+	}
+	return c.callWork(ctx, "session.patchAnnotations", sessionPatchAnnotationsParams{Session: ref, Annotations: patch}, out)
 }
 
 // ListSessions uses the nested page object and returns the same page shape as Service.
@@ -306,6 +330,9 @@ func (c *Client) Cancel(ctx context.Context, ref resource.SessionRef, out any) e
 
 // LoadSession returns only the Service acceptance result.
 func (c *Client) LoadSession(ctx context.Context, input resource.SessionLoad, out any) error {
+	if input.Metadata.Annotations != nil {
+		return invalid()
+	}
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {
 		return err
 	}
