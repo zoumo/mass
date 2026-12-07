@@ -17,12 +17,15 @@ import (
 )
 
 type githubTrigger struct {
-	config   githubConfig
-	api      *githubAPI
-	core     *coreclient.Client
-	store    githubStore
-	interval time.Duration
-	log      *json.Encoder
+	config       githubConfig
+	api          *githubAPI
+	core         *coreclient.Client
+	store        githubStore
+	interval     time.Duration
+	log          *json.Encoder
+	outboxNext   time.Time
+	outboxCursor string
+	outboxScans  map[string]githubOutboxScan
 }
 
 func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer) error {
@@ -81,7 +84,10 @@ func (t *githubTrigger) round(ctx context.Context) error {
 	if err := t.pollReadbacks(ctx, "discussion", githubNoticePrefix); err != nil {
 		return err
 	}
-	return t.pollReadbacks(ctx, "ci", githubTrackedPrefix)
+	if err := t.pollReadbacks(ctx, "ci", githubTrackedPrefix); err != nil {
+		return err
+	}
+	return t.pollOutbox(ctx)
 }
 
 func (t *githubTrigger) pollReadbacks(ctx context.Context, kind, prefix string) error {
@@ -122,7 +128,18 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 		if json.Unmarshal(stream.Items[githubNoticeKey].Data, &notice) != nil || notice.ID == "" || notice.Number <= 0 {
 			return errors.New("invalid saved GitHub notification")
 		}
-		items, pull, err = readGitHubNotification(ctx, t.api, repo.Repository, notice, &stream)
+		protect := repo.repliesEnabled()
+		if !protect {
+			protect, err = t.store.outboxDiscussion(repo.Repository, notice)
+			if err != nil {
+				return errors.New("cannot read GitHub Outbox discussion evidence")
+			}
+		}
+		echoAccountID := ""
+		if protect {
+			echoAccountID = t.config.AccountID
+		}
+		items, pull, err = readGitHubNotification(ctx, t.api, repo, notice, &stream, echoAccountID)
 	} else {
 		items, pull, err = readGitHubTrackedPR(ctx, t.api, repo.Repository, &stream)
 	}
@@ -234,6 +251,7 @@ type githubStatus struct {
 	AccountID        string                            `json:"accountId"`
 	RateLimitedUntil time.Time                         `json:"rateLimitedUntil,omitzero"`
 	Notifications    githubStreamStatus                `json:"notifications"`
+	Outbox           githubOutboxStatus                `json:"outbox"`
 	Repositories     map[string]githubRepositoryStatus `json:"repositories"`
 }
 

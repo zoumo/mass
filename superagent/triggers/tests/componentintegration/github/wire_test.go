@@ -17,16 +17,18 @@ type githubConfig struct {
 }
 
 type githubRepository struct {
-	Repository string `yaml:"repo"`
-	Prompt     string `yaml:"prompt,omitempty"`
+	Repository   string `yaml:"repo"`
+	Prompt       string `yaml:"prompt,omitempty"`
+	ReplyEnabled *bool  `yaml:"replyEnabled,omitempty"`
 }
 
 type githubStatus struct {
-	Source           string                            `json:"source"`
-	AccountID        string                            `json:"accountId"`
-	RateLimitedUntil time.Time                         `json:"rateLimitedUntil,omitzero"`
-	Notifications    githubStreamStatus                `json:"notifications"`
-	Repositories     map[string]githubRepositoryStatus `json:"repositories"`
+	Source           string                                      `json:"source"`
+	AccountID        string                                      `json:"accountId"`
+	RateLimitedUntil time.Time                                   `json:"rateLimitedUntil,omitzero"`
+	Notifications    githubStreamStatus                          `json:"notifications"`
+	Outbox           struct{ Confirmed, Unknown, Uncertain int } `json:"outbox"`
+	Repositories     map[string]githubRepositoryStatus           `json:"repositories"`
 }
 
 type githubRepositoryStatus struct {

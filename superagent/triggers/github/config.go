@@ -28,8 +28,13 @@ type githubConfig struct {
 }
 
 type githubRepository struct {
-	Repository string `yaml:"repo"`
-	Prompt     string `yaml:"prompt,omitempty"`
+	Repository   string `yaml:"repo"`
+	Prompt       string `yaml:"prompt,omitempty"`
+	ReplyEnabled *bool  `yaml:"replyEnabled,omitempty"`
+}
+
+func (r githubRepository) repliesEnabled() bool {
+	return r.ReplyEnabled != nil && *r.ReplyEnabled
 }
 
 var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}$`)
@@ -66,6 +71,9 @@ func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (gith
 		}
 		if len(repo.Prompt) > 4096 {
 			return c, errors.New("repo prompt exceeds 4096 UTF-8 bytes")
+		}
+		if repo.ReplyEnabled == nil {
+			repo.ReplyEnabled = new(true)
 		}
 		seen[repo.Repository] = true
 	}

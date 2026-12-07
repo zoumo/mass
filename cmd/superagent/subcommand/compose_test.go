@@ -84,6 +84,27 @@ func TestComposeConfigurationDocument(t *testing.T) {
 	}
 }
 
+func TestComposePreservesGitHubReplyConfiguration(t *testing.T) {
+	const auth = "auth: {tokenEnv: TEST_GITHUB_CREDENTIAL}"
+	for _, tc := range []struct {
+		name, repos string
+	}{
+		{name: "omitted switch", repos: "repos: [{repo: example/demo}]"},
+		{name: "explicit true", repos: "repos: [{repo: example/demo, replyEnabled: true}]"},
+		{name: "explicit false", repos: "repos: [{repo: example/demo, replyEnabled: false}]"},
+		{name: "empty repos", repos: "repos: []"},
+		{name: "omitted repos"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "core: {}\ntriggers:\n  github:\n    " + auth + "\n    " + tc.repos + "\n"
+			config, err := decodeComposeConfig(strings.NewReader(input))
+			require.NoError(t, err)
+			require.Contains(t, config.triggers, "github")
+			require.YAMLEq(t, auth+"\n"+tc.repos, string(config.triggers["github"]))
+		})
+	}
+}
+
 func TestComposeRejectsUnknownCoreFields(t *testing.T) {
 	for _, value := range []string{"null", "{}", "PRIVATE-FIXTURE-CONFIG-VALUE"} {
 		path := filepath.Join(t.TempDir(), "stack.yaml")

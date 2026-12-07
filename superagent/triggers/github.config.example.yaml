@@ -6,11 +6,13 @@ auth:
   # tokenEnv: GITHUB_TRIGGER_TOKEN
 pollIntervalSeconds: 60
 # Optional. Omit repos or set it to [] to accept notifications from
-# every repository accessible to the GitHub account.
+# every repository accessible to the GitHub account without enabling replies.
+# Listed repositories allow replies by default. The account needs permission to comment.
 repos:
   - repo: example-org/example-sdk
     prompt: |
       Report changes that affect callers of the SDK.
   - repo: example-org/example-app
+    replyEnabled: false
     prompt: |
       Report changes that affect the application workflow.

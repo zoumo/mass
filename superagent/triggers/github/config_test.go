@@ -26,6 +26,7 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	repo, accepted := loaded.repository("any/repo")
 	require.True(t, accepted)
 	require.Equal(t, "any/repo", repo.Repository)
+	require.False(t, repo.repliesEnabled())
 
 	const composed = "http://127.0.0.1:8081"
 	const full = "pollIntervalSeconds: 120\nrepos:\n  - repo: Example/Demo\n    prompt: |-\n      第一行\n      第二行\n"
@@ -33,7 +34,7 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 120, loaded.PollSeconds)
 	require.Equal(t, composed, loaded.CoreEndpoint)
-	require.Equal(t, []githubRepository{{Repository: "example/demo", Prompt: "第一行\n第二行"}}, loaded.Repositories)
+	require.Equal(t, []githubRepository{{Repository: "example/demo", Prompt: "第一行\n第二行", ReplyEnabled: new(true)}}, loaded.Repositories)
 	_, accepted = loaded.repository("other/repo")
 	require.False(t, accepted)
 
@@ -61,6 +62,51 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	require.ErrorContains(t, component.Check(t.Context(), io.Discard), "distinct from the Core token")
 	if text := githubMessageText("source", "body", " \t\n"); strings.Contains(text, "repository-context") {
 		t.Fatalf("a blank prompt produced a context section: %s", text)
+	}
+}
+
+func TestGitHubReplyConfiguration(t *testing.T) {
+	const auth = "auth: {tokenEnv: TEST_GITHUB_CREDENTIAL}\n"
+	const endpoint = "http://127.0.0.1:8080"
+	t.Setenv(coreEndpointEnv, endpoint)
+
+	for _, mode := range []string{"standalone", "compose"} {
+		t.Run(mode, func(t *testing.T) {
+			for _, tc := range []struct {
+				name, repos                string
+				replies, unlisted, invalid bool
+			}{
+				{name: "omitted switch", repos: "repos: [{repo: Example/Demo}]", replies: true},
+				{name: "explicit true", repos: "repos: [{repo: Example/Demo, replyEnabled: true}]", replies: true},
+				{name: "explicit false", repos: "repos: [{repo: Example/Demo, replyEnabled: false}]"},
+				{name: "empty repos", repos: "repos: []", unlisted: true},
+				{name: "omitted repos", unlisted: true},
+				{name: "unknown repository field", repos: "repos: [{repo: Example/Demo, replyEnable: false}]", invalid: true},
+				{name: "invalid switch", repos: "repos: [{repo: Example/Demo, replyEnabled: invalid}]", invalid: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					path := filepath.Join(t.TempDir(), "config.yaml")
+					var section io.Reader
+					if mode == "standalone" {
+						triggertest.Write(t, path, []byte(auth+tc.repos))
+					} else {
+						section = strings.NewReader(auth + tc.repos)
+					}
+					config, err := loadGitHubConfig(path, section, endpoint)
+					if tc.invalid {
+						require.ErrorContains(t, err, "invalid configuration YAML")
+						return
+					}
+					require.NoError(t, err)
+					repo, accepted := config.repository("example/demo")
+					require.True(t, accepted)
+					require.Equal(t, tc.replies, repo.repliesEnabled())
+					other, accepted := config.repository("example/other")
+					require.Equal(t, tc.unlisted, accepted)
+					require.False(t, other.repliesEnabled())
+				})
+			}
+		})
 	}
 }
 

@@ -128,7 +128,8 @@ consumer exit, check that consumer through DWS before restarting.
 1. Copy [the GitHub example](github.config.example.yaml) to your run directory.
    Use `repos` to limit the repositories. Each entry uses `repo` for its
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
-   to accept all accessible repositories. `pollIntervalSeconds` defaults to 60.
+   or set it to `[]` to accept all accessible repositories.
+   `pollIntervalSeconds` defaults to 60.
 2. Configure one token source under `auth`. In Compose, use `triggers.github.auth`.
 
    | Field | Value |
@@ -162,6 +163,48 @@ One notification can yield several changes after the Trigger reads the object
 and discussion. It can recover only the history GitHub exposes. It leaves read
 status and the inbox unchanged.
 
+Each repository listed under `repos` allows Markdown replies to Issue and PR
+main discussions by default. Set `replyEnabled: false` on an entry to disable
+replies for that repository. If you omit `repos` or set it to `[]`, the Trigger
+accepts notifications without enabling replies for any repository. These
+settings apply to standalone and Compose deployments.
+
+In repositories with replies enabled, new Issue, PR, and main discussion
+comment messages carry a reply target for `send_reply`. Inline review, Actions,
+and existing messages do not get reply targets. A Report does not send a comment.
+A reply becomes `sent` when the Trigger confirms the GitHub comment and Core
+records the delivery result.
+
+Give the dedicated GitHub account permission to comment on each enabled
+repository. Run one sender for each GitHub Source and Account on the same Core.
+When you replace a sender, follow [Replace a GitHub sender on an existing
+Core](#replace-a-github-sender-on-an-existing-core) to keep its delivery evidence.
+
+The Trigger does not send a second comment if the first result is unknown. It
+checks the original discussion for up to 24 hours. If it cannot confirm the
+comment, Core reports `github_reconciliation_expired` and keeps the reply marked
+`uncertain`. Check the original discussion before asking for a new reply.
+
+Turning off `replyEnabled` stops new comments in that repository. The Trigger
+can still check earlier attempts and report confirmed deliveries to Core. It
+suppresses main discussion comments by its own account and notification-only
+messages in enabled repositories and in discussions with confirmed or
+possibly delivered replies. Rejected and rate-limited replies do not count as
+delivery evidence. If the Trigger cannot confirm a main discussion comment's
+author ID, it leaves the readback pending and retries. It does not publish a
+notification-only message in its place. After the readback succeeds, changes
+from other users enter Core.
+
+The status command shows `outbox.confirmed`, `outbox.unknown`, and
+`outbox.uncertain` counts from `github.sqlite`. These counts describe retained
+evidence, not Core's Outbox backlog. To look up a confirmed comment, query the
+same database:
+
+```sql
+SELECT outbox_id, comment_id, comment_url FROM github_outbox_evidence
+WHERE phase = 'sent';
+```
+
 If Core rejects a submission with a non-retryable `conflict` or
 `invalid_argument`, the Trigger logs `github_message_rejected` and continues
 with the next message from that repository. To inspect retained rejections in
@@ -191,14 +234,28 @@ notification to resume tracking. See the [PR routing contract](../API.md#pull-re
 
 ## Replace deployed Triggers
 
-For a fresh rollout, stop the old Triggers and keep their data paths for
-reference. Put the new YAML in a run directory whose `trigger-state/` has
-no old Trigger data. Each Trigger initializes its own SQLite database.
+### Start Triggers on a new Core
 
-On restart, use the same paths, source, and account to
-recover queued Messages, GitHub checkpoints, and DWS send evidence. Check
-the Trigger's local status for readiness and backlog. Read a delivered
-Message's receipt from Core by its original `sourceMessageId`.
+For a new Core without existing Outbox or Trigger state, put the YAML in a
+run directory with an empty `trigger-state/`. Each Trigger initializes its
+own SQLite database. If the new deployment replaces an old one, stop the
+old Triggers and keep their data paths for reference.
+
+On restart, use the same paths, source, and account to recover queued
+Messages, GitHub checkpoints, and DWS send evidence.
+
+### Replace a GitHub sender on an existing Core
+
+1. Stop the old sender.
+2. Configure the replacement for the same Core, GitHub source, and GitHub
+   account. Use the original `trigger-state/github.sqlite` to retain pending
+   Messages, checkpoints, and delivery evidence.
+3. Start the replacement. Check its local status for readiness and backlog.
+   Read a delivered Message's receipt from Core by its original `sourceMessageId`.
+
+If the original database is missing, keep outbound replies paused and
+reconcile earlier attempts against GitHub. Do not start a replacement with
+an empty database to take over an existing Outbox.
 
 Run `mise run superagent:test` to exercise Core and the Triggers with local channel
 fixtures. Use `bin/superagent triggers --help` to discover the command groups.

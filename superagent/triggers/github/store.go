@@ -35,6 +35,9 @@ var githubBootstrapSchema string
 //go:embed migrations/0005_delivery_rejection.sql
 var githubDeliveryRejectionSchema string
 
+//go:embed migrations/0006_outbox_evidence.sql
+var githubOutboxEvidenceSchema string
+
 //go:embed migrations/0004_due_schedule.sql
 var githubDueScheduleSchema string
 
@@ -60,13 +63,14 @@ type githubPendingItem struct {
 
 func githubDatabaseIdentity(c githubConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: githubDatabaseApplicationID, Version: 5, UpgradePrevious: githubDeliveryRejectionSchema,
-		Source: githubSource, AccountID: c.AccountID,
+		ApplicationID: githubDatabaseApplicationID, Version: 6,
+		Upgrades: map[int]string{4: githubDeliveryRejectionSchema, 5: githubOutboxEvidenceSchema},
+		Source:   githubSource, AccountID: c.AccountID,
 	}
 }
 
 func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), error) {
-	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubBootstrapSchema+githubDeliveryRejectionSchema)
+	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubBootstrapSchema+githubDeliveryRejectionSchema+githubOutboxEvidenceSchema)
 	if err != nil {
 		return githubStore{}, nil, err
 	}
@@ -542,6 +546,10 @@ func (s githubStore) readStatus(ctx context.Context, c githubConfig) (githubStat
 	status := githubStatus{
 		Source: githubSource, AccountID: c.AccountID, RateLimitedUntil: pause,
 		Notifications: githubStreamStatusFor(stream), Repositories: make(map[string]githubRepositoryStatus),
+	}
+	status.Outbox, err = readGitHubOutboxStatus(ctx, tx)
+	if err != nil {
+		return githubStatus{}, err
 	}
 	names, err := githubRepositoryNames(ctx, entities, false)
 	if err != nil {

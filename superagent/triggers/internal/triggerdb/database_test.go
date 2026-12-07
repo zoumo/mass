@@ -33,9 +33,10 @@ func TestDatabaseVersionGateAndUncheckpointedQueue(t *testing.T) {
 			path, initial := copyDatabaseAndWAL(t, oldPath)
 			identity.Version = 2
 			if tc.version != identity.Version {
-				require.ErrorContains(t, CheckDestination(t.Context(), path, identity), "unsupported Trigger database schema version 1")
+				const guidance = "unsupported Trigger database schema version 1 (expected 2). Preserve the database and its WAL, and confirm a compatible Trigger version or upgrade path before restarting"
+				require.EqualError(t, CheckDestination(t.Context(), path, identity), guidance)
 				_, _, err := Open(t.Context(), path, identity, queueSchema)
-				require.ErrorContains(t, err, "unsupported Trigger database schema version 1")
+				require.EqualError(t, err, guidance)
 				assertUnchangedDatabase(t, path, initial)
 				return
 			}
@@ -62,7 +63,7 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	dest, initial := copyDatabaseAndWAL(t, path)
 
 	identity.Version++
-	identity.UpgradePrevious = "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"
+	identity.Upgrades = map[int]string{4: "ALTER TABLE pending ADD COLUMN reason TEXT DEFAULT '';"}
 	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 	assertUnchangedDatabase(t, dest, initial)
 	db, closeDB, err := Open(t.Context(), dest, identity, "")
@@ -73,7 +74,7 @@ func TestUpgradePreviousSchemaPreservesUncheckpointedQueue(t *testing.T) {
 	require.Equal(t, "queued", payload)
 	require.Empty(t, reason)
 	// The new version is visible to the immutable probe even with the writer open.
-	identity.UpgradePrevious = ""
+	identity.Upgrades = nil
 	require.NoError(t, CheckDestination(t.Context(), dest, identity))
 }
 
@@ -87,9 +88,10 @@ func TestRejectsDatabaseWithIdentityOnlyInWAL(t *testing.T) {
 	require.NoError(t, err)
 	path, initial := copyDatabaseAndWAL(t, oldPath)
 	identity := Identity{ApplicationID: 0x44575354, Version: 2, Source: "dws", AccountID: "a"}
-	require.ErrorContains(t, CheckDestination(t.Context(), path, identity), "uncheckpointed schema")
+	const guidance = "cannot identify Trigger database with an uncheckpointed schema. Preserve the database and its WAL, and confirm the original Trigger version and database state before restarting"
+	require.EqualError(t, CheckDestination(t.Context(), path, identity), guidance)
 	_, _, err = Open(t.Context(), path, identity, queueSchema)
-	require.ErrorContains(t, err, "uncheckpointed schema")
+	require.EqualError(t, err, guidance)
 	assertUnchangedDatabase(t, path, initial)
 }
 
