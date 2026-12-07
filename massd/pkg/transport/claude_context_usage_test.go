@@ -1,0 +1,175 @@
+package transport_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/claude"
+	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
+)
+
+func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+	bin := testpeer.SharedBinary("mass-integration/fixtures/live-config-peer")
+	if bin == "" {
+		bin = filepath.Join(t.TempDir(), "live-config-peer")
+		output, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "github.com/zoumo/mass/massd/tests/testdata/integration/live-config-peer").CombinedOutput()
+		require.NoError(t, err, "%s", output)
+	}
+	peer := fixture.NewContextUsageNativePeer(t, bin)
+	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, stores.Close()) })
+	svc := service.NewWithOptions(stores.Meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		"claude": claude.Factory{RecoveryDir: t.TempDir()},
+	}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
+	t.Cleanup(func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		require.NoError(t, svc.Shutdown(shutdown))
+	})
+	_, err = svc.CreateRuntime(resource.Runtime{
+		Metadata: resource.Metadata{Name: "agent"},
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+			"executable": peer.Executable, "envPolicy": "replace",
+			"env": testpeer.RuntimeEnv(map[string]string{
+				"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir(),
+			}),
+		}},
+	})
+	require.NoError(t, err)
+	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
+	require.NoError(t, err)
+	t.Cleanup(endpoint.Shutdown)
+	server := httptest.NewServer(endpoint)
+	t.Cleanup(server.Close)
+	conn := dialRPC(t, server, rpcHeaders(""))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	sendCall(t, conn, "create", "session.create", fmt.Sprintf(`{
+		"input":{"metadata":{"namespace":"demo","name":"claude"},"spec":{"runtimeRef":"agent","cwd":%q}}
+	}`, peer.CWD))
+	created := readRPC(t, conn)
+	require.Nil(t, created.Error)
+	var session resource.Session
+	require.NoError(t, json.Unmarshal(created.Result, &session))
+	sessionID := session.Status.SessionID
+	require.NotEmpty(t, sessionID)
+	subscribeRPC(t, conn, "subscribe", sessionID)
+	getter := dialRPC(t, server, rpcHeaders(""))
+	sendText(t, getter, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, getter).Error)
+	readSnapshot := func() *resource.ContextUsage {
+		sendCall(t, getter, "get", "session.get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+		frame := readRPC(t, getter)
+		require.Nil(t, frame.Error)
+		var current resource.Session
+		require.NoError(t, json.Unmarshal(frame.Result, &current))
+		return current.Status.ContextUsage
+	}
+
+	sample := peer.Next(t)
+	require.Equal(t, "get_context_usage", sample.Method)
+	require.Equal(t, map[string]any{"subtype": "get_context_usage", "detail": "summary"}, sample.Params)
+	require.Nil(t, readSnapshot(), "pending native sample must not appear as zero")
+	sample.Respond(map[string]any{"totalTokens": 120, "maxTokens": 1000, "percentage": 12, "model": "synthetic"})
+	usage := readClaudeUsage(t, conn)
+	require.NotNil(t, usage.Context)
+	require.Equal(t, new(int64(120)), usage.Context.UsedTokens)
+	require.Eventually(t, func() bool {
+		current, err := svc.GetSession(resource.SessionRef{SessionID: sessionID})
+		return err == nil && current.Status.ContextUsage != nil
+	}, 3*time.Second, 10*time.Millisecond)
+	snapshot := readSnapshot()
+	require.NotNil(t, snapshot)
+	require.Equal(t, resource.ContextUsageFresh, snapshot.Freshness)
+	require.Equal(t, usage.Context.ObservedAt, snapshot.ObservedAt)
+
+	sendCall(t, getter, "prompt", "session.prompt", fmt.Sprintf(`{
+		"session":{"sessionId":%q},"input":{"content":[{"type":"text","text":"count"}]}
+	}`, sessionID))
+	require.Nil(t, readRPC(t, getter).Error)
+	prompt := peer.Next(t)
+	require.Equal(t, "user", prompt.Method)
+	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"})
+	prompt.Emit(map[string]any{
+		"type": "assistant", "session_id": sessionID, "uuid": "reply",
+		"message": map[string]any{
+			"id": "reply", "role": "assistant",
+			"content": []any{map[string]any{"type": "text", "text": "counted", "apiBlockIndex": 0}},
+		},
+	})
+	prompt.Emit(map[string]any{
+		"type": "result", "subtype": "success", "session_id": sessionID, "result_index": 0,
+		"usage": map[string]any{"input_tokens": 7, "output_tokens": 2, "cache_read_input_tokens": 1, "cache_creation_input_tokens": 0},
+	})
+	prompt.Emit(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
+	turn := readClaudeUsage(t, conn)
+	require.NotNil(t, turn.Turn)
+	require.EqualValues(t, 10, turn.Turn.TotalTokens)
+	require.Nil(t, turn.Totals)
+	require.Nil(t, turn.Context)
+	refresh := peer.Next(t)
+	require.Equal(t, "get_context_usage", refresh.Method)
+	refresh.Reject()
+	require.Equal(t, snapshot, readSnapshot())
+
+	prompt.Emit(map[string]any{
+		"type": "result", "subtype": "success", "session_id": sessionID, "result_index": 1,
+		"total_cost_usd": 0.25,
+		"modelUsage":     map[string]any{"synthetic": map[string]any{"inputTokens": 10, "outputTokens": 2, "cacheReadInputTokens": 1, "cacheCreationInputTokens": 0}},
+	})
+	totals := readClaudeUsage(t, conn)
+	require.NotNil(t, totals.Totals)
+	require.Equal(t, new(int64(13)), totals.Totals.TotalTokens)
+	require.Nil(t, totals.Context)
+	require.Nil(t, totals.Turn)
+	beforeGet := peer.Trace()
+	require.Equal(t, snapshot, readSnapshot())
+	require.Equal(t, beforeGet, peer.Trace(), "session.get must not query Claude")
+
+	require.Eventually(t, func() bool {
+		page, err := svc.ListHistoryEvents(resource.SessionRef{SessionID: sessionID}, store.HistoryQuery{})
+		return err == nil && len(page.Events) != 0
+	}, 3*time.Second, 10*time.Millisecond)
+	sendCall(t, getter, "history", "session.history", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))
+	history := readRPC(t, getter)
+	require.Nil(t, history.Error)
+	var page store.HistoryPage
+	require.NoError(t, json.Unmarshal(history.Result, &page))
+	require.Len(t, page.Events, 1)
+	message, ok := page.Events[0].Payload().(events.AgentMessage)
+	require.True(t, ok)
+	require.Equal(t, []events.ContentBlock{events.Text("counted")}, message.Content)
+	require.NotContains(t, string(history.Result), "session.usage_update")
+	require.Equal(t, beforeGet, peer.Trace(), "session.history must not query Claude")
+}
+
+func readClaudeUsage(t *testing.T, conn *websocket.Conn) events.UsageUpdate {
+	t.Helper()
+	for {
+		_, event := readSessionEventFrame(t, readSubscriptionFrame(t, conn))
+		if usage, ok := event.Payload().(events.UsageUpdate); ok {
+			return usage
+		}
+	}
+}

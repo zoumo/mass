@@ -80,7 +80,7 @@ func (s *failureSuite) start(kind, name string, history service.EventStore) {
 	if kind == "claude" {
 		bin = claudeMock
 	}
-	_, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path}}})
+	_, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
 	s.Require().NoError(err)
 	_, err = s.svc.StartRuntime(fixture.Context(s.T()), "agent")
 	s.Require().NoError(err)
@@ -530,7 +530,7 @@ func (s *failureSuite) TestResumeEarlyCapacityFailsExplicitlyAndReleases() {
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	_, err := s.svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
-		"executable": bin, "scenario": path, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
+		"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
 	}}})
 	s.Require().NoError(err)
 	_, err = s.svc.StartRuntime(fixture.Context(s.T()), "agent")
