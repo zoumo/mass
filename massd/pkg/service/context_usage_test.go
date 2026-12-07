@@ -175,12 +175,8 @@ func availableContext(used int64, at time.Time) *agent.ContextUsagePayload {
 	}
 }
 
-func testPtr[T any](v T) *T {
-	return &v
-}
-
-func usagePayload(context *agent.ContextUsagePayload, turn *agent.TurnUsagePayload, totals *agent.TotalsPayload) events.UsageUpdate {
-	return events.UsageUpdate{Context: context, Turn: turn, Totals: totals}
+func usagePayload(usage *agent.ContextUsagePayload, turn *agent.TurnUsagePayload, totals *agent.TotalsPayload) events.UsageUpdate {
+	return events.UsageUpdate{Context: usage, Turn: turn, Totals: totals}
 }
 
 func waitContextUsage(t *testing.T, svc *service.Service, ref resource.SessionRef, check func(resource.ContextUsage) bool) resource.Session {
@@ -257,7 +253,7 @@ func TestContextUsageProjectionAcrossBothBackends(t *testing.T) {
 			mixed := usagePayload(availableContext(120, at), &agent.TurnUsagePayload{
 				TurnID: "turn-1", TotalTokens: 40, Coverage: agent.UsageCoverageMain,
 			}, &agent.TotalsPayload{
-				Scope: agent.UsageScopeSession, Coverage: agent.UsageCoverageMain, TotalTokens: testPtr(int64(900)),
+				Scope: agent.UsageScopeSession, Coverage: agent.UsageCoverageMain, TotalTokens: new(int64(900)),
 				Cost: &agent.UsageCost{Amount: "0.03", Currency: "USD"},
 			})
 			mixedEvent := contextEvent(t, mixed, source, nil)
@@ -515,6 +511,17 @@ func TestContextUsageSlowProjectionDoesNotBlockBroadcast(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		require.FailNow(t, "projection did not enter the blocked MetaStore update")
 	}
+	prompted := make(chan error, 1)
+	go func() {
+		_, err := svc.SendPrompt(context.Background(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+		prompted <- err
+	}()
+	select {
+	case err := <-prompted:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		require.FailNow(t, "slow projection blocked SendPrompt")
+	}
 	second := contextEvent(t, usagePayload(availableContext(240, at.Add(time.Minute)), nil, nil), source, nil)
 	require.NoError(t, driver.sendEvent(t, second))
 	readUsageEvent(t, sub, second.EventID)
@@ -522,4 +529,213 @@ func TestContextUsageSlowProjectionDoesNotBlockBroadcast(t *testing.T) {
 	waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 		return usage.UsedTokens != nil && *usage.UsedTokens == 240
 	})
+}
+
+type blockedSnapshotMetaStore struct {
+	metastore.MetaStore
+
+	blockGet  atomic.Bool
+	blockList atomic.Bool
+	getIn     chan struct{}
+	getOut    chan struct{}
+	listIn    chan struct{}
+	listOut   chan struct{}
+}
+
+func newBlockedSnapshotMetaStore(meta metastore.MetaStore) *blockedSnapshotMetaStore {
+	return &blockedSnapshotMetaStore{
+		MetaStore: meta,
+		getIn:     make(chan struct{}),
+		getOut:    make(chan struct{}),
+		listIn:    make(chan struct{}),
+		listOut:   make(chan struct{}),
+	}
+}
+
+func (s *blockedSnapshotMetaStore) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	r, err := s.MetaStore.GetSession(ref)
+	if err == nil && s.blockGet.CompareAndSwap(true, false) {
+		close(s.getIn)
+		<-s.getOut
+	}
+	return r, err
+}
+
+func (s *blockedSnapshotMetaStore) ListSessions(q resource.SessionQuery) (resource.SessionPage, error) {
+	page, err := s.MetaStore.ListSessions(q)
+	if err == nil && s.blockList.CompareAndSwap(true, false) {
+		close(s.listIn)
+		<-s.listOut
+	}
+	return page, err
+}
+
+func TestContextUsageReadDoesNotAdoptOldSnapshotAfterRebind(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		for _, mode := range []string{"get", "list"} {
+			t.Run(backendName+"/"+mode, func(t *testing.T) {
+				meta, history := openContextUsageBackend(t, t.TempDir(), backendName)
+				defer func() { require.NoError(t, history.Close()); require.NoError(t, meta.Close()) }()
+				blocked := newBlockedSnapshotMetaStore(meta)
+				svc, driver, ref := newContextUsageService(t, blocked, history)
+				defer shutdownContextUsage(t, svc, true)
+
+				oldAt := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+				oldSource := driver.currentSource()
+				require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, oldAt), nil, nil), oldSource))
+				waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+					return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
+				})
+
+				type readResult struct {
+					session resource.Session
+					page    resource.SessionPage
+					err     error
+				}
+				read := make(chan readResult, 1)
+				if mode == "get" {
+					blocked.blockGet.Store(true)
+					go func() {
+						session, err := svc.GetSession(ref)
+						read <- readResult{session: session, err: err}
+					}()
+					select {
+					case <-blocked.getIn:
+					case <-time.After(3 * time.Second):
+						require.FailNow(t, "GetSession did not pause after reading the old snapshot")
+					}
+				} else {
+					blocked.blockList.Store(true)
+					go func() {
+						page, err := svc.ListSessions(resource.SessionQuery{})
+						read <- readResult{page: page, err: err}
+					}()
+					select {
+					case <-blocked.listIn:
+					case <-time.After(3 * time.Second):
+						require.FailNow(t, "ListSessions did not pause after reading the old snapshot")
+					}
+				}
+
+				_, err := svc.CloseSession(context.Background(), ref)
+				require.NoError(t, err)
+				_, err = svc.ResumeSession(context.Background(), ref)
+				require.NoError(t, err)
+				newSource := driver.currentSource()
+				require.False(t, oldSource.SameRun(newSource))
+
+				newAt := oldAt.Add(time.Minute)
+				require.NoError(t, driver.send(t, ref, usagePayload(availableContext(240, newAt), nil, nil), newSource))
+				waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+					return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 240
+				})
+
+				if mode == "get" {
+					close(blocked.getOut)
+				} else {
+					close(blocked.listOut)
+				}
+				result := <-read
+				require.NoError(t, result.err)
+				var stale resource.Session
+				if mode == "get" {
+					stale = result.session
+				} else {
+					require.Len(t, result.page.Items, 1)
+					stale = result.page.Items[0]
+				}
+				require.Equal(t, resource.ContextUsageStale, stale.Status.ContextUsage.Freshness)
+				require.Equal(t, int64(120), *stale.Status.ContextUsage.UsedTokens)
+				require.True(t, stale.Status.ContextUsage.ObservedAt.Equal(oldAt))
+			})
+		}
+	}
+}
+
+type uncertainCommitMetaStore struct {
+	metastore.MetaStore
+	armed     atomic.Bool
+	committed chan struct{}
+}
+
+func (s *uncertainCommitMetaStore) UpdateSession(r resource.Session) (resource.Session, error) {
+	if r.Status.ContextUsage != nil && s.armed.CompareAndSwap(true, false) {
+		if _, err := s.MetaStore.UpdateSession(r); err != nil {
+			return resource.Session{}, err
+		}
+		if s.committed != nil {
+			s.committed <- struct{}{}
+		}
+		return resource.Session{}, errors.New("synthetic uncertain context usage commit")
+	}
+	return s.MetaStore.UpdateSession(r)
+}
+
+func TestContextUsageUncertainWriteDoesNotProveFreshness(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		t.Run(backendName, func(t *testing.T) {
+			meta, history := openContextUsageBackend(t, t.TempDir(), backendName)
+			defer func() { require.NoError(t, history.Close()); require.NoError(t, meta.Close()) }()
+			uncertain := &uncertainCommitMetaStore{MetaStore: meta}
+			svc, driver, ref := newContextUsageService(t, uncertain, history)
+			defer shutdownContextUsage(t, svc, true)
+
+			source := driver.currentSource()
+			firstAt := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, firstAt), nil, nil), source))
+			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
+			})
+
+			uncertain.armed.Store(true)
+			secondAt := firstAt.Add(time.Minute)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(240, secondAt), nil, nil), source))
+			require.Eventually(t, func() bool {
+				current, err := svc.GetSession(ref)
+				return err == nil && current.Status.ContextUsage != nil &&
+					current.Status.ContextUsage.UsedTokens != nil && *current.Status.ContextUsage.UsedTokens == 240
+			}, 3*time.Second, 5*time.Millisecond)
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, resource.ContextUsageStale, current.Status.ContextUsage.Freshness)
+
+			thirdAt := secondAt.Add(time.Minute)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(360, thirdAt), nil, nil), source))
+			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 360
+			})
+		})
+	}
+}
+
+func TestContextUsageIdenticalUncertainWriteKeepsObservableFreshness(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		t.Run(backendName, func(t *testing.T) {
+			meta, history := openContextUsageBackend(t, t.TempDir(), backendName)
+			defer func() { require.NoError(t, history.Close()); require.NoError(t, meta.Close()) }()
+			uncertain := &uncertainCommitMetaStore{MetaStore: meta, committed: make(chan struct{}, 1)}
+			svc, driver, ref := newContextUsageService(t, uncertain, history)
+			defer shutdownContextUsage(t, svc, true)
+
+			source := driver.currentSource()
+			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
+			})
+
+			uncertain.armed.Store(true)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			select {
+			case <-uncertain.committed:
+			case <-time.After(3 * time.Second):
+				require.FailNow(t, "identical uncertain write did not commit")
+			}
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, resource.ContextUsageFresh, current.Status.ContextUsage.Freshness)
+			require.Equal(t, int64(120), *current.Status.ContextUsage.UsedTokens)
+			require.True(t, current.Status.ContextUsage.ObservedAt.Equal(at))
+		})
+	}
 }
