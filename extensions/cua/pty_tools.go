@@ -78,27 +78,43 @@ type ptyStopResult struct {
 	ptyStatus
 }
 
-func registerPTY(server *mcp.Server, session *ptySession) func() error {
+// AcquirePTY leases the binding's PTY state. A nil handle looks up the state
+// for a start. Only a start with a resolved target can create missing state.
+// Release a lease once and report whether the operation passed validation.
+type AcquirePTY func(ctx context.Context, handle *string, create bool) (operation context.Context, state *PTYState, release func(valid bool), err error)
+
+func (relay *StaticRelay) registerPTY(server *mcp.Server, acquire AcquirePTY) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_start",
-		Description: "Start a detached PTY with stdin. Retry an uncertain start on the same computer with the same operation_id, argv and cwd.",
-	}, ptyTool(session, func(ctx context.Context, args ptyStartInput) (ptyStartResult, error) {
+		Description: "Start a detached PTY with stdin. The handle works across HTTP connections for the same binding. Retry an uncertain start on the same computer with the same operation_id, argv and cwd.",
+	}, ptyTool(func(ctx context.Context, args ptyStartInput) (ptyStartResult, error) {
 		if strings.TrimSpace(args.OperationID) == "" || len(args.OperationID) > 256 {
 			return ptyStartResult{}, errors.New("operation_id must be non-blank and at most 256 bytes")
 		}
 		if len(args.Argv) == 0 || args.Argv[0] == "" {
 			return ptyStartResult{}, errors.New("argv must begin with a command")
 		}
-		return session.start(ctx, args)
+		ctx, state, release, err := acquire(ctx, nil, false)
+		if err != nil {
+			return ptyStartResult{}, err
+		}
+		if state != nil {
+			return state.start(ctx, args, nil, release)
+		}
+		target, err := relay.resolveComputer(ctx, args.ComputerID)
+		if err != nil {
+			return ptyStartResult{}, err
+		}
+		ctx, state, release, err = acquire(ctx, nil, true)
+		if err != nil {
+			return ptyStartResult{}, err
+		}
+		return state.start(ctx, args, target, release)
 	}))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_read",
 		Description: "Read PTY output and process status from a byte cursor. Reuse the same cursor on a failed call and use next_cursor after success.",
-	}, ptyTool(session, func(ctx context.Context, args ptyReadInput) (ptyReadResult, error) {
-		process, err := session.process(args.Handle)
-		if err != nil {
-			return ptyReadResult{}, err
-		}
+	}, ptyTool(func(ctx context.Context, args ptyReadInput) (ptyReadResult, error) {
 		wait, limit := 1000, 16*1024
 		if args.WaitMS != nil {
 			wait = *args.WaitMS
@@ -109,16 +125,14 @@ func registerPTY(server *mcp.Server, session *ptySession) func() error {
 		if wait < 0 || wait > maxPTYWaitMillis || limit < 1 || limit > maxPTYReadBytes {
 			return ptyReadResult{}, errors.New("wait_ms must be 0 to 30000 and max_bytes must be 1 to 65536")
 		}
-		return process.read(ctx, args.Cursor, time.Duration(wait)*time.Millisecond, limit)
+		return withPTY(ctx, acquire, args.Handle, func(process *ptyProcess, ctx context.Context) (ptyReadResult, error) {
+			return process.read(ctx, args.Cursor, time.Duration(wait)*time.Millisecond, limit)
+		})
 	}))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_write",
 		Description: "Write bytes to the PTY. Start at sequence 1 and retry an uncertain write with the same sequence and bytes.",
-	}, ptyTool(session, func(ctx context.Context, args ptyWriteInput) (ptyWriteResult, error) {
-		process, err := session.process(args.Handle)
-		if err != nil {
-			return ptyWriteResult{}, err
-		}
+	}, ptyTool(func(ctx context.Context, args ptyWriteInput) (ptyWriteResult, error) {
 		if args.Sequence == 0 {
 			return ptyWriteResult{}, errors.New("sequence must be positive")
 		}
@@ -127,39 +141,46 @@ func registerPTY(server *mcp.Server, session *ptySession) func() error {
 		case args.Text != nil && args.DataBase64 == nil:
 			data = []byte(*args.Text)
 		case args.Text == nil && args.DataBase64 != nil:
-			data, err = base64.StdEncoding.DecodeString(*args.DataBase64)
+			decoded, err := base64.StdEncoding.DecodeString(*args.DataBase64)
 			if err != nil {
 				return ptyWriteResult{}, errors.New("data_base64 must contain valid standard Base64")
 			}
+			data = decoded
 		default:
 			return ptyWriteResult{}, errors.New("specify either text or data_base64")
 		}
 		if len(data) == 0 {
 			return ptyWriteResult{}, errors.New("PTY input must contain at least one byte")
 		}
-		return process.write(ctx, args.Sequence, data)
+		return withPTY(ctx, acquire, args.Handle, func(process *ptyProcess, ctx context.Context) (ptyWriteResult, error) {
+			return process.write(ctx, args.Sequence, data)
+		})
 	}))
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "pty_stop",
 		Description: "Request termination of the PTY process group. Use pty_read to observe the exit status.",
-	}, ptyTool(session, func(ctx context.Context, args ptyHandleInput) (ptyStopResult, error) {
-		process, err := session.process(args.Handle)
-		if err != nil {
-			return ptyStopResult{}, err
-		}
-		return process.stop(ctx)
+	}, ptyTool(func(ctx context.Context, args ptyHandleInput) (ptyStopResult, error) {
+		return withPTY(ctx, acquire, args.Handle, (*ptyProcess).stop)
 	}))
-	return session.close
 }
 
-func ptyTool[In, Out any](session *ptySession, call func(context.Context, In) (Out, error)) mcp.ToolHandlerFor[In, Out] {
+func withPTY[Out any](ctx context.Context, acquire AcquirePTY, handle string, call func(*ptyProcess, context.Context) (Out, error)) (Out, error) {
+	var empty Out
+	ctx, state, release, err := acquire(ctx, &handle, false)
+	if err != nil {
+		return empty, err
+	}
+	process := state.process(handle)
+	if process == nil {
+		release(false)
+		return empty, ErrPTYHandleUnavailable
+	}
+	defer release(true)
+	return call(process, ctx)
+}
+
+func ptyTool[In, Out any](call func(context.Context, In) (Out, error)) mcp.ToolHandlerFor[In, Out] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, args In) (*mcp.CallToolResult, Out, error) {
-		ctx, cancel := context.WithCancel(ctx)
-		// The PTY session outlives one tool call, so its lifetime must cancel
-		// this request rather than inheriting from it.
-		stop := context.AfterFunc(session.lifetime, cancel) //nolint:contextcheck // intentional cross-lifetime cancellation
-		defer cancel()
-		defer stop()
 		out, err := call(ctx, args)
 		return nil, out, err
 	}

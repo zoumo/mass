@@ -119,18 +119,23 @@ and filters, and an unavailable scoped record returns `not_found`.
 
 ### CUA MCP
 
-When CUA is enabled, Issue and Ticket bindings use the stateful `/apis/mcp/cua`
-endpoint. `POST initialize` returns a `Mcp-Session-Id`; include it and the same
-binding `Authorization` on subsequent `POST`, `GET` (event stream), and `DELETE`
-(session close) requests. Core also closes sessions after 30 minutes without MCP
-`POST` traffic, when the binding is revoked, or on orderly Core shutdown.
-Initialize a new MCP session after expiration.
+When CUA is enabled, `/apis/mcp/cua` accepts the same stateless MCP `2026-07-28`
+requests as [Role MCP](#role-mcp-and-source-scope). Each `POST` needs the bearer for an Issue or
+Ticket binding that has not been revoked. Core rejects `GET`, `DELETE`, and
+`initialize`. It ignores `Mcp-Session-Id` and `Last-Event-ID`.
 
-Router, revoked bindings, and credentials for a different binding cannot use the
-CUA MCP session. `list_computers` reads the Relay's current connected-machine
-directory and returns `structuredContent.computers` (`[]` when empty); Relay
+A PTY handle belongs to the binding that started it. The same binding can use
+the handle on a new HTTP connection. Core closes the binding's PTYs after 30
+minutes without an in-flight PTY operation, on binding revocation, or on orderly
+shutdown. Discovery, tool listing, desktop calls, and short commands do not
+keep PTYs active. Canceling one request does not close the PTY. If Core cannot
+confirm cleanup, it records the failure and does not replace the binding's PTY
+state.
+
+`list_computers` reads the Relay's current connected-machine directory. The
+`structuredContent.computers` value is `[]` when no computers are connected. Relay
 failure or rejected administrator authentication returns a tool error. For CUA
-tool usage (`space_bash`, desktop tools, PTY tools), see the
+tool usage, see the
 [CUA tool reference](../../extensions/cua/README.md). For Relay, target, and
 Core setup, see [Enable a remote computer](../README.md#enable-a-remote-computer).
 

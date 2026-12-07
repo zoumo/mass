@@ -152,9 +152,8 @@ func (r *StaticRelay) resolveComputer(ctx context.Context, id *string) (*compute
 	return &computer{id: *id, url: r.url.JoinPath("m", *id), token: r.accessToken}, nil
 }
 
-// RegisterTools installs the Relay tools on a fresh MCP server for one session.
-// A non-nil cleanup runs after that session's tool calls have drained.
-func (r *StaticRelay) RegisterTools(server *mcp.Server) func() error {
+// RegisterTools installs the Relay tools without allocating binding state.
+func (r *StaticRelay) RegisterTools(server *mcp.Server, acquire AcquirePTY) {
 	r.registerDesktopTools(server)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_computers",
@@ -165,5 +164,5 @@ func (r *StaticRelay) RegisterTools(server *mcp.Server) func() error {
 		return nil, directory, err
 	})
 	r.registerShortCommand(server)
-	return registerPTY(server, newPTYSession(r))
+	r.registerPTY(server, acquire)
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 )
-
-const cuaInitializeRequest = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
 
 func seedCUABindings(t *testing.T, store *Store) {
 	t.Helper()
@@ -33,116 +34,198 @@ func seedCUABindings(t *testing.T, store *Store) {
 	}
 }
 
-func sendCUA(t *testing.T, endpoint, method, role, session, payload string) (int, string, []byte) {
+func newCUARequest(t *testing.T, ctx context.Context, endpoint, httpMethod, role, mcpMethod, tool string, payload io.Reader) *http.Request {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), method, endpoint+cuaMCPPath, strings.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, httpMethod, endpoint+cuaMCPPath, payload)
 	require.NoError(t, err)
 	if role != "" {
 		req.Header.Set("Authorization", "Bearer "+role+"-fixture-token")
 	}
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("MCP-Protocol-Version", "2025-11-25")
-	if session != "" {
-		req.Header.Set(cuaSessionHeader, session)
+	req.Header.Set(mcpProtocolVersionHeader, mcpModernProtocolVersion)
+	req.Header.Set(mcpMethodHeader, mcpMethod)
+	if tool != "" {
+		req.Header.Set(mcpNameHeader, tool)
 	}
-	response, err := http.DefaultClient.Do(req)
+	return req
+}
+
+func cuaRequestBody(method, fields string) string {
+	if fields != "" {
+		fields = "," + fields
+	}
+	return `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":{` + mcpTestMeta + fields + `}}`
+}
+
+func sendCUA(t *testing.T, req *http.Request) (int, http.Header, []byte) {
+	t.Helper()
+	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	require.NoError(t, err)
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
 	require.NoError(t, err)
-	return response.StatusCode, response.Header.Get(cuaSessionHeader), body
+	require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+	require.Empty(t, response.Header.Get("Last-Event-ID"))
+	return response.StatusCode, response.Header, body
 }
 
-func initializeCUA(t *testing.T, endpoint, role string) string {
-	t.Helper()
-	status, session, body := sendCUA(t, endpoint, http.MethodPost, role, "", cuaInitializeRequest)
-	require.Equal(t, http.StatusOK, status, "%s", body)
-	require.NotEmpty(t, session)
-	require.Contains(t, string(body), `"name":"cua-mcp"`)
-	status, _, body = sendCUA(t, endpoint, http.MethodPost, role, session, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	require.Equal(t, http.StatusAccepted, status, "%s", body)
-	return session
-}
-
-func TestCUAHTTPSessionOwnershipAndCleanup(t *testing.T) {
-	callStarted := make(chan struct{}, 1)
-	callCanceled := make(chan struct{}, 1)
-	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.Path != "/relay-prefix/relay/v1/machines" {
-			http.NotFound(w, r)
-			return
-		}
-		callStarted <- struct{}{}
-		<-r.Context().Done()
-		callCanceled <- struct{}{}
-	}))
-	t.Cleanup(relay.Close)
-	server, closeCore := startCUACoreWithRelay(t, relay.URL+"/relay-prefix", 0)
+func TestCUAHTTPModernAdmission(t *testing.T) {
+	fixture := startCUAProcessRelay(t)
+	server, _ := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", 0)
 	endpoint := server.Endpoint()
+	request := func(role, method, tool, body string) *http.Request {
+		return newCUARequest(t, t.Context(), endpoint, http.MethodPost, role, method, tool, strings.NewReader(body))
+	}
+	discover := cuaRequestBody("server/discover", "")
 	for _, tc := range []struct {
 		role string
 		code int
 	}{{"", http.StatusUnauthorized}, {"absent", http.StatusUnauthorized}, {"router", http.StatusForbidden}} {
-		status, session, _ := sendCUA(t, endpoint, http.MethodPost, tc.role, "", cuaInitializeRequest)
+		status, _, _ := sendCUA(t, request(tc.role, "server/discover", "", discover))
 		require.Equal(t, tc.code, status)
-		require.Empty(t, session)
 	}
-	issue := initializeCUA(t, endpoint, "issue")
-	secondIssue := initializeCUA(t, endpoint, "issue")
-	ticket := initializeCUA(t, endpoint, "ticket")
-	require.NotEqual(t, issue, secondIssue)
-	require.NotEqual(t, secondIssue, ticket)
-	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
-		status, _, _ := sendCUA(t, endpoint, method, "ticket", issue, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
-		require.Equal(t, http.StatusForbidden, status, "%s", method)
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		req := newCUARequest(t, t.Context(), endpoint, method, "issue", "", "", http.NoBody)
+		req.Header.Set("Mcp-Session-Id", "obsolete")
+		status, headers, _ := sendCUA(t, req)
+		require.Equal(t, http.StatusMethodNotAllowed, status)
+		require.Equal(t, http.MethodPost, headers.Get("Allow"))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	tool := `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"list_computers","arguments":{}}}`
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint+cuaMCPPath, strings.NewReader(tool))
-	require.NoError(t, err)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(cuaSessionHeader, issue)
-	req.Header.Set("Authorization", "Bearer issue-fixture-token")
-	httpFinished := make(chan error, 1)
-	go func() {
-		response, err := http.DefaultClient.Do(req)
-		if err == nil {
-			err = response.Body.Close()
-		}
-		httpFinished <- err
-	}()
-	select {
-	case <-callStarted:
-	case <-ctx.Done():
-		t.Fatal("CUA tool call did not reach the Relay")
-	}
-	status, _, body := sendCUA(t, endpoint, http.MethodDelete, "issue", issue, "")
-	require.Equal(t, http.StatusNoContent, status, "%s", body)
-	select {
-	case <-callCanceled:
-	case <-ctx.Done():
-		t.Fatal("closing the MCP session did not cancel the Relay request")
-	}
-	require.NoError(t, <-httpFinished)
-	status, _, _ = sendCUA(t, endpoint, http.MethodPost, "issue", issue, `{"jsonrpc":"2.0","id":2,"method":"ping"}`)
-	require.Equal(t, http.StatusNotFound, status)
+	status, _, body := sendCUA(t, request("issue", "server/discover", "", discover))
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	require.Contains(t, string(body), `"name":"cua-mcp"`)
+	require.Contains(t, string(body), `"2026-07-28"`)
+	status, _, body = sendCUA(t, request("issue", "tools/list", "", cuaRequestBody("tools/list", "")))
+	require.Equal(t, http.StatusOK, status, "%s", body)
+	require.Contains(t, string(body), `"pty_start"`)
 
-	streamCtx, cancelStream := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancelStream()
-	get, err := http.NewRequestWithContext(streamCtx, http.MethodGet, endpoint+cuaMCPPath, http.NoBody)
-	require.NoError(t, err)
-	get.Header.Set("Accept", "text/event-stream")
-	get.Header.Set(cuaSessionHeader, ticket)
-	get.Header.Set("Authorization", "Bearer ticket-fixture-token")
-	stream, err := http.DefaultClient.Do(get)
-	require.NoError(t, err)
-	defer stream.Body.Close()
-	require.Equal(t, http.StatusOK, stream.StatusCode)
-	require.Equal(t, "text/event-stream", stream.Header.Get("Content-Type"))
-	require.NoError(t, closeCore())
-	_, err = io.ReadAll(stream.Body)
-	require.NoError(t, err)
+	const start = `"name":"pty_start","arguments":{"operation_id":"op","argv":["cat"]}`
+	for _, tc := range []struct {
+		name, method, tool, payload string
+		edit                        func(*http.Request)
+		status, code                int
+	}{
+		{
+			"legacy handshake", "initialize", "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}`,
+			func(req *http.Request) { req.Header.Set(mcpProtocolVersionHeader, "2025-11-25") }, 400, mcp.CodeUnsupportedProtocolVersion,
+		},
+		{
+			"modern handshake", "initialize", "", cuaRequestBody("initialize", ""),
+			nil, 404, rpc2.CodeMethodNotFound,
+		},
+		{
+			"missing version", "tools/call", "pty_start", cuaRequestBody("tools/call", start),
+			func(req *http.Request) { req.Header.Del(mcpProtocolVersionHeader) }, 400, mcp.CodeHeaderMismatch,
+		},
+		{
+			"method mismatch", "tools/list", "pty_start", cuaRequestBody("tools/call", start),
+			nil, 400, mcp.CodeHeaderMismatch,
+		},
+		{
+			"name mismatch", "tools/call", "pty_stop", cuaRequestBody("tools/call", start),
+			nil, 400, mcp.CodeHeaderMismatch,
+		},
+		{
+			"metadata mismatch", "tools/call", "pty_start", strings.Replace(cuaRequestBody("tools/call", start), mcpModernProtocolVersion, "2025-11-25", 1),
+			nil, 400, mcp.CodeHeaderMismatch,
+		},
+		{
+			"invalid JSON", "tools/call", "pty_start", `{`,
+			nil, 400, rpc2.CodeParseError,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := request("issue", tc.method, tc.tool, tc.payload)
+			if tc.edit != nil {
+				tc.edit(req)
+			}
+			actualStatus, _, reply := sendCUA(t, req)
+			require.Equal(t, tc.status, actualStatus, "%s", reply)
+			require.Equal(t, tc.code, decodeMCPError(t, reply).Code, "%s", reply)
+		})
+	}
+	t.Run("encoded name and obsolete headers", func(t *testing.T) {
+		const list = `"name":"list_computers","arguments":{}`
+		plain := request("issue", "tools/call", "list_computers", cuaRequestBody("tools/call", list))
+		plainStatus, _, expected := sendCUA(t, plain)
+		require.Equal(t, http.StatusOK, plainStatus, "%s", expected)
+		encodedName := "=?base64?" + base64.StdEncoding.EncodeToString([]byte("list_computers")) + "?="
+		legacyHeaders := request("issue", "tools/call", encodedName, cuaRequestBody("tools/call", list))
+		legacyHeaders.Header.Set("Mcp-Session-Id", "obsolete")
+		legacyHeaders.Header.Set("Last-Event-ID", "obsolete")
+		encodedStatus, _, encoded := sendCUA(t, legacyHeaders)
+		require.Equal(t, http.StatusOK, encodedStatus, "%s", encoded)
+		require.JSONEq(t, string(expected), string(encoded))
+	})
+	req := request("issue", "tools/call", "pty_start", strings.Repeat(" ", mcpMaxRequestBytes+1))
+	status, _, _ = sendCUA(t, req)
+	require.Equal(t, http.StatusRequestEntityTooLarge, status)
+	require.Empty(t, fixture.started)
+	require.Zero(t, cuaBindingCount(server))
+}
+
+type delayedCUABody struct {
+	reader  io.Reader
+	waiting chan struct{}
+	resume  chan struct{}
+}
+
+func (body *delayedCUABody) Read(buf []byte) (int, error) {
+	select {
+	case <-body.waiting:
+	default:
+		close(body.waiting)
+	}
+	<-body.resume
+	return body.reader.Read(buf)
+}
+
+func TestCUAHTTPPTYDelayedAdmission(t *testing.T) {
+	for _, reason := range []string{"binding was revoked", "Core is shutting down"} {
+		t.Run(reason, func(t *testing.T) {
+			fixture := startCUAProcessRelay(t)
+			server, closeCore := startCUACoreWithRelay(t, fixture.server.URL+"/relay-prefix", 0)
+			body := &delayedCUABody{
+				reader:  strings.NewReader(cuaRequestBody("tools/call", `"name":"pty_start","arguments":{"operation_id":"late","argv":["cat"]}`)),
+				waiting: make(chan struct{}), resume: make(chan struct{}),
+			}
+			defer func() {
+				select {
+				case <-body.resume:
+				default:
+					close(body.resume)
+				}
+			}()
+			req := newCUARequest(t, t.Context(), server.Endpoint(), http.MethodPost, "issue", "tools/call", "pty_start", body)
+			finished := make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				recorder := httptest.NewRecorder()
+				server.http.Handler.ServeHTTP(recorder, req)
+				finished <- recorder
+			}()
+			select {
+			case <-body.waiting:
+			case <-time.After(3 * time.Second):
+				t.Fatal("request did not pass authentication and reach body decoding")
+			}
+			if reason == "binding was revoked" {
+				revokeCUATestBinding(t, server, "issue")
+			} else {
+				require.NoError(t, closeCore())
+			}
+			close(body.resume)
+			select {
+			case reply := <-finished:
+				require.Equal(t, http.StatusOK, reply.Code, reply.Body.String())
+				result := decodeCUAProcessResult(t, reply.Body.Bytes())
+				require.True(t, result.IsError)
+				require.Contains(t, result.Content[0].(*mcp.TextContent).Text, reason)
+			case <-time.After(3 * time.Second):
+				t.Fatal("request did not finish after its body was released")
+			}
+			require.Empty(t, fixture.started)
+			require.Zero(t, cuaBindingCount(server))
+		})
+	}
 }

@@ -15,20 +15,10 @@ func objectSchema(props map[string]any, required ...string) map[string]any {
 func stringSchema() map[string]any { return map[string]any{"type": "string", "minLength": 1} }
 
 const (
-	mcpPath                  = "/apis/mcp/core_tools"
-	cuaMCPPath               = "/apis/mcp/cua"
-	legacyMCPProtocolVersion = "2025-11-25"
-	mcpBindingMeta           = "mass.dev/session-binding"
+	mcpPath        = "/apis/mcp/core_tools"
+	cuaMCPPath     = "/apis/mcp/cua"
+	mcpBindingMeta = "mass.dev/session-binding"
 )
-
-func supportedMCPVersion(version string) bool {
-	switch version {
-	case "2024-11-05", "2025-03-26", "2025-06-18", legacyMCPProtocolVersion:
-		return true
-	default:
-		return false
-	}
-}
 
 func mcpBindingIdentity(b SessionBinding) map[string]any {
 	identity := map[string]any{
