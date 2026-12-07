@@ -48,6 +48,8 @@ test('Session reconnect rereads durable history while browsing produces no depen
   rpc: Record<string, number>; polls: number; sentOffers: number; pendingOffers: number; channelSends: number; sentId: string; sessionBindingId: string
  }>
  const before = await state()
+ const previewPath = `/apis/core/v1/session-bindings/${before.sessionBindingId}`
+ const isHistoryURL = (url: URL) => url.pathname === `${previewPath}/history`
  const sentPath = `/apis/core/v1/outbox-messages/${before.sentId}`
  const sentBefore = await (await request.get(sentPath)).json()
  expect(sentBefore).toMatchObject({
@@ -57,6 +59,8 @@ test('Session reconnect rereads durable history while browsing produces no depen
  const headers: Promise<Record<string, string>>[] = []
  await page.context().addCookies([{ name: 'observer_fixture', value: 'browser-cookie', url: routing }])
  const documentRequest = page.waitForRequest(r => new URL(r.url()).pathname === '/console/')
+ let historyReads = 0
+ const connectedHistoryRequest = page.waitForRequest(r => isHistoryURL(new URL(r.url())) && ++historyReads === 2)
  page.on('pageerror', error => errors.push(error.message))
  page.on('request', r => {
   const path = new URL(r.url()).pathname
@@ -70,18 +74,26 @@ test('Session reconnect rereads durable history while browsing produces no depen
  expect((await (await documentRequest).allHeaders())['cookie']).toContain('observer_fixture=browser-cookie')
  const history = page.getByRole('region', { name: 'Session 历史' })
  const live = page.getByRole('region', { name: 'Session 实时预览' })
- await expect(history.getByText('Stored before browsing <b>plain text</b> [redacted] [redacted]', { exact: true })).toBeVisible()
+ const storedBeforeBrowsing = history.getByText('Stored before browsing <b>plain text</b> [redacted] [redacted]', { exact: true })
+ await expect(storedBeforeBrowsing).toBeVisible()
  await expect(history.locator('pre b')).toHaveCount(0)
  await expect(live.getByText('实时连接', { exact: true })).toBeVisible()
  expect((await request.post(`${audit}/emit-live`)).status()).toBe(204)
  await expect(live.getByText('Live before disconnect [redacted] [redacted]', { exact: true })).toBeVisible()
  await expect(history.getByText(/Live before disconnect/)).toHaveCount(0)
- const historyRoute = `**/apis/core/v1/session-bindings/${before.sessionBindingId}/history?*`
- await page.route(historyRoute, route => route.abort())
- expect((await request.post(`${audit}/emit-stored`)).status()).toBe(204)
+ const connectedHistory = await (await connectedHistoryRequest).response()
+ expect(connectedHistory?.status()).toBe(200)
+ expect(await connectedHistory?.finished()).toBeNull()
+ await page.route(isHistoryURL, route => route.abort())
+ const [, emitted] = await Promise.all([
+  page.waitForEvent('requestfailed', r => isHistoryURL(new URL(r.url()))),
+  request.post(`${audit}/emit-stored`),
+ ])
+ expect(emitted.status()).toBe(204)
  await expect(history.getByText(/无法读取历史/)).toBeVisible()
+ await expect(storedBeforeBrowsing).toBeVisible()
  await expect(history.getByText('Stored while live', { exact: true })).toHaveCount(0)
- await page.unroute(historyRoute)
+ await page.unroute(isHistoryURL)
  await history.getByRole('button', { name: '刷新 Session 历史' }).click()
  await expect(history.getByText('Stored while live', { exact: true })).toBeVisible()
  expect((await request.post(`${audit}/disconnect`)).status()).toBe(204)
@@ -100,7 +112,6 @@ test('Session reconnect rereads durable history while browsing produces no depen
  await expect(page.getByRole('dialog').getByText('已发送', { exact: true })).toBeVisible()
  await page.getByRole('button', { name: '查看目标消息', exact: true }).click()
  await expect(page.getByTestId('message-body')).toHaveText('Original input outbox-observer-source')
- const previewPath = `/apis/core/v1/session-bindings/${before.sessionBindingId}`
  for (const path of [`${previewPath}/history`, `${previewPath}/live`, sentPath, '/console/']) {
   const head = await request.head(path)
   expect(head.status()).toBe(200)
