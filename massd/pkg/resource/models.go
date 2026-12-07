@@ -2,6 +2,7 @@
 package resource
 
 import (
+	"bytes"
 	"encoding/json"
 	"time"
 	"unicode/utf8"
@@ -25,7 +26,9 @@ type Metadata struct {
 func (m *Metadata) UnmarshalJSON(data []byte) error {
 	type metadata Metadata
 	var snapshot metadata
-	if err := json.Unmarshal(data, &snapshot); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&snapshot); err != nil {
 		return err
 	}
 	*m = Metadata(snapshot)
