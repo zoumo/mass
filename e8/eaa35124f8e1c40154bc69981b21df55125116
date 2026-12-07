@@ -1,0 +1,50 @@
+internal/massdtest/fixture/config_peer.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 28,40,53-62,69,174,218-227
+internal/testpeer/build.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 17
+massd/tests/component/driver/driver_interactions_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 34
+massd/tests/component/driver/claude_observation_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 222
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 39,85,119,223,443
+massd/tests/system/entrypoints/entrypoints_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 182,373,522,554,625
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 155
+massd/tests/componentintegration/lifecycle_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 335,348
+massd/tests/componentintegration/claude_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 55,163,375
+go.mod
+  s_8fa7826eb46b00::t_55e7428c86b90d 25
+massd/tests/componentintegration/mcp_interaction_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 172
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 58
+massd/pkg/transport/claude_context_usage_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 1-175
+massd/tests/componentintegration/failure_test.go
+  s_8fa7826eb46b00::t_55e7428c86b90d 83,533
+go.sum
+  s_8fa7826eb46b00::t_3e728f8cff13c0 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e8eaa35124f8e1c40154bc69981b21df55125116",
+  "prompts": {},
+  "sessions": {
+    "s_8fa7826eb46b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e67-bd28-7850-89c8-305ea2c5ff98",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_55e7428c86b90d": 10
+  }
+}
