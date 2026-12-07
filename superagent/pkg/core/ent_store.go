@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -146,9 +147,15 @@ func (s *Store) bindingTokens(ctx context.Context) ([]string, error) {
 
 func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	if b.Role == "issue" {
-		return putJSON(ctx, tx, `UPDATE session_bindings SET state=?2,next_attempt_at=?3,
- body=json_patch(json(?4),json_object('issueOwnerUnknownRetry',body->'$.issueOwnerUnknownRetry')) WHERE id=?1`,
-			b, b.ID, b.State, b.NextAttemptAt)
+		body, err := issueBindingBody(ctx, tx, b)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET state=?2,next_attempt_at=?3,body=?4 WHERE id=?1`,
+			b.ID, b.State, b.NextAttemptAt, body); err != nil {
+			return storageError()
+		}
+		return nil
 	}
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -163,8 +170,14 @@ func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 
 func saveBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	if b.Role == "issue" {
-		return putJSON(ctx, tx, `UPDATE session_bindings SET
- body=json_patch(json(?2),json_object('issueOwnerUnknownRetry',body->'$.issueOwnerUnknownRetry')) WHERE id=?1`, b, b.ID)
+		body, err := issueBindingBody(ctx, tx, b)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_bindings SET body=?2 WHERE id=?1`, b.ID, body); err != nil {
+			return storageError()
+		}
+		return nil
 	}
 	body, err := json.Marshal(b)
 	if err != nil {
@@ -174,6 +187,44 @@ func saveBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 		return storageError()
 	}
 	return nil
+}
+
+// Issue binding writes start from snapshots taken at different points in the
+// resume and rebuild state machine. Keep recovery evidence written by a later
+// step unless this snapshot already carries its own value.
+func issueBindingBody(ctx context.Context, tx *sql.Tx, b SessionBinding) ([]byte, error) {
+	body, err := json.Marshal(b)
+	if err != nil {
+		return nil, storageError()
+	}
+	var stored []byte
+	err = tx.QueryRowContext(ctx, "SELECT body FROM session_bindings WHERE id=?", b.ID).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return body, nil
+	}
+	if err != nil {
+		return nil, storageError()
+	}
+	if len(stored) == 0 || string(stored) == "null" {
+		return body, nil
+	}
+	var next, previous map[string]json.RawMessage
+	if json.Unmarshal(body, &next) != nil || json.Unmarshal(stored, &previous) != nil {
+		return nil, storageError()
+	}
+	for _, key := range []string{"issueOwnerUnknownRetry", "issueOwnerRebuild"} {
+		if raw, ok := next[key]; ok && string(raw) != "null" {
+			continue
+		}
+		if raw, ok := previous[key]; ok {
+			next[key] = raw
+		}
+	}
+	merged, err := json.Marshal(next)
+	if err != nil {
+		return nil, storageError()
+	}
+	return merged, nil
 }
 
 func triggerMessageByNativeID(messages *coreent.TriggerMessageClient, source, accountID, nativeID string) *coreent.TriggerMessageQuery {

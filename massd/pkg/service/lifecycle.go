@@ -163,7 +163,7 @@ func offlineStatus(r *resource.Session) {
 // closeOverloadedSession targets only the over-capacity owner observed by the
 // stream reader. A later resume or explicit operation cannot become its victim.
 func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.SessionRef, expected *runBinding, source events.Source) (resource.Session, error) {
-	return s.closeSessionWithGuard(ctx, ref, func(r resource.Session) bool {
+	return s.closeSessionWithGuard(ctx, ref, nil, func(r resource.Session) bool {
 		l := expected.lanes[r.Status.SessionID]
 		return s.runs[r.Spec.RuntimeRef] == expected && l != nil && l.overloaded && l.source.SameRun(source)
 	})

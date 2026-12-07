@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
@@ -52,6 +53,38 @@ func TestIssueResumeDiagnostic(t *testing.T) {
 			require.Equal(t, &tc.want, inspectIssueResume(state))
 			state.SessionUID = "different-uid"
 			require.Nil(t, inspectIssueResume(state))
+		})
+	}
+}
+
+func TestIssueOwnerRebuildEligibility(t *testing.T) {
+	failed := func(code, reason string) issueOwnerRetryResult {
+		return issueOwnerRetryResult{Outcome: issueOwnerRetryFailed, ErrorCode: code, ErrorReason: reason}
+	}
+	for _, tc := range []struct {
+		name   string
+		result issueOwnerRetryResult
+		want   bool
+	}{
+		{name: "known missing material", result: failed("conflict", resource.SessionReasonRecoveryMissing), want: true},
+		{name: "resume missing material", result: failed("conflict", runtime.ResumeReasonRecoveryMaterialMissing), want: true},
+		{name: "capacity", result: failed("conflict", runtime.ResumeReasonCapacity)},
+		{name: "runtime unavailable", result: failed("conflict", runtime.ResumeReasonRuntimeUnavailable)},
+		{name: "owner conflict", result: failed("conflict", runtime.ResumeReasonOwnerConflict)},
+		{name: "native open failed", result: failed("conflict", "native_open_failed")},
+		{name: "unknown reason", result: failed("conflict", "future_reason")},
+		{name: "wrong error code", result: failed("internal", resource.SessionReasonRecoveryMissing)},
+		{name: "accepted", result: issueOwnerRetryResult{Outcome: issueOwnerRetryAccepted}},
+		{name: "unconfirmed", result: issueOwnerRetryResult{Outcome: issueOwnerRetryUnconfirmed, ErrorCode: "outcome_unknown", ErrorReason: "operation_unconfirmed"}},
+		{name: "settled", result: issueOwnerRetryResult{Outcome: issueOwnerRetrySettled}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			retry := issueOwnerUnknownRetry{
+				SessionID: "original", SessionUID: "original-uid",
+				issueOwnerRetryResult: tc.result,
+			}
+			require.Equal(t, tc.want, issueOwnerRebuildEligible(&retry))
+			require.False(t, issueOwnerRebuildEligible(nil))
 		})
 	}
 }

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUp, ChevronDown, FlaskConical, Hash, Info, List, MessageSquare, Square, Terminal } from 'lucide-react'
 import { Button } from '../../components/ui/button'
-import { RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
+import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
 import { eventLabels, isPersistentEvent, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
@@ -10,7 +10,8 @@ import './session-chat.css'
 const targetLabel = (role: string) => role === 'issue' ? 'Issue Session' : 'Ticket Session'
 const sessionRetryMs = 2000
 
-function blockedHint(reason?: string, resume?: string) {
+function blockedHint(reason?: string, resume?: string, rebuild?: string) {
+  if (rebuild === 'rebuilding') return '原 Session 已确认不可恢复，正在重建新的 Session。'
   switch (resume) {
     case 'attempting':
       return '正在恢复原 Session。'
@@ -89,7 +90,8 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   } else if ((ownerID && owner.loading && !owner.data) || (bindingID && binding.loading && !target)) {
     unavailable = '正在读取 Session 绑定…'
   } else if (target?.state === 'blocked') {
-    unavailable = blockedHint(target.lastError, role === 'issue' ? target.issueResumeStatus : undefined)
+    unavailable = blockedHint(target.lastError, role === 'issue' ? target.issueResumeStatus : undefined,
+      role === 'issue' ? target.issueRebuildStatus : undefined)
     blockedID = target.id
   } else if (bindingID && target?.state !== 'revoked') {
     unavailable = '正在等待 Session 就绪…'
@@ -106,7 +108,18 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
       </div>
     </header>
     <main className="shell sc-main">
-      {target && ready ? <Chat key={`${target.id}:${target.sessionUid}`} binding={target} title={title || target.name} demo={demo}/>
+      {target && ready ? <>
+          {target.issueRebuildStatus === 'rebuilt' && (
+            <p className="panel sc-rebuilt" role="status">
+              已在新的 Session 上恢复，可继续对话。
+              {target.previousSessionBindingId && <>
+                {' '}原会话记录仍可查：
+                <a href={observerHome + '?' + new URLSearchParams({ view: 'session-bindings', id: target.previousSessionBindingId })}>查看原会话绑定</a>
+              </>}
+            </p>
+          )}
+          <Chat key={`${target.id}:${target.sessionUid}`} binding={target} title={title || target.name} demo={demo}/>
+        </>
         : <p className="panel sc-unavailable" role="status">{unavailable}
           {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
         </p>}

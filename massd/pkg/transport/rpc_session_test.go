@@ -379,6 +379,37 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	}, data)
 }
 
+func TestRPCSessionClosePrecondition(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	created, err := fixture.svc.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "conditional"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+	})
+	require.NoError(t, err)
+	changed, err := fixture.svc.ArchiveSession(resource.SessionRef{SessionID: created.Status.SessionID})
+	require.NoError(t, err)
+
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	sendCall(t, conn, "stale-close", "session.close", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"precondition":{"resourceVersion":%q}
+	}`, created.Status.SessionID, created.Metadata.ResourceVersion))
+	requireServiceRPCError(t, readRPC(t, conn), "conflict", "session_resource_version_conflict")
+
+	sendCall(t, conn, "conditional-close", "session.close", fmt.Sprintf(`{
+		"session":{"sessionId":%q},
+		"precondition":{"resourceVersion":%q}
+	}`, changed.Status.SessionID, changed.Metadata.ResourceVersion))
+	response := readRPC(t, conn)
+	require.Nil(t, response.Error)
+	var closed resource.Session
+	require.NoError(t, json.Unmarshal(response.Result, &closed))
+	require.Equal(t, events.SessionState("offline"), closed.Status.State)
+}
+
 func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 

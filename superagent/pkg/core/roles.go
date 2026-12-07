@@ -217,8 +217,18 @@ func projection(kind string, b *SessionBinding) string {
 		return `json_patch(issues.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
  WHERE st.id=json_extract(issues.body,'$.cancellation.sessionBindingId')),'{}'))`
 	case "session-bindings":
-		return `CASE WHEN role='issue' THEN json_patch(json_remove(body,'$.issueOwnerResume','$.issueOwnerUnknownRetry'),
- json_object('issueResumeStatus',CASE WHEN state='blocked'
+		return `CASE WHEN role='issue' THEN json_patch(json_remove(body,'$.issueOwnerResume','$.issueOwnerUnknownRetry','$.issueOwnerRebuild'),
+ json_object(
+ 'issueRebuildStatus',CASE
+  WHEN state='blocked'
+   AND body->>'$.lastError'='session_native_owner_unknown'
+   AND body->>'$.issueOwnerRebuild.sessionId'=body->>'$.sessionId'
+   AND body->>'$.issueOwnerRebuild.sessionUid'=body->>'$.sessionUid'
+   AND COALESCE(body->>'$.issueOwnerRebuild.replacementSessionBindingId','')=''
+  THEN 'rebuilding'
+  WHEN state='ready' AND COALESCE(body->>'$.previousSessionBindingId','')<>''
+  THEN 'rebuilt' END,
+ 'issueResumeStatus',CASE WHEN state='blocked'
   AND body->>'$.lastError' IN ('session_native_owner_unknown','session_resume_failed','session_resume_outcome_unknown')
   AND body->>'$.issueOwnerUnknownRetry.sessionId'=body->>'$.sessionId'
   AND body->>'$.issueOwnerUnknownRetry.sessionUid'=body->>'$.sessionUid'

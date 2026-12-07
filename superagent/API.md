@@ -329,6 +329,17 @@ diagnostic also reports `recovered` after Core observes the original Session
 online. Missing material does not confirm release. Neither a temporary failure
 nor a lost reply resets the attempt budget.
 
+Only a settled `conflict/session_recovery_missing` result admits a replacement.
+Core durably records the close intent, conditionally closes the same Session
+with its inspected `resourceVersion`, and requires the matching identity to
+read back `offline` before one transactional replacement creates a new binding
+and Session. The retired binding keeps its history, receives no further input,
+and never replays old input. A version or identity conflict, unsettled close,
+pending `dispatching` input, or any other resume result leaves the binding
+blocked. Ordinary Issue binding reads expose `issueRebuildStatus` as
+`rebuilding` while the replacement is pending and `rebuilt` on the new ready
+binding.
+
 Operator recovery modes:
 
 - `retry`: Targets a current blocked Router, Issue, or Ticket binding after the

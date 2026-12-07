@@ -65,6 +65,9 @@
           "issueId": {
             "type": "string"
           },
+          "issueRebuildStatus": {
+            "type": "string"
+          },
           "issueResumeStatus": {
             "type": "string"
           },
