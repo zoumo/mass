@@ -40,6 +40,15 @@ type githubRecord struct {
 	Data      json.RawMessage `json:"data"`
 }
 
+type githubReplyTarget struct {
+	Version     int    `json:"version"`
+	Kind        string `json:"kind"`
+	Repository  string `json:"repository"`
+	SubjectType string `json:"subjectType"`
+	Number      int    `json:"number"`
+	SubjectID   string `json:"subjectId"`
+}
+
 // A scope returns all its observations only after the complete read succeeds.
 // A blank kind stores the record without generating a message.
 type githubObservation struct {
@@ -50,6 +59,8 @@ type githubObservation struct {
 	ThreadID               string
 	Actor                  string
 	Human                  bool
+	SnapshotOnly           bool
+	ReplyTarget            *githubReplyTarget
 	SourceEventID          string
 	At                     time.Time
 	Meta                   map[string]any
@@ -83,9 +94,16 @@ func (o githubObservation) submission(repo githubRepository, stream string, vers
 	if err != nil {
 		return coreclient.TriggerSubmission{}, err
 	}
+	var replyTarget json.RawMessage
+	if o.ReplyTarget != nil {
+		replyTarget, err = json.Marshal(o.ReplyTarget)
+		if err != nil {
+			return coreclient.TriggerSubmission{}, err
+		}
+	}
 	return coreclient.TriggerSubmission{OperationID: id, Message: coreclient.TriggerMessage{
 		SourceMessageID: id, ThreadID: o.ThreadID, Content: content, Meta: diagnostics,
-	}}, nil
+	}, ReplyTarget: replyTarget}, nil
 }
 
 var githubTextEscaper = strings.NewReplacer(

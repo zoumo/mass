@@ -122,7 +122,11 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 		if json.Unmarshal(stream.Items[githubNoticeKey].Data, &notice) != nil || notice.ID == "" || notice.Number <= 0 {
 			return errors.New("invalid saved GitHub notification")
 		}
-		items, pull, err = readGitHubNotification(ctx, t.api, repo.Repository, notice, &stream)
+		echoAccountID := ""
+		if repo.ReplyEnabled {
+			echoAccountID = t.config.AccountID
+		}
+		items, pull, err = readGitHubNotification(ctx, t.api, repo, notice, &stream, echoAccountID)
 	} else {
 		items, pull, err = readGitHubTrackedPR(ctx, t.api, repo.Repository, &stream)
 	}
