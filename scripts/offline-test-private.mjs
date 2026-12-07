@@ -82,12 +82,12 @@ const privateGoTests = [
   })),
   {
     package: 'superagent/pkg/core',
-    test: 'TestCUAHTTPSessionOwnershipAndCleanup',
+    test: 'TestCUAHTTPPTYShutdownCancelsAdmittedStart',
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'Core CUA',
-    privateAccess: 'Seed role bindings in the Core store.',
-    moveWhen: 'A public flow issues both roles and cleanup is observable through HTTP and the Relay peer.',
+    privateAccess: 'Seed a role binding in the Core store and call Core shutdown while target resolution is blocked.',
+    moveWhen: 'A public fixture can issue the binding and shut down Core while the Relay peer verifies cancellation and process exit.',
   },
   {
     package: 'superagent/pkg/core',
@@ -104,8 +104,8 @@ const privateGoTests = [
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'Core CUA',
-    privateAccess: 'Seed a binding, shorten the private idle timeout, and inspect the private MCP session map.',
-    moveWhen: 'A public flow provides the idle setup and proves session and PTY release at the protocol boundaries.',
+    privateAccess: 'Seed a binding, shorten the private idle timeout, and inspect binding-owned PTY state.',
+    moveWhen: 'A public fixture can control idle expiry and verify that a new PTY starts only after the prior one exits.',
   },
   {
     package: 'superagent/pkg/core',
