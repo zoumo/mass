@@ -1,0 +1,56 @@
+extensions/cua/README.md
+  s_f42751900ab6f8::t_ea77eb92264c2c 37-41
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 683-689
+superagent/openapi.json
+  s_f42751900ab6f8::t_ea77eb92264c2c 12238-12239,12246-12248,12254-12255,12261,12263,12269-12278,12282,12284,12288,12294-12301,12305,12307,12315,12317,12325,12327,12331-12338,12342,12344-12345,12379
+extensions/cua/pty_tools.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 81-86,89-90,97-112,117,128-130,135,144,148,155-157,162-163,167-182
+superagent/pkg/core/cua_http_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 5,14-15,37,39,46-56,58-63,68-70,73-75,77-80,85,88-93,95-146,148-174,176-178,180-182,184-230
+superagent/pkg/core/http_api.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 133-157
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 337,339,341,347-349,351-353,369,387
+superagent/pkg/core/server.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 162,201-203,227,233
+extensions/cua/pty.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 24,26-27,49-53,57,65-70,78-80,93-96,106,198-202,205,262-265,267-268,278,296,309,321-327,334-335
+extensions/cua/static_process_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 41-44,46,52,60
+superagent/pkg/core/mcp.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 18-20
+superagent/pkg/core/http_api_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 42-51
+superagent/pkg/core/cua_http.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 4,7,9,18,20,24-25,28-35,38-39,43,62,66-68,71-76,80-82,85-87,90-94,96-97
+extensions/cua/static_relay.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 155-156,167
+superagent/docs/role-mcp.md
+  s_f42751900ab6f8::t_ea77eb92264c2c 122-136,138
+superagent/pkg/core/cua_http_desktop_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 17,127,154-157,161-163,168,176,193,199,211,224,230,236-238,241,243-245
+superagent/pkg/core/cua_process_test.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 7,10,13,31,36-42,44-50,52-90,92-105,107,112-127,129,131-227,229-245,247-291,295-301,304,306-310,313-321,323,325-344,346-365,367-371,381-385,406,421-426,448-464,469,472-475,477-481,509,528,530,538,541-579,581-597,600-607,614,620-624,666-681
+superagent/pkg/core/cua_pty.go
+  s_f42751900ab6f8::t_ea77eb92264c2c 1-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "66cfa8db6fb261de8896840c78e7cfbbe81901cc",
+  "prompts": {},
+  "sessions": {
+    "s_f42751900ab6f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e6a-81ff-7722-8d33-021c98453c2e",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ea77eb92264c2c": 9
+  }
+}
