@@ -516,17 +516,13 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 	mapped := agentrelay.MapCancelReceipt(receipt)
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
-	if mapped.Result == "noActiveWork" {
-		s.clearActiveWorkLocked()
+	if s.activeWork != work {
 		return mapped, nil
 	}
-	if mapped.Target != "" && (s.activeWork == "" || s.activeWork == mapped.Target) {
-		s.setActiveWorkLocked(mapped.Target)
-	}
-	if work == "" {
-		work = mapped.Target
-	}
-	if work != "" {
+	switch {
+	case mapped.Result == "noActiveWork":
+		s.clearActiveWorkLocked()
+	case mapped.Target == "" || mapped.Target == work:
 		s.cacheCancelLocked(work, mapped, nil)
 	}
 	return mapped, nil
