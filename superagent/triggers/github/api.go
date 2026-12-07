@@ -24,6 +24,7 @@ var errGitHubRateLimited = errors.New("github_rate_limited")
 type githubAPI struct {
 	client     *githubv4.Client
 	http       *http.Client
+	postHTTP   *http.Client
 	origin     string
 	pauseUntil time.Time
 }
@@ -39,6 +40,15 @@ func newGitHubAPI(origin, token string, timeout time.Duration) *githubAPI {
 	client.Transport = &githubTransport{base: client.Transport, token: token, api: api}
 	api.http = client
 	api.client = githubv4.NewEnterpriseClient(origin+"/graphql", client)
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	api.postHTTP = &http.Client{
+		CheckRedirect: client.CheckRedirect,
+		Timeout:       timeout,
+		Transport: &githubTransport{token: token, api: api, base: &http.Transport{
+			Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true, Protocols: &protocols,
+		}},
+	}
 	return api
 }
 
@@ -79,7 +89,8 @@ type githubTransport struct {
 func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	request = request.Clone(request.Context())
 	request.Header.Set("Authorization", "Bearer "+t.token)
-	if request.Method == http.MethodGet {
+	graphQL := request.URL.Path == "/graphql"
+	if !graphQL {
 		request.Header.Set("Accept", "application/vnd.github+json")
 	}
 	response, err := t.base.RoundTrip(request)
@@ -94,12 +105,18 @@ func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, erro
 		maximumResponse = 64 << 10
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, int64(maximumResponse+1)))
-	if response.StatusCode != http.StatusOK {
-		if response.StatusCode == http.StatusForbidden && bytes.Contains(bytes.ToLower(body), []byte("secondary rate limit")) && !t.api.pauseUntil.After(now) {
+	if response.StatusCode != http.StatusOK && (graphQL || response.StatusCode != http.StatusCreated) {
+		if githubRateLimitRejection(response.StatusCode, response.Header, body) && !t.api.pauseUntil.After(now) {
 			t.api.pauseUntil = now.Add(time.Minute)
 		}
-		if request.Method == http.MethodGet {
-			response.Body = http.NoBody
+		if !graphQL {
+			if err == nil && len(body) <= maximumResponse {
+				response.Body = io.NopCloser(bytes.NewReader(body))
+			} else if request.Method == http.MethodPost {
+				return nil, errors.New("github_invalid_response")
+			} else {
+				response.Body = http.NoBody
+			}
 			return response, nil
 		}
 		return nil, githubHTTPError{response.StatusCode}
@@ -108,7 +125,7 @@ func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, erro
 		return nil, errors.New("github_invalid_response")
 	}
 	response.Body = io.NopCloser(bytes.NewReader(body))
-	if request.Method == http.MethodGet {
+	if !graphQL {
 		return response, nil
 	}
 	var envelope struct {
@@ -140,6 +157,12 @@ func (t *githubTransport) RoundTrip(request *http.Request) (*http.Response, erro
 		return nil, errors.New("github_invalid_response")
 	}
 	return response, nil
+}
+
+func githubRateLimitRejection(status int, headers http.Header, body []byte) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusForbidden &&
+		(headers.Get("X-RateLimit-Remaining") == "0" || headers.Get("Retry-After") != "" ||
+			bytes.Contains(bytes.ToLower(body), []byte("secondary rate limit")))
 }
 
 func (a *githubAPI) applyRateLimit(status int, headers http.Header, now time.Time) {
