@@ -77,7 +77,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session load NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd ABS_PATH --session-id NATIVE_ID`；可选 `--model`、`--effort`、`--tools-json`、`--mcp-servers-json` | 异步恢复同一会话并回放到新空目标；显式值成为新 Session 覆盖项；本地完成后直接继续输入 |
 | `session cancel-load TARGET` | 必填 `--load-id ID` | 取消原历史读取，返回当前状态；通过 get 查询最终结束 |
 | `session create NAME` | 必填 `-n NAMESPACE --runtime NAME --cwd PATH`，可选系统提示、额外目录、`--model`、`--effort`、`--tools-json` 与 `--mcp-servers-json` | 创建并登记 Session，返回持久身份及可选输入回执；仅显式输入发送一次 |
-| `session set-config TARGET` | 必填 `--id model\|effort --value VALUE` | 当前主 Session 瞬态单项更新，返回 ConfigReceipt，不回写 spec |
+| `session set-config TARGET` | 必填 `--id model\|effort\|title --value VALUE` | 当前主 Session 单项更新，返回 ConfigUpdated；model/effort 写 spec，title 写 annotation |
 | `session get TARGET` | 无专属参数 | 查询目标资源，包含已归档会话 |
 | `session list` | 可选 `--limit`、`--after`、`-n/--namespace`、`--runtime`、`--state`、`--archive` | 按给定条件请求一页 Session |
 | `session archive TARGET` | 无专属参数 | 设置 MASS 归档标记，返回 Session 快照 |
@@ -93,7 +93,7 @@ Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必�
 
 `session close`、`session archive` 和 `session unarchive` 只接收 TARGET，以 params.session 发送引用并输出返回的 Session 快照。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
 
-除归档和取消归档外，Session 不提供持久更新。主配置支持初始值与瞬态 setter。本版不提供删除、待决交互补查、任意 ACP 配置选项写入或远程 EventHandler 管理。
+除归档和取消归档外，Session 不提供通用持久更新。主配置支持初始值与在线单项更新。原生接受 model、effort 或 title 后，Service 将值写入 Session。本版不提供删除、待决交互补查、任意 ACP 配置选项写入或远程 EventHandler 管理。
 
 Session 恢复可选互斥 --text TEXT 或 --input-file FILE，使用与创建相同的 SessionInput 读取及校验规则；省略保持零输入，显式空输入拒绝。这是新输入，不是历史或恢复配置；同一原生 ID/cwd 验证前不报告成功，receipt 不表示完成，结果未知不自动重试。
 
@@ -182,7 +182,7 @@ watch 在独立 WebSocket 完成 initialize 和 session.subscribe 后确认就�
 | Session 按需启动与重启后查询 | create/resume 无需先 start；查询、history、watch 不启动；重启后不显示旧 idle 为当前可用，按 Service 校正结果返回 offline/unknown |
 | Session close | 发送目标 SessionRef；成功输出返回的资源，失败以非零状态退出，不额外发送 Runtime 操作 |
 | Session 归档 | archive 和 unarchive 发送同一寻址形式；输出返回快照中的归档标记 |
-| CLI 配置更新 | 先获取当前 spec 并保留 type；显式 flag 只覆盖对应字段，完整 config 替换全部配置，最后提交完整 spec；获取失败不写回，不宣称具备并发条件更新保护 |
+| CLI 配置更新 | 调用单项 setter 修改 model、effort 或 title；原生接受后由 Service 写入并返回持久 Session 与回执 |
 | CLI Runtime Session 默认值 | create 将显式默认值写入顶层。update 省略 flag 时保留旧值，使用 JSON `null` 清除 tools 或 mcpServers，使用空字符串清除 permissionPreset |
 | CLI Session 覆盖 | create/load 的 flags 只写 Session 显式值；空 MCP 数组不删除 Runtime 默认项，fetch 或构造失败不发起副作用请求 |
 | 查询离线 Session | 查询和历史不激活 Runtime 或恢复 Session；prompt 失败并要求先显式 resume |
@@ -216,6 +216,6 @@ session create/load 增加可选 `--model VALUE` 与 `--effort VALUE`，映射�
 load 保存本次显式值。resume 使用持久的初始 model 和 effort。
 Runtime 不增加 model/effort 默认值。
 
-`session set-config TARGET --id model|effort --value VALUE` 使用既有 TARGET 寻址；
-此处 --id 是配置项 ID。value 非空，逐项直接转发，JSON 输出 ConfigReceipt，失败非零退出。
-成功输出接受证据，失败使用既有三字段错误，不伪造 receipt。请求不自动重发。配置生效与恢复见[配置合同](../runtime/session-config.md)。
+`session set-config TARGET --id model|effort|title --value VALUE` 使用既有 TARGET 寻址；
+此处 --id 是配置项 ID。value 非空，逐项直接转发，JSON 输出 ConfigUpdated，失败非零退出。
+成功输出持久 Session 与接受/持久证据，失败在 error.data.receipt 保留已有证据。请求不自动重发。配置生效与恢复见[配置合同](../runtime/session-config.md)。

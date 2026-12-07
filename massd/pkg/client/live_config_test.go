@@ -21,9 +21,13 @@ type liveConfigClientAPI struct {
 	calls atomic.Int32
 }
 
-func (a *liveConfigClientAPI) SetSessionConfig(context.Context, resource.SessionRef, runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+func (a *liveConfigClientAPI) SetSessionConfig(_ context.Context, _ resource.SessionRef, change runtime.ConfigChange) (resource.ConfigUpdated, error) {
 	a.calls.Add(1)
-	return runtime.ConfigReceipt{}, &runtime.OperationError{
+	return resource.ConfigUpdated{Receipt: runtime.ConfigReceipt{
+		Change:      change,
+		Acceptance:  runtime.Acceptance{Sent: runtime.Bool(true)},
+		Persistence: runtime.ConfigPersistenceNotAttempted,
+	}}, &runtime.OperationError{
 		Code:    "outcome_unknown",
 		Reason:  "set_config_unknown",
 		Message: "do not resend",
@@ -50,12 +54,14 @@ func TestLiveSessionConfigurationClientValidationAndNoRetry(t *testing.T) {
 		require.Error(t, c.SetSessionConfig(context.Background(), ref, change, nil))
 	}
 	require.Zero(t, api.calls.Load())
-	var receipt runtime.ConfigReceipt
-	err = c.SetSessionConfig(t.Context(), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "default"}, &receipt)
+	var updated resource.ConfigUpdated
+	err = c.SetSessionConfig(t.Context(), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "default"}, &updated)
 	var public *runtime.OperationError
 	require.ErrorAs(t, err, &public)
 	require.Equal(t, "outcome_unknown", public.Code)
 	require.Equal(t, "set_config_unknown", public.Reason)
-	require.Zero(t, receipt)
+	require.Equal(t, agent.ConfigModel, updated.Receipt.Change.ID)
+	require.Equal(t, "default", updated.Receipt.Change.Value)
+	require.Equal(t, runtime.Bool(true), updated.Receipt.Acceptance.Sent)
 	require.EqualValues(t, 1, api.calls.Load())
 }

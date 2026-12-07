@@ -18,7 +18,7 @@ generated:
 
 [MetaStore](../modules/metastore/design.md) 的 sqlite 后端（默认）以元数据数据库为唯一权威，file 后端以完整资源文件为唯一权威。两者都保存 Runtime 和 Session 全部持久字段，包括 Session 的独立布尔标记 `archived` 和以 Runtime 名称表示的 `spec.runtimeRef`。[EventStore](../modules/eventstore/design.md) 以事件文件及随附恢复材料为权威，SQLite 只保存可重建的完整事件查询副本。两个 Store 各自管理连接、排他写入与并发读取，各自恢复。[^split-direction]
 
-Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显式 `tools`、MCP server 覆盖和初始 `config`，包括创建时应用的权限预设。每次打开时合并的默认值只用于该次运行。Runtime 和 Session 的 status 保存各自的 SDK `capabilities` 快照。已建立的空快照编码为 `{}`，未建立或确认释放后省略。Session.status 的 `effectiveTools` 保存本次运行的两个实际工具值，两个布尔字段都编码，包括 `false`。初始值和瞬态更新遵循[配置合同](../modules/runtime/session-config.md)。
+Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显式 `tools`、MCP server 覆盖和 `config`，包括创建时应用的权限预设，以及原生接受后保存的 model 和 effort。每次打开时合并的默认值只用于该次运行。Runtime 和 Session 的 status 保存各自的 SDK `capabilities` 快照。已建立的空快照编码为 `{}`，未建立或确认释放后省略。Session.status 的 `effectiveTools` 保存本次运行的两个实际工具值，两个布尔字段都编码，包括 `false`。初始值和在线单项更新遵循[配置合同](../modules/runtime/session-config.md)。
 
 ## 元数据提交与读取
 

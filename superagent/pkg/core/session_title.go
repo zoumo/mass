@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
 )
 
@@ -27,7 +28,7 @@ func (s *Store) bindingTitle(ctx context.Context, binding SessionBinding) string
 	}
 	var title string
 	if s.db.QueryRowContext(ctx, query, binding.OwnerID, binding.ID).Scan(&title) != nil ||
-		resource.ValidateSessionAnnotation(resource.SessionTitleAnnotation, title) != nil {
+		resource.ValidateSessionTitle(title) != nil {
 		return ""
 	}
 	return title
@@ -88,7 +89,9 @@ func (s *Server) syncSessionTitle(ctx context.Context, sessionID string, target 
 	if title == "" || title == observed.Metadata.Annotations[resource.SessionTitleAnnotation] {
 		return
 	}
-	if err := c.PatchAnnotations(call, ref, map[string]*string{resource.SessionTitleAnnotation: &title}, nil); err != nil {
+	change := runtime.ConfigChange{ID: runtime.ConfigTitle, Value: title}
+	var updated resource.ConfigUpdated
+	if err := c.SetSessionConfig(call, ref, change, &updated); err != nil {
 		if code := errorCode(err); code != "unsupported" {
 			slog.Warn("Core Session title sync was not confirmed", "sessionBindingId", target.bindingID, "errorCode", code)
 		}

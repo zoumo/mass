@@ -784,9 +784,30 @@ func errorCode(err error) string {
 }
 
 func bindingMatches(b SessionBinding, spec resource.SessionSpec, found resource.Session) bool {
-	return found.Metadata.Namespace == b.Namespace && found.Metadata.Name == b.Name && reflect.DeepEqual(found.Spec, spec) &&
-		found.Status.SessionID != "" && found.Metadata.UID != "" && (b.SessionUID == "" || found.Metadata.UID == b.SessionUID) &&
-		(b.SessionID == "" || found.Status.SessionID == b.SessionID)
+	if found.Metadata.Namespace != b.Namespace || found.Metadata.Name != b.Name ||
+		found.Status.SessionID == "" || found.Metadata.UID == "" ||
+		(b.SessionUID != "" && found.Metadata.UID != b.SessionUID) ||
+		(b.SessionID != "" && found.Status.SessionID != b.SessionID) {
+		return false
+	}
+	if b.SessionUID != "" && b.SessionID != "" {
+		found.Spec.Config = configWithoutLiveValues(found.Spec.Config)
+		spec.Config = configWithoutLiveValues(spec.Config)
+	}
+	return reflect.DeepEqual(found.Spec, spec)
+}
+
+func configWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.InitialSessionConfig {
+	if config == nil {
+		return nil
+	}
+	copied := *config
+	copied.Model = ""
+	copied.Effort = ""
+	if copied == (runtime.InitialSessionConfig{}) {
+		return nil
+	}
+	return &copied
 }
 
 func (s *Server) coordinate(ctx context.Context) {

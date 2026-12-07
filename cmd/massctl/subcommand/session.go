@@ -93,9 +93,9 @@ func (o *options) sessionCommands() *cobra.Command {
 			}
 		}
 		if action == "set-config" {
-			cmd.Example = "  massctl session set-config review -n demo --id model --value native-model\n  massctl session set-config SESSION_ID --id effort --value high"
-			cmd.Long += " Set one literal model or effort on the current online main Session. This does not persist configuration or prove the current turn switched. Calls are not retried; serialize calls when order matters."
-			cmd.Flags().StringVar(&configID, "id", "", "Configuration ID: model or effort (required)")
+			cmd.Example = "  massctl session set-config review -n demo --id model --value native-model\n  massctl session set-config SESSION_ID --id title --value '修复登录超时'"
+			cmd.Long += " Set one model, effort or title on the current online main Session. Model and effort persist in spec.config; title persists in metadata.annotations[\"session.title\"] after native acceptance. A title unsupported by the runtime is skipped. Calls are not retried; serialize calls when order matters."
+			cmd.Flags().StringVar(&configID, "id", "", "Configuration ID: model, effort or title (required)")
 			cmd.Flags().StringVar(&configValue, "value", "", "Nonempty native literal value (required)")
 			_ = cmd.MarkFlagRequired("id")
 			_ = cmd.MarkFlagRequired("value")
@@ -185,7 +185,7 @@ func (o *options) sessionCommands() *cobra.Command {
 				call = func(ctx context.Context, out any) error { return o.client.LoadSession(ctx, v, out) }
 			case "set-config":
 				change := runtime.ConfigChange{ID: agent.ConfigID(configID), Value: configValue}
-				if err := change.Validate(); err != nil {
+				if err := runtime.ValidateConfigChange(change); err != nil {
 					return invalid("Invalid Session configuration change")
 				}
 				call = func(ctx context.Context, out any) error { return o.client.SetSessionConfig(ctx, ref, change, out) }

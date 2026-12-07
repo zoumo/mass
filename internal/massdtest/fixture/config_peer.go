@@ -203,7 +203,7 @@ func (p *ConfigNativePeer) serve(conn net.Conn) {
 			respond(map[string]any{"thread": thread()})
 		case "thread/unsubscribe":
 			respond(map[string]any{"status": "unsubscribed"})
-		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "set_model", "get_settings", "apply_flag_settings":
+		case "thread/inject_items", "turn/start", "turn/steer", "thread/settings/update", "thread/name/set", "set_model", "get_settings", "apply_flag_settings":
 			if method == "get_settings" && startupSettings {
 				respond(testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox))
 				startupSettings = false

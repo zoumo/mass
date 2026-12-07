@@ -130,6 +130,13 @@ func (d routeTitleDriver) SetSessionTitle(ctx context.Context, id, title string)
 	return d.setTitle(ctx, id, title)
 }
 
+func (d routeTitleDriver) SetSessionConfig(_ context.Context, _ string, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+	return runtime.ConfigReceipt{
+		Change:     change,
+		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
+	}, nil
+}
+
 type routeFactory map[string]runtime.Driver
 
 func (routeFactory) Validate(runtime.Config) error { return nil }

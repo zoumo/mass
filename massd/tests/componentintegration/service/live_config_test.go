@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,14 +30,23 @@ type (
 	}
 	configDispatchResult struct {
 		receipt runtime.ConfigReceipt
+		updated resource.ConfigUpdated
 		err     error
 	}
 	liveConfigDriver struct {
 		*closeDriver
 		requests chan configDispatch
 		calls    atomic.Int32
+		resumed  chan runtime.SessionSpec
 	}
 )
+
+func (d *liveConfigDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+	if d.resumed != nil {
+		d.resumed <- spec
+	}
+	return d.closeDriver.ResumeSession(ctx, id, address, spec)
+}
 
 func (d *liveConfigDriver) SetSessionConfig(ctx context.Context, _ string, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
 	d.calls.Add(1)
@@ -100,6 +110,14 @@ func configRequest(t *testing.T, d *liveConfigDriver) configDispatch {
 	}
 }
 
+func acceptedConfig(change runtime.ConfigChange) runtime.ConfigReceipt {
+	return runtime.ConfigReceipt{
+		Change:      change,
+		Acceptance:  runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)},
+		Persistence: runtime.ConfigPersistenceNotAttempted,
+	}
+}
+
 func TestLiveSessionConfigurationServiceAdmission(t *testing.T) {
 	svc, st, d, ref := newLiveConfigService(t, true)
 	change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "literal"}
@@ -111,7 +129,7 @@ func TestLiveSessionConfigurationServiceAdmission(t *testing.T) {
 		require.NoError(t, err)
 		receipt, err := svc.SetSessionConfig(t.Context(), ref, change)
 		require.Error(t, err)
-		require.Equal(t, change, receipt.Change)
+		require.Equal(t, change, receipt.Receipt.Change)
 	}
 	require.Zero(t, d.calls.Load())
 	expired, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
@@ -120,7 +138,7 @@ func TestLiveSessionConfigurationServiceAdmission(t *testing.T) {
 	var deadline *runtime.OperationError
 	require.ErrorAs(t, err, &deadline)
 	require.Equal(t, "deadline_exceeded", deadline.Code)
-	require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent)
+	require.Equal(t, runtime.Bool(false), receipt.Receipt.Acceptance.Sent)
 	require.Zero(t, d.calls.Load())
 	require.Zero(t, d.resumes.Load())
 	for _, state := range []events.SessionState{events.Unknown, events.Idle, events.Running, events.RequiresAction} {
@@ -132,7 +150,7 @@ func TestLiveSessionConfigurationServiceAdmission(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { _, err := svc.SetSessionConfig(t.Context(), ref, change); done <- err }()
 		request := configRequest(t, d)
-		request.done <- configDispatchResult{receipt: runtime.ConfigReceipt{Change: change}}
+		request.done <- configDispatchResult{receipt: acceptedConfig(change)}
 		require.NoError(t, <-done)
 	}
 	for _, bad := range []runtime.ConfigChange{{ID: "future", Value: "x"}, {ID: agent.ConfigModel}, {ID: agent.ConfigEffort, Value: "bad\x00"}, {ID: agent.ConfigModel, Value: string([]byte{0xff})}} {
@@ -171,41 +189,46 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 	defer c.Close()
 	cases := []struct {
 		code       string
-		acceptance agent.Acceptance
+		acceptance runtime.Acceptance
 	}{
-		{"", agent.Acceptance{}},
-		{"", agent.Acceptance{Sent: runtime.Bool(false), NativeAccepted: runtime.Bool(false), NativeRecorded: runtime.Bool(false)}},
-		{"", agent.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true), NativeRecorded: runtime.Bool(true)}},
-		{"native_rejected", agent.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}},
-		{"unsupported", agent.Acceptance{Sent: runtime.Bool(false)}},
-		{"conflict", agent.Acceptance{Sent: runtime.Bool(false)}},
-		{"deadline_exceeded", agent.Acceptance{Sent: runtime.Bool(false)}},
-		{"outcome_unknown", agent.Acceptance{Sent: runtime.Bool(true)}},
+		{"", runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true), NativeRecorded: runtime.Bool(true)}},
+		{"native_rejected", runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}},
+		{"unsupported", runtime.Acceptance{Sent: runtime.Bool(false)}},
+		{"conflict", runtime.Acceptance{Sent: runtime.Bool(false)}},
+		{"deadline_exceeded", runtime.Acceptance{Sent: runtime.Bool(false)}},
+		{"outcome_unknown", runtime.Acceptance{Sent: runtime.Bool(true)}},
 	}
 	for i, tc := range cases {
 		t.Run(fmt.Sprintf("%d_%s", i, tc.code), func(t *testing.T) {
 			change := runtime.ConfigChange{ID: agent.ConfigEffort, Value: " Native Effort "}
-			receipt := runtime.ConfigReceipt{Change: change, Acceptance: tc.acceptance}
+			receipt := runtime.ConfigReceipt{Change: change, Acceptance: tc.acceptance, Persistence: runtime.ConfigPersistenceNotAttempted}
 			var failure error
 			if tc.code != "" {
 				failure = &runtime.OperationError{Code: tc.code, Reason: "sdk_reason", Message: "safe"}
 			}
 			// Go callers retain the receipt even on failure.
 			done := make(chan configDispatchResult, 1)
-			go func() { r, err := svc.SetSessionConfig(t.Context(), ref, change); done <- configDispatchResult{r, err} }()
+			go func() {
+				r, err := svc.SetSessionConfig(t.Context(), ref, change)
+				done <- configDispatchResult{updated: r, err: err}
+			}()
 			request := configRequest(t, d)
-			request.done <- configDispatchResult{receipt, failure}
+			request.done <- configDispatchResult{receipt: receipt, err: failure}
 			result := <-done
-			require.Equal(t, receipt, result.receipt)
+			require.Equal(t, receipt.Change, result.updated.Receipt.Change)
+			require.Equal(t, receipt.Acceptance, result.updated.Receipt.Acceptance)
 			require.Equal(t, failure, result.err)
+			if failure == nil {
+				require.Equal(t, runtime.ConfigPersistenceCommitted, result.updated.Receipt.Persistence)
+			}
 			rpcDone := make(chan configDispatchResult, 1)
 			go func() {
-				var got runtime.ConfigReceipt
+				var got resource.ConfigUpdated
 				err := c.SetSessionConfig(t.Context(), resource.SessionRef{Namespace: "one", Name: "configured"}, change, &got)
-				rpcDone <- configDispatchResult{receipt: got, err: err}
+				rpcDone <- configDispatchResult{updated: got, err: err}
 			}()
 			request = configRequest(t, d)
-			request.done <- configDispatchResult{receipt, failure}
+			request.done <- configDispatchResult{receipt: receipt, err: failure}
 			res := <-rpcDone
 			if failure != nil {
 				var public *runtime.OperationError
@@ -215,7 +238,10 @@ func TestLiveSessionConfigurationPublicReceiptsAndErrors(t *testing.T) {
 				require.Equal(t, "safe", public.Message)
 			} else {
 				require.NoError(t, res.err)
-				require.Equal(t, receipt, res.receipt)
+				require.Equal(t, change, res.updated.Receipt.Change)
+				require.Equal(t, tc.acceptance, res.updated.Receipt.Acceptance)
+				require.Equal(t, runtime.ConfigPersistenceUnchanged, res.updated.Receipt.Persistence)
+				require.Equal(t, change.Value, res.updated.Session.Spec.Config.Effort)
 			}
 		})
 	}
@@ -228,9 +254,74 @@ func TestLiveSessionConfigurationOptionalDriver(t *testing.T) {
 	var public *runtime.OperationError
 	require.ErrorAs(t, err, &public)
 	require.Equal(t, "unsupported", public.Code)
-	require.Equal(t, change, receipt.Change)
-	require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent)
+	require.Equal(t, change, receipt.Receipt.Change)
+	require.Equal(t, runtime.Bool(false), receipt.Receipt.Acceptance.Sent)
 	require.Zero(t, d.calls.Load())
+}
+
+func TestLiveSessionConfigurationSurvivesReopenedStore(t *testing.T) {
+	dir := t.TempDir()
+	open := func() (*service.Service, *liveConfigDriver, func()) {
+		st, err := massdtest.OpenFileStores(dir, false)
+		require.NoError(t, err)
+		driver := &liveConfigDriver{
+			closeDriver: &closeDriver{pipe: events.NewEventPipe(64)},
+			requests:    make(chan configDispatch, 1),
+			resumed:     make(chan runtime.SessionSpec, 1),
+		}
+		registry := runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{driver}})
+		svc := service.NewWithOptions(st.Meta, st.Events, registry, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
+		shutdown := sync.OnceFunc(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			require.NoError(t, svc.Shutdown(ctx))
+			require.NoError(t, st.Close())
+		})
+		t.Cleanup(shutdown)
+		return svc, driver, shutdown
+	}
+	svc, driver, shutdown := open()
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
+	require.NoError(t, err)
+	created, err := svc.CreateSession(t.Context(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "configured"},
+		Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
+			Cwd: "/remote", Config: &runtime.InitialSessionConfig{Model: "initial/model", PermissionPreset: agent.PermissionPreset("manualReview")},
+		}},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	for _, change := range []runtime.ConfigChange{{ID: agent.ConfigModel, Value: "saved/model"}, {ID: agent.ConfigEffort, Value: "saved/effort"}} {
+		done := make(chan configDispatchResult, 1)
+		go func() {
+			updated, err := svc.SetSessionConfig(t.Context(), ref, change)
+			done <- configDispatchResult{updated: updated, err: err}
+		}()
+		request := configRequest(t, driver)
+		request.done <- configDispatchResult{receipt: acceptedConfig(change)}
+		result := <-done
+		require.NoError(t, result.err)
+		require.Equal(t, runtime.ConfigPersistenceCommitted, result.updated.Receipt.Persistence)
+	}
+	_, err = svc.CloseSession(t.Context(), ref)
+	require.NoError(t, err)
+	shutdown()
+
+	reopened, driver, _ := open()
+	resumed, err := reopened.ResumeSession(t.Context(), ref)
+	require.NoError(t, err)
+	require.Equal(t, created.Status.SessionID, resumed.Status.SessionID)
+	require.Equal(t, created.Metadata.UID, resumed.Metadata.UID)
+	require.Equal(t, created.Metadata.Generation+2, resumed.Metadata.Generation)
+	require.Equal(t, &runtime.InitialSessionConfig{
+		Model: "saved/model", Effort: "saved/effort", PermissionPreset: agent.PermissionPreset("manualReview"),
+	}, resumed.Spec.Config)
+	select {
+	case spec := <-driver.resumed:
+		require.Equal(t, resumed.Spec.SessionSpec, spec)
+	default:
+		t.Fatal("Driver did not resume the saved Session")
+	}
 }
 
 func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) {
@@ -276,7 +367,7 @@ func TestLiveSessionConfigurationRearmsIdle(t *testing.T) {
 	go func() { _, err := svc.SetSessionConfig(t.Context(), ref, change); result <- err }()
 	request := configRequest(t, d)
 	require.Zero(t, clock.Active())
-	request.done <- configDispatchResult{receipt: runtime.ConfigReceipt{Change: change}}
+	request.done <- configDispatchResult{receipt: acceptedConfig(change)}
 	require.NoError(t, <-result)
 	require.Equal(t, 1, clock.Active())
 }

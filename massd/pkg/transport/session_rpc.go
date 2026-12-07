@@ -38,14 +38,11 @@ type sessionCreateRPCInput struct {
 	Spec         json.RawMessage `json:"spec"`
 	InitialInput json.RawMessage `json:"initialInput"`
 }
-type sessionMetadataRPC struct {
+type objectCreateMetadataRPC struct {
 	Namespace   json.RawMessage `json:"namespace"`
 	Name        json.RawMessage `json:"name"`
 	Annotations json.RawMessage `json:"annotations"`
-}
-type sessionPatchAnnotationsRPCParams struct {
-	Session     json.RawMessage `json:"session"`
-	Annotations json.RawMessage `json:"annotations"`
+	Labels      json.RawMessage `json:"labels"`
 }
 type sessionResumeRPCParams struct {
 	Session json.RawMessage `json:"session"`
@@ -102,14 +99,6 @@ type sessionConfigChangeRPC struct {
 	ID    json.RawMessage `json:"id"`
 	Value json.RawMessage `json:"value"`
 }
-type configChangeWire struct {
-	ID    string `json:"id"`
-	Value string `json:"value"`
-}
-type configReceiptWire struct {
-	Change     configChangeWire   `json:"change"`
-	Acceptance runtime.Acceptance `json:"acceptance"`
-}
 
 func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) (rpcCall, bool, error) {
 	switch method {
@@ -133,21 +122,6 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return nil, true, err
 		}
 		return func(context.Context) (any, error) { return c.api.GetSession(ref) }, true, nil
-
-	case "session.patchAnnotations":
-		var params sessionPatchAnnotationsRPCParams
-		if decodeRPCParams(raw, &params) != nil {
-			return nil, true, errInvalidRPCParams
-		}
-		ref, err := decodeSessionRef(params.Session)
-		if err != nil {
-			return nil, true, err
-		}
-		patch, err := decodeSessionAnnotations(params.Annotations, true)
-		if err != nil {
-			return nil, true, err
-		}
-		return func(ctx context.Context) (any, error) { return c.api.PatchAnnotations(ctx, ref, patch) }, true, nil
 
 	case "session.list":
 		query, err := decodeSessionQuery(raw)
@@ -228,18 +202,7 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 			return nil, true, err
 		}
 		return func(ctx context.Context) (any, error) {
-			receipt, err := c.api.SetSessionConfig(ctx, ref, change)
-			if err != nil {
-				return receipt, err
-			}
-			return configReceiptWire{
-				Change: configChangeWire{ID: string(receipt.Change.ID), Value: receipt.Change.Value},
-				Acceptance: runtime.Acceptance{
-					Sent:           receipt.Acceptance.Sent,
-					NativeAccepted: receipt.Acceptance.NativeAccepted,
-					NativeRecorded: receipt.Acceptance.NativeRecorded,
-				},
-			}, nil
+			return c.api.SetSessionConfig(ctx, ref, change)
 		}, true, nil
 
 	case "session.cancel":
@@ -346,7 +309,7 @@ func decodeSessionSetConfig(raw *json.RawMessage) (resource.SessionRef, runtime.
 		return resource.SessionRef{}, runtime.ConfigChange{}, err
 	}
 	change := runtime.ConfigChange{ID: agent.ConfigID(id), Value: value}
-	if change.Validate() != nil {
+	if runtime.ValidateConfigChange(change) != nil {
 		return resource.SessionRef{}, runtime.ConfigChange{}, errInvalidRPCParams
 	}
 	return ref, change, nil
@@ -377,7 +340,7 @@ func decodeSessionCreate(raw *json.RawMessage) (resource.SessionCreateInput, err
 	if decodeObject(params.Input, &wire) != nil || len(wire.Metadata) == 0 || len(wire.Spec) == 0 {
 		return resource.SessionCreateInput{}, errInvalidRPCParams
 	}
-	metadata, err := decodeSessionMetadata(wire.Metadata, true)
+	metadata, err := decodeObjectMetadata(wire.Metadata)
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
@@ -414,11 +377,11 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 	return spec, nil
 }
 
-func decodeSessionMetadata(raw json.RawMessage, allowAnnotations bool) (resource.Metadata, error) {
-	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+func decodeObjectMetadata(raw json.RawMessage) (resource.Metadata, error) {
+	if rpcwire.ValidateLossless(raw) != nil {
 		return resource.Metadata{}, errInvalidRPCParams
 	}
-	var wire sessionMetadataRPC
+	var wire objectCreateMetadataRPC
 	if decodeObject(raw, &wire) != nil || len(wire.Name) == 0 {
 		return resource.Metadata{}, errInvalidRPCParams
 	}
@@ -435,39 +398,36 @@ func decodeSessionMetadata(raw json.RawMessage, allowAnnotations bool) (resource
 	}
 	metadata := resource.Metadata{Namespace: namespace, Name: name}
 	if len(wire.Annotations) != 0 {
-		if !allowAnnotations {
-			return resource.Metadata{}, errInvalidRPCParams
-		}
-		annotations, err := decodeSessionAnnotations(wire.Annotations, false)
+		annotations, err := decodeStringMap(wire.Annotations)
 		if err != nil {
 			return resource.Metadata{}, err
 		}
-		metadata.Annotations = make(map[string]string, len(annotations))
-		for key, value := range annotations {
-			metadata.Annotations[key] = *value
+		metadata.Annotations = annotations
+	}
+	if len(wire.Labels) != 0 {
+		labels, err := decodeStringMap(wire.Labels)
+		if err != nil || resource.ValidateLabels(labels) != nil {
+			return resource.Metadata{}, errInvalidRPCParams
 		}
+		metadata.Labels = labels
 	}
 	return metadata, nil
 }
 
-func decodeSessionAnnotations(raw json.RawMessage, allowDelete bool) (map[string]*string, error) {
-	var fields map[string]json.RawMessage
-	if decodeObject(raw, &fields) != nil {
+func decodeStringMap(raw json.RawMessage) (map[string]string, error) {
+	var values map[string]json.RawMessage
+	if decodeObject(raw, &values) != nil {
 		return nil, errInvalidRPCParams
 	}
-	annotations := make(map[string]*string, len(fields))
-	for key, rawValue := range fields {
-		if allowDelete && bytes.Equal(bytes.TrimSpace(rawValue), []byte("null")) {
-			annotations[key] = nil
-			continue
-		}
+	result := make(map[string]string, len(values))
+	for key, rawValue := range values {
 		value, err := decodeJSONString(rawValue)
-		if err != nil || !runtime.ValidConfigStringJSON(bytes.TrimSpace(rawValue)) || resource.ValidateSessionAnnotation(key, value) != nil {
+		if err != nil {
 			return nil, errInvalidRPCParams
 		}
-		annotations[key] = &value
+		result[key] = value
 	}
-	return annotations, nil
+	return result, nil
 }
 
 func decodeSessionRefParams(raw *json.RawMessage) (resource.SessionRef, error) {
@@ -613,7 +573,7 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 		len(wire.Metadata) == 0 || len(wire.RuntimeRef) == 0 || len(wire.Cwd) == 0 || len(wire.SessionID) == 0 {
 		return resource.SessionLoad{}, errInvalidRPCParams
 	}
-	metadata, err := decodeSessionMetadata(wire.Metadata, false)
+	metadata, err := decodeObjectMetadata(wire.Metadata)
 	if err != nil {
 		return resource.SessionLoad{}, err
 	}

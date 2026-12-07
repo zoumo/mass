@@ -78,7 +78,7 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 			driver.sessions["native"].relay = relay
 
 			var optional runtime.SessionConfigDriver = driver
-			change := agent.ConfigChange{ID: agent.ConfigModel, Value: " Native/Model "}
+			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: " Native/Model "}
 			callCtx := t.Context()
 			if tc.name == "not_sent_other_cause" {
 				var cancel context.CancelFunc
@@ -88,10 +88,7 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 			}
 			receipt, err := optional.SetSessionConfig(callCtx, "native", change)
 			require.Equal(t, change, receipt.Change)
-			require.Equal(t, tc.acceptance, receipt.Acceptance)
-			require.Same(t, tc.acceptance.Sent, receipt.Acceptance.Sent)
-			require.Same(t, tc.acceptance.NativeAccepted, receipt.Acceptance.NativeAccepted)
-			require.Same(t, tc.acceptance.NativeRecorded, receipt.Acceptance.NativeRecorded)
+			require.Equal(t, agentrelay.MapAcceptance(tc.acceptance), receipt.Acceptance)
 			require.Equal(t, 1, native.calls)
 			if tc.err == nil {
 				require.NoError(t, err)

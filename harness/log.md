@@ -2,6 +2,7 @@
 
 ## 2026-12-07
 
+- **v0.3.18** [Session metadata 与 setConfig](modules/service/session.md#session-annotation-与标题) 改为共享 `ObjectMetadata` 的可选 `annotations` 和 `labels`，删除 `SessionMetadata`、`session.patchAnnotations` 与 `session.update`。`session.setConfig` 新增 title，并在原生明确接受后持久化 model/effort 到 spec、title 到 annotation；成功返回 `ConfigUpdated`，失败保留分阶段 receipt。
 - **v0.3.17** [Session annotation](modules/service/session.md#session-annotation-与标题) 随创建保存，并支持通过 `session.patchAnnotations` 合并或删除。新增或改值的 `session.title` 在提交后通过可选 Driver 能力写入原在线附着。删除不清空原生标题，原生失败不回滚 annotation。
 
 ## 2026-12-06

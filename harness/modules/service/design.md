@@ -26,7 +26,7 @@ JSON-RPC、CLI 与进程内测试调用都进入 RuntimeService 或 SessionServi
 
 Service 决定业务前置条件、操作顺序、资源状态与失败补偿。MetaStore 提供资源 CRUD、唯一性约束、筛选分页及内置 generation 维护，EventStore 提供历史批量追加、读取和 syncedEventId 同步进度；RuntimeRegistry 提供配置校验和 Driver 构造，RuntimeDriver 提供实际运行能力；当前运行的查找、登记与移除统一由 Service 负责。Events 提供每 Session 一个 EventBroadcast，只管实时 Handler，Subscription 由队列 Handler 封装；历史直接由 Service 调用 EventStore，不进入 Broadcast；存储不启动 Agent，Runtime 不读取公共资源目录。
 
-Service 的 Runtime 配置写入使用完整替换。Session 的 setSessionConfig 遵循[瞬态更新合同](../runtime/session-config.md)。这两个接口都不提供 JSON Patch。
+Service 的 Runtime 配置写入使用完整替换。Session 的 setSessionConfig 遵循[在线单项更新合同](../runtime/session-config.md)。这两个接口都不提供 JSON Patch。
 
 Service 不能用普通“先查再写”代替 Store 的原子唯一性检查或配置修订分配。创建 Session 成功后保存失败时，由 Service 协调 Driver 清理并保留未知结果责任；Store 事务不能包含外部 Agent 副作用。
 

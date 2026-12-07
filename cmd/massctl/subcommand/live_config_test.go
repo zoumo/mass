@@ -24,7 +24,7 @@ func TestLiveSessionConfigurationCLI(t *testing.T) {
 					expected = `{"session":{"namespace":"demo","name":"target"},"change":{"id":"model","value":" Native Model "}}`
 				}
 				assert.JSONEq(t, expected, string(call.Params))
-				call.respond(json.RawMessage(`{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":false}}`))
+				call.respond(json.RawMessage(`{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{"sessionId":"target","state":"idle"},"archived":false},"receipt":{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":true},"persistence":"committed"}}`))
 			})
 			args := []string{"--url", endpoint, "-o", "json", "session", "set-config", "target", "--id", "model", "--value", " Native Model "}
 			if namespace != "" {
@@ -32,7 +32,7 @@ func TestLiveSessionConfigurationCLI(t *testing.T) {
 			}
 			var out, stderr bytes.Buffer
 			require.Equal(t, 0, subcommand.Run(t.Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
-			require.JSONEq(t, `{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":false}}`, out.String())
+			require.JSONEq(t, `{"session":{"metadata":{"namespace":"demo","name":"target"},"spec":{"runtimeRef":"agent","cwd":"/work"},"status":{"sessionId":"target","state":"idle"},"archived":false},"receipt":{"change":{"id":"model","value":" Native Model "},"acceptance":{"sent":true,"nativeAccepted":true},"persistence":"committed"}}`, out.String())
 			require.Equal(t, 1, calls)
 		})
 	}

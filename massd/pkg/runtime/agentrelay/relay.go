@@ -381,9 +381,12 @@ func StopRejected(err error) bool {
 
 // MapConfigError preserves the SDK error in the Go chain while keeping unknown
 // setter failures uncertain rather than classifying them as retryable.
-func MapConfigError(receipt agent.ConfigReceipt, err error) error {
+func MapConfigError(receipt runtime.ConfigReceipt, err error) error {
 	if err == nil {
 		return nil
+	}
+	if _, ok := errors.AsType[*runtime.OperationError](err); ok {
+		return err
 	}
 	var native *agent.Error
 	if errors.As(err, &native) && native != nil {
