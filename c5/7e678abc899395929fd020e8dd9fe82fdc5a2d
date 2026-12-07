@@ -1,0 +1,38 @@
+superagent/triggers/README.md
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 180-181,191-196,239-246,248-258
+  s_77a273b21c5cd7::t_b629f5d2108ff2 237,247
+superagent/triggers/github/outbox.go
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 230
+superagent/triggers/github/outbox_test.go
+  s_77a273b21c5cd7::t_c10834027ad2a8 200-204
+  s_77a273b21c5cd7::t_b932b0fae26f42 145-199,205-214
+superagent/triggers/github/outbox_api.go
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 19-20,130-131
+superagent/triggers/github/objects.go
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 332,334,339-341,347
+superagent/triggers/github/outbox_store.go
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 67-68
+superagent/triggers/tests/componentintegration/github/reply_target_process_test.go
+  s_77a273b21c5cd7::t_c10834027ad2a8 43-44,82,134-140,206-226,228,231-234,239,242,259,266-268
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_77a273b21c5cd7::t_c10834027ad2a8 385,390
+  s_77a273b21c5cd7::t_b932b0fae26f42 44,177-180,316-346,384,386-389,391-392,395,397
+superagent/triggers/github/discussion.go
+  s_77a273b21c5cd7::t_2c1224cc6eea5c 166,195-203,239,241,246,252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c57e678abc899395929fd020e8dd9fe82fdc5a2d",
+  "prompts": {},
+  "sessions": {
+    "s_77a273b21c5cd7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a251d7-4c82-7581-885e-9bb82b7ca214",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
