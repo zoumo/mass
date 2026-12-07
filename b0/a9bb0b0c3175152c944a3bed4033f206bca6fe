@@ -1,0 +1,27 @@
+massd/pkg/service/context_usage_test.go
+  s_8fa7826eb46b00::t_b17671757eb686 178-179,256,514-524,533-741
+massd/pkg/service/context_usage.go
+  s_8fa7826eb46b00::t_b17671757eb686 24,191,214-216,226,252-253,265-286
+  s_8fa7826eb46b00::t_afba4d710bea35 287
+massd/pkg/service/context_usage_internal_test.go
+  s_8fa7826eb46b00::t_b17671757eb686 4-5,14,71-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b0a9bb0b0c3175152c944a3bed4033f206bca6fe",
+  "prompts": {},
+  "sessions": {
+    "s_8fa7826eb46b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e67-bd28-7850-89c8-305ea2c5ff98",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b17671757eb686": 10
+  }
+}
