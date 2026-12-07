@@ -91,13 +91,6 @@ type issueOwnerRebuild struct {
 	ReplacementSessionBindingID string `json:"replacementSessionBindingId,omitempty"`
 }
 
-func (rebuild issueOwnerRebuild) classification() string {
-	if rebuild.ReplacementSessionBindingID != "" {
-		return "rebuilt"
-	}
-	return "rebuilding"
-}
-
 type issueOwnerResumeProof struct {
 	SessionID      string `json:"sessionId"`
 	SessionUID     string `json:"sessionUid"`
@@ -197,7 +190,7 @@ func (s *Server) reconcileIssueOwner(ctx, call context.Context, c *client.Client
 // after the same native identity is observed offline.
 func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, b SessionBinding, spec resource.SessionSpec, action string) string {
 	stored, storedSpec, err := s.store.bindingSnapshot(ctx, b.ID)
-	if err != nil || storageMatchesIssueRebuild(stored.SessionBinding, b) == false || !reflect.DeepEqual(storedSpec, spec) ||
+	if err != nil || !storageMatchesIssueRebuild(stored.SessionBinding, b) || !reflect.DeepEqual(storedSpec, spec) ||
 		stored.IssueOwnerRebuild == nil || !issueOwnerRebuildEligible(stored.Retry) {
 		return "blocked"
 	}
@@ -261,7 +254,7 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 			return "blocked"
 		}
 		marked = *durable.IssueOwnerRebuild
-		reconcile, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		reconcile, cancel := context.WithTimeout(context.WithoutCancel(call), 2*time.Second)
 		defer cancel()
 		var observed resource.Session
 		if c.GetSession(reconcile, bindingSessionRef(b), &observed) == nil && settled(observed) {
@@ -593,9 +586,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 			patch.Retry = &issueOwnerUnknownRetry{
 				SessionID: current.SessionID, SessionUID: current.SessionUID,
 				SpecGeneration: observed.Metadata.Generation, ObservedVersion: version,
-				issueOwnerRetryResult: issueOwnerRetryResult{
-					Outcome: issueOwnerRetryFailed, ErrorCode: "conflict", ErrorReason: resource.SessionReasonRecoveryMissing,
-				},
+				Outcome: issueOwnerRetryFailed, ErrorCode: "conflict", ErrorReason: resource.SessionReasonRecoveryMissing,
 			}
 			patch.Rebuild = &issueOwnerRebuild{
 				SessionID: current.SessionID, SessionUID: current.SessionUID,
