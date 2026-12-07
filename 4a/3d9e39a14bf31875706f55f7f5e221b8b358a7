@@ -1,0 +1,22 @@
+superagent/web/tests/readonly.spec.ts
+  s_f4b6573de72288::t_0f1a09bfd9c215 51-52,62-63,77-78,84-92,94,96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4a3d9e39a14bf31875706f55f7f5e221b8b358a7",
+  "prompts": {},
+  "sessions": {
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f1a09bfd9c215": 16
+  }
+}
