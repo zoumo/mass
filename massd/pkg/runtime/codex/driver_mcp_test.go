@@ -29,6 +29,15 @@ func TestCodexDriverTestPeer(t *testing.T) {
 	if os.Getenv("MASS_CODEX_DRIVER_PEER") != "1" {
 		return
 	}
+	if path := os.Getenv("MASS_CODEX_DRIVER_ARGS"); path != "" {
+		raw, err := json.Marshal(os.Args)
+		if err != nil {
+			os.Exit(7)
+		}
+		if err := os.WriteFile(path, raw, 0o600); err != nil {
+			os.Exit(8)
+		}
+	}
 	trace := os.Getenv("MASS_CODEX_DRIVER_TRACE")
 	cwd := os.Getenv("MASS_CODEX_DRIVER_CWD")
 	enc := json.NewEncoder(os.Stdout)
@@ -177,6 +186,13 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
 			*openedID = ""
 			require.NoError(t, driver.Stop(t.Context()))
+			launch, err := os.ReadFile(trace + ".args")
+			require.NoError(t, err)
+			var args []string
+			require.NoError(t, json.Unmarshal(launch, &args))
+			require.Equal(t, []string{
+				"-test.run=^TestCodexDriverTestPeer$", "app-server", "--enable", "mcp_2026_07_28",
+			}, args[1:])
 			data, err := os.ReadFile(trace)
 			require.NoError(t, err)
 			methods := []string{}
@@ -354,8 +370,12 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, str
 	home := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.ambient]\ncommand = \"/ambient\"\n"), 0o600))
 	created, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
-		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$"}, "envPolicy": "replace",
-		"env": testpeer.RuntimeEnv(map[string]string{"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_CWD": cwd, "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(), "TOKEN": "fixture-secret"}),
+		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$", "app-server"}, "envPolicy": "replace",
+		"env": testpeer.RuntimeEnv(map[string]string{
+			"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_ARGS": trace + ".args",
+			"MASS_CODEX_DRIVER_CWD": cwd, "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(),
+			"TOKEN": "fixture-secret",
+		}),
 	})
 	require.NoError(t, err)
 	driver := created.(*Driver)
