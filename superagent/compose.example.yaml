@@ -68,9 +68,11 @@ triggers:
       # ghUser: your-github-login
       # tokenEnv: GITHUB_TRIGGER_TOKEN
     pollIntervalSeconds: 60
-    # Omit repos to accept notifications from every accessible repository.
+    # Omit repos or set it to [] to accept notifications from every accessible
+    # repository without enabling replies.
     repos:
       - repo: example-org/example-repo
+        # Set replyEnabled: false to disable replies for this repository.
         prompt: Focus on changes that affect callers.
   dws:
     # profile: "CORP_ID:USER_ID"  # Defaults to the current DWS profile.

@@ -291,7 +291,7 @@ func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository gi
 	object.At = object.UpdatedAt
 	subjectID := strconv.FormatInt(base.ID, 10)
 	object.Meta = map[string]any{"objectType": objectType, "objectId": subjectID, "number": notice.Number, "state": base.State}
-	if repository.ReplyEnabled {
+	if repository.repliesEnabled() {
 		object.ReplyTarget = &githubReplyTarget{
 			Version: 1, Kind: "discussion_comment", Repository: repo, SubjectType: objectType, Number: notice.Number, SubjectID: subjectID,
 		}

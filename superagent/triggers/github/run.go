@@ -127,7 +127,7 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 		if json.Unmarshal(stream.Items[githubNoticeKey].Data, &notice) != nil || notice.ID == "" || notice.Number <= 0 {
 			return errors.New("invalid saved GitHub notification")
 		}
-		protect := repo.ReplyEnabled
+		protect := repo.repliesEnabled()
 		if !protect {
 			protect, err = t.store.outboxDiscussion(repo.Repository, notice)
 			if err != nil {

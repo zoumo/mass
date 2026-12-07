@@ -106,7 +106,7 @@ func TestGitHubOutboxChecksDestinationBeforePosting(t *testing.T) {
 			require.NoError(t, err)
 			config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 			if tc.allow != "" {
-				config.Repositories = []githubRepository{{Repository: tc.allow, ReplyEnabled: true}}
+				config.Repositories = []githubRepository{{Repository: tc.allow, ReplyEnabled: new(true)}}
 			}
 			store, closeDB, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)

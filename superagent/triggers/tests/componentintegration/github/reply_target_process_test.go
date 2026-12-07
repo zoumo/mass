@@ -160,7 +160,7 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 	c := githubTestConfig(f)
 	c.CoreEndpoint = proxy.URL
 	c.Repositories = []githubRepository{
-		{Repository: "Demo/Issues", ReplyEnabled: true}, {Repository: pullRepo, ReplyEnabled: true}, {Repository: inboundRepo},
+		{Repository: "Demo/Issues"}, {Repository: pullRepo, ReplyEnabled: new(true)}, {Repository: inboundRepo, ReplyEnabled: new(false)},
 	}
 	process, statusURL := startGitHubFixture(t, fixture.URL, c)
 	t.Cleanup(func() {
