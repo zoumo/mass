@@ -16,8 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
 )
+
+const roleMCPVersion = "2026-07-28"
 
 func check(err error) {
 	if err != nil {
@@ -46,17 +50,21 @@ type roleBinding struct {
 type roleMCP struct {
 	server  mcpServer
 	client  *http.Client
-	version string
 	nextID  int
 	binding roleBinding
 }
 
-func (m *roleMCP) request(method string, params, result any) {
-	payload := map[string]any{"jsonrpc": "2.0", "method": method, "params": params}
-	if result != nil {
-		m.nextID++
-		payload["id"] = m.nextID
+func (m *roleMCP) request(method string, params map[string]any, result any) {
+	if params == nil {
+		params = map[string]any{}
 	}
+	params["_meta"] = mcp.Meta{
+		mcp.MetaKeyProtocolVersion:    roleMCPVersion,
+		mcp.MetaKeyClientCapabilities: mcp.ClientCapabilities{},
+		mcp.MetaKeyClientInfo:         mcp.Implementation{Name: "controlled-native", Version: "1"},
+	}
+	m.nextID++
+	payload := map[string]any{"jsonrpc": "2.0", "id": m.nextID, "method": method, "params": params}
 	body, err := json.Marshal(payload)
 	check(err)
 	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, m.server.URL, bytes.NewReader(body))
@@ -64,19 +72,21 @@ func (m *roleMCP) request(method string, params, result any) {
 	for name, value := range m.server.Headers {
 		request.Header.Set(name, os.ExpandEnv(value))
 	}
-	if m.version != "" {
-		request.Header.Set("MCP-Protocol-Version", m.version)
+	request.Header.Set("MCP-Protocol-Version", roleMCPVersion)
+	request.Header.Set("Mcp-Method", method)
+	if method == "tools/call" {
+		request.Header.Set("Mcp-Name", params["name"].(string))
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 	resp, err := m.client.Do(request)
 	check(err)
 	defer resp.Body.Close()
-	if result == nil && resp.StatusCode == http.StatusAccepted {
-		return
-	}
 	if resp.StatusCode != http.StatusOK {
 		check(fmt.Errorf("native HTTP MCP %s returned %d", method, resp.StatusCode))
+	}
+	if resp.Header.Get("Mcp-Session-Id") != "" {
+		check(fmt.Errorf("native HTTP MCP %s returned a legacy session ID", method))
 	}
 	var response struct {
 		ID     int
@@ -87,22 +97,25 @@ func (m *roleMCP) request(method string, params, result any) {
 	if response.ID != m.nextID || response.Error != nil || len(response.Result) == 0 {
 		check(fmt.Errorf("native HTTP MCP %s failed: %s", method, response.Error))
 	}
+	var envelope struct{ ResultType string }
+	check(json.Unmarshal(response.Result, &envelope))
+	if envelope.ResultType != "complete" {
+		check(fmt.Errorf("native HTTP MCP %s returned result type %q", method, envelope.ResultType))
+	}
 	check(json.Unmarshal(response.Result, result))
 }
 
-func (m *roleMCP) initialize() json.RawMessage {
+func (m *roleMCP) discover() json.RawMessage {
 	var response struct {
-		ProtocolVersion string
-		Meta            map[string]json.RawMessage `json:"_meta"`
+		SupportedVersions []string
+		Meta              map[string]json.RawMessage `json:"_meta"`
 	}
-	m.request("initialize", map[string]any{
-		"protocolVersion": "2025-11-25", "capabilities": map[string]any{},
-		"clientInfo": map[string]string{"name": "controlled-native", "version": "1"},
-	}, &response)
+	m.request("server/discover", nil, &response)
+	if !slices.Equal(response.SupportedVersions, []string{roleMCPVersion}) {
+		check(fmt.Errorf("native HTTP MCP discovery returned versions %q", response.SupportedVersions))
+	}
 	binding := response.Meta["mass.dev/session-binding"]
 	check(json.Unmarshal(binding, &m.binding))
-	m.version = response.ProtocolVersion
-	m.request("notifications/initialized", map[string]any{}, nil)
 	return binding
 }
 
@@ -155,10 +168,10 @@ func main() {
 		runSystemPeer(mcp, systemDir)
 		return
 	}
-	binding := mcp.initialize()
+	binding := mcp.discover()
 	tool := map[string]string{"router": "list_issues", "issue": "get_issue", "ticket": "get_ticket"}[mcp.binding.Role]
 	if tool == "" {
-		check(errors.New("native HTTP MCP initialization returned an unexpected role"))
+		check(errors.New("native HTTP MCP discovery returned an unexpected role"))
 	}
 	toolResult[json.RawMessage](mcp, tool, map[string]any{})
 	record, err := os.OpenFile(filepath.Join(os.Getenv("PEER_DIR"), "mcp.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -167,7 +180,7 @@ func main() {
 	log := json.NewEncoder(record)
 	check(log.Encode(map[string]any{
 		"method": "opened", "nativePid": native.Process.Pid, "binding": binding,
-		"questionsDisabled": questionsDisabled, "mcpPath": endpoint.Path, "tool": tool,
+		"questionsDisabled": questionsDisabled, "mcpPath": endpoint.Path, "tool": tool, "protocolVersion": roleMCPVersion,
 	}))
 	nativeErr := native.Wait()
 	check(log.Encode(map[string]any{"method": "released", "nativePid": native.Process.Pid, "binding": binding}))

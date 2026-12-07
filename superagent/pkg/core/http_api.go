@@ -106,16 +106,21 @@ func (s *Server) registerMCP(api *httpAPI) {
 	wireResponse := api.schema(reflect.TypeFor[mcpHTTPResponse]())
 	api.registerRaw(huma.Operation{
 		Method: http.MethodPost, Path: mcpPath, OperationID: "callRoleMcp", Tags: []string{"MCP"},
-		Summary:     "Exchange role MCP JSON-RPC messages",
-		Security:    bearerSecurity(roleBearer),
-		Parameters:  []*huma.Param{{Name: "MCP-Protocol-Version", In: "header", Schema: &huma.Schema{Type: huma.TypeString}}},
+		Summary:  "Exchange stateless role MCP 2026-07-28 JSON-RPC messages",
+		Security: bearerSecurity(roleBearer),
+		Parameters: []*huma.Param{
+			{Name: mcpProtocolVersionHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString, Enum: []any{mcpModernProtocolVersion}}},
+			{Name: mcpMethodHeader, In: "header", Required: true, Schema: &huma.Schema{Type: huma.TypeString}},
+			{Name: mcpNameHeader, In: "header", Description: "Required for tools/call. Mirrors params.name.", Schema: &huma.Schema{Type: huma.TypeString}},
+		},
 		RequestBody: &huma.RequestBody{Required: true, Content: jsonContent(api.schema(reflect.TypeFor[mcpHTTPRequest]()))},
 		Responses: map[string]*huma.Response{
 			"200": jsonResponse("JSON-RPC reply", wireResponse),
-			"202": {Description: "Notification accepted"},
 			"400": jsonResponse("Invalid request or protocol version", &huma.Schema{OneOf: []*huma.Schema{wireResponse, api.schema(reflect.TypeFor[coreHTTPError]())}}),
 			"401": api.coreError("Role credential required"),
 			"403": api.coreError("Role request forbidden"),
+			"404": jsonResponse("MCP method not found", wireResponse),
+			"405": {Description: "Only POST is supported"},
 			"409": api.coreError("Role binding is stale"),
 			"413": {Description: "Request too large"},
 			"415": {Description: "Content-Type must be application/json"},

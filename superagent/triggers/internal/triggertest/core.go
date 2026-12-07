@@ -14,8 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/zoumo/mass/superagent/triggers/internal/trigger"
 )
+
+const roleMCPVersion = "2026-07-28"
 
 type CoreFixture struct {
 	t                *testing.T
@@ -85,16 +89,6 @@ func SeedCoreTriggerToken(t *testing.T, dataDir string) {
 
 func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 	f.t.Helper()
-	request := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  "initialize",
-		"params": map[string]any{
-			"protocolVersion": "2025-11-25",
-			"capabilities":    map[string]any{},
-			"clientInfo":      map[string]string{"name": "trigger-fixture", "version": "1"},
-		},
-	}
 	var token string
 	Wait(f.t, role+" HTTP MCP credential", func() bool {
 		paths, _ := filepath.Glob(filepath.Join(f.mcpFiles, "*.env"))
@@ -115,7 +109,7 @@ func (f *CoreFixture) WaitRoleToken(role, ownerID string) string {
 					} `json:"_meta"`
 				}
 			}
-			status := Request(f.t, http.MethodPost, f.Endpoint, "/apis/mcp/core_tools", candidate, request, &response)
+			status := requestMCP(f.t, f.Endpoint, candidate, "server/discover", map[string]any{}, &response)
 			binding := response.Result.Meta.Binding
 			if status == http.StatusOK && binding.Role == role && binding.OwnerID == ownerID {
 				token = candidate
@@ -203,6 +197,40 @@ func Request(t *testing.T, method, endpoint, path, token string, body, result an
 	return res.StatusCode
 }
 
+func requestMCP(t *testing.T, endpoint, token, method string, params map[string]any, result any) int {
+	t.Helper()
+	params["_meta"] = mcp.Meta{
+		mcp.MetaKeyProtocolVersion:    roleMCPVersion,
+		mcp.MetaKeyClientCapabilities: mcp.ClientCapabilities{},
+		mcp.MetaKeyClientInfo:         mcp.Implementation{Name: "trigger-fixture", Version: "1"},
+	}
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params}); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, endpoint+"/apis/mcp/core_tools", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("MCP-Protocol-Version", roleMCPVersion)
+	req.Header.Set("Mcp-Method", method)
+	if method == "tools/call" {
+		req.Header.Set("Mcp-Name", params["name"].(string))
+	}
+	res, err := trigger.HTTPClient(2 * time.Second).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if result != nil && json.NewDecoder(res.Body).Decode(result) != nil {
+		t.Fatalf("invalid fixture response to Role MCP %s", method)
+	}
+	return res.StatusCode
+}
+
 func CallRoleTool[T any](t *testing.T, endpoint, token, name string, arguments any) T {
 	t.Helper()
 	var reply struct {
@@ -214,13 +242,7 @@ func CallRoleTool[T any](t *testing.T, endpoint, token, name string, arguments a
 			StructuredContent json.RawMessage `json:"structuredContent"`
 		} `json:"result"`
 	}
-	request := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      1,
-		"method":  "tools/call",
-		"params":  map[string]any{"name": name, "arguments": arguments},
-	}
-	status := Request(t, http.MethodPost, endpoint, "/apis/mcp/core_tools", token, request, &reply)
+	status := requestMCP(t, endpoint, token, "tools/call", map[string]any{"name": name, "arguments": arguments}, &reply)
 	if status != http.StatusOK || reply.JSONRPC != "2.0" || reply.ID != 1 || len(reply.Error) != 0 || reply.Result.IsError {
 		t.Fatalf("Role MCP %s failed: HTTP %d, RPC error %s, tool result %s", name, status, reply.Error, reply.Result.StructuredContent)
 	}

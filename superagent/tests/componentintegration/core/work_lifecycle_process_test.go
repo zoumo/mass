@@ -587,12 +587,14 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 			}
 			for line := range strings.SplitSeq(string(raw), "\n") {
 				var row struct {
-					MCPPath string
-					Tool    string
-					Binding struct{ ID string }
+					MCPPath         string
+					Tool            string
+					ProtocolVersion string
+					Binding         struct{ ID string }
 				}
 				if json.Unmarshal([]byte(line), &row) == nil && row.Binding.ID == want.id && row.Tool == want.tool {
 					require.Equal(t, "/apis/mcp/core_tools", row.MCPPath)
+					require.Equal(t, corefixture.MCPTestProtocolVersion, row.ProtocolVersion)
 					return true
 				}
 			}
