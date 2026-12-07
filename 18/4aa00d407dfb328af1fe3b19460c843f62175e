@@ -1,0 +1,25 @@
+massd/pkg/metastore/internal/metadata/session_decode_test.go
+  s_1f4853086bdf35::t_9d9783534fa3ac 20-23,25-27,29-36,40-87
+massd/pkg/resource/models.go
+  s_1f4853086bdf35::t_967d981f1df443 5,29-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "184aa00d407dfb328af1fe3b19460c843f62175e",
+  "prompts": {},
+  "sessions": {
+    "s_1f4853086bdf35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d49-adfe-79e2-b710-c9218c58899c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_967d981f1df443": 17,
+    "t_9d9783534fa3ac": 17
+  }
+}
