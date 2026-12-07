@@ -1,0 +1,21 @@
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_da9390c4c9c7ce::t_ab038f465e0b79 498
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_da9390c4c9c7ce::t_ab038f465e0b79 161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "83ec23a6632da8b2f7b6956b3ed9c50f30c025a3",
+  "prompts": {},
+  "sessions": {
+    "s_da9390c4c9c7ce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f06-36aa-7052-a966-26bd4b6df641",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
