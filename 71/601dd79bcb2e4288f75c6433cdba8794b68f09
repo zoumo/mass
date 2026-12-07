@@ -1,0 +1,39 @@
+massd/tests/componentintegration/live_config_test.go
+  s_2544466d0a9af8::t_a1d76d36b2f9ca 88,114,116-123,227
+  s_2544466d0a9af8::t_52d563a17353af 84-87,103-113,221,223-226,234-246,248-263,289,291-299
+  s_30d9f4c930b352::t_d9e06497b14c53 115
+massd/pkg/runtime/claude/title.go
+  s_2544466d0a9af8::t_52d563a17353af 1-30
+harness/modules/runtime/design.md
+  s_2544466d0a9af8::t_a1d76d36b2f9ca 112
+harness/log.md
+  s_2544466d0a9af8::t_a1d76d36b2f9ca 5-6
+internal/massdtest/fixture/config_peer.go
+  s_2544466d0a9af8::t_52d563a17353af 32,233,244-245
+  s_2544466d0a9af8::t_a1d76d36b2f9ca 188-192
+  s_2544466d0a9af8::t_b282b93fe53a70 25-31,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "71601dd79bcb2e4288f75c6433cdba8794b68f09",
+  "prompts": {},
+  "sessions": {
+    "s_2544466d0a9af8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25030-a59f-7e33-81d5-e26ffae7b686",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_30d9f4c930b352": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25054-e003-7492-8a0a-0ee44d51b976",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
