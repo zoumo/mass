@@ -1,0 +1,139 @@
+massd/pkg/transport/rpc_session_test.go
+  s_d5dc707e55275f::t_6dd2f72acef871 382-388,390-412
+  s_d5dc707e55275f::t_4aa8803f8cd894 389
+massd/tests/componentintegration/service/close_session_test.go
+  s_d5dc707e55275f::t_78b37d43638694 471
+  s_d5dc707e55275f::t_4aa8803f8cd894 505-506,509
+  s_d5dc707e55275f::t_60c2ad53e53af6 500-504,507-508,510-521
+  s_d5dc707e55275f::t_1f6fe859c3d0a8 469-470,472-483,485-492,494-499
+  s_d5dc707e55275f::t_d2498f6a6435fa 468,484,493
+superagent/pkg/core/roles.go
+  s_d5dc707e55275f::t_71bf70e09b9af6 224
+  s_d5dc707e55275f::t_7ba41de32f648e 220-223,225-231
+superagent/API.md
+  s_d5dc707e55275f::t_3a7f3e6d6add71 332-342
+superagent/web/src/observe/session-chat/protocol.ts
+  s_d5dc707e55275f::t_34de64b74dfa80 24-25
+superagent/pkg/core/issue_session_recovery.go
+  s_d5dc707e55275f::t_5db789d855cffb 226,232,268,282,307-308,396,408
+  s_d5dc707e55275f::t_821b46cab8bbca 79,121-122,131-137,175,177-182,215,229,283-298,415,430-436
+  s_d5dc707e55275f::t_80b0f01d7a18c3 19,75-78,80-100,119,188-189,497,502-513,517,519-521,523-530,583,640
+  s_d5dc707e55275f::t_ed1b70b7dfc778 218-220,223-225,246-248,256-263,267,278
+  s_d5dc707e55275f::t_a37ccb1921736b 522,558-582,584,590-608
+  s_d5dc707e55275f::t_5abd7b68569a2a 195-200,202-203,205-214,216-217,221-222,227-228,230-231,233-245,249-250,252-255,264-266,269-277,279-281,299-306,309-313,320-325,327-344,346-347,350-366,368,370,372-389,391-395,397-407,409-414,416,418,420,422-424,427-429,437-438
+  s_d5dc707e55275f::t_c670c9abd81626 314-318,326,349,371,390,421,426
+  s_d5dc707e55275f::t_78b37d43638694 5
+  s_d5dc707e55275f::t_d441ff8c77006b 514-516
+  s_d5dc707e55275f::t_d2498f6a6435fa 251
+  s_d5dc707e55275f::t_959793b0669e76 201,204,319,345,348,367,369,417,419,425,501
+  s_d5dc707e55275f::t_b680d50a8eeaab 120,123-130,176,518
+superagent/web/src/observe/session-chat/session-chat.css
+  s_d5dc707e55275f::t_fe4163f292e377 159-160
+harness/modules/service/session.md
+  s_d5dc707e55275f::t_50ab5cb417a507 119-120
+superagent/web/tests/session-chat.spec.ts
+  s_d5dc707e55275f::t_fe8ef4bfc240da 118-167
+superagent/pkg/core/routing.go
+  s_d5dc707e55275f::t_7ba41de32f648e 55
+  s_d5dc707e55275f::t_21a93295202d56 39-54,56-64
+superagent/pkg/core/issue_session_recovery_test.go
+  s_d5dc707e55275f::t_12ee5bbc4fee10 8,59-87,89
+  s_d5dc707e55275f::t_98312ef7b6c5ab 88
+  s_d5dc707e55275f::t_e3adf6b4e45a3d 90
+superagent/pkg/core/ent_store.go
+  s_d5dc707e55275f::t_8991bd5da5ed67 208-210
+  s_d5dc707e55275f::t_76cd0c69e44787 7,150-158,173-180,192-207,211-227
+  s_ca05ad57978b47::t_edbe0c35693f65 228-229
+harness/log.md
+  s_d5dc707e55275f::t_50ab5cb417a507 5-6
+massd/pkg/resource/models.go
+  s_d5dc707e55275f::t_b60234900bc5f9 144-149
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_d5dc707e55275f::t_7c5658d189dd62 4,13-14,93-94,111-122
+massd/pkg/client/websocket_session.go
+  s_d5dc707e55275f::t_b60234900bc5f9 32,34-35,208,210-219
+  s_d5dc707e55275f::t_21a93295202d56 33
+  s_d5dc707e55275f::t_d2498f6a6435fa 207,209
+  s_d5dc707e55275f::t_9705043028ca78 220
+superagent/pkg/core/http_core_projections.go
+  s_d5dc707e55275f::t_7ba41de32f648e 89
+massd/pkg/service/lifecycle.go
+  s_d5dc707e55275f::t_b60234900bc5f9 166
+harness/bindings/jsonrpc.tsp
+  s_d5dc707e55275f::t_50ab5cb417a507 92-93
+harness/modules/service/session-service.tsp
+  s_d5dc707e55275f::t_50ab5cb417a507 79-80,82-85
+harness/typespec/README.md
+  s_d5dc707e55275f::t_50ab5cb417a507 8-9
+superagent/internal/corefixture/routing_process.go
+  s_d5dc707e55275f::t_18b21dc23e487f 300-305,343,363
+  s_d5dc707e55275f::t_b598ac6ee9ef39 273-299,306-342,344-362,364-374
+massd/pkg/transport/session_rpc.go
+  s_d5dc707e55275f::t_d2498f6a6435fa 183-185
+  s_d5dc707e55275f::t_b60234900bc5f9 21-24,178,182,436-450
+  s_d5dc707e55275f::t_1c783643621b17 186
+  s_d5dc707e55275f::t_229e097f2abcd4 451
+harness/bindings/jsonrpc.md
+  s_d5dc707e55275f::t_50ab5cb417a507 104,131
+  s_d5dc707e55275f::t_ac52aee32e324d 132
+massd/pkg/service/close.go
+  s_d5dc707e55275f::t_b60234900bc5f9 27-28,36-38,40,44,46,51,72-77
+  s_d5dc707e55275f::t_d2498f6a6435fa 26,29-32
+harness/modules/service/models.tsp
+  s_d5dc707e55275f::t_d2498f6a6435fa 74
+  s_d5dc707e55275f::t_50ab5cb417a507 71-73,75-77
+massd/pkg/client/websocket_session_test.go
+  s_d5dc707e55275f::t_ce918bcfea8e38 293-295
+massd/pkg/service/service.go
+  s_d5dc707e55275f::t_d2498f6a6435fa 68
+massd/pkg/service/observation.go
+  s_d5dc707e55275f::t_758535d2cedf4d 141
+massd/pkg/service/idle.go
+  s_d5dc707e55275f::t_758535d2cedf4d 137
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_d5dc707e55275f::t_4299e6a4f985b4 551
+  s_d5dc707e55275f::t_f7408b2cac8a22 640-642,774,776-777
+  s_d5dc707e55275f::t_9e5b9a8c4f00a2 366-375,377-387,389-396,398-401,404-435,458-483,485-491,495-503,505-531
+  s_d5dc707e55275f::t_26ece4042bbcc4 162
+  s_d5dc707e55275f::t_13e110bb49a395 532-550,552-594
+  s_d5dc707e55275f::t_ddc26da77d2b49 275-278,344-347
+  s_d5dc707e55275f::t_ab734564153a2f 388,397,402-403
+  s_d5dc707e55275f::t_4b5ec05ba45526 484
+  s_d5dc707e55275f::t_901398ee1e7e1a 492-494
+  s_d5dc707e55275f::t_714a776dded419 759-761
+  s_d5dc707e55275f::t_2d54d91631487c 6,157-161,163-177,179-187
+  s_d5dc707e55275f::t_ed3a13bb73e4b2 436-457
+  s_d5dc707e55275f::t_4ee5a027ca7436 376
+  s_d5dc707e55275f::t_45f0ac420d98ef 677-679,695,697,712,715-718,734,736,738-752,754-758,762-773,778,780-783,786
+  s_d5dc707e55275f::t_d974f2c27eecb7 188,595-639,643-676,680-694,696,698-711,713-714,719-733,735,737,753,784-785,787-898
+  s_d5dc707e55275f::t_1c191e7a001d6f 504
+  s_d5dc707e55275f::t_aa014bd114d64b 775,779
+  s_d5dc707e55275f::t_8b85f5b487f901 178
+  s_d5dc707e55275f::t_09cb56572fab60 189
+superagent/openapi.json
+  s_d5dc707e55275f::t_2f676a65099f76 67-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cae64ed8d3247f30753888ff3fc57dde0b4739c8",
+  "prompts": {},
+  "sessions": {
+    "s_ca05ad57978b47": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ed1-4be9-7a50-beda-686dd408d394",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_d5dc707e55275f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24eaf-2c03-7161-9e3f-2b5b7ceea2c1",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
