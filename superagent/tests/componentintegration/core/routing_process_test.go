@@ -177,7 +177,7 @@ func startRoleMCP(t *testing.T, f *corefixture.Fixture, b core.SessionBinding) *
 func startRoleMCPAt(t *testing.T, f *corefixture.Fixture, b core.SessionBinding, endpoint string) *roleMCPClient {
 	t.Helper()
 	c := &roleMCPClient{t: t, endpoint: endpoint, token: corefixture.RoleToken(t, f, b)}
-	initializeMCP(t, c.endpoint, c.token)
+	discoverMCP(t, c.endpoint, c.token)
 	return c
 }
 
@@ -204,8 +204,13 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	require.Contains(t, string(listed["result"]), `"threadId"`)
 	require.NotContains(t, string(listed["result"]), "decline_message")
 	require.NotContains(t, string(listed["result"]), "binding_get")
-	invalidList := r.call("tools/list", map[string]any{"role": "issue"})
-	require.Contains(t, string(invalidList["error"]), "Invalid params")
+	request, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, r.token, "tools/list", 2, map[string]any{"role": "issue"})
+	require.NoError(t, err)
+	status, body := corefixture.SendMCPRequest(t, request)
+	require.Equal(t, http.StatusBadRequest, status, string(body))
+	reply := corefixture.DecodeMCPResponse(t, body, "2")
+	require.NotNil(t, reply.Error)
+	require.Equal(t, -32602, reply.Error.Code)
 	listed = s.call("tools/list", map[string]any{})
 	require.Contains(t, string(listed["result"]), "decline_message")
 	require.NotContains(t, string(listed["result"]), "route_messages")
@@ -213,7 +218,7 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	mcpWorkError(t, r, "binding_get", "forbidden", struct{}{})
 	mcpWorkError(t, s, "binding_get", "forbidden", struct{}{})
 	for _, binding := range []core.SessionBinding{router, issue} {
-		identity := initializeMCP(t, p.Endpoint, corefixture.RoleToken(t, f, binding))
+		identity := discoverMCP(t, p.Endpoint, corefixture.RoleToken(t, f, binding))
 		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":%q,"ownerId":%q,"generation":%d}`,
 			binding.ID, binding.Role, binding.OwnerID, binding.Generation), string(identity))
 	}
@@ -431,7 +436,7 @@ func TestRoutingOperationAndCapabilityFences(t *testing.T) {
 	require.NotEmpty(t, got.NextCursor)
 	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "list_messages", token, map[string]any{"limit": 1, "cursor": got.NextCursor})
 	require.Equal(t, http.StatusBadRequest, status, string(body))
-	identity := initializeMCP(t, p.Endpoint, issueToken)
+	identity := discoverMCP(t, p.Endpoint, issueToken)
 	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"issue","ownerId":%q,"generation":%d}`, issue.ID, issue.OwnerID, issue.Generation), string(identity))
 	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", issueToken, r)
 	errorCode(t, status, body, http.StatusForbidden, "forbidden")

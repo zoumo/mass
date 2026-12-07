@@ -38,15 +38,18 @@ func connectNativeProcessTools(t *testing.T, fixture *processRelayFixture) (*mcp
 	t.Cleanup(relay.CloseIdleConnections)
 
 	server := mcp.NewServer(&mcp.Implementation{Name: "static-cua"}, nil)
-	cleanup := relay.RegisterTools(server)
+	state := relay.NewPTYState()
+	relay.RegisterTools(server, func(ctx context.Context, _ *string, _ bool) (context.Context, *cua.PTYState, func(bool), error) {
+		return ctx, state, func(bool) {}, nil
+	})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server },
-		&mcp.StreamableHTTPOptions{JSONResponse: true})
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, PropagateRequestCancellation: true})
 	endpoint := httptest.NewServer(handler)
 	t.Cleanup(endpoint.Close)
 	client := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil)
 	session, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: endpoint.URL}, nil)
 	if err != nil {
-		require.NoError(t, errors.Join(err, cleanup()))
+		require.NoError(t, errors.Join(err, state.Close(context.WithoutCancel(t.Context()))))
 	}
 	closed := false
 	closeSession := func() error {
@@ -54,7 +57,7 @@ func connectNativeProcessTools(t *testing.T, fixture *processRelayFixture) (*mcp
 			return nil
 		}
 		closed = true
-		return errors.Join(session.Close(), cleanup())
+		return errors.Join(session.Close(), state.Close(context.WithoutCancel(t.Context())))
 	}
 	t.Cleanup(func() { require.NoError(t, closeSession()) })
 	return session, closeSession

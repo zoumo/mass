@@ -122,8 +122,18 @@ test('Session reconnect rereads durable history while browsing produces no depen
   expect(allowed.sort()).toEqual(path === sentPath ? ['GET', 'HEAD', 'PATCH'] : ['GET', 'HEAD'])
  }
  const toolCall = await request.post('/apis/mcp/core_tools', {
-  headers: { Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
-  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'report_submit', arguments: {} } },
+  headers: {
+   Accept: 'application/json, text/event-stream',
+   'MCP-Protocol-Version': '2026-07-28',
+   'Mcp-Method': 'tools/call',
+   'Mcp-Name': 'submit_report',
+  },
+  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+   name: 'submit_report', arguments: {}, _meta: {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+    'io.modelcontextprotocol/clientCapabilities': {},
+   },
+  } },
  })
  expect(toolCall.status()).toBe(401)
  expect((await request.patch(sentPath, { data: {} })).status()).toBe(401)

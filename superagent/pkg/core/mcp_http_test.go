@@ -1,0 +1,266 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+)
+
+const mcpTestMeta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}`
+
+func TestMCPModernAdmission(t *testing.T) {
+	store, err := OpenStore(t.Context(), testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	var token string
+	require.NoError(t, store.db.QueryRowContext(t.Context(),
+		"SELECT token FROM session_bindings WHERE role='router'").Scan(&token))
+	revoked := SessionBinding{
+		ID: "revoked-ticket", Role: "ticket", OwnerID: "ticket-1", Generation: 1,
+		IssueID: "issue-1", TicketID: "ticket-1", State: "revoked", CreatedAt: now(),
+	}
+	body, err := json.Marshal(revoked)
+	require.NoError(t, err)
+	require.NoError(t, store.entities.SessionBinding.Create().
+		SetBusinessID(revoked.ID).SetRole(revoked.Role).SetOwnerID(revoked.OwnerID).
+		SetGeneration(revoked.Generation).SetCreatedAt(revoked.CreatedAt).
+		SetToken("revoked-ticket-token").SetBody(body).SetSpec([]byte("{}")).
+		SetState(revoked.State).Exec(t.Context()))
+
+	api := (&Server{store: store}).newHTTPAPI()
+	server := httptest.NewServer(api.router)
+	t.Cleanup(server.Close)
+
+	type responseMeta struct {
+		StatusCode int
+		Header     http.Header
+	}
+	callToken := func(token, method, body string, headers map[string]string) (responseMeta, []byte) {
+		t.Helper()
+		request, err := http.NewRequestWithContext(t.Context(), method, server.URL+mcpPath, bytes.NewBufferString(body))
+		require.NoError(t, err)
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Accept", "application/json, text/event-stream")
+		request.Header.Set(mcpProtocolVersionHeader, mcpModernProtocolVersion)
+		request.Header.Set(mcpMethodHeader, "server/discover")
+		for name, value := range headers {
+			if value == "" {
+				request.Header.Del(name)
+			} else {
+				request.Header.Set(name, value)
+			}
+		}
+		response, err := http.DefaultClient.Do(request)
+		require.NoError(t, err)
+		defer response.Body.Close()
+		raw, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		return responseMeta{StatusCode: response.StatusCode, Header: response.Header}, raw
+	}
+	call := func(method, body string, headers map[string]string) (responseMeta, []byte) {
+		t.Helper()
+		return callToken(token, method, body, headers)
+	}
+	discover := `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{` + mcpTestMeta + `}}`
+	toolsList := `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{` + mcpTestMeta + `}}`
+	toolsCall := func(name string) string {
+		return `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{` + mcpTestMeta + `,"name":"` + name + `","arguments":{}}}`
+	}
+
+	t.Run("valid discovery and tool call", func(t *testing.T) {
+		response, body := call(http.MethodPost, discover, nil)
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+		var reply struct {
+			Result struct {
+				ResultType        string   `json:"resultType"`
+				SupportedVersions []string `json:"supportedVersions"`
+				Meta              struct {
+					Binding SessionBinding `json:"mass.dev/session-binding"`
+				} `json:"_meta"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(body, &reply))
+		require.Equal(t, "complete", reply.Result.ResultType)
+		require.Equal(t, []string{mcpModernProtocolVersion}, reply.Result.SupportedVersions)
+		require.Equal(t, "router", reply.Result.Meta.Binding.Role)
+
+		response, body = call(http.MethodPost, toolsList, map[string]string{
+			mcpMethodHeader: "tools/list",
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		response, body = call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+			mcpMethodHeader: "tools/call", mcpNameHeader: "list_issues",
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Contains(t, string(body), `"resultType":"complete"`)
+		require.Contains(t, string(body), `"isError":false`)
+		require.Contains(t, string(body), `"structuredContent"`)
+		response, withLegacy := call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+			mcpMethodHeader: "tools/call", mcpNameHeader: "list_issues",
+			"Mcp-Session-Id": "ignored-old-session", "Last-Event-ID": "ignored-old-event",
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(withLegacy))
+		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+		require.JSONEq(t, string(body), string(withLegacy))
+	})
+
+	t.Run("encoded tool names", func(t *testing.T) {
+		const encoded = "=?base64?bGlzdF9pc3N1ZXM=?="
+		response, body := call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+			mcpMethodHeader: "tools/call", mcpNameHeader: encoded,
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Contains(t, string(body), `"isError":false`)
+		for _, header := range []string{
+			"=?base64?%%%?=", "=?base64?bGlzdF9pc3N1ZXM=", "=?base64?RGlmZmVyZW50?=", "=?base64?/w==?=",
+		} {
+			response, body = call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+				mcpMethodHeader: "tools/call", mcpNameHeader: header,
+			})
+			require.Equal(t, http.StatusBadRequest, response.StatusCode, string(body))
+			require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, body).Code, header)
+		}
+	})
+
+	t.Run("missing protocol header", func(t *testing.T) {
+		response, body := call(http.MethodPost, discover, map[string]string{mcpProtocolVersionHeader: ""})
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(body))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, body).Code)
+	})
+
+	t.Run("old and unknown protocol versions", func(t *testing.T) {
+		for _, version := range []string{"2025-11-25", "2099-01-01"} {
+			response, body := call(http.MethodPost, discover, map[string]string{mcpProtocolVersionHeader: version})
+			require.Equal(t, http.StatusBadRequest, response.StatusCode, string(body))
+			var reply struct {
+				Error struct {
+					Code int                                `json:"code"`
+					Data mcp.UnsupportedProtocolVersionData `json:"data"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(body, &reply))
+			require.Equal(t, mcp.CodeUnsupportedProtocolVersion, reply.Error.Code, version)
+			require.Equal(t, []string{mcpModernProtocolVersion}, reply.Error.Data.Supported)
+			require.Equal(t, version, reply.Error.Data.Requested)
+		}
+	})
+
+	t.Run("header and metadata version mismatch", func(t *testing.T) {
+		body := strings.Replace(discover,
+			`"io.modelcontextprotocol/protocolVersion":"2026-07-28"`,
+			`"io.modelcontextprotocol/protocolVersion":"2025-11-25"`, 1)
+		response, raw := call(http.MethodPost, body, nil)
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
+	})
+
+	t.Run("missing required metadata", func(t *testing.T) {
+		body := strings.Replace(discover,
+			`,"io.modelcontextprotocol/clientCapabilities":{}`, "", 1)
+		response, raw := call(http.MethodPost, body, nil)
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, -32602, decodeMCPError(t, raw).Code)
+	})
+
+	t.Run("old initialize", func(t *testing.T) {
+		body := `{"jsonrpc":"2.0","id":4,"method":"initialize","params":{` + mcpTestMeta + `,"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"old","version":"1"}}}`
+		response, raw := call(http.MethodPost, body, map[string]string{mcpMethodHeader: "initialize"})
+		require.Equal(t, http.StatusNotFound, response.StatusCode, string(raw))
+		require.Equal(t, -32601, decodeMCPError(t, raw).Code)
+		require.Contains(t, string(raw), mcpModernProtocolVersion)
+		require.Empty(t, response.Header.Get("Mcp-Session-Id"))
+	})
+
+	t.Run("missing and mismatched method header", func(t *testing.T) {
+		response, raw := call(http.MethodPost, discover, map[string]string{mcpMethodHeader: ""})
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
+		response, raw = call(http.MethodPost, discover, map[string]string{mcpMethodHeader: "tools/list"})
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
+	})
+
+	t.Run("missing and mismatched tool name", func(t *testing.T) {
+		response, raw := call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+			mcpMethodHeader: "tools/call",
+		})
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
+		response, raw = call(http.MethodPost, toolsCall("list_issues"), map[string]string{
+			mcpMethodHeader: "tools/call", mcpNameHeader: "route_messages",
+		})
+		require.Equal(t, http.StatusBadRequest, response.StatusCode, string(raw))
+		require.Equal(t, mcp.CodeHeaderMismatch, decodeMCPError(t, raw).Code)
+	})
+
+	t.Run("non-post", func(t *testing.T) {
+		response, _ := call(http.MethodGet, "", nil)
+		require.Equal(t, http.StatusMethodNotAllowed, response.StatusCode)
+		require.Equal(t, http.MethodPost, response.Header.Get("Allow"))
+		response, _ = call(http.MethodDelete, "", nil)
+		require.Equal(t, http.StatusMethodNotAllowed, response.StatusCode)
+	})
+
+	t.Run("revoked ticket keeps only submit_report", func(t *testing.T) {
+		response, body := callToken("revoked-ticket-token", http.MethodPost, discover, nil)
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Contains(t, string(body), `"role":"ticket"`)
+		require.Contains(t, string(body), `"id":"revoked-ticket"`)
+		require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+
+		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsList, map[string]string{
+			mcpMethodHeader: "tools/list",
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Equal(t, "no-store", response.Header.Get("Cache-Control"))
+		var listed struct {
+			Result mcp.ListToolsResult
+		}
+		require.NoError(t, json.Unmarshal(body, &listed))
+		require.Equal(t, "private", listed.Result.CacheScope)
+		require.Zero(t, listed.Result.TTLMs)
+		require.Len(t, listed.Result.Tools, 1)
+		require.Equal(t, "submit_report", listed.Result.Tools[0].Name)
+
+		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsCall("get_ticket"), map[string]string{
+			mcpMethodHeader: "tools/call", mcpNameHeader: "get_ticket",
+		})
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
+		require.Contains(t, string(body), `"code":"stale_binding"`)
+	})
+
+	t.Run("missing or invalid bearer cannot discover or list", func(t *testing.T) {
+		for _, token := range []string{"", "invalid-role-token"} {
+			response, body := callToken(token, http.MethodPost, discover, nil)
+			require.Equal(t, http.StatusUnauthorized, response.StatusCode, string(body))
+			require.NotContains(t, string(body), mcpBindingMeta)
+			response, body = callToken(token, http.MethodPost, toolsList, map[string]string{mcpMethodHeader: "tools/list"})
+			require.Equal(t, http.StatusUnauthorized, response.StatusCode, string(body))
+			require.NotContains(t, string(body), `"tools"`)
+		}
+	})
+}
+
+func decodeMCPError(t *testing.T, body []byte) struct{ Code int } {
+	t.Helper()
+	var reply struct {
+		Error *struct {
+			Code int `json:"code"`
+		} `json:"error"`
+	}
+	require.NoError(t, json.Unmarshal(body, &reply), string(body))
+	require.NotNil(t, reply.Error, string(body))
+	return struct{ Code int }{Code: reply.Error.Code}
+}

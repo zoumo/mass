@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"mime"
@@ -23,6 +24,7 @@ const mcpMaxRequestBytes = 1 << 20
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	// This stateless endpoint closes connections to avoid clients stalling tools/call on a reused idle connection.
 	w.Header().Set("Connection", "close")
+	w.Header().Set("Cache-Control", "no-store")
 
 	start := time.Now()
 	lifecycle := newMCPRequestLogger(s, r)
@@ -67,13 +69,6 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		sendStatus(http.StatusMethodNotAllowed)
 		return
 	}
-	version := r.Header.Get("MCP-Protocol-Version")
-	if version != "" && !supportedMCPVersion(version) {
-		lifecycle.rejected("invalid_argument", "unsupported_protocol_version")
-		observe()
-		fail(problem("invalid_argument", "unsupported MCP-Protocol-Version"))
-		return
-	}
 	binding, err := s.store.authenticateRole(r.Context(), r.Header.Get("Authorization"))
 	if err != nil {
 		lifecycle.rejected(mcpOutcome(err), "authentication_failed")
@@ -102,28 +97,22 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	var request mcpHTTPRequest
-	if !json.Valid(body) {
-		lifecycle.rejected("invalid_argument", "invalid_json")
+	request, parseError := decodeMCPHTTPRequest(body)
+	if parseError != nil {
+		reason := "invalid_request"
+		if parseError.Code == rpc2.CodeParseError {
+			reason = "invalid_json"
+		}
+		lifecycle.rejected("invalid_argument", reason)
 		observe()
-		send(http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeParseError, "Parse error"))
-		return
-	}
-	if err := decodeStrict(body, &request); err != nil || !request.valid() {
-		lifecycle.rejected("invalid_argument", "invalid_request")
-		observe()
-		send(http.StatusBadRequest, mcpHTTPError(nil, rpc2.CodeInvalidRequest, "Invalid Request"))
+		send(http.StatusBadRequest, mcpHTTPResponse{JSONRPC: "2.0", Error: parseError})
 		return
 	}
 	lifecycle.decoded(request, mcpRequestToolName(request), len(body), time.Since(bodyStart).Milliseconds())
-	if request.ID == nil {
+	if rejection := admitModernMCPRequest(r.Header, request); rejection != nil {
+		lifecycle.rejected("invalid_argument", mcpAdmissionReason(rejection.err))
 		observe()
-		if request.Method != "notifications/initialized" && request.Method != "notifications/cancelled" { //nolint:misspell // MCP wire method.
-			lifecycle.rejected("invalid_argument", "notification_id_required")
-			sendStatus(http.StatusBadRequest)
-			return
-		}
-		sendStatus(http.StatusAccepted)
+		send(rejection.status, mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID, Error: rejection.err})
 		return
 	}
 
@@ -153,15 +142,34 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		result, err = s.mcpRequest(request, binding)
 	}
 	response := mcpHTTPResponse{JSONRPC: "2.0", ID: request.ID}
+	status := http.StatusOK
 	if err != nil {
 		response.Error = mcpRPCError(err)
+		if response.Error.Code == rpc2.CodeInvalidParams {
+			status = http.StatusBadRequest
+		}
 		if request.Method != "tools/call" {
 			lifecycle.outcome = mcpOutcome(err)
 		}
 	} else {
 		response.Result = result
 	}
-	send(http.StatusOK, response)
+	send(status, response)
+}
+
+func mcpAdmissionReason(err *rpc2.Error) string {
+	switch err.Code {
+	case mcp.CodeHeaderMismatch:
+		return "header_mismatch"
+	case mcp.CodeUnsupportedProtocolVersion:
+		return "unsupported_protocol_version"
+	case rpc2.CodeMethodNotFound:
+		return "method_not_found"
+	case rpc2.CodeInvalidRequest:
+		return "notification_not_supported"
+	default:
+		return "invalid_metadata"
+	}
 }
 
 // Retain the wire ID so signed numbers and their original precision round-trip.
@@ -170,6 +178,17 @@ type mcpHTTPRequest struct {
 	Method  string           `json:"method"`
 	Params  *json.RawMessage `json:"params,omitempty"`
 	ID      json.RawMessage  `json:"id,omitempty"`
+}
+
+func decodeMCPHTTPRequest(body []byte) (mcpHTTPRequest, *rpc2.Error) {
+	var request mcpHTTPRequest
+	if !json.Valid(body) {
+		return request, &rpc2.Error{Code: rpc2.CodeParseError, Message: "Parse error"}
+	}
+	if err := jsonv2.Unmarshal(body, &request, jsonv2.RejectUnknownMembers(true)); err != nil || !request.valid() {
+		return request, &rpc2.Error{Code: rpc2.CodeInvalidRequest, Message: "Invalid Request"}
+	}
+	return request, nil
 }
 
 func (r mcpHTTPRequest) valid() bool {
@@ -188,57 +207,55 @@ func (r mcpHTTPRequest) valid() bool {
 
 type mcpHTTPResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
 	Error   *rpc2.Error     `json:"error,omitempty"`
 }
 
-func mcpHTTPError(id json.RawMessage, code int64, message string) mcpHTTPResponse {
-	return mcpHTTPResponse{JSONRPC: "2.0", ID: id, Error: &rpc2.Error{Code: code, Message: message}}
-}
-
 func (s *Server) mcpRequest(request mcpHTTPRequest, b SessionBinding) (any, error) {
+	if b.State == "revoked" && b.Role != "ticket" {
+		return nil, problem("stale_binding", "binding was revoked")
+	}
 	switch request.Method {
-	case "initialize":
-		if b.State == "revoked" && b.Role != "ticket" {
-			return nil, problem("stale_binding", "binding was revoked")
+	case "server/discover":
+		if decodeStrict(*request.Params, &mcp.DiscoverParams{}) != nil {
+			return nil, mcpInvalidParams()
 		}
-		result, err := mcpInitialize(request.Params)
-		if err != nil {
-			return nil, err
-		}
-		identity := map[string]any{"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "generation": b.Generation}
-		if b.IssueID != "" {
-			identity["issueId"] = b.IssueID
-		}
-		if b.TicketID != "" {
-			identity["ticketId"] = b.TicketID
-		}
-		result.Meta = map[string]any{mcpBindingMeta: identity}
-		return result, nil
-	case "ping":
-		return struct{}{}, nil
+		return mcpPrivateResult(map[string]any{
+			"supportedVersions": []string{mcpModernProtocolVersion},
+			"capabilities":      mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		}, map[string]any{mcpBindingMeta: mcpBindingIdentity(b)}), nil
 	case "tools/list":
-		var p struct {
-			Cursor string          `json:"cursor,omitempty"`
-			Meta   json.RawMessage `json:"_meta,omitempty"`
-		}
-		if request.Params != nil && (decodeStrict(*request.Params, &p) != nil || p.Cursor != "") {
+		var p mcp.ListToolsParams
+		if decodeStrict(*request.Params, &p) != nil || p.Cursor != "" {
 			return nil, mcpInvalidParams()
 		}
 		tools := mcpToolsByRole[b.Role]
 		if b.State == "revoked" {
-			if b.Role != "ticket" {
-				return nil, problem("stale_binding", "binding was revoked")
-			}
 			tools = slices.DeleteFunc(slices.Clone(tools), func(tool mcp.Tool) bool {
 				return tool.Name != "submit_report"
 			})
 		}
-		return map[string]any{"tools": tools}, nil
+		return mcpPrivateResult(map[string]any{"tools": tools}, nil), nil
 	default:
 		return nil, &rpc2.Error{Code: rpc2.CodeMethodNotFound, Message: "Method not found"}
 	}
+}
+
+func mcpPrivateResult(fields, meta map[string]any) map[string]any {
+	fields["ttlMs"] = 0
+	fields["cacheScope"] = "private"
+	return mcpCompleteResult(fields, meta)
+}
+
+func mcpCompleteResult(fields, meta map[string]any) map[string]any {
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta[mcp.MetaKeyServerInfo] = mcp.Implementation{Name: "superagent", Version: "v1"}
+	fields["resultType"] = "complete"
+	fields["_meta"] = meta
+	return fields
 }
 
 var mcpToolsByRole = map[string][]mcp.Tool{
@@ -270,7 +287,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 		Meta      json.RawMessage `json:"_meta,omitempty"`
 	}
 	call := mcpToolCall{metricName: "_unknown"}
-	if params == nil || decodeStrict(*params, &p) != nil || p.Name == "" {
+	if params == nil || jsonv2.Unmarshal(*params, &p, jsonv2.RejectUnknownMembers(true)) != nil || p.Name == "" {
 		return call, mcpInvalidParams()
 	}
 	call.name = p.Name
@@ -304,9 +321,9 @@ func makeMCPToolResult(value any, toolErr error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	return mcpCompleteResult(map[string]any{
 		"content":           []*mcp.TextContent{{Text: string(raw)}},
 		"structuredContent": json.RawMessage(raw),
 		"isError":           toolErr != nil,
-	}, nil
+	}, nil), nil
 }

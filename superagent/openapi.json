@@ -1438,7 +1438,8 @@
           "result": {}
         },
         "required": [
-          "jsonrpc"
+          "jsonrpc",
+          "id"
         ],
         "type": "object"
       },
@@ -12126,6 +12127,26 @@
           {
             "in": "header",
             "name": "MCP-Protocol-Version",
+            "required": true,
+            "schema": {
+              "enum": [
+                "2026-07-28"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Mcp-Method",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for tools/call. Mirrors params.name.",
+            "in": "header",
+            "name": "Mcp-Name",
             "schema": {
               "type": "string"
             }
@@ -12151,9 +12172,6 @@
               }
             },
             "description": "JSON-RPC reply"
-          },
-          "202": {
-            "description": "Notification accepted"
           },
           "400": {
             "content": {
@@ -12192,6 +12210,19 @@
             },
             "description": "Role request forbidden"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpHTTPResponse"
+                }
+              }
+            },
+            "description": "MCP method not found"
+          },
+          "405": {
+            "description": "Only POST is supported"
+          },
           "409": {
             "content": {
               "application/json": {
@@ -12224,179 +12255,39 @@
             "roleBearer": []
           }
         ],
-        "summary": "Exchange role MCP JSON-RPC messages",
+        "summary": "Exchange stateless role MCP 2026-07-28 JSON-RPC messages",
         "tags": [
           "MCP"
         ]
       }
     },
     "/apis/mcp/cua": {
-      "delete": {
-        "operationId": "closeCuaMcp",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "MCP-Protocol-Version",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Mcp-Session-Id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Close the CUA MCP session"
-          },
-          "400": {
-            "description": "Invalid request or protocol version"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Role credential required"
-          },
-          "403": {
-            "description": "CUA role or session ownership required"
-          },
-          "404": {
-            "description": "CUA disabled or session missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Role binding is revoked"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Core unavailable"
-          }
-        },
-        "security": [
-          {
-            "roleBearer": []
-          }
-        ],
-        "summary": "Close the CUA MCP session",
-        "tags": [
-          "MCP"
-        ]
-      },
-      "get": {
-        "operationId": "streamCuaMcp",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "MCP-Protocol-Version",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Mcp-Session-Id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Open the CUA MCP event stream"
-          },
-          "400": {
-            "description": "Invalid request or protocol version"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Role credential required"
-          },
-          "403": {
-            "description": "CUA role or session ownership required"
-          },
-          "404": {
-            "description": "CUA disabled or session missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Role binding is revoked"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Core unavailable"
-          }
-        },
-        "security": [
-          {
-            "roleBearer": []
-          }
-        ],
-        "summary": "Open the CUA MCP event stream",
-        "tags": [
-          "MCP"
-        ]
-      },
       "post": {
         "operationId": "callCuaMcp",
         "parameters": [
           {
             "in": "header",
             "name": "MCP-Protocol-Version",
+            "required": true,
             "schema": {
+              "enum": [
+                "2026-07-28"
+              ],
               "type": "string"
             }
           },
           {
             "in": "header",
-            "name": "Mcp-Session-Id",
+            "name": "Mcp-Method",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required for tools/call. Mirrors params.name.",
+            "in": "header",
+            "name": "Mcp-Name",
             "schema": {
               "type": "string"
             }
@@ -12421,20 +12312,23 @@
                 }
               }
             },
-            "description": "Initialize or call the CUA MCP session",
-            "headers": {
-              "Mcp-Session-Id": {
-                "description": "Session identifier returned at initialization",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "Notification accepted"
+            "description": "JSON-RPC reply"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/McpHTTPResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CoreHTTPError"
+                    }
+                  ]
+                }
+              }
+            },
             "description": "Invalid request or protocol version"
           },
           "401": {
@@ -12448,10 +12342,34 @@
             "description": "Role credential required"
           },
           "403": {
-            "description": "CUA role or session ownership required"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "CUA requires an Issue or Ticket binding"
           },
           "404": {
-            "description": "CUA disabled or session missing"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/McpHTTPResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CoreHTTPError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "CUA disabled or MCP method not found"
+          },
+          "405": {
+            "description": "Only POST is supported"
           },
           "409": {
             "content": {
@@ -12485,7 +12403,7 @@
             "roleBearer": []
           }
         ],
-        "summary": "Initialize or call the CUA MCP session",
+        "summary": "Exchange stateless CUA MCP 2026-07-28 JSON-RPC messages",
         "tags": [
           "MCP"
         ]
