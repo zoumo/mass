@@ -1,0 +1,89 @@
+go.mod
+  s_1f4853086bdf35::t_3a7e278eb90074 25
+go.sum
+  s_1f4853086bdf35::t_1d6465dcca5c55 156-157
+harness/bindings/jsonrpc.md
+  s_1f4853086bdf35::t_b16dc3ec0b6a79 15,99,130-131
+harness/bindings/jsonrpc.tsp
+  s_1f4853086bdf35::t_a21e6ca3a3fbae 85-88
+harness/bindings/storage.md
+  s_1f4853086bdf35::t_2d9887bed2a062 12,29-30
+harness/log.md
+  s_1f4853086bdf35::t_5805037b1860ae 3-6
+harness/modules/runtime/design.md
+  s_1f4853086bdf35::t_bf9a4ccc82a1d9 8,110-115
+harness/modules/runtime/runtime-driver.tsp
+  s_1f4853086bdf35::t_6db0f7cdd4c314 111-117
+harness/modules/service/design.md
+  s_1f4853086bdf35::t_5c166171d8a7a6 8,68-69
+harness/modules/service/models.tsp
+  s_1f4853086bdf35::t_9c109bfc8922f9 55-61,135,151,234
+harness/modules/service/session-service.tsp
+  s_1f4853086bdf35::t_58b7e17e599b66 39-40,44-50
+harness/modules/service/session.md
+  s_1f4853086bdf35::t_227fa99dbf2c59 8,76-77,190,198-207
+harness/typespec/README.md
+  s_1f4853086bdf35::t_2895b87d797da7 8-9
+internal/recordingtest/versions.go
+  s_1f4853086bdf35::t_75dcdfbbf52626 15
+internal/testpeer/build.go
+  s_1f4853086bdf35::t_dbc0f87b56c9e5 17
+massd/pkg/client/websocket_mutation_test.go
+  s_1f4853086bdf35::t_d04b0d6bc1397e 42-46,146-148
+massd/pkg/client/websocket_runtime.go
+  s_1f4853086bdf35::t_054b5fd43148a1 36-38
+massd/pkg/client/websocket_session.go
+  s_1f4853086bdf35::t_955641b1ceb80a 26-32,100,103,111-115,125,139-155,333-335
+massd/pkg/client/websocket_session_test.go
+  s_1f4853086bdf35::t_df942d866c8108 170-205
+massd/pkg/metastore/contract_test.go
+  s_1f4853086bdf35::t_df3110b4e48ee0 48-87
+massd/pkg/resource/annotations.go
+  s_1f4853086bdf35::t_1273312bf12864 1-20
+massd/pkg/resource/models.go
+  s_1f4853086bdf35::t_f07aeb5c15e102 16-22,24-34
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_1f4853086bdf35::t_70958b8115ba81 37,89-111,113-117
+massd/pkg/runtime/codex/title.go
+  s_1f4853086bdf35::t_6e55682fec3725 1-24
+massd/pkg/runtime/codex/title_test.go
+  s_1f4853086bdf35::t_da0c149369ff2f 1-71
+massd/pkg/runtime/runtime.go
+  s_1f4853086bdf35::t_eb87011b0c4ff3 73-76
+massd/pkg/service/annotations.go
+  s_1f4853086bdf35::t_28b1fe21d702dc 1-97
+massd/pkg/service/annotations_test.go
+  s_1f4853086bdf35::t_e6f84eec64a917 1-273
+massd/pkg/service/lifecycle.go
+  s_1f4853086bdf35::t_df95d697a3e83e 431,738,803-804
+massd/pkg/service/load.go
+  s_1f4853086bdf35::t_a500ee9f8455ec 51
+massd/pkg/service/observation.go
+  s_1f4853086bdf35::t_e053d045cab930 60
+massd/pkg/service/service.go
+  s_1f4853086bdf35::t_09a603e86fb93a 12,64,273-274,445-450,547,609-618,647-650,664-671,685-689
+massd/pkg/service/session_work.go
+  s_1f4853086bdf35::t_273b0dbb3ccb46 39-44
+massd/pkg/transport/rpc_annotations_test.go
+  s_1f4853086bdf35::t_53008ad8e5e502 1-66
+massd/pkg/transport/session_rpc.go
+  s_1f4853086bdf35::t_a19bb8d1be2cc7 42-48,137-151,380,417,436-470,616
+massd/pkg/transport/telemetry.go
+  s_1f4853086bdf35::t_fb9cc37b8fab74 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8c1c8b56b2bb4262a380985b369b12dbac88a950",
+  "prompts": {},
+  "sessions": {
+    "s_1f4853086bdf35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d49-adfe-79e2-b710-c9218c58899c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
