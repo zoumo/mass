@@ -1,0 +1,129 @@
+harness/log.md
+  s_1f4853086bdf35::t_87c3bf748cd832 5
+harness/modules/service/session-service.tsp
+  s_1f4853086bdf35::t_87c3bf748cd832 19-20,22
+massd/pkg/resource/annotations.go
+  s_1f4853086bdf35::t_87c3bf748cd832 12-16,18
+massd/pkg/runtime/claude/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 13,75,85
+cmd/massctl/subcommand/session.go
+  s_1f4853086bdf35::t_87c3bf748cd832 96-98,188
+massd/pkg/transport/session_rpc.go
+  s_1f4853086bdf35::t_87c3bf748cd832 41,45,205,312,343,380-381,384,401,405-410,412,417-419,422-423,425,428,430,576
+superagent/pkg/core/session_title_process_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 14,78-85,89-90,96,98,139,159,174,176-184,188,193,204-206,208-214,240-242,245-246,249,252,254,256,258-259,263,272,308-309,311
+massd/pkg/service/annotations.go
+  s_1f4853086bdf35::t_87c3bf748cd832 32-38,40
+  s_1f4853086bdf35::t_5910efd219d0bd 39
+massd/pkg/transport/rpc_annotations_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 13,19-36,38,43-44,47-52,55-81,84-94,97,102-113,115-116
+massd/pkg/transport/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 5,15,24,27,29-40,122-125,128-138,142-178
+massd/pkg/runtime/claude/session_config.go
+  s_1f4853086bdf35::t_87c3bf748cd832 15-16,19-21,37-38
+massd/pkg/resource/labels_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 1-35
+internal/recordingtest/behavior_driver.go
+  s_1f4853086bdf35::t_87c3bf748cd832 271,273-275,277
+massd/pkg/runtime/agentrelay/relay.go
+  s_1f4853086bdf35::t_87c3bf748cd832 384,388-389
+  s_1f4853086bdf35::t_eb3e6d072e9935 390
+massd/pkg/service/load.go
+  s_1f4853086bdf35::t_87c3bf748cd832 51,54-57
+  s_1f4853086bdf35::t_070f49038b216c 58
+massd/pkg/transport/rpc_session_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 543,556-557,572-575
+harness/bindings/jsonrpc.md
+  s_1f4853086bdf35::t_87c3bf748cd832 108,129,131
+massd/tests/componentintegration/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 76-94,108,116-118,139-142,149-150,153,155,157,179-182,184-195,197-232,234-241,243-245,247-250,263-264,273-275,277,280-281,287-300,324-325,356-357,368,371-372,390-394,400-407,418-419,426-432,451-453
+harness/bindings/jsonrpc.tsp
+  s_1f4853086bdf35::t_87c3bf748cd832 97
+harness/modules/service/models.tsp
+  s_1f4853086bdf35::t_87c3bf748cd832 54,57-59,134,233,242-246
+  s_1f4853086bdf35::t_c673f6d8b1a803 247
+harness/typespec/README.md
+  s_1f4853086bdf35::t_87c3bf748cd832 9
+massd/pkg/resource/labels.go
+  s_1f4853086bdf35::t_87c3bf748cd832 1-57
+superagent/internal/corefixture/routing_process.go
+  s_1f4853086bdf35::t_87c3bf748cd832 133-139
+massd/pkg/client/websocket_session_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 177,183,192,195-198
+massd/pkg/transport/telemetry.go
+  s_1f4853086bdf35::t_87c3bf748cd832 50
+cmd/massctl/subcommand/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 27,35
+superagent/pkg/core/session_title.go
+  s_1f4853086bdf35::t_87c3bf748cd832 10,31,92-94
+massd/pkg/client/README.md
+  s_1f4853086bdf35::t_87c3bf748cd832 19
+harness/modules/massctl/design.md
+  s_1f4853086bdf35::t_87c3bf748cd832 80,96,185,219-221
+harness/modules/service/session.md
+  s_1f4853086bdf35::t_87c3bf748cd832 190,194,196,200,202,204,206
+massd/pkg/resource/models.go
+  s_1f4853086bdf35::t_87c3bf748cd832 24,142-145
+  s_1f4853086bdf35::t_e7b66760894713 146-147
+harness/modules/runtime/session-config.tsp
+  s_1f4853086bdf35::t_87c3bf748cd832 12,14-21,28,32-38
+massd/pkg/client/websocket_runtime.go
+  s_1f4853086bdf35::t_87c3bf748cd832 16-17,32,39
+massd/pkg/service/service.go
+  s_1f4853086bdf35::t_87c3bf748cd832 60,127,273-277,448-449,454
+massd/pkg/service/session_config.go
+  s_1f4853086bdf35::t_87c3bf748cd832 6,8,15,60-67,69-89,91-94,96,98-106,112-288
+harness/modules/runtime/session-config.md
+  s_1f4853086bdf35::t_87c3bf748cd832 4,8,17-18,41,44,46-52,60-62,66-70
+superagent/pkg/core/execution_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 138-247
+massd/pkg/client/client.go
+  s_1f4853086bdf35::t_87c3bf748cd832 21,225-238,240-241
+harness/index.md
+  s_1f4853086bdf35::t_87c3bf748cd832 22
+internal/massdtest/fixture/config_peer.go
+  s_1f4853086bdf35::t_87c3bf748cd832 206
+massd/pkg/client/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 24,26-30,57-58,63-65
+massd/pkg/client/websocket_session.go
+  s_1f4853086bdf35::t_87c3bf748cd832 21,25,29,31-33,35,70,79-80,109-113,124,290-291,296,301,318-323,328
+massd/pkg/runtime/codex/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 81,91
+massd/pkg/runtime/codex/session_config.go
+  s_1f4853086bdf35::t_87c3bf748cd832 15-16,19-21,31-32
+harness/modules/service/design.md
+  s_1f4853086bdf35::t_87c3bf748cd832 29
+massd/pkg/runtime/runtime.go
+  s_1f4853086bdf35::t_87c3bf748cd832 9,11,69-101,104-111,121
+massd/pkg/service/annotations_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 6,11,21-22,24-33,38-43,45-53,56-63,65-79,81-84,86,89-120,123,125-126,130-137,139,142-149,153-154,156-157,159-162,165,178,181,183-190,194-195,197-199,201-203,205,207-208,210-213,215-217,219-273,275-278,280-305,307-323,326-333,335-340,342,344-345,347-355,357-358,360-363,365-377,379-382,384-385,387-389,391-394,397-404,407-420,422-504,507-526,529-581
+harness/bindings/storage.md
+  s_1f4853086bdf35::t_87c3bf748cd832 21
+massd/pkg/transport/runtime_rpc.go
+  s_1f4853086bdf35::t_87c3bf748cd832 25,43,47-50,53,156-167,169,171,190,197,209
+harness/modules/runtime/runtime-driver.tsp
+  s_1f4853086bdf35::t_87c3bf748cd832 122
+massd/tests/componentintegration/service/live_config_test.go
+  s_1f4853086bdf35::t_87c3bf748cd832 8,33,40,44-50,113-120,132,141,153,192,194-199,204,211-214,216,218-219,221-223,226,228,231,241-244,257-258,262-326,370
+superagent/pkg/core/execution.go
+  s_1f4853086bdf35::t_87c3bf748cd832 787-810
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca7fe976db202ff727428a6abb13c4561b77f18e",
+  "prompts": {},
+  "sessions": {
+    "s_1f4853086bdf35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d49-adfe-79e2-b710-c9218c58899c",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_87c3bf748cd832": 37
+  }
+}
