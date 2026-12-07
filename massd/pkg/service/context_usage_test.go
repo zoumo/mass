@@ -654,13 +654,17 @@ func TestContextUsageReadDoesNotAdoptOldSnapshotAfterRebind(t *testing.T) {
 
 type uncertainCommitMetaStore struct {
 	metastore.MetaStore
-	armed atomic.Bool
+	armed     atomic.Bool
+	committed chan struct{}
 }
 
 func (s *uncertainCommitMetaStore) UpdateSession(r resource.Session) (resource.Session, error) {
 	if r.Status.ContextUsage != nil && s.armed.CompareAndSwap(true, false) {
 		if _, err := s.MetaStore.UpdateSession(r); err != nil {
 			return resource.Session{}, err
+		}
+		if s.committed != nil {
+			s.committed <- struct{}{}
 		}
 		return resource.Session{}, errors.New("synthetic uncertain context usage commit")
 	}
@@ -700,6 +704,38 @@ func TestContextUsageUncertainWriteDoesNotProveFreshness(t *testing.T) {
 			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
 				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 360
 			})
+		})
+	}
+}
+
+func TestContextUsageIdenticalUncertainWriteKeepsObservableFreshness(t *testing.T) {
+	for _, backendName := range []string{"file", "sqlite"} {
+		t.Run(backendName, func(t *testing.T) {
+			meta, history := openContextUsageBackend(t, t.TempDir(), backendName)
+			defer func() { require.NoError(t, history.Close()); require.NoError(t, meta.Close()) }()
+			uncertain := &uncertainCommitMetaStore{MetaStore: meta, committed: make(chan struct{}, 1)}
+			svc, driver, ref := newContextUsageService(t, uncertain, history)
+			defer shutdownContextUsage(t, svc, true)
+
+			source := driver.currentSource()
+			at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			waitContextUsage(t, svc, ref, func(usage resource.ContextUsage) bool {
+				return usage.Freshness == resource.ContextUsageFresh && usage.UsedTokens != nil && *usage.UsedTokens == 120
+			})
+
+			uncertain.armed.Store(true)
+			require.NoError(t, driver.send(t, ref, usagePayload(availableContext(120, at), nil, nil), source))
+			select {
+			case <-uncertain.committed:
+			case <-time.After(3 * time.Second):
+				require.FailNow(t, "identical uncertain write did not commit")
+			}
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, resource.ContextUsageFresh, current.Status.ContextUsage.Freshness)
+			require.Equal(t, int64(120), *current.Status.ContextUsage.UsedTokens)
+			require.True(t, current.Status.ContextUsage.ObservedAt.Equal(at))
 		})
 	}
 }

@@ -185,15 +185,17 @@ func (s *Service) projectContextUsage(observation contextObservation) {
 			return
 		}
 		r.Status.ContextUsage = contextUsageSnapshot(observation.payload)
-		s.contextCommitMu.Unlock()
 		_, err = s.meta.UpdateSession(r)
 		switch {
 		case err == nil:
-			s.recordContextObservation(observation)
+			s.recordContextObservationLocked(observation)
+			s.contextCommitMu.Unlock()
 			return
 		case errors.Is(err, store.ErrConflict):
+			s.contextCommitMu.Unlock()
 			continue
 		default:
+			s.contextCommitMu.Unlock()
 			slog.Warn("context usage projection write failed", "session_id", observation.sessionID, "error", err)
 			return
 		}
@@ -209,12 +211,9 @@ func (s *Service) contextObservationPending(observation contextObservation) bool
 		observation.sequence > binding.sequence
 }
 
-// recordContextObservation records a successful commit only if the binding still
-// owns this observation, so a write that landed after a reattachment cannot
-// become that attachment's freshness proof.
-func (s *Service) recordContextObservation(observation contextObservation) {
-	s.contextCommitMu.Lock()
-	defer s.contextCommitMu.Unlock()
+// recordContextObservationLocked requires contextCommitMu and records a
+// successful commit only if the binding still owns this observation.
+func (s *Service) recordContextObservationLocked(observation contextObservation) {
 	s.contextMu.Lock()
 	defer s.contextMu.Unlock()
 	binding, ok := s.contextBindings[observation.sessionID]
@@ -265,7 +264,10 @@ func (s *Service) contextUsageForRead(r resource.Session) resource.Session {
 
 // sameContextUsage proves that a stored snapshot is the exact observation the
 // current attachment last committed successfully. observedAt is compared as
-// part of that identity, never as an ordering key.
+// part of that identity, never as an ordering key. If two commits produce the
+// same state, observedAt and optional values (including nil versus zero), their
+// externally observable snapshots are indistinguishable, so either write is a
+// valid proof for that value.
 func sameContextUsage(stored, committed *resource.ContextUsage) bool {
 	if stored == nil || committed == nil || stored.State != committed.State || !stored.ObservedAt.Equal(committed.ObservedAt) {
 		return false
