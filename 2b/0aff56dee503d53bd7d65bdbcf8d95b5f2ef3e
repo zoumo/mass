@@ -1,0 +1,107 @@
+massd/pkg/service/close.go
+  s_4fd9709de823f4::t_0c9172a4b881ee 92,132
+  s_4fd9709de823f4::t_dceb3d0b23147d 188
+massd/pkg/resource/models.go
+  s_4fd9709de823f4::t_b7c5f38442ad93 45-70,85
+massd/pkg/service/idle.go
+  s_4fd9709de823f4::t_ee1e60b8973bbf 73
+massd/pkg/runtime/process_config.go
+  s_4fd9709de823f4::t_bfbee35db7b826 16-17,27-29,39,51-52,95-96
+  s_55d55db84d99e3::t_25cbea4fd4bda1 97
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_4fd9709de823f4::t_e6a01f3de7f9aa 40-67,69-116,298
+  s_4fd9709de823f4::t_41eeba05b606cf 1,68
+massd/pkg/runtime/config_test.go
+  s_4fd9709de823f4::t_b598a5dcd391a0 34-35,55-65
+  s_f4b6573de72288::t_411c3a54550f87 66-67
+massd/pkg/service/opening.go
+  s_4fd9709de823f4::t_dceb3d0b23147d 146
+  s_4fd9709de823f4::t_0c9172a4b881ee 118
+massd/pkg/service/context_usage.go
+  s_4fd9709de823f4::t_755a6d80bf3d18 185-186,189-190,193-194,196-197,199,202-204,206-213,217-223,225-227
+  s_4fd9709de823f4::t_e621d4c1ad7127 1-39,43,45-46,49-75,78-92,95-149,158-168,170-181,187-188,200-201,224,228-286
+  s_4fd9709de823f4::t_6dd0ac0dd25109 40-42,44
+  s_4fd9709de823f4::t_34352fac7f7886 47-48,76-77,93-94,150-157,169,182-184,191-192,195,198,205,214-216
+massd/pkg/runtime/claude/driver.go
+  s_4fd9709de823f4::t_bfbee35db7b826 74-79
+internal/recordingtest/behavior_driver.go
+  s_4fd9709de823f4::t_08c29281ed30a7 129
+harness/modules/service/session.md
+  s_4fd9709de823f4::t_cc5a994f7f0e8a 8,109-115
+  s_f4b6573de72288::t_4b088ef6b77237 116
+massd/pkg/service/context_usage_test.go
+  s_4fd9709de823f4::t_677448e313ac68 11,166,228,259
+  s_4fd9709de823f4::t_3f974cd1ec120a 142
+  s_4fd9709de823f4::t_8e6e2c29ceb75d 177-180
+  s_4fd9709de823f4::t_9d65dc0058f110 119
+  s_4fd9709de823f4::t_87ef90cc360574 232
+  s_4fd9709de823f4::t_9d5f456d60b4f3 1-10,12-118,120-141,143-165,167-176,181-227,229-231,233-258,260-525
+massd/pkg/service/context_usage_internal_test.go
+  s_4fd9709de823f4::t_e4bf44db48720d 1-67
+massd/pkg/service/lifecycle.go
+  s_4fd9709de823f4::t_b91d4f03147cd1 349
+  s_4fd9709de823f4::t_dceb3d0b23147d 1022,1024
+  s_4fd9709de823f4::t_9ed10a64f45c4b 162
+  s_4fd9709de823f4::t_124d755fb0a5dc 92,96
+  s_4fd9709de823f4::t_fd06868f7cbdca 301,629,631,672
+harness/modules/service/models.tsp
+  s_4fd9709de823f4::t_cc5a994f7f0e8a 235-244,266-268
+  s_f4b6573de72288::t_2835283cb9f19a 269
+harness/log.md
+  s_4fd9709de823f4::t_cc5a994f7f0e8a 3-6
+harness/typespec/README.md
+  s_4fd9709de823f4::t_cc5a994f7f0e8a 8-9
+superagent/web/src/observe/session-chat/session-chat.css
+  s_4fd9709de823f4::t_e6a01f3de7f9aa 124-127
+massd/pkg/service/service.go
+  s_4fd9709de823f4::t_067d6330743b76 1163
+  s_4fd9709de823f4::t_3fbb55877a0e2b 185-191
+  s_4fd9709de823f4::t_3d224e82629bb1 786
+  s_4fd9709de823f4::t_0c9172a4b881ee 875,1320
+  s_4fd9709de823f4::t_c8d22a2c068008 632-634,860
+  s_4fd9709de823f4::t_dceb3d0b23147d 1336
+  s_4fd9709de823f4::t_0dbecbda738465 154-155,192-193,220-224,227
+  s_4fd9709de823f4::t_124d755fb0a5dc 695-697
+go.mod
+  s_4fd9709de823f4::t_b4c8b0333d1aa3 25
+internal/recordingtest/codex.go
+  s_4fd9709de823f4::t_08c29281ed30a7 495
+superagent/web/tests/session-chat.spec.ts
+  s_4fd9709de823f4::t_7b45b7734c5c48 9-13,180-249
+go.sum
+  s_4fd9709de823f4::t_8f6793a118f88e 156-157
+massd/tests/testdata/session-events.json
+  s_4fd9709de823f4::t_292b317207d9eb 302-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2b0aff56dee503d53bd7d65bdbcf8d95b5f2ef3e",
+  "prompts": {},
+  "sessions": {
+    "s_4fd9709de823f4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ecf-b9f1-7e60-983d-5f6477037d8f",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_55d55db84d99e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24ecf-6215-7bd3-ac96-602a9a1a86cf",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f4b6573de72288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24d07-d100-7003-9a34-82d587c2c166",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
