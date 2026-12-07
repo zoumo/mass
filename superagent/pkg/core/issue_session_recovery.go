@@ -29,9 +29,37 @@ const (
 )
 
 type issueOwnerRetryResult struct {
-	Outcome     issueOwnerRetryOutcome `json:"outcome"`
-	ErrorCode   string                 `json:"errorCode,omitempty"`
-	ErrorReason string                 `json:"errorReason,omitempty"`
+	Outcome        issueOwnerRetryOutcome `json:"outcome"`
+	ErrorCode      string                 `json:"errorCode,omitempty"`
+	ErrorReason    string                 `json:"errorReason,omitempty"`
+	Classification string                 `json:"classification,omitempty"`
+}
+
+func (result issueOwnerRetryResult) classification() string {
+	switch result.Outcome {
+	case issueOwnerRetryAttempted:
+		return "attempting"
+	case issueOwnerRetryAccepted:
+		return "waiting_online"
+	case issueOwnerRetrySettled:
+		return "recovered"
+	case issueOwnerRetryUnconfirmed:
+		return "outcome_unknown"
+	case issueOwnerRetryFailed:
+		if result.ErrorCode == "conflict" {
+			switch result.ErrorReason {
+			case runtime.ResumeReasonCapacity, runtime.ResumeReasonRuntimeUnavailable:
+				return "temporarily_unavailable"
+			case runtime.ResumeReasonOwnerConflict:
+				return "owner_conflict"
+			case runtime.ResumeReasonRecoveryMaterialMissing, resource.SessionReasonRecoveryMissing:
+				return "recovery_material_missing"
+			}
+		}
+		return "failed"
+	default:
+		return ""
+	}
 }
 
 type issueOwnerUnknownRetry struct {
@@ -47,6 +75,12 @@ type issueOwnerResumeProof struct {
 	SessionUID     string `json:"sessionUid"`
 	SpecGeneration uint64 `json:"specGeneration"`
 	ReleaseVersion string `json:"releaseVersion"`
+}
+
+type issueOwnerRecheckState struct {
+	SessionBinding
+	Proof issueOwnerResumeProof   `json:"issueOwnerResume"`
+	Retry *issueOwnerUnknownRetry `json:"issueOwnerUnknownRetry"`
 }
 
 func (b SessionBinding) recheckableIssueOwner() bool {
@@ -132,11 +166,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 		return "blocked"
 	}
 	defer func() { _ = tx.Rollback() }()
-	var stored struct {
-		SessionBinding
-		Proof issueOwnerResumeProof   `json:"issueOwnerResume"`
-		Retry *issueOwnerUnknownRetry `json:"issueOwnerUnknownRetry"`
-	}
+	var stored issueOwnerRecheckState
 	err = readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE id=?", &stored, b.ID)
 	current := stored.SessionBinding
 	if err != nil || !current.recheckableIssueOwner() || !sameBinding(current, b) ||
@@ -227,6 +257,9 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 			patch.Retry.Outcome = issueOwnerRetryAttempted
 			action = "resume_unknown"
 		}
+	}
+	if patch.Retry != nil {
+		patch.Retry.Classification = patch.Retry.classification()
 	}
 	if putJSON(ctx, tx, `UPDATE session_bindings SET state=?2,next_attempt_at=?3,body=json_patch(body,json(?4)) WHERE id=?1`,
 		patch, current.ID, patch.State, patch.NextAttemptAt) != nil || tx.Commit() != nil {

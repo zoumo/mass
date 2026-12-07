@@ -7,6 +7,15 @@ import "errors"
 var (
 	ErrInvalidArgument    = errors.New("invalid_argument")
 	ErrFailedPrecondition = errors.New("failed_precondition")
+	ErrResumeCapacity     = errors.New("native resume capacity exhausted before dispatch")
+	ErrResumeUnavailable  = errors.New("native resume temporarily unavailable before dispatch")
+)
+
+const (
+	ResumeReasonCapacity                = "resume_capacity_exhausted"
+	ResumeReasonRuntimeUnavailable      = "resume_runtime_temporarily_unavailable"
+	ResumeReasonOwnerConflict           = "resume_owner_conflict"
+	ResumeReasonRecoveryMaterialMissing = "session_recovery_material_missing"
 )
 
 func InvalidArgument(message string) error {

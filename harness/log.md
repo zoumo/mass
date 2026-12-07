@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-07
+
+- **v0.3.17** [Session 恢复失败](modules/service/session.md#恢复失败)通过现有 `OperationError` 区分容量不足、Runtime 暂不可用、控制冲突和恢复材料缺失。`unknown` 下的缺件不证明旧控制已释放。保留成功形状、数值 JSON-RPC 错误码和已释放 `offline` 的缺件语义。
+
 ## 2026-12-06
 
 - **v0.3.16** [Runtime 和 Session 工具选项](modules/runtime/session-defaults.md#disablesubagents)采用 SDK 的 `disableSubagents`。默认不请求限制。Session 省略时继承 Runtime，显式 `false` 可覆盖 Runtime 的 `true`。[massctl](modules/massctl/design.md) 通过 `--tools-json` 设置该字段。更新只影响后续创建、恢复或加载，Codex 热恢复成功不证明限制生效。

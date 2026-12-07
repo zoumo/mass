@@ -58,7 +58,12 @@ interface SessionService {
   /** 从 offline 或重启后的 unknown 接纳；校验后按需启动所属 Runtime，读取当前 Session 默认值
    * 并与持久 Session 显式值合并，再恢复原会话，
    * 延续身份与历史且不恢复其他 Session。unknown 失败仍为 unknown，不重放旧输入、
-   * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。 */
+   * 工具或交互。未结算旧责任阻止冲突激活；失败不以新建替代。服务重启不自动调用本操作。
+   * 成功可以先于首次在线观察。新增 conflict reason 包括 resume_capacity_exhausted、
+   * resume_runtime_temporarily_unavailable、resume_owner_conflict 和
+   * session_recovery_material_missing。前两者要求未开始原生恢复且未派发输入。
+   * 缺件要求结构化材料证据、本次尝试结算和未派发输入，不证明旧控制释放。
+   * 保留已释放 offline 的 session_recovery_missing。结果不明时不重发。 */
   resumeSession(session: SessionRef, input?: SessionResume):
     | SessionResumed
     | OperationError;

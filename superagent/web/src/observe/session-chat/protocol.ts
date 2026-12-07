@@ -20,6 +20,7 @@ export type Binding = {
   sessionUid?: string
   state: string
   lastError?: string
+  issueResumeStatus?: string
 }
 
 export const eventLabels: Record<string, string> = {

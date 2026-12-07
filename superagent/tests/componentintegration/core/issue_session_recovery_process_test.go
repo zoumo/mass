@@ -18,6 +18,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -164,20 +165,22 @@ func closeReleasedIssueSession(t *testing.T, mass *client.Client, b core.Session
 
 func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 	cases := []struct {
-		name       string
-		outcome    string
-		errorCode  string
-		reason     string
-		diagnostic string
+		name           string
+		outcome        string
+		errorCode      string
+		reason         string
+		diagnostic     string
+		classification string
 	}{
-		{name: "accepted", outcome: "accepted"},
-		{name: "conflicting-owner", outcome: "failed", errorCode: "conflict", reason: "operation_rejected", diagnostic: "session_resume_failed"},
-		{name: "lost-reply", outcome: "outcome_unknown", errorCode: "outcome_unknown", reason: "operation_unconfirmed", diagnostic: "session_resume_outcome_unknown"},
+		{name: "accepted", outcome: "accepted", classification: "waiting_online"},
+		{name: "conflicting-owner", outcome: "failed", errorCode: "conflict", reason: runtime.ResumeReasonOwnerConflict, diagnostic: "session_resume_failed", classification: "owner_conflict"},
+		{name: "missing-material", outcome: "failed", errorCode: "conflict", reason: runtime.ResumeReasonRecoveryMaterialMissing, diagnostic: "session_resume_failed", classification: "recovery_material_missing"},
+		{name: "lost-reply", outcome: "outcome_unknown", errorCode: "outcome_unknown", reason: "operation_unconfirmed", diagnostic: "session_resume_outcome_unknown", classification: "outcome_unknown"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
-			f, config, _ := embeddedProcessFixture(t, peer)
+			f, config, adminFile := embeddedProcessFixture(t, peer)
 			corefixture.WriteFile(t, f.Config, config)
 			p := f.Start()
 			router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
@@ -186,6 +189,10 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			sendIssueRecoveryChat(t, p, peer, binding, "Remember this Issue", "history-before-retry", history)
 			p.Stop(t, true)
 
+			if tc.name == "missing-material" {
+				vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(binding.RuntimeRef))))
+				require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(binding.SessionID))))))
+			}
 			endpoint, mass, token, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
 			ref := resource.SessionRef{SessionID: binding.SessionID}
 			var original resource.Session
@@ -236,10 +243,12 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 				release()
 			}
 			var publishIdle func()
-			select {
-			case publishIdle = <-idle:
-			case <-time.After(8 * time.Second):
-				t.Fatal("MASS did not attach to the original Session")
+			if tc.name != "missing-material" {
+				select {
+				case publishIdle = <-idle:
+				case <-time.After(8 * time.Second):
+					t.Fatal("MASS did not attach to the original Session")
+				}
 			}
 			if tc.name == "conflicting-owner" {
 				select {
@@ -259,7 +268,7 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 				assert.Equal(collect, tc.errorCode, code)
 				assert.Equal(collect, tc.reason, reason)
 			}, 8*time.Second, 25*time.Millisecond)
-			if tc.diagnostic != "" {
+			if tc.diagnostic != "" && publishIdle != nil {
 				publishIdle()
 			}
 
@@ -267,6 +276,7 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			p = f.Start()
 			path := "session-bindings/" + binding.ID
 			blocked := corefixture.WaitBinding(t, p, "issue", binding.OwnerID, "blocked")
+			require.Equal(t, binding.ID, blocked.ID)
 			if tc.diagnostic == "" {
 				require.Equal(t, "session_native_owner_unknown", blocked.LastError)
 				require.Eventually(t, func() bool {
@@ -280,7 +290,18 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			}
 			visible := corefixture.ReadRecord[map[string]any](t, p, path)
 			require.Equal(t, "blocked", visible["state"])
+			require.Equal(t, tc.classification, visible["issueResumeStatus"])
 			require.NotContains(t, visible, "issueOwnerUnknownRetry")
+			require.NotContains(t, visible, "issueResume")
+			require.NotContains(t, visible, "errorReason")
+			inspection := inspectRoleBinding(t, p, adminFile, binding.ID)
+			require.NotNil(t, inspection.IssueResume)
+			require.Equal(t, core.IssueResumeDiagnostic{
+				Classification: tc.classification, Code: tc.errorCode, Reason: tc.reason,
+			}, *inspection.IssueResume)
+			if tc.name == "missing-material" {
+				require.Equal(t, "unknown", inspection.SessionState)
+			}
 			chat := "/apis/core/v1/" + path + "/chat/history"
 			status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, chat, "", nil)
 			require.Equal(t, http.StatusConflict, status)
@@ -295,12 +316,17 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 				sendIssueRecoveryChat(t, p, peer, binding, "Continue this Issue", "history-after-retry", "Issue continued on the original Session")
 			}
 
-			var online resource.Session
-			require.Eventually(t, func() bool {
-				return mass.GetSession(t.Context(), ref, &online) == nil && online.Status.State == "idle"
-			}, 5*time.Second, 25*time.Millisecond)
-			require.Equal(t, original.Spec, online.Spec)
-			require.Equal(t, original.Metadata.Generation, online.Status.AppliedGeneration)
+			var observed resource.Session
+			if tc.name == "missing-material" {
+				require.NoError(t, mass.GetSession(t.Context(), ref, &observed))
+				require.Equal(t, original.Status, observed.Status)
+			} else {
+				require.Eventually(t, func() bool {
+					return mass.GetSession(t.Context(), ref, &observed) == nil && observed.Status.State == "idle"
+				}, 5*time.Second, 25*time.Millisecond)
+				require.Equal(t, original.Metadata.Generation, observed.Status.AppliedGeneration)
+			}
+			require.Equal(t, original.Spec, observed.Spec)
 			current := corefixture.ReadRecord[core.SessionBinding](t, p, path)
 			require.Equal(t, binding.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+binding.OwnerID).SessionBindingID)
 			require.Equal(t, binding.ID, current.ID)
