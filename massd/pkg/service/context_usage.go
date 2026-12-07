@@ -21,7 +21,7 @@ type contextBinding struct {
 	source      events.Source
 	order       uint64
 	sequence    uint64
-	observed    bool
+	snapshot    *resource.ContextUsage
 }
 
 type contextObservation struct {
@@ -185,17 +185,15 @@ func (s *Service) projectContextUsage(observation contextObservation) {
 			return
 		}
 		r.Status.ContextUsage = contextUsageSnapshot(observation.payload)
+		s.contextCommitMu.Unlock()
 		_, err = s.meta.UpdateSession(r)
 		switch {
 		case err == nil:
-			s.markContextObservationLocked(observation)
-			s.contextCommitMu.Unlock()
+			s.recordContextObservation(observation)
 			return
 		case errors.Is(err, store.ErrConflict):
-			s.contextCommitMu.Unlock()
 			continue
 		default:
-			s.contextCommitMu.Unlock()
 			slog.Warn("context usage projection write failed", "session_id", observation.sessionID, "error", err)
 			return
 		}
@@ -211,9 +209,12 @@ func (s *Service) contextObservationPending(observation contextObservation) bool
 		observation.sequence > binding.sequence
 }
 
-// markContextObservationLocked requires contextCommitMu so a commit and its
-// binding sequence advance cannot interleave with a reattachment.
-func (s *Service) markContextObservationLocked(observation contextObservation) {
+// recordContextObservation records a successful commit only if the binding still
+// owns this observation, so a write that landed after a reattachment cannot
+// become that attachment's freshness proof.
+func (s *Service) recordContextObservation(observation contextObservation) {
+	s.contextCommitMu.Lock()
+	defer s.contextCommitMu.Unlock()
 	s.contextMu.Lock()
 	defer s.contextMu.Unlock()
 	binding, ok := s.contextBindings[observation.sessionID]
@@ -223,7 +224,7 @@ func (s *Service) markContextObservationLocked(observation contextObservation) {
 		return
 	}
 	binding.sequence = observation.sequence
-	binding.observed = true
+	binding.snapshot = contextUsageSnapshot(observation.payload)
 	s.contextBindings[observation.sessionID] = binding
 }
 
@@ -249,7 +250,8 @@ func (s *Service) contextUsageForRead(r resource.Session) resource.Session {
 	}
 	s.contextMu.Lock()
 	binding, ok := s.contextBindings[r.Status.SessionID]
-	fresh := ok && binding.uid == r.Metadata.UID && binding.runtimeName == r.Spec.RuntimeRef && binding.observed
+	fresh := ok && binding.uid == r.Metadata.UID && binding.runtimeName == r.Spec.RuntimeRef &&
+		sameContextUsage(r.Status.ContextUsage, binding.snapshot)
 	s.contextMu.Unlock()
 	usage := *r.Status.ContextUsage
 	if fresh {
@@ -259,6 +261,26 @@ func (s *Service) contextUsageForRead(r resource.Session) resource.Session {
 	}
 	r.Status.ContextUsage = &usage
 	return r
+}
+
+// sameContextUsage proves that a stored snapshot is the exact observation the
+// current attachment last committed successfully. observedAt is compared as
+// part of that identity, never as an ordering key.
+func sameContextUsage(stored, committed *resource.ContextUsage) bool {
+	if stored == nil || committed == nil || stored.State != committed.State || !stored.ObservedAt.Equal(committed.ObservedAt) {
+		return false
+	}
+	return samePointer(stored.UsedTokens, committed.UsedTokens) &&
+		samePointer(stored.WindowTokens, committed.WindowTokens) &&
+		samePointer(stored.UsedPercent, committed.UsedPercent) &&
+		samePointer(stored.Model, committed.Model)
+}
+
+func samePointer[T comparable](left, right *T) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return *left == *right
 }
 
 func (s *Service) stopContextProjection() error {
