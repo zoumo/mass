@@ -65,6 +65,7 @@ type SessionService interface {
 	ArchiveSession(resource.SessionRef) (resource.Session, error)
 	UnarchiveSession(resource.SessionRef) (resource.Session, error)
 	CloseSession(context.Context, resource.SessionRef) (resource.Session, error)
+	CloseSessionWithPrecondition(context.Context, resource.SessionRef, *resource.SessionClosePrecondition) (resource.Session, error)
 	ResumeSession(context.Context, resource.SessionRef) (resource.Session, error)
 	ResumeSessionWithInput(context.Context, resource.SessionRef, runtime.Input) (resource.SessionResumed, error)
 	LoadSession(context.Context, resource.SessionLoad) (resource.SessionLoadAccepted, error)
@@ -302,12 +303,12 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 	s.mu.Lock()
 	if s.closing {
 		s.mu.Unlock()
-		return r, errors.New("service closing")
+		return r, errors.Join(runtime.ErrResumeUnavailable, errors.New("service closing"))
 	}
 	if existing := s.runs[name]; existing != nil {
 		if existing.stopping {
 			s.mu.Unlock()
-			return r, runtime.FailedPrecondition("runtime stopping")
+			return r, errors.Join(runtime.ErrResumeUnavailable, runtime.FailedPrecondition("runtime stopping"))
 		}
 		s.mu.Unlock()
 		if err := lockOperation(ctx, &existing.op); err != nil {
@@ -322,7 +323,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 			return r, err
 		}
 		if !started {
-			return r, errors.New("runtime start not confirmed")
+			return r, errors.Join(runtime.ErrResumeUnavailable, errors.New("runtime start not confirmed"))
 		}
 		current, err := s.meta.GetRuntime(name)
 		if err == nil {
@@ -339,7 +340,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 	}
 	if len(s.runs) >= queueCapacity {
 		s.mu.Unlock()
-		return r, errors.New("runtime capacity exhausted")
+		return r, errors.Join(runtime.ErrResumeCapacity, errors.New("runtime capacity exhausted"))
 	}
 	// Reserve the original owner before constructing or starting any Driver.
 	run := &runBinding{runtimeName: name, provider: r.Spec.Type, done: make(chan struct{}), pending: map[string]*opening{}, lanes: map[string]*lane{}}

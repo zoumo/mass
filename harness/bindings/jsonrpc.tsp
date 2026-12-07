@@ -85,8 +85,12 @@ interface Methods {
   `session.list`(query?: SessionQuery): Page<Session>;
   `session.archive`(session: SessionRef): Session;
   `session.unarchive`(session: SessionRef): Session;
+  /** SessionResumed 可先于首个在线观察。Service 错误仍用 -32000，error.data 为 OperationError。
+   * 透传 SessionService 的 code 和 reason，不把材料缺失解释为旧控制释放。
+   * 请求可能发出但没有可靠响应时，调用方按结果未知处理。 */
   `session.resume`(session: SessionRef, input?: SessionResume): SessionResumed;
-  `session.close`(session: SessionRef): Session;
+  /** 可选 resourceVersion 前置条件；省略保持普通 close。版本变化返回 conflict 且不关闭。 */
+  `session.close`(session: SessionRef, precondition?: SessionClosePrecondition): Session;
   `session.inject`(session: SessionRef, input: SessionInput): InjectReceipt;
   `session.prompt`(session: SessionRef, input: SessionInput): InputReceipt;
   `session.answer`(

@@ -18,6 +18,10 @@ import (
 type sessionRefRPCParams struct {
 	Session json.RawMessage `json:"session"`
 }
+type sessionCloseRPCParams struct {
+	Session      json.RawMessage `json:"session"`
+	Precondition json.RawMessage `json:"precondition"`
+}
 type sessionPromptRPCParams struct {
 	Session json.RawMessage `json:"session"`
 	Input   json.RawMessage `json:"input"`
@@ -171,9 +175,14 @@ func (c *rpcConnection) prepareSessionCall(method string, raw *json.RawMessage) 
 		}, true, nil
 
 	case "session.close":
-		ref, err := decodeSessionRefParams(raw)
+		ref, precondition, err := decodeSessionClose(raw)
 		if err != nil {
 			return nil, true, err
+		}
+		if precondition != nil {
+			return func(ctx context.Context) (any, error) {
+				return c.api.CloseSessionWithPrecondition(ctx, ref, precondition)
+			}, true, nil
 		}
 		return func(ctx context.Context) (any, error) { return c.api.CloseSession(ctx, ref) }, true, nil
 
@@ -422,6 +431,22 @@ func decodeSessionRefParams(raw *json.RawMessage) (resource.SessionRef, error) {
 		return resource.SessionRef{}, errInvalidRPCParams
 	}
 	return decodeSessionRef(params.Session)
+}
+
+func decodeSessionClose(raw *json.RawMessage) (resource.SessionRef, *resource.SessionClosePrecondition, error) {
+	var params sessionCloseRPCParams
+	if decodeRPCParams(raw, &params) != nil || len(params.Session) == 0 {
+		return resource.SessionRef{}, nil, errInvalidRPCParams
+	}
+	ref, err := decodeSessionRef(params.Session)
+	if err != nil {
+		return resource.SessionRef{}, nil, err
+	}
+	precondition, err := decodeOptionalValue[resource.SessionClosePrecondition](params.Precondition)
+	if err != nil || precondition != nil && precondition.ResourceVersion == "" {
+		return resource.SessionRef{}, nil, errInvalidRPCParams
+	}
+	return ref, precondition, nil
 }
 
 func decodeSessionRef(raw json.RawMessage) (resource.SessionRef, error) {

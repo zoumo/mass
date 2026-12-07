@@ -14,7 +14,13 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const MCPTestProtocolVersion = "2025-11-25"
+const MCPTestProtocolVersion = "2026-07-28"
+
+const (
+	mcpMetaProtocolVersion    = "io.modelcontextprotocol/protocolVersion"
+	mcpMetaClientInfo         = "io.modelcontextprotocol/clientInfo"
+	mcpMetaClientCapabilities = "io.modelcontextprotocol/clientCapabilities"
+)
 
 type mcpTestResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -43,13 +49,15 @@ func DecodeMCPToolError(t *testing.T, result MCPTestToolResult) core.Error {
 }
 
 func NewMCPRequest(ctx context.Context, endpoint, token, method string, id, params any) (*http.Request, error) {
+	wireParams, name, err := modernMCPParams(method, params)
+	if err != nil {
+		return nil, err
+	}
 	message := map[string]any{"jsonrpc": "2.0", "method": method}
 	if id != nil {
 		message["id"] = id
 	}
-	if params != nil {
-		message["params"] = params
-	}
+	message["params"] = wireParams
 	body, err := json.Marshal(message)
 	if err != nil {
 		return nil, err
@@ -63,10 +71,59 @@ func NewMCPRequest(ctx context.Context, endpoint, token, method string, id, para
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if method != "initialize" {
-		req.Header.Set("MCP-Protocol-Version", MCPTestProtocolVersion)
+	req.Header.Set("MCP-Protocol-Version", MCPTestProtocolVersion)
+	req.Header.Set("Mcp-Method", method)
+	if method == "tools/call" && name != "" {
+		req.Header.Set("Mcp-Name", name)
 	}
 	return req, nil
+}
+
+func modernMCPParams(method string, params any) (json.RawMessage, string, error) {
+	if params == nil {
+		params = map[string]any{}
+	}
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return nil, "", err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, "", err
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	meta := map[string]json.RawMessage{}
+	if existing, ok := fields["_meta"]; ok {
+		if err := json.Unmarshal(existing, &meta); err != nil {
+			return nil, "", err
+		}
+		if meta == nil {
+			meta = map[string]json.RawMessage{}
+		}
+	}
+	set := func(key, rawValue string) {
+		if _, ok := meta[key]; !ok {
+			meta[key] = json.RawMessage(rawValue)
+		}
+	}
+	set(mcpMetaProtocolVersion, `"`+MCPTestProtocolVersion+`"`)
+	set(mcpMetaClientInfo, `{"name":"core-fixture","version":"1"}`)
+	set(mcpMetaClientCapabilities, `{}`)
+	fields["_meta"], err = json.Marshal(meta)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, err = json.Marshal(fields)
+	if err != nil {
+		return nil, "", err
+	}
+	var name string
+	if method == "tools/call" {
+		_ = json.Unmarshal(fields["name"], &name)
+	}
+	return raw, name, nil
 }
 
 func NewMCPToolRequest(ctx context.Context, endpoint, token, tool string, args any) (*http.Request, error) {

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"errors"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
@@ -16,47 +15,22 @@ func objectSchema(props map[string]any, required ...string) map[string]any {
 func stringSchema() map[string]any { return map[string]any{"type": "string", "minLength": 1} }
 
 const (
-	mcpPath            = "/apis/mcp/core_tools"
-	cuaMCPPath         = "/apis/mcp/cua"
-	mcpProtocolVersion = "2025-11-25"
-	mcpBindingMeta     = "mass.dev/session-binding"
+	mcpPath        = "/apis/mcp/core_tools"
+	cuaMCPPath     = "/apis/mcp/cua"
+	mcpBindingMeta = "mass.dev/session-binding"
 )
 
-type mcpInitializeResult struct {
-	ProtocolVersion string                     `json:"protocolVersion"`
-	Capabilities    map[string]map[string]bool `json:"capabilities"`
-	ServerInfo      map[string]string          `json:"serverInfo"`
-	Meta            map[string]any             `json:"_meta,omitempty"`
-}
-
-func supportedMCPVersion(version string) bool {
-	switch version {
-	case "2024-11-05", "2025-03-26", "2025-06-18", mcpProtocolVersion:
-		return true
-	default:
-		return false
+func mcpBindingIdentity(b SessionBinding) map[string]any {
+	identity := map[string]any{
+		"id": b.ID, "role": b.Role, "ownerId": b.OwnerID, "generation": b.Generation,
 	}
-}
-
-func mcpInitialize(params *json.RawMessage) (mcpInitializeResult, error) {
-	var p struct {
-		ProtocolVersion string          `json:"protocolVersion"`
-		Capabilities    json.RawMessage `json:"capabilities"`
-		ClientInfo      json.RawMessage `json:"clientInfo"`
-		Meta            json.RawMessage `json:"_meta,omitempty"`
+	if b.IssueID != "" {
+		identity["issueId"] = b.IssueID
 	}
-	if params == nil || decodeStrict(*params, &p) != nil || p.ProtocolVersion == "" {
-		return mcpInitializeResult{}, mcpInvalidParams()
+	if b.TicketID != "" {
+		identity["ticketId"] = b.TicketID
 	}
-	version := p.ProtocolVersion
-	if !supportedMCPVersion(version) {
-		version = mcpProtocolVersion
-	}
-	return mcpInitializeResult{
-		ProtocolVersion: version,
-		Capabilities:    map[string]map[string]bool{"tools": {"listChanged": false}},
-		ServerInfo:      map[string]string{"name": "superagent", "version": "v1"},
-	}, nil
+	return identity
 }
 
 func mcpInvalidParams() *rpc2.Error {

@@ -217,7 +217,30 @@ func projection(kind string, b *SessionBinding) string {
 		return `json_patch(issues.body,COALESCE((SELECT json_object('stop',json_extract(st.body,'$.stop')) FROM session_bindings st
  WHERE st.id=json_extract(issues.body,'$.cancellation.sessionBindingId')),'{}'))`
 	case "session-bindings":
-		return `CASE WHEN role='issue' THEN json_remove(body,'$.issueOwnerResume') WHEN role<>'ticket' THEN body ELSE json_set(body,
+		return `CASE WHEN role='issue' THEN json_patch(json_remove(body,'$.issueOwnerResume','$.issueOwnerUnknownRetry','$.issueOwnerRebuild'),
+ json_object(
+ 'issueRebuildStatus',CASE
+  WHEN state='blocked'
+   AND body->>'$.lastError'='session_native_owner_unknown'
+   AND body->>'$.issueOwnerRebuild.sessionId'=body->>'$.sessionId'
+   AND body->>'$.issueOwnerRebuild.sessionUid'=body->>'$.sessionUid'
+   AND COALESCE(body->>'$.issueOwnerRebuild.replacementSessionBindingId','')=''
+  THEN 'rebuilding'
+  WHEN state='ready' AND COALESCE(body->>'$.previousSessionBindingId','')<>''
+  THEN 'rebuilt' END,
+ 'issueResumeStatus',CASE WHEN state='blocked'
+  AND body->>'$.lastError' IN ('session_native_owner_unknown','session_resume_failed','session_resume_outcome_unknown')
+  AND body->>'$.issueOwnerUnknownRetry.sessionId'=body->>'$.sessionId'
+  AND body->>'$.issueOwnerUnknownRetry.sessionUid'=body->>'$.sessionUid'
+ THEN COALESCE(CASE body->>'$.issueOwnerUnknownRetry.classification'
+  WHEN 'attempting' THEN 'attempting' WHEN 'waiting_online' THEN 'waiting_online'
+  WHEN 'temporarily_unavailable' THEN 'temporarily_unavailable' WHEN 'owner_conflict' THEN 'owner_conflict'
+  WHEN 'recovery_material_missing' THEN 'recovery_material_missing' WHEN 'outcome_unknown' THEN 'outcome_unknown'
+  WHEN 'failed' THEN 'failed' END,
+  CASE body->>'$.issueOwnerUnknownRetry.outcome'
+   WHEN 'attempted' THEN 'attempting' WHEN 'accepted' THEN 'waiting_online'
+   WHEN 'failed' THEN 'failed' WHEN 'outcome_unknown' THEN 'outcome_unknown' END) END))
+ WHEN role<>'ticket' THEN body ELSE json_set(body,
  '$.startup',json(` + workNotificationProjection("session_bindings", "startEventId") + `),
  '$.reminderScheduled',json(CASE WHEN json_extract(body,'$.reminderEventId') IS NULL THEN 'false' ELSE 'true' END),
  '$.reminder',json(` + workNotificationProjection("session_bindings", "reminderEventId") + `),

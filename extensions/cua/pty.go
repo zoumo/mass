@@ -21,13 +21,11 @@ const (
 
 var errPTYLost = errors.New("PTY process has been lost or its retained output has expired")
 
-type ptySession struct {
-	relay    *StaticRelay
-	lifetime context.Context
-	cancel   context.CancelFunc
+var ErrPTYHandleUnavailable = errors.New("unknown PTY handle for this binding")
 
+type PTYState struct {
+	relay   *StaticRelay
 	mu      sync.Mutex
-	closed  bool
 	starts  map[string]*ptyProcess
 	handles map[string]*ptyProcess
 }
@@ -48,18 +46,15 @@ type ptyProcess struct {
 	input   ptyInputState
 }
 
-func newPTYSession(relay *StaticRelay) *ptySession {
-	lifetime, cancel := context.WithCancel(context.Background())
-	return &ptySession{
-		relay:    relay,
-		lifetime: lifetime,
-		cancel:   cancel,
-		starts:   make(map[string]*ptyProcess),
-		handles:  make(map[string]*ptyProcess),
+func (r *StaticRelay) NewPTYState() *PTYState {
+	return &PTYState{
+		relay:   r,
+		starts:  make(map[string]*ptyProcess),
+		handles: make(map[string]*ptyProcess),
 	}
 }
 
-func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*ptyProcess, error) {
+func (s *PTYState) prepareStart(ctx context.Context, args ptyStartInput, target *computer) (*ptyProcess, error) {
 	// A retry must keep the original target even if the directory changed.
 	s.mu.Lock()
 	existing := s.starts[args.OperationID]
@@ -67,18 +62,21 @@ func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*pty
 	if existing != nil {
 		return existing, nil
 	}
-	target, err := s.relay.resolveComputer(ctx, args.ComputerID)
-	if err != nil {
-		return nil, err
+	if target == nil {
+		var err error
+		target, err = s.relay.resolveComputer(ctx, args.ComputerID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return nil, errors.New("PTY session is closing")
-	}
 	if process := s.starts[args.OperationID]; process != nil {
 		return process, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	handle := uuid.NewString()
 	process := &ptyProcess{
@@ -92,8 +90,10 @@ func (s *ptySession) prepareStart(ctx context.Context, args ptyStartInput) (*pty
 	return process, nil
 }
 
-func (s *ptySession) start(ctx context.Context, args ptyStartInput) (ptyStartResult, error) {
-	process, err := s.prepareStart(ctx, args)
+func (s *PTYState) start(ctx context.Context, args ptyStartInput, target *computer, release func(bool)) (ptyStartResult, error) {
+	valid := false
+	defer func() { release(valid) }()
+	process, err := s.prepareStart(ctx, args, target)
 	if err != nil {
 		return ptyStartResult{}, err
 	}
@@ -103,14 +103,9 @@ func (s *ptySession) start(ctx context.Context, args ptyStartInput) (ptyStartRes
 	if !slices.Equal(process.argv, args.Argv) || process.cwd != args.CWD {
 		return ptyStartResult{}, errors.New("operation_id already identifies a start with different argv or cwd")
 	}
+	valid = true
 	process.startMu.Lock()
 	defer process.startMu.Unlock()
-	s.mu.Lock()
-	closed := s.closed
-	s.mu.Unlock()
-	if closed {
-		return ptyStartResult{}, errors.New("PTY session is closing")
-	}
 
 	ctx, cancel := context.WithTimeout(ctx, ptyRPCTimeout)
 	defer cancel()
@@ -136,9 +131,6 @@ func (s *ptySession) start(ctx context.Context, args ptyStartInput) (ptyStartRes
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return ptyStartResult{}, errors.New("PTY session is closing")
-	}
 	s.handles[process.handle] = process
 	return ptyStartResult{Handle: process.handle, Cursor: 0, ptyStatus: status}, nil
 }
@@ -203,14 +195,14 @@ func (p *ptyProcess) receiveStart(ctx context.Context, req *connect.Request[pb.S
 	return nil
 }
 
-func (s *ptySession) process(handle string) (*ptyProcess, error) {
+func (s *PTYState) HasHandle(handle string) bool {
+	return s.process(handle) != nil
+}
+
+func (s *PTYState) process(handle string) *ptyProcess {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	process := s.handles[handle]
-	if process == nil || s.closed {
-		return nil, errors.New("unknown PTY handle for this MCP connection")
-	}
-	return process, nil
+	return s.handles[handle]
 }
 
 func (p *ptyProcess) selector() *pb.ProcessSelector {
@@ -267,17 +259,13 @@ func (p *ptyProcess) stop(ctx context.Context) (ptyStopResult, error) {
 	return ptyStopResult{SignalSent: true}, nil
 }
 
-func (s *ptySession) close() error {
-	s.mu.Lock()
-	s.closed = true
-	s.cancel()
-	processes := s.starts
-	s.mu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), ptyCleanupTimeout)
+// Close attempts to confirm exit of every dispatched start. The owner must
+// stop admission and drain tool calls before closing this state.
+func (s *PTYState) Close(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, ptyCleanupTimeout)
 	defer cancel()
-	results := make(chan error, len(processes))
-	for _, process := range processes {
+	results := make(chan error, len(s.starts))
+	for _, process := range s.starts {
 		go func() {
 			err := process.cleanup(ctx)
 			if err != nil {
@@ -287,16 +275,13 @@ func (s *ptySession) close() error {
 		}()
 	}
 	var err error
-	for range processes {
+	for range s.starts {
 		err = errors.Join(err, <-results)
 	}
 	return err
 }
 
 func (p *ptyProcess) cleanup(ctx context.Context) error {
-	// Wait for any dispatched start before querying or signaling its tag.
-	p.startMu.Lock()
-	defer p.startMu.Unlock()
 	if !p.startAttempted {
 		return nil
 	}
@@ -308,7 +293,7 @@ func (p *ptyProcess) cleanup(ctx context.Context) error {
 		return err
 	}
 	if info.GetState() == pb.ProcessState_PROCESS_STATE_EXITED {
-		return nil
+		return p.confirmExit(ctx, info)
 	}
 	signalErr := p.signal(ctx, pb.Signal_SIGNAL_KILL)
 	ticker := time.NewTicker(50 * time.Millisecond)
@@ -321,7 +306,7 @@ func (p *ptyProcess) cleanup(ctx context.Context) error {
 		case err != nil:
 			return errors.Join(signalErr, err)
 		case info.GetState() == pb.ProcessState_PROCESS_STATE_EXITED:
-			return nil
+			return p.confirmExit(ctx, info)
 		case signalErr != nil:
 			return signalErr
 		}
@@ -333,13 +318,21 @@ func (p *ptyProcess) cleanup(ctx context.Context) error {
 	}
 }
 
+func (p *ptyProcess) confirmExit(ctx context.Context, info *pb.ProcessInfo) error {
+	if info.GetEnd() == nil || info.GetEnd().GetLost() {
+		return p.cleanupRecord(ctx)
+	}
+	return nil
+}
+
 func (p *ptyProcess) cleanupRecord(ctx context.Context) error {
 	req := processRequest(p.client, &pb.GetExecRecordRequest{RequestId: p.tag})
 	reply, err := p.client.record.CallUnary(ctx, req)
 	if err != nil {
 		return processRPCError(ctx, "GetExecRecord", err)
 	}
-	if reply.Msg.GetRecord().GetState() == pb.ExecState_EXEC_STATE_EXITED {
+	record := reply.Msg.GetRecord()
+	if record.GetState() == pb.ExecState_EXEC_STATE_EXITED && !record.GetEnd().GetLost() {
 		return nil
 	}
 	return errors.New("PTY process is missing and its exit could not be confirmed")

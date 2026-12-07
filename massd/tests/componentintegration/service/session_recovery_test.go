@@ -3,11 +3,14 @@ package componentintegration_test
 import (
 	"context"
 	"errors"
+	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/suite"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
 )
 
 // Fault/timing fixture only. Native recovery evidence lives in vertical tests.
@@ -32,6 +36,7 @@ type recoveryDriver struct {
 	onResume     func() error
 	resumeSource events.Source
 	resumeID     string
+	failedResume runtime.DriverSession
 }
 
 func (d *recoveryDriver) Events() (events.Stream, error) { return d.pipe, nil }
@@ -51,7 +56,7 @@ func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
 	if d.onResume != nil {
 		if err := d.onResume(); err != nil {
-			return runtime.DriverSession{}, err
+			return d.failedResume, err
 		}
 	}
 	source := d.resumeSource
@@ -63,6 +68,18 @@ func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 	}
 	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
 	return runtime.DriverSession{SessionID: id, EffectiveTools: effective, Source: source}, nil
+}
+
+func (*recoveryDriver) ValidateInitialInput(input runtime.Input) error {
+	return runtime.ValidateTextInput(input)
+}
+
+func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.DriverSession, error) {
+	return runtime.DriverSession{}, errors.New("unexpected initial input on create")
+}
+
+func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+	return d.ResumeSession(ctx, id, address, spec)
 }
 
 func (d *recoveryDriver) CloseSession(ctx context.Context, id string) error {
@@ -109,9 +126,13 @@ func (h *recoveryHistory) Append(id string, records []events.SessionEvent) (*str
 type recoveryMeta struct {
 	metastore.MetaStore
 	failPublication atomic.Bool
+	failRestoration atomic.Bool
 }
 
 func (m *recoveryMeta) UpdateSession(r resource.Session) (resource.Session, error) {
+	if r.Status.State == events.Unknown && m.failRestoration.CompareAndSwap(true, false) {
+		return resource.Session{}, errors.New("injected failure restoring original status")
+	}
 	if r.Status.State == events.Unknown && r.Status.AppliedGeneration != 0 && m.failPublication.CompareAndSwap(true, false) {
 		return resource.Session{}, errors.New("injected resume status publication failure")
 	}
@@ -318,6 +339,79 @@ func (s *RecoverySuite) TestRecoveryMissingRequiresConfirmedOwnerRelease() {
 	}
 }
 
+func (s *RecoverySuite) TestResumeOutcomeEvidence() {
+	missing := errors.Join(runtime.ErrRecoveryMaterialMissing, runtime.ErrResourcesReleased)
+	for _, tc := range []struct {
+		name, code, reason             string
+		result                         error
+		input, native, cleanup, status bool
+	}{
+		{name: "missing", code: "conflict", reason: runtime.ResumeReasonRecoveryMaterialMissing, result: missing},
+		{name: "capacity", code: "conflict", reason: runtime.ResumeReasonCapacity, result: errors.Join(runtime.ErrResumeCapacity, runtime.ErrResourcesReleased)},
+		{name: "runtime temporarily unavailable", code: "conflict", reason: runtime.ResumeReasonRuntimeUnavailable, result: errors.Join(runtime.ErrResumeUnavailable, runtime.ErrResourcesReleased)},
+		{name: "permission", code: "conflict", reason: "native_open_failed", result: errors.Join(os.ErrPermission, runtime.ErrResourcesReleased)},
+		{name: "IO", code: "conflict", reason: "native_open_failed", result: errors.Join(io.ErrUnexpectedEOF, runtime.ErrResourcesReleased)},
+		{name: "material text without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(errors.New(runtime.ResumeReasonRecoveryMaterialMissing), runtime.ErrResourcesReleased)},
+		{name: "reserved provider reason without evidence", code: "conflict", reason: "native_open_failed", result: errors.Join(&runtime.OperationError{Code: "conflict", Reason: runtime.ResumeReasonRecoveryMaterialMissing}, runtime.ErrResourcesReleased)},
+		{name: "missing with unsettled status", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, status: true},
+		{name: "missing with unsettled cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, native: true, cleanup: true},
+		{name: "possible input even after cleanup", code: "outcome_unknown", reason: "operation_unconfirmed", result: missing, input: true, native: true},
+		{name: "unknown input without a handle", code: "outcome_unknown", reason: "resume_input_unverified", result: errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}, missing), input: true},
+		{name: "capacity after native dispatch", code: "conflict", reason: "native_open_failed", result: runtime.ErrResumeCapacity, native: true},
+	} {
+		s.Run(tc.name, func() {
+			ctx := s.T().Context()
+			name := "detached-" + uuid.NewString()
+			ref := resource.SessionRef{SessionID: name}
+			original, err := s.meta.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: name},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+				Status:   resource.SessionStatus{SessionID: name, State: events.Unknown},
+			})
+			s.Require().NoError(err)
+			s.d.onResume = func() error { return tc.result }
+			if tc.native {
+				s.d.failedResume = runtime.DriverSession{SessionID: name, Source: events.NewSource()}
+			}
+			if tc.cleanup {
+				s.d.closeErr = errors.New("cleanup unconfirmed")
+			}
+			s.meta.failRestoration.Store(tc.status)
+			var options resource.SessionResume
+			if tc.input {
+				options.InitialInput = &runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+			}
+			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
+			s.d.closeErr = nil
+			s.d.failedResume = runtime.DriverSession{}
+			s.Require().Error(err)
+			public := transport.PublicError(err)
+			s.Equal(tc.code, public.Code)
+			s.Equal(tc.reason, public.Reason)
+			s.Nil(result.InitialInputReceipt)
+			current, err := s.svc.GetSession(ref)
+			s.Require().NoError(err)
+			s.Equal(original.Metadata.UID, current.Metadata.UID)
+			s.Empty(current.Status.Reason)
+			if tc.status {
+				s.EqualValues("opening", current.Status.State)
+			} else {
+				s.Equal(events.Unknown, current.Status.State)
+			}
+			if tc.status {
+				s.Require().NoError(s.svc.ReconcileOpening(ctx, "agent", runtime.Address{Namespace: "one", SessionName: name}))
+			}
+			if tc.cleanup {
+				_, err := s.svc.ResumeSession(ctx, ref)
+				s.Require().Error(err)
+				s.Equal(runtime.ResumeReasonOwnerConflict, transport.PublicError(err).Reason)
+				_, err = s.svc.CloseSession(ctx, ref)
+				s.Require().NoError(err)
+			}
+		})
+	}
+}
+
 func (s *RecoverySuite) TestUnknownCloseRetainsOwnershipAndPreventsRestore() {
 	ref := resource.SessionRef{SessionID: "fast"}
 	s.d.closeErr = errors.New("release unconfirmed")
@@ -329,6 +423,7 @@ func (s *RecoverySuite) TestUnknownCloseRetainsOwnershipAndPreventsRestore() {
 	s.NotZero(r.Status.AppliedGeneration)
 	_, err = s.svc.ResumeSession(context.Background(), ref)
 	s.Require().ErrorIs(err, runtime.ErrFailedPrecondition)
+	s.Equal(runtime.ResumeReasonOwnerConflict, transport.PublicError(err).Reason)
 	s.d.closeErr = nil
 	r, err = s.svc.CloseSession(context.Background(), ref)
 	s.Require().NoError(err)

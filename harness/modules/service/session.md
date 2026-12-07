@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T14:00:00+08:00"
+  at: "2026-12-07T18:02:12+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -124,6 +124,8 @@ Session 的 `archived` 标记在 MASS 实例内共享。新建 Session 的标记
 
 closeSession 从任意 SessionState 接纳，和已接纳操作、resume 及其他 close 在同一 Session 序列中确定先后。先接纳的业务操作保留原运行及目标，close 接管清理。关闭栅栏拒绝新的 prompt、answer、cancel、setSessionConfig 和 resume；get、list、history 和 watch 继续可用。调用者放弃等待只结束此次等待。已发生的外部副作用保持原结果。[^idle-session-close]
 
+closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时上述行为不变。提供时，Service 在取得该 Session 的操作顺序并建立本次接纳后读取最新持久快照；Session 身份或 resourceVersion 与前置条件不一致时返回 `conflict/session_resource_version_conflict`，不得调用 SDK close、改写关闭状态或关闭已被其他调用方重新接管的 Session。匹配时继续按下表结算。
+
 | close 接纳或显式重试时的证据 | Service 的处理 |
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
@@ -175,13 +177,29 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 从 `offline` 恢复且确认本次资源已释放时保持 `offline`；副作用或清理结果无法确认时进入 `unknown`。从重启后的 `unknown` 恢复时，失败保持 `unknown`，不能因本次 SDK 调用返回失败或被清理就伪称 `offline`。显式 resume 只恢复同一原生会话与执行连接，不重放旧输入、工具调用、待处理交互或其他历史工作。
 
+### 恢复失败
+
+失败沿用 `OperationError {code, reason, message}`。调用者用 `code` 和 `reason` 判断，不解析 `message`、SDK 日志或 provider 文本。
+
+| `code` | `reason` | 发出条件 |
+|---|---|---|
+| `conflict` | `resume_capacity_exhausted` | 已确认容量不足，未开始本次原生恢复，也未派发输入。 |
+| `conflict` | `resume_runtime_temporarily_unavailable` | 已确认 Runtime 当前不能接纳恢复，未开始本次原生恢复，也未派发输入。 |
+| `conflict` | `resume_owner_conflict` | 已有控制者、close 已接纳或原打开操作尚未结算。 |
+| `conflict` | `session_recovery_material_missing` | 原 Session 仍为 `unknown`。Driver 以结构化证据确认同一 Session 的恢复材料缺失，Service 确认本次恢复未派发输入且责任已结算。 |
+| `conflict` | `session_recovery_missing` | 已有 `offline/session_owner_released`，且本次确认材料缺失并结算。保留既有状态原因与释放语义。 |
+| `outcome_unknown` | `operation_unconfirmed` 或更具体的未知原因 | 无法确认恢复副作用、可能已派发的输入、身份提交或清理结果。 |
+| `conflict` | `native_open_failed` | 本次打开已确认失败且资源已释放，无法判定为暂态或缺件。 |
+
+参数、配置、身份和历史校验错误不按暂态或缺件归类。材料缺失需要针对已保存身份的明确查找结果。权限、挂载、I/O 和材料校验错误不构成缺件证据。缺件只描述本次恢复所见的材料，不保证此 Session 永远无法修复。`unknown` 下的缺件不改变原状态，也不证明旧控制已释放。
+
 恢复可显式提供仅本次操作使用的 SessionResume.initialInput，使用既有 SessionInput；省略仍零输入，显式空输入和不支持的内容或可选恢复输入能力在原生恢复、提交及运行激活副作用前拒绝。输入快照由原恢复所有者提交一次，不持久为 spec、status 或恢复材料；后续 resume/load/restart 不重放。
 
 先校验保存的目标身份、cwd 与归属，再通过 SDK 恢复原生会话。恢复得到的 Session 与目标匹配后，原操作所有者登记工作并提交本次显式输入。公开成功、回执和早到事实前，Service 还须核对本次运行并完成本地身份提交。[SDK Claude 恢复身份合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)
 
 恢复可提供 `SessionResume.systemPrompt`，覆盖本次附着的追加系统指令。省略使用保存值，空字符串清空本次附着的追加值。请求值须为有效 UTF-8 字符串且不含 NUL。该选项可以与新输入一起使用，不改写 Session spec 或恢复材料。下次恢复仍以保存的 spec 为准。
 
-成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。result 和接受证据沿用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
+成功返回 SessionResumed，包含既有 Session 字段和可选的本次 initialInputReceipt；回执不持久。Service 已提交同一持久身份与本次运行连接才返回成功，首个在线状态观察仍可能尚未到达。result 和接受证据沿用 [SDK 输入回执](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#回执)。工作在提交前登记，身份验证前或回执返回前的终态事实保持原关联和顺序，安装回执不能重置已完成工作。未证归属、冲突及旧来源不能猜测关联。
 
 输入在本次绑定提交前可能已经产生不可回滚的业务效果。此后的身份/cwd 不符、提交失败、取消或资源释放确认均不能声称 NotSent 或撤销效果；失败不返回成功回执，不替换持久身份，不发布未经验证的事实，只清理原恢复操作的资源。资源释放与业务执行结果分别表达，不确定执行返回 outcome_unknown 且不自动重发；清理未知保留责任并阻止冲突恢复。调用者放弃等待不撤销原所有者；Stop/Shutdown 继续拥有取消、迟到结算与已接纳事实排空责任。
 

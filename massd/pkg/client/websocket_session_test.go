@@ -33,6 +33,7 @@ type typedSessionDriver struct {
 	resumePrompts []string
 	plainOpens    int
 	plainResumes  int
+	resumeErr     error
 }
 
 func (d *typedSessionDriver) Events() (events.Stream, error) { return d.pipe, nil }
@@ -72,7 +73,11 @@ func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runti
 	d.mu.Lock()
 	d.plainResumes++
 	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
+	err := d.resumeErr
 	d.mu.Unlock()
+	if err != nil {
+		return runtime.DriverSession{}, err
+	}
 	session := d.nativeSession(spec)
 	session.SessionID = id
 	return session, nil
@@ -86,6 +91,7 @@ func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string
 	d.mu.Lock()
 	d.resumeInputs = append(d.resumeInputs, copied)
 	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
+	dispatchErr := d.resumeErr
 	d.mu.Unlock()
 	session := d.nativeSession(spec)
 	session.SessionID = id
@@ -93,7 +99,7 @@ func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string
 		Submission: "typed-resume",
 		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)},
 	}
-	return session, nil
+	return session, dispatchErr
 }
 
 func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.DriverSession {
@@ -167,6 +173,52 @@ func newTypedSessionServer(t *testing.T) (*httptest.Server, *typedSessionDriver,
 	return httpServer, driver, st
 }
 
+func TestClientResumeOutcomeEvidence(t *testing.T) {
+	server, driver, st := newTypedSessionServer(t)
+	ws := newTestClient(t, websocketURL(server), "test-token")
+	t.Cleanup(func() { _ = ws.Close() })
+	for _, tc := range []struct {
+		name, code, reason string
+		input              bool
+		failure            error
+	}{
+		{name: "missing", code: "conflict", reason: runtime.ResumeReasonRecoveryMaterialMissing, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing)},
+		{name: "capacity", code: "conflict", reason: runtime.ResumeReasonCapacity, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeCapacity)},
+		{name: "runtime", code: "conflict", reason: runtime.ResumeReasonRuntimeUnavailable, failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrResumeUnavailable)},
+		{
+			name: "possible-input", code: "outcome_unknown", reason: "resume_input_unverified", input: true,
+			failure: errors.Join(runtime.ErrResourcesReleased, runtime.ErrRecoveryMaterialMissing, &runtime.OperationError{
+				Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "New input dispatch was not verified",
+			}),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := st.Meta.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: tc.name},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+				Status:   resource.SessionStatus{State: events.Unknown, SessionID: tc.name},
+			})
+			require.NoError(t, err)
+			driver.mu.Lock()
+			driver.resumeErr = tc.failure
+			driver.mu.Unlock()
+			ref := resource.SessionRef{SessionID: tc.name}
+			var result resource.SessionResumed
+			if tc.input {
+				input := runtime.Input{Content: []events.ContentBlock{events.Text("new input")}}
+				err = ws.ResumeSessionWithInput(t.Context(), ref, input, &result)
+			} else {
+				err = ws.ResumeSession(t.Context(), ref, &result.Session)
+			}
+			var public *runtime.OperationError
+			require.ErrorAs(t, err, &public)
+			require.Equal(t, tc.code, public.Code)
+			require.Equal(t, tc.reason, public.Reason)
+			require.Nil(t, result.InitialInputReceipt)
+		})
+	}
+}
+
 func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	httpServer, driver, st := newTypedSessionServer(t)
 	wsClient := newTestClient(t, websocketURL(httpServer), "test-token")
@@ -238,7 +290,9 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Equal(t, unarchived, again)
 
 	var closed resource.Session
-	require.NoError(t, wsClient.CloseSession(t.Context(), resource.SessionRef{Namespace: "demo", Name: "one"}, &closed))
+	require.NoError(t, wsClient.CloseSessionWithPrecondition(
+		t.Context(), resource.SessionRef{Namespace: "demo", Name: "one"}, unarchived.Metadata.ResourceVersion, &closed,
+	))
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 
 	resumeInput := runtime.Input{Content: []events.ContentBlock{events.Text("resume input")}}
