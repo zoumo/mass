@@ -436,7 +436,13 @@ func (s *Store) completeRecovery(ctx context.Context, b SessionBinding, r Recove
 	if err := putJSON(ctx, tx, "UPDATE session_bindings SET body=json_set(body,'$.recovery',json(?2)) WHERE id=?1", r, b.ID); err != nil {
 		return r, err
 	}
-	return r, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return r, err
+	}
+	if r.Mode == "retry" {
+		s.queueReadySessionTitle(b)
+	}
+	return r, nil
 }
 
 func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding, r *Recovery) error {
