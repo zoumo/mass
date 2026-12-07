@@ -179,7 +179,7 @@ func (t *githubTrigger) deliverOutbox(ctx context.Context, item githubOutboxItem
 		}
 		return t.reconcileOutbox(ctx, item, evidence, true)
 	}
-	if repo, _ := t.config.repository(target.Repository); !repo.ReplyEnabled {
+	if repo, _ := t.config.repository(target.Repository); !repo.repliesEnabled() {
 		t.settleOutbox(ctx, item, "permanent_failure", "github_reply_disabled")
 		return nil
 	}

@@ -128,7 +128,8 @@ consumer exit, check that consumer through DWS before restarting.
 1. Copy [the GitHub example](github.config.example.yaml) to your run directory.
    Use `repos` to limit the repositories. Each entry uses `repo` for its
    `owner/name` and can add a `prompt` for newly queued Messages. Omit `repos`
-   to accept all accessible repositories. `pollIntervalSeconds` defaults to 60.
+   or set it to `[]` to accept all accessible repositories.
+   `pollIntervalSeconds` defaults to 60.
 2. Configure one token source under `auth`. In Compose, use `triggers.github.auth`.
 
    | Field | Value |
@@ -162,13 +163,17 @@ One notification can yield several changes after the Trigger reads the object
 and discussion. It can recover only the history GitHub exposes. It leaves read
 status and the inbox unchanged.
 
-`replyEnabled` defaults to `false`. Set it to `true` on a `repos` entry to let
-the Trigger send Markdown replies to Issue and PR main discussions. New Issue,
-PR, and main discussion comment messages then carry a reply target for
-`send_reply`. Inline review, Actions, and existing messages do not get reply
-targets. Omitting `repos` does not enable replies. A Report does not send a
-comment. A reply becomes `sent` when the Trigger confirms the GitHub comment
-and Core records the delivery result.
+Each repository listed under `repos` allows Markdown replies to Issue and PR
+main discussions by default. Set `replyEnabled: false` on an entry to disable
+replies for that repository. If you omit `repos` or set it to `[]`, the Trigger
+accepts notifications without enabling replies for any repository. These
+settings apply to standalone and Compose deployments.
+
+In repositories with replies enabled, new Issue, PR, and main discussion
+comment messages carry a reply target for `send_reply`. Inline review, Actions,
+and existing messages do not get reply targets. A Report does not send a comment.
+A reply becomes `sent` when the Trigger confirms the GitHub comment and Core
+records the delivery result.
 
 Give the dedicated GitHub account permission to comment on each enabled
 repository. Run one sender for each GitHub Source and Account on the same Core.

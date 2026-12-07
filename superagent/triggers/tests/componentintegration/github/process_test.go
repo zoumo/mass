@@ -250,7 +250,7 @@ func TestGitHubNotificationsFilterAndReadPullDiscussion(t *testing.T) {
 	}))
 	t.Cleanup(fixture.Close)
 	c := githubTestConfig(f)
-	c.Repositories = []githubRepository{{Repository: "Demo/SDK", Prompt: "Review SDK compatibility"}}
+	c.Repositories = []githubRepository{{Repository: "Demo/SDK", Prompt: "Review SDK compatibility", ReplyEnabled: new(false)}}
 	_, statusURL := startGitHubFixture(t, fixture.URL, c)
 	triggertest.Wait(t, "Notifications baseline", func() bool { return readGitHubStatus(t, statusURL).Notifications.State == "ready" })
 	phase.Store(1)

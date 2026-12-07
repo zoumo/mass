@@ -19,7 +19,7 @@ type githubConfig struct {
 type githubRepository struct {
 	Repository   string `yaml:"repo"`
 	Prompt       string `yaml:"prompt,omitempty"`
-	ReplyEnabled bool   `yaml:"replyEnabled,omitempty"`
+	ReplyEnabled *bool  `yaml:"replyEnabled,omitempty"`
 }
 
 type githubStatus struct {

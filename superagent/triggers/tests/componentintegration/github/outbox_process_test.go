@@ -56,7 +56,7 @@ func newGitHubOutboxFixture(t *testing.T, repo, kind string) *githubOutboxFixtur
 		f.parentID = "742"
 	}
 	f.config = githubTestConfig(f.core)
-	f.config.Repositories = []githubRepository{{Repository: repo, ReplyEnabled: true}}
+	f.config.Repositories = []githubRepository{{Repository: repo}}
 	return f
 }
 
@@ -293,7 +293,7 @@ func TestGitHubOutboxIssueAndPullDiscussionRoundTrip(t *testing.T) {
 
 			f.waitForEchoPhase(2, 1)
 			triggertest.Terminate(t, f.process)
-			f.config.Repositories[0].ReplyEnabled = false
+			f.config.Repositories[0].ReplyEnabled = new(false)
 			disabled := f.reply(token, message, "disabled-reply", "Do not send")
 			f.start()
 			f.await(disabled.ID, "failed", "github_reply_disabled")
@@ -346,7 +346,7 @@ func TestGitHubOutboxLostCreateReconcilesOnlyTheSenderAcrossPages(t *testing.T) 
 	require.True(t, f.outbox(item.ID).Receipt.Uncertain)
 	require.EqualValues(t, 1, f.posts.Load())
 	triggertest.Terminate(t, f.process)
-	f.config.Repositories[0].ReplyEnabled = false
+	f.config.Repositories[0].ReplyEnabled = new(false)
 	f.hideCreated.Store(false)
 	f.core.Advance(122)
 	f.start()
@@ -487,7 +487,7 @@ func TestGitHubOutboxConfirmedEvidenceSurvivesCorePatchTimeoutAndConflict(t *tes
 	require.Equal(t, 1, f.status().Outbox.Confirmed)
 	require.Equal(t, "pending", f.outbox(item.ID).Status)
 	triggertest.Terminate(t, f.process)
-	f.config.Repositories[0].ReplyEnabled = false
+	f.config.Repositories[0].ReplyEnabled = new(false)
 	allow.Store(true)
 	before := f.reads.Load()
 	f.start()
