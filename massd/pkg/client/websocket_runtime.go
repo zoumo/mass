@@ -33,6 +33,9 @@ type runtimeListParams struct {
 
 // CreateRuntime registers Runtime metadata and spec without starting a Driver.
 func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any) error {
+	if v.Metadata.Annotations != nil {
+		return invalid()
+	}
 	if err := events.CheckDynamicJSON(map[string]any(v.Spec.Config)); err != nil {
 		return invalid()
 	}

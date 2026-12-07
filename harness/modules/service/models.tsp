@@ -52,6 +52,13 @@ model ObjectMetadata {
   resourceVersion: string;
 }
 
+model SessionMetadata extends ObjectMetadata {
+  /** Session 专用的字符串键值。session.title 是非空白且不含 NUL 的 UTF-8 显示文本。 */
+  annotations?: Record<string>;
+}
+
+alias SessionAnnotationPatch = Record<string | null>;
+
 /** 两种寻址形式互斥；sessionId 在全部 Runtime 和 namespace 中唯一。 */
 union SessionRef {
   byName: {
@@ -125,7 +132,7 @@ model SessionSpec extends Execution.DriverSessionSpec {
 
 /** 创建名称须符合 ResourceName 且不得为 UUID 形式；由 SessionService 按 session.md 的创建名称校验规则在副作用前拒绝。 */
 model SessionCreate {
-  metadata: ObjectMetadata;
+  metadata: SessionMetadata;
   spec: SessionSpec;
 
   /** 仅本次 create 使用；省略则不发送输入，显式空输入拒绝。不得持久为恢复配置。 */
@@ -141,6 +148,7 @@ model SessionCreated extends Session {
 model SessionResume {
   /** 省略为零输入，不持久或重放。 */
   initialInput?: SessionInput;
+
   /** 覆盖本次恢复的追加系统指令。省略使用保存值，空字符串清空本次恢复的追加值。 */
   systemPrompt?: string;
 }
@@ -223,7 +231,7 @@ model SessionQuery {
 }
 
 model Session {
-  metadata: ObjectMetadata;
+  metadata: SessionMetadata;
   spec: SessionSpec;
   status: SessionStatus;
 

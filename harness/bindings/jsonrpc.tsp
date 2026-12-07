@@ -82,6 +82,10 @@ interface Methods {
   @parameterVisibility(Lifecycle.Create)
   `session.create`(input: SessionCreate): SessionCreated;
   `session.get`(session: SessionRef): Session;
+  `session.patchAnnotations`(
+    session: SessionRef,
+    annotations: SessionAnnotationPatch,
+  ): Session;
   `session.list`(query?: SessionQuery): Page<Session>;
   `session.archive`(session: SessionRef): Session;
   `session.unarchive`(session: SessionRef): Session;

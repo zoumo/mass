@@ -36,11 +36,12 @@ func sessionResumeRequired(state events.SessionState) error {
 }
 
 type sessionWorkOptions struct {
-	operation string
-	input     bool
-	prompt    bool
-	canceling bool
-	rearmIdle bool
+	operation            string
+	input                bool
+	prompt               bool
+	canceling            bool
+	rearmIdle            bool
+	allowObservedUnknown bool
 }
 
 // Admission pins the resolved identity and original run until dispatch settles.

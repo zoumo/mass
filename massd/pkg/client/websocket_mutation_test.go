@@ -39,6 +39,11 @@ func (a *blockingMutationAPI) CreateSessionWithInput(context.Context, resource.S
 	return resource.SessionCreated{}, nil
 }
 
+func (a *blockingMutationAPI) PatchAnnotations(context.Context, resource.SessionRef, map[string]*string) (resource.Session, error) {
+	a.wait("session.patchAnnotations")
+	return resource.Session{}, nil
+}
+
 func (a *blockingMutationAPI) ResumeSession(context.Context, resource.SessionRef) (resource.Session, error) {
 	a.wait("session.resume")
 	return resource.Session{}, nil
@@ -137,6 +142,9 @@ func TestClientMutatingCallWithUnconfirmedReplyIsOutcomeUnknown(t *testing.T) {
 		}},
 		{name: "create session with input", method: "session.create", call: func(ctx context.Context, c *client.Client) error {
 			return c.CreateSessionWithInput(ctx, createInput, nil)
+		}},
+		{name: "patch annotations", method: "session.patchAnnotations", call: func(ctx context.Context, c *client.Client) error {
+			return c.PatchAnnotations(ctx, ref, map[string]*string{resource.SessionTitleAnnotation: new("title")}, nil)
 		}},
 		{name: "resume session", method: "session.resume", call: func(ctx context.Context, c *client.Client) error {
 			return c.ResumeSession(ctx, ref, nil)

@@ -428,7 +428,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		return resource.SessionResumed{Session: r}, err
 	}
 	ref = resource.SessionRef{SessionID: r.Status.SessionID}
-	unlock, err := s.sessionOperation(r.Status.SessionID, false)
+	unlock, err := s.sessionOperation(r.Status.SessionID)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
@@ -735,7 +735,7 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 			// Creation and resume can return before their initial asynchronous
 			// observation. The current live lane and Driver dispatch still prove
 			// the connection; a detached unknown has no lane.
-			if !live || l.stateObserved {
+			if !live || l.stateObserved && !opts.allowObservedUnknown {
 				s.mu.Unlock()
 				run.admission.RUnlock()
 				return nil, nil, sessionResumeRequired(state)
@@ -800,8 +800,8 @@ func (s *Service) sessionCloseAcceptedLocked(id string) bool {
 	return op != nil && op.closing
 }
 
-func (s *Service) sessionOperation(id string, closing bool) (func(), error) {
-	return s.sessionOperationGuarded(id, closing, nil)
+func (s *Service) sessionOperation(id string) (func(), error) {
+	return s.sessionOperationGuarded(id, false, nil)
 }
 
 func (s *Service) sessionOperationGuarded(id string, closing bool, guard func() bool) (func(), error) {

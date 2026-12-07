@@ -108,6 +108,13 @@ interface ResumptionDriver {
   ): DriverSession | OperationError;
 }
 
+/** 在当前在线附着设置显示标题的可选能力。 */
+interface SessionTitleDriver {
+  /** 固定原 SDK Session 并调用可选标题 setter。不支持时返回 unsupported。
+   * 不发送输入、不恢复、不重试。成功表示原生接受请求，不表示读回确认。 */
+  setSessionTitle(sessionId: string, title: string): void | OperationError;
+}
+
 /** 可选能力；不支持时返回 unsupported，不强制所有自定义 Driver 实现。 */
 interface SessionConfigDriver {
   /** 固定原 SDK Session 并调用 ConfigController.SetConfig；不等待 idle、不重启、不重试。

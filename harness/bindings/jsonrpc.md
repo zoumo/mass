@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T10:58:58+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -96,6 +96,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `runtime.stop` | `{runtimeRef: string}` | Runtime |
 | `runtime.delete` | `{runtimeRef: string}` | null |
 | `session.create` | `{input: SessionCreate}` | SessionCreated |
+| `session.patchAnnotations` | `{session: SessionRef, annotations: Record<string \| null>}` | Session |
 | `session.get` | `{session: SessionRef}` | Session |
 | `session.list` | `{query?: SessionQuery}` | Page&lt;Session&gt; |
 | `session.archive` | `{session: SessionRef}` | Session |
@@ -125,6 +126,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 `session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
 
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
+
+`session.create` 接受 `input.metadata.annotations` 中的字符串值。`session.patchAnnotations` 接受字符串值或用于删除对应键的 JSON `null`。若 patch 返回原生错误，annotation 可能已经提交。用 `session.get` 查询已保存的值，不自动重试原生写。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
 
 所有方法保留 [RuntimeService](../modules/service/runtime-service.tsp) 和 [SessionService](../modules/service/session-service.tsp) 的前置条件、成功保证和错误。`session.setConfig` 只映射既有瞬态单项更新，不回写 spec。新协议不新增 Session 删除或任意事件注入。
 

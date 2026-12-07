@@ -36,9 +36,17 @@ interface SessionService {
    * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 Driver。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
-   * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。 */
+   * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。
+   * 持久化 metadata.annotations 后，尝试用原附着设置 session.title。标题写入失败不改变创建结果。 */
   @parameterVisibility(Lifecycle.Create)
   createSession(input: SessionCreate): SessionCreated | OperationError;
+
+  /** 合并 Session annotation。null 删除对应键，省略的键保持不变。
+   * 仅新增或改值的 session.title 在提交后尝试写入当前在线附着。
+   * 原生能力缺失时跳过。原生错误不回滚已提交的 annotation。 */
+  patchAnnotations(session: SessionRef, annotations: SessionAnnotationPatch):
+    | Session
+    | OperationError;
 
   /** 以 SessionRef 查询会话，包含已归档记录。查询不隐式恢复或启动。 */
   getSession(session: SessionRef): Session | OperationError;

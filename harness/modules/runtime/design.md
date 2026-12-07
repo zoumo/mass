@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-07T10:58:58+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -106,6 +106,12 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 显式 loadSession 按 [异步 load](../service/load.md)先恢复同一个原生会话，再沿唯一 Driver 流异步回放全部保留主历史。Service 在接纳时合并当前 Runtime 的 tools 和 mcpServers 默认值与本次显式覆盖，并使用历史 load 提供的初始权限配置。Driver 使用解析后的 DriverSessionSpec 建立恢复连接。成功保留恢复的执行连接，本地结算后可直接继续输入；普通 resume 仍不回放。历史带 replay 来源，不能由旧状态恢复工作或审批。接纳、恢复、上游穷尽和本地提交/分发完成分开表达；失败/取消还须释放本次恢复资源，未知保留责任。
 
 恢复时由 Driver 应用[主 Session 初始配置](session-config.md#初始配置与恢复)。
+
+## Session 标题写入能力
+
+可选的 `SessionTitleDriver` 对原在线附着写入显示标题。Codex Driver 调用该 SDK Session 的可选 `TitleSetter`，由 SDK 向 `thread/name/set` 传入相同的 `threadId` 和标题 `name`。不支持时返回 `unsupported`，不使用 prompt 代替。
+
+Driver 保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
 
 ## Context injection capability
 
