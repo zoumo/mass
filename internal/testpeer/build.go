@@ -14,7 +14,7 @@ import (
 )
 
 // SDKVersion pins the SDK revision verified by the protocol probe.
-const SDKVersion = "v0.2.1-0.20261207054128-1268313cc6f7"
+const SDKVersion = "v0.2.1-0.20261207084121-c5813b2afd36"
 
 // Build binds a provider to MASS's owned strict scenario peer. The scenario is
 // an explicit test-launch environment input, never a default or a real-agent
