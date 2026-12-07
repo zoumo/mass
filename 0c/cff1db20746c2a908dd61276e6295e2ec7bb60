@@ -1,0 +1,22 @@
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_f42751900ab6f8::t_67c48148684c26 7-8,11-14,17-18,22,85-88,141-259,369-504,644
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ccff1db20746c2a908dd61276e6295e2ec7bb60",
+  "prompts": {},
+  "sessions": {
+    "s_f42751900ab6f8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e6a-81ff-7722-8d33-021c98453c2e",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_67c48148684c26": 9
+  }
+}
