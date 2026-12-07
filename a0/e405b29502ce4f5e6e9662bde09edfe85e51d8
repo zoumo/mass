@@ -1,0 +1,194 @@
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 590-593,597
+extensions/cua/static_relay.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 155-156,167
+massd/pkg/runtime/codex/driver.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 250-253,262-263,265-271
+superagent/docs/role-mcp.md
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 69-82,90,92-94,122-136,138
+superagent/openapi.json
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 68-73,1339-1356,1441-1442,3904-3906,12130-12149,12213-12225,12258,12265-12266,12273-12275,12281-12282,12288,12290,12296-12305,12309,12311,12315,12321-12328,12332,12334,12342,12344,12352,12354,12358-12365,12369,12371-12372,12406
+superagent/pkg/core/roles.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 220-243
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 180,207-213,221,439
+extensions/cua/pty_tools.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 81-86,89-90,97-112,117,128-130,135,144,148,155-157,162-163,167-182
+superagent/pkg/core/issue_session_recovery_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 1-90
+superagent/web/tests/readonly.spec.ts
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 51-52,62-63,77-78,84-92,94,96,125-136
+superagent/pkg/core/cua_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7,10,13,31,36-42,44-50,52-90,92-105,107,112-127,129,131-227,229-245,247-291,295-301,304,306-310,313-321,323,325-344,346-365,367-371,381-385,406,421-426,448-464,469,472-475,477-481,509,528,530,538,541-579,581-597,600-607,614,620-624,666-681
+extensions/cua/pty.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 24,26-27,49-53,57,65-70,78-80,93-96,106,198-202,205,262-265,267-268,278,296,309,321-327,334-335
+superagent/pkg/core/http_api.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 109-115,122-123,133-157
+superagent/pkg/core/operator_binding.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 8,15-48,66,71
+superagent/tests/componentintegration/core/mcp_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 13,15,19,22-27,30-31,33-34,37
+scripts/offline-test-private.mjs
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 85,89-90,107-108
+massd/pkg/client/websocket_session.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 32-35,207-219
+  s_8fa7826eb46b00::t_b1869bb019a897 220
+massd/pkg/service/close.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 26-32,36-38,40,44,46,51,72-77
+harness/modules/service/session.md
+  s_8fa7826eb46b00::t_aecb4d62ca68d7 8
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 127-128,180-195,202
+massd/pkg/service/observation.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 141
+superagent/tests/componentintegration/core/telemetry_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 13,216-225,227,255,262,268-269,276,293,312,321
+massd/pkg/resource/models.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 171-176
+massd/pkg/transport/session_rpc.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 21-24,178,182-186,436-450
+  s_8fa7826eb46b00::t_50fb9e8e7ac17c 451
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 6-7,13,24,39,59,73-84,129,133-135,342-414,426
+harness/modules/service/session-service.tsp
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 61-66,79-80,82-85
+massd/pkg/service/service.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 68,306,311,326,343
+harness/typespec/README.md
+  s_8fa7826eb46b00::t_aecb4d62ca68d7 8-9
+go.mod
+  s_8fa7826eb46b00::t_aecb4d62ca68d7 25
+superagent/pkg/core/mcp.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 18-20,23-25,27-28,30-31,33
+extensions/cua/static_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 41-44,46,52,60
+superagent/triggers/internal/triggertest/core.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 17-18,22-23,112,200-233,245
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 4,6,339,341,343,349-351,353-355,371,389,391-436,438,440-463,465-540
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 4,13-30,93-94,111-122
+massd/pkg/runtime/errors.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 10-18
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 6,13,22,38,42-43,65,115-189,200-908,922,927-930,933,940,947,961-963,983-985,987,1010-1011,1023
+superagent/web/src/observe/session-chat/session-chat.css
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 162-163
+superagent/pkg/core/issue_session_recovery.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 5-6,12,17-19,23-93,101-106,112-130,160,165-183,186-384,389-450,454,462,484-491,493-580,583-599,615,617-629,631-633
+internal/recordingtest/versions.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 15
+superagent/pkg/core/http_api_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 15,24-33,42-51,55,72,78-79,95-103,109-116
+massd/tests/componentintegration/service/close_session_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 468-521
+superagent/pkg/core/mcp_http.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7,27,100-106,108,112-113,115,145,148-150,157-172,183-193,210,216-218,220-222,224-227,229-230,239,245-260,290,324,328
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 683-689
+extensions/cua/README.md
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 37-41
+harness/modules/service/models.tsp
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 71-77
+massd/pkg/runtime/internal/recovery/material_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 14-34
+superagent/pkg/core/cua_http_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 5,14-15,37,39,46-56,58-63,68-70,73-75,77-80,85,88-93,95-146,148-174,176-178,180-182,184-230
+superagent/pkg/core/execution.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 556
+superagent/pkg/core/http_core_projections.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 88-89
+superagent/web/tests/session-chat.spec.ts
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 42,52,81-84,94-171
+  s_8fa7826eb46b00::t_c55b069810a233 172
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7-8,21-22,26-27,59-61,63-69,77-80,90-92,102-106,110,112-117,124-161,192,200-202,215,218,228-229,231-240
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7-8,11-14,17-18,22,41-49,85-88,141-259,321-327,369-504,641-646
+superagent/pkg/core/mcp_http_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 1-266
+superagent/pkg/core/cua_http.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 4,7,9,18,20,24-25,28-35,38-39,43,62,66-68,71-76,80-82,85-87,90-94,96-97
+superagent/pkg/core/mcp_admission.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 1-126
+massd/pkg/runtime/claude/driver.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 218-223,225-227,281-283
+massd/pkg/runtime/internal/recovery/material.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 79-85,87-89
+superagent/pkg/core/mcp_http_logs.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 30,141,144
+superagent/pkg/core/server.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 162,201-203,227,233
+superagent/pkg/core/ent_store.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7,149-159,172-181,192-229,247,251,254
+superagent/pkg/core/cua_http_desktop_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 17,127,154-157,161-163,168,176,193,199,211,224,230,236-238,241,243-245
+superagent/API.md
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 300-302,315-341
+superagent/tests/componentintegration/core/work_process_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 449
+massd/tests/componentintegration/smoke/smoke_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 96,100
+massd/pkg/client/websocket_session_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 36,76,78-80,94,102,176-221,293-295
+harness/bindings/jsonrpc.md
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 15,104,129-131
+  s_8fa7826eb46b00::t_cef0c2276ae337 132
+harness/bindings/jsonrpc.tsp
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 88-90,92-93
+massd/pkg/transport/rpc_session_test.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 35,85,87-89,356-411
+  s_8fa7826eb46b00::t_e7b41f52e25b6d 412
+internal/testpeer/build.go
+  s_8fa7826eb46b00::t_aecb4d62ca68d7 17
+superagent/internal/corefixture/mcp_process.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 17-23,52-55,60,74-77,82-126
+  s_8fa7826eb46b00::t_5f6c5e2df7dfa3 127-128
+superagent/pkg/core/cua_pty.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 1-222
+superagent/pkg/core/routing.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 39-64
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 76
+superagent/web/src/observe/session-chat/protocol.ts
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 23-25
+harness/log.md
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 7-9
+  s_8fa7826eb46b00::t_50ef6094319176 5
+  s_c80b7cb316d3e8::t_6b443edba7c269 6
+massd/pkg/service/idle.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 138
+massd/pkg/service/lifecycle.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 168,427-463,474,491-500,526-533,540,568,580,582-595,621,624,626,631-634,636,638,643,645-671,673-677,681-684,714-717,731,769,779-780,1019
+superagent/internal/corefixture/routing_process.go
+  s_8fa7826eb46b00::t_c7cdf0906b0a5e 201-203,273-366
+  s_8fa7826eb46b00::t_ee7b566e042a8f 367-374
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a0e405b29502ce4f5e6e9662bde09edfe85e51d8",
+  "prompts": {},
+  "sessions": {
+    "s_8fa7826eb46b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e67-bd28-7850-89c8-305ea2c5ff98",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_c80b7cb316d3e8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fcb-d814-7352-b57f-f7bd2c425e36",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_50ef6094319176": 12,
+    "t_aecb4d62ca68d7": 12,
+    "t_c7cdf0906b0a5e": 12
+  }
+}
