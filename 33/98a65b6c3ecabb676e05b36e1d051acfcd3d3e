@@ -1,0 +1,24 @@
+go.mod
+  s_8fa7826eb46b00::t_19eb7b84ee5be8 25
+internal/testpeer/build.go
+  s_8fa7826eb46b00::t_19eb7b84ee5be8 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3398a65b6c3ecabb676e05b36e1d051acfcd3d3e",
+  "prompts": {},
+  "sessions": {
+    "s_8fa7826eb46b00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e67-bd28-7850-89c8-305ea2c5ff98",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_19eb7b84ee5be8": 10
+  }
+}
