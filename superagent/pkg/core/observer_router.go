@@ -38,7 +38,7 @@ FROM page p JOIN routing_events a ON a.event_id=p.event_id
 LEFT JOIN issues t ON t.id=a.issue_id
 ORDER BY p.created_at DESC,p.message_id DESC`
 
-func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest) (Page, error) {
+func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest, includeDirect bool) (Page, error) {
 	if q.Limit < 1 || q.Limit > 200 || q.ThreadID != "" || q.TicketID != "" || q.IssueID != "" {
 		return Page{}, problem("invalid_argument", "router-messages accepts a limit between 1 and 200 and an optional messageId")
 	}
@@ -56,9 +56,13 @@ func (s *Store) observerRouterMessages(ctx context.Context, q QueryRequest) (Pag
 		return Page{}, err
 	}
 	args := []any{c.Upper, c.At, c.ID, q.Limit + 1}
-	filter := "json_extract(d.recipient,'$.kind')='router' OR json_extract(d.sender,'$.kind')='router'"
+	filter := "(json_extract(d.recipient,'$.kind')='router' OR json_extract(d.sender,'$.kind')='router')"
 	if q.MessageID != "" {
-		filter = "d.message_id=?5"
+		if includeDirect {
+			filter = "d.message_id=?5"
+		} else {
+			filter += " AND d.message_id=?5"
+		}
 		args = append(args, q.MessageID)
 	}
 	return readListPage(ctx, tx, fmt.Sprintf(routerMessagePage, filter), args, q.Limit, c)

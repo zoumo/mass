@@ -287,7 +287,8 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   activity sorted by most recent qualifying event time and Message ID descending,
   and exposes source event ID, routing state, target event IDs, and reason
   previews (ignored Messages have no persisted ignore reason or decision
-  timestamp).
+  timestamp). For a single `messageId` lookup without a cursor, set
+  `includeDirect=true` to include Core direct routing.
 - **Host, Origin, and caching**: `Host` must match the local listener or
   configured `listen` hostname and port; `readAllowedHosts` adds exact `Host`
   entries (DNS, IPv4, or bracketed IPv6, with port when sent) for `GET`/`HEAD`

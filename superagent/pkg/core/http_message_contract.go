@@ -181,6 +181,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 		messageQueryParam("sourceMessageId", "Return the receipt in the declared Source and Account. Supply this query parameter alone", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the default view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("messageId", "Exact Trigger Message ID in the Router view", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("includeDirect", "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor", &huma.Schema{Type: huma.TypeBoolean}),
 		messageQueryParam("source", "Exact Source in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("scheduledTaskId", "Exact scheduled task ID in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 	)
