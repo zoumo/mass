@@ -1,0 +1,48 @@
+superagent/web/src/workbench.ts
+  s_8a075aa5d3cd3b::t_f871e754035dff 88,91-96,98
+superagent/web/src/observe/observe.css
+  s_8a075aa5d3cd3b::t_f871e754035dff 95
+superagent/web/src/observe/StructuredContent.tsx
+  s_8a075aa5d3cd3b::t_f871e754035dff 3,13-16,19,21,27-29,34
+  s_8a075aa5d3cd3b::t_e6505a872281bf 11-12,17-18,20,22-26
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_8a075aa5d3cd3b::t_f871e754035dff 7,127-129,141-146,375,378,391,416
+superagent/web/src/observe/structured-content.css
+  s_8a075aa5d3cd3b::t_e6505a872281bf 15-17
+  s_8a075aa5d3cd3b::t_f871e754035dff 1-10,14
+superagent/web/src/observe/MessageView.tsx
+  s_8a075aa5d3cd3b::t_e6505a872281bf 107
+  s_8a075aa5d3cd3b::t_f871e754035dff 3,5,8,106
+superagent/web/src/observe/conversation.css
+  s_8a075aa5d3cd3b::t_69fb88ea38729d 66
+superagent/web/tests/markdown-fixture.ts
+  s_8a075aa5d3cd3b::t_69fb88ea38729d 1-42
+superagent/web/tests/issue-conversation.spec.ts
+  s_8a075aa5d3cd3b::t_e6505a872281bf 43-45
+  s_8a075aa5d3cd3b::t_69fb88ea38729d 3,12-19,39-42,46-48
+superagent/web/tests/session-chat.spec.ts
+  s_8a075aa5d3cd3b::t_69217db61c785f 1-2,15-41,237,242,246,248,272-294,296-312,314-347
+  s_8a075aa5d3cd3b::t_e6505a872281bf 295,313
+  s_8a075aa5d3cd3b::t_c641be9db6f0c6 348-349
+superagent/web/tests/message-entry.spec.ts
+  s_8a075aa5d3cd3b::t_69fb88ea38729d 3,6,22,44-45,48-50,52
+superagent/web/src/observe/IssueConversation.tsx
+  s_8a075aa5d3cd3b::t_f871e754035dff 6,297-299
+  s_8a075aa5d3cd3b::t_69fb88ea38729d 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e8d823842b12d220c134778e5cb17f013b0e6de5",
+  "prompts": {},
+  "sessions": {
+    "s_8a075aa5d3cd3b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254df-45d5-7941-b23a-6b976d16d976",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
