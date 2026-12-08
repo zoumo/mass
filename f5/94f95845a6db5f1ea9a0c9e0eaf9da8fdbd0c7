@@ -1,0 +1,42 @@
+massd/pkg/runtime/codex/driver.go
+  s_590bd4b8924e30::t_ec3d081b3046c3 330-336
+massd/pkg/service/lifecycle.go
+  s_590bd4b8924e30::t_65605d3a0f046f 466,518,596
+  s_590bd4b8924e30::t_9c854926c51768 694-695
+  s_590bd4b8924e30::t_ec3d081b3046c3 9-10,467-478,482-484,489-492,496,513,520-521,589,598,620-622,624,627-648,677-679,732,734,736-737,750,792,796-798,802
+massd/pkg/service/resume_internal_test.go
+  s_590bd4b8924e30::t_444739b0bc7070 1-18,20-22,26-31,33-36,38,40-57,59-81,83-114,135-157
+  s_590bd4b8924e30::t_65605d3a0f046f 115-121,133-134
+  s_590bd4b8924e30::t_d25c14e2064d72 32,82,122-132
+  s_590bd4b8924e30::t_9c854926c51768 19,23-25,37,39,58
+superagent/pkg/core/issue_session_recovery_test.go
+  s_590bd4b8924e30::t_fdd5117a2695f5 75
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_590bd4b8924e30::t_0f2d691a7350ee 68-77
+  s_590bd4b8924e30::t_44b980772c31ec 78-80,196-201,261-269
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_590bd4b8924e30::t_ea4761ef5408cf 1-291
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_590bd4b8924e30::t_fdd5117a2695f5 211,233-236,280-285,351-359,366,368
+  s_590bd4b8924e30::t_9c854926c51768 367
+massd/pkg/service/opening.go
+  s_590bd4b8924e30::t_ec3d081b3046c3 40-43,211-219
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_590bd4b8924e30::t_fdd5117a2695f5 56,195-200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f594f95845a6db5f1ea9a0c9e0eaf9da8fdbd0c7",
+  "prompts": {},
+  "sessions": {
+    "s_590bd4b8924e30": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25617-c6e5-7150-95d2-d3f6c24c00f1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
