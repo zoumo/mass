@@ -37,6 +37,10 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 		return ctx.Err()
 	}
 	s.mu.Lock()
+	if run.pending[key] != op {
+		s.mu.Unlock()
+		return errors.New("original opening responsibility changed")
+	}
 	native, released := op.native, op.released
 	s.mu.Unlock()
 	if native.SessionID == "" {
@@ -204,6 +208,15 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 func (s *Service) settleFailedRestore(ctx context.Context, run *runBinding, op *opening, key string) error {
 	for {
 		s.mu.Lock()
+		if run.pending[key] != op {
+			s.mu.Unlock()
+			return errors.New("original opening responsibility changed")
+		}
+		if run.err != nil {
+			err := run.err
+			s.mu.Unlock()
+			return err
+		}
 		if len(op.events) == 0 {
 			delete(run.pending, key)
 			s.mu.Unlock()

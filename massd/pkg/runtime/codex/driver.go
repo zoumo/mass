@@ -327,7 +327,13 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		native, err = provider.Open(dispatchCtx, openOptions)
 	}
 	if err != nil {
-		return runtime.DriverSession{}, agentrelay.MapError(err)
+		mapped := agentrelay.MapError(err)
+		if resume != "" {
+			if _, released := errors.AsType[*sdk.ResumeReleasedError](err); released {
+				mapped = errors.Join(mapped, runtime.ErrResourcesReleased)
+			}
+		}
+		return runtime.DriverSession{}, mapped
 	}
 	if native == nil {
 		return runtime.DriverSession{}, outcomeUnknown("native_identity_unverified", "Provider returned no native session", nil)
