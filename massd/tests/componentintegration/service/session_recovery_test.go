@@ -31,6 +31,7 @@ type recoveryDriver struct {
 	closeEntered chan context.Context
 	closeRelease chan struct{}
 	closeErr     error
+	fastCloses   atomic.Int64
 	source       events.Source
 	slowSource   events.Source
 	onResume     func() error
@@ -83,6 +84,9 @@ func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, 
 }
 
 func (d *recoveryDriver) CloseSession(ctx context.Context, id string) error {
+	if id == "fast" {
+		d.fastCloses.Add(1)
+	}
 	if d.closeErr != nil {
 		return d.closeErr
 	}
@@ -127,9 +131,15 @@ type recoveryMeta struct {
 	metastore.MetaStore
 	failPublication atomic.Bool
 	failRestoration atomic.Bool
+	failOffline     atomic.Bool
 }
 
+var errOfflineCommit = errors.New("injected offline status commit failure")
+
 func (m *recoveryMeta) UpdateSession(r resource.Session) (resource.Session, error) {
+	if r.Status.State == "offline" && m.failOffline.CompareAndSwap(true, false) {
+		return resource.Session{}, errOfflineCommit
+	}
 	if r.Status.State == events.Unknown && m.failRestoration.CompareAndSwap(true, false) {
 		return resource.Session{}, errors.New("injected failure restoring original status")
 	}
@@ -477,6 +487,34 @@ func (s *RecoverySuite) TestResumePublicationFailureSettlesWithoutReplacingIdent
 	s.Equal(original.Metadata.UID, saved.Metadata.UID)
 	_, err = s.svc.ResumeSession(context.Background(), ref)
 	s.Require().NoError(err)
+}
+
+func (s *RecoverySuite) TestReconcileOpeningRetriesOfflineCommitWithoutClosingAgain() {
+	ctx := context.Background()
+	ref := resource.SessionRef{SessionID: "fast"}
+	address := runtime.Address{Namespace: "one", SessionName: "fast"}
+	original, err := s.svc.CloseSession(ctx, ref)
+	s.Require().NoError(err)
+	s.meta.failPublication.Store(true)
+	s.d.closeErr = errors.New("resume cleanup release unconfirmed")
+	_, err = s.svc.ResumeSession(ctx, ref)
+	s.Require().Error(err)
+	s.d.closeErr = nil
+	previousCloses := s.d.fastCloses.Load()
+
+	s.meta.failOffline.Store(true)
+	s.Require().ErrorIs(s.svc.ReconcileOpening(ctx, "agent", address), errOfflineCommit)
+	s.Require().Equal(previousCloses+1, s.d.fastCloses.Load())
+	unsettled, err := s.svc.GetSession(ref)
+	s.Require().NoError(err)
+	s.Equal(events.SessionState("closing"), unsettled.Status.State)
+
+	s.Require().NoError(s.svc.ReconcileOpening(ctx, "agent", address))
+	s.Equal(previousCloses+1, s.d.fastCloses.Load(), "retry must not repeat a confirmed Driver close")
+	saved, err := s.svc.GetSession(ref)
+	s.Require().NoError(err)
+	s.Equal(original.Status, saved.Status)
+	s.Equal(original.Metadata.UID, saved.Metadata.UID)
 }
 
 func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {

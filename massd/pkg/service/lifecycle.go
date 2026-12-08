@@ -164,6 +164,38 @@ func offlineStatus(r *resource.Session) {
 	r.Status.ContextUsage = contextUsageStale(r.Status.ContextUsage)
 }
 
+type releasedLaneSettlement struct {
+	reason              string
+	requirePublication  bool
+	retirePendingLocked func()
+}
+
+func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *lane, settlement releasedLaneSettlement) (resource.Session, error) {
+	if err := s.drainLane(ctx, l); err != nil {
+		return resource.Session{}, err
+	}
+	if settlement.requirePublication {
+		s.mu.Lock()
+		publicationErr := l.publicationErr
+		s.mu.Unlock()
+		if publicationErr != nil {
+			return resource.Session{}, publicationErr
+		}
+	}
+	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+		offlineStatus(r)
+		r.Status.Reason = settlement.reason
+	})
+	if err != nil {
+		return resource.Session{}, err
+	}
+	s.mu.Lock()
+	s.retireLane(run, l)
+	settlement.retirePendingLocked()
+	s.mu.Unlock()
+	return closed, nil
+}
+
 // closeOverloadedSession targets only the over-capacity owner observed by the
 // stream reader. A later resume or explicit operation cannot become its victim.
 func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.SessionRef, expected *runBinding, source events.Source) (resource.Session, error) {
