@@ -412,8 +412,9 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
 	err = d.CloseSession(canceled, opened.SessionID)
-	require.Error(t, err)
-	require.NotErrorIs(t, err, context.Canceled, "caller cancellation must not replace the SDK close result")
+	var operation *runtime.OperationError
+	require.ErrorAs(t, err, &operation, "caller cancellation must not replace the SDK close result")
+	require.Contains(t, []string{"close_failed", "close_outcome_unknown"}, operation.Reason)
 
 	require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
 	require.Error(t, d.Stop(fixture.Context(t)), "backlogged events still belong to this runtime")
