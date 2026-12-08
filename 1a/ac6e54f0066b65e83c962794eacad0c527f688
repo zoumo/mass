@@ -1,0 +1,43 @@
+go.mod
+  s_e53bc4d08f037f::t_d1e0359558a778 38
+internal/recordingtest/behavior.go
+  s_e53bc4d08f037f::t_2a283c5aed7198 123-125,128,142,144
+internal/recordingtest/behavior_artifact.go
+  s_e53bc4d08f037f::t_16875bdbee8f07 70-87,89-91,93-97,201,226,413
+internal/recordingtest/behavior_test.go
+  s_e53bc4d08f037f::t_fcc8f2d6b65105 107-137,218
+internal/recordingtest/claude.go
+  s_e53bc4d08f037f::t_23b3a52dbd39a8 113,137
+internal/recordingtest/codex.go
+  s_e53bc4d08f037f::t_0dcaa6069d4a74 106,137-142,145,147,153-155,158-159,161-162,251,286,1077-1078,1089,1315,1579,1586,1661,1668
+internal/recordingtest/diagnosis.go
+  s_e53bc4d08f037f::t_f7a5edfca1cbae 20-21,94,102,447-455
+internal/recordingtest/replay_peer_test.go
+  s_e53bc4d08f037f::t_86db6f3ba6e5b9 16-17,47,56,70
+internal/recordingtest/versions.go
+  s_e53bc4d08f037f::t_95912984d5a248 3-14,30-74
+internal/recordingtest/versions_test.go
+  s_e53bc4d08f037f::t_d8bb8f8668eb1b 1-47
+internal/testpeer/sdk.go
+  s_e53bc4d08f037f::t_b3f46d58888164 1-32
+massd/docs/recording.md
+  s_e53bc4d08f037f::t_53cef3d5732166 86-90
+massd/examples/sdkprobe/probe_test.go
+  s_e53bc4d08f037f::t_e9d860c8270a9c 37-42,47-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1aac6e54f0066b65e83c962794eacad0c527f688",
+  "prompts": {},
+  "sessions": {
+    "s_e53bc4d08f037f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255fd-f504-71c0-b956-53514b3852a1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
