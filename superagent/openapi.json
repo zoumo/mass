@@ -4028,6 +4028,9 @@
           "id": {
             "type": "string"
           },
+          "itemId": {
+            "type": "string"
+          },
           "replayed": {
             "type": "boolean"
           },
@@ -4093,6 +4096,64 @@
           "nextCursor",
           "syncedEventId",
           "observedAt"
+        ],
+        "type": "object"
+      },
+      "SessionWorkspaceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "activityAt": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string"
+          },
+          "issueTitle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "ownerTitle": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionUid": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "ownerId",
+          "ownerTitle",
+          "issueId",
+          "issueTitle",
+          "namespace",
+          "name",
+          "state",
+          "current",
+          "activityAt"
         ],
         "type": "object"
       },
@@ -8426,9 +8487,33 @@
             }
           },
           {
-            "description": "Filter Session Bindings owned by a Ticket",
+            "description": "Filter Session Bindings owned by a Ticket in the default view",
             "in": "query",
             "name": "ticketId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace for activity-ordered Session summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter the workspace view by router, issue, or ticket",
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search Session or owner names and IDs in the workspace view",
+            "in": "query",
+            "name": "search",
             "schema": {
               "type": "string"
             }
@@ -8475,21 +8560,42 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "$ref": "#/components/schemas/BindingReadProjection"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/BindingReadProjection"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
                       },
-                      "type": "array"
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
                     },
-                    "nextCursor": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/SessionWorkspaceEntry"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "items"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -8546,9 +8652,33 @@
             }
           },
           {
-            "description": "Filter Session Bindings owned by a Ticket",
+            "description": "Filter Session Bindings owned by a Ticket in the default view",
             "in": "query",
             "name": "ticketId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace for activity-ordered Session summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter the workspace view by router, issue, or ticket",
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search Session or owner names and IDs in the workspace view",
+            "in": "query",
+            "name": "search",
             "schema": {
               "type": "string"
             }
@@ -8623,6 +8753,14 @@
             }
           },
           {
+            "description": "Use workspace for Session ownership and activity",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -8636,7 +8774,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BindingReadProjection"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BindingReadProjection"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionWorkspaceEntry"
+                    }
+                  ]
                 }
               }
             },
@@ -8697,6 +8842,14 @@
             "name": "trace",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Use workspace for Session ownership and activity",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -9025,6 +9178,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Use workspace to require history attributable to this binding generation",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9102,6 +9279,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Use workspace to require history attributable to this binding generation",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9136,6 +9337,30 @@
             "in": "path",
             "name": "bindingId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace to observe only the current Router binding",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
             "schema": {
               "type": "string"
             }
@@ -9210,6 +9435,30 @@
             "in": "path",
             "name": "bindingId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace to observe only the current Router binding",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
             "schema": {
               "type": "string"
             }

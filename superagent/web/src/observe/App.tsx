@@ -13,9 +13,11 @@ import MetricsView from './MetricsView'
 import WatchdogView from './WatchdogView'
 
 const SessionChat = lazy(() => import('./session-chat/SessionChat'))
+const SessionsWorkspace = lazy(() => import('./SessionsWorkspace'))
 
 const views = {
   'issue-conversation': { title: 'Issue 会话', subtitle: '', icon: MessagesSquare, component: IssueConversation },
+  sessions: { title: 'Sessions', subtitle: '独立会话', icon: MessagesSquare, component: SessionsWorkspace },
   message: { title: 'Message', subtitle: '消息', icon: Mail, component: MessageView },
   router: { title: 'Router', subtitle: '路由', icon: GitBranch, component: RouterView },
   issue: { title: 'Issue', subtitle: '端到端工作', icon: Boxes, component: IssueView },
@@ -97,10 +99,10 @@ function ObserverApp({ route }: { route: URL }) {
               <span>Web</span>
             </a>
             <div className="secondary">
-              <span className="readonly">
+              {view !== 'sessions' && <span className="readonly">
                 <ScanLine size={14} />
                 只读
-              </span>
+              </span>}
               <a href={observerHome + '?view=internal-events'}>
                 <Activity size={16} />
                 诊断
@@ -159,7 +161,7 @@ function ObserverApp({ route }: { route: URL }) {
               浏览器已离线 · 快照已过时
             </div>
           )}
-          <View query={query} />
+          <Suspense fallback={null}><View query={query} /></Suspense>
         </main>
       </div>
     </RefreshContext.Provider>

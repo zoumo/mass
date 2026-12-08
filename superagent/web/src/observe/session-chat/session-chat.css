@@ -10,7 +10,7 @@
 .sc-chat-header { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding-block: 18px 14px; border-bottom: 1px solid #233146 }
 .sc-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; background: #162c34; border: 1px solid #24454d; border-radius: 10px; color: #8ddbd1 }
 .sc-chat-title { flex: 1; min-width: 0 }
-.sc-chat-title h1 { font-size: 17px; font-weight: 650; line-height: 1.35 }
+.sc-chat-title :is(h1, h2) { font-size: 17px; font-weight: 650; line-height: 1.35 }
 .sc-chat-title p, .sc-subtle, .sc-stream-title span, .sc-popover { color: var(--muted); font-size: 12px }
 .sc-header-actions, .sc-actions { display: flex; align-items: center; gap: 7px }
 .sc-header-actions { flex: none; color: var(--muted); gap: 3px }
