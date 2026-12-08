@@ -759,7 +759,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				}
 				var observed resource.Session
 				if readBack(original, &observed) == nil && bindingMatches(b, spec, observed) &&
-					observed.Status.SessionID == original.SessionID && observed.Metadata.UID == uid &&
+					matchesSessionIdentity(observed, original.SessionID, uid) &&
 					(sessionPrepared(observed) || acceptMissing && resumeRecoveryMissing(observed)) {
 					found, err = observed, nil
 				}
@@ -834,10 +834,6 @@ func sessionPrepared(session resource.Session) bool {
 	}
 }
 
-func resumeRecoveryMissing(session resource.Session) bool {
-	return session.Status.State == "offline" && session.Status.Reason == resource.SessionReasonRecoveryMissing
-}
-
 func (s *Server) useFreshSession(ctx context.Context, b SessionBinding) error {
 	// Persist an independent name and capability file before creating.
 	b.Name = b.Role + "-" + strings.ReplaceAll(b.ID, "_", "-")
@@ -877,33 +873,6 @@ func errorCode(err error) string {
 		return e.Code
 	}
 	return "unavailable"
-}
-
-func bindingMatches(b SessionBinding, spec resource.SessionSpec, found resource.Session) bool {
-	if found.Metadata.Namespace != b.Namespace || found.Metadata.Name != b.Name ||
-		found.Status.SessionID == "" || found.Metadata.UID == "" ||
-		(b.SessionUID != "" && found.Metadata.UID != b.SessionUID) ||
-		(b.SessionID != "" && found.Status.SessionID != b.SessionID) {
-		return false
-	}
-	if b.SessionUID != "" && b.SessionID != "" {
-		found.Spec.Config = configWithoutLiveValues(found.Spec.Config)
-		spec.Config = configWithoutLiveValues(spec.Config)
-	}
-	return reflect.DeepEqual(found.Spec, spec)
-}
-
-func configWithoutLiveValues(config *runtime.InitialSessionConfig) *runtime.InitialSessionConfig {
-	if config == nil {
-		return nil
-	}
-	copied := *config
-	copied.Model = ""
-	copied.Effort = ""
-	if copied == (runtime.InitialSessionConfig{}) {
-		return nil
-	}
-	return &copied
 }
 
 func (s *Server) coordinate(ctx context.Context) {

@@ -135,22 +135,17 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
 		return err
 	}
-	if err := s.drainLane(ctx, l); err != nil {
-		return err
+	reason := ""
+	if op.restoring && op.requested.Status.State == "offline" {
+		reason = op.requested.Status.Reason
 	}
-	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) {
-		offlineStatus(r)
-		if op.restoring && op.requested.Status.State == "offline" {
-			r.Status.Reason = op.requested.Status.Reason
-		}
-	}); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	s.retireLane(run, l)
-	delete(run.pending, key)
-	s.mu.Unlock()
-	return nil
+	_, err = s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
+		reason: reason,
+		retirePendingLocked: func() {
+			delete(run.pending, key)
+		},
+	})
+	return err
 }
 
 // A restoring Session keeps all arriving sources in its original bounded buffer

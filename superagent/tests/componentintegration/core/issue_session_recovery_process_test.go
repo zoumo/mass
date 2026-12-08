@@ -380,11 +380,13 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 
 func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		restartOnClose bool
+		name                 string
+		restartOnClose       bool
+		reopenBeforeReadback bool
 	}{
 		{name: "inline"},
 		{name: "restart-after-close", restartOnClose: true},
+		{name: "reopened-before-readback", reopenBeforeReadback: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			peer := newNativeSubmitPeer(t)
@@ -399,7 +401,10 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			p.Stop(t, true)
 
 			vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(original.RuntimeRef))))
-			require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))))
+			materialPath := filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))
+			material, err := os.ReadFile(materialPath)
+			require.NoError(t, err)
+			require.NoError(t, os.Remove(materialPath))
 			massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
 			oldRef := resource.SessionRef{SessionID: original.SessionID}
 			var unknown resource.Session
@@ -409,27 +414,66 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 
 			var resumes, closes atomic.Int32
 			dropped := make(chan struct{}, 1)
+			releaseDrop := make(chan struct{})
+			release := sync.OnceFunc(func() { close(releaseDrop) })
+			defer release()
 			proxy := corefixture.ProxyRPC(t, massEndpoint, func(method string, _ func()) bool {
 				switch method {
 				case "session.resume":
 					resumes.Add(1)
 				case "session.close":
 					attempt := closes.Add(1)
-					return tc.restartOnClose && attempt == 1
+					return (tc.restartOnClose || tc.reopenBeforeReadback) && attempt == 1
 				}
 				return false
-			}, func() { dropped <- struct{}{} })
+			}, func() {
+				dropped <- struct{}{}
+				if tc.reopenBeforeReadback {
+					<-releaseDrop
+				}
+			})
 			massTokenPath := f.SeedToken("massd-rebuild.token", massToken)
 			corefixture.WriteFile(t, f.Config, config+fmt.Sprintf(
 				"massd:\n  endpoint: %s\n  tokenFile: %s\n", proxy, massTokenPath,
 			))
 			p = f.Start()
-			if tc.restartOnClose {
+			if tc.restartOnClose || tc.reopenBeforeReadback {
 				select {
 				case <-dropped:
 				case <-time.After(15 * time.Second):
 					t.Fatal("Core did not conditionally close the missing-material Session")
 				}
+			}
+			if tc.reopenBeforeReadback {
+				var closed resource.Session
+				require.NoError(t, mass.GetSession(t.Context(), oldRef, &closed))
+				require.Equal(t, "offline", string(closed.Status.State))
+				require.Equal(t, original.SessionUID, closed.Metadata.UID)
+				require.NotEqual(t, unknown.Metadata.ResourceVersion, closed.Metadata.ResourceVersion)
+				require.NoError(t, os.WriteFile(materialPath, material, 0o600))
+				require.NoError(t, mass.ResumeSession(t.Context(), oldRef, nil))
+				var reopened resource.Session
+				require.Eventually(t, func() bool {
+					return mass.GetSession(t.Context(), oldRef, &reopened) == nil && reopened.Status.State == "idle"
+				}, 8*time.Second, 25*time.Millisecond)
+				require.Equal(t, original.SessionUID, reopened.Metadata.UID)
+				require.NotEqual(t, closed.Metadata.ResourceVersion, reopened.Metadata.ResourceVersion)
+				release()
+
+				var current core.SessionBinding
+				require.Eventually(t, func() bool {
+					current = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID)
+					return current.LastError == "session_rebuild_conflict"
+				}, 8*time.Second, 25*time.Millisecond)
+				require.Equal(t, "blocked", current.State)
+				require.Nil(t, current.Close)
+				require.Equal(t, original.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+original.OwnerID).SessionBindingID)
+				require.Len(t, corefixture.Bindings(t, p), 2)
+				require.EqualValues(t, 1, closes.Load())
+				peer.quiet(t, 300*time.Millisecond)
+				return
+			}
+			if tc.restartOnClose {
 				p.Stop(t, true)
 				db := issueRecoveryDB(t, f)
 				var closeState, closedVersion, replacement, currentBinding string
@@ -518,6 +562,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			require.Equal(t, "offline", string(oldSession.Status.State))
 			require.Empty(t, oldSession.Status.Reason, "a conditional close proves settlement, not an owner release")
 			require.Equal(t, original.SessionUID, oldSession.Metadata.UID)
+			require.Equal(t, oldSession.Metadata.ResourceVersion, old.Close.ResourceVersion)
 			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: ready.SessionID}, &newSession))
 			require.Equal(t, "idle", string(newSession.Status.State))
 			require.NotEqual(t, oldSession.Metadata.UID, newSession.Metadata.UID)

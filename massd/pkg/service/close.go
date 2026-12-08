@@ -187,25 +187,18 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		l.nativeClosed = true
 		s.mu.Unlock()
 	}
-	if err := s.drainLane(ctx, l); err != nil {
+	closed, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
+		reason:             resource.SessionReasonOwnerReleased,
+		requirePublication: true,
+		retirePendingLocked: func() {
+			if run.pending[key] == pending {
+				delete(run.pending, key)
+			}
+		},
+	})
+	if err != nil {
 		return r, s.failClose(ref, err)
 	}
-	s.mu.Lock()
-	publicationErr := l.publicationErr
-	s.mu.Unlock()
-	if publicationErr != nil {
-		return r, s.failClose(ref, publicationErr)
-	}
-	closed, err := s.closeOffline(ref, true)
-	if err != nil {
-		return r, err
-	}
-	s.mu.Lock()
-	s.retireLane(run, l)
-	if run.pending[key] == pending {
-		delete(run.pending, key)
-	}
-	s.mu.Unlock()
 	return closed, nil
 }
 
@@ -295,16 +288,16 @@ func (s *Service) closeWithoutHandle(ref resource.SessionRef, r resource.Session
 	}
 	switch prior {
 	case "offline":
-		return s.closeOffline(ref, false)
+		return s.closeOffline(ref)
 	case events.Unknown:
-		return s.closeOffline(ref, false)
+		return s.closeOffline(ref)
 	case "opening":
 		if allowOpening || r.Status.AppliedGeneration == 0 {
-			return s.closeOffline(ref, false)
+			return s.closeOffline(ref)
 		}
 	case "closing":
 		if allowClosing || r.Status.AppliedGeneration == 0 {
-			return s.closeOffline(ref, false)
+			return s.closeOffline(ref)
 		}
 	}
 	return r, s.failClose(ref, runtime.FailedPrecondition("session release not confirmed in this process"))
@@ -315,14 +308,11 @@ func unresolvedHistoryLoad(r resource.Session) bool {
 	return h != nil && h.Phase != "completed" && !h.CleanupCompleted
 }
 
-func (s *Service) closeOffline(ref resource.SessionRef, ownerReleased bool) (resource.Session, error) {
+func (s *Service) closeOffline(ref resource.SessionRef) (resource.Session, error) {
 	closed, err := s.sessionStatus(ref, func(r *resource.Session) {
 		previous := r.Status
 		offlineStatus(r)
-		switch {
-		case ownerReleased:
-			r.Status.Reason = resource.SessionReasonOwnerReleased
-		case previous.State == "offline":
+		if previous.State == "offline" {
 			r.Status.Reason = previous.Reason
 		}
 	})
