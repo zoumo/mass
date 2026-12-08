@@ -1,0 +1,25 @@
+massd/pkg/service/close.go
+  s_afdee728ddf619::t_b02cec6afc0dba 190-198,200,291,293,296,300,311,315
+massd/pkg/service/lifecycle.go
+  s_afdee728ddf619::t_b81da08c44b1fd 167-198
+massd/pkg/service/opening.go
+  s_afdee728ddf619::t_762d46dca2d5da 138-148
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_afdee728ddf619::t_ee52de6a7d6e8b 34,87-89,134,137-138,140-142,492-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "42fb4cfbad802ea0af26275426d6d4659df044e6",
+  "prompts": {},
+  "sessions": {
+    "s_afdee728ddf619": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25690-829d-7350-b9c7-cd7958d61cf1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
