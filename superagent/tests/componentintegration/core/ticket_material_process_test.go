@@ -16,7 +16,7 @@ import (
 )
 
 func TestStructuredTicketMaterialsProcess(t *testing.T) {
-	f, boundary := corefixture.New(t), corefixture.NewRouteBoundary(t)
+	f, boundary := corefixture.New(t), corefixture.NewRouteBoundaryWithRuntime(t, "codex")
 	const threadID = "work/structured-material"
 	f.ConfigureExecution(boundary.URL)
 	boundary.Driver.Mu.Lock()
@@ -38,8 +38,10 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 		require.NoError(t, json.Unmarshal(body, &receipt))
 		return receipt
 	}
-	attachment := events.ContentBlock{ResourceLink: &events.ContentBlockResourceLink{URI: "file:///checks.log", Name: "checks.log"}}
-	mixed := []events.ContentBlock{events.Text("Check the attached log."), attachment}
+	attachment := events.ContentBlock{Image: &events.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}}
+	webLink := events.ContentBlock{ResourceLink: &events.ContentBlockResourceLink{URI: "https://example.invalid/checks.log", Name: "checks.log"}}
+	unsupported := events.ContentBlock{ResourceLink: &events.ContentBlockResourceLink{URI: "https://example.invalid/checks.pdf", Name: "checks.pdf", MIMEType: new("application/pdf")}}
+	mixed := []events.ContentBlock{events.Text("Check the attached log."), webLink, attachment, unsupported}
 	first := submitMaterial("initial-context", mixed...)
 	corefixture.WaitDelivered(t, p, first.MessageID, "router", "")
 	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("material-issue", []string{first.MessageID}, f.Dir))
@@ -72,7 +74,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	ticketToken := corefixture.RoleToken(t, f, ticket)
-	received := func(id string) (corefixture.InternalEvent, []events.ContentBlock, int) {
+	received := func(id string) (corefixture.InternalEvent, string, []events.ContentBlock, int) {
 		t.Helper()
 		corefixture.WaitWorkEvent(t, p, id, "sent")
 		boundary.Driver.Mu.Lock()
@@ -81,29 +83,31 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 			header := input.Content[0].Text.Text
 			if strings.Contains(header, `"event_id":"`+id+`"`) {
 				require.NotContains(t, header, "adapter evidence")
-				return decodeInternalBatch(t, nativeSubmitCall{text: header}, id)[0], input.Content[1:], boundary.Driver.Injects[ticket.SessionID]
+				return decodeInternalBatch(t, nativeSubmitCall{text: header}, id)[0], header, input.Content[1:], boundary.Driver.Injects[ticket.SessionID]
 			}
 		}
 		t.Fatalf("Ticket Session did not receive event %s", id)
-		return corefixture.InternalEvent{}, nil, 0
+		return corefixture.InternalEvent{}, "", nil, 0
 	}
-	attached := []corefixture.AttachedMessage{{MessageID: first.MessageID, BlockCount: 2}, {MessageID: second.MessageID, BlockCount: 1}}
-	startBlocks := []events.ContentBlock{mixed[0], attachment, attachment}
-	for _, extra := range extraMaterials[:3] {
-		attached = append(attached, corefixture.AttachedMessage{MessageID: extra.MessageID, BlockCount: 1})
-		startBlocks = append(startBlocks, nearLimit)
-	}
-	event, blocks, injects := received(work.SessionBinding.StartEventID)
+	event, text, blocks, injects := received(work.SessionBinding.StartEventID)
 	require.Equal(t, "ticket_session_started", event.Kind)
-	require.Equal(t, attached, event.MessageContent)
+	require.Empty(t, event.MessageContent)
 	require.Empty(t, event.Messages)
-	require.Equal(t, startBlocks, blocks)
+	require.Equal(t, []events.ContentBlock{attachment, attachment}, blocks)
 	require.Zero(t, injects)
-	var snapshot core.Ticket
-	require.NoError(t, json.Unmarshal(event.Ticket, &snapshot))
+	snapshot := readTicketBatchSnapshot(t, text)
+	require.NotNil(t, snapshot)
 	require.Equal(t, work.Ticket.RequirementsRevision, snapshot.RequirementsRevision)
 	require.Equal(t, work.Ticket.Requirements, snapshot.Requirements)
 	require.Equal(t, create.Materials, snapshot.Materials)
+	require.Empty(t, event.Ticket)
+	require.Contains(t, internalBatchJSON(t, text), `"inlineMaterials":[1,4,5,6]`)
+	require.Contains(t, internalBatchJSON(t, text), `"attachments":[{"inputIndex":1,"type":"image","materialIndex":1},{"inputIndex":2,"type":"image","materialIndex":3}]`)
+	require.Contains(t, text, "\n### 材料 1\n\n> 来源 · dws\n>\n> Check the attached log.\n> <https://example.invalid/checks.log>\n")
+	require.NotContains(t, text, "checks.pdf")
+	require.NotContains(t, text, "\n### 材料 2\n")
+	require.NotContains(t, text, "\n### 材料 3\n")
+	require.NotContains(t, text, "\n### 材料 7\n")
 
 	full := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_message", map[string]string{"messageId": oversize.MessageID})
 	require.Equal(t, bigContent, full.Content)
@@ -118,21 +122,28 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	continued := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
 		OperationID: "continue", ExpectedRevision: work.Ticket.Revision, TicketID: work.Ticket.ID, Mode: "continue",
 	})
-	event, blocks, injects = received(continued.NotificationEventID)
+	event, text, blocks, injects = received(continued.NotificationEventID)
 	require.Equal(t, "ticket_session_update", event.Kind)
-	require.Equal(t, attached, event.MessageContent)
-	require.Equal(t, startBlocks, blocks)
+	require.Empty(t, event.MessageContent)
+	require.Contains(t, internalBatchJSON(t, text), `"inlineMaterials":[1,4,5,6]`)
+	require.Equal(t, []events.ContentBlock{attachment, attachment}, blocks)
 	require.Zero(t, injects)
 
 	supplement := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{
 		OperationID: "supplement", ExpectedRevision: continued.Ticket.Revision, TicketID: work.Ticket.ID,
-		Mode: "context_supplement", Materials: []core.Material{secondMaterial, largeMaterial},
+		Mode: "context_supplement", Materials: []core.Material{secondMaterial, largeMaterial, firstMaterial},
 	})
-	event, blocks, injects = received(supplement.NotificationEventID)
+	event, text, blocks, injects = received(supplement.NotificationEventID)
 	require.Equal(t, "context_supplement", event.Kind)
-	require.Equal(t, attached[1:2], event.MessageContent)
-	require.Equal(t, []events.ContentBlock{attachment}, blocks)
+	require.Empty(t, event.MessageContent)
+	require.Contains(t, internalBatchJSON(t, text), `"inlineMaterials":[3]`)
+	require.Contains(t, internalBatchJSON(t, text), `"attachments":[{"inputIndex":1,"type":"image","materialIndex":1},{"inputIndex":2,"type":"image","materialIndex":3}]`)
+	require.Contains(t, text, "\n### 材料 3\n")
+	require.NotContains(t, text, "\n### 材料 1\n")
+	require.NotContains(t, text, "\n### 材料 2\n")
+	require.Equal(t, []events.ContentBlock{attachment, attachment}, blocks)
 	require.Empty(t, event.Ticket)
+	require.Nil(t, readTicketBatchSnapshot(t, text))
 	require.Equal(t, 1, injects)
 
 	diagnostic := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+second.MessageID)
@@ -142,7 +153,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 		path, field, id, expected string
 	}{
 		{"trigger-messages?preview=true", "text", first.MessageID, "Check the attached log."},
-		{"trigger-messages?preview=true", "text", second.MessageID, "[resource_link]"},
+		{"trigger-messages?preview=true", "text", second.MessageID, "[image]"},
 		{"trigger-messages?view=router&messageId=" + first.MessageID, "text", first.MessageID, "Check the attached log."},
 		{"issues/" + issueID + "/activity?view=conversation", "summary", "router_routed/" + routedID, "Check the attached log."},
 	} {

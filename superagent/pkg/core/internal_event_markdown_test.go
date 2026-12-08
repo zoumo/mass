@@ -69,3 +69,48 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 	require.Equal(t, previewBytes+1, over.size)
 	require.False(t, batch.fits(over))
 }
+
+func TestTicketMarkdownSharesSnapshotAcrossEvents(t *testing.T) {
+	batch := newMarkdownInputBatch(SessionBinding{Role: "ticket", RuntimeType: "codex"})
+	ticket := &Ticket{
+		ID: "ticket-1", Status: "active", Revision: 7, RequirementsRevision: 2, Requirements: "Verify the release.",
+		Materials: []Material{{MessageID: "media"}, {MessageID: "text"}},
+	}
+	image := events.ContentBlock{Image: &events.ContentBlockImage{Data: "aA==", MIMEType: "image/png"}}
+	start := internalEvent{ID: "start", Kind: ticketSessionStarted}
+	startView := start
+	startView.ticket = ticket
+	startView.messageContent = []eventMessageContent{{ID: "media", MaterialIndex: 1, Blocks: []events.ContentBlock{image}}}
+	update := internalEvent{
+		ID: "update", Kind: ticketSessionUpdateKind,
+		Content: &StructuredContent{Type: "markdown", Data: json.RawMessage(`{"text":"Continue."}`)},
+	}
+	updateView := update
+	updateView.ticket = ticket
+	updateView.messageContent = []eventMessageContent{{ID: "text", MaterialIndex: 2, Blocks: []events.ContentBlock{events.Text("Evidence")}}}
+	for _, pair := range [][2]internalEvent{{startView, start}, {updateView, update}} {
+		added, enriched, err := batch.appendEvent(pair[0], pair[1])
+		require.NoError(t, err)
+		require.True(t, added && enriched)
+	}
+	input, err := batch.input()
+	require.NoError(t, err)
+	require.Len(t, input.Content, 2)
+	require.Equal(t, image, input.Content[1])
+	title, content, ok := strings.Cut(input.Content[0].Text.Text, markdownHeaderStart)
+	require.True(t, ok)
+	require.Equal(t, "# Ticket Session 输入", title)
+	header, sections, ok := strings.Cut(content, markdownHeaderEnd)
+	require.True(t, ok)
+	require.JSONEq(t, `{
+		"ticket":{"id":"ticket-1","revision":7,"goalRevision":2,"status":"active","goal":"Verify the release.","materials":[{"messageId":"media"},{"messageId":"text"}]},
+		"events":[
+			{"event_id":"start","kind":"ticket_session_started","attachments":[{"inputIndex":1,"type":"image","materialIndex":1}]},
+			{"event_id":"update","kind":"ticket_session_update","content":{"type":"markdown","data":{"text":"Continue."}},"inline":true,"inlineMaterials":[2]}
+		]
+	}`, header)
+	require.Equal(t, "\n## 消息 2\n\n### 材料 2\n\n> Evidence\n", sections)
+	raw, err := json.Marshal(image)
+	require.NoError(t, err)
+	require.Equal(t, len(input.Content[0].Text.Text)+len(raw)+1, batch.size)
+}
