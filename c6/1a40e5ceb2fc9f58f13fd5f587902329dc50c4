@@ -1,0 +1,24 @@
+go.mod
+  s_e53bc4d08f037f::t_0ce1b012903185 25
+go.sum
+  s_e53bc4d08f037f::t_cc80b922b52668 156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c61a40e5ceb2fc9f58f13fd5f587902329dc50c4",
+  "prompts": {},
+  "sessions": {
+    "s_e53bc4d08f037f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255fd-f504-71c0-b956-53514b3852a1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0ce1b012903185": 7
+  }
+}
