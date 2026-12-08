@@ -1,0 +1,37 @@
+superagent/triggers/README.md
+  s_f12bd6cb3d1def::t_9a1069044883f1 221-228,231
+superagent/triggers/github/discussion.go
+  s_f12bd6cb3d1def::t_195c8731746a07 307
+superagent/triggers/github/discussion_test.go
+  s_f12bd6cb3d1def::t_e6b07e7969f916 16,19
+superagent/triggers/github/objects.go
+  s_f12bd6cb3d1def::t_200bacb3ed0939 266
+superagent/triggers/github/outbox_api.go
+  s_f12bd6cb3d1def::t_d00d5355bb454d 63
+superagent/triggers/github/state.go
+  s_f12bd6cb3d1def::t_a76fc06c234ee7 86
+superagent/triggers/tests/componentintegration/github/ci_process_test.go
+  s_f12bd6cb3d1def::t_6cac9d0067dfaa 18
+superagent/triggers/tests/componentintegration/github/outbox_process_test.go
+  s_f12bd6cb3d1def::t_988e19fc66b5db 287,294,324-329,333
+superagent/triggers/tests/componentintegration/github/process_test.go
+  s_f12bd6cb3d1def::t_33c1f3b346bd3e 19,170,192
+superagent/triggers/tests/componentintegration/github/reply_target_process_test.go
+  s_f12bd6cb3d1def::t_87b39cf1171361 22,243-246,255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4aff06ecc2a10948f056ab6abbd11c66028106b8",
+  "prompts": {},
+  "sessions": {
+    "s_f12bd6cb3d1def": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25480-90e9-7361-bc78-f59d4c463b1a",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
