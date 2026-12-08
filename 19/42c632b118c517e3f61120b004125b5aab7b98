@@ -1,0 +1,28 @@
+superagent/triggers/README.md
+  s_21946f4faf5729::t_e792a3793cb372 13-15
+superagent/README.md
+  s_21946f4faf5729::t_e792a3793cb372 320-321
+docs/upgrading.md
+  s_21946f4faf5729::t_e792a3793cb372 7-37
+superagent/exporter/README.md
+  s_21946f4faf5729::t_e792a3793cb372 14-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1942c632b118c517e3f61120b004125b5aab7b98",
+  "prompts": {},
+  "sessions": {
+    "s_21946f4faf5729": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c3a-9b30-76f2-8d90-a8c4a51d8822",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e792a3793cb372": 10
+  }
+}
