@@ -1,0 +1,24 @@
+superagent/pkg/core/execution_test.go
+  s_21cdd8759387b8::t_99d062bf19ddcd 5,15,341-349,362
+  s_21cdd8759387b8::t_6d4f862aede09d 378-379,381
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8833c3284896a41fbd3e7e6bf375a1c987565835",
+  "prompts": {},
+  "sessions": {
+    "s_21cdd8759387b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ca-789f-7223-99d2-77c1c61d48dd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6d4f862aede09d": 9,
+    "t_99d062bf19ddcd": 9
+  }
+}
