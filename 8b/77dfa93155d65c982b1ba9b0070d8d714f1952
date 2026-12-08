@@ -1,0 +1,89 @@
+cmd/superagent/subcommand/recovery.go
+  s_21946f4faf5729::t_dd4ad9e2c600c1 124-126
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_21946f4faf5729::t_2befb8c5f92a75 11,81-152
+  s_21946f4faf5729::t_56ebfb5ac2a582 283,306
+  s_21946f4faf5729::t_7610e763d3734a 153-155
+superagent/compose.example.yaml
+  s_21946f4faf5729::t_af67416db30cfd 2-3,5-6,31,68-69,83,99-100
+cmd/superagent/subcommand/compose_config.go
+  s_21946f4faf5729::t_dd4ad9e2c600c1 18,54-59
+cmd/superagent/subcommand/compose_paths.go
+  s_21946f4faf5729::t_cc2e475b9b7eca 65-70,224,249,255,279,287-288,373,384-392
+  s_21946f4faf5729::t_1e4d41c85a5ce7 1-7,9-26,32-64,71-223,225-248,250-254,256-278,280-286,289-306,308-334,336-350,352-372,374-381,383,393-396
+  s_21946f4faf5729::t_b81500dafbf7dc 8,27-31,307,382
+  s_21946f4faf5729::t_5f330033133260 335,351
+cmd/superagent/subcommand/compose_exporter.go
+  s_21946f4faf5729::t_cc2e475b9b7eca 117,122-135,137,140,143,147-149,152,154
+  s_21946f4faf5729::t_0962c76069e9f5 93
+  s_21946f4faf5729::t_dd4ad9e2c600c1 30-33,68
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_21946f4faf5729::t_2befb8c5f92a75 342,359-364,510,564-625
+  s_21946f4faf5729::t_56ebfb5ac2a582 343-349,365,665
+  s_21946f4faf5729::t_b81500dafbf7dc 920
+  s_21946f4faf5729::t_5e73bddd61b4dd 917-919
+  s_21946f4faf5729::t_9dc6fb225eac81 626
+cmd/superagent/subcommand/compose.go
+  s_21946f4faf5729::t_5f330033133260 97-99,102
+  s_21946f4faf5729::t_dd4ad9e2c600c1 63-66,100-101
+superagent/triggers/README.md
+  s_21946f4faf5729::t_f8a84005e71f3e 16-17
+  s_21946f4faf5729::t_af67416db30cfd 11-15,214,242-246,255
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_21946f4faf5729::t_5f330033133260 167-169
+superagent/README.md
+  s_21946f4faf5729::t_f8a84005e71f3e 359-360
+  s_21946f4faf5729::t_af67416db30cfd 295-340,358
+superagent/triggers/github/config.go
+  s_21946f4faf5729::t_dd4ad9e2c600c1 44-60,66-69
+superagent/exporter/README.md
+  s_21946f4faf5729::t_af67416db30cfd 12-16
+superagent/pkg/core/config.go
+  s_21946f4faf5729::t_5f330033133260 230-248
+cmd/superagent/subcommand/compose_triggers.go
+  s_21946f4faf5729::t_0962c76069e9f5 35-36,132,149,195-199,201-202,204
+  s_21946f4faf5729::t_cc2e475b9b7eca 115-131
+cmd/superagent/subcommand/compose_test.go
+  s_21946f4faf5729::t_16770c64143392 122-136,143-152,155-168,170-275,293-314
+  s_21946f4faf5729::t_f8a84005e71f3e 276-292
+  s_21946f4faf5729::t_5f330033133260 7,137-142,153-154,169
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_21946f4faf5729::t_56ebfb5ac2a582 24,107
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_21946f4faf5729::t_56ebfb5ac2a582 32,34-35
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_21946f4faf5729::t_56ebfb5ac2a582 83-84,88-89
+superagent/triggers/github/config_test.go
+  s_21946f4faf5729::t_5e73bddd61b4dd 41-50,61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8b77dfa93155d65c982b1ba9b0070d8d714f1952",
+  "prompts": {},
+  "sessions": {
+    "s_21946f4faf5729": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c3a-9b30-76f2-8d90-a8c4a51d8822",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0962c76069e9f5": 8,
+    "t_16770c64143392": 8,
+    "t_1e4d41c85a5ce7": 8,
+    "t_2befb8c5f92a75": 8,
+    "t_56ebfb5ac2a582": 8,
+    "t_5e73bddd61b4dd": 8,
+    "t_5f330033133260": 8,
+    "t_af67416db30cfd": 8,
+    "t_b81500dafbf7dc": 8,
+    "t_cc2e475b9b7eca": 8,
+    "t_dd4ad9e2c600c1": 8,
+    "t_dd91eaaccb532f": 8,
+    "t_f8a84005e71f3e": 8
+  }
+}
