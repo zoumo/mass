@@ -1,0 +1,46 @@
+superagent/docs/role-mcp.md
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 408-414,423-425,427,430-451
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 64-77,84-96
+superagent/tests/componentintegration/core/scheduled_task_process_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 136-140,156
+superagent/pkg/core/internal_event_dispatch.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 26,28-30,112-122,153-154,157,190-191,193-198,203,207-211,223-227,243-291,300,303,305,328,330,342-344
+superagent/pkg/core/execution_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 362-365
+superagent/tests/componentintegration/core/trigger_outbox_process_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 198,210-212,231,247
+superagent/pkg/core/internal_event_markdown.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 1-262
+superagent/pkg/core/internal_event_store.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 49,89-96,133,157,190-197
+superagent/pkg/core/internal_event_markdown_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 1-71
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 114
+superagent/pkg/core/execution.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 155,157-162,165-167,176-178,181-183,244-246,346-347,350,357-389,397
+superagent/tests/componentintegration/core/routing_process_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 578-580,588-590,597,608-610,617-619,633,635-636,638-639,642,662-663,671-672,741
+superagent/tests/componentintegration/core/markdown_prompt_process_test.go
+  s_fc900ba3d25bf5::t_1c19a8a313fd69 1-185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "685062523df297163bcad4fe2251db5c0a54b45e",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c19a8a313fd69": 16
+  }
+}
