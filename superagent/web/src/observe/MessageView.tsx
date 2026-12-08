@@ -1,10 +1,11 @@
 import CopyLink from './CopyLink'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock3, Inbox, ListFilter, Mail, Text } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock3, Inbox, ListFilter, Mail } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, messageBody, messageTitle, sourceLabel, stateLabel } from '../workbench'
+import { formatTime, messageBody, messageText, messageTitle, sourceLabel, stateLabel } from '../workbench'
 import { observerHome, navigate, usePages, useRecord, viewHref, type MessageRecord, type ViewProps } from './observer'
 import MessagePath from './MessagePath'
+import { MarkdownBody } from './StructuredContent'
 
 export default function MessageView({ query }: ViewProps) {
   // A changed Thread starts its own list and selection.
@@ -102,7 +103,8 @@ function MessageDetail({ row, threadId }: { row: MessageRecord, threadId: string
       <div className="detail-body"><div className="source-line"><span className="source-tag">{sourceLabel(row.source)}</span><span className="acceptance"><Check size={13}/>{stateLabel(row.acceptance)}</span></div>
         <h2 ref={heading} tabIndex={-1}>{messageTitle(row)}</h2>
         <div className="message-meta"><span><Clock3/><time dateTime={row.receivedAt}>{formatTime(row.receivedAt)}</time></span></div>
-        <details className="original-text"><summary><Text size={16}/><span>查看全文</span><ChevronDown size={15}/></summary><pre data-testid="message-body" tabIndex={0}>{messageBody(row) || '渠道未提供正文。'}</pre></details>
+        <MarkdownBody text={messageText(row)} fallback={messageBody(row) || '渠道未提供正文。'}
+          originalLabel="查看全文" testId="message-body"/>
         <div className="issue-links"><a href={observerHome + '?' + new URLSearchParams({view:'messages',mode:'records',id:row.id})}>完整记录</a>
           {row.threadId && <a href={observerHome + '?' + new URLSearchParams({view:'threads',id:row.threadId})}>查看线程</a>}</div>
       </div>

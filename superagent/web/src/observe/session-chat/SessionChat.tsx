@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, ChevronDown, FlaskConical, Hash, Info, List, MessageSquare, Square, Terminal } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Bot, ChevronDown, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
-const targetLabel = (role: string) => role === 'issue' ? 'Issue Session' : 'Ticket Session'
+const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
 const sessionRetryMs = 2000
 
 function blockedHint(reason?: string, resume?: string, rebuild?: string) {
@@ -127,7 +127,7 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
   </div>
 }
 
-type Client = ReturnType<typeof liveSession>
+type Client = ReturnType<typeof liveSession> | ReturnType<typeof readOnlySession>
 type Demo = ReturnType<typeof demoSession>
 type Action = 'prompt' | 'cancel' | 'answer'
 type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string }
@@ -141,7 +141,11 @@ const receiptLabels: Record<string, string> = {
 }
 const actionLabels: Record<Action, string> = { prompt: '发送', cancel: '取消', answer: '回答' }
 
-function Chat({ binding, title, demo }: { binding: Binding; title: string; demo: boolean }) {
+export function Chat({ binding, title, demo = false, access = 'control', embedded = false }: {
+  binding: Binding; title: string; demo?: boolean; access?: 'control' | 'observe' | 'history'; embedded?: boolean
+}) {
+  const readOnly = access !== 'control'
+  const Heading = embedded ? 'h2' : 'h1'
   const [connection, setConnection] = useState<'connecting' | 'ready' | 'ended'>('connecting')
   const [reason, setReason] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -163,6 +167,7 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
   const demoMenu = useRef<HTMLDetailsElement>(null)
   const follow = useRef(true)
   const locks = useRef(new Set<string>())
+  const historyReading = useRef(false)
   const events = mergeEvents(history, live)
   const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
@@ -178,19 +183,36 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
   }
 
   async function readHistory(current: Client | Demo, cursor?: string) {
+    if (historyReading.current) return false
+    historyReading.current = true
     setLoading(true)
     setHistoryError('')
     try {
       const page = await current.history(cursor)
-      if (client.current !== current) return
+      if (client.current !== current) return false
       // The demo generates a new single-page fixture for each connection.
-      setHistory(previous => demo ? page.events : mergeEvents(previous, page.events))
+      setHistory(previous => demo || (readOnly && !cursor) ? page.events : mergeEvents(previous, page.events))
       setNext(page.next)
       setHistoryLoaded(true)
+      return true
     } catch (error) {
-      if (client.current === current) setHistoryError((error as Error).message)
+      if (client.current === current) {
+        setHistoryError((error as Error).message)
+        if (readOnly) {
+          current.close()
+          setHistory([])
+          setLive([])
+          setHistoryLoaded(false)
+          setNext(undefined)
+          setConnection('ended')
+        }
+      }
+      return false
     } finally {
-      if (client.current === current) setLoading(false)
+      if (client.current === current) {
+        setLoading(false)
+        historyReading.current = false
+      }
     }
   }
 
@@ -202,28 +224,57 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
     setPending({})
     setAnswered({})
     locks.current.clear()
-    const receive = (event: SessionEvent) => setLive(previous => [...previous, event])
+    historyReading.current = false
+    let refreshTimer: number | undefined
+    const receive = (event: SessionEvent) => {
+      if (client.current === current) setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+    }
     const end = (reason: string) => {
       setReason(reason)
       setConnection('ended')
+      if (readOnly) {
+        setLive([])
+        scheduleRefresh()
+      }
     }
-    const current = demo ? demoSession(binding, receive, end) : liveSession(binding, receive, end)
+    function scheduleRefresh() {
+      if (refreshTimer !== undefined) return
+      refreshTimer = window.setTimeout(() => {
+        refreshTimer = undefined
+        if (client.current !== current) return
+        if (historyReading.current) scheduleRefresh()
+        else void readHistory(current)
+      }, 250)
+    }
+    const current = demo ? demoSession(binding, receive, end)
+      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, scheduleRefresh)
+      : liveSession(binding, receive, end)
     client.current = current
-    current.connect().then(state => {
+    async function connect() {
+      if (readOnly) {
+        if (!await readHistory(current)) return
+        if (client.current !== current) return
+      }
+      const state = await current.connect()
       if (client.current !== current) return
       setInitialWork(state)
       setConnection('ready')
-      void readHistory(current)
-    }).catch(error => {
+      if (access !== 'history') {
+        if (readOnly) scheduleRefresh()
+        else void readHistory(current)
+      }
+    }
+    void connect().catch(error => {
       if (client.current !== current) return
-      current.close()
+      if (!readOnly) current.close()
       end(error.message)
     })
     return () => {
       client.current = null
       current.close()
+      window.clearTimeout(refreshTimer)
     }
-  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo])
+  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo, access])
 
   useLayoutEffect(() => {
     const node = viewport.current
@@ -233,7 +284,7 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
   async function act(action: Action, value?: unknown, interaction?: string) {
     const current = client.current
     const key = interaction || action
-    if (!current || !ready || locks.current.has(key) || (action === 'cancel' && !canCancel)) return
+    if (!current || !('prompt' in current) || readOnly || !ready || locks.current.has(key) || (action === 'cancel' && !canCancel)) return
     locks.current.add(key)
     setPending(previous => ({ ...previous, [key]: true }))
     try {
@@ -272,12 +323,12 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
   const receiptText = receipt && (receipt.failed ? text(receipt.value) : receiptLabels[result] || result || '已收到回执')
   const showReceipt = receipt && (receipt.failed || result === 'not_applied' || result === 'noActiveWork' ||
     (result === 'controlAcknowledged' && ready && work === 'running' && cancelAcknowledgedAt === workStateKey))
-  const reply = { answers, allowAnswer: ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction) }
+  const reply = { answers, allowAnswer: !readOnly && ready, answer: (interaction: string, value: unknown) => void act('answer', value, interaction) }
 
   return <section className="sc-chat" aria-label="Session 对话">
       <header className="sc-chat-header sc-width">
-        <div className="sc-avatar">{binding.role === 'issue' ? <Hash size={19}/> : <Terminal size={18}/>}</div>
-        <div className="sc-chat-title"><h1>{title}</h1><p>{targetLabel(binding.role)}</p></div>
+        <div className="sc-avatar"><Bot size={19}/></div>
+        <div className="sc-chat-title"><Heading>{title}</Heading><p>{targetLabel(binding.role)}</p></div>
         <div className="sc-header-actions">
           <Button size="sm" variant="ghost" aria-pressed={raw} aria-label={raw ? '返回对话' : '查看事件流'} onClick={() => showStream(!raw)}>
             {raw ? <MessageSquare size={15}/> : <List size={15}/>}<span>{raw ? '返回对话' : '事件流'}</span>
@@ -312,8 +363,8 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
               <dl>
                 <div><dt>名称</dt><dd><code>{binding.name}</code></dd></div>
                 <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>
-                <div><dt>连接</dt><dd>{demo ? '演示' : 'massd'} · {ready ? '已订阅' : connection === 'connecting' ? '正在连接' : '已断开'}</dd></div>
-                <div><dt>工作状态</dt><dd>{workLabel}</dd></div>
+                <div><dt>连接</dt><dd>{access === 'history' ? '仅历史' : <>{demo ? '演示' : 'massd'} · {ready ? '已订阅' : connection === 'connecting' ? '正在连接' : '已断开'}</>}</dd></div>
+                {access === 'control' && <div><dt>工作状态</dt><dd>{workLabel}</dd></div>}
                 {!demo && <div><dt>历史</dt><dd>{historyError ? '读取失败' : loading ? '读取中' : next ? '还有下一页' : historyLoaded ? '已读取' : '未读取'}</dd></div>}
               </dl>
               {receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
@@ -330,23 +381,23 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
       }}>
         <div className="sc-width sc-scroll-body">
           {raw && <div className="sc-stream-title"><h2>事件流</h2><span>{events.length} 条事件</span></div>}
-          {historyError && <p className="sc-error" role="alert">历史读取失败 · {historyError}</p>}
-          {events.length === 0 && <div className="sc-empty">
-            <MessageSquare size={24}/><strong>{loading ? '正在读取历史' : raw ? '暂无事件' : '开始对话'}</strong>
-            {!loading && !raw && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
+          {historyError && <p className="sc-error" role="alert">{readOnly ? '不可查看 · ' : '历史读取失败 · '}{historyError}</p>}
+          {events.length === 0 && (!readOnly || !historyError) && <div className="sc-empty">
+            <MessageSquare size={24}/><strong>{loading ? '正在读取历史' : raw || readOnly ? '暂无事件' : '开始对话'}</strong>
+            {!loading && !raw && !readOnly && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
           </div>}
-          {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} running={ready && work === 'running'} {...reply}/>}
-          {next && <div className="sc-history-more"><Button size="sm" variant="ghost" disabled={loading || !ready}
+          {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} running={!readOnly && ready && work === 'running'} {...reply}/>}
+          {next && <div className="sc-history-more"><Button size="sm" variant="ghost" disabled={loading || (!readOnly && !ready)}
             onClick={() => { if (client.current) void readHistory(client.current, next) }}><ChevronDown size={14}/> 继续读取历史</Button></div>}
         </div>
       </div>
       <div className="sc-width sc-dock">
-        {reason && <div className="sc-feedback" role="status"><span className="sc-error">{reason}</span>
-          {connection === 'ended' && <Button size="sm" variant="ghost" onClick={() => setAttempt(previous => previous + 1)}>重新连接</Button>}
+        {(reason || (readOnly && historyError)) && <div className="sc-feedback" role="status"><span className="sc-error">{reason}</span>
+          {connection === 'ended' && <Button size="sm" variant="ghost" onClick={() => setAttempt(previous => previous + 1)}>{access === 'history' ? '重新读取' : '重新连接'}</Button>}
         </div>}
         {showReceipt &&
           <p className={receipt.failed || result === 'not_applied' ? 'sc-error' : 'sc-subtle'} role="status">{receiptText}</p>}
-        <form className="sc-composer" onSubmit={submit}>
+        {readOnly ? <p className="sc-subtle sc-readonly"><LockKeyhole size={14}/>{access === 'history' ? '已归档 Session，仅查看历史' : 'Router Session，仅查看'}</p> : <><form className="sc-composer" onSubmit={submit}>
           <textarea rows={2} aria-label="消息" placeholder={`发给 ${targetLabel(binding.role)}…`} value={draft} onChange={event => setDraft(event.target.value)}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -362,7 +413,7 @@ function Chat({ binding, title, demo }: { binding: Binding; title: string; demo:
             </div>
           </div>
         </form>
-        <div className="sc-composer-hint">{demo && <span>原型演示</span>}<span>Enter 发送 · Shift + Enter 换行</span></div>
+        <div className="sc-composer-hint">{demo && <span>原型演示</span>}<span>Enter 发送 · Shift + Enter 换行</span></div></>}
       </div>
   </section>
 }

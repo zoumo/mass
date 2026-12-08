@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
 const message = (sessionId: string, number: number) => ({
   namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-' + number,
@@ -10,6 +11,33 @@ const usage = (sessionId: string, number: number, payload: Record<string, unknow
   namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-usage-' + number,
   time: '2026-12-07T12:00:00Z', type: 'session.usage_update', payload,
 })
+
+async function mockSessionStream(page: Page) {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      if (!String(input).endsWith('/chat/live')) return fetch(input, init)
+      const stream = new ReadableStream({
+        start(controller) {
+          const send = (frame: unknown) => controller.enqueue(new TextEncoder().encode(JSON.stringify(frame) + '\n'))
+          send({ kind: 'connected', state: 'idle' })
+          const onEvent = (event: Event) => send({ kind: 'event', event: (event as CustomEvent).detail })
+          const close = () => {
+            window.removeEventListener('fixture-session-event', onEvent)
+            window.removeEventListener('fixture-disconnect', close)
+            init?.signal?.removeEventListener('abort', close)
+            controller.close()
+          }
+          window.addEventListener('fixture-session-event', onEvent)
+          window.addEventListener('fixture-disconnect', close)
+          init?.signal?.addEventListener('abort', close, { once: true })
+        },
+      })
+      return Promise.resolve(new Response(stream))
+    }
+  })
+  return (event: unknown) => page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-session-event', { detail })), event)
+}
 
 test('Session chat retries a pending Ticket Session until it becomes ready', async ({ page }) => {
   let bindingReads = 0
@@ -206,40 +234,18 @@ test('Session chat keeps paged and live durable messages across reconnect and is
       ? { events: stored.slice(100) } : { events: stored.slice(0, 100), next: 'second-page' },
   }))
   await page.route('**/session-bindings/second/chat/history', route => route.fulfill({ json: { events: [message('second', 1)] } }))
-  await page.addInitScript(() => {
-    const fetch = window.fetch.bind(window)
-    window.fetch = (input, init) => {
-      if (!String(input).endsWith('/chat/live')) return fetch(input, init)
-      const stream = new ReadableStream({
-        start(controller) {
-          const send = (frame: unknown) => controller.enqueue(new TextEncoder().encode(JSON.stringify(frame) + '\n'))
-          send({ kind: 'connected', state: 'idle' })
-          const onEvent = (e: Event) => send({ kind: 'event', event: (e as CustomEvent).detail })
-          const close = () => {
-            window.removeEventListener('fixture-session-event', onEvent)
-            window.removeEventListener('fixture-disconnect', close)
-            init?.signal?.removeEventListener('abort', close)
-            controller.close()
-          }
-          window.addEventListener('fixture-session-event', onEvent)
-          window.addEventListener('fixture-disconnect', close)
-          init?.signal?.addEventListener('abort', close, { once: true })
-        },
-      })
-      return Promise.resolve(new Response(stream))
-    }
-  })
+  const send = await mockSessionStream(page)
 
   await page.goto('/console/?chat=issue&id=first')
   const more = page.getByRole('button', { name: '继续读取历史' })
   await more.click()
-  const messages = page.locator('.sc-prompt .sc-text')
+  const messages = page.locator('.sc-prompt .markdown-text')
   await expect(messages).toHaveCount(101)
   const live = message('first', 102)
   stored.push(live)
-  await page.evaluate(event => window.dispatchEvent(new CustomEvent('fixture-session-event', { detail: event })), live)
+  await send(live)
   await expect(messages.last()).toHaveText('first message 102')
-  await page.evaluate(event => window.dispatchEvent(new CustomEvent('fixture-session-event', { detail: event })), {
+  await send({
     ...live, eventId: 'running-before-disconnect', type: 'session.state_update', payload: { state: 'running' },
   })
   const cancel = page.getByRole('button', { name: '取消工作' })
@@ -261,6 +267,84 @@ test('Session chat keeps paged and live durable messages across reconnect and is
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
   await expect(messages).toHaveText(['second message 1'])
+})
+
+test('Session chat renders message bodies, assembles a split fence, and keeps originals and diagnostics', async ({ page }) => {
+  const sessionId = 'markdown'
+  const textBlock = (text: string) => ({ type: 'text', text })
+  const sessionEvent = (number: number, type: string, itemId: string, payload: unknown) => ({
+    ...message(sessionId, number), type, itemId, payload,
+  })
+  const prompt = sessionEvent(1, 'user.message', 'prompt', { content: [textBlock(markdownFixture)] })
+  await page.route('**/apis/core/v1/issues/markdown', route => route.fulfill({
+    json: { title: 'Markdown session', sessionBindingId: sessionId },
+  }))
+  await page.route('**/apis/core/v1/session-bindings/markdown', route => route.fulfill({
+    json: { id: sessionId, name: sessionId, namespace: 'fixture', role: 'issue', ownerId: sessionId,
+      sessionId, sessionUid: sessionId, state: 'ready' },
+  }))
+  await page.route('**/session-bindings/markdown/chat/history', route => route.fulfill({ json: { events: [prompt] } }))
+  const send = await mockSessionStream(page)
+  const imageRequests = await trackMarkdownImages(page)
+  await page.goto('/console/?chat=issue&id=markdown')
+
+  const user = page.locator('.sc-prompt')
+  await expectMarkdown(user.locator('.markdown-text'))
+  await user.getByText('查看原文', { exact: true }).click()
+  await expect(user.locator('.markdown-text')).toBeHidden()
+  await expect(user.locator('pre.markdown-source')).toHaveJSProperty('textContent', markdownFixture)
+
+  const split = markdownFixture.indexOf('```ts') + 2
+  const firstChunk = markdownFixture.slice(0, split)
+  const secondChunk = markdownFixture.slice(split)
+  await send(sessionEvent(2, 'agent.message_chunk', 'reply', { content: [textBlock(firstChunk)] }))
+  const reply = page.locator('.sc-response').first()
+  const rendered = reply.locator('.markdown-text').first()
+  await expect(rendered.getByRole('heading', { name: 'Markdown fixture' })).toBeVisible()
+  await expect(rendered.locator('pre code')).toHaveCount(0)
+  await send(sessionEvent(3, 'agent.message_chunk', 'different-reply', { content: [textBlock('A separate message.')] }))
+  const second = sessionEvent(4, 'agent.message_chunk', 'reply', { content: [textBlock(secondChunk)] })
+  await send(second)
+  await send(second)
+  await expectMarkdown(rendered)
+  await expect(page.locator('.sc-response').nth(1)).toHaveText(/A separate message/)
+  await expect(reply.locator('.markdown-text')).toHaveCount(1)
+  await reply.getByText('查看原文', { exact: true }).click()
+  const source = reply.locator('pre.markdown-source').first()
+  await expect(source).toBeVisible()
+  await expect(source).toHaveJSProperty('textContent', markdownFixture)
+
+  const final = markdownFixture.replace('const value = 1', 'const value = 2')
+  const resourceText = '**Keep resource text literal**'
+  const image = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }
+  await send(sessionEvent(5, 'agent.message', 'reply', { content: [
+    textBlock(final), image,
+    { type: 'resource', resource: { uri: 'file:///fixture.txt', text: resourceText } },
+  ] }))
+  await expect(source).toHaveJSProperty('textContent', final)
+  await reply.getByText('查看原文', { exact: true }).click()
+  await expectMarkdown(rendered, 'const value = 2\n')
+  await expect(page.locator('.sc-response')).toHaveCount(2)
+  await expect(reply.getByRole('img', { name: '消息图片' })).toHaveAttribute('src', /^data:image\/gif;base64,/)
+  await reply.getByText('file:///fixture.txt', { exact: true }).click()
+  await expect(reply.locator('details').filter({ hasText: 'file:///fixture.txt' }).locator('pre')).toHaveText(resourceText)
+
+  const rawInput = { argument: '**literal tool input**' }
+  await send(sessionEvent(6, 'agent.tool_call', 'tool', { id: 'tool', title: 'Fixture tool', rawInput }))
+  await page.locator('.sc-activity > summary').click()
+  await page.getByText('Fixture tool', { exact: true }).click()
+  await expect(page.locator('.sc-tool-section pre')).toHaveJSProperty('textContent', JSON.stringify(rawInput, null, 2))
+
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expect(page.getByRole('heading', { name: 'Markdown fixture' })).toHaveCount(0)
+  const chunks = page.locator('[data-event-type="agent.message_chunk"]')
+  await expect(chunks).toHaveCount(3)
+  await expect(chunks.first().locator('.sc-text')).toHaveJSProperty('textContent', firstChunk)
+  await expect(chunks.last().locator('.sc-text')).toHaveJSProperty('textContent', secondChunk)
+  await chunks.first().getByText('原始字段', { exact: false }).click()
+  await expect(chunks.first().locator('.sc-event-json pre')).toContainText('"itemId": "reply"')
+  expect(await page.evaluate(() => 'injected' in window)).toBe(false)
+  expect(imageRequests).toEqual([])
 })
 
 test('Session usage keeps context, turn, and totals independent', async ({ page }) => {

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -181,10 +180,6 @@ func githubObjectURL(repo, collection string, number int) string {
 	return fmt.Sprintf("https://github.com/%s/%s/%d", repo, collection, number)
 }
 
-func githubIssueThreadID(issueURL string) string {
-	return githubSource + ":" + strings.ReplaceAll(url.PathEscape(issueURL), ":", "%3A")
-}
-
 func githubSortObservations(items []githubObservation) {
 	slices.SortFunc(items, func(a, b githubObservation) int {
 		if c := a.UpdatedAt.Compare(b.UpdatedAt); c != 0 {
@@ -268,7 +263,7 @@ func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository gi
 		object.Body, object.UpdatedAt, title, label, objectType = p.Body, p.UpdatedAt, p.Title, "PR", "pull_request"
 	} else {
 		object.URL = githubObjectURL(repo, "issues", notice.Number)
-		object.ThreadID = githubIssueThreadID(object.URL)
+		object.ThreadID = object.URL
 		var old githubObjectRecord
 		if len(previous.Data) != 0 && json.Unmarshal(previous.Data, &old) != nil {
 			return object, nil, errors.New("invalid saved GitHub issue record")

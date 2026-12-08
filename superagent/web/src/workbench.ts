@@ -35,7 +35,7 @@ export type WorkbenchRow = {
  targets?: { issueId: string; messageIds: string[]; create?: { title: string } }[]
  round?: number; rounds?: Record<string, number>; messageIds?: string[]
  relations?: RoutingRelation[]
- routing?: { round: number; state: string }
+ routing?: RoutingStatus
  [key: string]: unknown
 }
 export type Page<T = WorkbenchRow> = { items: T[]; nextCursor?: string }
@@ -68,6 +68,21 @@ export function stateLabel(state?: string) {
  return Object.hasOwn(statusLabels, state) ? statusLabels[state]! : state
 }
 
+export type RoutingStatus = { round: number; state: string; origin?: 'core' | 'router'; requestStatus?: string }
+
+export function routingResultLabel(routing?: RoutingStatus | null) {
+ switch (routing?.state) {
+  case 'pending': return routing.round > 1 ? '退回待重新决策' : '待决策'
+  case 'routed': return routing.origin === 'core' ? 'Core 直投' : '已分发'
+  case 'ignored': return '已忽略'
+  default: return '状态未记录'
+ }
+}
+
+export function routeRequestDeliveryLabel(status: string) {
+ return status === 'pending' ? '路由请求待投递' : '路由请求 · ' + eventStatusLabel(status)
+}
+
 export function eventStatusLabel(state?: string) {
  switch (state) {
   case 'pending': return '已登记事件'
@@ -85,11 +100,17 @@ export function messageTitle(row: WorkbenchRow) {
  return characters.length > 88 ? characters.slice(0, 87).join('').trimEnd() + '…' : subject
 }
 
-export function messageBody(row: WorkbenchRow) {
+export function messageText(row: WorkbenchRow) {
  if (!Array.isArray(row.content)) return row.text || ''
  const blocks = row.content as { type: string; text?: string }[]
- const text = blocks.filter(block => block.type === 'text').map(block => block.text || '').join('\n')
+ return blocks.filter(block => block.type === 'text').map(block => block.text || '').join('\n')
+}
+
+export function messageBody(row: WorkbenchRow) {
+ const text = messageText(row)
+ if (!Array.isArray(row.content)) return text
  if (text.trim()) return text
+ const blocks = row.content as { type: string }[]
  const types = [...new Set(blocks.map(block => block.type))]
  return types.length ? '[' + types.join(',') + ']' : ''
 }

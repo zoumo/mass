@@ -1,0 +1,24 @@
+.session-work-avatar {
+  position: relative;
+}
+
+.session-work-avatar[data-work-state="running"]::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from -35deg, transparent 0 25%, #893dff 51%, #ff3cb9 70%, #35dfff 88%, #baffff 94%, transparent 98%);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.4px));
+  animation: session-work-spin 1.6s linear infinite;
+}
+
+@keyframes session-work-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-work-avatar[data-work-state="running"]::after {
+    animation: none;
+  }
+}

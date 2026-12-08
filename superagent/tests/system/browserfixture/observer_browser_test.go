@@ -34,6 +34,7 @@ type observerBrowserAudit struct {
 	webTraces   atomic.Int64
 	webMetrics  atomic.Int64
 	liveActive  atomic.Pointer[float64]
+	cutWorkRead atomic.Bool
 }
 
 func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) bool {
@@ -42,6 +43,9 @@ func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) 
 	a.methods[method]++
 	if method == "session.subscribe" {
 		a.closeLatest = closeConnection
+	}
+	if method == "session.get" && a.cutWorkRead.Load() {
+		closeConnection()
 	}
 	return false
 }
@@ -99,7 +103,7 @@ func (a *observerBrowserAudit) pollOutbox(ctx context.Context, endpoint, token, 
 
 // These controls live on a separate loopback listener in the Go fixture.
 // Browser traffic is observed through the production Core listener.
-func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding core.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
+func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, boundary *corefixture.RouteBoundary, f *corefixture.Fixture, p *corefixture.Process, binding, router core.SessionBinding, roleToken string, telemetryEndpoints map[string]string) string {
 	t.Helper()
 	var sentID string
 	for _, row := range corefixture.Page(t, p, "outbox-messages?preview=true").Items {
@@ -117,11 +121,12 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		return emitObserverMessage(ctx, boundary.Driver, binding, text, stored)
 	}
 	require.NoError(t, emit(t.Context(), "Stored before browsing <b>plain text</b> "+f.Token+" "+roleToken, true))
+	storeObserverMessage(t, p, boundary.Driver, router, "Router history stored before browsing")
 
-	pathCore := seedMessagePathObserver(t)
+	mux := http.NewServeMux()
+	pathCore := seedMessagePathObserver(t, mux)
 	conversation := corefixture.SeedIssueConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
-	mux := http.NewServeMux()
 	for signal, endpoint := range telemetryEndpoints {
 		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -177,6 +182,30 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /emit-router-stored", func(w http.ResponseWriter, r *http.Request) {
+		if err := emitObserverMessage(r.Context(), boundary.Driver, router, "Router history stored while viewing", true); err != nil {
+			http.Error(w, "could not publish Router test event", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /avatar-router-state/{state}", func(w http.ResponseWriter, r *http.Request) {
+		state := events.SessionState(r.PathValue("state"))
+		switch state {
+		case "disconnected":
+			audit.cutWorkRead.Store(true)
+		case events.Running, events.RequiresAction, events.Idle:
+			audit.cutWorkRead.Store(false)
+			if err := emitObserverEvent(r.Context(), boundary.Driver, router, "", events.StateUpdate{State: &state}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		default:
+			http.Error(w, "unknown fixture state", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /disconnect", func(w http.ResponseWriter, r *http.Request) {
 		if !audit.cutObservation() {
 			http.Error(w, "no subscription to disconnect", http.StatusConflict)
@@ -224,6 +253,15 @@ func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, b
 	return emitObserverEvent(ctx, driver, binding, message.MessageID, payload)
 }
 
+func storeObserverMessage(t *testing.T, p *corefixture.Process, driver *corefixture.RouteDriver, binding core.SessionBinding, text string) {
+	t.Helper()
+	require.NoError(t, emitObserverMessage(t.Context(), driver, binding, text, true))
+	require.Eventually(t, func() bool {
+		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+binding.ID+"/history", "", nil)
+		return status == http.StatusOK && strings.Contains(string(data), text)
+	}, 5*time.Second, 25*time.Millisecond)
+}
+
 func emitObserverEvent(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, itemID string, payload events.Payload) error {
 	driverID := binding.Namespace + "/" + binding.Name
 	driver.Mu.Lock()
@@ -267,11 +305,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 		return err == nil && session.Status.State == events.Idle
 	}, 5*time.Second, 25*time.Millisecond)
 	const stored = "Session history recorded before the binding changed"
-	require.NoError(t, emitObserverMessage(t.Context(), boundary.Driver, original, stored, true))
-	require.Eventually(t, func() bool {
-		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+original.ID+"/history", "", nil)
-		return status == http.StatusOK && strings.Contains(string(data), stored)
-	}, 5*time.Second, 25*time.Millisecond)
+	storeObserverMessage(t, p, boundary.Driver, original, stored)
 	oldReport := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, original), "submit_report", core.ReportRequest{
 		OperationID: "before-reuse", Kind: "progress", Summary: "Report before Session reuse", GoalRevision: original.StartGoalRevision,
 	})
@@ -286,11 +320,13 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	require.Equal(t, original.SessionID, current.SessionID)
 	require.Equal(t, original.SessionUID, current.SessionUID)
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
+	const continued = "Session history recorded only after the binding changed"
+	storeObserverMessage(t, p, boundary.Driver, current, continued)
 	newReport := corefixture.RoleWork[core.Report](t, p, corefixture.RoleToken(t, f, current), "submit_report", core.ReportRequest{
 		OperationID: "after-reuse", Kind: "progress", Summary: "Report after Session reuse", GoalRevision: current.StartGoalRevision,
 	})
 	return map[string]string{
 		"endpoint": p.Endpoint, "ticketId": work.Ticket.ID, "originalSessionBindingId": original.ID, "currentSessionBindingId": current.ID,
-		"originalReportId": oldReport.ID, "currentReportId": newReport.ID, "retainedHistory": stored,
+		"originalReportId": oldReport.ID, "currentReportId": newReport.ID, "retainedHistory": stored, "continuedHistory": continued,
 	}
 }

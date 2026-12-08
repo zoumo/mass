@@ -1,17 +1,22 @@
-import type { ReactNode } from 'react'
-import { Bot, ChevronRight, ClipboardList, GitBranch, Hash, Network } from 'lucide-react'
+import { useContext, type ReactNode } from 'react'
+import { ChevronRight, Network } from 'lucide-react'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { TraceLink, type TraceAssociation } from './TraceLinks'
+import { sessionWorkspaceHref } from './observer'
+import { SessionAvatar, SessionAvatars, sessionStateLabel } from './SessionAvatar'
 import './conversation-card.css'
 
-const icons = { router: GitBranch, issue: Hash, ticket: ClipboardList, core: Network, "ticket-session": Bot }
-export type Participant = { kind: keyof typeof icons; label: string; href?: string; title?: string }
+export type Participant = { kind: 'router' | 'issue' | 'ticket' | 'core' | 'ticket-session'; label: string; sessionRef?: string; bindingId?: string; href?: string; title?: string }
 
-export function ObjectAvatar({ kind, href, title }: Participant) {
-  const Icon = icons[kind]
-  return href
-    ? <a className="conversation-avatar conversation-avatar-link" data-actor={kind} href={href} title={title} aria-label={title}><Icon size={17} aria-hidden="true"/></a>
-    : <span className="conversation-avatar" data-actor={kind}><Icon size={17} aria-hidden="true"/></span>
+export function ObjectAvatar({ kind, sessionRef, bindingId, href, title }: Participant) {
+  const status = useContext(SessionAvatars).get(sessionRef || '')
+  if (kind === 'core') return <span className="conversation-avatar" data-actor={kind}><Network size={17} aria-hidden="true"/></span>
+  const id = bindingId || status?.bindingId
+  const avatar = <SessionAvatar className="conversation-avatar" state={status?.state}/>
+  const target = id ? sessionWorkspaceHref(id) : href
+  if (!target) return <span data-actor={kind}>{avatar}</span>
+  return <a className="conversation-avatar-link" data-actor={kind} href={target}
+    title={sessionRef ? `${title} · ${sessionStateLabel(status?.state)}` : title} aria-label={title}>{avatar}</a>
 }
 
 type CardProps = {

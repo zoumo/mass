@@ -2176,12 +2176,46 @@
               "null"
             ]
           },
+          "activitySender": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "returnedEventId": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "routing": {
+            "additionalProperties": false,
+            "properties": {
+              "origin": {
+                "description": "Sender of the effective routed event, when known.",
+                "enum": [
+                  "core",
+                  "router"
+                ],
+                "type": "string"
+              },
+              "requestStatus": {
+                "description": "Internal Event delivery status for the pending round's route request, not the routing result.",
+                "type": "string"
+              },
+              "round": {
+                "type": "integer"
+              },
+              "state": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "round",
+              "state"
+            ],
+            "type": [
+              "object",
               "null"
             ]
           },
@@ -2212,9 +2246,11 @@
           "text",
           "source",
           "state",
+          "routing",
           "activityAt",
           "activityId",
           "activityKind",
+          "activitySender",
           "activityReason",
           "returnedEventId",
           "activityIssueId",
@@ -2238,6 +2274,12 @@
               "null"
             ]
           },
+          "sender": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
           "title": {
             "type": [
               "string",
@@ -2248,6 +2290,8 @@
         "required": [
           "id",
           "issueId",
+          "sender",
+          "status",
           "title",
           "reason"
         ],
@@ -3770,6 +3814,33 @@
         ],
         "type": "object"
       },
+      "SessionAvatarStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "bindingId": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "unknown",
+              "running",
+              "idle",
+              "requires_action",
+              "offline"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "bindingId",
+          "state"
+        ],
+        "type": "object"
+      },
       "SessionBinding": {
         "additionalProperties": false,
         "properties": {
@@ -4028,6 +4099,9 @@
           "id": {
             "type": "string"
           },
+          "itemId": {
+            "type": "string"
+          },
           "replayed": {
             "type": "boolean"
           },
@@ -4093,6 +4167,64 @@
           "nextCursor",
           "syncedEventId",
           "observedAt"
+        ],
+        "type": "object"
+      },
+      "SessionWorkspaceEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "activityAt": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issueId": {
+            "type": "string"
+          },
+          "issueTitle": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "ownerId": {
+            "type": "string"
+          },
+          "ownerTitle": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionUid": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "ownerId",
+          "ownerTitle",
+          "issueId",
+          "issueTitle",
+          "namespace",
+          "name",
+          "state",
+          "current",
+          "activityAt"
         ],
         "type": "object"
       },
@@ -5258,6 +5390,18 @@
           "routing": {
             "additionalProperties": false,
             "properties": {
+              "origin": {
+                "description": "Sender of the effective routed event, when known.",
+                "enum": [
+                  "core",
+                  "router"
+                ],
+                "type": "string"
+              },
+              "requestStatus": {
+                "description": "Internal Event delivery status for the pending round's route request, not the routing result.",
+                "type": "string"
+              },
               "round": {
                 "type": "integer"
               },
@@ -8410,6 +8554,115 @@
         ]
       }
     },
+    "/apis/core/v1/session-avatar-statuses": {
+      "get": {
+        "operationId": "listSessionAvatarStatuses",
+        "parameters": [
+          {
+            "description": "Repeat for each reference: router, issue/\u003cowner ID\u003e, ticket/\u003cowner ID\u003e, or binding/\u003cexact ID\u003e",
+            "explode": true,
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionAvatarStatus"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreHTTPError"
+                }
+              }
+            },
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read work status for visible Session avatars, without waking Sessions",
+        "tags": [
+          "Core"
+        ]
+      },
+      "head": {
+        "operationId": "listSessionAvatarStatusesHead",
+        "parameters": [
+          {
+            "description": "Repeat for each reference: router, issue/\u003cowner ID\u003e, ticket/\u003cowner ID\u003e, or binding/\u003cexact ID\u003e",
+            "explode": true,
+            "in": "query",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource query succeeded"
+          },
+          "400": {
+            "description": "Invalid query, filter, path parameter or cursor"
+          },
+          "403": {
+            "description": "Request is outside the trusted Host or Origin boundary"
+          },
+          "503": {
+            "description": "Resource query unavailable"
+          }
+        },
+        "summary": "Read work status for visible Session avatars, without waking Sessions",
+        "tags": [
+          "Core"
+        ]
+      }
+    },
     "/apis/core/v1/session-bindings": {
       "get": {
         "operationId": "listSessionBindings",
@@ -8426,9 +8679,33 @@
             }
           },
           {
-            "description": "Filter Session Bindings owned by a Ticket",
+            "description": "Filter Session Bindings owned by a Ticket in the default view",
             "in": "query",
             "name": "ticketId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace for activity-ordered Session summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter the workspace view by router, issue, or ticket",
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search Session or owner names and IDs in the workspace view",
+            "in": "query",
+            "name": "search",
             "schema": {
               "type": "string"
             }
@@ -8475,21 +8752,42 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "properties": {
-                    "items": {
-                      "items": {
-                        "$ref": "#/components/schemas/BindingReadProjection"
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/BindingReadProjection"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
                       },
-                      "type": "array"
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
                     },
-                    "nextCursor": {
-                      "type": "string"
+                    {
+                      "properties": {
+                        "items": {
+                          "items": {
+                            "$ref": "#/components/schemas/SessionWorkspaceEntry"
+                          },
+                          "type": "array"
+                        },
+                        "nextCursor": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "items"
+                      ],
+                      "type": "object"
                     }
-                  },
-                  "required": [
-                    "items"
-                  ],
-                  "type": "object"
+                  ]
                 }
               }
             },
@@ -8546,9 +8844,33 @@
             }
           },
           {
-            "description": "Filter Session Bindings owned by a Ticket",
+            "description": "Filter Session Bindings owned by a Ticket in the default view",
             "in": "query",
             "name": "ticketId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace for activity-ordered Session summaries",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter the workspace view by router, issue, or ticket",
+            "in": "query",
+            "name": "role",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Search Session or owner names and IDs in the workspace view",
+            "in": "query",
+            "name": "search",
             "schema": {
               "type": "string"
             }
@@ -8623,6 +8945,14 @@
             }
           },
           {
+            "description": "Use workspace for Session ownership and activity",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "in": "path",
             "name": "bindingId",
             "required": true,
@@ -8636,7 +8966,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BindingReadProjection"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BindingReadProjection"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SessionWorkspaceEntry"
+                    }
+                  ]
                 }
               }
             },
@@ -8697,6 +9034,14 @@
             "name": "trace",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Use workspace for Session ownership and activity",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -9025,6 +9370,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Use workspace to require history attributable to this binding generation",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9102,6 +9471,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Use workspace to require history attributable to this binding generation",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9136,6 +9529,30 @@
             "in": "path",
             "name": "bindingId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace to observe only the current Router binding",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
             "schema": {
               "type": "string"
             }
@@ -9210,6 +9627,30 @@
             "in": "path",
             "name": "bindingId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Use workspace to observe only the current Router binding",
+            "in": "query",
+            "name": "view",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session ID for the workspace view",
+            "in": "query",
+            "name": "sessionId",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Expected MASS Session UID for the workspace view",
+            "in": "query",
+            "name": "sessionUid",
             "schema": {
               "type": "string"
             }
@@ -11257,6 +11698,14 @@
             }
           },
           {
+            "description": "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor",
+            "in": "query",
+            "name": "includeDirect",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Exact Source in the default view. Requires Operator access",
             "in": "query",
             "name": "source",
@@ -11480,6 +11929,14 @@
             "name": "messageId",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor",
+            "in": "query",
+            "name": "includeDirect",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

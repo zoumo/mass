@@ -155,9 +155,22 @@ or `updatedAt`.
 
 ### Session chat
 
-Issue and Ticket avatars open their current Session; anyone able to
-reach Superagent Web can use Session chat. Core verifies the current binding and
-MASS Session identity through its configured MASS client on each request.
+`/console/sessions?id={bindingId}` opens one Session Binding. Web lists bindings
+with `GET /apis/core/v1/session-bindings?view=workspace`. The list orders Core
+activity newest first and accepts `role`, `search`, `limit`, and `cursor`.
+`GET /apis/core/v1/session-bindings/{bindingId}?view=workspace` returns the
+selected binding and its owner independently of the list filters.
+
+For read-only history, use `/history?view=workspace` under the binding and
+include its `sessionId` and `sessionUid`. Core returns a text projection of
+the verified Session events. If a newer binding reused the same MASS Session,
+Core does not expose that shared history as the older binding's transcript.
+`/live?view=workspace` accepts the same identity fields and streams only the
+current Router binding. Neither read starts or resumes a Session.
+
+Anyone able to reach Superagent Web can control the current Issue or Ticket
+Session through chat. Core verifies the current binding and MASS Session
+identity through its configured MASS client on each request.
 
 | Method | Path suffix under `/apis/core/v1/session-bindings/{bindingId}` | Result |
 | --- | --- | --- |
@@ -274,7 +287,8 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
   activity sorted by most recent qualifying event time and Message ID descending,
   and exposes source event ID, routing state, target event IDs, and reason
   previews (ignored Messages have no persisted ignore reason or decision
-  timestamp).
+  timestamp). For a single `messageId` lookup without a cursor, set
+  `includeDirect=true` to include Core direct routing.
 - **Host, Origin, and caching**: `Host` must match the local listener or
   configured `listen` hostname and port; `readAllowedHosts` adds exact `Host`
   entries (DNS, IPv4, or bracketed IPv6, with port when sent) for `GET`/`HEAD`

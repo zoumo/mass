@@ -13,8 +13,8 @@ func TestGitHubDiscussionThreadUsesCanonicalObjectURL(t *testing.T) {
 	require.Equal(t, 42, number)
 	require.Equal(t, "https://github.com/demo/project/pull/42", thread)
 
-	number, thread, err = githubDiscussionThreadID("https://github.com/Demo/Project/issues/42#issuecomment-123", repo, "issue_comment", 123)
+	number, thread, err = githubDiscussionThreadID("https://github.com/Demo/Project/issues/42?notification_referrer_id=456#issuecomment-123", repo, "issue_comment", 123)
 	require.NoError(t, err)
 	require.Equal(t, 42, number)
-	require.Equal(t, "github:https%3A%2F%2Fgithub.com%2Fdemo%2Fproject%2Fissues%2F42", thread)
+	require.Equal(t, "https://github.com/demo/project/issues/42", thread)
 }

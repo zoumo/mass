@@ -304,7 +304,7 @@ func githubDiscussionThreadID(raw, repo, kind string, nativeID int64) (int, stri
 		return number, githubObjectURL(repo, "pull", number), nil
 	}
 	if parts[2] == "issues" && kind == "issue_comment" && u.Fragment == "issuecomment-"+suffix {
-		return number, githubIssueThreadID(githubObjectURL(repo, "issues", number)), nil
+		return number, githubObjectURL(repo, "issues", number), nil
 	}
 	return 0, "", errors.New("github_invalid_discussion_thread")
 }
