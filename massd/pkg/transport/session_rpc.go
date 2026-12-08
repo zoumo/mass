@@ -94,6 +94,7 @@ type historyQueryRPC struct {
 	Types json.RawMessage `json:"types"`
 	After json.RawMessage `json:"after"`
 	Limit json.RawMessage `json:"limit"`
+	Order json.RawMessage `json:"order"`
 }
 type sessionSetConfigRPCParams struct {
 	Session json.RawMessage `json:"session"`
@@ -676,7 +677,11 @@ func decodeSessionHistory(raw *json.RawMessage) (resource.SessionRef, store.Hist
 	if err != nil || limit != nil && *limit < 1 {
 		return resource.SessionRef{}, store.HistoryQuery{}, errInvalidRPCParams
 	}
-	query := store.HistoryQuery{After: after}
+	order, err := decodeOptionalString(wire.Order, false)
+	if err != nil || order != "" && order != store.HistoryOrderAsc && order != store.HistoryOrderDesc {
+		return resource.SessionRef{}, store.HistoryQuery{}, errInvalidRPCParams
+	}
+	query := store.HistoryQuery{After: after, Order: order}
 	if types != nil {
 		for _, kind := range *types {
 			if !events.ValidType(kind) {

@@ -33,7 +33,7 @@ getSyncProgress 返回 syncedEventId，即最后同步、持久保存且可读�
 
 append 成功表示本批全部事件已经可持久读取，返回当前 syncedEventId；不承诺调用时长或整批事务。失败或结果未知时不能假定整批未写入；调用方保留原事件和 eventId，重试仍使用相同 ID。同步位置、校验与续接由 EventStore 隐藏，调用方无需先执行恢复操作或重新打开 Store。文件层批次提交边界、持久化屏障和故障恢复协议仍待设计。
 
-list 按[统一历史查询](../service/history.md#统一历史查询)返回 SessionEvent、可选 next 和本次读取视图的全 Session 同步进度。空页不能证明已追平上游。
+`list` 按[统一历史查询](../service/history.md#统一历史查询)返回事件页、可选 `next`、可选 `resumeAfter` 和全 Session 同步进度。事件页与已提交末尾来自同一个 SQLite 读事务。空页不能证明已追平上游。
 
 文件保存稳定读取顺序和恢复所需信息。SQLite 重建不能改变已有事件身份、历史顺序或同步位置；有效游标的解释不能仅依赖重建会变化的数据库行号。游标具体编码、生命周期和过期规则仍待定义。EventStore 不发布实时事件，不运行消费者，也不激活 Runtime。
 
