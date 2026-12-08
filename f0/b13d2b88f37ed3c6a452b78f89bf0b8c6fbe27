@@ -1,0 +1,93 @@
+superagent/pkg/core/roles.go
+  s_cb1a2c0dfb0a95::t_e26a1f65691b0d 210
+superagent/web/src/observe/message-path.css
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 43
+superagent/openapi.json
+  s_cb1a2c0dfb0a95::t_73a891e54cfe3d 2179-2181,2191-2221,2249,2253,2277-2282,2293-2294,3817-3843,5393-5404,8557-8663
+  s_cb1a2c0dfb0a95::t_722a505882c259 8664-8665
+superagent/web/tests/message-path.spec.ts
+  s_cb1a2c0dfb0a95::t_58c3d8bcee6519 133,145-147
+  s_cb1a2c0dfb0a95::t_6ea42ed0794b94 101,128-132,134-144,148-162
+  s_cb1a2c0dfb0a95::t_3802342426d111 2
+  s_cb1a2c0dfb0a95::t_777ca5ea993593 163-164
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_cb1a2c0dfb0a95::t_521ef2492b5668 2,6,13
+superagent/web/src/observe/IssueConversation.tsx
+  s_cb1a2c0dfb0a95::t_815b4ffcceaac8 4,327-328
+  s_cb1a2c0dfb0a95::t_fbbd7e8005fe2c 8-9,80-96,100,132-133,139-140,143,179,256,259-261,272,277,289,292-294,444
+superagent/web/src/workbench.ts
+  s_cb1a2c0dfb0a95::t_a8318796d456f0 38,71-84
+  s_21cdd8759387b8::t_4ee64b02e2f669 85
+superagent/web/src/observe/ConversationCard.tsx
+  s_cb1a2c0dfb0a95::t_bbf84475d7a995 1-2,5-6,13-15
+  s_cb1a2c0dfb0a95::t_fbbd7e8005fe2c 12
+  s_cb1a2c0dfb0a95::t_521ef2492b5668 9,11,16-19
+superagent/pkg/core/observer_routing.go
+  s_cb1a2c0dfb0a95::t_e26a1f65691b0d 1-16
+superagent/web/src/observe/MessagePath.tsx
+  s_cb1a2c0dfb0a95::t_a8318796d456f0 3,11,25,52,117-119,122-123,157,174
+superagent/pkg/core/observer_sessions.go
+  s_cb1a2c0dfb0a95::t_e26a1f65691b0d 27-33,41
+superagent/pkg/core/http_message_contract.go
+  s_cb1a2c0dfb0a95::t_a8318796d456f0 81-82,94,98,109-110
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 83-84
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_cb1a2c0dfb0a95::t_bbf84475d7a995 2,7,28,58,66
+superagent/pkg/core/http_session_binding.go
+  s_cb1a2c0dfb0a95::t_9cc0148deb0ac0 14-28
+superagent/pkg/core/observer_router.go
+  s_cb1a2c0dfb0a95::t_e26a1f65691b0d 19,26,28,32
+  s_cb1a2c0dfb0a95::t_a8318796d456f0 16,59,61
+superagent/pkg/core/observer_session_status.go
+  s_cb1a2c0dfb0a95::t_9cc0148deb0ac0 1-6,8-32,34-68,72-158
+  s_cb1a2c0dfb0a95::t_e26a1f65691b0d 33
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 7,69-71
+superagent/web/src/observe/session-avatar.css
+  s_cb1a2c0dfb0a95::t_bbf84475d7a995 1-24
+superagent/web/src/observe/RouterView.tsx
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 96
+  s_cb1a2c0dfb0a95::t_815b4ffcceaac8 6,12-13,15,67,79-81,100-103,106-109,116-121,129-130,136-138,140,142-145
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_cb1a2c0dfb0a95::t_d5c81c958461d9 5,7,9,20,23-26,113-146
+superagent/web/tests/issue-conversation.spec.ts
+  s_cb1a2c0dfb0a95::t_6ea42ed0794b94 1,10,12-20,41-44,128-132,138-145,149-152,154-169
+  s_cb1a2c0dfb0a95::t_58c3d8bcee6519 101,153
+superagent/web/src/observe/SessionAvatar.tsx
+  s_cb1a2c0dfb0a95::t_bbf84475d7a995 1-28,34-50,52-75
+  s_cb1a2c0dfb0a95::t_3802342426d111 29-33,51
+superagent/web/src/observe/conversation-card.css
+  s_cb1a2c0dfb0a95::t_815b4ffcceaac8 2-6,106,123
+superagent/web/tests/sessions-workspace.spec.ts
+  s_cb1a2c0dfb0a95::t_3802342426d111 67-148
+superagent/web/tests/router-messages.spec.ts
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 64-68
+superagent/web/src/observe/perspective-flow.css
+  s_cb1a2c0dfb0a95::t_d3a134c6b99452 13
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_cb1a2c0dfb0a95::t_d5c81c958461d9 37,47-49,126-127,192-204
+  s_21cdd8759387b8::t_853592a952f296 205-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f0b13d2b88f37ed3c6a452b78f89bf0b8c6fbe27",
+  "prompts": {},
+  "sessions": {
+    "s_21cdd8759387b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ca-789f-7223-99d2-77c1c61d48dd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_cb1a2c0dfb0a95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ee-d5f5-7772-b0c2-6ec878621b44",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
