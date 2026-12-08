@@ -85,11 +85,17 @@ export function messageTitle(row: WorkbenchRow) {
  return characters.length > 88 ? characters.slice(0, 87).join('').trimEnd() + '…' : subject
 }
 
-export function messageBody(row: WorkbenchRow) {
+export function messageText(row: WorkbenchRow) {
  if (!Array.isArray(row.content)) return row.text || ''
  const blocks = row.content as { type: string; text?: string }[]
- const text = blocks.filter(block => block.type === 'text').map(block => block.text || '').join('\n')
+ return blocks.filter(block => block.type === 'text').map(block => block.text || '').join('\n')
+}
+
+export function messageBody(row: WorkbenchRow) {
+ const text = messageText(row)
+ if (!Array.isArray(row.content)) return text
  if (text.trim()) return text
+ const blocks = row.content as { type: string }[]
  const types = [...new Set(blocks.map(block => block.type))]
  return types.length ? '[' + types.join(',') + ']' : ''
 }

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { audit, fixtureOrigin, routing } from './endpoints.mjs'
+import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
 test.use({ baseURL: routing })
 
@@ -8,6 +9,14 @@ const routed = 'Original input observer-routing'
 const direct = 'Synthetic PR review arrived.'
 
 test('reads distinct Router and Core ingress with their own Thread and source links', async ({ page }) => {
+  const original = routed + '\n\n' + markdownFixture
+  const imageRequests = await trackMarkdownImages(page)
+  await page.route('**/apis/core/v1/trigger-messages/*', async route => {
+    const response = await route.fetch()
+    const record = await response.json()
+    if (record.content?.[0]?.text !== routed) return route.fulfill({ response })
+    return route.fulfill({ response, json: { ...record, content: [{ type: 'text', text: original }] } })
+  })
   await page.goto('/console/message')
   await page.getByRole('link', { name: 'Issue 会话', exact: true }).click()
   const issues = page.getByRole('complementary', { name: 'Issues', exact: true })
@@ -27,6 +36,16 @@ test('reads distinct Router and Core ingress with their own Thread and source li
   await router.getByRole('link', { name: new RegExp(routed) }).click()
   const details = page.getByRole('complementary', { name: '消息详情' })
   await expect(details.getByText(routed, { exact: true })).toBeVisible()
+  const rendered = details.locator('.markdown-text')
+  await expectMarkdown(rendered)
+  await details.getByText('查看原文', { exact: true }).click()
+  await expect(rendered).toBeHidden()
+  const source = details.locator('pre.markdown-source')
+  await expect(source).toBeVisible()
+  await expect(source).toHaveJSProperty('textContent', original)
+  await details.getByText('查看原文', { exact: true }).click()
+  await expect(rendered).toBeVisible()
+  expect(imageRequests).toEqual([])
   await expect(details.getByText('independent requested work', { exact: true })).toBeVisible()
   await expect(details.getByRole('link', { name: '查看原始消息 →' })).toHaveAttribute('href', /\/console\/message\?id=/)
   await expect(details.getByRole('link', { name: '查看事件记录 →' })).toHaveAttribute('href', /view=internal-events&id=/)

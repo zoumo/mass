@@ -43,15 +43,6 @@
 .sc-speaker { display: flex; align-items: center; gap: 8px; color: #c0cedd; font-size: 12px; font-weight: 630 }
 .sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: #132a31; color: #8ddbd1 }
 .sc-response { font-size: 15px; line-height: 1.8; color: #e8eff9 }
-.sc-markdown > * + *, .sc-markdown + .sc-markdown { margin-block-start: .8em }
-.sc-markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 650; line-height: 1.35 }
-.sc-markdown :is(h1, h2) { font-size: 1.18em }
-.sc-markdown ul, .sc-markdown ol { padding-inline-start: 1.6em }
-.sc-markdown ul { list-style: disc }
-.sc-markdown ol { list-style: decimal }
-.sc-markdown li + li { margin-block-start: .3em }
-.sc-markdown :not(pre) > code { background: #192638; color: #c1e8e2; border-radius: 4px; padding: .13em .35em; font-size: .86em }
-.sc-markdown blockquote { border-inline-start: 2px solid #34465e; padding-inline-start: 12px; color: var(--muted) }
 .sc-activity { width: fit-content; max-width: 100%; color: var(--muted); font-size: 12px }
 .sc-activity[open] { width: 100% }
 .sc-activity > summary, .sc-step > summary { display: flex; align-items: center; gap: 7px; list-style: none; width: fit-content; max-width: 100%; color: inherit; min-height: 28px; border-radius: 6px }

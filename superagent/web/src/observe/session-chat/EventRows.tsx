@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import Markdown from 'react-markdown'
 import {
   Activity, ArrowRight, Bot, Brain, ChevronRight, CircleAlert, CircleCheck, Clock3, Gauge, Info, ListTree,
   MessageSquareDashed, Radio, ShieldQuestion, SlidersHorizontal, SquareTerminal, Terminal, UserRound, Workflow, type LucideIcon,
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
+import { MarkdownBody, MarkdownText } from '../StructuredContent'
 import { conversationRows, eventLabels, list, record, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
@@ -124,7 +124,9 @@ function safeURL(value: unknown) {
   }
 }
 
-function Content({ value, markdown = false, appendText = false }: { value: unknown; markdown?: boolean; appendText?: boolean }) {
+function Content({ value, textMode = 'plain', appendText = false }: {
+  value: unknown; textMode?: 'plain' | 'markdown' | 'message'; appendText?: boolean
+}) {
   const blocks: Record<string, unknown>[] = []
   for (const block of list(value)) {
     const previous = blocks.at(-1)
@@ -136,10 +138,12 @@ function Content({ value, markdown = false, appendText = false }: { value: unkno
   }
   return blocks.map((block, index) => {
     const mimeType = text(block.mimeType)
-    if (block.type === 'text' && markdown) return <div className="sc-markdown" key={index}>
-      <Markdown skipHtml disallowedElements={['img']} unwrapDisallowed>{text(block.text)}</Markdown>
-    </div>
-    if (block.type === 'text') return <span className="sc-text" key={index}>{text(block.text)}</span>
+    if (block.type === 'text') {
+      const body = text(block.text)
+      if (textMode === 'message') return <MarkdownBody key={index} text={body}/>
+      if (textMode === 'markdown') return <MarkdownText key={index} text={body}/>
+      return <span className="sc-text" key={index}>{body}</span>
+    }
     if (block.type === 'image' && imageTypes.includes(mimeType)) return <img key={index} alt="消息图片" src={`data:${mimeType};base64,${text(block.data)}`} />
     if (block.type === 'audio' && audioTypes.includes(mimeType)) return <audio key={index} controls preload="none" src={`data:${mimeType};base64,${text(block.data)}`} />
     if (block.type === 'resource_link') {
@@ -368,10 +372,10 @@ function transcript(events: SessionEvent[]) {
   return turns
 }
 
-function MessageContent({ group }: { group: SessionEvent[] }) {
+function MessageContent({ group, thinking = false }: { group: SessionEvent[]; thinking?: boolean }) {
   const complete = group.filter(event => !event.type.endsWith('_chunk')).at(-1)
   const content = complete ? complete.payload.content : group.flatMap(event => list(event.payload.content))
-  return <Content value={content} appendText={!complete} markdown/>
+  return <Content value={content} appendText={!complete} textMode={thinking ? 'markdown' : 'message'}/>
 }
 
 function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
@@ -384,7 +388,7 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
         const first = group[0]
         if (first.type.startsWith('agent.thinking')) return <details key={first.eventId} className="sc-step">
           <summary><ChevronRight size={13} className="sc-chevron"/><Brain size={15}/>思考过程</summary>
-          <div className="sc-step-body"><MessageContent group={group}/></div>
+          <div className="sc-step-body"><MessageContent group={group} thinking/></div>
         </details>
         const { tool, title, status, details } = toolActivity(group)
         return <details key={first.eventId} className="sc-step">
@@ -409,7 +413,7 @@ export function Conversation({ events, running, ...reply }: ReplyProps & { event
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
         {turn.prompt && <div className="sc-prompt">
           <span className="sr-only">用户</span>
-          <Content value={turn.prompt.payload.content}/>
+          <Content value={turn.prompt.payload.content} textMode="message"/>
         </div>}
         {turn.parts.length > 0 && <div className="sc-reply">
           <div className="sc-speaker"><span><Bot size={15}/></span> Agent</div>
