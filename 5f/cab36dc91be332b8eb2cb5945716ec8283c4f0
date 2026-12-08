@@ -1,0 +1,37 @@
+superagent/docs/role-mcp.md
+  s_21cdd8759387b8::t_7365cf83ca07da 418-420
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_21cdd8759387b8::t_f4234fadf8a751 164-237
+  s_21cdd8759387b8::t_96c9ec461de3cd 8,101-103
+  s_21cdd8759387b8::t_00331f3b76a4b1 77-100,104-113,115-125
+  s_21cdd8759387b8::t_83df46954bee90 114
+superagent/pkg/core/internal_event_dispatch.go
+  s_21cdd8759387b8::t_bae7d6c926ac00 42-50
+superagent/pkg/core/execution.go
+  s_21cdd8759387b8::t_ad06dec2194b64 682-683,685,698-702,706
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5fcab36dc91be332b8eb2cb5945716ec8283c4f0",
+  "prompts": {},
+  "sessions": {
+    "s_21cdd8759387b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ca-789f-7223-99d2-77c1c61d48dd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00331f3b76a4b1": 9,
+    "t_7365cf83ca07da": 9,
+    "t_83df46954bee90": 9,
+    "t_96c9ec461de3cd": 9,
+    "t_ad06dec2194b64": 9,
+    "t_bae7d6c926ac00": 9,
+    "t_f4234fadf8a751": 9
+  }
+}
