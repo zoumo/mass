@@ -11698,6 +11698,14 @@
             }
           },
           {
+            "description": "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor",
+            "in": "query",
+            "name": "includeDirect",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Exact Source in the default view. Requires Operator access",
             "in": "query",
             "name": "source",
@@ -11921,6 +11929,14 @@
             "name": "messageId",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor",
+            "in": "query",
+            "name": "includeDirect",
+            "schema": {
+              "type": "boolean"
             }
           },
           {

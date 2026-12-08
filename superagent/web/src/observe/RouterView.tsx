@@ -158,7 +158,7 @@ export default function RouterView({ query }: ViewProps) {
   const path = 'messages?view=router&limit=' + limit
   const list = usePages<RouterMessage>(path)
   const onPage = list.data?.find(row => row.id === selected)
-  const selectedRecord = useRecord<Page<RouterMessage>>(selected && (list.data || list.error) && !onPage ? 'messages?view=router&messageId=' + encodeURIComponent(selected) : '')
+  const selectedRecord = useRecord<Page<RouterMessage>>(selected && (list.data || list.error) && !onPage ? 'messages?view=router&includeDirect=true&messageId=' + encodeURIComponent(selected) : '')
   const scroll = useRef<HTMLDivElement>(null)
   const restored = useRef('')
   useLayoutEffect(() => {
