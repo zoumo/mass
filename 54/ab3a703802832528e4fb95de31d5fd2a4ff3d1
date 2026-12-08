@@ -1,0 +1,63 @@
+go.mod
+  s_fc900ba3d25bf5::t_84240032511448 25,38
+go.sum
+  s_fc900ba3d25bf5::t_9d4fe5d9fa506e 156-157
+internal/recordingtest/behavior.go
+  s_fc900ba3d25bf5::t_3ad8fba23064ae 123-125,128,142,144
+internal/recordingtest/behavior_artifact.go
+  s_fc900ba3d25bf5::t_f858521e9c87fe 70-87,89-91,93-97,201,226,413
+internal/recordingtest/behavior_test.go
+  s_fc900ba3d25bf5::t_cbea23f1ce3b17 107-137,218
+internal/recordingtest/claude.go
+  s_fc900ba3d25bf5::t_5d844779a57a64 113,137
+internal/recordingtest/codex.go
+  s_fc900ba3d25bf5::t_94ff8465e59a66 106,137-142,145,147,153-155,158-159,161-162,251,286,1077-1078,1089,1315,1579,1586,1661,1668
+internal/recordingtest/diagnosis.go
+  s_fc900ba3d25bf5::t_3f7ac2580612ff 20-21,94,102,447-455
+internal/recordingtest/replay_peer_test.go
+  s_fc900ba3d25bf5::t_d6d787fd5f23fc 16-17,47,56,70
+internal/recordingtest/versions.go
+  s_fc900ba3d25bf5::t_3961ec5fa7a69d 3-14,30-74
+internal/recordingtest/versions_test.go
+  s_fc900ba3d25bf5::t_844e262ada68f7 1-47
+internal/testpeer/sdk.go
+  s_fc900ba3d25bf5::t_d1fdee17affb32 1-32
+massd/docs/recording.md
+  s_fc900ba3d25bf5::t_00602c0dab2f59 86-90
+massd/examples/sdkprobe/probe_test.go
+  s_fc900ba3d25bf5::t_e4e5404272f17f 37-42,47-48
+massd/pkg/runtime/codex/driver.go
+  s_fc900ba3d25bf5::t_fd239c7c0012b4 330-336
+massd/pkg/service/lifecycle.go
+  s_fc900ba3d25bf5::t_92f9c7accd04b6 9-10,466-478,482-484,489-492,496,513,518,520-521,589,596,598,620-622,624,627-648,677-679,694-695,732,734,736-737,750,792,796-798,802
+massd/pkg/service/opening.go
+  s_fc900ba3d25bf5::t_10161a34a23688 40-43,211-219
+massd/pkg/service/resume_internal_test.go
+  s_fc900ba3d25bf5::t_7650252c5716b3 1-157
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_fc900ba3d25bf5::t_8e1d5d8b17d98a 1-291
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_fc900ba3d25bf5::t_e4fd61d6c111e8 68-80,196-201,261-269
+superagent/pkg/core/issue_session_recovery_test.go
+  s_fc900ba3d25bf5::t_c4fa6d571c983f 75
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_fc900ba3d25bf5::t_a923aaeaa0ad6b 58,199-204
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_fc900ba3d25bf5::t_e3080400a0ee23 211,233-236,280-285,351-359,366-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54ab3a703802832528e4fb95de31d5fd2a4ff3d1",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
