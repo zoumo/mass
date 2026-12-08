@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -200,24 +201,38 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 		return runtime.Input{}
 	}
 	batch := inputWithEvent(router.SessionID, first.EventID)
-	batchEvents := decodeInternalBatch(t, nativeSubmitCall{text: batch.Content[0].Text.Text})
+	require.Len(t, batch.Content, 1)
+	batchText := batch.Content[0].Text.Text
+	batchEvents := decodeInternalBatch(t, nativeSubmitCall{text: batchText})
 	require.GreaterOrEqual(t, len(batchEvents), 3)
-	require.Equal(t, first.EventID, batchEvents[0].ID)
-	require.Equal(t, []corefixture.AttachedMessage{{MessageID: first.MessageID, BlockCount: 2}}, batchEvents[0].MessageContent)
-	require.Equal(t, second.EventID, batchEvents[1].ID)
-	require.Equal(t, []corefixture.AttachedMessage{{MessageID: second.MessageID, BlockCount: 1}}, batchEvents[1].MessageContent)
-	require.Equal(t, large.EventID, batchEvents[2].ID)
-	require.Empty(t, batchEvents[2].MessageContent)
-	require.Equal(t, firstInput.Message.Content, batch.Content[1:3])
-	require.Equal(t, secondInput.Message.Content, batch.Content[3:4])
-	require.NotContains(t, batch.Content[0].Text.Text, "replyTarget")
+	for index, receipt := range []core.Receipt{first, second, large} {
+		event := batchEvents[index]
+		require.Equal(t, receipt.EventID, event.ID)
+		require.Equal(t, "route_request", event.Kind)
+		require.Len(t, event.Refs, 1)
+		require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, receipt.MessageID), string(event.Refs[0]))
+	}
+	firstBody := "> 来源 · custom\n>\n> " + firstInput.Message.Content[0].Text.Text + "\n> " + attachment.ResourceLink.URI + "\n"
+	require.Contains(t, batchText, "\n## 消息 1\n\n"+firstBody)
+	require.Contains(t, batchText, "\n## 消息 2\n\n> 来源 · github\n>\n> "+secondInput.Message.Content[0].Text.Text+"\n")
+	require.NotContains(t, batchText, "\n## 消息 3\n")
+	require.NotContains(t, batchText, `"messageContent":`)
+	require.NotContains(t, batchText, `"attachments":`)
+	require.NotContains(t, batchText, "replyTarget")
+	require.NotContains(t, batchText, `"checkReplyRequired":`)
 	routed := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("first-issue", []string{first.MessageID}, f.Dir))
 	issueID := routed.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
 	routedID := corefixture.WaitDelivered(t, p, first.MessageID, "issue", issueID)
 	issueInput := inputWithEvent(issue.SessionID, routedID)
-	require.Equal(t, firstInput.Message.Content, issueInput.Content[1:])
+	require.Len(t, issueInput.Content, 1)
+	issueText := issueInput.Content[0].Text.Text
+	issueEvent := decodeInternalBatch(t, nativeSubmitCall{text: issueText}, routedID)[0]
+	require.Equal(t, "routed_message", issueEvent.Kind)
+	require.Len(t, issueEvent.Refs, 1)
+	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, first.MessageID), string(issueEvent.Refs[0]))
+	require.Contains(t, issueText, "\n## 消息 1\n\n"+firstBody)
 	ordinary := corefixture.RoleWork[core.Message](t, p, issueToken, "get_message", map[string]string{"messageId": first.MessageID})
 	require.Equal(t, firstInput.Message.Content, ordinary.Content)
 	require.Empty(t, ordinary.TriggerMeta)
@@ -233,9 +248,14 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	returnedID := readReturnID(t, returned)
 	corefixture.WaitRouteStatus(t, p, returnedID, "sent")
 	returnedBatch := inputWithEvent(router.SessionID, returnedID)
-	returnedEvent := decodeInternalBatch(t, nativeSubmitCall{text: returnedBatch.Content[0].Text.Text}, returnedID)[0]
-	require.Contains(t, returnedBatch.Content[0].Text.Text, `"round":2`)
-	require.Equal(t, []corefixture.AttachedMessage{{MessageID: follow.MessageID, BlockCount: 1}}, returnedEvent.MessageContent)
+	require.Len(t, returnedBatch.Content, 1)
+	returnedText := returnedBatch.Content[0].Text.Text
+	returnedEvent := decodeInternalBatch(t, nativeSubmitCall{text: returnedText}, returnedID)[0]
+	require.Contains(t, returnedText, `"round":2`)
+	require.Contains(t, returnedText, "\n## 消息 1\n\n> 来源 · dws\n>\n> A follow-on request.\n")
+	require.Len(t, returnedEvent.Refs, 2)
+	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, follow.MessageID), string(returnedEvent.Refs[0]))
+	require.JSONEq(t, fmt.Sprintf(`{"kind":"internal_event","id":%q}`, follow.EventID), string(returnedEvent.Refs[1]))
 	secondRoute := corefixture.NewRoute("second-issue", []string{follow.MessageID}, f.Dir)
 	secondRoute.Rounds[follow.MessageID] = 2
 	secondIssueID := corefixture.Decide(t, p, routerToken, secondRoute).Targets[0].IssueID
@@ -243,5 +263,5 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	multi := submit("antcode", newInput("multi", "multiple-subscriptions", events.Text("Multiple candidate Issues.")))
 	corefixture.WaitDelivered(t, p, multi.MessageID, "router", "")
 	require.Len(t, corefixture.RoutingEvents(t, p, multi.MessageID), 1)
-	t.Log("Core HTTP, scoped MCP, SQLite and MASS SendPrompt preserved typed blocks and exact Thread IDs across distinct Trigger sources")
+	t.Log("Core preserved typed blocks on readback and delivered Markdown to Sessions across distinct Trigger sources")
 }
