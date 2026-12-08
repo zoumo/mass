@@ -75,6 +75,15 @@ func internalBatchJSON(t *testing.T, text string) string {
 	return header
 }
 
+func readTicketBatchSnapshot(t *testing.T, text string) *core.Ticket {
+	t.Helper()
+	var batch struct {
+		Ticket *core.Ticket `json:"ticket"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, text)), &batch))
+	return batch.Ticket
+}
+
 func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []corefixture.InternalEvent {
 	t.Helper()
 	var batch struct {

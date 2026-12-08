@@ -45,10 +45,11 @@ type eventReference struct {
 }
 
 type eventMessageContent struct {
-	ID     string
-	Source string
-	Blocks []events.ContentBlock
-	size   int
+	ID            string
+	Source        string
+	Blocks        []events.ContentBlock
+	MaterialIndex int
+	size          int
 }
 
 type internalEvent struct {

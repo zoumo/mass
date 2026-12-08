@@ -405,7 +405,7 @@ lifecycle.
 
 ## Internal event dispatch
 
-New Router and Issue bindings receive Markdown in `Input.Content[0]`. The
+New Router, Issue, and Ticket bindings receive Markdown in `Input.Content[0]`. The
 fenced JSON header lists `events` in order. Read `kind` to select the action and
 deduplicate by `event_id`. If an event has `inline: true`, its quoted source
 content is under `## 消息 N`, where `N` is the one-based event position. Events
@@ -450,10 +450,20 @@ Bindings with the known legacy Role Prompt continue to receive bare JSON in the
 first block. Their `messageContent` entries list `messageId` and `blockCount`.
 Following blocks use event order and then `messageContent` order.
 
-Ticket Session startup and update events may inline the Ticket snapshot (goal,
-`goalRevision`, blockers, material references); `context_supplement` attaches
-only material Messages linked to that event. If `truncated` is true, call
-`get_internal_event` with `event_id` for the complete Agent view. See
+Ticket Session startup and update ask the Session to begin or continue work.
+Their header may include one bound `ticket` snapshot with the goal, revision,
+blockers, and material references. `context_supplement` adds only the materials
+linked to that event. A batch of supplements does not carry the snapshot.
+Structured `content` stays in the event JSON. `inlineMaterials` lists the
+one-based positions shown under `### 材料 N` in the event's Markdown section.
+For startup and update, look up each position in the header's `ticket.materials`.
+For a supplement, look it up in the event's `body.materials`. An attachment's
+`materialIndex` uses the same positions. A material with only an attachment
+does not have a Markdown subsection. `report_reminder` asks the Session to report
+work already performed without repeating it.
+
+If `truncated` is true, call `get_internal_event` with `event_id` for the
+complete Agent view. See
 [role instructions](../pkg/core/execution.go) for per-kind actions, and pass
 `event_id` as `triggerEventId` on supported mutations responding to an event.
 

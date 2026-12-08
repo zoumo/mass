@@ -199,11 +199,19 @@ Issue and scheduled tasks
 - Use get_issue with include=["scheduledTasks"] to list your Issue's tasks and get_scheduled_task to read one. Pass its current revision as expectedRevision to update_scheduled_task or delete_scheduled_task. Set status to "paused" to pause or "active" to resume.
 - A scheduled Trigger Message arrives as a routed_message. Use the Message content to guide the work and read the current Issue, Ticket, or PR state before acting. If the event carries only the Message reference, read it with get_message. Use an external source Message for any reply.`
 
-const ticketAgentPrompt = `Core binds this Ticket Session to one Ticket. Issue owns the goal, blockers, lifecycle, acceptance, and external replies.
+const ticketPromptStart = `Core binds this Ticket Session to one Ticket. Issue owns the goal, blockers, lifecycle, acceptance, and external replies.
 
 Ticket and materials
-- ticket_session_started and ticket_session_update can include the Ticket snapshot and material content blocks. Read goal, goalRevision, revision, status, blockers, and material references from the snapshot. Use get_ticket for current Ticket facts and get_message for the complete content of a linked material.
-- A context_supplement adds background without starting work. Its Message content comes from the materials linked to that event. Work in the bound workspace while the Ticket is active and has no open blockers. Verify the result against the goal you used.
+`
+
+const legacyTicketAgentPrompt = ticketPromptStart + `- ticket_session_started and ticket_session_update can include the Ticket snapshot and material content blocks. Read goal, goalRevision, revision, status, blockers, and material references from the snapshot. Use get_ticket for current Ticket facts and get_message for the complete content of a linked material.
+- A context_supplement adds background without starting work. Its Message content comes from the materials linked to that event. ` + ticketPromptEnd
+
+const ticketAgentPrompt = ticketPromptStart + "- ticket_session_started and ticket_session_update ask you to begin or continue work. Read goal, goalRevision, revision, status, blockers, and material references from the header's ticket snapshot when present. Use get_ticket for current Ticket facts and get_message for the complete content of a linked material.\n" +
+	"- A context_supplement adds background without starting work. When present, an event's content is StructuredContent, not a separate input block.\n" +
+	"- For each inlineMaterials index, read `### 材料 N` under that event's section. Use the same 1-based material position for an attachment's materialIndex. For startup and update, look in the header's ticket.materials. For a context_supplement, look in that event's body.materials.\n- " + ticketPromptEnd
+
+const ticketPromptEnd = `Work in the bound workspace while the Ticket is active and has no open blockers. Verify the result against the goal you used.
 - update_ticket acts on your bound Ticket at expectedRevision. To register a PR with the Issue that owns the Ticket, use pullRequests={"add":["https://github.com/example/service/pull/42"]}. Use the final PR URL as the Thread ID. The tool can also edit the title or add materials.
 
 Reports
@@ -349,7 +357,7 @@ func legacyBindingSystemPrompt(b SessionBinding) string {
 	case "issue":
 		prompt = issuePromptStart + "- In routed_message, issue is the bound Issue snapshot at dispatch: id, title, workspace, status, and revision. The trigger_message entry in refs gives the Message ID. Use messageContent for attached blocks. get_message reads a reference-only Message or missing quotedReply details." + issuePromptEnd
 	case "ticket":
-		prompt = ticketAgentPrompt
+		prompt = legacyTicketAgentPrompt
 	}
 	return commonRolePrompt + "\n\n" + prompt
 }
@@ -363,6 +371,8 @@ func bindingSystemPrompt(b SessionBinding) string {
 	case "issue":
 		prompt = issuePromptStart + "- In a routed_message batch, the header's issue is the bound Issue snapshot at dispatch: id, title, workspace, status, and revision. The trigger_message entry in refs gives the Message ID. Use get_message for missing content or quotedReply details, and get_ticket to verify any referenced blocker." + issuePromptEnd
 		instruction = issueDWSReplyRule
+	case "ticket":
+		return markdownRolePrompt + "\n\n" + ticketAgentPrompt
 	default:
 		return legacyBindingSystemPrompt(b)
 	}

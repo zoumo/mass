@@ -184,7 +184,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 				}
 				boundTicket = &ticket
 			}
-			err = view.loadInlineTicketContext(ctx, tx, boundTicket, maxViewBytes)
+			err = view.loadInlineTicketContext(ctx, tx, boundTicket, maxViewBytes, markdown)
 			ticketContext = view.ticket != nil || len(view.messageContent) != 0
 		}
 		if err != nil {
@@ -415,7 +415,7 @@ func (d *internalEvent) resolveReport(ctx context.Context, tx *sql.Tx, b Session
 	return true, nil
 }
 
-func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, maxBytes int) error {
+func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, maxBytes int, markdown *markdownInputBatch) error {
 	if d.Kind != contextSupplement {
 		// A durable startup still reaches the Ticket Session after a new blocker.
 		// Without an inline Ticket the Ticket Session must read the current state.
@@ -424,32 +424,65 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 		}
 		d.ticket = ticket
 	}
-	raw, err := d.MarshalAgentPromptJSON()
-	if err != nil {
-		return err
+	var remaining, renderedSize int
+	if markdown != nil {
+		candidate, err := markdown.renderEvent(*d)
+		if err != nil || !markdown.fits(candidate) {
+			return err
+		}
+		renderedSize = candidate.size
+	} else {
+		raw, err := d.MarshalAgentPromptJSON()
+		if err != nil {
+			return err
+		}
+		remaining = maxBytes - len(raw)
+		if remaining <= 0 {
+			return nil
+		}
 	}
-	remaining := maxBytes - len(raw)
-	if remaining <= 0 {
-		return nil
-	}
-	materials := make(map[string]struct{}, len(ticket.Materials))
+	materials := make(map[string]int, len(ticket.Materials))
 	ids := make([]string, 0, len(ticket.Materials))
-	for _, material := range ticket.Materials {
+	for index, material := range ticket.Materials {
 		if material.MessageID == "" {
 			continue
 		}
 		if _, exists := materials[material.MessageID]; !exists {
-			materials[material.MessageID] = struct{}{}
+			materials[material.MessageID] = index + 1
 			ids = append(ids, material.MessageID)
 		}
 	}
 	if d.Kind == contextSupplement {
 		ids = ids[:0]
-		for _, ref := range d.Refs {
-			if _, authorized := materials[ref.ID]; ref.Kind == messageRefKind && authorized {
-				ids = append(ids, ref.ID)
-				delete(materials, ref.ID)
+		if markdown == nil {
+			for _, ref := range d.Refs {
+				if _, authorized := materials[ref.ID]; ref.Kind == messageRefKind && authorized {
+					ids = append(ids, ref.ID)
+					delete(materials, ref.ID)
+				}
 			}
+		} else {
+			var body struct {
+				Materials []Material `json:"materials"`
+			}
+			if len(d.Body) != 0 {
+				if err := json.Unmarshal(d.Body, &body); err != nil {
+					return err
+				}
+			}
+			scoped := make(map[string]int, len(body.Materials))
+			for _, ref := range d.Refs {
+				if _, linked := materials[ref.ID]; linked && ref.Kind == messageRefKind {
+					scoped[ref.ID] = 0
+				}
+			}
+			for index, material := range body.Materials {
+				if position, linked := scoped[material.MessageID]; linked && position == 0 {
+					scoped[material.MessageID] = index + 1
+					ids = append(ids, material.MessageID)
+				}
+			}
+			materials = scoped
 		}
 	}
 	if len(ids) == 0 {
@@ -459,7 +492,7 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	if err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT m.id,m.body->'$.content'
+	rows, err := tx.QueryContext(ctx, `SELECT m.id,m.source,m.body->'$.content'
  FROM json_each(?) ref JOIN trigger_messages m ON m.id=ref.value
  WHERE length(CAST(m.body->'$.content' AS BLOB))<=?
  ORDER BY ref.key`, string(payload), inlineMessageBytes)
@@ -468,9 +501,9 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
+		var id, source string
 		var blocks []byte
-		if err := rows.Scan(&id, &blocks); err != nil {
+		if err := rows.Scan(&id, &source, &blocks); err != nil {
 			return err
 		}
 		before := len(d.messageContent)
@@ -480,7 +513,20 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 		if len(d.messageContent) == before {
 			continue
 		}
-		content := d.messageContent[before]
+		content := &d.messageContent[before]
+		if markdown != nil {
+			content.MaterialIndex, content.Source = materials[id], source
+			candidate, err := markdown.renderEvent(*d)
+			if err != nil {
+				return err
+			}
+			if markdown.fits(candidate) && candidate.size > renderedSize {
+				renderedSize = candidate.size
+			} else {
+				d.messageContent = d.messageContent[:before]
+			}
+			continue
+		}
 		ref, err := json.Marshal(content.reference())
 		if err != nil {
 			return err

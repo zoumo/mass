@@ -155,6 +155,8 @@ func TestTicketBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	call = peer.next(t, "thread/inject_items")
 	choiceEvent := decodeInternalBatch(t, call, choiceReceipt.NotificationEventID)[0]
 	require.Equal(t, &choices, choiceEvent.Content)
+	require.Nil(t, readTicketBatchSnapshot(t, call.text))
+	require.NotContains(t, call.text, "\n## 消息 ")
 	choiceLookup := map[string]string{"event_id": choiceReceipt.NotificationEventID}
 	require.Equal(t, &choices, mcpWork[corefixture.InternalEvent](t, ticket, "get_internal_event", choiceLookup).Content)
 	call.accept()
@@ -169,8 +171,11 @@ func TestTicketBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	materialsEvent := decodeInternalBatch(t, call, materialsReceipt.NotificationEventID)[0]
 	require.Nil(t, materialsEvent.Content)
 	require.JSONEq(t, `{"materials":[{"messageId":"`+source.MessageID+`"}]}`, string(materialsEvent.Body))
-	require.Equal(t, []corefixture.AttachedMessage{{MessageID: source.MessageID, BlockCount: 1}}, materialsEvent.MessageContent)
-	require.Equal(t, []nativeSubmitBlock{{Type: "input_text", Text: call.text}, {Type: "input_text", Text: "Original input changes-main"}}, call.blocks)
+	require.Empty(t, materialsEvent.MessageContent)
+	require.Nil(t, readTicketBatchSnapshot(t, call.text))
+	require.Contains(t, internalBatchJSON(t, call.text), `"inlineMaterials":[1]`)
+	require.Contains(t, call.text, "\n## 消息 1\n\n### 材料 1\n\n> 来源 · dws\n>\n> Original input changes-main\n")
+	require.Equal(t, []nativeSubmitBlock{{Type: "input_text", Text: call.text}}, call.blocks)
 	call.accept()
 	require.Empty(t, waitInternalEvent(t, f, materialsReceipt.NotificationEventID, "sent").Content)
 	a = materialsReceipt.Ticket
@@ -261,8 +266,10 @@ func TestTicketBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	require.Equal(t, ticketBinding.SessionID, continuedInput.session)
 	continuedEvent := decodeInternalBatch(t, continuedInput, continued.NotificationEventID)[0]
 	require.Equal(t, &continueCard, continuedEvent.Content)
-	var deliveredTicket core.Ticket
-	require.NoError(t, json.Unmarshal(continuedEvent.Ticket, &deliveredTicket))
+	require.Equal(t, 1, strings.Count(continuedInput.text, "**Continue reviewing the archive.**"))
+	require.Empty(t, continuedEvent.Ticket)
+	deliveredTicket := readTicketBatchSnapshot(t, continuedInput.text)
+	require.NotNil(t, deliveredTicket)
 	require.Equal(t, a.Requirements, deliveredTicket.Requirements)
 	require.Equal(t, a.RequirementsRevision, deliveredTicket.RequirementsRevision)
 	require.Equal(t, "active", deliveredTicket.Status)
@@ -327,6 +334,7 @@ func TestTicketBlockersAndRequirementsThroughNativeEvent(t *testing.T) {
 	require.Empty(t, wire.Body)
 	require.Empty(t, wire.Refs)
 	require.Empty(t, wire.Ticket)
+	require.Nil(t, readTicketBatchSnapshot(t, notice.text))
 	notice.accept()
 	corefixture.WaitWorkEvent(t, p, updated.NotificationEventID, "sent")
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 3)
