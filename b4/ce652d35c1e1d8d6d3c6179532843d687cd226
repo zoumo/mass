@@ -1,0 +1,55 @@
+superagent/web/src/observe/session-chat/demo.ts
+  s_ae8ecb939363ed::t_2c83eddf6d124a 75
+superagent/pkg/core/observer_sessions.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 121
+superagent/openapi.json
+  s_ae8ecb939363ed::t_2c83eddf6d124a 1015-1017,4161-4163,9200,9206-9217,9400-9411,9513-9521,9524
+  s_ae8ecb939363ed::t_57d9375c27c8dd 9522-9523
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 6,8,10,12,16,19-20,22,62,93-94,98,103-235
+  s_ae8ecb939363ed::t_240f8ef1d9d912 236
+superagent/pkg/core/observer_session.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 39-43,54-55,58-63,68,89-90,95,99-105,122-126,145-146,154-156,159,161-171
+superagent/pkg/core/session_chat.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 63,90-95,183,185-187
+superagent/web/tests/sessions-workspace.spec.ts
+  s_ae8ecb939363ed::t_2c83eddf6d124a 153,157-160,162,167-175,182-184,221,224-225,235
+superagent/web/src/observe/session-chat/protocol.ts
+  s_ae8ecb939363ed::t_2c83eddf6d124a 69-74,79,94-103,146-148,183-185,208,210,212-219,223,230-231,233,250-253
+superagent/pkg/core/http_session_binding.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 40
+superagent/web/src/observe/session-chat/session-chat.css
+  s_ae8ecb939363ed::t_2c83eddf6d124a 30,38
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_ae8ecb939363ed::t_2c83eddf6d124a 11,29,120-145,150-151,153-155
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_ae8ecb939363ed::t_2c83eddf6d124a 112
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_ae8ecb939363ed::t_2c83eddf6d124a 2,7,12,122-123,159,162,174-176,191-211,213-228,232-233,237-238,247,251-258,260-262,265-269,272,274-276,279,282-323,325-326,328-329,332-333,337-338,343,349-358,445,461-463
+superagent/web/tests/session-chat.spec.ts
+  s_ae8ecb939363ed::t_2c83eddf6d124a 15-16,18,20,22,26-30,34,37,39,43-82,100-101,138,224,256-273,276-329,331-334,336,338-339,342-344,346-373,375-400,403,406-451,468-469,503,506-508,518-520,564-565,568-569
+superagent/web/src/observe/session-chat/EventRows.tsx
+  s_ae8ecb939363ed::t_2c83eddf6d124a 8,326,365,385-387,391-395,399-401,420,427,429-430,433,437
+superagent/API.md
+  s_ae8ecb939363ed::t_2c83eddf6d124a 177,181-189
+  s_ae8ecb939363ed::t_332a20be6bbb4f 190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4ce652d35c1e1d8d6d3c6179532843d687cd226",
+  "prompts": {},
+  "sessions": {
+    "s_ae8ecb939363ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cf-94e8-7291-b6ba-0201072ecd63",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2c83eddf6d124a": 5
+  }
+}
