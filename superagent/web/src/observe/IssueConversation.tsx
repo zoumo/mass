@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, Hash, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, eventStatusLabel, messageBody, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
+import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
 import CopyLink from './CopyLink'
-import StructuredContent, { type StructuredBody } from './StructuredContent'
+import StructuredContent, { MarkdownBody, type StructuredBody } from './StructuredContent'
 import { ObjectAvatar, ConversationCard, type Participant } from './ConversationCard'
 import { observerHome, navigate, reportPath, reportHref, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
@@ -294,7 +294,9 @@ function IngressDetails({ event }: { event: IngressEvent }) {
   return <>
     {[internalEvent, message].map((result, i) => result.error && <ReadError key={i} error={result.error} stale={!!result.data}/>)}
     <section className="conversation-section">
-      <h3>{labels[event.kind]}</h3><p className="conversation-original">{message.data && messageBody(message.data) || event.summary || event.messageId}</p>
+      <h3>{labels[event.kind]}</h3>
+      {message.data ? <MarkdownBody text={messageText(message.data)} fallback={messageBody(message.data) || event.summary || event.messageId}/>
+        : <p className="conversation-original">{event.summary || event.messageId}</p>}
     </section>
     <section className="conversation-section">
       <dl>
