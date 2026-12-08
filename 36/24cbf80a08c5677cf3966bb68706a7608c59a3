@@ -1,0 +1,19 @@
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_fc900ba3d25bf5::t_f98a691b1edc5a 76,78,92-119,128-133,156-161,240-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3624cbf80a08c5677cf3966bb68706a7608c59a3",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
