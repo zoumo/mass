@@ -1,0 +1,49 @@
+superagent/tests/componentintegration/core/work_reminder_process_test.go
+  s_fc900ba3d25bf5::t_3001c2d011da57 91-92
+superagent/tests/componentintegration/core/work_changes_process_test.go
+  s_fc900ba3d25bf5::t_3001c2d011da57 158-159,174-178,269-272,337
+superagent/tests/componentintegration/core/ticket_material_process_test.go
+  s_fc900ba3d25bf5::t_3faea25ebccd2d 19,41-44,77,86,90,92,94,96,98-99,103-110,125,127-129,134,136,138-144,146,156
+superagent/pkg/core/internal_event_markdown.go
+  s_fc900ba3d25bf5::t_e330018f1511e6 29,35,43-45,54,90-92,114-123,138,156-158,162-168,183-185
+  s_fc900ba3d25bf5::t_63db9c3b23d729 50-51,53
+superagent/docs/role-mcp.md
+  s_fc900ba3d25bf5::t_729fa8ee317f7c 408,453-466
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_fc900ba3d25bf5::t_1c5ec500e1757f 52,219
+  s_fc900ba3d25bf5::t_5bcd87ec0ac646 138-148
+  s_fc900ba3d25bf5::t_e832008ff01507 28,114-117,304-308
+superagent/tests/componentintegration/core/ticket_markdown_process_test.go
+  s_fc900ba3d25bf5::t_1c5ec500e1757f 1-50,52-53,55,57-139,141-143,145-156,159-163
+  s_fc900ba3d25bf5::t_e832008ff01507 140,157-158
+  s_fc900ba3d25bf5::t_1afbc35c945976 51,54,56,144
+superagent/tests/componentintegration/core/work_process_test.go
+  s_fc900ba3d25bf5::t_3001c2d011da57 282-286,294-295
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_fc900ba3d25bf5::t_3001c2d011da57 78-86
+superagent/pkg/core/internal_event_dispatch.go
+  s_fc900ba3d25bf5::t_e330018f1511e6 187,418,427-442,444,446,451,457-462,464-485,495,504,506,516-527,529
+  s_fc900ba3d25bf5::t_e7455e98d5b41a 528
+superagent/pkg/core/internal_event_store.go
+  s_fc900ba3d25bf5::t_e330018f1511e6 48-52
+superagent/pkg/core/execution.go
+  s_fc900ba3d25bf5::t_729fa8ee317f7c 202,205-214,360,374-375
+superagent/pkg/core/internal_event_markdown_test.go
+  s_fc900ba3d25bf5::t_5b99aeb0c51056 72-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fab872a198eeef74511452333886f8d4421a3e6e",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
