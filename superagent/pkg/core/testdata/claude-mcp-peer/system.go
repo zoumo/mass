@@ -69,15 +69,13 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 		if !scalar {
 			header = content.([]any)[0].(map[string]any)["text"].(string)
 		}
-		var batch struct{ Events []systemEvent }
-		check(json.Unmarshal([]byte(header), &batch))
-		expect(len(batch.Events) != 0, "empty internal event batch")
 		if mcp.binding.ID == "" {
 			mcp.discover()
 			expect(mcp.binding.ID != "", "MCP did not identify the SessionBinding")
 		}
+		inputs := systemInputs(header)
 		state("running")
-		for _, event := range batch.Events {
+		for _, event := range inputs {
 			log(event.ID, "received")
 			if step := script.handle(event); step != "" {
 				log(event.ID, step)
@@ -91,6 +89,34 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 	check(scanner.Err())
 }
 
+func systemInputs(firstBlock string) []systemEvent {
+	header := firstBlock
+	markdown := !strings.HasPrefix(firstBlock, "{")
+	if markdown {
+		_, fenced, ok := strings.Cut(firstBlock, "\n\n```json\n")
+		expect(ok, "Markdown input lacks an opening JSON fence")
+		header, _, ok = strings.Cut(fenced, "\n```\n")
+		expect(ok, "Markdown input lacks a closing JSON fence")
+	}
+	var batch struct {
+		Events []systemEvent
+		Ticket *core.Ticket
+	}
+	check(json.Unmarshal([]byte(header), &batch))
+	expect(len(batch.Events) != 0, "empty internal event batch")
+	for index := range batch.Events {
+		event := &batch.Events[index]
+		event.Markdown = markdown
+		if markdown && (event.Kind == "ticket_session_started" || event.Kind == "ticket_session_update") {
+			expect(event.Ticket.ID == "", "event %s repeats a Ticket snapshot", event.ID)
+			if batch.Ticket != nil {
+				event.Ticket = *batch.Ticket
+			}
+		}
+	}
+	return batch.Events
+}
+
 type systemEvent struct {
 	ID   string `json:"event_id"`
 	Kind string
@@ -99,10 +125,12 @@ type systemEvent struct {
 		TicketID     string `json:"ticket_id"`
 		GoalRevision int    `json:"goal_revision"`
 	}
-	Routing   struct{ Round int }
-	Ticket    core.Ticket
-	Report    *core.Report
-	Truncated bool
+	Routing     struct{ Round int }
+	Ticket      core.Ticket
+	Report      *core.Report
+	Truncated   bool
+	QuotedReply *systemQuotedReply
+	Markdown    bool `json:"-"`
 }
 
 func (e systemEvent) ref(kind string) string {
@@ -125,10 +153,12 @@ func expect(ok bool, format string, args ...any) {
 
 type messageView struct {
 	core.Message
-	QuotedReply *struct {
-		OutboxID   string
-		BlockerRef *core.BlockerRef
-	}
+	QuotedReply *systemQuotedReply
+}
+
+type systemQuotedReply struct {
+	OutboxID   string
+	BlockerRef *core.BlockerRef
 }
 
 func (s *systemScript) message(id string) messageView {
@@ -207,6 +237,15 @@ func (s *systemScript) report(e systemEvent, kind, summary string, questions, ev
 
 func (s *systemScript) onIssueMessage(e systemEvent) string {
 	msg := s.message(e.ref("trigger_message"))
+	if e.Markdown {
+		expect(e.Ticket.ID == "", "routed Message %s contains a Ticket snapshot", msg.ID)
+		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_message disagree about whether Message %s quotes a reply", msg.ID)
+		if msg.QuotedReply != nil {
+			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID &&
+				e.QuotedReply.BlockerRef != nil && msg.QuotedReply.BlockerRef != nil && *e.QuotedReply.BlockerRef == *msg.QuotedReply.BlockerRef,
+				"event and get_message disagree about the quoted reply for Message %s", msg.ID)
+		}
+	}
 	if msg.QuotedReply == nil {
 		expect(s.original == "", "unexpected unquoted channel Message %s", msg.ID)
 		s.original = msg.ID
