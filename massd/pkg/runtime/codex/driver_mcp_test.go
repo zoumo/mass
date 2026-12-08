@@ -666,7 +666,7 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, str
 	home := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.ambient]\ncommand = \"/ambient\"\n"), 0o600))
 	created, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
-		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$", "app-server"}, "envPolicy": "replace",
+		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$", "app-server"},
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_ARGS": trace + ".args",
 			"MASS_CODEX_DRIVER_CWD": cwd, "MASS_CODEX_DRIVER_WIRE": "wire", "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(),
@@ -676,7 +676,7 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, str
 	require.NoError(t, err)
 	driver := created.(*Driver)
 	if len(experimental) > 0 {
-		provider := agentcodex.New(agentcodex.Config{Stdio: sdk.StdioOptions{Executable: executable, Args: driver.options.Args, Env: driver.options.Environment("codex"), Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass-config-test", Version: "2"}, Capabilities: ct.Some(ct.InitializeCapabilities{ExperimentalAPI: ct.Some(experimental[0])})}}})
+		provider := agentcodex.New(agentcodex.Config{Stdio: sdk.StdioOptions{Executable: executable, Args: driver.options.Args, Env: driver.options.LaunchEnvironment(driver.environment, "codex"), Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass-config-test", Version: "2"}, Capabilities: ct.Some(ct.InitializeCapabilities{ExperimentalAPI: ct.Some(experimental[0])})}}})
 		driver.provider = provider
 		driver.nativeClient = func() (codexReadClient, error) { return provider.NativeClient() }
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
+	"github.com/zoumo/agent-sdk-go/processenv"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -55,25 +56,26 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.ResolveEnvironment(); err != nil {
+	environment, err := o.ResolveEnvironment()
+	if err != nil {
 		return nil, err
 	}
 	life, cancel := context.WithCancel(context.Background())
 	provider := agentclaude.New(agentclaude.Config{
 		CLIPath:                o.Executable,
-		Env:                    o.Environment("claude"),
+		Env:                    o.LaunchEnvironment(environment, "claude"),
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
 		TracerProvider:         f.TracerProvider,
 		MeterProvider:          f.MeterProvider,
 	})
 	return &Driver{
-		provider: provider,
-		vault:    recovery.Vault{Dir: f.RecoveryDir, Kind: "claude", Owner: name, Executable: o.Executable},
-		options:  o,
-		pipe:     events.NewEventPipe(128),
-		sessions: map[string]*session{},
-		life:     life,
-		cancel:   cancel,
+		provider:    provider,
+		vault:       recovery.Vault{Dir: f.RecoveryDir, Kind: "claude", Owner: name, Executable: o.Executable},
+		environment: environment,
+		pipe:        events.NewEventPipe(128),
+		sessions:    map[string]*session{},
+		life:        life,
+		cancel:      cancel,
 	}, nil
 }
 
@@ -108,20 +110,20 @@ type Driver struct {
 	loading int
 	vault   recovery.Vault
 
-	mu       sync.Mutex
-	op       sync.Mutex
-	options  options
-	pipe     *events.EventPipe
-	taken    bool
-	started  bool
-	stopping bool
-	stopped  bool
-	stopErr  error
-	provider agent.Core
-	sessions map[string]*session
-	loads    map[string]*nativeLoad
-	life     context.Context
-	cancel   context.CancelFunc
+	mu          sync.Mutex
+	op          sync.Mutex
+	environment processenv.Snapshot
+	pipe        *events.EventPipe
+	taken       bool
+	started     bool
+	stopping    bool
+	stopped     bool
+	stopErr     error
+	provider    agent.Core
+	sessions    map[string]*session
+	loads       map[string]*nativeLoad
+	life        context.Context
+	cancel      context.CancelFunc
 }
 
 func (d *Driver) Events() (events.Stream, error) {
@@ -255,7 +257,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		}
 	}
 
-	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
+	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
 	}

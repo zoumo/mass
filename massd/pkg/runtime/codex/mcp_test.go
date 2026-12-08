@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/mcp"
+	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -45,9 +46,7 @@ func TestCodexMCPConfigurationMapping(t *testing.T) {
 }
 
 func TestCodexMCPConfigurationTranslatesAndResolvesSecretReferences(t *testing.T) {
-	options := codexMCPOptions(t)
-	options.Env["HEADER_TOKEN"] = "header-secret"
-	options.Env["PROFILE"] = "fixture-profile"
+	options := codexMCPOptions(t, "HEADER_TOKEN=header-secret", "PROFILE=fixture-profile")
 	servers := []runtime.MCPServer{
 		{
 			Name:    "local",
@@ -196,8 +195,7 @@ func TestCodexMCPConfigurationRejectsUnresolvedReferences(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			servers := []runtime.MCPServer{test.server}
-			options := codexMCPOptions(t)
-			options.Env["EMPTY_TOKEN"] = ""
+			options := codexMCPOptions(t, "EMPTY_TOKEN=")
 			_, err := codexMCPServers(&servers, options)
 			require.ErrorIs(t, err, runtime.ErrInvalidArgument)
 			require.ErrorContains(t, err, test.want)
@@ -206,8 +204,7 @@ func TestCodexMCPConfigurationRejectsUnresolvedReferences(t *testing.T) {
 }
 
 func TestCodexMCPConfigurationRejectsInvalidResolvedHeaderValues(t *testing.T) {
-	options := codexMCPOptions(t)
-	options.Env["HEADER_VALUE"] = "first\r\nsecond"
+	options := codexMCPOptions(t, "HEADER_VALUE=first\r\nsecond")
 	for name, server := range map[string]runtime.MCPServer{
 		"resolved reference": {
 			Name:    "remote",
@@ -238,8 +235,7 @@ func TestCodexMCPConfigurationRejectsInvalidResolvedHeaderValues(t *testing.T) {
 }
 
 func TestCodexMCPConfigurationRejectsConflictingAuthentication(t *testing.T) {
-	options := codexMCPOptions(t)
-	options.Env["OTHER_TOKEN"] = "other-secret"
+	options := codexMCPOptions(t, "OTHER_TOKEN=other-secret")
 	for name, server := range map[string]runtime.MCPServer{
 		"bearer references": {
 			Name: "remote",
@@ -330,23 +326,23 @@ func TestCodexMCPConfigurationDefersAmbientConfigurationToSDK(t *testing.T) {
 	} {
 		home := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600))
-		converted, err := codexMCPServers(&servers, runtime.ProcessConfig{Env: map[string]string{"CODEX_HOME": home}})
+		converted, err := codexMCPServers(&servers, codexMCPOptions(t, "CODEX_HOME="+home))
 		require.NoError(t, err)
 		require.Len(t, converted, 1, "MASS maps only the effective Session list; ambient merge belongs to the SDK/native provider")
 		require.Equal(t, "remote", converted[0].Name)
 	}
-	converted, err := codexMCPServers(&servers, runtime.ProcessConfig{})
+	converted, err := codexMCPServers(&servers, processenv.Snapshot{})
 	require.NoError(t, err, "Session MCP does not require an isolated CODEX_HOME")
 	require.Len(t, converted, 1)
 	empty := []runtime.MCPServer{}
-	converted, err = codexMCPServers(&empty, runtime.ProcessConfig{})
+	converted, err = codexMCPServers(&empty, processenv.Snapshot{})
 	require.NoError(t, err)
 	require.NotNil(t, converted)
 	require.Empty(t, converted)
 }
 
 func TestCodexMCPConfigurationWithoutDeclarationKeepsAmbientBehavior(t *testing.T) {
-	servers, err := codexMCPServers(nil, runtime.ProcessConfig{})
+	servers, err := codexMCPServers(nil, processenv.Snapshot{})
 	require.NoError(t, err)
 	require.Nil(t, servers)
 }
@@ -363,15 +359,12 @@ func TestCodexSessionDefaultsAreNotRuntimeConfig(t *testing.T) {
 	require.ErrorContains(t, (Factory{}).Validate(config), `unknown process config "mcpServers"`)
 }
 
-func codexMCPOptions(t *testing.T) runtime.ProcessConfig {
+func codexMCPOptions(t *testing.T, entries ...string) processenv.Snapshot {
 	t.Helper()
-	return runtime.ProcessConfig{
-		EnvPolicy: "replace",
-		Env: map[string]string{
-			"CODEX_HOME": t.TempDir(),
-			"TOKEN":      "fixture-secret",
-		},
-	}
+	base := []string{"CODEX_HOME=" + t.TempDir(), "TOKEN=fixture-secret"}
+	snapshot, err := (processenv.Declaration{}).Resolve(append(base, entries...))
+	require.NoError(t, err)
+	return snapshot
 }
 
 func plainMCPValues(t *testing.T, values []mcp.NamedValue) map[string]string {

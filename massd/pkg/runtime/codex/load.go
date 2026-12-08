@@ -82,7 +82,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 	if len(spec.AdditionalDirs) > 0 {
 		return runtime.UnsupportedOption("additional_dirs_unsupported", "Additional directories are not supported by this Codex runtime")
 	}
-	mcpServers, err := codexMCPServers(spec.MCPServers, d.options)
+	mcpServers, err := codexMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return err
 	}

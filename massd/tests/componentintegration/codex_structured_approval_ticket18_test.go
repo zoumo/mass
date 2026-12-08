@@ -155,7 +155,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 			assert.NoError(t, os.WriteFile(filepath.Join(dir, receipt), nil, 0o600))
 		}
 	})
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir, "CHOICES": choices})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir, "CHOICES": choices})}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)

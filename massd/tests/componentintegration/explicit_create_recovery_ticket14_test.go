@@ -49,7 +49,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			var id string
 			var ref resource.SessionRef
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": native, "WORK_DIR": work, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-			runtimeResource := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(env)}}}
+			runtimeResource := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}
 			// Close and reopen BOTH file authorities and the Service, not just a
 			// driver in the same registry. Native saved history survives separately.
 			open := func(dir string, create bool) (*service.Service, func()) {

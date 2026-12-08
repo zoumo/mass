@@ -48,7 +48,7 @@ Use the [Go client](pkg/client/README.md) to answer a current interaction. The [
 
 ### Configure Runtime and Session defaults
 
-Use `massctl runtime create --help` and `massctl runtime update --help` for supported input flags. A `--config-file` contains `RuntimeConfig` itself. See [process configuration](pkg/runtime/process_config.go) for accepted keys. When using `envPolicy: replace`, supply the environment entries that the native CLI needs. A complete configuration supplied to `runtime update` replaces the old configuration. Coordinate concurrent edits to the same Runtime. Updates leave the current native process running.
+Use `massctl runtime create --help` and `massctl runtime update --help` for supported input flags. A `--config-file` contains `RuntimeConfig` itself. See [process configuration](pkg/runtime/process_config.go) for accepted keys. A complete configuration supplied to `runtime update` replaces the old configuration. Coordinate concurrent edits to the same Runtime. Updates leave the current native process running.
 
 Set `env` to an array of entries. Each entry has a `name` and exactly one of `value` or `valueFrom`. Use `value` for ordinary settings, including empty strings. Use `valueFrom.fileKeyRef` for a credential or `envFrom` to import an entire file.
 
@@ -64,7 +64,7 @@ Set `env` to an array of entries. Each entry has a `name` and exactly one of `va
 }
 ```
 
-File references use absolute paths on the daemon host. Use the MCP file format with `NAME='literal value'` assignments. With `envPolicy: inherit`, the daemon starts with the inherited environment. Later `envFrom` entries override earlier imports and inherited variables. Explicit `env` entries override imports. The daemon reads files when it starts a new Runtime instance. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. (Upgrading from the legacy `env` object format? See [Upgrading MASS](../docs/upgrading.md#convert-runtime-env-object-to-array-format).)
+File references use absolute paths on the daemon host. Write `NAME='literal value'` assignments. The SDK starts with the daemon environment, then applies imports in order. Explicit `env` entries override imported values, including when the explicit value is empty. The SDK resolves files once per Runtime start. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. If you used `envPolicy` or the object form of `env`, see [remove `envPolicy`](../docs/upgrading.md#remove-envpolicy-from-runtime-config-files) or [convert `env` to an array](../docs/upgrading.md#convert-runtime-env-object-to-array-format).
 
 See [Session defaults](../harness/modules/runtime/session-defaults.md) for how the daemon applies `tools`, `mcpServers`, and permission presets. See the [main Session configuration contract](../harness/modules/runtime/session-config.md) for initial `--model` and `--effort` and for transient `session set-config` calls. Wait for each configuration call before sending the next change or input when order matters.
 
