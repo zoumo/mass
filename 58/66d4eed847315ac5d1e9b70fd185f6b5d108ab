@@ -1,0 +1,24 @@
+superagent/internal/corefixture/trigger_pressure_process.go
+  s_fc900ba3d25bf5::t_dfc31c342be942 14,246-249,255
+superagent/tests/componentintegration/core/trigger_message_process_test.go
+  s_fc900ba3d25bf5::t_dfc31c342be942 5,204-206,208-222,229-235,251-258,266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5866d4eed847315ac5d1e9b70fd185f6b5d108ab",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_dfc31c342be942": 16
+  }
+}
