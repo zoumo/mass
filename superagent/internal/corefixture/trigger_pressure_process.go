@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -242,12 +243,16 @@ func (test *DispatchPressure) VerifySettled(groups [][]PressureMessage) {
 	driver.Mu.Unlock()
 	seen := make(map[string]int)
 	for _, input := range inputs {
+		fenced, ok := strings.CutPrefix(input.Content[0].Text.Text, "# Router Session 输入\n\n```json\n")
+		require.True(test.T, ok, "missing Router Session Markdown header")
+		header, _, ok := strings.Cut(fenced, "\n```\n")
+		require.True(test.T, ok, "missing closing JSON fence")
 		var batch struct {
 			Events []struct {
 				ID string `json:"event_id"`
 			} `json:"events"`
 		}
-		require.NoError(test.T, json.Unmarshal([]byte(input.Content[0].Text.Text), &batch))
+		require.NoError(test.T, json.Unmarshal([]byte(header), &batch))
 		for _, event := range batch.Events {
 			seen[event.ID]++
 		}
