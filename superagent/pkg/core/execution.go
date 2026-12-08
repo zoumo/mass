@@ -679,8 +679,10 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				return
 			}
 		}
+		recoveryMissing := resumeRecoveryMissing(found)
+		recheckRecoveryMissing := recoveryMissing && b.Role == "router" && b.RuntimeType == "claude"
 		switch {
-		case resumeRecoveryMissing(found):
+		case recoveryMissing && !recheckRecoveryMissing:
 		case found.Status.State == "offline" || b.Role == "ticket" && ownershipUnconfirmed(found):
 			if b.Role == "ticket" && !b.PreviousOwnerUnknown && found.Status.Reason != resource.SessionReasonOwnerReleased {
 				// Resume can reattach this authority without proving the release of an earlier owner.
@@ -693,10 +695,15 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			phase = "resume"
 			err = c.ResumeSession(call, original, &found)
 			if err != nil {
+				acceptMissing := !recheckRecoveryMissing
+				if recheckRecoveryMissing {
+					op, ok := errors.AsType[*runtime.OperationError](err)
+					acceptMissing = ok && op.Code == "conflict" && op.Reason == resource.SessionReasonRecoveryMissing
+				}
 				var observed resource.Session
 				if readBack(original, &observed) == nil && bindingMatches(b, spec, observed) &&
 					observed.Status.SessionID == original.SessionID && observed.Metadata.UID == uid &&
-					(sessionPrepared(observed) || resumeRecoveryMissing(observed)) {
+					(sessionPrepared(observed) || acceptMissing && resumeRecoveryMissing(observed)) {
 					found, err = observed, nil
 				}
 			}

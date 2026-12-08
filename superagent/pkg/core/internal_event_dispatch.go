@@ -39,6 +39,15 @@ type internalEventBatch struct {
 // prepareEvent checks the referenced facts in both the selection and admission
 // transactions, and loads any eligible inline Report into the dispatch view.
 func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internalEvent) (bool, error) {
+	if d.Recipient.Kind == "router" && d.Kind == routeRequestKind && d.deliveryStatus == "pending" {
+		var current bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+ SELECT 1 FROM routing_events request JOIN trigger_messages message ON message.id=request.message_id
+ WHERE request.event_id=? AND message.routing_state='pending' AND request.seq=(
+  SELECT max(seq) FROM routing_events WHERE kind='route_request' AND message_id=message.id
+ ))`, d.ID).Scan(&current)
+		return current, err
+	}
 	if d.Kind == reportSubmittedKind || d.Kind == contextSupplement && slices.ContainsFunc(d.Refs, func(r eventReference) bool { return r.Kind == "report" }) {
 		valid, err := d.resolveReport(ctx, tx, b)
 		if err != nil || !valid {
