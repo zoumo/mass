@@ -1,0 +1,46 @@
+superagent/pkg/core/internal_event_recovery.go
+  s_21cdd8759387b8::t_b1af97d769498c 516
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_21cdd8759387b8::t_b9e7c50b7fba1e 465,468-484,496,506-515,517-523
+superagent/pkg/core/execution_test.go
+  s_21cdd8759387b8::t_eed5c8a8be322f 503
+  s_21cdd8759387b8::t_538a63465e276d 485-496,498-502,504-523
+  s_21cdd8759387b8::t_d9cd255fa62dd2 497
+superagent/pkg/core/internal_event_store.go
+  s_21cdd8759387b8::t_260740103243e7 54-60
+  s_21cdd8759387b8::t_b1af97d769498c 61,262,266
+superagent/pkg/core/internal_event_dispatch.go
+  s_21cdd8759387b8::t_b1af97d769498c 527-529
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_21cdd8759387b8::t_70b1d7757ad1cb 1-153,175-215
+  s_21cdd8759387b8::t_538a63465e276d 154-174
+superagent/pkg/core/execution.go
+  s_21cdd8759387b8::t_cd3f216e9d9787 545-559,566-574,656,673-681,693,721-722,730-735,745,749-750,752-754
+  s_21cdd8759387b8::t_eed5c8a8be322f 606-611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "49d94a5a766ac66c46c6a9881965f4687f3acab3",
+  "prompts": {},
+  "sessions": {
+    "s_21cdd8759387b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ca-789f-7223-99d2-77c1c61d48dd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_260740103243e7": 2,
+    "t_538a63465e276d": 2,
+    "t_70b1d7757ad1cb": 2,
+    "t_b1af97d769498c": 2,
+    "t_b9e7c50b7fba1e": 2,
+    "t_cd3f216e9d9787": 2,
+    "t_d9cd255fa62dd2": 2,
+    "t_eed5c8a8be322f": 2
+  }
+}
