@@ -133,10 +133,11 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	event := decodeInternalBatch(t, advance, message.EventID)[0]
 	require.Equal(t, "routed_message", event.Kind)
 	require.JSONEq(t, `{"kind":"trigger_message","id":"`+message.ID+`"}`, string(event.Refs[0]))
-	require.Equal(t, []corefixture.AttachedMessage{{MessageID: message.ID, BlockCount: 2}}, event.MessageContent)
-	require.Len(t, advance.blocks, 3)
-	require.Equal(t, content[0].Text.Text, advance.blocks[1].Text)
-	require.Equal(t, content[1].Text.Text, advance.blocks[2].Text)
+	require.Empty(t, event.MessageContent)
+	require.Len(t, advance.blocks, 1)
+	require.Contains(t, advance.text, `"inline":true`)
+	require.Contains(t, advance.text, "> 来源 · core:scheduled-task\n>\n> "+content[0].Text.Text+"\n> "+content[1].Text.Text+"\n")
+	require.NotContains(t, advance.text, `"checkReplyRequired"`)
 	view := mcpWork[map[string]json.RawMessage](t, issue, "get_message", map[string]string{"messageId": message.ID})
 	require.NotContains(t, view, "scheduledTaskId")
 	require.NotContains(t, view, "followup")
@@ -152,6 +153,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	require.Equal(t, binding.SessionID, byReference.session)
 	event = decodeInternalBatch(t, byReference, largeMessage.EventID)[0]
 	require.Empty(t, event.MessageContent)
+	require.NotContains(t, byReference.text, `"inline"`)
 	require.JSONEq(t, `{"kind":"trigger_message","id":"`+largeMessage.ID+`"}`, string(event.Refs[0]))
 	require.Equal(t, large.Content, mcpWork[core.Message](t, issue, "get_message", map[string]string{"messageId": largeMessage.ID}).Content)
 	byReference.answer <- nativeSubmitAnswer{complete: true}
