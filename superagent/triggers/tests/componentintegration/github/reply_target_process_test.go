@@ -19,7 +19,7 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
-func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
+func TestGitHubThreadReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 	t.Parallel()
 	f := newGitHubCoreFixture(t)
 	const issueRepo, pullRepo, inboundRepo = "demo/issues", "demo/pulls", "demo/inbound"
@@ -240,6 +240,10 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 	issueTarget := `{"version":1,"kind":"discussion_comment","repository":"demo/issues","subjectType":"issue","number":42,"subjectId":"9007199254740995"}`
 	prTarget := `{"version":1,"kind":"discussion_comment","repository":"demo/pulls","subjectType":"pull_request","number":42,"subjectId":"742"}`
 	targets := map[string]string{"9007199254740995": issueTarget, "804": issueTarget, "805": issueTarget, "742": prTarget, "900": prTarget, "901": "", "642": ""}
+	threads := map[string]string{
+		"9007199254740995": issueURL, "804": issueURL, "805": issueURL,
+		"742": pullURL, "900": pullURL, "901": pullURL, "642": githubObjectURL(inboundRepo, "issues", 42),
+	}
 	for _, admission := range admissions {
 		var meta map[string]any
 		require.NoError(t, json.Unmarshal(admission.Message.Meta, &meta))
@@ -248,6 +252,7 @@ func TestGitHubReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 		target, found := targets[id]
 		require.True(t, found, "unexpected submission for %s", id)
 		delete(targets, id)
+		require.Equal(t, threads[id], admission.Message.ThreadID)
 		if target == "" {
 			require.Empty(t, admission.ReplyTarget)
 		} else {

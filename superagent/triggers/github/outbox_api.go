@@ -60,7 +60,7 @@ func (c githubOutboxComment) matches(target githubReplyTarget, account, marker s
 	if err != nil || number != target.Number {
 		return false
 	}
-	return thread == githubIssueThreadID(githubObjectURL(target.Repository, "issues", number)) ||
+	return thread == githubObjectURL(target.Repository, "issues", number) ||
 		target.SubjectType == "pull_request" && thread == githubObjectURL(target.Repository, "pull", number)
 }
 

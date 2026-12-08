@@ -15,7 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
-func TestGitHubDiscoveredPullTracksActionsAndStopsOnClosure(t *testing.T) {
+func TestGitHubThreadPullActions(t *testing.T) {
 	t.Parallel()
 	f := newGitHubCoreFixture(t)
 	const repo = "demo/sdk"
