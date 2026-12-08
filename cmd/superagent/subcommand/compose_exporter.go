@@ -27,6 +27,10 @@ func decodeComposeExporter(node *yaml.Node) (*exporter.Config, error) {
 	if err := checkComposeKeys(node, section); err != nil {
 		return nil, err
 	}
+	stateFile, err := composePathValue(composeMappingValue(node, "stateFile"), exporterStateField)
+	if err != nil {
+		return nil, err
+	}
 	var fields map[string]any
 	if err := node.Decode(&fields); err != nil {
 		return nil, errors.New("cannot read " + section)
@@ -57,13 +61,11 @@ func decodeComposeExporter(node *yaml.Node) (*exporter.Config, error) {
 	if err := decoder.Decode(&config); err != nil {
 		return nil, errors.New(section + " contains unknown or invalid fields")
 	}
-	if config.StateFile == "" {
-		config.StateFile = composeExporterState
-	}
 	config = config.WithDefaults()
 	if err := config.ValidateOptions(); err != nil {
 		return nil, fmt.Errorf("%s: %w", section, err)
 	}
+	config.StateFile = stateFile
 	return &config, nil
 }
 
@@ -88,7 +90,7 @@ func prepareComposeExporter(config *exporter.Config, path string, source core.Co
 
 	paths := make(map[string]string)
 	const state = "exporter.stateFile"
-	for _, suffix := range []string{"", ".lock", "-wal", "-shm", "-journal"} {
+	for _, suffix := range composeSQLiteSuffixes {
 		file := config.StateFile + suffix
 		if err := reserveComposePath(paths, file, state); err != nil {
 			return err
@@ -112,31 +114,12 @@ func prepareComposeExporter(config *exporter.Config, path string, source core.Co
 			return err
 		}
 	}
-	type resourcePath struct{ file, owner string }
-	protected := []resourcePath{
+	protected := []composeResourcePath{
 		{path, "Compose configuration"},
 		{source.DataDir, "core dataDir"},
 		{source.Sessions.Router.Workspace, "core.sessions.router.workspace"},
 	}
-	if source.Massd != nil {
-		protected = append(protected, resourcePath{source.Massd.TokenFile, "core.massd.tokenFile"})
-	}
-	if source.MetricsQuery != nil {
-		protected = append(protected, resourcePath{source.MetricsQuery.CredentialFile, "core.metricsQuery.credentialFile"})
-	}
-	if source.TraceQuery != nil {
-		protected = append(protected, resourcePath{source.TraceQuery.CredentialFile, "core.traceQuery.credentialFile"})
-	}
-	if source.RemoteComputer != nil {
-		cua := source.RemoteComputer.CUA
-		protected = append(protected, resourcePath{cua.CAFile, "core.remoteComputer.cua.caFile"},
-			resourcePath{cua.Auth.AdminTokenFile, "core.remoteComputer.cua.auth.adminTokenFile"},
-			resourcePath{cua.Auth.AccessTokenFile, "core.remoteComputer.cua.auth.accessTokenFile"})
-	}
-	for _, trigger := range triggers {
-		protected = append(protected, resourcePath{trigger.binding.UpstreamTokenFile, trigger.name() + ".auth.tokenFile"})
-	}
-	for _, item := range protected {
+	for _, item := range append(protected, composeCredentialPaths(source, triggers)...) {
 		if item.file != "" {
 			if _, err := checkComposePath(paths, item.file, item.owner); err != nil {
 				return err
@@ -144,4 +127,29 @@ func prepareComposeExporter(config *exporter.Config, path string, source core.Co
 		}
 	}
 	return nil
+}
+
+type composeResourcePath struct{ file, owner string }
+
+func composeCredentialPaths(source core.Config, triggers []composeTrigger) []composeResourcePath {
+	var protected []composeResourcePath
+	if source.Massd != nil {
+		protected = append(protected, composeResourcePath{source.Massd.TokenFile, "core.massd.tokenFile"})
+	}
+	if source.MetricsQuery != nil {
+		protected = append(protected, composeResourcePath{source.MetricsQuery.CredentialFile, "core.metricsQuery.credentialFile"})
+	}
+	if source.TraceQuery != nil {
+		protected = append(protected, composeResourcePath{source.TraceQuery.CredentialFile, "core.traceQuery.credentialFile"})
+	}
+	if source.RemoteComputer != nil {
+		cua := source.RemoteComputer.CUA
+		protected = append(protected, composeResourcePath{cua.CAFile, "core.remoteComputer.cua.caFile"},
+			composeResourcePath{cua.Auth.AdminTokenFile, "core.remoteComputer.cua.auth.adminTokenFile"},
+			composeResourcePath{cua.Auth.AccessTokenFile, "core.remoteComputer.cua.auth.accessTokenFile"})
+	}
+	for _, trigger := range triggers {
+		protected = append(protected, composeResourcePath{trigger.binding.UpstreamTokenFile, trigger.name() + ".auth.tokenFile"})
+	}
+	return protected
 }

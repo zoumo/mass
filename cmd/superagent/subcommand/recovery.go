@@ -121,6 +121,9 @@ func loadOperatorCoreConfig(path string) (core.Config, error) {
 		if err != nil {
 			return core.Config{}, err
 		}
+		if _, err := config.resolvePaths(path); err != nil {
+			return core.Config{}, err
+		}
 		return core.LoadComposeConfig(path, bytes.NewReader(config.core))
 	}
 	return core.LoadConfig(path)

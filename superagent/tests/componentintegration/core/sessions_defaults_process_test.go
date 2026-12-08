@@ -29,12 +29,13 @@ func TestRoleSessionDefaultsThroughCLI(t *testing.T) {
 			f := corefixture.New(t)
 			f.SeedToken("triggers.token", f.Token)
 			raw := fmt.Sprintf("dataDir: ./data\nlisten: 127.0.0.1:0\n%smassd:\n  endpoint: %q\n", corefixture.FixtureStableMCP, boundary.URL)
+			workspace := filepath.Join(f.Data, "router-workspace")
 			if entry == "compose" {
-				raw = "core:\n  " + strings.ReplaceAll(strings.TrimSuffix(raw, "\n"), "\n", "\n  ") + "\n"
+				raw = "rootDir: .\ncore:\n  " + strings.ReplaceAll(strings.TrimSuffix(raw, "\n"), "\n", "\n  ") + "\n"
+				workspace = filepath.Join(f.Dir, "router-workspace")
 			}
 			corefixture.WriteFile(t, f.Config, raw)
 			p := f.StartCommand(entry, f.Config)
-			workspace := filepath.Join(f.Data, "router-workspace")
 			require.DirExists(t, workspace)
 			routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
 			require.Equal(t, "superagent-router", routerBinding.Namespace)

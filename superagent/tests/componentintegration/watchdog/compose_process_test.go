@@ -80,10 +80,13 @@ func seedComposeReports(t *testing.T, coreDir string) {
 func writeWatchdogCompose(t *testing.T, dir string, interval time.Duration) (string, string) {
 	t.Helper()
 	path := filepath.Join(dir, "stack.yaml")
-	config := fmt.Sprintf(`core:
+	config := fmt.Sprintf(`rootDir: .
+core:
   listen: 127.0.0.1:0
   externalURL: http://127.0.0.1:24370
   dataDir: core-state
+  sessions:
+    router: {workspace: ./core-state/router-workspace}
 watchdog: {interval: %s}
 `, interval)
 	require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
