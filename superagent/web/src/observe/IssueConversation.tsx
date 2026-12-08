@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown, Hash, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
-import { formatTime, eventStatusLabel, messageBody, messageText, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
+import { formatTime, eventStatusLabel, messageBody, messageText, routingResultLabel, sourceLabel, stateLabel, type Page, type WorkbenchRow } from '../workbench'
 import CopyLink from './CopyLink'
 import StructuredContent, { MarkdownBody, type StructuredBody } from './StructuredContent'
 import { ObjectAvatar, ConversationCard, type Participant } from './ConversationCard'
-import { observerHome, navigate, reportPath, reportHref, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { observerHome, navigate, reportPath, reportHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
+import { bindingAvatarRef, SessionAvatars, useSessionAvatars } from './SessionAvatar'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './conversation.css'
 
@@ -76,10 +77,27 @@ function IssueWorkspace({ query, search }: ViewProps & { search: string }) {
   const filter: Filter = Object.hasOwn(labels, chosen) ? chosen as Filter : 'all'
   const eventId = query.get('event') || ''
   const { online } = useRefresh()
+  const timeline = usePages<ConversationEvent>(issueId ? activity(issueId, { filter, limit: '20' }) : '')
+  const groupTickets = usePages<Ticket>(issueId && !eventId ? 'tickets?' + new URLSearchParams({
+    issueId, preview: 'true', order: 'newest', limit: '10',
+  }) : '')
+  const sessionRefs = [
+    ...[issueId, ...(issues.data || []).map(issue => issue.id)].filter(Boolean).map(id => 'issue/' + id),
+    ...(groupTickets.data || []).map(ticket => 'ticket/' + ticket.id),
+    ...(timeline.data || []).flatMap(event => {
+      if (event.kind === 'router_routed') return ['router']
+      if (event.kind === 'ticket_created') return ['ticket/' + event.ticketId]
+      if (event.kind === 'ticket_session_dispatch' || event.kind === 'report') {
+        return [bindingAvatarRef(event.sessionBindingId) || 'ticket/' + event.ticketId]
+      }
+      return []
+    }),
+  ]
+  const statuses = useSessionAvatars(sessionRefs)
   function href(id: string, nextFilter = 'all', event = '') {
     return viewHref(view, id, { search, filter: nextFilter === 'all' ? '' : nextFilter, event })
   }
-  return <div className="conversation-workspace">
+  return <SessionAvatars.Provider value={statuses}><div className="conversation-workspace">
     <aside className="panel conversation-sidebar" aria-label="Issues">
       <div className="conversation-sidebar-heading">
         <h2>Issues</h2>
@@ -111,18 +129,19 @@ function IssueWorkspace({ query, search }: ViewProps & { search: string }) {
       {issues.data?.length === 0 && <p className="empty">{search ? '没有匹配的 Issue' : '暂无 Issue'}</p>}
       {issues.next && <div className="conversation-footer"><Button size="sm" variant="outline" disabled={issues.loading || !online} onClick={() => void issues.more()}>加载更多 Issue</Button></div>}
     </aside>
-    {issueId && <Conversation key={issueId} issueId={issueId} filter={filter} eventId={eventId} href={href}/>}
-  </div>
+    {issueId && <Conversation key={issueId} issueId={issueId} filter={filter} eventId={eventId} href={href} timeline={timeline} groupTickets={groupTickets}/>}
+  </div></SessionAvatars.Provider>
 }
 
 type ConversationProps = {
   issueId: string; filter: Filter; eventId: string
   href: (id: string, filter?: Filter, event?: string) => string
+  timeline: ReturnType<typeof usePages<ConversationEvent>>
+  groupTickets: ReturnType<typeof usePages<Ticket>>
 }
 
-function Conversation({ issueId, filter, eventId, href }: ConversationProps) {
+function Conversation({ issueId, filter, eventId, href, timeline, groupTickets }: ConversationProps) {
   const issue = useRecord<Issue>('issues/' + encodeURIComponent(issueId))
-  const timeline = usePages<ConversationEvent>(activity(issueId, { filter, limit: '20' }))
   const selected = timeline.data?.find(event => event.id === eventId)
   const event = useRecord<Page<ConversationEvent>>(eventId && timeline.data && !selected ? activity(issueId, { eventId }) : '')
   const focused = selected || event.data?.items[0]
@@ -157,7 +176,7 @@ function Conversation({ issueId, filter, eventId, href }: ConversationProps) {
         {event.error && <ReadError error={event.error} stale={!!event.data}/>}
         {focused ? <div key={focused.id}><div className="conversation-section"><TraceLinks associations={focused.traceAssociations} at={focused.at}/></div><EventDetails event={focused}/></div>
           : !event.error && <p className="empty">正在读取消息…</p>}
-      </> : <GroupInfo issueId={issueId}/>}
+      </> : <GroupInfo issueId={issueId} tickets={groupTickets}/>}
     </aside>
   </>
 }
@@ -234,11 +253,12 @@ function Timeline({ timeline, eventId, eventHref }: {
 }
 
 function issueParticipant(id: string): Participant {
-  return { kind: 'issue', label: 'Issue Session', href: sessionChatHref('issue', id), title: '与 Issue Session 对话 · ' + id }
+  return { kind: 'issue', label: 'Issue Session', sessionRef: 'issue/' + id, title: '查看 Issue Session · ' + id }
 }
 
-function ticketParticipant(id: string, title: string): Participant {
-  return { kind: 'ticket', label: 'Ticket', href: sessionChatHref('ticket', id), title: '与 Ticket Session 对话 · ' + title }
+function ticketParticipant(id: string, title: string, bindingId?: string): Participant {
+  return { kind: 'ticket', label: 'Ticket', sessionRef: bindingAvatarRef(bindingId || '') || 'ticket/' + id,
+    bindingId, title: '查看 Ticket Session · ' + title }
 }
 
 function EventCard({ event, href, selected }: { event: ConversationEvent; href: string; selected: boolean }) {
@@ -249,12 +269,12 @@ function EventCard({ event, href, selected }: { event: ConversationEvent; href: 
       sender={issue} recipient={ticketParticipant(event.ticketId, event.title)} facts={[]}/>
   }
   if (event.kind === 'ticket_session_dispatch' || event.kind === 'report') {
-    const ticket: Participant = { ...ticketParticipant(event.ticketId, event.title), kind: 'ticket-session', label: 'Ticket Session' }
+    const ticket: Participant = { ...ticketParticipant(event.ticketId, event.title, event.sessionBindingId), kind: 'ticket-session', label: 'Ticket Session' }
     const dispatch = event.kind === 'ticket_session_dispatch'
     const content = dispatch ? event.content : undefined
     const facts: { label: string; value: ReactNode }[] = [
       { label: 'Ticket', value: <span className="conversation-card-ticket">
-        <ObjectAvatar {...ticketParticipant(event.ticketId, event.title)}/>{event.title}
+        <ObjectAvatar {...ticket}/>{event.title}
       </span> },
     ]
     if (dispatch) facts.push({ label: '投递', value: eventStatusLabel(event.status) })
@@ -266,9 +286,12 @@ function EventCard({ event, href, selected }: { event: ConversationEvent; href: 
       sender={dispatch ? issue : ticket} recipient={dispatch ? ticket : issue} facts={facts}/>
   }
   const sender: Participant = event.kind === 'router_routed'
-    ? { kind: 'router', label: 'Router Session', href: viewHref('router', event.messageId), title: '查看 Router · ' + event.messageId }
+    ? { kind: 'router', label: 'Router Session', sessionRef: 'router', title: '查看 Router Session' }
     : { kind: 'core', label: 'Core' }
   const facts: { label: string; value: ReactNode }[] = [{ label: '投递', value: eventStatusLabel(event.status) }]
+  if (event.kind === 'router_routed') facts.push({
+    label: '路由', value: <a href={viewHref('router', event.messageId)}>查看路由记录</a>,
+  })
   if (event.threadId) facts.push({
     label: '来源',
     value: <a href={recordHref('threads', event.threadId)} title={event.threadId} aria-label={`查看 Thread · ${event.threadId}`}>查看 Thread</a>,
@@ -301,7 +324,8 @@ function IngressDetails({ event }: { event: IngressEvent }) {
     <section className="conversation-section">
       <dl>
         <Fact label="登记时间"><time dateTime={event.at}>{formatTime(event.at)}</time></Fact>
-        <Fact label="发送状态">{eventStatusLabel(internalEvent.data?.status || event.status)}</Fact>
+        {message.data?.routing && <Fact label="当前路由">{routingResultLabel(message.data.routing)} · 第 {message.data.routing.round} 轮</Fact>}
+        <Fact label="Internal Event 投递">{eventStatusLabel(internalEvent.data?.status || event.status)}</Fact>
         {internalEvent.data?.body && <Fact label="路由依据">{internalEvent.data.body}</Fact>}
         {message.data && <Fact label="来源">{sourceLabel(message.data.source)}</Fact>}
         {event.threadId && <Fact label="来源 Thread"><ThreadLink threadId={event.threadId}/></Fact>}
@@ -417,10 +441,8 @@ function DetailList({ title, items }: { title: string; items?: string[] }) {
   </section>
 }
 
-function GroupInfo({ issueId }: { issueId: string }) {
+function GroupInfo({ issueId, tickets }: { issueId: string; tickets: ReturnType<typeof usePages<Ticket>> }) {
   const { online } = useRefresh()
-  const params = new URLSearchParams({ issueId, preview: 'true', order: 'newest', limit: '10' })
-  const tickets = usePages<Ticket>('tickets?' + params)
   return <>
     <section className="conversation-section">
       <h3>关联 Ticket</h3>

@@ -40,6 +40,7 @@
 .reference-edge { flex: 0 0 auto; border-radius: 4px; color: #bfcee0; font-size: 12px; padding: 4px; }
 .path-muted, .path-error, .path-more, .path-materials { margin-top: 13px; font-size: 12px; }
 .path-muted { color: var(--muted); }
+.path-current-delivery { margin: 0; padding: 8px clamp(14px, 3cqw, 25px); border-bottom: 1px solid var(--line); }
 .path-error { color: #fda4af; }
 .path-more, .path-link, .path-fields a { color: #73e7d8; }
 .path-more:hover, .path-link:hover, .path-fields a:hover { text-decoration: underline; }

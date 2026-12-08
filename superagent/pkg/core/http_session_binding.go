@@ -11,6 +11,21 @@ import (
 const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"
 
 func (s *Server) registerSessionBindingOperations(api *httpAPI) {
+	statuses := huma.Operation{
+		Method: http.MethodGet, Path: coreResourcePrefix + "session-avatar-statuses", OperationID: "listSessionAvatarStatuses",
+		Summary: "Read work status for visible Session avatars, without waking Sessions",
+		Tags:    []string{"Core"},
+		Parameters: []*huma.Param{{
+			Name: "ref", In: "query", Required: true, Explode: new(true),
+			Description: "Repeat for each reference: router, issue/<owner ID>, ticket/<owner ID>, or binding/<exact ID>",
+			Schema:      &huma.Schema{Type: huma.TypeArray, Items: &huma.Schema{Type: huma.TypeString}, MinItems: new(1), MaxItems: new(100)},
+		}},
+		Responses: api.readResponses(&huma.Schema{Type: huma.TypeArray, Items: api.schema(reflect.TypeFor[sessionAvatarStatus]())}, false),
+	}
+	handler := s.observeResourceHTTP(http.HandlerFunc(s.readSessionAvatarStatuses))
+	api.registerRaw(statuses, handler.ServeHTTP)
+	api.registerRaw(headOperation(statuses), handler.ServeHTTP)
+
 	bindingParam := pathParam("bindingId")
 	workspaceIdentity := []*huma.Param{
 		queryString("sessionId", "Expected MASS Session ID for the workspace view"),

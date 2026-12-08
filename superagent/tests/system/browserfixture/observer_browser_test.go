@@ -34,6 +34,7 @@ type observerBrowserAudit struct {
 	webTraces   atomic.Int64
 	webMetrics  atomic.Int64
 	liveActive  atomic.Pointer[float64]
+	cutWorkRead atomic.Bool
 }
 
 func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) bool {
@@ -42,6 +43,9 @@ func (a *observerBrowserAudit) recordRPC(method string, closeConnection func()) 
 	a.methods[method]++
 	if method == "session.subscribe" {
 		a.closeLatest = closeConnection
+	}
+	if method == "session.get" && a.cutWorkRead.Load() {
+		closeConnection()
 	}
 	return false
 }
@@ -119,10 +123,10 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	require.NoError(t, emit(t.Context(), "Stored before browsing <b>plain text</b> "+f.Token+" "+roleToken, true))
 	storeObserverMessage(t, p, boundary.Driver, router, "Router history stored before browsing")
 
-	pathCore := seedMessagePathObserver(t)
+	mux := http.NewServeMux()
+	pathCore := seedMessagePathObserver(t, mux)
 	conversation := corefixture.SeedIssueConversation(t, 22)
 	rebound := seedObserverSessionReuse(t)
-	mux := http.NewServeMux()
 	for signal, endpoint := range telemetryEndpoints {
 		mux.HandleFunc("GET /web-telemetry-"+signal, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -181,6 +185,23 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 	mux.HandleFunc("POST /emit-router-stored", func(w http.ResponseWriter, r *http.Request) {
 		if err := emitObserverMessage(r.Context(), boundary.Driver, router, "Router history stored while viewing", true); err != nil {
 			http.Error(w, "could not publish Router test event", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /avatar-router-state/{state}", func(w http.ResponseWriter, r *http.Request) {
+		state := events.SessionState(r.PathValue("state"))
+		switch state {
+		case "disconnected":
+			audit.cutWorkRead.Store(true)
+		case events.Running, events.RequiresAction, events.Idle:
+			audit.cutWorkRead.Store(false)
+			if err := emitObserverEvent(r.Context(), boundary.Driver, router, "", events.StateUpdate{State: &state}); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		default:
+			http.Error(w, "unknown fixture state", http.StatusBadRequest)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

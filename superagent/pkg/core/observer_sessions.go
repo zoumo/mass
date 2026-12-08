@@ -24,6 +24,13 @@ type sessionWorkspaceEntry struct {
 	ActivityAt string `json:"activityAt"`
 }
 
+const currentSessionBinding = `CASE WHEN b.state<>'revoked' AND coalesce(b.body->>'$.retiredAt','')=''
+  THEN coalesce(CASE b.role
+   WHEN 'router' THEN 1
+   WHEN 'issue' THEN i.body->>'$.sessionBindingId'=b.id
+   WHEN 'ticket' THEN t.body->>'$.currentSessionBindingId'=b.id
+  END,0) ELSE 0 END`
+
 const sessionWorkspaceFacts = `
  SELECT b.id,b.seq,b.role,b.owner_id,
  coalesce(CASE WHEN b.role='ticket' THEN t.body->>'$.title' ELSE i.body->>'$.title' END,'') AS owner_title,
@@ -31,12 +38,7 @@ const sessionWorkspaceFacts = `
  coalesce(i.body->>'$.title','') AS issue_title,
  coalesce(b.body->>'$.namespace','') AS namespace,coalesce(b.body->>'$.name','') AS name,
  b.body->>'$.sessionId' AS session_id,b.body->>'$.sessionUid' AS session_uid,b.state,
- CASE WHEN b.state<>'revoked' AND coalesce(b.body->>'$.retiredAt','')=''
-  THEN coalesce(CASE b.role
-   WHEN 'router' THEN 1
-   WHEN 'issue' THEN i.body->>'$.sessionBindingId'=b.id
-   WHEN 'ticket' THEN t.body->>'$.currentSessionBindingId'=b.id
-  END,0) ELSE 0 END AS is_current,
+ ` + currentSessionBinding + ` AS is_current,
  max(b.created_at,coalesce(b.body->>'$.workObservation.observedAt',''),coalesce(b.body->>'$.stop.observedAt',''),
   coalesce(b.body->>'$.close.at',''),coalesce(b.body->>'$.retiredAt',''),coalesce(b.body->>'$.recovery.completedAt',''),
   coalesce(d.sent_at,d.created_at,''),

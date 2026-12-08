@@ -61,6 +61,11 @@ test('Router connects each target and return reason to its source event', async 
   expect(result.some(row => row.id === direct.id)).toBe(false)
   expect(result.filter(row => row.id === rerouted.id)).toHaveLength(1)
   expect(result.filter(row => row.id === partial.id)).toHaveLength(1)
+  await page.goto(endpoint + '/console/router?id=' + direct.id)
+  await expect(page.locator(`[data-message-id="${direct.id}"]`).getByText('Core 直投', { exact: true })).toBeVisible()
+  const directFlow = page.getByRole('region', { name: 'Router 处理流程' })
+  await expect(directFlow.getByText('Core', { exact: true })).toBeVisible()
+  await expect(directFlow.getByText('Router', { exact: true })).toHaveCount(0)
   const internalEvents = await list<InternalEvent>(request, api + 'internal-events?messageId=' + partial.id)
   const returned = internalEvents.find(d => d.returnedEventId)!
   const original = internalEvents.find(d => d.event_id === returned.returnedEventId)!
