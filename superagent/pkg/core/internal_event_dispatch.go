@@ -524,6 +524,9 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	}
 	if status != "dispatching" {
 		for _, item := range batch.items {
+			if status == "pending" && item.Recipient.Kind == "router" && item.deliveryStatus == "dispatching" {
+				continue
+			}
 			// The Issue may end while MASS is accepting an owned task's input.
 			// Keep the acceptance receipt even if termination superseded the event.
 			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status=?1,sent_at=?2

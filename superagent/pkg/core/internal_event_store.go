@@ -51,13 +51,14 @@ type eventMessageContent struct {
 }
 
 type internalEvent struct {
-	ID        string             `json:"event_id"`
-	Kind      string             `json:"kind"`
-	Sender    eventIdentity      `json:"sender"`
-	Recipient eventIdentity      `json:"recipient"`
-	Content   *StructuredContent `json:"content,omitempty"`
-	Body      json.RawMessage    `json:"body,omitempty"`
-	Refs      []eventReference   `json:"refs,omitempty"`
+	ID             string             `json:"event_id"`
+	Kind           string             `json:"kind"`
+	Sender         eventIdentity      `json:"sender"`
+	Recipient      eventIdentity      `json:"recipient"`
+	Content        *StructuredContent `json:"content,omitempty"`
+	Body           json.RawMessage    `json:"body,omitempty"`
+	Refs           []eventReference   `json:"refs,omitempty"`
+	deliveryStatus string
 	// Optional facts on the copy used for dispatch.
 	truncated            bool
 	threadID             string
@@ -258,11 +259,11 @@ func checkEventIdentity(ctx context.Context, tx *sql.Tx, r eventIdentity, recipi
 	return nil
 }
 
-const internalEventColumns = `event_id,kind,sender,recipient,content,body,refs,created_at`
+const internalEventColumns = `event_id,kind,sender,recipient,content,body,refs,created_at,status`
 
 func scanInternalEvent(row interface{ Scan(...any) error }, d *internalEvent, createdAt *string) error {
 	var sender, recipient, content, body, refs []byte
-	if err := row.Scan(&d.ID, &d.Kind, &sender, &recipient, &content, &body, &refs, createdAt); err != nil {
+	if err := row.Scan(&d.ID, &d.Kind, &sender, &recipient, &content, &body, &refs, createdAt, &d.deliveryStatus); err != nil {
 		return err
 	}
 	d.Body = body
