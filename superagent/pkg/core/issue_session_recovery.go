@@ -262,8 +262,8 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 		}
 		return "blocked"
 	}
-	if closed.Status.State != "offline" || !bindingMatches(b, spec, closed) ||
-		closed.Metadata.ResourceVersion == "" || closed.Metadata.ResourceVersion == marked.ExpectedVersion {
+	closedVersion := offlineSessionVersion(closed)
+	if closedVersion == "" || closedVersion == marked.ExpectedVersion || !bindingMatches(b, spec, closed) {
 		_ = s.store.markIssueOwnerRebuildUnknown(ctx, b, marked)
 		return "blocked"
 	}
@@ -276,16 +276,15 @@ func (s *Server) rebuildIssueOwner(ctx, call context.Context, c *client.Client, 
 }
 
 func rebuildSettlementMatches(rebuild issueOwnerRebuild, b SessionBinding, spec resource.SessionSpec, session resource.Session) bool {
-	if session.Status.State != "offline" || session.Metadata.ResourceVersion == "" ||
-		!bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
+	version := offlineSessionVersion(session)
+	if version == "" || !bindingMatches(b, spec, session) || session.Metadata.Generation != rebuild.SpecGeneration {
 		return false
 	}
 	switch rebuild.CloseState {
 	case issueRebuildCloseSent, issueRebuildCloseUnknown:
-		return session.Metadata.ResourceVersion != rebuild.ExpectedVersion
+		return version != rebuild.ExpectedVersion
 	case issueRebuildCloseObserved:
-		return rebuild.ClosedVersion != "" && session.Metadata.ResourceVersion == rebuild.ClosedVersion &&
-			session.Status.Reason == resource.SessionReasonRecoveryMissing
+		return version == rebuild.ClosedVersion && resumeRecoveryMissing(session)
 	default:
 		return false
 	}
@@ -507,8 +506,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 		case observed == nil:
 			action = "blocked"
 			patch.NextAttemptAt = after(issueOwnerRecheckInterval)
-		case matched && observed.Status.State == "offline" &&
-			rebuildSettlementMatches(*rebuild, current, spec, *observed):
+		case matched && rebuildSettlementMatches(*rebuild, current, spec, *observed):
 			action = "finish_rebuild"
 		case matched && observed.Status.State == "unknown" && observed.Metadata.ResourceVersion == rebuild.ExpectedVersion:
 			action = "close_rebuild"
@@ -552,8 +550,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 			switch {
 			case observed == nil:
 				patch.LastError, patch.NextAttemptAt = sessionNativeOwnerUnknown, after(issueOwnerRecheckInterval)
-			case matched && observed.Metadata.Generation == retry.SpecGeneration &&
-				observed.Status.State == "unknown" && observed.Metadata.ResourceVersion != "":
+			case matched && observed.Metadata.Generation == retry.SpecGeneration && observed.Status.State == "unknown":
 				patch.Rebuild = &issueOwnerRebuild{
 					SessionID: current.SessionID, SessionUID: current.SessionUID,
 					SpecGeneration: retry.SpecGeneration, ExpectedVersion: observed.Metadata.ResourceVersion,
@@ -561,9 +558,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 				}
 				patch.LastError, patch.NextAttemptAt = sessionNativeOwnerUnknown, after(issueOwnerRecheckInterval)
 				action = "close_rebuild"
-			case matched && observed.Metadata.Generation == retry.SpecGeneration &&
-				observed.Status.State == "offline" && observed.Status.Reason == resource.SessionReasonRecoveryMissing &&
-				observed.Metadata.ResourceVersion != "":
+			case matched && observed.Metadata.Generation == retry.SpecGeneration && resumeRecoveryMissing(*observed):
 				patch.Rebuild = &issueOwnerRebuild{
 					SessionID: current.SessionID, SessionUID: current.SessionUID,
 					SpecGeneration: retry.SpecGeneration, ExpectedVersion: observed.Metadata.ResourceVersion,
@@ -580,9 +575,7 @@ func (s *Store) recordIssueOwnerRecheck(ctx context.Context, b SessionBinding, s
 	case matched:
 		version := observed.Metadata.ResourceVersion
 		proof := stored.Proof
-		if retry == nil && observed.Status.State == "offline" &&
-			observed.Status.Reason == resource.SessionReasonRecoveryMissing &&
-			observed.Metadata.Generation != 0 {
+		if retry == nil && resumeRecoveryMissing(*observed) && observed.Metadata.Generation != 0 {
 			patch.Retry = &issueOwnerUnknownRetry{
 				SessionID: current.SessionID, SessionUID: current.SessionUID,
 				SpecGeneration: observed.Metadata.Generation, ObservedVersion: version,

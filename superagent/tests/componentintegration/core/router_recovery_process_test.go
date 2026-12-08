@@ -224,8 +224,16 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				require.Equal(t, original.ID, ready.PreviousSessionBindingID)
 				require.Equal(t, original.Generation+1, ready.Generation)
 				require.NotEqual(t, original.SessionID, ready.SessionID)
+				require.Len(t, corefixture.Bindings(t, process), 2)
 				retired := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+				require.Equal(t, "revoked", retired.State)
 				require.NotNil(t, retired.Close)
+				var released resource.Session
+				require.NoError(t, mass.GetSession(t.Context(), ref, &released))
+				require.Equal(t, original.SessionUID, released.Metadata.UID)
+				require.Equal(t, "offline", string(released.Status.State))
+				require.Equal(t, resource.SessionReasonRecoveryMissing, released.Status.Reason)
+				require.Equal(t, released.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 				require.NotEqual(t, stale.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 			}
 			corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
