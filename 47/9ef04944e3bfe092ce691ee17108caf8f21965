@@ -1,0 +1,24 @@
+superagent/tests/componentintegration/core/pull_request_process_test.go
+  s_fc900ba3d25bf5::t_522e39b7fed177 11,19-21
+  s_fc900ba3d25bf5::t_9d5f047107c1d3 224-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "479ef04944e3bfe092ce691ee17108caf8f21965",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_522e39b7fed177": 2,
+    "t_9d5f047107c1d3": 2
+  }
+}
