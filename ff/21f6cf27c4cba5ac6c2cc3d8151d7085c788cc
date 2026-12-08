@@ -1,0 +1,129 @@
+docs/upgrading.md
+  s_d4c4776784111a::t_83e7e706f83424 196-207
+harness/log.md
+  s_d4c4776784111a::t_a7452589c94df5 5-6
+harness/modules/runtime/design.md
+  s_d4c4776784111a::t_2324fff774b0e1 8,58-60
+internal/recordingtest/behavior_driver.go
+  s_d4c4776784111a::t_dd7cad0cf7d3d5 98,133
+internal/recordingtest/codex.go
+  s_d4c4776784111a::t_43833b1be44419 43-50,379,496
+internal/testpeer/massdsmoke/smoke.go
+  s_d4c4776784111a::t_521856d3d6f7f4 161
+massd/README.md
+  s_d4c4776784111a::t_1e39529c2de684 51,67
+massd/pkg/metastore/internal/metadata/directory.go
+  s_d4c4776784111a::t_954ed4d2ba86f6 29
+massd/pkg/metastore/internal/metadata/sqlite_directory.go
+  s_d4c4776784111a::t_dc7c533637515a 44-46
+massd/pkg/metastore/internal/metadata/sqlite_runtime.go
+  s_d4c4776784111a::t_7d3dc58d12fde3 56
+massd/pkg/metastore/internal/metadata/store.go
+  s_d4c4776784111a::t_6cad0e9a332fcf 207,251-252,258-268,272,291
+massd/pkg/runtime/claude/driver.go
+  s_d4c4776784111a::t_7ef8aa317884da 19,59-60,66,72-78,113-126,260
+massd/pkg/runtime/claude/load.go
+  s_d4c4776784111a::t_5a490c0e3c178a 84
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_d4c4776784111a::t_bc4bbafb33447b 86-87
+massd/pkg/runtime/claude/mcp.go
+  s_d4c4776784111a::t_a0990abd8ee34f 10,20,42,45,52,77
+massd/pkg/runtime/claude/mcp_test.go
+  s_d4c4776784111a::t_b59fd8e53b0a2e 10,31,43,46,53,66,79,86,90-91,100,114,127,169,174-180
+massd/pkg/runtime/codex/driver.go
+  s_d4c4776784111a::t_45025c55d3775e 18,58-59,72,76,87-89,146,301
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_d4c4776784111a::t_0675845caab38a 669,679
+massd/pkg/runtime/codex/load.go
+  s_d4c4776784111a::t_5911f9f87748a0 85
+massd/pkg/runtime/codex/mcp.go
+  s_d4c4776784111a::t_7ddbe3f7e34417 10,15,40,47,57,76,91,104,109,119-120
+massd/pkg/runtime/codex/mcp_test.go
+  s_d4c4776784111a::t_6a69fafef78784 10,49,198,207,238,329,334,338,345,362,364-367
+massd/pkg/runtime/codex/prompt_test.go
+  s_d4c4776784111a::t_1c0928c8cafbbd 162
+massd/pkg/runtime/config_test.go
+  s_d4c4776784111a::t_3e29ac3aaede9f 7,17,23,33-34,69,72,74,77-85
+massd/pkg/runtime/process_config.go
+  s_d4c4776784111a::t_6d2fb1abbb7f1a 10,24,28,31,61,65,67,71,90,113-115,117,119
+massd/pkg/runtime/process_environment.go
+  s_d4c4776784111a::t_381ae6dc07f2eb 9,35-38,40,43,46
+massd/pkg/transport/claude_context_usage_test.go
+  s_d4c4776784111a::t_2491133374e95c 52
+massd/tests/component/driver/claude_provider_test.go
+  s_d4c4776784111a::t_72d8c8e07dc39d 31-32
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_d4c4776784111a::t_1d192e4126700c 36
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  s_d4c4776784111a::t_0eb65f642f7ba3 62
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_d4c4776784111a::t_0737a7248c0b1b 35-36
+massd/tests/componentintegration/claude_test.go
+  s_d4c4776784111a::t_8ee680f54fa0e0 54
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_d4c4776784111a::t_8a1a71e8d8c156 158
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_d4c4776784111a::t_bd78bb25c04afc 52
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_d4c4776784111a::t_f4255aaaac0d24 274,378,536
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_d4c4776784111a::t_0dcabffa456351 125,299
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_d4c4776784111a::t_4592e018df1e78 53
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_d4c4776784111a::t_a7979e123290d2 94
+massd/tests/componentintegration/integrated_continuity_ticket08_test.go
+  s_d4c4776784111a::t_84c9c267a90fd4 42
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_d4c4776784111a::t_f269151ee38b01 172
+massd/tests/componentintegration/live_config_test.go
+  s_d4c4776784111a::t_582364d36fa8f5 67
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_d4c4776784111a::t_2042fa4aa39e1d 98
+massd/tests/componentintegration/sdk_latest_prompt_test.go
+  s_d4c4776784111a::t_7ae5193c16f52b 32
+massd/tests/componentintegration/service/pending_native_create_test.go
+  s_d4c4776784111a::t_ef00346c0f4035 141
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_d4c4776784111a::t_90f8905b4f6197 161
+massd/tests/performance/run.go
+  s_d4c4776784111a::t_a7369662f33839 210
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_d4c4776784111a::t_6dcdeb47262bf2 23
+massd/tests/system/entrypoints/inject_test.go
+  s_d4c4776784111a::t_0940f614985365 46
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_d4c4776784111a::t_e50103d9154254 77
+massd/tests/system/entrypoints/legacy_runtime_environment_test.go
+  s_d4c4776784111a::t_1046b1daf45a86 1-184
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_d4c4776784111a::t_bfff9d9362e6d3 29,46-47,51,57,60,63-67,81,84-88,92,97,146,172
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_d4c4776784111a::t_6b505c4be30d35 169
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_d4c4776784111a::t_2a293de7e0fa4a 9-10,21-40,64-65,74,95,99-101
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_d4c4776784111a::t_9aed40f4024cb7 418
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_d4c4776784111a::t_73fc869767285e 419
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_d4c4776784111a::t_86af0115d6967f 455
+superagent/tests/system/ticket_test.go
+  s_d4c4776784111a::t_139cc23d649b99 44,54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff21f6cf27c4cba5ac6c2cc3d8151d7085c788cc",
+  "prompts": {},
+  "sessions": {
+    "s_d4c4776784111a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cb-b972-7ee2-b256-24d1890b9268",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
