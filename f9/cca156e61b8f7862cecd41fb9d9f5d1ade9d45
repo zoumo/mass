@@ -1,0 +1,69 @@
+superagent/openapi.json
+  s_f12bd6cb3d1def::t_00aa6427159c2d 2179-2181,2191-2221,2249,2253,2277-2282,2293-2294,3817-3843,5393-5404,8557-8665
+superagent/pkg/core/http_message_contract.go
+  s_f12bd6cb3d1def::t_f8f4132c960356 81-84,94,98,109-110
+superagent/pkg/core/http_session_binding.go
+  s_f12bd6cb3d1def::t_218f072057bc9f 14-28
+superagent/pkg/core/observer_router.go
+  s_f12bd6cb3d1def::t_4b32b8bc0be994 16,19,26,28,32,59,61
+superagent/pkg/core/observer_routing.go
+  s_f12bd6cb3d1def::t_398b761491519f 1-16
+superagent/pkg/core/observer_session_status.go
+  s_f12bd6cb3d1def::t_1b12bbac8b0a5e 1-158
+superagent/pkg/core/observer_sessions.go
+  s_f12bd6cb3d1def::t_eef23edcd8e748 27-33,41
+superagent/pkg/core/roles.go
+  s_f12bd6cb3d1def::t_bd19db075d23c7 210
+superagent/tests/system/browserfixture/message_path_browser_test.go
+  s_f12bd6cb3d1def::t_49b9c9131d1628 5,7,9,20,23-26,113-146
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_f12bd6cb3d1def::t_dada3fc1a45cbb 37,47-49,126-127,192-208
+superagent/web/src/observe/ConversationCard.tsx
+  s_f12bd6cb3d1def::t_2e06fe179bb7e5 1-2,5-6,9,11-19
+superagent/web/src/observe/IssueConversation.tsx
+  s_f12bd6cb3d1def::t_3e9b112ee09ade 4,8-9,80-96,100,132-133,139-140,143,179,256,259-261,272,277,289,292-294,327-328,444
+superagent/web/src/observe/MessagePath.tsx
+  s_f12bd6cb3d1def::t_21c711c67bda25 3,11,25,52,117-119,122-123,157,174
+superagent/web/src/observe/PerspectiveFlow.tsx
+  s_f12bd6cb3d1def::t_b760b4e6e0c464 2,6,13
+superagent/web/src/observe/RouterView.tsx
+  s_f12bd6cb3d1def::t_a17beefcf2760d 6,12-13,15,67,79-81,96,100-103,106-109,116-121,129-130,136-138,140,142-145
+superagent/web/src/observe/SessionAvatar.tsx
+  s_f12bd6cb3d1def::t_9ff77502c87981 1-75
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_f12bd6cb3d1def::t_94c795cf4ef4a3 2,7,28,58,66
+superagent/web/src/observe/conversation-card.css
+  s_f12bd6cb3d1def::t_2105b5bb91b907 2-6,106,123
+superagent/web/src/observe/message-path.css
+  s_f12bd6cb3d1def::t_827cb5114bdb4d 43
+superagent/web/src/observe/perspective-flow.css
+  s_f12bd6cb3d1def::t_73ff41f9b19a8c 13
+superagent/web/src/observe/session-avatar.css
+  s_f12bd6cb3d1def::t_a469a17d4c3ded 1-24
+superagent/web/src/workbench.ts
+  s_f12bd6cb3d1def::t_e9058279f16309 38,71-85
+superagent/web/tests/issue-conversation.spec.ts
+  s_f12bd6cb3d1def::t_643f16a76026e1 1,10,12-20,41-44,101,128-132,138-145,149-169
+superagent/web/tests/message-path.spec.ts
+  s_f12bd6cb3d1def::t_a9a31b0b82d067 2,101,128-164
+superagent/web/tests/router-messages.spec.ts
+  s_f12bd6cb3d1def::t_e376d97fb1dd50 64-68
+superagent/web/tests/sessions-workspace.spec.ts
+  s_f12bd6cb3d1def::t_bed1dce95e5121 67-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f9cca156e61b8f7862cecd41fb9d9f5d1ade9d45",
+  "prompts": {},
+  "sessions": {
+    "s_f12bd6cb3d1def": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25480-90e9-7361-bc78-f59d4c463b1a",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
