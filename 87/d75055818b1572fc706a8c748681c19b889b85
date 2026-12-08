@@ -1,0 +1,22 @@
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_fc900ba3d25bf5::t_484f6eb95dc925 415-417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87d75055818b1572fc706a8c748681c19b889b85",
+  "prompts": {},
+  "sessions": {
+    "s_fc900ba3d25bf5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254bd-6e5f-7fb3-bb8f-18c651cb4210",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_484f6eb95dc925": 1
+  }
+}
