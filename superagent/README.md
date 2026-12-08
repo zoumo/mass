@@ -317,26 +317,8 @@ directories with mode `0700`. It prepares GitHub and exporter paths only when
 their sections are present. DWS still stores state beside its YAML, and
 standalone commands keep their existing defaults.
 
-### Upgrade a deployment that used older defaults
-
-1. Stop Compose and any other writers. Back up the Compose YAML, Core data
-   directory, Router workspace, and the enabled components' state files and
-   adjacent SQLite sidecars.
-2. Set the four applicable fields to their existing absolute paths. The old
-   Core default was `superagent-core-data/` beside the YAML. The old Router
-   default was `router-workspace/` inside the selected Core data directory.
-   GitHub and the exporter used `trigger-state/github.sqlite` and
-   `exporter-state/state.sqlite` beside the YAML. For the Router, use the
-   original absolute workspace string, not a different name for the same
-   directory.
-3. Restart with the pinned paths. Compose refuses to switch an omitted field
-   to a different default when it finds state at the previous default. It
-   does not move or copy any state.
-
-To roll back, stop the new process and use the previous release and saved
-Compose YAML with the original state locations. Older versions do not accept
-`rootDir` or `triggers.github.stateFile`. If you wrote any state to new
-locations, retain it separately before returning to the old layout.
+If you use an older deployment's state, follow the
+[Compose upgrade and rollback steps](../docs/upgrading.md#preserve-compose-state-when-upgrading).
 
 ### Export from Compose
 

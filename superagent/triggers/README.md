@@ -10,8 +10,9 @@ and the Triggers together.
 
 Standalone Triggers and Compose DWS store state under `trigger-state/` next to
 the YAML file. Compose GitHub defaults to `<rootDir>/trigger-state/github.sqlite`.
-Use `triggers.github.stateFile` to select a different file or keep an existing
-database during an [upgrade](../README.md#upgrade-a-deployment-that-used-older-defaults).
+Use `triggers.github.stateFile` to select a different file. To keep an existing
+database, follow the
+[Compose upgrade steps](../../docs/upgrading.md#preserve-compose-state-when-upgrading).
 Keep Trigger databases and their sidecars on persistent storage, separate from
 the Core data directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT`
 to the Core origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
