@@ -1,0 +1,43 @@
+massd/pkg/runtime/claude/recovery_missing_test.go
+  s_d4c4776784111a::t_355e4791a01683 4-5,13-18,20-23,25-29,31,34
+massd/tests/testdata/integration/ticket08-load-peer/claude.go
+  s_d4c4776784111a::t_355e4791a01683 26-36
+massd/tests/testdata/integration/ticket08-load-peer/main.go
+  s_d4c4776784111a::t_355e4791a01683 7,10,36-42,66-84,91,96-98,101-103,108,116
+massd/pkg/runtime/claude/load.go
+  s_d4c4776784111a::t_355e4791a01683 68-69,125
+massd/pkg/runtime/claude/driver.go
+  s_d4c4776784111a::t_355e4791a01683 38,296,675,677
+massd/README.md
+  s_d4c4776784111a::t_355e4791a01683 45,75
+massd/tests/system/entrypoints/daemon_test.go
+  s_d4c4776784111a::t_355e4791a01683 47,53-55
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_d4c4776784111a::t_355e4791a01683 1-219
+harness/log.md
+  s_d4c4776784111a::t_355e4791a01683 3-6
+harness/modules/runtime/design.md
+  s_d4c4776784111a::t_355e4791a01683 8,58-63,102
+  s_d4c4776784111a::t_c1cc71ab1aed8b 103
+harness/modules/service/load.md
+  s_d4c4776784111a::t_355e4791a01683 8,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "500e7419b09bf6c82c888720072bef6e736b940d",
+  "prompts": {},
+  "sessions": {
+    "s_d4c4776784111a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cb-b972-7ee2-b256-24d1890b9268",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_355e4791a01683": 23
+  }
+}
