@@ -17,9 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -120,15 +118,10 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			binding := scenario.binding
-			ref := resource.SessionRef{SessionID: binding.SessionID}
 			appendHistory := func(count int) []string {
 				t.Helper()
-				driver := boundary.Driver
-				driverID := binding.Namespace + "/" + binding.Name
-				driver.Mu.Lock()
-				source := driver.Sources[driverID]
-				driver.Mu.Unlock()
 				ids := make([]string, 0, count)
+				batch := make([]events.SessionEvent, 0, count)
 				for index := range count {
 					id := uuid.NewString()
 					ids = append(ids, id)
@@ -138,15 +131,12 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 					})
 					event, err := events.NewEvent(events.EventBase{
 						EventID: id, ItemID: id, Namespace: binding.Namespace, SessionName: binding.Name,
-						SessionID: driverID, Time: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
-					}, payload, source)
+						SessionID: binding.SessionID, Time: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
+					}, payload, events.Source{})
 					require.NoError(t, err)
-					require.NoError(t, driver.Pipe.Send(t.Context(), event))
+					batch = append(batch, event)
 				}
-				require.Eventually(t, func() bool {
-					page, err := boundary.Svc.ListHistoryEvents(ref, massstore.HistoryQuery{Limit: 1, Order: "desc"})
-					return err == nil && len(page.Events) == 1 && page.Events[0].EventID == ids[len(ids)-1]
-				}, 5*time.Second, 20*time.Millisecond)
+				boundary.AppendHistory(t, binding.SessionID, batch)
 				return ids
 			}
 
