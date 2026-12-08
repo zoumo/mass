@@ -81,7 +81,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if !ok {
 		return runtime.Unsupported()
 	}
-	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
+	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return err
 	}

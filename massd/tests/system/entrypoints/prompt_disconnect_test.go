@@ -166,7 +166,7 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	// Runtime has its own peer and tests isolation across that fault boundary.
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
 	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
-		"executable": mock, "scenario": path, "envPolicy": "replace", "env": testpeer.RuntimeEnv(nil),
+		"executable": mock, "scenario": path, "env": testpeer.RuntimeEnv(nil),
 	}}}
 	request := fixture.Context(t)
 	require.NoError(t, c.CreateRuntime(request, r, nil))

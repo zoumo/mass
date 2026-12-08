@@ -41,7 +41,7 @@ func startPeerSystem(t *testing.T) peerSystem {
 	massd := corefixture.BuildMASSD(t)
 	endpoint, mass, _ := corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
 		Type: "claude",
-		Config: runtime.Config{"executable": launcher, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{
+		Config: runtime.Config{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
 			"CLAUDE_SYSTEM_PEER_DIR": traceDir, "CLAUDE_CONFIG_DIR": filepath.Join(f.Dir, "claude"),
 		})},
 	})
@@ -51,7 +51,7 @@ func startPeerSystem(t *testing.T) peerSystem {
 	require.NoError(t, mass.GetRuntime(t.Context(), "agent", &agent))
 	require.Equal(t, "claude", agent.Spec.Type)
 	require.Equal(t, launcher, agent.Spec.Config["executable"])
-	require.Equal(t, "replace", agent.Spec.Config["envPolicy"])
+	require.NotContains(t, agent.Spec.Config, "envPolicy")
 	t.Logf("Core pid=%d endpoint=%s binary=%s; massd endpoint=%s binary=%s; Runtime=%s Driver=%s agent=%s",
 		p.Cmd.Process.Pid, p.Endpoint, f.Executable, endpoint, massd, agent.Metadata.UID, agent.Spec.Type, launcher)
 

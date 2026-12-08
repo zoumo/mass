@@ -207,7 +207,7 @@ func (f *fixture) openSessions(ctx context.Context) error {
 		Spec: resource.RuntimeSpec{
 			Type: "codex", PermissionPreset: agent.PermissionPresetManualReview,
 			Config: runtime.Config{
-				"executable": executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{
+				"executable": executable, "env": testpeer.RuntimeEnv(map[string]string{
 					"HOME": f.dir, "CODEX_HOME": f.dir, "PATH": "/usr/bin:/bin", peerEnvironment: f.dir,
 				}),
 			},

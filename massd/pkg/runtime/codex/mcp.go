@@ -7,11 +7,12 @@ import (
 	"strings"
 
 	"github.com/zoumo/agent-sdk-go/mcp"
+	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func codexMCPServers(configured *[]runtime.MCPServer, options runtime.ProcessConfig) ([]mcp.Server, error) {
+func codexMCPServers(configured *[]runtime.MCPServer, environment processenv.Snapshot) ([]mcp.Server, error) {
 	if configured == nil {
 		return nil, nil
 	}
@@ -36,14 +37,14 @@ func codexMCPServers(configured *[]runtime.MCPServer, options runtime.ProcessCon
 				if _, ok := direct[entry.Name]; !ok {
 					continue
 				}
-				value, err := runtime.ResolveMCPEnvironmentReferences(*entry.Value, options.LookupEnv)
+				value, err := runtime.ResolveMCPEnvironmentReferences(*entry.Value, environment.LookupEnv)
 				if err != nil {
 					return nil, codexMCPInvalid(fmt.Errorf("mcp server %d: env %q: %w", i, entry.Name, err))
 				}
 				server.Env[j] = mcp.Literal(entry.Name, value)
 			}
 		case runtime.MCPTransportHTTP:
-			server, err = codexHTTPMCPServer(i, server, original.Headers, options)
+			server, err = codexHTTPMCPServer(i, server, original.Headers, environment)
 			if err != nil {
 				return nil, err
 			}
@@ -53,7 +54,7 @@ func codexMCPServers(configured *[]runtime.MCPServer, options runtime.ProcessCon
 	return servers, nil
 }
 
-func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue, options runtime.ProcessConfig) (mcp.Server, error) {
+func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue, environment processenv.Snapshot) (mcp.Server, error) {
 	envHeaders := maps.Clone(server.EnvHeaders)
 	if envHeaders == nil {
 		envHeaders = map[string]string{}
@@ -72,7 +73,7 @@ func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue,
 		}
 		prefix, name, exact := runtime.ParseMCPSecretReference(raw)
 		if exact {
-			if err := codexMCPHeaderReference(name, options); err != nil {
+			if err := codexMCPHeaderReference(name, environment); err != nil {
 				return mcp.Server{}, codexMCPInvalid(fmt.Errorf("mcp server %d: header %q: %w", index, key, err))
 			}
 			if strings.EqualFold(key, "Authorization") && strings.EqualFold(prefix, "Bearer") {
@@ -87,7 +88,7 @@ func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue,
 				continue
 			}
 		}
-		value, err := runtime.ResolveMCPEnvironmentReferences(raw, options.LookupEnv)
+		value, err := runtime.ResolveMCPEnvironmentReferences(raw, environment.LookupEnv)
 		if err != nil {
 			return mcp.Server{}, codexMCPInvalid(fmt.Errorf("mcp server %d: header %q: %w", index, key, err))
 		}
@@ -100,12 +101,12 @@ func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue,
 		return mcp.Server{}, codexMCPInvalid(fmt.Errorf("mcp server %d: %w", index, err))
 	}
 	for key, name := range envHeaders {
-		if err := codexMCPHeaderReference(name, options); err != nil {
+		if err := codexMCPHeaderReference(name, environment); err != nil {
 			return mcp.Server{}, codexMCPInvalid(fmt.Errorf("mcp server %d: envHeaders %q: %w", index, key, err))
 		}
 	}
 	if bearerTokenEnvVar != "" {
-		if err := codexMCPHeaderReference(bearerTokenEnvVar, options); err != nil {
+		if err := codexMCPHeaderReference(bearerTokenEnvVar, environment); err != nil {
 			return mcp.Server{}, codexMCPInvalid(fmt.Errorf("mcp server %d: bearerTokenEnvVar: %w", index, err))
 		}
 	}
@@ -115,8 +116,8 @@ func codexHTTPMCPServer(index int, server mcp.Server, original []mcp.NamedValue,
 	return server, nil
 }
 
-func codexMCPHeaderReference(name string, options runtime.ProcessConfig) error {
-	value, err := runtime.LookupMCPEnvironmentReference(options.LookupEnv, name)
+func codexMCPHeaderReference(name string, environment processenv.Snapshot) error {
+	value, err := runtime.LookupMCPEnvironmentReference(environment.LookupEnv, name)
 	if err != nil {
 		return err
 	}
