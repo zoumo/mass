@@ -55,6 +55,7 @@ type nativeSubmitPeer struct {
 	nativeConfigs  sync.Map
 	resumeGates    sync.Map
 	resumeIdle     sync.Map
+	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
 }
 
@@ -195,6 +196,12 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 		case "initialize":
 			respond(map[string]string{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "thread/start", "thread/resume":
+			if req.Method == "thread/resume" {
+				if _, rejected := p.rejectResume.Load(session); rejected {
+					reject(-32603, "synthetic native resume rejection")
+					continue
+				}
+			}
 			config := runtime.InitialSessionConfig{Model: req.Params.Model, Effort: req.Params.Config.Effort}
 			reviewer := req.Params.ApprovalsReviewer
 			var sandbox string

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -461,17 +463,37 @@ func upstreamResumeError(err error) error {
 	return err
 }
 
+func resumeOpeningConflictLocked(run *runBinding, sessionID, key string) string {
+	switch {
+	case run == nil:
+		return ""
+	case run.lanes[sessionID] != nil:
+		return "active_lane"
+	case run.pending[key] != nil:
+		return "pending_opening"
+	default:
+		return ""
+	}
+}
+
 func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, options resource.SessionResume) (_ resource.SessionResumed, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.resume")
 	defer func() { finishOperation(span, resultErr, "") }()
+	recordSettlement := func(reason string) {
+		span.SetAttributes(attribute.String("resume.pending_settlement", reason))
+	}
 	r, err := s.GetSession(ref)
 	if err != nil {
 		return resource.SessionResumed{Session: r}, err
 	}
+	reject := func(reason string) (resource.SessionResumed, error) {
+		span.SetAttributes(attribute.String("resume.admission_rejection", reason))
+		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+	}
 	ref = resource.SessionRef{SessionID: r.Status.SessionID}
 	unlock, err := s.sessionOperation(r.Status.SessionID)
 	if err != nil {
-		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+		return reject("session_close_accepted")
 	}
 	defer unlock()
 	r, err = s.GetSession(ref)
@@ -488,16 +510,15 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	switch r.Status.State {
 	case "offline", events.Unknown:
 	default:
-		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+		return reject("initial_persistent_state")
 	}
 	a := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	k := addressKey(a)
 	s.mu.Lock()
-	original := s.runs[r.Spec.RuntimeRef]
-	owned := original != nil && (original.lanes[r.Status.SessionID] != nil || original.pending[k] != nil)
+	conflict := resumeOpeningConflictLocked(s.runs[r.Spec.RuntimeRef], r.Status.SessionID, k)
 	s.mu.Unlock()
-	if owned {
-		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+	if conflict != "" {
+		return reject(conflict)
 	}
 	// Read every committed page before touching the adapter or native process.
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
@@ -565,21 +586,16 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	switch r.Status.State {
 	case "offline", events.Unknown:
 	default:
-		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+		return reject("final_persistent_state")
 	}
 	nativeCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	op := &opening{address: a, done: make(chan struct{}), requested: r, restoring: true, buffering: true, cancel: cancel}
-	if op.requested.Status.Reason == resource.SessionReasonRecoveryMissing {
-		// A caller may have restored the missing material. Keep the release
-		// evidence and classify recoverability from this attempt.
-		op.requested.Status.Reason = resource.SessionReasonOwnerReleased
-	}
 	defer op.finish()
 	s.mu.Lock()
-	if run.lanes[r.Status.SessionID] != nil || run.pending[k] != nil {
+	if conflict := resumeOpeningConflictLocked(run, r.Status.SessionID, k); conflict != "" {
 		s.mu.Unlock()
-		return resource.SessionResumed{Session: r}, resumeOwnerConflict()
+		return reject(conflict)
 	}
 	if s.closing || run.stopping || !run.started {
 		s.mu.Unlock()
@@ -601,9 +617,34 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		r.Status.Reason = ""
 	}); err != nil {
 		s.mu.Lock()
-		delete(run.pending, k)
+		if run.pending[k] == op {
+			delete(run.pending, k)
+		}
 		s.mu.Unlock()
+		recordSettlement("not_dispatched")
 		return resource.SessionResumed{Session: r}, err
+	}
+	settleFailure := func(released bool) (resource.Session, error) {
+		current, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
+			if released {
+				r.Status = op.requested.Status
+			} else {
+				r.Status.State = events.Unknown
+			}
+		})
+		switch {
+		case !released:
+			recordSettlement("release_unconfirmed")
+		case statusErr != nil:
+			recordSettlement("status_commit_failed")
+		default:
+			if err := s.settleFailedRestore(ctx, run, op, k); err != nil {
+				recordSettlement("delivery_unsettled")
+				return current, err
+			}
+			recordSettlement("released")
+		}
+		return current, statusErr
 	}
 	var native runtime.DriverSession
 	promptResumer, _ := run.driver.(runtime.PromptOverrideResumptionDriver)
@@ -633,21 +674,9 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		op.err = errors.Join(err, op.err)
 		buffered := len(op.events) != 0
 		s.mu.Unlock()
-		current, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
-			r.Status.State = events.Unknown
-			if released {
-				r.Status = op.requested.Status
-			}
-		})
-		var deliveryErr error
-		if released && statusErr == nil {
-			deliveryErr = s.settleFailedRestore(ctx, run, op, k)
-		}
-		s.mu.Lock()
-		streamErr := run.err
-		s.mu.Unlock()
-		if !released || statusErr != nil || deliveryErr != nil || streamErr != nil {
-			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, statusErr, deliveryErr, streamErr))
+		current, settlementErr := settleFailure(released)
+		if !released || settlementErr != nil {
+			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, settlementErr))
 		}
 		if public, ok := errors.AsType[*runtime.OperationError](err); ok && public.Code == "outcome_unknown" {
 			return resource.SessionResumed{Session: r}, err
@@ -662,6 +691,8 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 				return resource.SessionResumed{Session: current}, resumeRuntimeUnavailable()
 			case errors.Is(err, runtime.ErrRecoveryMaterialMissing):
 				switch {
+				case op.requested.Status.State == "offline" && op.requested.Status.Reason == resource.SessionReasonRecoveryMissing:
+					return resource.SessionResumed{Session: current}, sessionRecoveryMissing()
 				case op.requested.Status.State == "offline" && op.requested.Status.Reason == resource.SessionReasonOwnerReleased:
 					failed, writeErr := s.sessionStatus(ref, func(r *resource.Session) {
 						r.Status.Reason = resource.SessionReasonRecoveryMissing
@@ -698,21 +729,12 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Lock()
 		op.released = cleanup == nil
 		s.mu.Unlock()
-		_, statusErr := s.sessionStatus(ref, func(r *resource.Session) {
-			r.Status.State = events.Unknown
-			if cleanup == nil {
-				r.Status = op.requested.Status
-			}
-		})
+		_, settlementErr := settleFailure(cleanup == nil)
 		if cleanup != nil {
-			return resource.SessionResumed{Session: r}, errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_identity_cleanup_unknown", Message: "Unexpected resume identity cleanup remains unsettled"}, cleanup, statusErr)
+			return resource.SessionResumed{Session: r}, errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_identity_cleanup_unknown", Message: "Unexpected resume identity cleanup remains unsettled"}, cleanup, settlementErr)
 		}
-		var deliveryErr error
-		if statusErr == nil {
-			deliveryErr = s.settleFailedRestore(ctx, run, op, k)
-		}
-		if statusErr != nil || deliveryErr != nil {
-			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(identityErr, statusErr, deliveryErr))
+		if settlementErr != nil {
+			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(identityErr, settlementErr))
 		}
 		return resource.SessionResumed{Session: r}, identityErr
 	}
@@ -725,6 +747,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Lock()
 		op.released = cleanup == nil
 		s.mu.Unlock()
+		recordSettlement("status_commit_failed")
 		if initial != nil {
 			err = errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_commit_unknown", Message: "New input was submitted but resume binding commit failed; do not resend"}, err)
 		}
@@ -766,13 +789,17 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
+		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
 	}
 	s.mu.Lock()
-	delete(run.pending, k)
+	if run.pending[k] == op {
+		delete(run.pending, k)
+	}
 	s.scheduleIdleLocked(ctx, run, l)
 	resumeErr := l.err
 	s.mu.Unlock()
+	recordSettlement("bound")
 	result := resource.SessionResumed{Session: r}
 	if resumeErr == nil {
 		result.InitialInputReceipt = native.InitialInputReceipt

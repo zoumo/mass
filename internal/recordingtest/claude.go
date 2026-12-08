@@ -110,7 +110,7 @@ func (h *harness) recordClaude(c flowCase, scratchPrefix, outputEnvironment stri
 func (h *harness) publishClaudeRecording(scratch, session, export string, c flowCase, observed facts, identity claudeIdentity) {
 	t := h.t
 	t.Helper()
-	verifyRecordingSession(t, session, identity.version)
+	h.verifyRecordingSession(session, identity.version)
 	requireNoPersonalPaths(t, recordedPackageMaterial(t, session))
 	stage := filepath.Join(scratch, "export")
 	material := filepath.Join(stage, "material")
@@ -134,7 +134,7 @@ func (h *harness) publishClaudeRecording(scratch, session, export string, c flow
 		SourceSession:     filepath.Join(filepath.Base(scratch), "session"),
 		ExportPath:        filepath.ToSlash(filepath.Join("tests", "testdata", "simulation", "recordings", "claude", c.name, "material")),
 		Hashes:            map[string]string{},
-		Versions:          map[string]string{"sdk": RuntimeSDKVersion, "testify": ReplayVersion, "claude": identity.version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")},
+		Versions:          map[string]string{"sdk": h.sdkVersion, "testify": h.sdkVersion, "claude": identity.version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")},
 		ToolHashes:        map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "claude": hashFile(t, identity.path)},
 		ClaudePath:        filepath.Base(identity.path),
 		Prompt:            c.prompt,
