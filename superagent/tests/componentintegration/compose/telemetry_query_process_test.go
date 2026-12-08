@@ -164,7 +164,9 @@ func TestTelemetryQueryConfigurationRejectedBeforeStartup(t *testing.T) {
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					dir := t.TempDir()
-					require.NoError(t, os.WriteFile(filepath.Join(dir, "public.txt"), []byte("user\nfixture\n"), 0o644))
+					public := filepath.Join(dir, "public.txt")
+					require.NoError(t, os.WriteFile(public, []byte("user\nfixture\n"), 0o600))
+					require.NoError(t, os.Chmod(public, 0o644))
 					process := startSuperagentProcess(t, binary, mode, dir, telemetryProcessConfig(mode, tc.config), "PATH="+dir)
 					require.Error(t, process.wait(t))
 					logs := readComposeFile(t, process.logs)

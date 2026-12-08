@@ -8,10 +8,13 @@ and the Triggers together.
 
 ## Bind a Trigger to Core
 
-Each Trigger stores state under `trigger-state/` next to its YAML file. Keep
-that directory on persistent storage and keep it separate from the Core data
-directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT` to the Core
-origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
+Standalone Triggers and Compose DWS store state under `trigger-state/` next to
+the YAML file. Compose GitHub defaults to `<rootDir>/trigger-state/github.sqlite`.
+Use `triggers.github.stateFile` to select a different file or keep an existing
+database during an [upgrade](../README.md#upgrade-a-deployment-that-used-older-defaults).
+Keep Trigger databases and their sidecars on persistent storage, separate from
+the Core data directory. For standalone Triggers, set `SUPERAGENT_CORE_ENDPOINT`
+to the Core origin and `SUPERAGENT_TRIGGER_TOKEN` to the shared Core Trigger token. Compose
 supplies both the Core address and the token from
 `<core.dataDir>/credentials/triggers.token`.
 
@@ -208,7 +211,7 @@ WHERE phase = 'sent';
 If Core rejects a submission with a non-retryable `conflict` or
 `invalid_argument`, the Trigger logs `github_message_rejected` and continues
 with the next message from that repository. To inspect retained rejections in
-`trigger-state/github.sqlite`, run:
+the GitHub state database, run:
 
 ```sql
 SELECT repository, sequence, message_id, rejection_code FROM github_pending
@@ -236,10 +239,11 @@ notification to resume tracking. See the [PR routing contract](../API.md#pull-re
 
 ### Start Triggers on a new Core
 
-For a new Core without existing Outbox or Trigger state, put the YAML in a
-run directory with an empty `trigger-state/`. Each Trigger initializes its
-own SQLite database. If the new deployment replaces an old one, stop the
-old Triggers and keep their data paths for reference.
+For a new Core without existing Outbox or Trigger state, use unused paths for
+both databases. For Compose, set a fresh `rootDir` for GitHub and put the YAML
+in a run directory without DWS state. Each Trigger initializes its own database.
+If the deployment replaces an old one, stop the old Triggers and retain their
+state.
 
 On restart, use the same paths, source, and account to recover queued
 Messages, GitHub checkpoints, and DWS send evidence.
@@ -248,7 +252,7 @@ Messages, GitHub checkpoints, and DWS send evidence.
 
 1. Stop the old sender.
 2. Configure the replacement for the same Core, GitHub source, and GitHub
-   account. Use the original `trigger-state/github.sqlite` to retain pending
+   account. Use the original GitHub state file to retain pending
    Messages, checkpoints, and delivery evidence.
 3. Start the replacement. Check its local status for readiness and backlog.
    Read a delivered Message's receipt from Core by its original `sourceMessageId`.

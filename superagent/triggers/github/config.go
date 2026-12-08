@@ -41,14 +41,32 @@ var githubRepositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}
 
 func loadGitHubConfig(path string, section io.Reader, coreEndpoint string) (githubConfig, error) {
 	c := githubConfig{PollSeconds: 60}
-	if err := trigger.DecodeYAML(path, section, &c); err != nil {
-		return c, err
+	var stateFile string
+	if section == nil {
+		if err := trigger.DecodeYAML(path, nil, &c); err != nil {
+			return c, err
+		}
+	} else {
+		composed := struct {
+			githubConfig `yaml:",inline"`
+			StateFile    string `yaml:"stateFile"`
+		}{githubConfig: c}
+		if err := trigger.DecodeYAML(path, section, &composed); err != nil {
+			return c, err
+		}
+		c, stateFile = composed.githubConfig, composed.StateFile
+		if stateFile != "" && !filepath.IsAbs(stateFile) {
+			return c, errors.New("stateFile must be an absolute path in a resolved Compose section")
+		}
 	}
 	absolutePath, err := filepath.Abs(path)
 	if err != nil {
 		return c, errors.New("cannot resolve GitHub Trigger configuration path")
 	}
-	c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
+	c.DatabasePath = stateFile
+	if c.DatabasePath == "" {
+		c.DatabasePath = filepath.Join(filepath.Dir(absolutePath), "trigger-state", "github.sqlite")
+	}
 	if err := c.Auth.validate(filepath.Dir(absolutePath)); err != nil {
 		return c, err
 	}
