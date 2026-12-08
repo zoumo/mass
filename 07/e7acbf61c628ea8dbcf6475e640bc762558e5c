@@ -1,0 +1,47 @@
+harness/bindings/jsonrpc.md
+  s_ae8ecb939363ed::t_d7e5ae47942045 15,123
+harness/log.md
+  s_ae8ecb939363ed::t_8588cf2f28cb14 3-6
+harness/modules/eventstore/design.md
+  s_ae8ecb939363ed::t_54d676d7e10ae8 36
+harness/modules/eventstore/event-store.tsp
+  s_ae8ecb939363ed::t_643d8ff844c171 21-23
+harness/modules/service/history.md
+  s_ae8ecb939363ed::t_6609c9ac1168e9 8,55,57,59-70
+harness/shared/history-models.tsp
+  s_ae8ecb939363ed::t_e82cdc6a81d979 18-23,34-35,38-43
+harness/typespec/README.md
+  s_ae8ecb939363ed::t_f176e241f0d00e 8-9
+massd/pkg/client/websocket_session.go
+  s_ae8ecb939363ed::t_fa4ec849eaffd8 92,370-372,374-375
+massd/pkg/client/websocket_session_test.go
+  s_ae8ecb939363ed::t_1d58e2ab4fb456 356-374
+massd/pkg/eventstore/file/file.go
+  s_ae8ecb939363ed::t_ccc8c0801339a5 92,144-146,148-149,151-152,157,161-162,165-177,180,195
+massd/pkg/eventstore/file/history_page_test.go
+  s_ae8ecb939363ed::t_7bd14b8ecc5b73 4-8,20-198,248-258
+massd/pkg/eventstore/file/replica.go
+  s_ae8ecb939363ed::t_269b79d7bac70a 207-211,213-214,216,218,227-230,238,249-250,254-256,258-265,267-269,271-275,277-278,283-297,302-311
+massd/pkg/store/store.go
+  s_ae8ecb939363ed::t_518db43fbce4fb 22-26,31,37
+massd/pkg/transport/rpc_session_test.go
+  s_ae8ecb939363ed::t_c9c650831211aa 356-417,539-542
+massd/pkg/transport/session_rpc.go
+  s_ae8ecb939363ed::t_f60ed937b6d529 97,680-684
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "07e7acbf61c628ea8dbcf6475e640bc762558e5c",
+  "prompts": {},
+  "sessions": {
+    "s_ae8ecb939363ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cf-94e8-7291-b6ba-0201072ecd63",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
