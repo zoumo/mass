@@ -1,0 +1,22 @@
+massd/pkg/eventstore/file/history_page_test.go
+  s_ae8ecb939363ed::t_7664ae6ec87b51 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e9d91fe85914564c1bfa854090e859f59323a4c4",
+  "prompts": {},
+  "sessions": {
+    "s_ae8ecb939363ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cf-94e8-7291-b6ba-0201072ecd63",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7664ae6ec87b51": 5
+  }
+}
