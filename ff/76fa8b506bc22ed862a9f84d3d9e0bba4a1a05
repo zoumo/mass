@@ -1,0 +1,139 @@
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 125,299
+massd/pkg/runtime/claude/load_cleanup_test.go
+  s_b77458d83d862d::t_2b9778dff56a5c 86-87
+massd/pkg/runtime/process_environment.go
+  s_b77458d83d862d::t_f88edb18ee2365 9,35-38,40,43,46
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 62
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 52
+massd/pkg/metastore/internal/metadata/directory.go
+  s_b77458d83d862d::t_10cd53844c5dc7 29
+docs/upgrading.md
+  s_b77458d83d862d::t_cf53799a461ec1 196-207
+massd/pkg/runtime/process_config.go
+  s_b77458d83d862d::t_f88edb18ee2365 10,24,28,31,61,65,67,71,90,113-115,117,119
+internal/recordingtest/behavior_driver.go
+  s_b77458d83d862d::t_ec70a841a491ee 133
+  s_b77458d83d862d::t_fb229dae096c3b 98
+massd/pkg/transport/claude_context_usage_test.go
+  s_b77458d83d862d::t_2b9778dff56a5c 52
+massd/tests/component/driver/claude_provider_test.go
+  s_b77458d83d862d::t_2b9778dff56a5c 31-32
+superagent/tests/componentintegration/core/massd_process_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 419
+massd/tests/componentintegration/integrated_continuity_ticket08_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 42
+harness/log.md
+  s_b77458d83d862d::t_717301f310bb35 5-6
+massd/pkg/metastore/internal/metadata/store.go
+  s_b77458d83d862d::t_10cd53844c5dc7 207,251-252,258-268,272,291
+massd/tests/system/entrypoints/claude_continuity_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 23
+massd/tests/componentintegration/service/resume_rejection_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 161
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 77
+massd/tests/componentintegration/explicit_create_ticket14_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 274,378,536
+massd/pkg/runtime/codex/mcp_test.go
+  s_b77458d83d862d::t_fb6e3ad27b5037 10,49,198,207,238,329,334,338,345,362,364-367
+massd/pkg/runtime/claude/driver.go
+  s_b77458d83d862d::t_2b9778dff56a5c 72-73,75-78,113-114,116-126
+  s_b77458d83d862d::t_10cd53844c5dc7 115
+  s_b77458d83d862d::t_f88edb18ee2365 19,59-60,66,74,260
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 94
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 418
+harness/modules/runtime/design.md
+  s_b77458d83d862d::t_717301f310bb35 8
+  s_b77458d83d862d::t_cf53799a461ec1 58-60
+massd/tests/system/entrypoints/inject_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 46
+massd/pkg/runtime/claude/load.go
+  s_b77458d83d862d::t_f88edb18ee2365 84
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 172
+massd/pkg/metastore/internal/metadata/sqlite_runtime.go
+  s_b77458d83d862d::t_10cd53844c5dc7 56
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_b77458d83d862d::t_47365989ce174a 29,46-47,51,57,60,63-67,81,84-88,92,97,146,172
+internal/testpeer/massdsmoke/smoke.go
+  s_b77458d83d862d::t_ec70a841a491ee 161
+massd/pkg/runtime/codex/driver.go
+  s_b77458d83d862d::t_f88edb18ee2365 18,58-59,72,76,87-89,146,301
+massd/tests/componentintegration/service/pending_native_create_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 141
+massd/tests/system/entrypoints/legacy_runtime_environment_test.go
+  s_b77458d83d862d::t_7febac8c6b4436 89
+  s_b77458d83d862d::t_d0a9b274bcd4a9 112
+  s_b77458d83d862d::t_7205e4c8abe32b 1-88,90-111,113-184
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 169
+massd/README.md
+  s_b77458d83d862d::t_717301f310bb35 67
+  s_b77458d83d862d::t_cf53799a461ec1 51
+massd/tests/componentintegration/codex_structured_approval_ticket18_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 158
+massd/pkg/runtime/codex/mcp.go
+  s_b77458d83d862d::t_f88edb18ee2365 10,15,40,47,57,76,91,104,109,119-120
+superagent/tests/system/ticket_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 44,54
+massd/pkg/runtime/claude/mcp_test.go
+  s_b77458d83d862d::t_fb6e3ad27b5037 10,31,43,46,53,66,79,86,90-91,100,114,127,169,174-179
+  s_b77458d83d862d::t_07c5ce9c695b0f 180
+massd/tests/componentintegration/claude_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 54
+massd/pkg/metastore/internal/metadata/sqlite_directory.go
+  s_b77458d83d862d::t_10cd53844c5dc7 44-46
+massd/pkg/runtime/config_test.go
+  s_b77458d83d862d::t_fb6e3ad27b5037 7,17,23,33-34,69,72,74,77-85
+internal/recordingtest/codex.go
+  s_b77458d83d862d::t_fb229dae096c3b 43-50,379
+  s_b77458d83d862d::t_ec70a841a491ee 496
+massd/pkg/runtime/claude/mcp.go
+  s_b77458d83d862d::t_f88edb18ee2365 10,20,42,45,52,77
+massd/pkg/runtime/codex/driver_mcp_test.go
+  s_b77458d83d862d::t_fb6e3ad27b5037 679
+  s_b77458d83d862d::t_2b9778dff56a5c 669
+massd/pkg/runtime/codex/prompt_test.go
+  s_b77458d83d862d::t_2b9778dff56a5c 162
+superagent/tests/componentintegration/core/work_lifecycle_process_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 455
+massd/tests/component/driver/native_lifecycle_ticket04_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 36
+massd/tests/performance/run.go
+  s_b77458d83d862d::t_ec70a841a491ee 210
+massd/tests/componentintegration/sdk_latest_prompt_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 32
+massd/pkg/runtime/codex/load.go
+  s_b77458d83d862d::t_f88edb18ee2365 85
+massd/tests/componentintegration/live_config_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 67
+massd/tests/system/entrypoints/runtime_environment_test.go
+  s_b77458d83d862d::t_47365989ce174a 9-10,21-40,64-65,74,95,99-101
+massd/tests/componentintegration/claude_resume_system_prompt_test.go
+  s_b77458d83d862d::t_2b9778dff56a5c 35-36
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 53
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_b77458d83d862d::t_ec70a841a491ee 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff76fa8b506bc22ed862a9f84d3d9e0bba4a1a05",
+  "prompts": {},
+  "sessions": {
+    "s_b77458d83d862d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2570f-e1ca-79e1-823c-18679fa8c31f",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
