@@ -2,8 +2,11 @@ package browserfixture
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,9 +17,13 @@ import (
 
 // Give the path scenarios their own Core so extra Issues, subscriptions and
 // Tickets cannot change the diagnostic and legacy workbench fixtures' totals.
-func seedMessagePathObserver(t *testing.T) string {
+func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
+	var holdRead atomic.Bool
+	boundary.URL = corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
+		return "unavailable", "fixture_read_interrupted", method == "session.get" && holdRead.Load()
+	}, nil)
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
@@ -103,5 +110,39 @@ func seedMessagePathObserver(t *testing.T) string {
 	deleted, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
+	holdRead.Store(true)
+	input := corefixture.TriggerInput("observer-path-transition")
+	corefixture.SetTriggerConversation(&input, "observer-path-transition")
+	transition := corefixture.SubmitTriggerInput(t, p, f, input)
+	transitionIDs := []string{transition.MessageID}
+	mux.HandleFunc("POST /message-path-transition/{stage}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("stage") {
+		case "deliver":
+			holdRead.Store(false)
+		case "route":
+			corefixture.Decide(t, p, router, core.RouteRequest{
+				OperationID: "path-transition-route", MessageIDs: transitionIDs, Rounds: map[string]int{transition.MessageID: 1},
+				Kind: "route", Reason: "分发给发布准备", Targets: []core.RouteTarget{{IssueID: first, MessageIDs: transitionIDs}},
+			})
+		case "return":
+			holdRead.Store(true)
+			for _, event := range corefixture.RoutingEvents(t, p, transition.MessageID) {
+				if event.Kind == "routed_message" {
+					corefixture.RoleCall(t, p, firstToken, "decline_message", core.DeclineMessageRequest{
+						EventID: event.ID, Reason: "请重新确认当前目标",
+					})
+					break
+				}
+			}
+		default:
+			http.Error(w, "unknown fixture stage", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /message-path-transition", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": p.Endpoint, "messageId": transition.MessageID})
+	})
 	return p.Endpoint
 }

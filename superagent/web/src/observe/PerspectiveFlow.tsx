@@ -1,16 +1,16 @@
 import { Fragment, useState, type ReactNode } from 'react'
-import { ArrowRight, Boxes, ChevronDown, CircleDot, FileText, GitBranch, Mail, Milestone, Play, Workflow } from 'lucide-react'
+import { ArrowRight, Boxes, ChevronDown, CircleDot, CircuitBoard, FileText, GitBranch, Mail, Milestone, Play, Workflow } from 'lucide-react'
 import './perspective-flow.css'
 
 export type FlowNode = {
-  kind: 'message' | 'router' | 'issue' | 'ticket' | 'session' | 'report' | 'state'
+  kind: 'message' | 'core' | 'router' | 'issue' | 'ticket' | 'session' | 'report' | 'state'
   label: string
   href?: string
 }
 export type FlowLane = { id: string; nodes: FlowNode[]; edges: string[]; detail?: ReactNode }
 
 const types = {
-  message: [Mail, 'Message'], router: [GitBranch, 'Router'], issue: [Boxes, 'Issue'],
+  message: [Mail, 'Message'], core: [CircuitBoard, 'Core'], router: [GitBranch, 'Router'], issue: [Boxes, 'Issue'],
   ticket: [CircleDot, 'Ticket'], session: [Play, 'Session'], report: [FileText, '报告'], state: [Milestone, '状态'],
 } as const
 

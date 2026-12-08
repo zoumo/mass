@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type APIRequestContext } from '@playwright/test'
 import { audit, fixtureOrigin, routing } from './endpoints.mjs'
 import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
@@ -7,8 +7,17 @@ test.use({ baseURL: routing })
 const observer = '/console/issue-conversation'
 const routed = 'Original input observer-routing'
 const direct = 'Synthetic PR review arrived.'
+const sessionHref = (id: string) => `/console/sessions?${new URLSearchParams({ id })}`
 
-test('reads distinct Router and Core ingress with their own Thread and source links', async ({ page }) => {
+async function currentBindings(request: APIRequestContext) {
+  const response = await request.get(routing + '/apis/core/v1/session-bindings?view=workspace')
+  expect(response.ok()).toBeTruthy()
+  return ((await response.json()).items as { id: string; ownerId: string; role: string; current: boolean }[])
+    .filter(binding => binding.current)
+}
+
+test('reads distinct Router and Core ingress with their own Thread and source links', async ({ page, request }) => {
+  const bindings = await currentBindings(request)
   const original = routed + '\n\n' + markdownFixture
   const imageRequests = await trackMarkdownImages(page)
   await page.route('**/apis/core/v1/trigger-messages/*', async route => {
@@ -29,8 +38,10 @@ test('reads distinct Router and Core ingress with their own Thread and source li
   await filters.getByRole('link', { name: 'Router 路由入群' }).click()
   const router = timeline.getByRole('article').filter({ hasText: routed })
   const routerAvatar = router.getByRole('group', { name: '发送方' }).getByRole('link', { name: /查看 Router/ })
-  await expect(routerAvatar).toHaveAttribute('href', /\/console\/router\?id=/)
-  await expect(router.getByRole('group', { name: '收件方' }).getByRole('link', { name: /与 Issue Session 对话/ })).toHaveAttribute('href', /chat=issue&id=/)
+  await expect(routerAvatar).toHaveAttribute('href', sessionHref(bindings.find(binding => binding.role === 'router')!.id))
+  await expect(router.getByRole('group', { name: '收件方' }).getByRole('link', { name: /查看 Issue Session/ }))
+    .toHaveAttribute('href', sessionHref(bindings.find(binding => binding.ownerId === 'mass-i1')!.id))
+  await expect(router.getByRole('link', { name: '查看路由记录' })).toHaveAttribute('href', /\/console\/router\?id=/)
   await expect(router.getByRole('link', { name: /查看 Thread · dws:/ })).toHaveAttribute('href', /view=threads/)
   await expect(timeline.getByText(direct)).toHaveCount(0)
   await router.getByRole('link', { name: new RegExp(routed) }).click()
@@ -87,15 +98,13 @@ test('reads Ticket creation and Ticket Session dispatch separately, with real gr
   const timeline = page.getByRole('region', { name: '群聊时间线' })
   await expect(timeline.getByRole('heading', { name: 'Observer routing Issue' })).toBeVisible()
   const group = page.getByRole('complementary', { name: '群组信息' })
-  await expect(group.getByRole('link', { name: '与 Ticket Session 对话 · Verify sample build' })).toHaveAttribute('href', /chat=ticket&id=/)
-  await expect(group.getByRole('link', { name: '与 Ticket Session 对话 · Review blocked build' })).toBeVisible()
+  await expect(group.getByRole('link', { name: /^Review blocked build/ })).toBeVisible()
 
   const filters = timeline.getByRole('navigation')
   await filters.getByRole('link', { name: '创建 Ticket', exact: true }).click()
   const created = timeline.getByRole('article').filter({ hasText: 'Verify sample build' })
   await expect(created.locator('header')).toContainText('创建 Ticket')
   await expect(created.locator('header code')).toHaveText('mass-i1-t1')
-  await expect(created.getByRole('group', { name: '收件方' }).getByRole('link')).toHaveAttribute('href', /chat=ticket&id=mass-i1-t1/)
   await created.getByRole('link', { name: /创建 Ticket · Verify sample build/ }).click()
   const details = page.getByRole('complementary', { name: '消息详情' })
   await expect(details.getByRole('link', { name: '查看 Ticket →' })).toHaveAttribute('href', /\/console\/ticket\?id=/)
@@ -116,25 +125,48 @@ test('reads Ticket creation and Ticket Session dispatch separately, with real gr
   await expect(details.getByText('目标修订', { exact: true })).toBeVisible()
 })
 
-test('opens Issue and Ticket Session chat and returns to the corresponding perspective', async ({ page }) => {
+test('opens Router, Issue and Ticket workspace chats and returns to the conversation', async ({ page, request }) => {
+  const bindings = await currentBindings(request)
+  const routerID = bindings.find(binding => binding.role === 'router')!.id
+  const issueID = bindings.find(binding => binding.ownerId === 'mass-i1')!.id
+  const ticketID = bindings.find(binding => binding.ownerId === 'mass-i1-t2')!.id
   await page.goto(observer)
   const timeline = page.getByRole('region', { name: '群聊时间线' })
   const filters = timeline.getByRole('navigation', { name: '按消息类型筛选' })
   await filters.getByRole('link', { name: 'Router 路由入群', exact: true }).click()
   const router = timeline.getByRole('article').filter({ hasText: routed })
-  await router.getByRole('group', { name: '收件方' }).getByRole('link', { name: /与 Issue Session 对话/ }).click()
-  await expect(page).toHaveURL(/\/\?chat=issue&id=mass-i1$/)
-  const back = page.getByRole('banner').getByRole('link', { name: /Superagent/ })
-  await expect(back).toHaveAttribute('href', '/console/issue-conversation?id=mass-i1')
-  await back.click()
+  await router.getByRole('group', { name: '发送方' }).getByRole('link', { name: '查看 Router Session' }).click()
+  await expect(page).toHaveURL(routing + sessionHref(routerID))
+  await expect(page.getByText('Router Session，仅查看')).toBeVisible()
+  await page.goBack()
+  await router.getByRole('group', { name: '收件方' }).getByRole('link', { name: /查看 Issue Session/ }).click()
+  await expect(page).toHaveURL(routing + sessionHref(issueID))
+  await expect(page.getByRole('textbox', { name: '消息' })).toBeVisible()
+  await page.goBack()
   await expect(timeline.getByRole('heading', { name: 'Observer routing Issue' })).toBeVisible()
 
   const group = page.getByRole('complementary', { name: '群组信息' })
-  await group.getByRole('link', { name: '与 Ticket Session 对话 · Verify sample build' }).click()
-  await expect(page).toHaveURL(/\/\?chat=ticket&id=mass-i1-t1$/)
-  await expect(back).toHaveAttribute('href', '/console/ticket?id=mass-i1-t1')
-  await back.click()
-  await expect(page.getByRole('article', { name: '当前 Ticket' })).toBeVisible()
+  await group.getByRole('link', { name: '查看 Ticket Session · Review blocked build' }).click()
+  await expect(page).toHaveURL(routing + sessionHref(ticketID))
+  await expect(page.getByRole('textbox', { name: '消息' })).toBeVisible()
+  await page.goBack()
+  await expect(group.getByRole('link', { name: /^Review blocked build/ })).toBeVisible()
+})
+
+test('the historical report and current Ticket open different bindings even with the same MASS Session', async ({ page, request }) => {
+  const fixture = await (await request.get(`${audit}/session-reuse-fixture`)).json()
+  const { endpoint, ticketId, originalSessionBindingId, currentSessionBindingId, continuedHistory } = fixture
+  const issueId = ticketId.replace(/-t\d+$/, '')
+  await page.goto(`${endpoint}${observer}?${new URLSearchParams({ id: issueId, filter: 'report' })}`)
+  const report = page.getByRole('article').filter({ hasText: 'Report before Session reuse' })
+  const sender = report.getByRole('group', { name: '发送方' }).getByRole('link', { name: /查看 Ticket Session/ })
+  await expect(sender).toHaveAttribute('href', sessionHref(originalSessionBindingId))
+  const current = page.getByRole('complementary', { name: '群组信息' }).getByRole('link', { name: /查看 Ticket Session/ })
+  await expect(current).toHaveAttribute('href', sessionHref(currentSessionBindingId))
+  await sender.click()
+  await expect(page).toHaveURL(endpoint + sessionHref(originalSessionBindingId))
+  await expect(page.getByRole('alert')).toContainText('不可查看')
+  await expect(page.getByText(continuedHistory)).toHaveCount(0)
 })
 
 test('renders Markdown and previews a structured choice directly in the conversation', async ({ page }) => {

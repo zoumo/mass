@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { Bot, MessagesSquare, Search } from 'lucide-react'
+import { MessagesSquare, Search } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { navigate, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { Chat } from './session-chat/SessionChat'
 import type { SessionWorkspaceEntry } from './session-chat/protocol'
+import { bindingAvatarRef, SessionAvatar, sessionStateLabel, useSessionAvatars } from './SessionAvatar'
 import './sessions-workspace.css'
 
 const roleLabels = { router: 'Router', issue: 'Issue', ticket: 'Ticket' }
@@ -24,6 +25,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
   const bindings = usePages<SessionWorkspaceEntry>('session-bindings?' + path)
   const groups = new Map<string, SessionWorkspaceEntry[]>()
   const visible = new Map((bindings.data || []).map(binding => [binding.id, binding]))
+  const statuses = useSessionAvatars([...visible.keys()].map(bindingAvatarRef))
   for (const binding of visible.values()) {
     const key = group ? binding.issueId || binding.role : ''
     const rows = groups.get(key) || []
@@ -53,7 +55,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
           <ul>{rows.map(binding => <li key={binding.id}>
             <a className="sessions-row" aria-current={binding.id === id ? 'true' : undefined}
               href={viewHref('sessions', binding.id, filters)}>
-              <span className="sc-avatar"><Bot size={18}/></span>
+              <SessionAvatar className="sc-avatar" state={statuses.get(bindingAvatarRef(binding.id))?.state}/>
               <span className="sessions-row-body">
                 <strong>{titleOf(binding)}</strong>
                 <span><code>{binding.name || binding.id}</code>{binding.sessionId && binding.sessionId !== binding.name && <> · <code>{binding.sessionId}</code></>}</span>
@@ -61,6 +63,7 @@ export default function SessionsWorkspace({ query }: ViewProps) {
               </span>
               <span className="sessions-row-meta">
                 <span>{roleLabels[binding.role]} · {archiveLabel(binding)}</span>
+                {binding.current && <span>{sessionStateLabel(statuses.get(bindingAvatarRef(binding.id))?.state)}</span>}
                 <time dateTime={binding.activityAt} title="Core 最近记录时间">{time.format(new Date(binding.activityAt))}</time>
               </span>
             </a>

@@ -10,6 +10,7 @@
 .flow-node strong { display: block; color: #f5fbff; font-size: 13px; overflow-wrap: anywhere; }
 .flow-node svg, .flow-edge svg { flex: none; }
 .perspective-flow .flow-message { color: #43d8cc; }
+.perspective-flow .flow-core { color: #8da6c5; }
 .perspective-flow .flow-router { color: #c4a8ff; }
 .perspective-flow .flow-issue { color: #82ddb4; }
 .perspective-flow .flow-ticket, .perspective-flow .flow-session { color: #aac8ef; }

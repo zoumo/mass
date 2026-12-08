@@ -64,6 +64,88 @@ test('Sessions lists roles and Issue ownership with activity ordering, server fi
   await expect(sidebar.getByRole('listitem')).toContainText(router.sessionId)
 })
 
+test('one Router avatar follows observed work, expires, and uses a static neon ring for reduced motion', async ({ page, request }, testInfo) => {
+  const router = (await entries(request)).find(entry => entry.role === 'router')!
+  const before = await rpcCounts(request)
+  const stateURL = `${audit}/avatar-router-state`
+  const statusURL = `${routing}/apis/core/v1/session-avatar-statuses`
+  const workRequests: URL[] = []
+  page.on('request', call => {
+    if (call.url().startsWith(statusURL)) workRequests.push(new URL(call.url()))
+  })
+  async function setState(state: string, label: string) {
+    expect((await request.post(`${stateURL}/${state}`)).status()).toBe(204)
+    await expect.poll(async () => {
+      const result = await request.get(statusURL + '?ref=router')
+      return (await result.json())[0]?.state
+    }).toBe(state === 'disconnected' ? 'unknown' : state)
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(row.getByText(label, { exact: true })).toBeVisible()
+  }
+  const row = page.getByRole('complementary', { name: 'Session 列表' }).getByRole('link', { name: /Router · 当前/ })
+  const avatar = row.locator('.session-work-avatar')
+  const ring = (element: HTMLElement) => {
+    const style = getComputedStyle(element, '::after')
+    return { animation: style.animationName, fill: style.backgroundImage, transform: style.transform }
+  }
+
+  await page.clock.install()
+  await page.goto('/console/sessions?role=router')
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  try {
+    await setState('running', '工作中')
+    const activeRing = await avatar.evaluate(ring)
+    expect(activeRing.fill).toContain('conic-gradient')
+    expect(activeRing.animation).not.toBe('none')
+    await expect.poll(async () => (await avatar.evaluate(ring)).transform).not.toBe(activeRing.transform)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect.poll(async () => avatar.evaluate(ring)).toMatchObject({ animation: 'none', fill: activeRing.fill, transform: 'none' })
+    await testInfo.attach('router-static-ring', { body: await row.screenshot(), contentType: 'image/png' })
+
+    await page.clock.fastForward(10050)
+    await expect(row.getByText('状态未知')).toBeVisible()
+    expect((await avatar.evaluate(ring)).fill).toBe('none')
+    await setState('running', '工作中')
+    await setState('requires_action', '等待操作')
+    expect((await avatar.evaluate(ring)).fill).toBe('none')
+    await setState('idle', '空闲')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await setState('running', '工作中')
+
+    await page.goto('/console/issue-conversation')
+    const inlineRouter = page.getByRole('article').filter({ hasText: 'Original input observer-routing' })
+      .getByRole('link', { name: '查看 Router Session' })
+    await expect(inlineRouter).toHaveAttribute('href', sessionHref(router.id))
+    await expect(inlineRouter).toHaveAttribute('title', /工作中/)
+    await expect(inlineRouter.locator('.session-work-avatar')).toHaveCSS('position', 'relative')
+    expect((await inlineRouter.locator('.session-work-avatar').evaluate(ring)).fill).toBe(activeRing.fill)
+
+    expect((await request.post(`${stateURL}/disconnected`)).status()).toBe(204)
+    await page.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(inlineRouter).toHaveAttribute('title', /状态未知/)
+    expect((await inlineRouter.locator('.session-work-avatar').evaluate(ring)).fill).toBe('none')
+    const conversationRequests = workRequests.filter(url => url.searchParams.has('ref', 'router'))
+    expect(conversationRequests.length).toBeGreaterThan(0)
+    for (const url of workRequests) {
+      const refs = url.searchParams.getAll('ref')
+      expect(refs).toHaveLength(new Set(refs).size)
+    }
+    const dedupBefore = await rpcCounts(request)
+    expect((await request.post(`${stateURL}/idle`)).status()).toBe(204)
+    const refs = new URLSearchParams([['ref', 'router'], ['ref', 'router'], ['ref', `binding/${router.id}`]])
+    const aliasResult = await request.get(statusURL + '?' + refs)
+    expect((await aliasResult.json()).map((item: { bindingId: string }) => item.bindingId)).toEqual([router.id, router.id])
+    const dedupAfter = await rpcCounts(request)
+    expect(dedupAfter['session.get'] - dedupBefore['session.get']).toBe(1)
+  } finally {
+    await request.post(`${stateURL}/idle`)
+  }
+  const after = await rpcCounts(request)
+  for (const method of ['session.subscribe', 'session.create', 'session.resume', 'session.prompt', 'session.load']) {
+    expect(after[method] || 0, method).toBe(before[method] || 0)
+  }
+})
+
 test('Router receives verified history and live updates without control or wakeup', async ({ page, request }) => {
   const router = (await entries(request)).find(entry => entry.role === 'router')!
   const before = await rpcCounts(request)
