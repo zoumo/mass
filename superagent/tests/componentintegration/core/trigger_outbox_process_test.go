@@ -195,7 +195,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 			var batch struct {
 				Events []map[string]json.RawMessage
 			}
-			require.NoError(t, json.Unmarshal([]byte(input.Content[0].Text.Text), &batch))
+			require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, input.Content[0].Text.Text)), &batch))
 			for _, event := range batch.Events {
 				if string(event["event_id"]) == `"`+receipt.EventID+`"` {
 					return event
@@ -207,8 +207,9 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	}
 	event := promptEvent(accepted)
 	require.Contains(t, string(event["quotedReply"]), item.ID)
-	require.Contains(t, string(event["ticket"]), ref.BlockerID)
-	require.Contains(t, string(event["messageContent"]), accepted.MessageID)
+	require.Contains(t, string(event["quotedReply"]), ref.BlockerID)
+	require.NotContains(t, event, "ticket")
+	require.Equal(t, "true", string(event["inline"]))
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	resolve := func(ticket core.Ticket, id, messageID string) core.UpdateBlockersRequest {
 		return core.UpdateBlockersRequest{
@@ -227,7 +228,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	event = promptEvent(lateReceipt)
 	require.NotContains(t, event, "quotedReply")
 	require.NotContains(t, event, "ticket")
-	require.Contains(t, string(event["messageContent"]), lateReceipt.MessageID)
+	require.Equal(t, "true", string(event["inline"]))
 	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role, resolve(ticket, "late-resolution", lateReceipt.MessageID))
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
@@ -243,7 +244,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	event = promptEvent(quoteReceipt)
 	require.JSONEq(t, `{"outboxId":"`+ordinary.ID+`"}`, string(event["quotedReply"]))
 	require.NotContains(t, event, "ticket")
-	require.NotContains(t, event, "messageContent")
+	require.NotContains(t, event, "inline")
 
 	reply.OperationID, reply.BlockerRef = "undeliverable", nil
 	permanent := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply)

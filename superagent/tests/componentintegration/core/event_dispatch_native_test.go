@@ -111,6 +111,7 @@ func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 type nativeSubmitBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	URL  string `json:"url"`
 }
 
 type nativeSubmitConfig struct {

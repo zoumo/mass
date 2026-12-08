@@ -61,17 +61,39 @@ func waitInternalEvent(t *testing.T, f *corefixture.Fixture, id, status string) 
 	return row
 }
 
+func internalBatchJSON(t *testing.T, text string) string {
+	t.Helper()
+	if strings.HasPrefix(text, "{") {
+		return text
+	}
+	title, fenced, ok := strings.Cut(text, "\n\n```json\n")
+	require.True(t, ok, "missing fenced JSON in %q", text)
+	require.Regexp(t, `^# (Router|Issue|Ticket) Session 输入$`, title)
+	header, sections, ok := strings.Cut(fenced, "\n```\n")
+	require.True(t, ok, "missing closing JSON fence in %q", text)
+	require.NotContains(t, sections, "\n```json\n")
+	return header
+}
+
 func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []corefixture.InternalEvent {
 	t.Helper()
 	var batch struct {
 		Events []corefixture.InternalEvent `json:"events"`
 	}
 	require.LessOrEqual(t, len(call.text), 64*1024)
-	require.NoError(t, json.Unmarshal([]byte(call.text), &batch))
-	var wire map[string][]map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(call.text), &wire))
-	require.Len(t, wire, 1)
-	for _, event := range wire["events"] {
+	header := internalBatchJSON(t, call.text)
+	require.NoError(t, json.Unmarshal([]byte(header), &batch))
+	var wire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(header), &wire))
+	require.NotContains(t, wire, "sender")
+	require.NotContains(t, wire, "recipient")
+	if len(wire) > 1 {
+		require.Len(t, wire, 2)
+		require.True(t, wire["issue"] != nil || wire["ticket"] != nil)
+	}
+	var events []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire["events"], &events))
+	for _, event := range events {
 		require.NotContains(t, event, "sender")
 		require.NotContains(t, event, "recipient")
 	}

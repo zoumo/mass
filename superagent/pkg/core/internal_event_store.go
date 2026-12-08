@@ -46,6 +46,7 @@ type eventReference struct {
 
 type eventMessageContent struct {
 	ID     string
+	Source string
 	Blocks []events.ContentBlock
 	size   int
 }
@@ -85,6 +86,14 @@ type AgentPromptView interface {
 var _ AgentPromptView = (*internalEvent)(nil)
 
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
+	event, err := d.agentPromptFields()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(event)
+}
+
+func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	event := map[string]any{"event_id": d.ID, "kind": d.Kind}
 	var refKind string
 	var bodyKeys []string
@@ -121,7 +130,7 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	}
 	if d.truncated {
 		event["truncated"] = true
-		return json.Marshal(event)
+		return event, nil
 	}
 	if d.replyInstruction != "" {
 		event["replyInstruction"] = d.replyInstruction
@@ -145,10 +154,7 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 		event["quotedReply"] = d.quotedReply
 	}
 	if d.issue != nil {
-		event["issue"] = map[string]any{
-			"id": d.issue.ID, "title": d.issue.Title, "workspace": d.issue.Workspace,
-			"status": d.issue.Status, "revision": d.issue.Revision,
-		}
+		event["issue"] = issuePromptFields(d.issue)
 	}
 	if d.ticket != nil {
 		ticket := *d.ticket
@@ -181,7 +187,14 @@ func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 			event["body"] = selected
 		}
 	}
-	return json.Marshal(event)
+	return event, nil
+}
+
+func issuePromptFields(issue *Issue) map[string]any {
+	return map[string]any{
+		"id": issue.ID, "title": issue.Title, "workspace": issue.Workspace,
+		"status": issue.Status, "revision": issue.Revision,
+	}
 }
 
 // enqueueInternalEvent writes a pending item in the producer's transaction.

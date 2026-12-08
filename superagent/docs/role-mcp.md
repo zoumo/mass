@@ -405,12 +405,13 @@ lifecycle.
 
 ## Internal event dispatch
 
-Core sends the ordered `events` JSON as the first text block of Session
-`Input.Content`. Read `kind` to select the action and deduplicate by `event_id`.
-An event's `messageContent` lists `messageId` and `blockCount` for each attached
-Message; subsequent blocks follow event order and then `messageContent` order,
-retaining Prompt content types. Messages exceeding the inline budget keep their
-reference and can be read in full via `get_message`.
+New Router and Issue bindings receive Markdown in `Input.Content[0]`. The
+fenced JSON header lists `events` in order. Read `kind` to select the action and
+deduplicate by `event_id`. If an event has `inline: true`, its quoted source
+content is under `## 消息 N`, where `N` is the one-based event position. Events
+without inline text have no section. An attachment's `inputIndex` is its
+zero-based position in `Input.Content`. Messages that cannot be included in full
+keep their reference and can be read via `get_message`.
 
 For a Router `route_request`, use the Message ID from `refs` and pass the current
 round in `route_messages.rounds`. After a stale round error or when only a
@@ -419,15 +420,35 @@ Core delivers an unsubmitted `route_request` only for the current, undecided
 round. An earlier round or a recorded decision supersedes the unsubmitted
 request. A routing decision does not settle an input whose delivery is unknown.
 
+````markdown
+# Router Session 输入
+
 ```json
-{"events":[{"event_id":"evt_router","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}],"messageContent":[{"messageId":"mass-m1","blockCount":2}],"threadId":"opaque/42","routing":{"round":1,"state":"pending"}}]}
+{"events":[{"event_id":"evt_router","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}],"checkReplyRequired":true,"inline":true,"threadId":"opaque/42","routing":{"round":1,"state":"pending"}}]}
 ```
 
-For an Issue `routed_message`, Core may inline short content, matched quoted
-answers, and associated Ticket context; call `get_message` for full content,
-source facts, and quote associations. For `report_submitted`, pass the reference's
-`ticket_id` as `ticketId` and `id` as `reportId` to `get_report`, and compare
-`goal_revision` against `get_ticket`.
+## 消息 1
+
+> 来源 · dws
+>
+> Please check the release.
+````
+
+If `checkReplyRequired` is true, call `get_message` and check the current
+`replyRequired` value. The flag asks you to check, even when the Message body is
+absent. It does not mean a reply is due.
+
+For Issue `routed_message` batches, the header may carry one bound Issue
+snapshot. A matched `quotedReply` identifies an Outbox item and may reference a
+human blocker. Call `get_message` for full content and source facts, and
+`get_ticket` for current blocker details. A Report's associated Ticket is still
+part of `report_submitted`. Pass the Report reference's `ticket_id` as
+`ticketId` and `id` as `reportId` to `get_report`, and compare `goal_revision`
+against `get_ticket`.
+
+Bindings with the known legacy Role Prompt continue to receive bare JSON in the
+first block. Their `messageContent` entries list `messageId` and `blockCount`.
+Following blocks use event order and then `messageContent` order.
 
 Ticket Session startup and update events may inline the Ticket snapshot (goal,
 `goalRevision`, blockers, material references); `context_supplement` attaches
