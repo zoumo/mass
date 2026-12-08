@@ -1,0 +1,61 @@
+superagent/tests/componentintegration/compose/compose_process_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 342-349,359-365,510,564-626,665,917-920
+superagent/compose.example.yaml
+  s_21946f4faf5729::t_21cc2b5239bb18 2-3,5-6,31,68-69,83,99-100
+superagent/README.md
+  s_21946f4faf5729::t_21cc2b5239bb18 295-340,358-360
+cmd/superagent/subcommand/compose_config.go
+  s_21946f4faf5729::t_21cc2b5239bb18 18,54-59
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 83-84,88-89
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 167-169
+superagent/triggers/README.md
+  s_21946f4faf5729::t_21cc2b5239bb18 11-17,214,242-246,255
+cmd/superagent/subcommand/compose_exporter.go
+  s_21946f4faf5729::t_21cc2b5239bb18 30-33,68,93,117,122-135,137,140,143,147-149,152,154
+cmd/superagent/subcommand/compose_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 7,122-313
+  s_21946f4faf5729::t_0f7788363dcbfc 314
+cmd/superagent/subcommand/compose_triggers.go
+  s_21946f4faf5729::t_21cc2b5239bb18 35-36,115-132,149,195-199,201-202,204
+superagent/triggers/github/config_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 41-50,61
+cmd/superagent/subcommand/recovery.go
+  s_21946f4faf5729::t_21cc2b5239bb18 124-126
+cmd/superagent/subcommand/compose_exporter_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 24,107
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 11,81-155,283,306
+cmd/superagent/subcommand/compose.go
+  s_21946f4faf5729::t_21cc2b5239bb18 63-66,97-102
+cmd/superagent/subcommand/compose_paths.go
+  s_21946f4faf5729::t_21cc2b5239bb18 1-396
+superagent/exporter/README.md
+  s_21946f4faf5729::t_21cc2b5239bb18 12-16
+superagent/pkg/core/config.go
+  s_21946f4faf5729::t_21cc2b5239bb18 230-248
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  s_21946f4faf5729::t_21cc2b5239bb18 32,34-35
+superagent/triggers/github/config.go
+  s_21946f4faf5729::t_21cc2b5239bb18 44-60,66-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "56fcd81888f507fee7b272ac4e91652bde850430",
+  "prompts": {},
+  "sessions": {
+    "s_21946f4faf5729": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c3a-9b30-76f2-8d90-a8c4a51d8822",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21cc2b5239bb18": 8
+  }
+}
