@@ -204,12 +204,18 @@ func (s *Store) storedEvent(q sqlQueryer, id, eventID string) (events.SessionEve
 }
 
 func (s *Store) sqlProgress(q sqlQueryer, id string) (*string, error) {
+	eventID, _, err := historyProgress(q, id)
+	return eventID, err
+}
+
+func historyProgress(q sqlQueryer, id string) (*string, int, error) {
 	var idValue *string
-	err := q.QueryRowContext(context.Background(), "SELECT event_id FROM sync_progress WHERE session_id=?", id).Scan(&idValue)
+	var position int
+	err := q.QueryRowContext(context.Background(), "SELECT event_id,file_count FROM sync_progress WHERE session_id=?", id).Scan(&idValue, &position)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, 0, nil
 	}
-	return idValue, err
+	return idValue, position, err
 }
 
 const (
@@ -218,9 +224,10 @@ const (
 )
 
 type historySnapshot struct {
-	payloads [][]byte
-	next     string
-	progress *string
+	payloads    [][]byte
+	next        string
+	progress    *string
+	resumeAfter string
 }
 
 func (snap historySnapshot) decode() (store.HistoryPage, error) {
@@ -228,6 +235,7 @@ func (snap historySnapshot) decode() (store.HistoryPage, error) {
 		Events:        make([]events.SessionEvent, len(snap.payloads)),
 		Next:          snap.next,
 		SyncedEventID: snap.progress,
+		ResumeAfter:   snap.resumeAfter,
 	}
 	for i, payload := range snap.payloads {
 		if err := events.DecodeSessionEvent(payload, &page.Events[i]); err != nil {
@@ -238,44 +246,69 @@ func (snap historySnapshot) decode() (store.HistoryPage, error) {
 	return page, nil
 }
 
-func (s *Store) sqlHistory(q sqlQueryer, id string, types []string, start, limit, maxRows int, maxBytes int64) (historySnapshot, error) {
-	progress, err := s.sqlProgress(q, id)
+func (s *Store) sqlHistory(tx *sql.Tx, id string, history store.HistoryQuery, start, maxRows int, maxBytes int64) (historySnapshot, error) {
+	progress, end, err := historyProgress(tx, id)
 	if err != nil {
 		return historySnapshot{}, err
 	}
+	if start > end {
+		return historySnapshot{}, runtime.InvalidArgument("cursor does not match query")
+	}
 	snap := historySnapshot{progress: progress}
-	query := " FROM event WHERE session_id=? AND position>?"
-	args := []any{id, start}
-	if len(types) > 0 {
-		query += " AND type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(types)), ",") + ")"
-		for _, t := range types {
+	query := " FROM event WHERE session_id=?"
+	args := []any{id}
+	orderBy := " ORDER BY position ASC LIMIT ?"
+	if history.Order == store.HistoryOrderDesc {
+		orderBy = " ORDER BY position DESC LIMIT ?"
+		if start != 0 {
+			query += " AND position<?"
+			args = append(args, start)
+		}
+	} else {
+		query += " AND position>?"
+		args = append(args, start)
+	}
+	if len(history.Types) > 0 {
+		query += " AND type IN (" + strings.TrimSuffix(strings.Repeat("?,", len(history.Types)), ",") + ")"
+		for _, t := range history.Types {
 			args = append(args, t)
 		}
 	}
-	query += " ORDER BY position LIMIT ?"
-	count, more, err := historyPageSize(q, query, args, limit, maxRows, maxBytes)
-	if err != nil || count == 0 {
-		return snap, err
-	}
-	rows, err := q.QueryContext(context.Background(), "SELECT position,payload"+query, append(args, count)...)
+	query += orderBy
+	count, more, err := historyPageSize(tx, query, args, history.Limit, maxRows, maxBytes)
 	if err != nil {
 		return snap, err
 	}
-	defer rows.Close()
-	snap.payloads = make([][]byte, 0, count)
 	var last int
-	for rows.Next() {
-		var payload []byte
-		if err := rows.Scan(&last, &payload); err != nil {
+	if count > 0 {
+		rows, err := tx.QueryContext(context.Background(), "SELECT position,payload"+query, append(args, count)...)
+		if err != nil {
 			return snap, err
 		}
-		snap.payloads = append(snap.payloads, payload)
-	}
-	if err := rows.Err(); err != nil {
-		return snap, err
+		defer rows.Close()
+		snap.payloads = make([][]byte, 0, count)
+		for rows.Next() {
+			var payload []byte
+			if err := rows.Scan(&last, &payload); err != nil {
+				return snap, err
+			}
+			snap.payloads = append(snap.payloads, payload)
+		}
+		if err := rows.Err(); err != nil {
+			return snap, err
+		}
 	}
 	if more {
-		snap.next, err = s.encodeCursor(cursor{id, types, last})
+		snap.next, err = s.encodeCursor(cursor{Session: id, Types: history.Types, Position: last, Order: history.Order})
+		if err != nil {
+			return snap, err
+		}
+	}
+	switch {
+	case history.Order == store.HistoryOrderAsc && more:
+		snap.resumeAfter = snap.next
+	case history.Order == store.HistoryOrderAsc || history.Order == store.HistoryOrderDesc && start == 0:
+		snap.resumeAfter, err = s.encodeCursor(cursor{Session: id, Types: history.Types, Position: end, Order: store.HistoryOrderAsc})
 	}
 	return snap, err
 }

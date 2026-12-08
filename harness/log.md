@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-09
+
+- **v0.3.21** [统一历史查询](modules/service/history.md#统一历史查询)增加 `order` 与 `resumeAfter`。倒序首屏可从同一快照的已提交末尾正向补读。省略 `order` 时保留既有行为和响应形状。
+
 ## 2026-12-07
 
 - [Runtime 标题接口](modules/runtime/design.md)覆盖 Claude 已确认的原生附着，沿用现有 title 回执和持久化规则。

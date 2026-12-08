@@ -353,6 +353,68 @@ func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture.driver.mu.Unlock()
 }
 
+func TestRPCSessionHistoryDirection(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	_, err := fixture.store.Meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "history"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/work"}},
+		Status:   resource.SessionStatus{SessionID: "history", State: events.SessionState("offline")},
+	})
+	require.NoError(t, err)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	sendCall(t, conn, "legacy-empty", "session.history", `{"session":{"sessionId":"history"}}`)
+	legacy := readRPC(t, conn)
+	require.Nil(t, legacy.Error)
+	require.JSONEq(t, `{"events":[],"syncedEventId":null}`, string(legacy.Result))
+
+	readPage := func(request string) store.HistoryPage {
+		t.Helper()
+		sendCall(t, conn, "history", "session.history", `{"session":{"sessionId":"history"},"query":`+request+`}`)
+		response := readRPC(t, conn)
+		require.Nil(t, response.Error)
+		var page store.HistoryPage
+		require.NoError(t, json.Unmarshal(response.Result, &page))
+		return page
+	}
+	empty := readPage(`{"order":"desc"}`)
+	require.Empty(t, empty.Events)
+	require.NotEmpty(t, empty.ResumeAfter)
+
+	facts := make([]events.SessionEvent, 2)
+	for i := range facts {
+		facts[i], err = events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: "history",
+			ItemID: "history", Time: time.Unix(100, 0).UTC(),
+		}, events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
+		require.NoError(t, err)
+	}
+	_, err = fixture.store.Events.Append("history", facts)
+	require.NoError(t, err)
+
+	asc := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, empty.ResumeAfter))
+	require.Len(t, asc.Events, 2)
+	require.Equal(t, []string{facts[0].EventID, facts[1].EventID}, []string{asc.Events[0].EventID, asc.Events[1].EventID})
+	require.Empty(t, asc.Next)
+	require.NotEmpty(t, asc.ResumeAfter)
+
+	desc := readPage(`{"order":"desc","limit":1}`)
+	require.Len(t, desc.Events, 1)
+	require.Equal(t, facts[1].EventID, desc.Events[0].EventID)
+	require.Equal(t, asc.ResumeAfter, desc.ResumeAfter)
+	require.NotEmpty(t, desc.Next)
+	older := readPage(fmt.Sprintf(`{"order":"desc","after":%q}`, desc.Next))
+	require.Len(t, older.Events, 1)
+	require.Equal(t, facts[0].EventID, older.Events[0].EventID)
+	require.Empty(t, older.ResumeAfter)
+
+	sendCall(t, conn, "wrong-direction", "session.history",
+		fmt.Sprintf(`{"session":{"sessionId":"history"},"query":{"order":"asc","after":%q}}`, desc.Next))
+	requireServiceRPCError(t, readRPC(t, conn), "invalid_argument", "invalid_request")
+}
+
 func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	fixture.driver.mu.Lock()
@@ -474,6 +536,10 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 		{name: "history invalid type", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"types":["made.up"]}}`},
 		{name: "history null types", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"types":null}}`},
 		{name: "history zero limit", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"limit":0}}`},
+		{name: "history unknown order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":"ASC"}}`},
+		{name: "history empty order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":""}}`},
+		{name: "history numeric order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":1}}`},
+		{name: "history null order", method: "session.history", params: `{"session":{"sessionId":"native"},"query":{"order":null}}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id := "invalid-" + test.name
