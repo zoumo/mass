@@ -37,6 +37,7 @@ func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 		Parameters: append([]*huma.Param{
 			bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page"),
 			queryString("view", "Use workspace to require history attributable to this binding generation"),
+			sessionHistoryOrder("Persistent append order for view=workspace"),
 		}, workspaceIdentity...),
 		Responses: api.readResponses(api.schema(reflect.TypeFor[sessionPreviewHistory]()), true),
 	}

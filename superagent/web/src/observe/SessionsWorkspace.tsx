@@ -109,7 +109,7 @@ function SelectedSession({ id }: { id: string }) {
       {binding.issueId && <a href={viewHref('issue-conversation', binding.issueId)}>Issue 会话 · {binding.issueTitle || binding.issueId}</a>}
     </div>
     {identifiable && (access !== 'control' || binding.state === 'ready')
-      ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, access])}
+      ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
         binding={binding} title={titleOf(binding)} access={access} embedded/>
       : <p className="sc-unavailable" role="status">
         {binding.current && binding.state === 'pending' ? '正在等待 Session 就绪…' : '不可查看 · Session 未就绪或身份未确认。'}

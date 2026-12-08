@@ -1012,6 +1012,9 @@
           "next": {
             "type": "string"
           },
+          "resumeAfter": {
+            "type": "string"
+          },
           "syncedEventId": {
             "type": [
               "string",
@@ -4153,6 +4156,9 @@
             "type": "string"
           },
           "observedAt": {
+            "type": "string"
+          },
+          "resumeAfter": {
             "type": "string"
           },
           "syncedEventId": {
@@ -9191,10 +9197,22 @@
             }
           },
           {
-            "description": "Opaque cursor returned by the preceding history page",
+            "description": "Opaque history cursor",
             "in": "query",
             "name": "cursor",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Persistent append order",
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "type": "string"
             }
           }
@@ -9380,6 +9398,18 @@
             }
           },
           {
+            "description": "Persistent append order for view=workspace",
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "description": "Expected MASS Session ID for the workspace view",
             "in": "query",
             "name": "sessionId",
@@ -9477,6 +9507,18 @@
             "in": "query",
             "name": "view",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Persistent append order for view=workspace",
+            "in": "query",
+            "name": "order",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
               "type": "string"
             }
           },
