@@ -1,0 +1,22 @@
+superagent/pkg/core/http_session_binding.go
+  s_f12bd6cb3d1def::t_06bee2cc48cb76 22-25,32-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aafd7c936a86bb8b64aa066aca1327dabf3f3102",
+  "prompts": {},
+  "sessions": {
+    "s_f12bd6cb3d1def": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25480-90e9-7361-bc78-f59d4c463b1a",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_06bee2cc48cb76": 16
+  }
+}
