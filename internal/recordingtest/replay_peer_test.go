@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/replay"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 func TestReplayPeerRecordsAndExports(t *testing.T) {
@@ -42,7 +44,7 @@ cat >/dev/null
 	out, err := cmd.Output()
 	require.NoError(t, err)
 	require.JSONEq(t, `{"id":1,"result":{}}`, string(out))
-	verifyRecordingSession(t, session, nativeVersion)
+	h.verifyRecordingSession(session, nativeVersion)
 
 	output := filepath.Join(root, "material")
 	h.export(session, output)
@@ -51,7 +53,7 @@ cat >/dev/null
 	require.NotNil(t, fixture.Current)
 	require.Equal(t, fixture.Current.RecordingSHA256, hashFile(t, filepath.Join(output, "raw", "raw.jsonl")))
 	module := linkedSDKModule(t)
-	require.Equal(t, RuntimeSDKVersion, fixture.Tool.Version)
+	require.Equal(t, h.sdkVersion, fixture.Tool.Version)
 	require.Equal(t, module.Version, fixture.Tool.Version)
 	require.Equal(t, module.Sum, fixture.Tool.ModuleSum)
 	require.Empty(t, fixture.Tool.ModuleRevision)
@@ -65,7 +67,7 @@ func linkedSDKModule(t *testing.T) *debug.Module {
 	info, err := buildinfo.ReadFile(executable)
 	require.NoError(t, err)
 	for _, module := range info.Deps {
-		if module.Path == "github.com/zoumo/agent-sdk-go" {
+		if module.Path == testpeer.SDKModulePath {
 			require.Nil(t, module.Replace)
 			return module
 		}

@@ -120,9 +120,12 @@ func RunBehaviorCoverage(t *testing.T) {
 	require.Equal(t, slices.Sorted(maps.Keys(behaviorOperations)), slices.Sorted(maps.Keys(seen)))
 	require.Len(t, rows, 42)
 	if output := os.Getenv("MASS_BEHAVIOR_COVERAGE"); output != "" {
+		root, err := massRoot()
+		require.NoError(t, err)
+		sdkVersion := requiredSDKVersion(t, root)
 		file, err := os.OpenFile(output, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		require.NoError(t, err)
-		require.NoError(t, writeCoverage(file, catalog, rows))
+		require.NoError(t, writeCoverage(file, catalog, rows, sdkVersion))
 		require.NoError(t, file.Close())
 	}
 }
@@ -136,9 +139,9 @@ func behaviorFromEnvironment(t *testing.T) replay.BehaviorSelection {
 	return result
 }
 
-func writeCoverage(out *os.File, catalog *replay.BehaviorCatalogSnapshot, rows []behaviorCoverage) error {
+func writeCoverage(out *os.File, catalog *replay.BehaviorCatalogSnapshot, rows []behaviorCoverage, sdkVersion string) error {
 	var report strings.Builder
-	fmt.Fprintf(&report, "# MASS behavior coverage\n\nSDK: `%s`. Admission: `%s` (`%s`).\n\n", replayRevision, catalog.Admission.Version, catalog.Admission.SHA256)
+	fmt.Fprintf(&report, "# MASS behavior coverage\n\nSDK: `%s`. Admission: `%s` (`%s`).\n\n", sdkVersion, catalog.Admission.Version, catalog.Admission.SHA256)
 	report.WriteString("| Provider | Case and variant | Legacy ID | MASS operation | Native facts and shared assertions | MASS result | Material | Replay status and gaps |\n")
 	report.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	escape := strings.NewReplacer("|", "\\|", "\n", " ")
