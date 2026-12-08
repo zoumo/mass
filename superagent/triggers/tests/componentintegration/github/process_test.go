@@ -16,7 +16,7 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
-func TestGitHubNotificationsRecoverPagesReadbacksAndCoreReceipts(t *testing.T) {
+func TestGitHubThreadNotificationRecovery(t *testing.T) {
 	t.Parallel()
 	f := newGitHubCoreFixture(t)
 	const sdk, mass = "demo/sdk", "elsewhere/mass"
@@ -167,7 +167,7 @@ func TestGitHubNotificationsRecoverPagesReadbacksAndCoreReceipts(t *testing.T) {
 	require.Equal(t, true, githubMessageMeta(first)["human"])
 	require.Equal(t, false, githubMessageMeta(bot)["human"])
 	require.Equal(t, false, githubMessageMeta(second)["human"])
-	require.Equal(t, "github:https%3A%2F%2Fgithub.com%2Felsewhere%2Fmass%2Fissues%2F42", second["threadId"])
+	require.Equal(t, "https://github.com/elsewhere/mass/issues/42", second["threadId"])
 	require.NotEqual(t, first["threadId"], second["threadId"])
 	require.Equal(t, second["id"], delivery.Repositories[mass].LastReceipt.MessageID)
 	require.Equal(t, bot["id"], delivery.Repositories[sdk].LastReceipt.MessageID)
@@ -189,7 +189,7 @@ func TestGitHubNotificationsRecoverPagesReadbacksAndCoreReceipts(t *testing.T) {
 	require.Len(t, triggertest.ReadMessages(t, f.Endpoint), 3)
 }
 
-func TestGitHubNotificationsFilterAndReadPullDiscussion(t *testing.T) {
+func TestGitHubThreadPullDiscussion(t *testing.T) {
 	t.Parallel()
 	f := newGitHubCoreFixture(t)
 	const repo = "demo/sdk"
