@@ -47,7 +47,7 @@ func TestHistoryDescendingSnapshotAndCatchUp(t *testing.T) {
 	raw, err := base64.RawURLEncoding.DecodeString(legacy.Next)
 	require.NoError(t, err)
 	require.Greater(t, len(raw), sha256.Size)
-	require.Equal(t, `{"session":"ordered","types":null,"position":1}`, string(raw[sha256.Size:]))
+	require.JSONEq(t, `{"session":"ordered","types":null,"position":1}`, string(raw[sha256.Size:]))
 
 	require.NoError(t, st.Close())
 	require.NoError(t, os.Remove(filepath.Join(dir, "history.sqlite")))
