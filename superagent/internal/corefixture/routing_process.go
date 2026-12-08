@@ -21,6 +21,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
+	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -154,8 +155,15 @@ type RouteBoundary struct {
 	Driver         *RouteDriver
 	Svc            *service.Service
 	meta           metastore.MetaStore
+	history        *eventfile.Store
 	DropNextCreate atomic.Bool
 	Dropped        atomic.Int32
+}
+
+func (f *RouteBoundary) AppendHistory(t *testing.T, sessionID string, batch []events.SessionEvent) {
+	t.Helper()
+	_, err := f.history.Append(sessionID, batch)
+	require.NoError(t, err)
 }
 
 func NewRouteBoundary(t *testing.T) *RouteBoundary {
@@ -181,7 +189,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	drivers := make(routeFactory, len(runtimeNames))
-	f := &RouteBoundary{meta: st.Meta}
+	f := &RouteBoundary{meta: st.Meta, history: st.Events}
 	for _, name := range runtimeNames {
 		driver := &RouteDriver{Pipe: events.NewEventPipe(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
 		if f.Driver == nil {
