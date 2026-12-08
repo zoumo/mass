@@ -1,0 +1,24 @@
+superagent/internal/corefixture/routing_process.go
+  s_ae8ecb939363ed::t_a5c8241ed093a8 24,158,163-168,192
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_ae8ecb939363ed::t_a5c8241ed093a8 124,134-135,137,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3142c3404d4f82fd0f0d20be1a53b2582b001381",
+  "prompts": {},
+  "sessions": {
+    "s_ae8ecb939363ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256cf-94e8-7291-b6ba-0201072ecd63",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a5c8241ed093a8": 5
+  }
+}
