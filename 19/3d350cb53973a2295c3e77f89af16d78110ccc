@@ -1,0 +1,63 @@
+superagent/pkg/core/observer_sessions.go
+  s_c18df17598ffff::t_7ec41880065c55 42-49
+  s_c18df17598ffff::t_89c629c7697855 111-112
+  s_c18df17598ffff::t_a88bab91de0141 1-41,50-110,113-122
+superagent/pkg/core/http_session_binding.go
+  s_c18df17598ffff::t_bf0c1fc1ef1234 15-18,22-24,31
+  s_c18df17598ffff::t_67873484749dcb 30
+superagent/web/src/observe/session-chat/session-chat.css
+  s_c18df17598ffff::t_c786638f26a654 13
+superagent/web/src/observe/App.tsx
+  s_c18df17598ffff::t_c786638f26a654 16,20,164
+  s_c18df17598ffff::t_89c629c7697855 102,105
+superagent/pkg/core/http_core_read.go
+  s_c18df17598ffff::t_7ec41880065c55 56,89,136,154-159,186-199,250-256
+superagent/API.md
+  s_c18df17598ffff::t_bf0c1fc1ef1234 158-173
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_c18df17598ffff::t_ec57cb39f1ea1b 102,120,181-187,235-243,287,302-303,309
+superagent/web/src/observe/session-chat/protocol.ts
+  s_c18df17598ffff::t_5d8cce69b116f1 28-36,88-89,103,112,158,179-194,196-203,205-240,242-243
+  s_c18df17598ffff::t_bf0c1fc1ef1234 195,204
+  s_c18df17598ffff::t_dce8b24e98b895 241
+superagent/tests/system/browserfixture/routing_process_test.go
+  s_c18df17598ffff::t_ec57cb39f1ea1b 157-158,173
+superagent/pkg/core/observer_session.go
+  s_c18df17598ffff::t_7ec41880065c55 26,56,61-65,89-94,101,123-132,150,174-182,221
+  s_c18df17598ffff::t_bf0c1fc1ef1234 54-55,57-60,105
+superagent/web/tests/sessions-workspace.spec.ts
+  s_c18df17598ffff::t_ec57cb39f1ea1b 1-163
+superagent/web/src/observe/observe.css
+  s_c18df17598ffff::t_bf0c1fc1ef1234 47
+superagent/web/src/observe/observer.tsx
+  s_c18df17598ffff::t_c786638f26a654 6,20
+superagent/web/src/observe/sessions-workspace.css
+  s_c18df17598ffff::t_c786638f26a654 1-7,9-12,14-27
+  s_c18df17598ffff::t_bf0c1fc1ef1234 8,13
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_c18df17598ffff::t_c786638f26a654 144-145,148,331
+  s_c18df17598ffff::t_89c629c7697855 186,192,197,210,229-231,246,255,264
+  s_c18df17598ffff::t_5d8cce69b116f1 2,7,10,130,146-147,170,187,194,199-209,212-215,227-228,235-245,247,249-251,253-254,256-258,262-263,265-267,269,275,277,287,326,330,366-367,384-387,389-390,395-396,400,416
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_c18df17598ffff::t_89c629c7697855 109-110
+  s_c18df17598ffff::t_c786638f26a654 1-25,28-88,90-108,111-115
+  s_c18df17598ffff::t_bf0c1fc1ef1234 26-27,89
+superagent/openapi.json
+  s_c18df17598ffff::t_039beae16f5497 4031-4033,4102-4159,8490,8497-8520,8563-8574,8576-8579,8581-8596,8598,8655,8662-8685,8755-8762,8777-8784,8847-8854,9181-9204,9282-9305,9343-9366,9441-9464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "193d350cb53973a2295c3e77f89af16d78110ccc",
+  "prompts": {},
+  "sessions": {
+    "s_c18df17598ffff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254df-4280-7583-883e-1d8a1ce73e35",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
