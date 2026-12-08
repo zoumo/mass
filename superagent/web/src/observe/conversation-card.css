@@ -1,5 +1,9 @@
 .conversation-workspace [data-actor=ticket-session] { --actor: #f4ca80 }
-.conversation-avatar-link:hover, .conversation-avatar-link:focus-visible {
+.conversation-avatar-link {
+  flex: none;
+  border-radius: 9px;
+}
+.conversation-avatar-link:hover .conversation-avatar, .conversation-avatar-link:focus-visible .conversation-avatar {
   border-color: var(--actor);
   background: color-mix(in srgb, var(--actor) 22%, var(--panel));
 }
@@ -99,7 +103,7 @@
 .conversation-card-facts a:not(.conversation-avatar-link) { color: #b8d5fa }
 .conversation-card-facts a:not(.conversation-avatar-link):hover { text-decoration: underline }
 .conversation-card-ticket { display: flex; align-items: center; gap: 4px }
-.conversation-card-ticket .conversation-avatar-link { width: 22px; height: 22px; border-radius: 6px }
+.conversation-card-ticket .conversation-avatar { width: 22px; height: 22px; border-radius: 6px }
 .conversation-card-ticket svg { width: 13px; height: 13px }
 .conversation-card-details {
   display: inline-flex;
@@ -116,7 +120,7 @@
 .conversation-card-details::after { position: absolute; inset: 0; content: '' }
 .conversation-card :is(.conversation-card-facts a, .conversation-card-record-id, .trace-link) { position: relative; z-index: 1 }
 .conversation-group-ticket { display: flex; align-items: center; gap: 6px }
-.conversation-tickets .conversation-group-ticket .conversation-avatar-link { padding: 0; background: #282735; width: 33px; height: 33px; display: grid }
+.conversation-tickets .conversation-group-ticket .conversation-avatar-link { padding: 0 }
 .conversation-group-ticket > a:last-child { flex: 1; min-width: 0; overflow-wrap: anywhere }
 @media (max-width: 610px) {
   .conversation-chat-row {

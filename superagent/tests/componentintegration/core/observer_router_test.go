@@ -98,6 +98,17 @@ func TestObserverRouterMessages(t *testing.T) {
 	filter := "?messageId=" + direct.MessageID
 	onlyDirect, _ := routerRows(t, p, filter)
 	require.Empty(t, onlyDirect)
+	includedDirect, _ := routerRows(t, p, filter+"&includeDirect=true")
+	require.Len(t, includedDirect, 1)
+	require.Equal(t, direct.EventID, includedDirect[0].ActivityID)
+	for _, path := range []string{
+		"trigger-messages?view=router&includeDirect=true",
+		"trigger-messages?includeDirect=true&messageId=" + direct.MessageID,
+		"trigger-messages?view=router&includeDirect=true&messageId=" + direct.MessageID + "&cursor=" + url.QueryEscape(next),
+	} {
+		status, _ := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/"+path, "", nil)
+		require.Equal(t, http.StatusBadRequest, status, path)
+	}
 	issueToken := corefixture.RoleToken(t, f, issue)
 	corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: direct.EventID, Reason: "请检查其他目标"})
 	returned, _ := routerRows(t, p, filter)

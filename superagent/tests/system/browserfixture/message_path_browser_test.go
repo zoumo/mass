@@ -1,9 +1,13 @@
 package browserfixture
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,9 +18,13 @@ import (
 
 // Give the path scenarios their own Core so extra Issues, subscriptions and
 // Tickets cannot change the diagnostic and legacy workbench fixtures' totals.
-func seedMessagePathObserver(t *testing.T) string {
+func seedMessagePathObserver(t *testing.T, mux *http.ServeMux) string {
 	t.Helper()
 	boundary := corefixture.NewRouteBoundary(t)
+	var holdRead atomic.Bool
+	boundary.URL = corefixture.ControlRPC(t, boundary.URL, func(method string) (string, string, bool) {
+		return "unavailable", "fixture_read_interrupted", method == "session.get" && holdRead.Load()
+	}, nil)
 	f, _ := corefixture.EventFixture(t, boundary.URL)
 	p := f.Start()
 	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
@@ -103,5 +111,85 @@ func seedMessagePathObserver(t *testing.T) string {
 	deleted, err := result.RowsAffected()
 	require.NoError(t, err)
 	require.EqualValues(t, 1, deleted)
+	holdRead.Store(true)
+	input := corefixture.TriggerInput("observer-path-transition")
+	corefixture.SetTriggerConversation(&input, "observer-path-transition")
+	transition := corefixture.SubmitTriggerInput(t, p, f, input)
+	transitionIDs := []string{transition.MessageID}
+	var routedEventID atomic.Pointer[string]
+	mux.HandleFunc("POST /message-path-transition/{stage}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("stage") {
+		case "deliver":
+			holdRead.Store(false)
+		case "route":
+			var decision core.RouteDecision
+			err := callMessagePathTool(r.Context(), p, router, "route_messages", core.RouteRequest{
+				OperationID: "path-transition-route", MessageIDs: transitionIDs, Rounds: map[string]int{transition.MessageID: 1},
+				Kind: "route", Reason: "分发给发布准备", Targets: []core.RouteTarget{{IssueID: first, MessageIDs: transitionIDs}},
+			}, &decision)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			if len(decision.Targets) != 1 || decision.Targets[0].EventIDs[transition.MessageID] == "" {
+				http.Error(w, "route did not return an event ID", http.StatusInternalServerError)
+				return
+			}
+			eventID := decision.Targets[0].EventIDs[transition.MessageID]
+			routedEventID.Store(&eventID)
+		case "return":
+			holdRead.Store(true)
+			eventID := routedEventID.Load()
+			if eventID == nil {
+				http.Error(w, "route the fixture message first", http.StatusConflict)
+				return
+			}
+			if err := callMessagePathTool(r.Context(), p, firstToken, "decline_message", core.DeclineMessageRequest{
+				EventID: *eventID, Reason: "请重新确认当前目标",
+			}, nil); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		default:
+			http.Error(w, "unknown fixture stage", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /message-path-transition", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": p.Endpoint, "messageId": transition.MessageID})
+	})
 	return p.Endpoint
+}
+
+func callMessagePathTool(ctx context.Context, p *corefixture.Process, token, tool string, args, out any) error {
+	req, err := corefixture.NewMCPToolRequest(ctx, p.Endpoint, token, tool, args)
+	if err != nil {
+		return err
+	}
+	response := corefixture.DoMCPRequest(req)
+	if response.Err != nil {
+		return response.Err
+	}
+	if response.Status != http.StatusOK {
+		return fmt.Errorf("%s returned HTTP %d: %s", tool, response.Status, response.Body)
+	}
+	var payload struct {
+		JSONRPC string                        `json:"jsonrpc"`
+		ID      int                           `json:"id"`
+		Result  corefixture.MCPTestToolResult `json:"result"`
+		Error   json.RawMessage               `json:"error"`
+	}
+	if err := json.Unmarshal(response.Body, &payload); err != nil {
+		return err
+	}
+	if payload.JSONRPC != "2.0" || payload.ID != 1 || len(payload.Error) != 0 ||
+		payload.Result.IsError || len(payload.Result.StructuredContent) == 0 {
+		return fmt.Errorf("%s failed: %s", tool, response.Body)
+	}
+	if out != nil {
+		return json.Unmarshal(payload.Result.StructuredContent, out)
+	}
+	return nil
 }

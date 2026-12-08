@@ -3,7 +3,7 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['issue-conversation', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
+export const perspectives = ['issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
 export type Perspective = typeof perspectives[number]
 const defaultPerspective = 'issue-conversation'
 export const observerHome = import.meta.env.BASE_URL
@@ -17,6 +17,7 @@ export type MessageRecord = WorkbenchRow & {
 
 export const sessionChatDemoHref = observerHome + '?prototype=session-chat'
 export const sessionChatHref = (role: 'issue' | 'ticket', id: string) => observerHome + '?' + new URLSearchParams({ chat: role, id })
+export const sessionWorkspaceHref = (bindingId: string) => viewHref('sessions', bindingId)
 
 export function perspectiveFromPath(path: string): Perspective | undefined {
   return perspectives.find(view => path === observerHome + view)

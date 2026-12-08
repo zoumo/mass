@@ -83,7 +83,7 @@ func (o githubObservation) submission(repo githubRepository, stream string, vers
 	}
 	content := []events.ContentBlock{trigger.SourceText(githubMessageText(o.Title, o.Body, repo.Prompt), o.Actor, o.At)}
 	prURL := ""
-	if strings.HasPrefix(o.ThreadID, "https://") {
+	if strings.HasPrefix(o.ThreadID, "https://github.com/"+repo.Repository+"/pull/") {
 		prURL = o.ThreadID
 		content = append(content, trigger.WebLink(prURL))
 	}

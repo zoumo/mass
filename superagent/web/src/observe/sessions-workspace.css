@@ -1,0 +1,27 @@
+.sessions-workspace { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 14px }
+.sessions-list { display: flex; flex-direction: column; align-self: start; gap: 10px; padding: 14px; min-width: 0 }
+.sessions-list h2 { font-weight: 650 }
+.sessions-search { display: flex; align-items: center; gap: 4px; padding-inline: 8px 2px; border: 1px solid var(--line); border-radius: 7px }
+.sessions-search input { flex: 1; width: 0; min-width: 0; background: transparent; padding-block: 7px }
+.sessions-roles { display: flex; flex-wrap: wrap; gap: 4px }
+.sessions-roles a { padding: 4px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 12px; color: var(--muted) }
+.sessions-roles a:hover, .sessions-roles a[aria-current=true] { border-color: var(--line); color: var(--text); background: var(--color-secondary) }
+.sessions-group { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted) }
+.sessions-rows { max-height: 62dvh; overflow: auto }
+.sessions-rows h3 { padding: 9px 4px; color: var(--muted); font-size: 12px }
+.sessions-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; padding: 8px 6px; border: 1px solid transparent; border-radius: 8px }
+.sessions-row:hover, .sessions-row[aria-current=true] { border-color: var(--line); background: var(--color-secondary) }
+.sessions-row-body, .sessions-row-meta { display: grid; min-width: 0; gap: 3px }
+.sessions-row-body strong { font-size: 13px; overflow-wrap: anywhere }
+.sessions-row-body > span, .sessions-row-meta { color: var(--muted); font-size: 11px }
+.sessions-row-body > span { overflow-wrap: anywhere }
+.sessions-row-meta { text-align: end }
+.sessions-detail { min-width: 0; overflow: hidden }
+.sessions-detail-context { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; overflow-wrap: anywhere }
+.sessions-detail-context a { color: var(--link); text-decoration: underline }
+.sessions-detail .sc-chat { height: max(440px, calc(100dvh - 255px)) }
+.sc-readonly { display: flex; align-items: center; gap: 8px; padding-block: 8px }
+@media (max-width: 820px) {
+  .sessions-workspace { grid-template-columns: minmax(0, 1fr) }
+  .sessions-rows { max-height: 30dvh }
+}

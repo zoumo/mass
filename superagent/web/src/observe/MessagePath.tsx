@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowDownRight, ArrowRight, CheckCheck, CircuitBoard, CornerDownRight, FileCheck2, GitBranch, Layers, Mail, Route, X } from 'lucide-react'
-import { eventStatusLabel, messageBody, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
+import { eventStatusLabel, messageBody, routeRequestDeliveryLabel, routingResultLabel, sourceLabel, stateLabel, type WorkbenchRow } from '../workbench'
 import { observerHome, usePages, useRecord, viewHref, type MessageRecord } from './observer'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './message-path.css'
@@ -8,7 +8,7 @@ import './message-path.css'
 type Party = { kind: string, issue_id?: string }
 type InternalEvent = {
   event_id: string, kind: string, createdAt: string, sentAt?: string, status: string,
-  sender: Party, recipient: Party, issueId?: string, issueTitle?: string, returnedEventId?: string,
+  sender: Party, recipient: Party, issueId?: string, issueTitle?: string, returnedEventId?: string, returned?: boolean,
   traceAssociations?: TraceAssociation[]
   body?: string, refs?: { kind: string, id: string }[]
 }
@@ -22,6 +22,7 @@ function action(row: InternalEvent) {
   if (row.kind === 'route_request') return '请求路由'
   return row.sender.kind === 'core' ? '直投' : '分发'
 }
+const historical = (row: InternalEvent) => row.kind === 'routed_message' && (row.returned || row.status === 'superseded')
 function partyLabel(party: Party) {
   return ({ core: 'Core', router: 'Router', issue: 'Issue' }[party.kind] || party.kind) + (party.issue_id ? ' · ' + party.issue_id : '')
 }
@@ -48,7 +49,7 @@ function Edge({ row, selected, toggle }: { row: InternalEvent, selected: Selecti
   return <div className="path-edge-trace"><button type="button" className="path-edge" data-event-id={row.event_id}
     aria-controls="path-selection" aria-expanded={selected?.kind === 'event' && selected.id === row.event_id}
     onClick={e => toggle(e, 'event', row.event_id)}>
-    <span>{action(row)}<ArrowRight size={15}/></span><small>{eventStatusLabel(row.status)}</small>
+    <span>{historical(row) ? '历史' + action(row) : action(row)}<ArrowRight size={15}/></span><small>{eventStatusLabel(row.status)}</small>
   </button>{!!row.traceAssociations?.length && <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>}</div>
 }
 
@@ -113,10 +114,13 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
     {initial && <>{edge(initial)}{node('router', 'Router')}</>}
   </div>
   const inletSender = initial ? 'router' : 'core'
-  const result = message.routing?.state
+  const routing = message.routing
+  const result = routingResultLabel(routing) + (routing?.state === 'ignored' ? ' · 原因未记录' : '')
+  const delivery = routing?.requestStatus && routeRequestDeliveryLabel(routing.requestStatus)
   return <section className="panel path-panel" aria-label="消息路径">
     <div className="panel-heading"><div className="panel-title"><GitBranch size={17}/><h2>消息路径</h2></div>
-      {result && <span className={'path-result state-' + result}>{result === 'pending' ? '待决策' : result === 'ignored' ? '已忽略 · 原因未记录' : stateLabel(result)}</span>}</div>
+      {routing && <span className={'path-result state-' + routing.state} title={`当前轮次 ${routing.round}`}>{result}</span>}</div>
+    {delivery && <p className="path-muted path-current-delivery">当前轮次 {routing.round} · Internal Event 投递 · {delivery}</p>}
     <div className="path-canvas">
       {batches[0]?.sender !== inletSender && inlet}
       {batches.map((batch, index) => <div className="path-batch" key={batch.targets[0].event_id}>
@@ -150,7 +154,7 @@ export default function MessagePath({ message }: { message: MessageRecord }) {
       {selected.kind === 'event' && <InternalEventDetail id={selected.id}/>}
       {selected.kind === 'core' && <Fields fields={[['消息 ID', message.id], ['渠道消息 ID', message.sourceMessageId], ['接收状态', stateLabel(message.acceptance)], ['登记时间', message.receivedAt], ['Thread', message.threadId], ['Trace', <TraceLinks associations={message.traceAssociations} at={message.receivedAt}/>]]}/>}
       {selected.kind === 'channel' && <Fields fields={[['渠道', source], ['渠道消息 ID', message.sourceMessageId], ['原文', messageBody(message)]]}/>}
-      {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result === 'pending' ? '待决策' : result === 'ignored' ? '已忽略 · 原因未记录' : stateLabel(result)], ['当前轮次', message.routing?.round]]}/>
+      {selected.kind === 'router' && <><Fields fields={[['本消息路由状态', result], ['当前轮次', routing?.round], ['Internal Event 投递', delivery]]}/>
         <a className="path-link" href={viewHref('router', message.id)}>查看 Router<ArrowRight size={14}/></a></>}
       {(selected.kind === 'issue' || selected.kind === 'ticket') && <ObjectDetail kind={selected.kind} id={selected.id} messageID={message.id} references={ticketsByIssue.get(selected.id)} incomplete={Boolean(tickets.next || !tickets.data || tickets.error)}/>}
     </section>}
@@ -167,7 +171,7 @@ function InternalEventDetail({ id }: { id: string }) {
   const row = read.data
   return <>{read.error && <p className="path-error">{read.error}{row && ' · 快照已过时'}</p>}
     {row ? <Fields fields={[['事件 ID', row.event_id], ['发送方', partyLabel(row.sender)], ['接收方', partyLabel(row.recipient)],
-      ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>], ['动作', action(row)], ['状态', eventStatusLabel(row.status)], ['登记时间', row.createdAt], ['受理时间', row.sentAt],
+      ['Trace', <TraceLinks associations={row.traceAssociations} at={row.createdAt}/>], ['动作', action(row)], ['Internal Event 投递', eventStatusLabel(row.status)], ['登记时间', row.createdAt], ['受理时间', row.sentAt],
       [row.returnedEventId ? '退回理由' : row.kind === 'routed_message' ? '路由依据' : '内容', row.body],
       ['内容引用', row.refs?.map(ref => <p key={ref.kind + ref.id}>{ref.kind} · {ref.id}</p>)],
       ...(row.returnedEventId ? [['原事件 ID', row.returnedEventId] as [string, string]] : [])]}/> : !read.error && <p className="path-muted">正在读取事件…</p>}</>
