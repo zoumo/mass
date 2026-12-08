@@ -23,6 +23,7 @@ type sessionPreviewEvent struct {
 	Text      string    `json:"text,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 	Replayed  bool      `json:"replayed,omitempty"`
+	ItemID    string    `json:"itemId,omitempty"`
 }
 
 type sessionPreviewFrame struct {
@@ -50,6 +51,18 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		s.fail(w, problem("unavailable", "Session identity has not been recorded"))
 		return
 	}
+	query := r.URL.Query()
+	workspace := query.Get("view") == "workspace"
+	if workspace {
+		if query.Get("sessionId") != binding.SessionID || query.Get("sessionUid") != binding.SessionUID {
+			s.fail(w, problem("unavailable", "Session identity does not match the requested binding"))
+			return
+		}
+		if err := s.store.requireWorkspaceHistoryIdentity(r.Context(), binding, view == "live"); err != nil {
+			s.fail(w, err)
+			return
+		}
+	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	stop := context.AfterFunc(s.observerLife, cancel) //nolint:contextcheck // live observation is server-scoped
@@ -73,17 +86,23 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			s.fail(w, problem("unavailable", "massd live observation unavailable"))
 			return
 		}
+		if workspace {
+			if err := s.store.requireWorkspaceHistoryIdentity(setup, binding, true); err != nil {
+				s.fail(w, err)
+				return
+			}
+		}
 		finish()
 		if r.Method == http.MethodHead {
 			w.Header().Set("Content-Type", "application/x-ndjson")
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		s.streamSessionPreview(ctx, w, sub, binding)
+		s.streamSessionPreview(ctx, w, sub, binding, workspace)
 		return
 	}
 	var page massstore.HistoryPage
-	err = c.History(setup, ref, massstore.HistoryQuery{After: r.URL.Query().Get("cursor"), Limit: 50}, &page)
+	err = c.History(setup, ref, massstore.HistoryQuery{After: query.Get("cursor"), Limit: 50}, &page)
 	if err != nil {
 		switch errorCode(err) {
 		case "invalid_argument", "not_found":
@@ -100,6 +119,16 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 		rows = append(rows, projectPreviewEvent(event))
+	}
+	if workspace {
+		if !matchesPreviewSession(setup, c, binding, ref) {
+			s.fail(w, problem("unavailable", "massd history identity unconfirmed"))
+			return
+		}
+		if err := s.store.requireWorkspaceHistoryIdentity(setup, binding, false); err != nil {
+			s.fail(w, err)
+			return
+		}
 	}
 	s.write(w, http.StatusOK, sessionPreviewHistory{Events: rows, NextCursor: page.Next, SyncedEventID: page.SyncedEventID, ObservedAt: now()})
 }
@@ -118,7 +147,7 @@ func previewEventMatches(e events.SessionEvent, b SessionBinding) bool {
 	return e.SessionID == b.SessionID && e.Namespace == b.Namespace && e.SessionName == b.Name
 }
 
-func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b SessionBinding) {
+func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter, sub *client.Subscription, b SessionBinding, workspace bool) {
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	controller := http.NewResponseController(w)
 	send := func(frame sessionPreviewFrame) bool {
@@ -142,6 +171,15 @@ func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter
 		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
 		event, err := sub.Next(wait)
 		cancel()
+		if workspace && ctx.Err() == nil {
+			check, finish := context.WithTimeout(ctx, 3*time.Second)
+			identityErr := s.store.requireWorkspaceHistoryIdentity(check, b, true)
+			finish()
+			if identityErr != nil {
+				outcome = "interrupted"
+				return
+			}
+		}
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 			if !send(sessionPreviewFrame{Kind: "heartbeat"}) {
 				outcome = "write_failed"
@@ -180,7 +218,7 @@ func (s *Server) writeSessionFrame(ctx context.Context, w http.ResponseWriter, c
 }
 
 func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
-	record := sessionPreviewEvent{ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil}
+	record := sessionPreviewEvent{ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil, ItemID: e.ItemID}
 	// Select readable fields. Runtime metadata, raw tool values, errors and
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {

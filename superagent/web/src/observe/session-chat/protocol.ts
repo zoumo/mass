@@ -25,6 +25,15 @@ export type Binding = {
   previousSessionBindingId?: string
 }
 
+export type SessionWorkspaceEntry = Binding & {
+  role: 'router' | 'issue' | 'ticket'
+  ownerTitle: string
+  issueId: string
+  issueTitle: string
+  current: boolean
+  activityAt: string
+}
+
 export const eventLabels: Record<string, string> = {
   'user.message': '用户',
   'agent.message': 'Agent',
@@ -76,6 +85,8 @@ export function conversationRows(events: SessionEvent[]) {
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
+type PreviewItem = { id: string; at: string; type: string; itemId?: string; text?: string; truncated?: boolean }
+type PreviewFrame = { kind: 'connected' | 'heartbeat' | 'history_changed' } | { kind: 'preview'; event: PreviewItem }
 
 const rawJSON = (JSON as typeof JSON & { rawJSON?: (source: string) => object }).rawJSON
 
@@ -89,7 +100,7 @@ function readFrame(data: string): Frame {
   return frame
 }
 
-async function* readFrames(body: NonNullable<Response['body']>) {
+async function* readFrames<T>(body: NonNullable<Response['body']>, parse: (line: string) => T) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader()
   try {
     let partial = ''
@@ -98,7 +109,7 @@ async function* readFrames(body: NonNullable<Response['body']>) {
       if (done) return
       const lines = (partial + value).split('\n')
       partial = lines.pop() || ''
-      for (const line of lines) if (line) yield readFrame(line)
+      for (const line of lines) if (line) yield parse(line)
     }
   } finally {
     await reader.cancel().catch(() => undefined)
@@ -144,7 +155,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     async connect() {
       const response = await request('/live')
       if (!response.body) throw new Error('实时事件流不可用')
-      const frames = readFrames(response.body)
+      const frames = readFrames(response.body, readFrame)
       const first = (await frames.next()).value
       if (!first || first.kind !== 'connected') {
         await frames.return(undefined)
@@ -162,6 +173,71 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     prompt: (value: string) => control({ action: 'prompt', text: value }),
     cancel: () => control({ action: 'cancel' }),
     answer: (interaction: string, answer: unknown) => control({ action: 'answer', interaction, answer }),
+    close: () => controller.abort(),
+  }
+}
+
+export function readOnlySession(binding: Binding, live: boolean, onEvent: (event: SessionEvent) => void,
+  onEnd: (reason: string) => void, onHistoryChanged: () => void) {
+  const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id)
+  const controller = new AbortController()
+  const { signal } = controller
+  let pages = 1
+
+  const project = (item: PreviewItem): SessionEvent => ({
+    eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
+    namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
+    payload: item.type === 'session.state_update' ? { state: item.text }
+      : item.type === 'agent.tool_call' ? { toolName: item.text }
+      : { content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
+  })
+  async function request(view: 'history' | 'live', cursor?: string) {
+    const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
+    if (cursor) query.set('cursor', cursor)
+    const response = await fetch(`${path}/${view}?${query}`, { signal, credentials: 'omit', mode: 'same-origin', redirect: 'error' })
+    if (!response.ok) throw new Error('无法确认此绑定的 Session 历史。')
+    return response
+  }
+  async function observe(frames: AsyncGenerator<PreviewFrame>) {
+    try {
+      for await (const frame of frames) {
+        if (signal.aborted) return
+        if (frame.kind === 'preview') onEvent(project(frame.event))
+        if (frame.kind === 'history_changed') onHistoryChanged()
+      }
+    } catch {
+      // Refresh saved history when the read-only connection ends.
+    } finally {
+      if (!signal.aborted) onEnd('实时观测已断开')
+    }
+  }
+  return {
+    async connect() {
+      if (!live) return ''
+      const response = await request('live')
+      if (!response.body) throw new Error('实时观测不可用')
+      const frames = readFrames<PreviewFrame>(response.body, JSON.parse)
+      const first = (await frames.next()).value
+      if (!first || first.kind !== 'connected') {
+        await frames.return(undefined)
+        throw new Error('未收到 Session 订阅确认')
+      }
+      void observe(frames)
+      return ''
+    },
+    async history(after?: string) {
+      const events: SessionEvent[] = []
+      let next = after
+      for (let index = 0; index < (after ? 1 : pages); index++) {
+        const response = await request('history', next)
+        const page = await response.json() as { events: PreviewItem[]; nextCursor?: string }
+        events.push(...page.events.map(project))
+        next = page.nextCursor || undefined
+        if (!next) break
+      }
+      if (after) pages++
+      return { events, next }
+    },
     close: () => controller.abort(),
   }
 }

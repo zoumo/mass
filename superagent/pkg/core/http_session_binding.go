@@ -12,17 +12,23 @@ const sessionBindingPath = coreResourcePrefix + "session-bindings/{bindingId}"
 
 func (s *Server) registerSessionBindingOperations(api *httpAPI) {
 	bindingParam := pathParam("bindingId")
+	workspaceIdentity := []*huma.Param{
+		queryString("sessionId", "Expected MASS Session ID for the workspace view"),
+		queryString("sessionUid", "Expected MASS Session UID for the workspace view"),
+	}
 	history := huma.Operation{
 		Method: http.MethodGet, Path: sessionBindingPath + "/history", OperationID: "getSessionBindingHistory",
 		Summary: "Read verified Session history", Tags: []string{"Core"},
-		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page")},
-		Responses:  api.readResponses(api.schema(reflect.TypeFor[sessionPreviewHistory]()), true),
+		Parameters: append([]*huma.Param{bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page"),
+			queryString("view", "Use workspace to require history attributable to this binding generation")}, workspaceIdentity...),
+		Responses: api.readResponses(api.schema(reflect.TypeFor[sessionPreviewHistory]()), true),
 	}
 	live := huma.Operation{
 		Method: http.MethodGet, Path: sessionBindingPath + "/live", OperationID: "streamSessionBinding",
 		Summary:     "Stream verified Session events",
 		Description: "Returns newline-delimited JSON. Each line is a frame. The first frame confirms the connection.",
-		Tags:        []string{"Core"}, Parameters: []*huma.Param{bindingParam},
+		Tags:        []string{"Core"}, Parameters: append([]*huma.Param{bindingParam,
+			queryString("view", "Use workspace to observe only the current Router binding")}, workspaceIdentity...),
 		Responses: api.readResponses(nil, true),
 	}
 	live.Responses["200"] = &huma.Response{Description: "Session event stream", Content: map[string]*huma.MediaType{
