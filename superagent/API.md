@@ -174,9 +174,19 @@ identity through its configured MASS client on each request.
 
 | Method | Path suffix under `/apis/core/v1/session-bindings/{bindingId}` | Result |
 | --- | --- | --- |
-| `GET` | `/chat/history` | MASS history page with optional `cursor` |
+| `GET` | `/chat/history` | MASS history page with optional `order` and `cursor` |
 | `GET` | `/chat/live` | NDJSON stream starting with `connected` and Session state, then `event` and `heartbeat` frames |
 | `POST` | `/chat` | MASS receipt for a `prompt`, `cancel`, or `answer` command |
+
+Both `/chat/history` and `/history?view=workspace` accept `order=asc` or
+`order=desc` in persistent append order. Omit `order` to keep the default
+oldest-first behavior. Start with `desc` to read the latest page. Pass `next`
+from chat, or `nextCursor` from workspace, as `cursor` with the same order
+to continue in that direction. The first `desc` page and every explicit `asc`
+page also return `resumeAfter`. Pass it as `cursor` with `order=asc` to read
+newer events, even when there was no next page. If workspace Core confirms
+that history does not belong to the requested identity, it returns
+HTTP 503 with `retryable: false`.
 
 Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 Session resumes with the prompt as initial input), `cancel` takes no other fields

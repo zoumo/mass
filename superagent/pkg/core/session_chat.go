@@ -60,7 +60,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 	register(huma.Operation{
 		Method: http.MethodGet, Path: path + "/history", OperationID: "getSessionChatHistory",
 		Summary: "Read Issue or Ticket chat history", Tags: []string{"Core"},
-		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque cursor returned by the preceding history page")},
+		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque history cursor"), sessionHistoryOrder("Persistent append order")},
 		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[massstore.HistoryPage]()))),
 	}, s.readSessionChatHistory)
 	register(huma.Operation{
@@ -85,6 +85,12 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 			api.schema(reflect.TypeFor[runtime.InteractionReceipt]()),
 		}})),
 	}, s.controlSessionChat)
+}
+
+func sessionHistoryOrder(description string) *huma.Param {
+	param := queryString("order", description)
+	param.Schema.Enum = []any{massstore.HistoryOrderAsc, massstore.HistoryOrderDesc}
+	return param
 }
 
 // Resolve only the current binding, including when a client calls Core directly.
@@ -174,8 +180,11 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 	}
 	defer func() { _ = chat.client.Close() }()
 	var page massstore.HistoryPage
+	query := r.URL.Query()
 	if _, err = chat.state(ctx); err == nil {
-		err = chat.client.History(ctx, chat.ref, massstore.HistoryQuery{After: r.URL.Query().Get("cursor"), Limit: 100}, &page)
+		err = chat.client.History(ctx, chat.ref, massstore.HistoryQuery{
+			After: query.Get("cursor"), Limit: 100, Order: query.Get("order"),
+		}, &page)
 	}
 	if err != nil {
 		s.failSessionChat(w, err)

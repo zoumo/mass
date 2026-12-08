@@ -36,6 +36,11 @@ type sessionPreviewHistory struct {
 	NextCursor    string                `json:"nextCursor"`
 	SyncedEventID *string               `json:"syncedEventId" nullable:"true"`
 	ObservedAt    string                `json:"observedAt"`
+	ResumeAfter   string                `json:"resumeAfter,omitempty"`
+}
+
+func workspaceHistoryIdentityError(message string) *Error {
+	return &Error{Code: "unavailable", Message: message}
 }
 
 // Only Core-owned bindings can be inspected. The browser never chooses a
@@ -46,16 +51,21 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		s.fail(w, err)
 		return
 	}
-	var binding SessionBinding
-	if json.Unmarshal(raw, &binding) != nil || binding.SessionID == "" || binding.SessionUID == "" {
-		s.fail(w, problem("unavailable", "Session identity has not been recorded"))
-		return
-	}
 	query := r.URL.Query()
 	workspace := query.Get("view") == "workspace"
+	var binding SessionBinding
+	if json.Unmarshal(raw, &binding) != nil || binding.SessionID == "" || binding.SessionUID == "" {
+		const message = "Session identity has not been recorded"
+		if workspace {
+			s.fail(w, workspaceHistoryIdentityError(message))
+		} else {
+			s.fail(w, problem("unavailable", message))
+		}
+		return
+	}
 	if workspace {
 		if query.Get("sessionId") != binding.SessionID || query.Get("sessionUid") != binding.SessionUID {
-			s.fail(w, problem("unavailable", "Session identity does not match the requested binding"))
+			s.fail(w, workspaceHistoryIdentityError("Session identity does not match the requested binding"))
 			return
 		}
 		if err := s.store.requireWorkspaceHistoryIdentity(r.Context(), binding, view == "live"); err != nil {
@@ -76,14 +86,21 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	setup, finish := context.WithTimeout(ctx, 3*time.Second)
 	defer finish()
 	ref := bindingSessionRef(binding)
-	if !matchesPreviewSession(setup, c, binding, ref) {
-		s.fail(w, problem("unavailable", "massd Session unavailable or identity unconfirmed"))
+	if err := checkPreviewSession(setup, c, binding, ref, workspace); err != nil {
+		s.fail(w, err)
 		return
 	}
 	if view == "live" {
 		sub, subErr := c.Subscribe(setup, ref)
-		if subErr != nil || !matchesPreviewSession(setup, c, binding, ref) {
+		if subErr != nil {
 			s.fail(w, problem("unavailable", "massd live observation unavailable"))
+			return
+		}
+		if identityErr := checkPreviewSession(setup, c, binding, ref, workspace); identityErr != nil {
+			if !workspace {
+				identityErr = problem("unavailable", "massd live observation unavailable")
+			}
+			s.fail(w, identityErr)
 			return
 		}
 		if workspace {
@@ -102,7 +119,11 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	var page massstore.HistoryPage
-	err = c.History(setup, ref, massstore.HistoryQuery{After: query.Get("cursor"), Limit: 50}, &page)
+	history := massstore.HistoryQuery{After: query.Get("cursor"), Limit: 50}
+	if workspace {
+		history.Order = query.Get("order")
+	}
+	err = c.History(setup, ref, history, &page)
 	if err != nil {
 		switch errorCode(err) {
 		case "invalid_argument", "not_found":
@@ -121,8 +142,8 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		rows = append(rows, projectPreviewEvent(event))
 	}
 	if workspace {
-		if !matchesPreviewSession(setup, c, binding, ref) {
-			s.fail(w, problem("unavailable", "massd history identity unconfirmed"))
+		if err := checkPreviewSession(setup, c, binding, ref, true); err != nil {
+			s.fail(w, err)
 			return
 		}
 		if err := s.store.requireWorkspaceHistoryIdentity(setup, binding, false); err != nil {
@@ -130,12 +151,24 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 	}
-	s.write(w, http.StatusOK, sessionPreviewHistory{Events: rows, NextCursor: page.Next, SyncedEventID: page.SyncedEventID, ObservedAt: now()})
+	s.write(w, http.StatusOK, sessionPreviewHistory{
+		Events: rows, NextCursor: page.Next, SyncedEventID: page.SyncedEventID, ObservedAt: now(), ResumeAfter: page.ResumeAfter,
+	})
 }
 
-func matchesPreviewSession(ctx context.Context, c *client.Client, b SessionBinding, ref resource.SessionRef) bool {
+func checkPreviewSession(ctx context.Context, c *client.Client, b SessionBinding, ref resource.SessionRef, workspace bool) error {
 	var session resource.Session
-	return c.GetSession(ctx, ref, &session) == nil && previewSessionMatches(session, b)
+	if err := c.GetSession(ctx, ref, &session); err == nil {
+		if previewSessionMatches(session, b) {
+			return nil
+		}
+		if workspace {
+			return workspaceHistoryIdentityError("MASS Session identity does not match the binding")
+		}
+	} else if workspace && errorCode(err) == "not_found" {
+		return workspaceHistoryIdentityError("MASS Session for this binding no longer exists")
+	}
+	return problem("unavailable", "massd Session unavailable or identity unconfirmed")
 }
 
 func previewSessionMatches(session resource.Session, b SessionBinding) bool {

@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, Bot, ChevronDown, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
+import { ArrowLeft, ArrowUp, Bot, ChevronUp, FlaskConical, Info, List, LockKeyhole, MessageSquare, Square } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
 const sessionRetryMs = 2000
+const historyPollMs = 10_000
 
 function blockedHint(reason?: string, resume?: string, rebuild?: string) {
   if (rebuild === 'rebuilding') return '原 Session 已确认不可恢复，正在重建新的 Session。'
@@ -118,7 +119,8 @@ function SessionChatRecords({ query, demo, role, onAvailable }: {
               </>}
             </p>
           )}
-          <Chat key={`${target.id}:${target.sessionUid}`} binding={target} title={title || target.name} demo={demo}/>
+          <Chat key={JSON.stringify([target.id, target.sessionId, target.sessionUid, target.namespace, target.name])}
+            binding={target} title={title || target.name} demo={demo}/>
         </>
         : <p className="panel sc-unavailable" role="status">{unavailable}
           {blockedID && <> 绑定 ID <code>{blockedID}</code></>}
@@ -154,8 +156,10 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
   const [live, setLive] = useState<SessionEvent[]>([])
   const [next, setNext] = useState<string>()
   const [historyError, setHistoryError] = useState('')
+  const [olderError, setOlderError] = useState('')
   const [historyLoaded, setHistoryLoaded] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
   const [draft, setDraft] = useState('')
   const [raw, setRaw] = useState(false)
   const [receipt, setReceipt] = useState<Receipt>()
@@ -167,7 +171,9 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
   const demoMenu = useRef<HTMLDetailsElement>(null)
   const follow = useRef(true)
   const locks = useRef(new Set<string>())
-  const historyReading = useRef(false)
+  const resumeAfter = useRef<string>(undefined)
+  const olderReading = useRef(false)
+  const scrollAnchor = useRef<{ id: string; offset: number; activity: boolean }>(undefined)
   const events = mergeEvents(history, live)
   const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
@@ -182,36 +188,54 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
     }
   }
 
-  async function readHistory(current: Client | Demo, cursor?: string) {
-    if (historyReading.current) return false
-    historyReading.current = true
-    setLoading(true)
-    setHistoryError('')
+  function invalidateHistory(current: Client | Demo, error: SessionIdentityError) {
+    client.current = null
+    current.close()
+    resumeAfter.current = undefined
+    setHistory([])
+    setLive([])
+    setNext(undefined)
+    setHistoryLoaded(false)
+    setLoading(false)
+    setLoadingOlder(false)
+    setOlderError('')
+    setHistoryError(error.message)
+    setReason(error.message)
+    setConnection('ended')
+  }
+
+  async function readOlder(current: Client | Demo, cursor: string) {
+    if (olderReading.current) return
+    olderReading.current = true
+    setLoadingOlder(true)
+    setOlderError('')
     try {
-      const page = await current.history(cursor)
-      if (client.current !== current) return false
-      // The demo generates a new single-page fixture for each connection.
-      setHistory(previous => demo || (readOnly && !cursor) ? page.events : mergeEvents(previous, page.events))
-      setNext(page.next)
-      setHistoryLoaded(true)
-      return true
-    } catch (error) {
-      if (client.current === current) {
-        setHistoryError((error as Error).message)
-        if (readOnly) {
-          current.close()
-          setHistory([])
-          setLive([])
-          setHistoryLoaded(false)
-          setNext(undefined)
-          setConnection('ended')
+      const page = await current.history('desc', cursor)
+      if (client.current !== current) return
+      const node = viewport.current
+      if (node && !follow.current) {
+        const top = node.getBoundingClientRect().top
+        const first = Array.from(node.querySelectorAll<HTMLElement>('[data-event-id]')).find(row => {
+          const rect = row.getBoundingClientRect()
+          return rect.height > 0 && rect.bottom > top
+        })
+        if (first) scrollAnchor.current = {
+          id: first.dataset.eventId!, offset: first.getBoundingClientRect().top - top,
+          activity: first.hasAttribute('data-activity-anchor'),
         }
       }
-      return false
+      const older = page.events.slice().reverse()
+      setHistory(previous => mergeEvents(older, previous))
+      setNext(page.next)
+    } catch (error) {
+      if (client.current === current) {
+        if (error instanceof SessionIdentityError) invalidateHistory(current, error)
+        else setOlderError((error as Error).message)
+      }
     } finally {
       if (client.current === current) {
-        setLoading(false)
-        historyReading.current = false
+        setLoadingOlder(false)
+        olderReading.current = false
       }
     }
   }
@@ -220,65 +244,118 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
     setConnection('connecting')
     setReason('')
     setInitialWork('')
-    setLive(previous => previous.filter(isPersistentEvent))
+    setLive(previous => demo ? previous.filter(isPersistentEvent) : [])
     setPending({})
     setAnswered({})
     locks.current.clear()
-    historyReading.current = false
-    let refreshTimer: number | undefined
+    olderReading.current = false
+    setLoadingOlder(false)
+    let poll: number | undefined
+    let connected = false
+    let disconnected = false
+    let syncing = false
+    let requested = false
+    const canSync = () => connected && client.current === current
     const receive = (event: SessionEvent) => {
-      if (client.current === current) setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+      if (client.current !== current) return
+      if (!demo && isPersistentEvent(event)) requestSync()
+      else setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
     }
     const end = (reason: string) => {
+      if (client.current !== current) return
+      connected = false
+      disconnected = true
+      window.clearInterval(poll)
+      setLoading(false)
       setReason(reason)
       setConnection('ended')
-      if (readOnly) {
-        setLive([])
-        scheduleRefresh()
-      }
+      if (readOnly) setLive([])
     }
-    function scheduleRefresh() {
-      if (refreshTimer !== undefined) return
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = undefined
-        if (client.current !== current) return
-        if (historyReading.current) scheduleRefresh()
-        else void readHistory(current)
-      }, 250)
+    function requestSync() {
+      requested = true
+      if (canSync() && !syncing) void syncHistory()
     }
     const current = demo ? demoSession(binding, receive, end)
-      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, scheduleRefresh)
+      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, requestSync)
       : liveSession(binding, receive, end)
     client.current = current
-    async function connect() {
-      if (readOnly) {
-        if (!await readHistory(current)) return
-        if (client.current !== current) return
+    async function syncHistory() {
+      syncing = true
+      try {
+        if (!resumeAfter.current) {
+          setLoading(true)
+          const page = await current.history('desc')
+          if (!canSync()) return
+          if (!demo && access !== 'history' && !page.resumeAfter) throw new Error('首屏没有补读游标')
+          setHistory(demo ? page.events : page.events.slice().reverse())
+          setNext(page.next)
+          setHistoryLoaded(true)
+          setHistoryError('')
+          setLoading(false)
+          resumeAfter.current = page.resumeAfter
+          if (demo || access === 'history') return
+        }
+        while (canSync() && requested) {
+          requested = false
+          let more: string | undefined
+          do {
+            const checkpoint = resumeAfter.current
+            const page = await current.history('asc', checkpoint)
+            if (!canSync()) return
+            if (!page.resumeAfter || (page.next && page.resumeAfter === checkpoint)) throw new Error('补读没有有效的游标')
+            if (page.events.length) setHistory(previous => mergeEvents(previous, page.events))
+            resumeAfter.current = page.resumeAfter
+            setHistoryError('')
+            more = page.next
+          } while (more)
+        }
+      } catch (error) {
+        if (!canSync()) return
+        if (error instanceof SessionIdentityError) {
+          window.clearInterval(poll)
+          invalidateHistory(current, error)
+        } else {
+          setHistoryError((error as Error).message)
+          if (access === 'history') end((error as Error).message)
+        }
+      } finally {
+        syncing = false
+        if (canSync()) setLoading(false)
       }
+    }
+    async function connect() {
       const state = await current.connect()
-      if (client.current !== current) return
+      if (client.current !== current || disconnected) return
+      connected = true
       setInitialWork(state)
       setConnection('ready')
-      if (access !== 'history') {
-        if (readOnly) scheduleRefresh()
-        else void readHistory(current)
-      }
+      requestSync()
+      if (!demo && access !== 'history') poll = window.setInterval(requestSync, historyPollMs)
     }
     void connect().catch(error => {
       if (client.current !== current) return
-      if (!readOnly) current.close()
-      end(error.message)
+      if (error instanceof SessionIdentityError) invalidateHistory(current, error)
+      else end(error.message)
     })
     return () => {
       client.current = null
       current.close()
-      window.clearTimeout(refreshTimer)
+      window.clearInterval(poll)
     }
   }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo, access])
 
   useLayoutEffect(() => {
     const node = viewport.current
-    if (node && follow.current) node.scrollTop = node.scrollHeight
+    const anchor = scrollAnchor.current
+    scrollAnchor.current = undefined
+    if (!node) return
+    if (follow.current) node.scrollTop = node.scrollHeight
+    else if (anchor) {
+      const id = CSS.escape(anchor.id)
+      const kind = anchor.activity ? '[data-activity-anchor]' : ':not([data-activity-anchor])'
+      const row = node.querySelector(`[data-event-id="${id}"]${kind}`) || node.querySelector(`[data-event-ids~="${id}"]${kind}`)
+      if (row) node.scrollTop += row.getBoundingClientRect().top - node.getBoundingClientRect().top - anchor.offset
+    }
   }, [history, live, raw])
 
   async function act(action: Action, value?: unknown, interaction?: string) {
@@ -365,7 +442,7 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
                 <div><dt>Session ID</dt><dd><code>{binding.sessionId}</code></dd></div>
                 <div><dt>连接</dt><dd>{access === 'history' ? '仅历史' : <>{demo ? '演示' : 'massd'} · {ready ? '已订阅' : connection === 'connecting' ? '正在连接' : '已断开'}</>}</dd></div>
                 {access === 'control' && <div><dt>工作状态</dt><dd>{workLabel}</dd></div>}
-                {!demo && <div><dt>历史</dt><dd>{historyError ? '读取失败' : loading ? '读取中' : next ? '还有下一页' : historyLoaded ? '已读取' : '未读取'}</dd></div>}
+                {!demo && <div><dt>历史</dt><dd>{historyError || olderError ? '读取失败' : loading || loadingOlder ? '读取中' : next ? '还有更早记录' : historyLoaded ? '已读取' : '未读取'}</dd></div>}
               </dl>
               {receipt && <details><summary>最近回执 · {actionLabels[receipt.action]}</summary>
                 <p>{receiptText}</p>
@@ -381,14 +458,14 @@ export function Chat({ binding, title, demo = false, access = 'control', embedde
       }}>
         <div className="sc-width sc-scroll-body">
           {raw && <div className="sc-stream-title"><h2>事件流</h2><span>{events.length} 条事件</span></div>}
-          {historyError && <p className="sc-error" role="alert">{readOnly ? '不可查看 · ' : '历史读取失败 · '}{historyError}</p>}
+          {next && <div className="sc-history-more"><Button size="sm" variant="ghost" disabled={loadingOlder}
+            onClick={() => { if (client.current) void readOlder(client.current, next) }}><ChevronUp size={14}/> 加载更早记录</Button></div>}
+          {(historyError || olderError) && <p className="sc-error" role="alert">{readOnly ? '不可查看 · ' : '历史读取失败 · '}{historyError || olderError}</p>}
           {events.length === 0 && (!readOnly || !historyError) && <div className="sc-empty">
             <MessageSquare size={24}/><strong>{loading ? '正在读取历史' : raw || readOnly ? '暂无事件' : '开始对话'}</strong>
             {!loading && !raw && !readOnly && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
           </div>}
           {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} running={!readOnly && ready && work === 'running'} {...reply}/>}
-          {next && <div className="sc-history-more"><Button size="sm" variant="ghost" disabled={loading || (!readOnly && !ready)}
-            onClick={() => { if (client.current) void readHistory(client.current, next) }}><ChevronDown size={14}/> 继续读取历史</Button></div>}
         </div>
       </div>
       <div className="sc-width sc-dock">
