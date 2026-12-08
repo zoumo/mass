@@ -127,6 +127,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	}
 	corefixture.QueueInternal(t, p, large...)
 	offset := 0
+	var lastCall nativeSubmitCall
 	for range 2 {
 		call := peer.next(t, "thread/inject_items")
 		events := decodeInternalBatch(t, call)
@@ -136,18 +137,23 @@ func TestInternalEventBatchProcess(t *testing.T) {
 			require.False(t, e.Truncated)
 			offset++
 		}
-		call.accept()
+		if offset < len(large) {
+			call.accept()
+		} else {
+			lastCall = call
+		}
 	}
 	require.Len(t, large, offset)
-	waitInternalEvent(t, f, large[offset-1].ID, "sent")
 
 	long := contextEvent("long-context")
 	content := corefixture.MarkdownReply(strings.Repeat("界", 3000))
 	long.Content = &content
-	action := corefixture.NewInternalEvent("action", "route_request", recipient)
-	corefixture.QueueInternal(t, p, long, action)
+	corefixture.QueueInternal(t, p, long)
+	action := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("batched-route"))
+	lastCall.accept()
+	waitInternalEvent(t, f, large[offset-1].ID, "sent")
 	mixed := peer.next(t, "turn/start")
-	events := decodeInternalBatch(t, mixed, long.ID, action.ID)
+	events := decodeInternalBatch(t, mixed, long.ID, action.EventID)
 	require.Equal(t, "context_supplement", events[0].Kind)
 	require.Equal(t, "route_request", events[1].Kind)
 	require.True(t, events[0].Truncated)
@@ -156,7 +162,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	full := mcpWork[corefixture.InternalEvent](t, role, "get_internal_event", map[string]string{"event_id": long.ID})
 	require.Equal(t, long.Content, full.Content)
 	mixed.accept()
-	waitInternalEvent(t, f, action.ID, "sent")
+	waitInternalEvent(t, f, action.EventID, "sent")
 	peer.quiet(t, 250*time.Millisecond)
 	t.Log("Serialized count- and byte-limited batches through Inject and submitted mixed items with StartOrSteer. Full UTF-8 content remained available through MCP.")
 }

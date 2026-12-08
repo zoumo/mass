@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -336,6 +338,15 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	config.ExternalURL = "https://core.example.com"
 	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
 	require.NoError(t, err)
+	receipt, err := store.SubmitTriggerMessage(t.Context(), Source{Source: "test", AccountID: "test"}, SubmitTriggerMessageRequest{
+		OperationID: "submit-saved-message",
+		Message: TriggerMessage{
+			SourceMessageID: "saved-message",
+			ThreadID:        "saved-thread",
+			Content:         []events.ContentBlock{events.Text("saved message")},
+		},
+	})
+	require.NoError(t, err)
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	var binding SessionBinding
@@ -348,12 +359,7 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
 	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, spec.Tools)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")
-	require.NoError(t, enqueueInternalEvent(t.Context(), tx, internalEvent{
-		ID: "saved-event", Kind: routeRequestKind,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
-		Refs: []eventReference{{Kind: messageRefKind, ID: "mass-m1"}},
-	}))
-	_, err = tx.ExecContext(t.Context(), "UPDATE internal_events SET created_at=? WHERE event_id='saved-event'", time.Now().Add(-time.Minute).Format(time.RFC3339Nano))
+	_, err = tx.ExecContext(t.Context(), "UPDATE internal_events SET created_at=? WHERE event_id=?", time.Now().Add(-time.Minute).Format(time.RFC3339Nano), receipt.EventID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 	require.NoError(t, store.Close())
@@ -369,9 +375,10 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.NoError(t, tx.Rollback())
 	batch, err := reopened.selectInternalBatch(t.Context(), binding)
 	require.NoError(t, err)
-	wire := `{"events":[{"event_id":"saved-event","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}]}]}`
-	require.Len(t, batch.input.Content, 1)
+	wire := fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"threadId":"saved-thread","routing":{"round":1,"state":"pending"},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, receipt.EventID, receipt.MessageID, receipt.MessageID)
+	require.Len(t, batch.input.Content, 2)
 	require.JSONEq(t, wire, batch.input.Content[0].Text.Text)
+	require.Equal(t, events.Text("saved message"), batch.input.Content[1])
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {
@@ -481,4 +488,43 @@ func TestClaudeRouterReplacementRespectsInputAndOwnership(t *testing.T) {
 			require.Equal(t, "sent", status)
 		})
 	}
+}
+
+func TestRouterPreparationRetainsPriorUnsettledDispatch(t *testing.T) {
+	ctx := t.Context()
+	store, err := OpenStore(ctx, testStoreConfig(t), TelemetryOptions{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer tx.Rollback()
+	var binding SessionBinding
+	require.NoError(t, readJSON(ctx, tx, "SELECT body FROM session_bindings WHERE role='router'", &binding))
+	binding.State = "ready"
+	binding.SessionID, binding.SessionUID = "native", "uid"
+	require.NoError(t, saveBinding(ctx, tx, binding))
+	for _, id := range []string{"previously-dispatched", "first-attempt"} {
+		require.NoError(t, enqueueInternalEvent(ctx, tx, internalEvent{
+			ID: id, Kind: contextSupplement,
+			Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
+			Body: json.RawMessage(`{}`),
+		}))
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET status='dispatching' WHERE event_id='previously-dispatched'")
+	require.NoError(t, err)
+	_, err = tx.ExecContext(ctx, "UPDATE internal_events SET created_at=?", after(-time.Minute))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+
+	batch, err := store.selectInternalBatch(ctx, binding)
+	require.NoError(t, err)
+	require.Len(t, batch.items, 2)
+	_, err = store.admitInternalBatch(ctx, binding, batch, nil)
+	require.NoError(t, err)
+	require.NoError(t, store.finishInternalBatch(ctx, batch, Attempt{Status: "pending", ErrorCode: "unavailable"}, nil))
+	var previous, first string
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='previously-dispatched'").Scan(&previous))
+	require.NoError(t, store.db.QueryRowContext(ctx, "SELECT status FROM internal_events WHERE event_id='first-attempt'").Scan(&first))
+	require.Equal(t, "dispatching", previous)
+	require.Equal(t, "pending", first)
 }

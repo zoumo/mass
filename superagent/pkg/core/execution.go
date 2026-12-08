@@ -542,12 +542,36 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			outcome = b.State
 		}
 	}
+	phase := "read"
+	retry := func(err error) {
+		b.State = "pending"
+		prefix := "session_prepare_"
+		if b.Role == "router" {
+			prefix += phase + "_"
+		}
+		b.LastError = prefix + errorCode(err)
+		var op *runtime.OperationError
+		if errors.As(err, &op) && op.Reason != "" {
+			b.LastError += ":" + op.Reason
+		}
+		b.NextAttemptAt = after(2 * time.Second)
+		record()
+	}
 	firstPreparation := !b.PreparationStarted
 	c, err := s.massClient()
 	if err != nil {
 		return
 	}
 	defer func() { _ = c.Close() }()
+	readRuntime := func() {
+		var rt resource.Runtime
+		if c.GetRuntime(call, b.RuntimeRef, &rt) == nil {
+			b.RuntimeType = rt.Spec.Type
+			if rt.Status.State == "running" {
+				b.RuntimeUID, b.RuntimeVersion = rt.Metadata.UID, rt.Metadata.ResourceVersion
+			}
+		}
+	}
 	readBack := func(ref resource.SessionRef, found *resource.Session) error {
 		reconcile, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
@@ -579,8 +603,12 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			record()
 			return
 		default:
-			b.LastError, b.NextAttemptAt = "session_prepare_"+errorCode(err), after(2*time.Second)
-			record()
+			if b.Role == "router" {
+				retry(err)
+			} else {
+				b.LastError, b.NextAttemptAt = "session_prepare_"+errorCode(err), after(2*time.Second)
+				record()
+			}
 			return
 		}
 	}
@@ -625,6 +653,7 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		if title := s.store.bindingTitle(ctx, b); title != "" {
 			metadata.Annotations = map[string]string{resource.SessionTitleAnnotation: title}
 		}
+		phase = "create"
 		err = c.CreateSession(call, resource.Session{Metadata: metadata, Spec: spec}, &found)
 		if err != nil {
 			// A missing create response is reconciled against the same persisted name, never a new Session.
@@ -641,8 +670,19 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 			record()
 			return
 		}
+		if b.Role == "router" && !sessionPrepared(found) && (b.SessionID == "" || b.SessionUID == "" || b.RuntimeType == "") {
+			b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+			if b.RuntimeType == "" {
+				readRuntime()
+			}
+			if s.store.updateBinding(ctx, b) != nil {
+				return
+			}
+		}
+		recoveryMissing := resumeRecoveryMissing(found)
+		recheckRecoveryMissing := recoveryMissing && b.Role == "router" && b.RuntimeType == "claude"
 		switch {
-		case resumeRecoveryMissing(found):
+		case recoveryMissing && !recheckRecoveryMissing:
 		case found.Status.State == "offline" || b.Role == "ticket" && ownershipUnconfirmed(found):
 			if b.Role == "ticket" && !b.PreviousOwnerUnknown && found.Status.Reason != resource.SessionReasonOwnerReleased {
 				// Resume can reattach this authority without proving the release of an earlier owner.
@@ -652,12 +692,18 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				b.PreviousOwnerUnknown = true
 			}
 			original, uid := resource.SessionRef{SessionID: found.Status.SessionID}, found.Metadata.UID
+			phase = "resume"
 			err = c.ResumeSession(call, original, &found)
 			if err != nil {
+				acceptMissing := !recheckRecoveryMissing
+				if recheckRecoveryMissing {
+					op, ok := errors.AsType[*runtime.OperationError](err)
+					acceptMissing = ok && op.Code == "conflict" && op.Reason == resource.SessionReasonRecoveryMissing
+				}
 				var observed resource.Session
 				if readBack(original, &observed) == nil && bindingMatches(b, spec, observed) &&
 					observed.Status.SessionID == original.SessionID && observed.Metadata.UID == uid &&
-					(sessionPrepared(observed) || resumeRecoveryMissing(observed)) {
+					(sessionPrepared(observed) || acceptMissing && resumeRecoveryMissing(observed)) {
 					found, err = observed, nil
 				}
 			}
@@ -679,7 +725,8 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		switch {
 		case (b.Role == "ticket" || b.Role == "router" && b.RuntimeType == "claude") &&
 			b.SessionID != "" && !b.PreviousOwnerUnknown:
-			switch errorCode(s.store.replaceUnrecoverableBinding(ctx, b, found)) {
+			replacementErr := s.store.replaceUnrecoverableBinding(ctx, b, found)
+			switch errorCode(replacementErr) {
 			case "":
 				outcome = "pending"
 				return
@@ -687,6 +734,12 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 				b.State, b.LastError, b.NextAttemptAt = "blocked", "router_input_outcome_unknown", ""
 				record()
 				return
+			default:
+				if b.Role == "router" {
+					phase = "replace"
+					retry(replacementErr)
+					return
+				}
 			}
 		case b.CapabilityFileID != "" && firstPreparation && !b.PreviousOwnerUnknown:
 			b.ReuseError = resource.SessionReasonRecoveryMissing
@@ -696,30 +749,16 @@ func (s *Server) prepare(ctx, call context.Context, b SessionBinding, token stri
 		err = &runtime.OperationError{Code: "conflict", Reason: resource.SessionReasonRecoveryMissing}
 	}
 	if err == nil && !sessionPrepared(found) {
+		phase = "readiness"
 		err = problem("unavailable", "Session preparation remains unsettled")
 	}
 	if err != nil {
-		b.State = "pending"
-		b.LastError = "session_prepare_" + errorCode(err)
-		var op *runtime.OperationError
-		if errors.As(err, &op) && op.Reason != "" {
-			b.LastError += ":" + op.Reason
-		}
-		b.NextAttemptAt = after(2 * time.Second)
-	} else {
-		b.State = "ready"
-		b.LastError = ""
-		b.NextAttemptAt = ""
-		b.SessionUID = found.Metadata.UID
-		b.SessionID = found.Status.SessionID
-		var rt resource.Runtime
-		if c.GetRuntime(call, b.RuntimeRef, &rt) == nil {
-			b.RuntimeType = rt.Spec.Type
-			if rt.Status.State == "running" {
-				b.RuntimeUID, b.RuntimeVersion = rt.Metadata.UID, rt.Metadata.ResourceVersion
-			}
-		}
+		retry(err)
+		return
 	}
+	b.State, b.LastError, b.NextAttemptAt = "ready", "", ""
+	b.SessionID, b.SessionUID = found.Status.SessionID, found.Metadata.UID
+	readRuntime()
 	record()
 }
 

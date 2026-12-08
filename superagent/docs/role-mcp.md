@@ -415,6 +415,9 @@ reference and can be read in full via `get_message`.
 For a Router `route_request`, use the Message ID from `refs` and pass the current
 round in `route_messages.rounds`. After a stale round error or when only a
 reference is present, call `get_message(include: ["routing"])`.
+Core delivers an unsubmitted `route_request` only for the current, undecided
+round. An earlier round or a recorded decision supersedes the unsubmitted
+request. A routing decision does not settle an input whose delivery is unknown.
 
 ```json
 {"events":[{"event_id":"evt_router","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}],"messageContent":[{"messageId":"mass-m1","blockCount":2}],"threadId":"opaque/42","routing":{"round":1,"state":"pending"}}]}
