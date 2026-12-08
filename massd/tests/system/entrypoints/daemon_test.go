@@ -44,12 +44,15 @@ func (s *entrypointSuite) prepareDaemon(config string, timeout time.Duration) {
 	s.daemonCtx = ctx
 }
 
-func (s *entrypointSuite) startDaemon(expectedShutdown string) {
+func (s *entrypointSuite) startDaemon(expectedShutdown string, envOverrides ...string) {
 	t := s.T()
 	t.Helper()
 	s.url = ""
 	d := &entrypointDaemon{cmd: exec.CommandContext(s.daemonCtx, app, "--config", s.config, "--data", s.data)}
 	d.cmd.Dir = filepath.Dir(s.config)
+	if len(envOverrides) > 0 {
+		d.cmd.Env = append(d.cmd.Environ(), envOverrides...)
+	}
 	d.cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	d.cmd.Stderr = &d.stderr
 	out, err := d.cmd.StdoutPipe()

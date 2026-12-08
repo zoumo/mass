@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  at: "2026-12-09T02:55:08+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -25,8 +25,8 @@ Runtime Session 默认值的显式覆盖。Service 在调用 Driver 前读取当
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
 进 Session spec 或恢复材料。
 
-Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 校验来源并返回同一原生会话。
-Driver 从返回时负责关闭该会话。Driver 核对 SDK 返回的来源证据，保存私有恢复材料，
+Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 按[所选 Runtime 的进程环境](../runtime/design.md#配置与恢复)校验来源并返回同一原生会话。Claude 不要求显式 `CLAUDE_CONFIG_DIR`。
+Driver 从返回时负责关闭该会话。Driver 核对 SDK 返回的会话 ID、cwd 和主历史范围，不另行解析来源目录。Driver 保存私有恢复材料，
 再使用该会话唯一的 Events 流。SessionLoad.config 的输入与恢复身份验证见初始配置合同。
 [SDK 历史恢复](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史) ·
 [初始配置合同](../runtime/session-config.md#初始配置与恢复)
