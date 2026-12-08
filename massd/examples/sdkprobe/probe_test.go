@@ -34,13 +34,18 @@ func TestMain(m *testing.M) {
 		mainCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		// Verify the SDK used by the probe and the replay tools.
-		output, err := exec.CommandContext(mainCtx, "go", "list", "-m", "-json", "github.com/zoumo/agent-sdk-go").Output()
+		expected, err := testpeer.ReadSDKVersion(filepath.Join("..", "..", "..", "go.mod"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		output, err := exec.CommandContext(mainCtx, "go", "list", "-m", "-json", testpeer.SDKModulePath).Output()
 		var sdkModule struct {
 			Version string
 			Replace *json.RawMessage
 		}
-		if err != nil || json.Unmarshal(output, &sdkModule) != nil || sdkModule.Version != testpeer.SDKVersion || sdkModule.Replace != nil {
-			fmt.Fprintln(os.Stderr, "FAIL: probe requires the pinned SDK without replacement", err)
+		if err != nil || json.Unmarshal(output, &sdkModule) != nil || sdkModule.Version != expected || sdkModule.Replace != nil {
+			fmt.Fprintf(os.Stderr, "FAIL: probe requires SDK %s from MASS go.mod without replacement (got %q): %v\n", expected, sdkModule.Version, err)
 			return 1
 		}
 		fmt.Println("SDK github.com/zoumo/agent-sdk-go", sdkModule.Version)

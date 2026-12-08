@@ -208,6 +208,7 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 	}{
 		{name: "accepted", outcome: "accepted", classification: "waiting_online"},
 		{name: "conflicting-owner", outcome: "failed", errorCode: "conflict", reason: runtime.ResumeReasonOwnerConflict, diagnostic: "session_resume_failed", classification: "owner_conflict"},
+		{name: "native-rejected", outcome: "failed", errorCode: "native_rejected", reason: "resume_native_rejected", diagnostic: "session_resume_failed", classification: "failed"},
 		{name: "lost-reply", outcome: "outcome_unknown", errorCode: "outcome_unknown", reason: "operation_unconfirmed", diagnostic: "session_resume_outcome_unknown", classification: "outcome_unknown"},
 	}
 	for _, tc := range cases {
@@ -229,6 +230,10 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			require.EqualValues(t, "unknown", original.Status.State)
 			require.Equal(t, binding.SessionUID, original.Metadata.UID)
 
+			nativeRejected := tc.name == "native-rejected"
+			if nativeRejected {
+				peer.rejectResume.Store(binding.SessionID, true)
+			}
 			db := issueRecoveryDB(t, f)
 			idle := make(chan func(), 2)
 			peer.resumeIdle.Store(binding.SessionID, idle)
@@ -272,10 +277,12 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 				release()
 			}
 			var publishIdle func()
-			select {
-			case publishIdle = <-idle:
-			case <-time.After(8 * time.Second):
-				t.Fatal("MASS did not attach to the original Session")
+			if !nativeRejected {
+				select {
+				case publishIdle = <-idle:
+				case <-time.After(8 * time.Second):
+					t.Fatal("MASS did not attach to the original Session")
+				}
 			}
 			if tc.name == "conflicting-owner" {
 				select {
@@ -341,16 +348,24 @@ func TestIssueSessionOwnerUnknownRetry(t *testing.T) {
 			}
 
 			var observed resource.Session
-			require.Eventually(t, func() bool {
-				return mass.GetSession(t.Context(), ref, &observed) == nil && observed.Status.State == "idle"
-			}, 5*time.Second, 25*time.Millisecond)
-			require.Equal(t, original.Metadata.Generation, observed.Status.AppliedGeneration)
+			if nativeRejected {
+				require.NoError(t, mass.GetSession(t.Context(), ref, &observed))
+				require.Equal(t, original.Status, observed.Status)
+			} else {
+				require.Eventually(t, func() bool {
+					return mass.GetSession(t.Context(), ref, &observed) == nil && observed.Status.State == "idle"
+				}, 5*time.Second, 25*time.Millisecond)
+				require.Equal(t, original.Metadata.Generation, observed.Status.AppliedGeneration)
+			}
 			require.Equal(t, original.Spec, observed.Spec)
 			current := corefixture.ReadRecord[core.SessionBinding](t, p, path)
 			require.Equal(t, binding.ID, corefixture.ReadRecord[core.Issue](t, p, "issues/"+binding.OwnerID).SessionBindingID)
 			require.Equal(t, binding.ID, current.ID)
 			require.Equal(t, binding.SessionID, current.SessionID)
 			require.Equal(t, binding.SessionUID, current.SessionUID)
+			if nativeRejected {
+				require.Equal(t, binding.PreviousOwnerUnknown, current.PreviousOwnerUnknown)
+			}
 			require.Len(t, corefixture.Bindings(t, p), 2)
 			var sessions resource.SessionPage
 			require.NoError(t, mass.ListSessions(t.Context(), resource.SessionQuery{Namespace: binding.Namespace}, &sessions))

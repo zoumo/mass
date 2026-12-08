@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/zoumo/agent-sdk-go/client/claude"
+
+	"github.com/zoumo/mass/internal/testpeer"
 )
 
 type DiagnosticOptions struct {
@@ -89,7 +91,7 @@ type diagnostic struct {
 	report DiagnosticReport
 }
 
-func newDiagnostic(output, provider string) (*diagnostic, error) {
+func newDiagnostic(output, provider, sdkVersion string) (*diagnostic, error) {
 	if !filepath.IsAbs(output) {
 		return nil, errors.New("diagnostic output must be an absolute, nonexistent directory")
 	}
@@ -97,7 +99,7 @@ func newDiagnostic(output, provider string) (*diagnostic, error) {
 		return nil, fmt.Errorf("reserve diagnostic directory: %w", err)
 	}
 	return &diagnostic{root: output, report: DiagnosticReport{
-		Provider: provider, Status: "blocker", SDK: RuntimeSDKVersion, Testify: ReplayVersion,
+		Provider: provider, Status: "blocker", SDK: sdkVersion, Testify: sdkVersion,
 		Platform: goruntime.GOOS + "/" + goruntime.GOARCH, SDKCleanup: "not_started",
 		Blockers: []string{}, Stages: []DiagnosticStage{}, Cleanup: map[string]string{},
 		Boundaries: map[string]string{
@@ -442,7 +444,15 @@ func (d *diagnostic) preflight(ctx context.Context, options DiagnosticOptions) e
 }
 
 func Diagnose(ctx context.Context, options DiagnosticOptions) (report DiagnosticReport, resultErr error) {
-	d, err := newDiagnostic(options.Output, options.Provider)
+	root, err := massRoot()
+	if err != nil {
+		return report, err
+	}
+	version, err := testpeer.ReadSDKVersion(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return report, err
+	}
+	d, err := newDiagnostic(options.Output, options.Provider, version)
 	if err != nil {
 		return report, err
 	}

@@ -83,8 +83,11 @@ case derives its import from the original native session and uses a fresh
 massd data directory for the import. Claude can open a second native process
 on resume. Each process produces its own material and consumption receipt.
 The MCP server writes a service-side receipt for the selected transport.
-The shared index binds the behavior and variant, material hashes, SDK and
-MASS revisions, native executable identity, and product observations.
+The shared index binds the behavior and variant, material hashes, SDK
+identity, MASS revision, native executable identity, and product observations.
+New captures use the SDK version in the root `go.mod` and its commit suffix
+for a pseudo-version, or the version itself for a release. Registered
+historical captures retain their exact full SDK commit and version.
 
 Replay one export with the same selector and absolute export path:
 
