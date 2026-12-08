@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/internal_event_process_test.go
+  s_21cdd8759387b8::t_9bca3716c9142d 130,140-144,151-154,156,165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "497490e34d3201ff3e57b2824bb04871df2f83d3",
+  "prompts": {},
+  "sessions": {
+    "s_21cdd8759387b8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ca-789f-7223-99d2-77c1c61d48dd",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9bca3716c9142d": 9
+  }
+}
