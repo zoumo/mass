@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-09
+
+- [Runtime 原生环境](modules/runtime/design.md#配置与恢复)决定 Codex 和 Claude 的历史来源。Claude [加载历史](modules/service/load.md)不再要求显式 `CLAUDE_CONFIG_DIR`。恢复材料缺失只根据 SDK 的结构化证据判定。
+
 ## 2026-12-07
 
 - [Runtime 标题接口](modules/runtime/design.md)覆盖 Claude 已确认的原生附着，沿用现有 title 回执和持久化规则。

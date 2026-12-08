@@ -42,7 +42,7 @@ Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover op
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
-`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. Claude resume requires an absolute `CLAUDE_CONFIG_DIR` environment variable in its Runtime configuration. If resume reports `session_recovery_missing`, restore the original recovery material before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
+`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. If resume reports `session_recovery_missing`, restore the original recovery material in the selected Runtime's native store before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
 
 Use the [Go client](pkg/client/README.md) to answer a current interaction. The [JSON-RPC contract](../harness/bindings/jsonrpc.md) defines transport, methods, and errors.
 
@@ -72,7 +72,7 @@ MCP file references use paths on the daemon host. The native SDK reads them when
 
 ### Retained history load
 
-Start the Runtime and choose a new MASS Session name. Supply the original native Session ID and its absolute working directory. For Claude, set an absolute `CLAUDE_CONFIG_DIR` environment variable on the Runtime. For Codex, use the native configuration that owns the source Session.
+Start the Runtime and choose a new MASS Session name. Supply the original native Session ID and its absolute working directory. For Claude, the effective `CLAUDE_CONFIG_DIR` selects the native store. If it is empty or unset, Claude uses `.claude` under the Runtime's effective `HOME`. For Codex, configure `CODEX_HOME` on the Runtime if the app-server needs a nondefault native store. See [Runtime source selection](../harness/modules/runtime/design.md#配置与恢复).
 
 ```sh
 bin/massctl -o json session load imported -n demo --runtime agent \

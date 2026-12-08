@@ -23,7 +23,17 @@ func claude() {
 			panic(err)
 		}
 	}
-	record("opened", map[string]any{"args": os.Args[1:]})
+	opened := map[string]any{"args": os.Args[1:]}
+	if os.Getenv("LOAD_SCOPED") == "1" {
+		opened["home"] = os.Getenv("HOME")
+		if configDir, ok := os.LookupEnv("CLAUDE_CONFIG_DIR"); ok {
+			opened["configDir"] = configDir
+		}
+		if hostOnly, ok := os.LookupEnv("MASS_NATIVE_HOST_ONLY"); ok {
+			opened["hostOnly"] = hostOnly
+		}
+	}
+	record("opened", opened)
 	defer record("released", map[string]any{})
 	id := os.Getenv("LOAD_ID")
 	resumed := false
