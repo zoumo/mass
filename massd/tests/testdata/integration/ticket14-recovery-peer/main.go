@@ -65,6 +65,19 @@ func main() {
 		sessionID = uuid.NewString()
 	}
 	mode := os.Getenv("RESUME_INPUT_MODE")
+	if resumed && mode == "wrong-id-once" {
+		log("resume_attempt", map[string]any{"sessionId": sessionID})
+		marker, err := os.OpenFile(filepath.Join(dir, "resume-rejected"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			must(marker.Close())
+			mode = "wrong-id"
+		} else if !os.IsExist(err) {
+			must(err)
+		}
+	}
+	rejection := os.Getenv("RESUME_REJECTION_MODE")
+	rejectedResume := false
+	rejectedSubscription := false
 	fullAccess := os.Getenv("PEER_CLAUDE_FULL_ACCESS") == "1"
 	if fullAccess {
 		var nativeMode, settings string
@@ -180,6 +193,12 @@ func main() {
 			if method == "thread/resume" && p["threadId"] != sessionID {
 				panic("replacement thread")
 			}
+			if method == "thread/resume" && rejection != "" && !rejectedResume {
+				rejectedResume = true
+				rejectedSubscription = true
+				send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32603, "message": "synthetic native rejection: already has an active writer", "data": map[string]any{"detail": "synthetic private detail"}}})
+				continue
+			}
 			result := map[string]any{"thread": thread(), "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "cwd": cwd, "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "workspaceWrite"}}
 			if p["sandbox"] == "danger-full-access" {
 				result["approvalPolicy"] = "never"
@@ -239,6 +258,15 @@ func main() {
 				reply(map[string]any{"turn": turn})
 			}
 		case "thread/unsubscribe":
+			if rejectedSubscription {
+				rejectedSubscription = false
+				if rejection == "detach-unconfirmed" {
+					send(map[string]any{"id": v["id"], "error": map[string]any{"code": -32602, "message": "synthetic detach rejection"}})
+					continue
+				}
+				reply(map[string]any{"status": "notSubscribed"})
+				continue
+			}
 			reply(map[string]any{"status": "unsubscribed"})
 		default:
 			panic("unexpected native method " + method)
