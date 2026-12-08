@@ -1,0 +1,54 @@
+massd/pkg/store/store.go
+  s_82f9e1557d6b60::t_3f148de6a78ec4 22-26,31,37
+harness/bindings/jsonrpc.md
+  s_82f9e1557d6b60::t_34f75aedf9fab3 123
+  s_82f9e1557d6b60::t_b11717e47d26c2 15
+harness/modules/eventstore/event-store.tsp
+  s_82f9e1557d6b60::t_34f75aedf9fab3 21-23
+massd/pkg/client/websocket_session.go
+  s_82f9e1557d6b60::t_3f148de6a78ec4 92,370-372,374-375
+massd/pkg/client/websocket_session_test.go
+  s_82f9e1557d6b60::t_b11717e47d26c2 356-374
+harness/modules/service/history.md
+  s_82f9e1557d6b60::t_34f75aedf9fab3 8,55,57,59-70
+harness/modules/eventstore/design.md
+  s_82f9e1557d6b60::t_34f75aedf9fab3 36
+harness/typespec/README.md
+  s_82f9e1557d6b60::t_34f75aedf9fab3 8-9
+massd/pkg/eventstore/file/file.go
+  s_82f9e1557d6b60::t_3f148de6a78ec4 92,144-146,148-149,151-152,157,161-162,165-177,180,195
+massd/pkg/transport/session_rpc.go
+  s_82f9e1557d6b60::t_3f148de6a78ec4 97,680-684
+harness/log.md
+  s_82f9e1557d6b60::t_34f75aedf9fab3 3-6
+harness/shared/history-models.tsp
+  s_82f9e1557d6b60::t_34f75aedf9fab3 18-23,34-35,38-42
+  s_82f9e1557d6b60::t_d17e6cf3b5de65 43
+massd/pkg/transport/rpc_session_test.go
+  s_82f9e1557d6b60::t_e6a49ff446ef5f 361
+  s_82f9e1557d6b60::t_b11717e47d26c2 356-360,362-417,539-542
+massd/pkg/eventstore/file/history_page_test.go
+  s_82f9e1557d6b60::t_e6a49ff446ef5f 54,56
+  s_82f9e1557d6b60::t_fa235bb8b3a5af 4-8,20-53,55,57-99,101-136,138-146,148-184,186-198,248-258
+  s_82f9e1557d6b60::t_687d2c08aff492 137
+  s_82f9e1557d6b60::t_b11717e47d26c2 100,147,185
+massd/pkg/eventstore/file/replica.go
+  s_82f9e1557d6b60::t_34f75aedf9fab3 263,310
+  s_82f9e1557d6b60::t_3f148de6a78ec4 207-211,213-214,216,218,227-230,238,249-250,254-256,258-262,264-265,267-269,271-275,277-278,283-297,302-309,311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ec5b4d76986a850014b682079e82ceeefb10afa",
+  "prompts": {},
+  "sessions": {
+    "s_82f9e1557d6b60": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a256f3-2872-77e3-a3ad-0ae64fa7b13f",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
