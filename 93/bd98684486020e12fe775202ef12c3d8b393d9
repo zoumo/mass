@@ -1,0 +1,27 @@
+superagent/pkg/core/execution.go
+  s_afdee728ddf619::t_ef912f5599844d 762
+superagent/pkg/core/issue_session_recovery.go
+  s_afdee728ddf619::t_7848ccbf0f13ea 265-266,279-280,285,287,509,553,561,578
+superagent/pkg/core/session_binding_evidence.go
+  s_afdee728ddf619::t_d5fb169bd39acd 1-50
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_afdee728ddf619::t_49998fa20f3707 383-385,389,404-407,417-419,426,429-434,440,446-476,565
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_afdee728ddf619::t_2ab8e17f3c34c9 227,229,231-236
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "93bd98684486020e12fe775202ef12c3d8b393d9",
+  "prompts": {},
+  "sessions": {
+    "s_afdee728ddf619": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25690-829d-7350-b9c7-cd7958d61cf1",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
