@@ -1,0 +1,61 @@
+massd/pkg/service/service.go
+  s_0bef1777c6fcb8::t_7016539ffea9b4 110
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 113-120,520,561,884,902,910,947,968,1371,1385
+  s_0bef1777c6fcb8::t_03c3ee1622fc1a 109
+  s_0bef1777c6fcb8::t_c3d871b065abff 92,105,107-108,111-112,162,406-407,846-847,873-874,1334,1345,1347,1350-1364,1366,1391-1392
+  s_0bef1777c6fcb8::t_fc7e6d93838150 964-967,973-974,1378-1379
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_0bef1777c6fcb8::t_8df12a704dd26d 530-533
+massd/tests/componentintegration/service/telemetry_test.go
+  s_0bef1777c6fcb8::t_6a42d2abddb97f 283-285
+massd/tests/componentintegration/service/overload_test.go
+  s_0bef1777c6fcb8::t_a7fbfb0fdfa4d1 35-36,45-50,52-57,59-87,89-92,97-117,200-211
+  s_0bef1777c6fcb8::t_5af34ae664202d 296-297,300,314-317
+  s_0bef1777c6fcb8::t_6a42d2abddb97f 88
+  s_0bef1777c6fcb8::t_adc83f5fac52f3 58,93-96
+  s_0bef1777c6fcb8::t_1f197cdd01f13c 37-42,44,51,212,237-241,285-295,298-299,301-313,318-340
+  s_0bef1777c6fcb8::t_7016539ffea9b4 43
+  s_0bef1777c6fcb8::t_03c3ee1622fc1a 199,213
+  s_0bef1777c6fcb8::t_acd6fb4c961e0d 341
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_0bef1777c6fcb8::t_7016539ffea9b4 59,81
+  s_0bef1777c6fcb8::t_a5036e5cac5d37 10,44-58,60-80,82-99
+  s_0bef1777c6fcb8::t_d0616b613c26be 100-101
+massd/pkg/service/opening.go
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 210
+superagent/internal/corefixture/routing_process.go
+  s_0bef1777c6fcb8::t_a5036e5cac5d37 41,122-131
+massd/pkg/service/lifecycle.go
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 646,922
+  s_0bef1777c6fcb8::t_5af34ae664202d 218,297,1117,1121-1125
+  s_0bef1777c6fcb8::t_3d198c24e48f07 215-217
+  s_0bef1777c6fcb8::t_8df12a704dd26d 811
+  s_0bef1777c6fcb8::t_6a42d2abddb97f 179
+  s_0bef1777c6fcb8::t_c3d871b065abff 406-411,413
+massd/pkg/service/load.go
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 87,304
+massd/pkg/service/close.go
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 200,207,483,488
+  s_0bef1777c6fcb8::t_5af34ae664202d 107
+  s_0bef1777c6fcb8::t_c3d871b065abff 196-198,205,211-218
+  s_0bef1777c6fcb8::t_6a42d2abddb97f 108-114,201-204,206,209-210
+  s_0bef1777c6fcb8::t_fc7e6d93838150 199,208
+massd/pkg/service/idle.go
+  s_0bef1777c6fcb8::t_32873ff2b01aa4 153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "293c771ffaaf9de06f37c203a2597c065792a52b",
+  "prompts": {},
+  "sessions": {
+    "s_0bef1777c6fcb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ae4-c5b2-7fd0-837f-f7e000f7e30f",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
