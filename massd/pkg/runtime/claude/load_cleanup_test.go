@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -179,11 +180,16 @@ func TestClaudeCancelLoadRetainsUnsettledReplayHandoff(t *testing.T) {
 	load, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	closed := &closeResultSession{}
-	native := &relaySession{Session: closed, events: make(chan agent.Event, 1)}
+	native := &relaySession{Session: closed, events: make(chan agent.Event, 2)}
 	native.events <- agent.Event{
 		EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: native.ID(), Time: time.Now(),
 		Payload: agent.ReplayCompletedPayload{Verification: "test boundary"},
 	}
+	native.events <- agent.Event{
+		EventID: "11234567-89ab-4cde-8fab-0123456789ab", SessionID: native.ID(), Time: time.Now(), ItemID: "live",
+		Payload: agent.AgentMessage{MessageID: "live", Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "accepted output"}}}},
+	}
+	close(native.events)
 	target := &session{
 		native: native, source: events.NewSource(),
 		address: runtime.Address{Namespace: "one", SessionName: "original"},
@@ -216,4 +222,101 @@ func TestClaudeCancelLoadRetainsUnsettledReplayHandoff(t *testing.T) {
 		require.Same(t, target, driver.sessions[native.ID()])
 	}
 	require.Equal(t, 1, closed.closes)
+}
+
+type replayHandoffSession struct {
+	*closeResultSession
+	markerTaken chan struct{}
+	releaseTail chan struct{}
+	closed      chan struct{}
+	markerRead  bool
+}
+
+func (*replayHandoffSession) ID() string                           { return "native" }
+func (s *replayHandoffSession) Events() (agent.EventStream, error) { return s, nil }
+func (s *replayHandoffSession) Next(ctx context.Context) (agent.Event, error) {
+	if !s.markerRead {
+		s.markerRead = true
+		close(s.markerTaken)
+		<-ctx.Done()
+		return agent.Event{
+			EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: s.ID(), Time: time.Now(),
+			Payload: agent.ReplayCompletedPayload{Verification: "test boundary"},
+		}, nil
+	}
+	select {
+	case <-s.releaseTail:
+		return agent.Event{}, io.EOF
+	case <-ctx.Done():
+		return agent.Event{}, ctx.Err()
+	}
+}
+
+func (s *replayHandoffSession) Close(ctx context.Context) error {
+	err := s.closeResultSession.Close(ctx)
+	close(s.closed)
+	return err
+}
+
+func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
+	ctx, timeout := context.WithTimeout(t.Context(), 3*time.Second)
+	defer timeout()
+	load, cancel := context.WithCancel(ctx)
+	defer cancel()
+	native := &replayHandoffSession{
+		closeResultSession: &closeResultSession{},
+		markerTaken:        make(chan struct{}),
+		releaseTail:        make(chan struct{}),
+		closed:             make(chan struct{}),
+	}
+	target := &session{
+		native: native, source: events.NewSource(),
+		address: runtime.Address{Namespace: "one", SessionName: "original"},
+	}
+	h := &nativeLoad{id: "load", s: target, source: target.source, cancel: cancel, done: make(chan struct{})}
+	driver := &Driver{
+		life: ctx, pipe: events.NewEventPipe(1), provider: &lifecycleProvider{}, cancel: func() {},
+		sessions: map[string]*session{native.ID(): target},
+		loads:    map[string]*nativeLoad{native.ID(): h},
+	}
+	require.NoError(t, driver.startRelay(target, &agentrelay.ReplayConfig{
+		Context: load, LoadID: h.id,
+		Complete: func(context.Context) error {
+			t.Error("canceled replay must not enqueue a completion marker")
+			return nil
+		},
+	}))
+	go func() {
+		defer close(h.done)
+		if err := target.relay.WaitReplay(); !errors.Is(err, context.Canceled) {
+			t.Errorf("load result = %v, want context canceled", err)
+		}
+	}()
+	select {
+	case <-native.markerTaken:
+	case <-ctx.Done():
+		t.Fatal("SDK did not reach the completion marker")
+	}
+	firstWait, abandon := context.WithCancel(ctx)
+	defer abandon()
+	first := make(chan error, 1)
+	go func() { first <- driver.CancelHistoryLoad(firstWait, native.ID(), h.id) }()
+	select {
+	case <-native.closed:
+	case <-ctx.Done():
+		t.Fatal("the load did not return cancellation before the SDK tail check")
+	}
+	abandon()
+	require.ErrorIs(t, <-first, context.Canceled)
+	require.Same(t, target, driver.sessions[native.ID()])
+
+	close(native.releaseTail)
+	for range 2 {
+		require.NoError(t, driver.CancelHistoryLoad(ctx, native.ID(), h.id))
+	}
+	require.ErrorIs(t, target.relay.WaitReplay(), context.Canceled)
+	require.NoError(t, target.relay.DeliveryErr())
+	require.Equal(t, 1, native.closes)
+	require.NotContains(t, driver.sessions, native.ID())
+	require.NoError(t, driver.Stop(ctx))
 }

@@ -153,3 +153,93 @@ func TestHistoryLoadExitRecordedByCleanupStillAllowsWatcherSettlement(t *testing
 	}, time.Second, time.Millisecond)
 	require.EqualValues(t, 1, driver.releases.Load())
 }
+
+type lateLoadExitDriver struct {
+	*loadExitDriver
+	exitBeforeStarted bool
+	watcherFound      chan bool
+}
+
+func (d *lateLoadExitDriver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
+	if !d.exitBeforeStarted {
+		return d.loadExitDriver.LoadSession(ctx, id, address, spec, loadID)
+	}
+	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.native.Source}
+	err := d.pipe.SendLoadControl(ctx, events.LoadControl{StreamRoute: route, LoadID: loadID, Phase: "failed"})
+	return errors.Join(err, errors.New("native process exited before started marker"))
+}
+
+func (d *lateLoadExitDriver) WaitSessionExit(ctx context.Context, _ string, _ events.Source) (bool, error) {
+	close(d.watcherEntered)
+	select {
+	case <-d.watcherReady:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	found := !d.released.Load()
+	d.watcherFound <- found
+	return found, nil
+}
+
+func TestHistoryLoadCleanupSettlesExitWithoutWatcher(t *testing.T) {
+	for _, phase := range []string{"canceled", "failed"} {
+		t.Run(phase, func(t *testing.T) {
+			const id = "thread-original"
+			driver := &lateLoadExitDriver{
+				loadExitDriver: &loadExitDriver{&failedInputResumeDriver{
+					pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+					native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+					exit:               make(chan struct{}),
+					watcherEntered:     make(chan struct{}),
+					watcherReady:       make(chan struct{}),
+				}},
+				exitBeforeStarted: phase == "failed",
+				watcherFound:      make(chan bool, 1),
+			}
+			svc, ctx := newProcessService(t, driver, nil)
+			unblock := sync.OnceFunc(func() { close(driver.watcherReady) })
+			defer unblock()
+			close(driver.exit)
+			ref := resource.SessionRef{SessionID: id}
+			if driver.exitBeforeStarted {
+				_, err := svc.LoadSession(ctx, resource.SessionLoad{
+					Metadata: resource.Metadata{Namespace: "one", Name: "original"}, RuntimeRef: "agent", SessionID: id, Cwd: t.TempDir(),
+				})
+				require.NoError(t, err)
+			} else {
+				accepted := startLoadWithPausedExitWatcher(t, ctx, svc, driver.loadExitDriver)
+				_, err := svc.CancelHistoryLoad(ctx, ref, accepted.LoadID)
+				require.NoError(t, err)
+			}
+
+			// Require the durable terminal state while the watcher's lookup
+			// is paused, or before any watcher could have started.
+			require.Eventually(t, func() bool {
+				current, err := svc.GetSession(ref)
+				return err == nil && current.Status.State == "offline" && current.Status.Reason == resource.SessionReasonOwnerReleased
+			}, time.Second, time.Millisecond)
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, phase, current.Status.HistoryLoad.Phase)
+			require.True(t, current.Status.HistoryLoad.CleanupCompleted)
+			require.False(t, current.Status.HistoryLoad.NativeCompleted)
+			require.NotNil(t, current.Status.HistoryLoad.Error)
+			require.EqualValues(t, 1, driver.releases.Load())
+			if driver.exitBeforeStarted {
+				select {
+				case <-driver.watcherEntered:
+					t.Fatal("an exit watcher started without a started marker")
+				default:
+				}
+			} else {
+				unblock()
+				select {
+				case found := <-driver.watcherFound:
+					require.False(t, found)
+				case <-ctx.Done():
+					t.Fatal("watcher did not finish its lookup")
+				}
+			}
+		})
+	}
+}
