@@ -150,7 +150,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane, version uint64) bo
 	if s.runs[l.session.Spec.RuntimeRef] != run || run.lanes[id] != l || run.pending[key] != nil {
 		return false
 	}
-	if run.stopping || run.err != nil || !run.started || l.idleVersion != version {
+	if run.stopping || run.admissionError() != nil || !run.started || l.idleVersion != version {
 		return false
 	}
 	if l.closing || l.releasing || l.overloaded || !l.stateObserved || l.observedState != events.Idle {
