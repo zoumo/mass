@@ -19,6 +19,7 @@ import (
 	claude "github.com/zoumo/agent-sdk-go/client/claude"
 	codex "github.com/zoumo/agent-sdk-go/client/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
+	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/testpeer"
@@ -95,7 +96,7 @@ func openCodex(t *testing.T, ctx context.Context, name string) *codex.Client {
 	t.Helper()
 	c, err := codex.NewStdio(ctx, codex.StdioOptions{
 		Executable: bins["codex"], Args: []string{"app-server"},
-		Env: []string{"CODEX_MOCK_SCENARIO=" + scenario(t, name)}, Dir: workDir(t),
+		Env: processenv.Complete([]string{"CODEX_MOCK_SCENARIO=" + scenario(t, name)}), Dir: workDir(t),
 		Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "probe", Version: "1"}},
 	})
 	require.NoError(t, err)
@@ -217,7 +218,7 @@ func (probeSuite *ProbeSuite) TestClaude() {
 		probeSuite.Run(mode, func() {
 			t := probeSuite.T()
 			ctx := deadline(t)
-			c, err := claude.Open(ctx, claude.SessionOptions{CLIPath: bins["claude"], WorkDir: workDir(t), ClaimSession: mode != "no-identity", Env: []string{"CLAUDE_MOCK_SCENARIO=" + scenario(t, "claude-"+mode)}})
+			c, err := claude.Open(ctx, claude.SessionOptions{CLIPath: bins["claude"], WorkDir: workDir(t), ClaimSession: mode != "no-identity", Env: processenv.Complete([]string{"CLAUDE_MOCK_SCENARIO=" + scenario(t, "claude-"+mode)})})
 			require.NoError(t, err)
 			t.Cleanup(func() {
 				require.NoError(t, c.Close())
@@ -419,7 +420,7 @@ func (probeSuite *ProbeSuite) TestSDKInitializationFailure() {
 			if native == "codex" {
 				c, err := codex.NewStdio(ctx, codex.StdioOptions{
 					Executable: bins[native], Args: []string{"app-server"}, Dir: workDir(t),
-					Env:        []string{"CODEX_MOCK_SCENARIO=" + path},
+					Env:        processenv.Complete([]string{"CODEX_MOCK_SCENARIO=" + path}),
 					Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "probe", Version: "1"}},
 				})
 				if c != nil {
@@ -428,7 +429,7 @@ func (probeSuite *ProbeSuite) TestSDKInitializationFailure() {
 				require.Error(t, err)
 			} else {
 				c, err := claude.Open(ctx, claude.SessionOptions{
-					CLIPath: bins[native], WorkDir: workDir(t), Env: []string{"CLAUDE_MOCK_SCENARIO=" + path},
+					CLIPath: bins[native], WorkDir: workDir(t), Env: processenv.Complete([]string{"CLAUDE_MOCK_SCENARIO=" + path}),
 				})
 				if c != nil {
 					t.Cleanup(func() { _ = c.Close() })

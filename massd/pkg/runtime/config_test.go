@@ -1,6 +1,7 @@
 package runtime_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -69,9 +70,11 @@ func TestContextSamplingAcceptsOnlyDisabled(t *testing.T) {
 func TestRuntimeEnvironmentUsesSDKSnapshot(t *testing.T) {
 	t.Setenv("MASS_CONFIG_INHERITED", "parent")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "synthetic-daemon-header")
+	scenario := filepath.Join(t.TempDir(), "peer.json")
 	config, err := runtime.ParseProcessConfig(runtime.Config{
 		"executable": "/agent",
-		"env":        testpeer.RuntimeEnv(map[string]string{"MASS_CONFIG_OVERRIDE": "configured"}),
+		"scenario":   scenario,
+		"env":        testpeer.RuntimeEnv(map[string]string{"MASS_CONFIG_OVERRIDE": "configured", "CLAUDE_MOCK_SCENARIO": "earlier"}),
 	})
 	require.NoError(t, err)
 	snapshot, err := config.ResolveEnvironment()
@@ -81,6 +84,13 @@ func TestRuntimeEnvironmentUsesSDKSnapshot(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "parent", value)
 	env := config.LaunchEnvironment(snapshot, "claude")
-	require.Contains(t, env, "OTEL_EXPORTER_OTLP_HEADERS=synthetic-daemon-header")
-	require.Contains(t, env, "MASS_CONFIG_OVERRIDE=configured")
+	require.True(t, env.IsComplete())
+	require.Contains(t, env.Entries(), "MASS_CONFIG_INHERITED=parent")
+	require.Contains(t, env.Entries(), "OTEL_EXPORTER_OTLP_HEADERS=synthetic-daemon-header")
+	require.Contains(t, env.Entries(), "MASS_CONFIG_OVERRIDE=configured")
+	effective, err := env.Resolve(nil)
+	require.NoError(t, err)
+	value, ok = effective.LookupEnv("CLAUDE_MOCK_SCENARIO")
+	require.True(t, ok)
+	require.Equal(t, scenario, value)
 }
