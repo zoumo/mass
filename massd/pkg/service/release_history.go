@@ -15,11 +15,7 @@ type laneClose struct {
 // A Driver can be waiting for Flush while the delivery lane is waiting for a
 // history retry. A second public lifecycle call can retry accepted history on
 // the in-flight owner, without taking over its native release or its locks.
-func (s *Service) joinClosingHistory(ctx context.Context, ref resource.SessionRef) (*laneClose, error) {
-	r, err := s.GetSession(ref)
-	if err != nil {
-		return nil, nil // Normal close reports lookup failures.
-	}
+func (s *Service) joinClosingHistory(ctx context.Context, r resource.Session) (*laneClose, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	run := s.runs[r.Spec.RuntimeRef]
@@ -31,7 +27,7 @@ func (s *Service) joinClosingHistory(ctx context.Context, ref resource.SessionRe
 		return nil, nil
 	}
 	attempt := l.closeAttempt
-	err = s.retryReleaseHistoryLocked(ctx, run, attempt.done, func() *historyCommitRetry { return l.historyRetry })
+	err := s.retryReleaseHistoryLocked(ctx, run, attempt.done, func() *historyCommitRetry { return l.historyRetry })
 	return attempt, err
 }
 
