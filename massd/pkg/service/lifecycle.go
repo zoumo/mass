@@ -8,6 +8,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -171,21 +172,23 @@ type releasedLaneSettlement struct {
 }
 
 func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *lane, settlement releasedLaneSettlement) (resource.Session, error) {
-	if err := s.drainLane(ctx, l); err != nil {
+	finish := closetrace.Start(ctx, "service_drain")
+	err := s.drainLane(ctx, l)
+	if err == nil && settlement.requirePublication {
+		s.mu.Lock()
+		err = l.publicationErr
+		s.mu.Unlock()
+	}
+	finish(err)
+	if err != nil {
 		return resource.Session{}, err
 	}
-	if settlement.requirePublication {
-		s.mu.Lock()
-		publicationErr := l.publicationErr
-		s.mu.Unlock()
-		if publicationErr != nil {
-			return resource.Session{}, publicationErr
-		}
-	}
+	finish = closetrace.Start(ctx, "offline_commit")
 	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
 		offlineStatus(r)
 		r.Status.Reason = settlement.reason
 	})
+	finish(err)
 	if err != nil {
 		return resource.Session{}, err
 	}

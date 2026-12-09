@@ -18,7 +18,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -37,6 +40,8 @@ const (
 	// incomplete cleanup and retains the Handler for an explicit retry.
 	stateHandlerCloseTimeout = time.Second
 )
+
+var errDeliveryCapacity = errors.New("session event queue exhausted; stream responsibility retained")
 
 // EventStore is the persistence interface used by Service to commit and read Session history.
 type EventStore interface {
@@ -931,20 +936,21 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		if l.overloaded {
 			limit = laneRetentionCapacity
 		}
-		if len(l.queue) >= limit {
-			l.err = errors.New("session event queue exhausted; stream responsibility retained")
-			run.err = l.err
-			run.blocked = &e
-			s.mu.Unlock()
-			return
+		admitted := false
+		if len(l.queue) < limit {
+			select {
+			case l.queue <- entry:
+				admitted = true
+			default:
+			}
 		}
-		select {
-		case l.queue <- entry:
-		default:
-			l.err = errors.New("session event queue exhausted; stream responsibility retained")
+		if !admitted {
+			l.err = errDeliveryCapacity
 			run.err = l.err
 			run.blocked = &e
 			s.mu.Unlock()
+			slog.WarnContext(ctx, "Runtime delivery paused with a retained event",
+				"session_id", route.SessionID, "provider", providerAttribute(run.provider).Value.AsString(), "reason", "queue_capacity")
 			return
 		}
 		s.mu.Unlock()
@@ -971,9 +977,15 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 func (s *Service) closeOverloaded(ctx context.Context, run *runBinding, id string, source events.Source) {
 	ctx, cancel := context.WithTimeout(ctx, overloadCloseTimeout)
 	defer cancel()
-	if _, err := s.closeOverloadedSession(ctx, resource.SessionRef{SessionID: id}, run, source); err != nil {
-		slog.Warn("overloaded Session cleanup unsettled", "session_id", id, "error", err)
+	ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
+	ctx, span := s.telemetry.start(ctx, "mass.session.close")
+	span.SetAttributes(attribute.String("trigger", "overload"))
+	ctx = closetrace.Bind(ctx, id, providerAttribute(run.provider).Value.AsString())
+	_, err := s.closeOverloadedSession(ctx, resource.SessionRef{SessionID: id}, run, source)
+	if err != nil {
+		closetrace.Warn(ctx, "overloaded Session cleanup unsettled", "outcome", operationOutcome(err))
 	}
+	finishOperation(span, err, "")
 }
 
 func (s *Service) fail(l *lane, err error) {

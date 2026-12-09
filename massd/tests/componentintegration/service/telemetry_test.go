@@ -2,9 +2,12 @@ package componentintegration_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +24,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
 )
 
@@ -155,6 +159,162 @@ func TestIdleCloseTelemetryAndSessionCount(t *testing.T) {
 	_, err := f.svc.StopRuntime(t.Context(), "agent")
 	require.NoError(t, err)
 	require.Nil(t, telemetry.metric(t, "mass.session.event.failure"), "normal EOF is not a stream fault")
+}
+
+func TestSessionCloseStageTelemetry(t *testing.T) {
+	for _, scenario := range []struct {
+		name     string
+		failedAt string
+		outcome  string
+		count    int
+	}{
+		{name: "explicit", failedAt: "driver_close", outcome: "failed"},
+		{name: "service_drain", failedAt: "service_drain", outcome: "context_deadline_exceeded", count: 160},
+		{name: "retained_delivery", failedAt: "driver_close", outcome: "context_deadline_exceeded", count: 320},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+			const operation = "mass.session.close"
+			telemetry := newServiceTelemetryFixture(t)
+			st, err := massdtest.OpenFileStores(t.TempDir(), false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, st.Close()) })
+			gate := make(chan struct{})
+			release := sync.OnceFunc(func() { close(gate) })
+			driver := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), count: scenario.count}
+			options := service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout}
+			telemetry.configure(&options)
+			svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate},
+				runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{driver}}), options)
+			t.Cleanup(func() {
+				release()
+				driver.unknown.Store(false)
+				ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+				defer cancel()
+				if scenario.name == "retained_delivery" {
+					_ = svc.ReconcileDelivery(ctx, "agent")
+				}
+				require.NoError(t, svc.Shutdown(ctx))
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
+			require.NoError(t, err)
+			_, err = svc.StartRuntime(ctx, "agent")
+			require.NoError(t, err)
+			_, err = svc.CreateSession(ctx, resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "slow"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+			})
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: "slow"}
+			headroom := make(chan struct{})
+			if scenario.name == "retained_delivery" {
+				broadcast, err := svc.EventBroadcast(ref)
+				require.NoError(t, err)
+				var delivered atomic.Int32
+				require.NoError(t, broadcast.AddHandler(&observingHandler{handle: func(event events.SessionEvent) error {
+					if event.Persistent() && int(delivered.Add(1)) == scenario.count/2 {
+						close(headroom)
+					}
+					return nil
+				}}))
+			}
+			parentCtx, parent := telemetry.traces.Tracer("test").Start(ctx, "session.close")
+			defer parent.End()
+			if scenario.count == 0 {
+				driver.unknown.Store(true)
+				_, err = svc.CloseSession(parentCtx, ref)
+				var public *runtime.OperationError
+				require.ErrorAs(t, err, &public)
+				require.Equal(t, "outcome_unknown", public.Code)
+				require.Equal(t, "session_close_failed", public.Reason)
+				driver.unknown.Store(false)
+			} else {
+				_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("close-fixture-private-input")}})
+				require.NoError(t, err)
+				require.Eventually(t, func() bool {
+					return len(telemetry.spans(operation)) == 1
+				}, 10*time.Second, time.Millisecond, "the existing five-second owner must finish")
+			}
+			failed := telemetry.spans(operation)[0]
+			require.Subset(t, failed.Attributes(), []attribute.KeyValue{
+				attribute.String("session_id", "slow"), attribute.String("provider", "other"), attribute.String("outcome", "outcome_unknown"),
+			})
+			current, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.EqualValues(t, "closing", current.Status.State)
+			require.Equal(t, "session_close_failed", current.Status.Reason)
+			if scenario.count == 0 {
+				require.Equal(t, parent.SpanContext(), failed.Parent())
+				require.Contains(t, failed.Attributes(), attribute.String("trigger", "explicit"))
+			} else {
+				require.False(t, failed.Parent().IsValid())
+				require.Contains(t, failed.Attributes(), attribute.String("trigger", "overload"))
+			}
+			assertCloseStage(t, failed, scenario.failedAt, scenario.outcome)
+			var retained bool
+			for _, evidence := range failed.Events() {
+				if evidence.Name == "close.delivery_retained" {
+					retained = true
+					require.ElementsMatch(t, []attribute.KeyValue{
+						attribute.String("reason", "queue_capacity"), attribute.String("retained_session_id", "slow"),
+					}, evidence.Attributes)
+				}
+				require.NotContains(t, evidence.Attributes, attribute.String("stage", "offline_commit"))
+			}
+			require.Equal(t, scenario.name == "retained_delivery", retained)
+			require.NotContains(t, fmt.Sprint(failed.Events(), failed.Attributes(), failed.Status()), "fact-")
+
+			release()
+			if retained {
+				select {
+				case <-headroom:
+				case <-ctx.Done():
+					t.Fatal("the existing queue did not make room for the retained delivery and tail")
+				}
+				require.NoError(t, svc.ReconcileDelivery(ctx, "agent"), "settle the offline fixture without changing the CloseSession path")
+			}
+			closed, err := svc.CloseSession(parentCtx, ref)
+			require.NoError(t, err)
+			require.EqualValues(t, "offline", closed.Status.State)
+			spans := telemetry.spans(operation)
+			require.Len(t, spans, 2)
+			success := spans[1]
+			require.Equal(t, parent.SpanContext(), success.Parent())
+			require.Subset(t, success.Attributes(), []attribute.KeyValue{
+				attribute.String("session_id", "slow"), attribute.String("trigger", "explicit"),
+				attribute.String("outcome", "success"), attribute.Bool("native_released", true),
+			})
+			for _, stage := range []string{"session_operation", "lane_seal", "service_drain", "offline_commit"} {
+				assertCloseStage(t, success, stage, "success")
+			}
+			if scenario.name == "service_drain" {
+				assertCloseStage(t, failed, "driver_close", "success")
+				require.Contains(t, failed.Attributes(), attribute.Bool("native_released", true))
+				require.EqualValues(t, 1, driver.closed.Load(), "offline commit does not repeat confirmed release")
+			}
+		})
+	}
+}
+
+func assertCloseStage(t *testing.T, span sdktrace.ReadOnlySpan, stage, outcome string) {
+	t.Helper()
+	for _, evidence := range span.Events() {
+		if evidence.Name != "close.stage" {
+			continue
+		}
+		attrs := attribute.NewSet(evidence.Attributes...)
+		actual, _ := attrs.Value("stage")
+		if actual.AsString() == stage {
+			require.Contains(t, evidence.Attributes, attribute.String("outcome", outcome))
+			duration, ok := attrs.Value("duration_ms")
+			require.True(t, ok)
+			require.Positive(t, duration.AsFloat64())
+			return
+		}
+	}
+	t.Fatalf("missing close stage %q", stage)
 }
 
 func TestEventFailureTelemetry(t *testing.T) {
