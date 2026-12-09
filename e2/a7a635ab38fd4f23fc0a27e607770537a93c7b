@@ -1,0 +1,20 @@
+massd/pkg/service/close.go
+  h_23989114018fcb 199-200
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 215-219,301-305,335-336,412,1130
+massd/pkg/service/service.go
+  h_23989114018fcb 111-116,957,959,961-964,967,1033,1335-1337,1349,1357-1370,1372-1379,1381-1382,1386-1388,1398-1405,1408-1411,1413-1415,1417-1431,1433-1443
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  h_23989114018fcb 1-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2a7a635ab38fd4f23fc0a27e607770537a93c7b",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
