@@ -1,0 +1,14 @@
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 344,350-361,453,460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "662031fd5b9e054f467e80ab36a354a44a7c8daa",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
