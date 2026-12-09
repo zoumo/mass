@@ -1,0 +1,22 @@
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 146-153,174-175,233-246
+massd/pkg/runtime/agentrelay/relay_test.go
+  h_23989114018fcb 304-405
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 591-592
+massd/pkg/runtime/claude/load_cleanup_test.go
+  h_23989114018fcb 17,19,177-219
+massd/pkg/runtime/codex/driver.go
+  h_23989114018fcb 667-668
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "05db99ebd5e4fde4985801a3deb5870345fc67da",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
