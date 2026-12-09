@@ -73,6 +73,12 @@ func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Driver, error)
 }
 
 func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
+	t.Run("concurrent callers", func(t *testing.T) { testPublicCloseContinuesExpiredOverloadDrain(t, false) })
+	t.Run("caller abandons wait", func(t *testing.T) { testPublicCloseContinuesExpiredOverloadDrain(t, true) })
+}
+
+func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
+	t.Helper()
 	driver := &sharedProcessDriver{
 		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
@@ -120,16 +126,34 @@ func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
 		session resource.Session
 		err     error
 	}
-	explicit := make(chan result, 1)
-	go func() {
-		closed, err := svc.CloseSession(ctx, ref)
-		explicit <- result{closed, err}
-	}()
+	requestClose := func(wait context.Context) <-chan result {
+		explicit := make(chan result, 1)
+		go func() {
+			closed, err := svc.CloseSession(wait, ref)
+			explicit <- result{closed, err}
+		}()
+		return explicit
+	}
+	wait, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	explicit := requestClose(wait)
 	require.Eventually(t, func() bool {
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
 		return run.historyChanged != nil
 	}, time.Second, time.Millisecond, "public Close must join the in-flight overload drain")
+	var waiters []<-chan result
+	if abandon {
+		stopWaiting()
+		select {
+		case closed := <-explicit:
+			require.ErrorContains(t, closed.err, "lifecycle_wait_abandoned")
+		case <-ctx.Done():
+			t.Fatal("public Close did not return after its caller canceled")
+		}
+	} else {
+		waiters = append(waiters, explicit, requestClose(ctx))
+	}
 	expire()
 	select {
 	case err := <-auto:
@@ -141,15 +165,22 @@ func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("closing"), current.Status.State)
 	release()
-	select {
-	case closed := <-explicit:
-		require.NoError(t, closed.err)
-		require.Equal(t, original.Metadata.UID, closed.session.Metadata.UID)
-		require.Equal(t, events.SessionState("offline"), closed.session.Status.State)
-		require.Equal(t, resource.SessionReasonOwnerReleased, closed.session.Status.Reason)
-	case <-ctx.Done():
-		t.Fatal("public Close did not finish draining the original binding")
+	for _, waiter := range waiters {
+		select {
+		case closed := <-waiter:
+			require.NoError(t, closed.err)
+			require.Equal(t, original.Metadata.UID, closed.session.Metadata.UID)
+			require.Equal(t, events.SessionState("offline"), closed.session.Status.State)
+		case <-ctx.Done():
+			t.Fatal("public Close did not finish draining the original binding")
+		}
 	}
+	require.Eventually(t, func() bool {
+		current, err = svc.GetSession(ref)
+		return err == nil && current.Status.State == "offline"
+	}, time.Second, time.Millisecond, "the accepted Close must finish without another request")
+	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 1, driver.closes.Load())
 	assertFailedResumeHistory(t, svc, ref, fact)
 }

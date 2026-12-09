@@ -38,11 +38,11 @@ func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource
 		return resource.Session{}, runtime.InvalidArgument("resourceVersion must not be empty")
 	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
-		return s.closeSession(owner, ctx, ref, precondition)
+		return s.closeSession(owner, ref, precondition)
 	})
 }
 
-func (s *Service) closeSession(ctx, wait context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (_ resource.Session, resultErr error) {
+func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (_ resource.Session, resultErr error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.close")
 	span.SetAttributes(attribute.String("trigger", "explicit"))
 	defer func() { finishOperation(span, resultErr, "") }()
@@ -53,11 +53,8 @@ func (s *Service) closeSession(ctx, wait context.Context, ref resource.SessionRe
 	if precondition == nil {
 		// A join may use the first identity lookup. A new Close must fence
 		// admission before it reads this Session again.
-		attempt, err := s.joinClosingHistory(wait, r)
+		attempt, err := s.joinClosingHistory(ctx, r)
 		if err != nil {
-			if wait.Err() != nil {
-				return r, lifecycleWaitAbandoned()
-			}
 			return r, closeOperationError()
 		}
 		if attempt != nil {
