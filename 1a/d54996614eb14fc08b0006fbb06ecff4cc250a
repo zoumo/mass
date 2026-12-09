@@ -1,0 +1,35 @@
+massd/pkg/runtime/claude/lifecycle_test.go
+  h_23989114018fcb 25,109-180
+massd/pkg/service/load.go
+  h_23989114018fcb 134
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 389-397,428-430,464,468-469,472-486,764-765,767-774,784-786,875,1041-1045,1048,1077,1082-1089,1103,1106-1115
+massd/pkg/service/opening.go
+  h_23989114018fcb 122
+massd/pkg/service/turn_reconciliation_test.go
+  h_23989114018fcb 56
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 333-337
+massd/pkg/service/observation.go
+  h_23989114018fcb 74-105
+massd/tests/componentintegration/service/runtime_stop_test.go
+  h_23989114018fcb 461-463
+massd/pkg/service/service.go
+  h_23989114018fcb 121-122,125,129-142,154-159,179,692,1080,1083,1090,1095,1097,1275,1279,1281-1314,1317-1319
+massd/pkg/service/process_exit_test.go
+  h_23989114018fcb 303-697
+massd/pkg/service/close.go
+  h_23989114018fcb 71-72,79,151-154,198-200,304,307
+  h_23989114018fcb 109-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1ad54996614eb14fc08b0006fbb06ecff4cc250a",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
