@@ -527,6 +527,10 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	// Caller timeout alone does not prove the reader filled the lane queue.
 	s.Require().ErrorContains(err, "runtime_delivery_unsettled")
 	release()
+	if recovered {
+		_, err = s.svc.CloseSession(c, s.ref)
+		s.Require().ErrorContains(err, "session_close_failed", "the current run cannot take a retired source's retained event")
+	}
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().Error(err)
 	r, err := s.svc.GetRuntime("agent")

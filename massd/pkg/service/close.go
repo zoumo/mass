@@ -104,6 +104,14 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	address := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	key := addressKey(address)
 	s.mu.Lock()
+	if run.stop != nil && run.stop.ownsSessions {
+		select {
+		case <-run.stop.done:
+		default:
+			s.mu.Unlock()
+			return r, runtime.FailedPrecondition("Runtime stop owns Session settlement")
+		}
+	}
 	if s.runs[r.Spec.RuntimeRef] != run {
 		s.mu.Unlock()
 		return r, s.failClose(ctx, ref, runtime.FailedPrecondition("runtime ownership changed during close"))
@@ -185,6 +193,29 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		}
 	}
 
+	if guard == nil {
+		s.mu.Lock()
+		retained := run.blocked
+		l.settlingDelivery = l.overloaded || retained != nil && retained.owner == l
+		matches := retained != nil && retained.owner == l && l.source.SameRun(retained.entry.item.Route().Source)
+		s.mu.Unlock()
+		defer func() {
+			s.mu.Lock()
+			l.settlingDelivery = false
+			s.mu.Unlock()
+		}()
+		if retained != nil && retained.entry.item.Route().SessionID == id {
+			if !matches {
+				return r, s.failClose(ctx, ref, runtime.FailedPrecondition("retained delivery belongs to another owner"))
+			}
+			finish = closetrace.Start(ctx, "retained_delivery_handoff")
+			err = s.handoffDelivery(ctx, run, retained)
+			finish(err)
+			if err != nil {
+				return r, s.failClose(ctx, ref, err)
+			}
+		}
+	}
 	finish = closetrace.Start(ctx, "lane_seal")
 	err = s.sealLane(ctx, l)
 	finish(err)
@@ -449,12 +480,12 @@ func (s *Service) failClose(ctx context.Context, ref resource.SessionRef, cause 
 func (s *Service) traceRetainedCloseDelivery(ctx context.Context, run *runBinding) {
 	s.mu.Lock()
 	retained := run.blocked
-	paused := retained != nil && errors.Is(run.err, errDeliveryCapacity)
+	paused := retained != nil && retained.owner != nil
 	s.mu.Unlock()
 	if paused {
 		trace.SpanFromContext(ctx).AddEvent("close.delivery_retained", trace.WithAttributes(
 			attribute.String("reason", "queue_capacity"),
-			attribute.String("retained_session_id", retained.Route().SessionID),
+			attribute.String("retained_session_id", retained.entry.item.Route().SessionID),
 		))
 	}
 }

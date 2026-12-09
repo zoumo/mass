@@ -176,7 +176,7 @@ func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *la
 	err := s.drainLane(ctx, l)
 	if err == nil && settlement.requirePublication {
 		s.mu.Lock()
-		err = l.publicationErr
+		err = errors.Join(l.publicationErr, run.streamErr)
 		s.mu.Unlock()
 	}
 	finish(err)
@@ -212,9 +212,10 @@ func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.Sessi
 // abandon only their wait. Failed attempts retain stopping and can be explicitly
 // settled by a later call without replacing the Driver.
 type runtimeStop struct {
-	done  chan struct{}
-	value resource.Runtime
-	err   error
+	done         chan struct{}
+	value        resource.Runtime
+	err          error
+	ownsSessions bool
 }
 
 func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtime, error) {
@@ -293,7 +294,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	for _, cancel := range cancels {
 		cancel()
 	}
-	if err := waitAdmission(ctx, &run.admission); err != nil {
+	if err := s.claimStopSessions(ctx, run); err != nil {
 		return r, err
 	}
 	if run.drained {
@@ -402,8 +403,14 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		}
 		run.driverStopped = true
 	}
+	s.mu.Lock()
+	readerDone := run.readerDone
+	if readerDone == nil {
+		readerDone = run.done
+	}
+	s.mu.Unlock()
 	select {
-	case <-run.done:
+	case <-readerDone:
 	case <-ctx.Done():
 		return r, ctx.Err()
 	}
@@ -636,8 +643,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Unlock()
 		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
 	}
-	if run.err != nil {
-		err := run.err
+	if err := run.admissionError(); err != nil {
 		s.mu.Unlock()
 		return resource.SessionResumed{Session: r}, upstreamResumeError(err)
 	}
@@ -802,6 +808,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	l.source = native.Source
 	l.nativeClosed = false
+	l.overloaded = false
 	l.closing = false
 	l.releasing = false
 	l.observedState = ""
@@ -912,7 +919,7 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 		available = false
 	}
 	if !opts.canceling {
-		available = available && !s.closing && !run.stopping && run.err == nil && l.err == nil && !l.closing
+		available = available && !s.closing && !run.stopping && run.admissionError() == nil && l.err == nil && !l.closing
 	}
 	if !available {
 		s.mu.Unlock()
@@ -1107,12 +1114,15 @@ func lockOperation(ctx context.Context, op *sync.Mutex) error {
 	}
 }
 
-func waitAdmission(ctx context.Context, gate *sync.RWMutex) error {
+func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error {
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if gate.TryLock() {
-			gate.Unlock()
+		if run.admission.TryLock() {
+			s.mu.Lock()
+			run.stop.ownsSessions = true
+			s.mu.Unlock()
+			run.admission.Unlock()
 			return nil
 		}
 		select {

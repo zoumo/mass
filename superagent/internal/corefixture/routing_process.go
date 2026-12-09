@@ -38,6 +38,7 @@ type RouteDriver struct {
 	Opens         int
 	FailOpens     int
 	AllowResume   bool
+	CloseGate     <-chan struct{}
 	Inputs        map[string][]runtime.Input
 	Injects       map[string]int
 	Sources       map[string]events.Source
@@ -118,7 +119,16 @@ func (d *RouteDriver) AnswerInteraction(_ context.Context, _, ref string, answer
 	return runtime.Acceptance{}, errors.New("unexpected answer")
 }
 
-func (*RouteDriver) CloseSession(context.Context, string) error { return nil }
+func (d *RouteDriver) CloseSession(ctx context.Context, _ string) error {
+	if d.CloseGate != nil {
+		select {
+		case <-d.CloseGate:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
 
 func (d *RouteDriver) Stop(context.Context) error { d.Pipe.End(nil); return nil }
 

@@ -273,7 +273,6 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal("the existing queue did not make room for the retained delivery and tail")
 				}
-				require.NoError(t, svc.ReconcileDelivery(ctx, "agent"), "settle the offline fixture without changing the CloseSession path")
 			}
 			closed, err := svc.CloseSession(parentCtx, ref)
 			require.NoError(t, err)
@@ -281,6 +280,9 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 			spans := telemetry.spans(operation)
 			require.Len(t, spans, 2)
 			success := spans[1]
+			if retained {
+				assertCloseStage(t, success, "retained_delivery_handoff", "success")
+			}
 			require.Equal(t, parent.SpanContext(), success.Parent())
 			require.Subset(t, success.Attributes(), []attribute.KeyValue{
 				attribute.String("session_id", "slow"), attribute.String("trigger", "explicit"),

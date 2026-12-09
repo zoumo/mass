@@ -32,6 +32,89 @@ type overloadDriver struct {
 	count              int
 	closed             atomic.Int32
 	unknown            atomic.Bool
+	resumes            atomic.Int32
+	streamReads        atomic.Int32
+	peerObservation    overloadObservation
+}
+
+type overloadObservation chan struct{}
+
+func (o overloadObservation) Done() <-chan struct{} { return o }
+func (overloadObservation) Err() error              { return errors.New("peer observation lost") }
+
+func retainedCloseFixture(t *testing.T) (*service.Service, *overloadDriver, func()) {
+	t.Helper()
+	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	require.NoError(t, err)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	driver := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320, peerObservation: make(overloadObservation)}
+	svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{driver}}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
+	t.Cleanup(func() {
+		release()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = svc.Shutdown(ctx)
+		require.NoError(t, st.Close())
+	})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
+	require.NoError(t, err)
+	_, err = svc.StartRuntime(t.Context(), "agent")
+	require.NoError(t, err)
+	for _, name := range []string{"slow", "fast"} {
+		_, err = svc.CreateSession(t.Context(), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: name}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}})
+		require.NoError(t, err)
+	}
+	ref := resource.SessionRef{SessionID: "slow"}
+	_, err = svc.SendPrompt(t.Context(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("marked facts")}})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		current, err := svc.GetSession(ref)
+		return err == nil && current.Status.State == "closing" && current.Status.Reason == "session_close_failed"
+	}, 10*time.Second, 5*time.Millisecond)
+	return svc, driver, release
+}
+
+func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
+	svc, driver, release := retainedCloseFixture(t)
+	slow := resource.SessionRef{SessionID: "slow"}
+	original, err := svc.GetSession(slow)
+	require.NoError(t, err)
+	release()
+	require.Eventually(t, func() bool {
+		page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 10})
+		return err == nil && len(page.Events) != 0
+	}, time.Second, time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	closed, err := svc.CloseSession(ctx, slow)
+	require.NoError(t, err)
+	require.EqualValues(t, "offline", closed.Status.State)
+	again, err := svc.CloseSession(ctx, slow)
+	require.NoError(t, err)
+	require.EqualValues(t, "offline", again.Status.State)
+	require.EqualValues(t, 2, driver.closed.Load(), "one timed-out attempt and one settled close")
+	page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
+	require.NoError(t, err)
+	require.Len(t, page.Events, driver.count)
+	for index, fact := range page.Events {
+		require.Equal(t, driver.sent[index].EventID, fact.EventID)
+		require.Equal(t, fmt.Sprintf("fact-%03d", index), fact.ItemID)
+		require.Equal(t, driver.sent[index].Payload(), fact.Payload())
+	}
+	resumed, err := svc.ResumeSession(ctx, slow)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, driver.resumes.Load())
+	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
+	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
+	fast := resource.SessionRef{SessionID: "fast"}
+	_, err = svc.SendPrompt(ctx, fast, runtime.Input{Content: []events.ContentBlock{events.Text("healthy probe")}})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		page, err := svc.ListHistoryEvents(fast, store.HistoryQuery{})
+		return err == nil && len(page.Events) == 1
+	}, time.Second, time.Millisecond)
+	require.EqualValues(t, 1, driver.streamReads.Load())
 }
 
 func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
@@ -113,7 +196,21 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, svc.Shutdown(ctx))
 }
-func (d *overloadDriver) Events() (events.Stream, error) { return d.pipe, nil }
+
+func (d *overloadDriver) Events() (events.Stream, error) {
+	d.streamReads.Add(1)
+	return d.pipe, nil
+}
+
+func (d *overloadDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+	if id != "slow" || address.SessionName != id {
+		return runtime.DriverSession{}, errors.New("unexpected resume target")
+	}
+	d.resumes.Add(1)
+	d.source = events.NewSource()
+	return d.OpenSession(ctx, address, spec)
+}
+
 func (d *overloadDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -137,7 +234,11 @@ func (d *overloadDriver) OpenSession(ctx context.Context, a runtime.Address, _ r
 	if err := d.pipe.Send(ctx, e); err != nil {
 		return runtime.DriverSession{}, err
 	}
-	return runtime.DriverSession{SessionID: a.SessionName, Source: source}, nil
+	native := runtime.DriverSession{SessionID: a.SessionName, Source: source}
+	if a.SessionName == "fast" && d.peerObservation != nil {
+		native.Observation = d.peerObservation
+	}
+	return native, nil
 }
 
 func (d *overloadDriver) CloseSession(ctx context.Context, id string) error {
@@ -180,6 +281,63 @@ func (d *overloadDriver) SendPrompt(ctx context.Context, id string, _ runtime.In
 }
 
 type overloadFactory struct{ d *overloadDriver }
+
+func TestOverloadCloseSettlementFences(t *testing.T) {
+	t.Run("abandoned close settles before stop", func(t *testing.T) {
+		svc, driver, release := retainedCloseFixture(t)
+		slow := resource.SessionRef{SessionID: "slow"}
+		close(driver.peerObservation)
+		require.Eventually(t, func() bool {
+			fast, err := svc.GetSession(resource.SessionRef{SessionID: "fast"})
+			return err == nil && fast.Status.Reason == "session_observation_lost"
+		}, time.Second, time.Millisecond)
+		short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		fast := resource.SessionRef{SessionID: "fast"}
+		_, err := svc.CloseSession(short, fast)
+		require.ErrorContains(t, err, "lifecycle_wait_abandoned")
+		require.Eventually(t, func() bool {
+			current, err := svc.GetSession(fast)
+			return err == nil && current.Status.State == "closing" && current.Status.Reason == ""
+		}, time.Second, time.Millisecond)
+		stopped := make(chan error, 1)
+		ctx, cancelStop := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancelStop()
+		go func() {
+			_, err := svc.StopRuntime(ctx, "agent")
+			stopped <- err
+		}()
+		require.Eventually(t, func() bool {
+			current, err := svc.GetRuntime("agent")
+			return err == nil && current.Status.State == "stopping"
+		}, time.Second, time.Millisecond)
+		shortRetry, cancelRetry := context.WithTimeout(ctx, 150*time.Millisecond)
+		defer cancelRetry()
+		_, err = svc.CloseSession(shortRetry, slow)
+		require.ErrorContains(t, err, "lifecycle_wait_abandoned")
+		release()
+		require.NoError(t, <-stopped)
+		current, err := svc.GetSession(slow)
+		require.NoError(t, err)
+		require.EqualValues(t, "offline", current.Status.State)
+		page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
+		require.NoError(t, err)
+		require.Len(t, page.Events, driver.count)
+	})
+	t.Run("broken stream remains unsettled", func(t *testing.T) {
+		svc, driver, release := retainedCloseFixture(t)
+		driver.pipe.End(errors.New("original stream failed"))
+		release()
+		slow := resource.SessionRef{SessionID: "slow"}
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		defer cancel()
+		_, err := svc.CloseSession(ctx, slow)
+		require.ErrorContains(t, err, "session_close_failed")
+		current, err := svc.GetSession(slow)
+		require.NoError(t, err)
+		require.EqualValues(t, "closing", current.Status.State)
+	})
+}
 
 func (f overloadFactory) Validate(runtime.Config) error                      { return nil }
 func (f overloadFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
