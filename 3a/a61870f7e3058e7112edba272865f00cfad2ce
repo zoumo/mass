@@ -1,0 +1,18 @@
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 86,138,147-148,151-152,155-156,159-160,164-169,171,174-175,179-180,184-186,188,238
+massd/pkg/runtime/claude/process.go
+  h_23989114018fcb 48
+massd/pkg/runtime/runtime.go
+  h_23989114018fcb 57-58,60-64,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3aa61870f7e3058e7112edba272865f00cfad2ce",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
