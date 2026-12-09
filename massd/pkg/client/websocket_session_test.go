@@ -353,6 +353,25 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	require.Len(t, history.Events, 1)
 	require.NotNil(t, history.SyncedEventID)
 	require.Equal(t, json.Number("9007199254740993"), history.Events[0].Meta["large"])
+	require.Empty(t, history.ResumeAfter)
+
+	var latest store.HistoryPage
+	require.NoError(t, wsClient.History(t.Context(), nameRef, store.HistoryQuery{Order: store.HistoryOrderDesc}, &latest))
+	require.Len(t, latest.Events, 1)
+	require.Equal(t, event.EventID, latest.Events[0].EventID)
+	require.NotEmpty(t, latest.ResumeAfter)
+
+	nextEvent := event
+	nextEvent.EventID = uuid.NewString()
+	_, err = st.Events.Append(created.Status.SessionID, []events.SessionEvent{nextEvent})
+	require.NoError(t, err)
+	var catchUp store.HistoryPage
+	require.NoError(t, wsClient.History(t.Context(), idRef, store.HistoryQuery{
+		Order: store.HistoryOrderAsc, After: latest.ResumeAfter,
+	}, &catchUp))
+	require.Len(t, catchUp.Events, 1)
+	require.Equal(t, nextEvent.EventID, catchUp.Events[0].EventID)
+	require.NotEmpty(t, catchUp.ResumeAfter)
 
 	var accepted resource.SessionLoadAccepted
 	require.NoError(t, wsClient.LoadSession(t.Context(), resource.SessionLoad{

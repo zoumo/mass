@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
-import { conversationRows, eventLabels, list, record, text, workLabels, type SessionEvent } from './protocol'
+import { conversationEventKey, conversationRows, eventLabels, list, record, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
@@ -232,7 +232,7 @@ function toolActivity(group: SessionEvent[]) {
     {chunks.length > 0 && <div className="sc-tool-section"><small>工具增量</small>
       <div className="sc-tool-log"><Content appendText value={chunks.flatMap(row => list(row.payload.content))}/></div>
     </div>}
-    {result && <div className="sc-tool-section"><small>结果</small><Content value={tool.content}/><pre>{json(tool.rawOutput)}</pre>
+    {result && <div className="sc-tool-section" data-history-result={result.eventId}><small>结果</small><Content value={tool.content}/><pre>{json(tool.rawOutput)}</pre>
       {tool.exitCode != null && <span className="sc-event-chip">退出码 {String(tool.exitCode)}</span>}
       {!!tool.output && <details><summary>输出保留情况</summary><pre>{json(tool.output)}</pre></details>}
     </div>}
@@ -323,7 +323,7 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
             body = <pre>{json(payload)}</pre>
         }
       }
-      return <li key={item.eventId} className="sc-event-card" data-tone={tone} data-status={status || undefined} data-event-type={type}>
+      return <li key={item.eventId} className="sc-event-card" data-event-id={item.eventId} data-tone={tone} data-status={status || undefined} data-event-type={type}>
         <div className="sc-row-heading">
           <span className="sc-event-icon"><Icon size={15} aria-hidden="true"/></span>
           <strong>{eventLabels[type] || type}</strong>
@@ -362,7 +362,7 @@ function transcript(events: SessionEvent[]) {
 
     let turn = turns.at(-1)
     if (!turn) {
-      turn = { key: first.eventId, parts: [] }
+      turn = { key: 'continuation', parts: [] }
       turns.push(turn)
     }
     const previous = turn.parts.at(-1)
@@ -382,17 +382,23 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
   const tools = groups.filter(group => group[0].type.startsWith('agent.tool_')).length
   const summary = [tools < groups.length && '思考', tools > 0 && `${tools} 次工具调用`].filter(Boolean).join(' · ')
   return <details className="sc-activity">
-    <summary><ChevronRight size={14} className="sc-chevron"/><Activity size={15}/><span>{summary}</span></summary>
+    <summary data-activity-anchor="" data-event-id={groups[0][0].eventId} data-event-ids={groups.flat().map(event => event.eventId).join(' ')}>
+      <ChevronRight size={14} className="sc-chevron"/><Activity size={15}/><span>{summary}</span>
+    </summary>
     <div className="sc-steps">
       {groups.map(group => {
         const first = group[0]
-        if (first.type.startsWith('agent.thinking')) return <details key={first.eventId} className="sc-step">
-          <summary><ChevronRight size={13} className="sc-chevron"/><Brain size={15}/>思考过程</summary>
+        const key = conversationEventKey(first)
+        if (first.type.startsWith('agent.thinking')) return <details key={key} className="sc-step">
+          <summary data-event-id={first.eventId} data-event-ids={group.map(event => event.eventId).join(' ')}>
+            <ChevronRight size={13} className="sc-chevron"/><Brain size={15}/>思考过程
+          </summary>
           <div className="sc-step-body"><MessageContent group={group} thinking/></div>
         </details>
         const { tool, title, status, details } = toolActivity(group)
-        return <details key={first.eventId} className="sc-step">
-          <summary><ChevronRight size={13} className="sc-chevron"/><SquareTerminal size={15}/>
+        return <details key={key} className="sc-step">
+          <summary data-event-id={first.eventId} data-event-ids={group.map(event => event.eventId).join(' ')}>
+            <ChevronRight size={13} className="sc-chevron"/><SquareTerminal size={15}/>
             <span className="sc-tool-title">{title || '工具调用'}</span>
             {status && <span className="sc-tool-status" data-status={status}>{label(toolLabels, status)}</span>}
           </summary>
@@ -411,23 +417,24 @@ export function Conversation({ events, running, ...reply }: ReplyProps & { event
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
-        {turn.prompt && <div className="sc-prompt">
+        {turn.prompt && <div className="sc-prompt" data-event-id={turn.prompt.eventId}>
           <span className="sr-only">用户</span>
           <Content value={turn.prompt.payload.content} textMode="message"/>
         </div>}
         {turn.parts.length > 0 && <div className="sc-reply">
           <div className="sc-speaker"><span><Bot size={15}/></span> Agent</div>
           {turn.parts.map(part => {
-            if (part.kind === 'activity') return <ActivitySteps key={part.groups[0][0].eventId} groups={part.groups}/>
+            if (part.kind === 'activity') return <ActivitySteps key={conversationEventKey(part.groups[0][0])} groups={part.groups}/>
             const event = part.group[0]
-            if (part.kind === 'message') return <div className="sc-response" key={event.eventId}>
+            if (part.kind === 'message') return <div className="sc-response" key={conversationEventKey(event)}
+              data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
               <MessageContent group={part.group}/>
             </div>
-            if (part.kind === 'interaction') return <div className="sc-interaction-card" key={event.eventId}>
+            if (part.kind === 'interaction') return <div className="sc-interaction-card" key={event.eventId} data-event-id={event.eventId}>
               <InteractionEvent event={event} {...reply}/>
             </div>
             const error = event.type === 'session.error' ? text(event.payload.message) : text(record(event.payload.error).message)
-            return <p className={error ? 'sc-error' : 'sc-subtle'} key={event.eventId}>
+            return <p className={error ? 'sc-error' : 'sc-subtle'} key={event.eventId} data-event-id={event.eventId}>
               {error || label(stopLabels, event.payload.stopReason)}
             </p>
           })}

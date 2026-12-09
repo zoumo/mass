@@ -72,7 +72,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   }
   return {
     async connect() { return 'idle' },
-    async history() { return { events: history, next: undefined } },
+    async history() { return { events: history, next: undefined, resumeAfter: undefined } },
     async prompt(value: string) {
       if (active) return { result: 'not_applied', acceptance: {} }
       active = true

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"reflect"
 	"slices"
 	"sort"
 	"sync"
@@ -90,6 +89,7 @@ type cursor struct {
 	Session  string   `json:"session"`
 	Types    []string `json:"types"`
 	Position int      `json:"position"`
+	Order    string   `json:"order,omitempty"`
 }
 
 func (s *Store) encodeCursor(c cursor) (string, error) {
@@ -141,33 +141,43 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 	if err != nil {
 		return empty, err
 	}
-	limit := q.Limit
-	if limit == 0 {
-		limit = 100
+	q.Types = types
+	if q.Order != "" && q.Order != store.HistoryOrderAsc && q.Order != store.HistoryOrderDesc {
+		return empty, runtime.InvalidArgument("invalid history order")
 	}
-	if limit < 1 {
+	if q.Limit == 0 {
+		q.Limit = 100
+	}
+	if q.Limit < 1 {
 		return empty, runtime.InvalidArgument("limit must be positive")
-	}
-	index := s.histories[id]
-	if index == nil {
-		index = emptyHistory()
 	}
 	start := 0
 	if q.After != "" {
 		b, err := base64.RawURLEncoding.DecodeString(q.After)
-		if err != nil || len(b) <= 32 {
+		if err != nil || len(b) <= sha256.Size {
 			return empty, runtime.InvalidArgument("invalid history cursor")
 		}
 		mac := hmac.New(sha256.New, []byte(s.cursorKey))
-		mac.Write(b[32:])
-		if !hmac.Equal(b[:32], mac.Sum(nil)) {
+		mac.Write(b[sha256.Size:])
+		if !hmac.Equal(b[:sha256.Size], mac.Sum(nil)) {
 			return empty, runtime.InvalidArgument("invalid history cursor")
 		}
-		var c cursor
-		if fileio.Decode(b[32:], &c) != nil || c.Session != id || !reflect.DeepEqual(c.Types, types) || c.Position < 1 || c.Position > index.Count {
+		var anchor cursor
+		if fileio.Decode(b[sha256.Size:], &anchor) != nil || anchor.Session != id || !slices.Equal(anchor.Types, q.Types) {
 			return empty, runtime.InvalidArgument("cursor does not match query")
 		}
-		start = c.Position
+		order := q.Order
+		if order == "" {
+			order = store.HistoryOrderAsc
+		}
+		anchorOrder := anchor.Order
+		if anchorOrder == "" {
+			anchorOrder = store.HistoryOrderAsc
+		}
+		if anchorOrder != order || anchor.Position < 0 || anchor.Position == 0 && anchor.Order != store.HistoryOrderAsc {
+			return empty, runtime.InvalidArgument("cursor does not match query")
+		}
+		start = anchor.Position
 	}
 	lock, err := s.layoutLock(false)
 	if err != nil {
@@ -182,7 +192,7 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 		return empty, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlHistory(tx, id, types, start, limit, maxRows, maxBytes)
+	return s.sqlHistory(tx, id, q, start, maxRows, maxBytes)
 }
 
 // GetSyncProgress reads the same committed view as history queries.

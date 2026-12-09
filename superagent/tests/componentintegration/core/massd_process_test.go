@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
@@ -115,12 +117,42 @@ func TestEmbeddedMASSProcessAndStandaloneHandoff(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, string(history))
 	require.Contains(t, string(history), "embedded persisted message")
 
+	workspaceHistory := url.Values{
+		"view": {"workspace"}, "sessionId": {router.SessionID}, "sessionUid": {router.SessionUID},
+	}
+	readWorkspaceHistory := func(query massstore.HistoryQuery) string {
+		t.Helper()
+		workspaceHistory.Set("order", query.Order)
+		workspaceHistory.Set("cursor", query.After)
+		status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, preview+"/history?"+workspaceHistory.Encode(), "", nil)
+		require.Equal(t, http.StatusOK, status, string(data))
+		var projected struct {
+			Events      []struct{ ID string }
+			ResumeAfter string
+		}
+		require.NoError(t, json.Unmarshal(data, &projected))
+		var direct massstore.HistoryPage
+		require.NoError(t, c.History(t.Context(), ref, query, &direct))
+		require.NotEmpty(t, projected.ResumeAfter)
+		require.Equal(t, direct.ResumeAfter, projected.ResumeAfter)
+		require.Len(t, projected.Events, len(direct.Events))
+		for index, event := range projected.Events {
+			require.Equal(t, direct.Events[index].EventID, event.ID)
+		}
+		return projected.ResumeAfter
+	}
+	checkpoint := readWorkspaceHistory(massstore.HistoryQuery{Order: massstore.HistoryOrderDesc, Limit: 50})
+
 	receipt = corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("standalone-mass-router"))
 	second := peer.next(t, "turn/start")
 	require.Equal(t, router.SessionID, second.session)
 	decodeInternalBatch(t, second, receipt.EventID)
-	second.answer <- nativeSubmitAnswer{workID: "embedded-mass-second", complete: true}
+	const standaloneMessage = "persisted after switching to standalone MASS"
+	second.answer <- nativeSubmitAnswer{workID: "embedded-mass-second", complete: true, final: standaloneMessage}
 	corefixture.WaitRouteStatus(t, p, receipt.EventID, "sent")
+	requireBindingHistory(t, p, router.ID, standaloneMessage)
+	resumed := readWorkspaceHistory(massstore.HistoryQuery{Order: massstore.HistoryOrderAsc, After: checkpoint, Limit: 50})
+	require.NotEqual(t, checkpoint, resumed)
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
 	require.NoError(t, err)

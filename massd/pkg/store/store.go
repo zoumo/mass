@@ -19,13 +19,20 @@ var (
 	ErrAppendPending = errors.New("event append pending")
 )
 
+const (
+	HistoryOrderAsc  = "asc"
+	HistoryOrderDesc = "desc"
+)
+
 type HistoryQuery struct {
 	Types []string `json:"types,omitzero"`
 	After string   `json:"after,omitempty"`
 	Limit int      `json:"limit,omitempty"`
+	Order string   `json:"order,omitempty"`
 }
 type HistoryPage struct {
 	Events        []events.SessionEvent `json:"events"`
 	Next          string                `json:"next,omitempty"`
 	SyncedEventID *string               `json:"syncedEventId"`
+	ResumeAfter   string                `json:"resumeAfter,omitempty"`
 }

@@ -12,6 +12,7 @@ type Role = keyof typeof roleLabels
 const titleOf = (binding: SessionWorkspaceEntry) => binding.ownerTitle || binding.name || binding.id
 const archiveLabel = (binding: SessionWorkspaceEntry) => binding.current ? '当前' : '已归档'
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+const keepBindingOnError = (status?: number) => status === undefined || status === 408 || status === 429 || status >= 500
 
 export default function SessionsWorkspace({ query }: ViewProps) {
   const id = query.get('id') || ''
@@ -95,9 +96,9 @@ function SessionSearch({ value, commit }: { value: string; commit: (value: strin
 }
 
 function SelectedSession({ id }: { id: string }) {
-  const entry = useRecord<SessionWorkspaceEntry>(`session-bindings/${encodeURIComponent(id)}?view=workspace`)
+  const entry = useRecord<SessionWorkspaceEntry>(`session-bindings/${encodeURIComponent(id)}?view=workspace`, keepBindingOnError)
   const binding = entry.data
-  if (entry.error || (binding && (binding.id !== id || !Object.hasOwn(roleLabels, binding.role)))) {
+  if ((!binding && entry.error) || (binding && (binding.id !== id || !Object.hasOwn(roleLabels, binding.role)))) {
     return <p className="sc-unavailable" role="status">不可查看 · 无法确认 Session 绑定 <code>{id}</code>。</p>
   }
   if (!binding) return <p className="sc-unavailable" role="status">正在读取 Session 绑定…</p>
@@ -109,8 +110,8 @@ function SelectedSession({ id }: { id: string }) {
       {binding.issueId && <a href={viewHref('issue-conversation', binding.issueId)}>Issue 会话 · {binding.issueTitle || binding.issueId}</a>}
     </div>
     {identifiable && (access !== 'control' || binding.state === 'ready')
-      ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, access])}
-        binding={binding} title={titleOf(binding)} access={access} embedded/>
+      ? <Chat key={JSON.stringify([binding.id, binding.sessionId, binding.sessionUid, binding.namespace, binding.name, access])}
+        binding={binding} title={titleOf(binding)} access={access} verified={!entry.error} embedded/>
       : <p className="sc-unavailable" role="status">
         {binding.current && binding.state === 'pending' ? '正在等待 Session 就绪…' : '不可查看 · Session 未就绪或身份未确认。'}
       </p>}

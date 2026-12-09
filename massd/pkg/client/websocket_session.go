@@ -89,12 +89,7 @@ type sessionCancelLoadParams struct {
 }
 type sessionHistoryParams struct {
 	Session resource.SessionRef `json:"session"`
-	Query   *historyQuery       `json:"query,omitempty"`
-}
-type historyQuery struct {
-	Types []string `json:"types,omitempty"`
-	After string   `json:"after,omitempty"`
-	Limit int      `json:"limit,omitempty"`
+	Query   *store.HistoryQuery `json:"query,omitempty"`
 }
 
 // CreateSession creates a Session without sending an initial input.
@@ -372,9 +367,12 @@ func (c *Client) History(ctx context.Context, ref resource.SessionRef, q store.H
 	if q.Limit < 0 || q.Types != nil && len(q.Types) == 0 {
 		return invalid()
 	}
+	if q.Order != "" && q.Order != store.HistoryOrderAsc && q.Order != store.HistoryOrderDesc {
+		return invalid()
+	}
 	params := sessionHistoryParams{Session: ref}
-	if len(q.Types) != 0 || q.After != "" || q.Limit != 0 {
-		params.Query = &historyQuery{Types: q.Types, After: q.After, Limit: q.Limit}
+	if len(q.Types) != 0 || q.After != "" || q.Limit != 0 || q.Order != "" {
+		params.Query = &q
 	}
 	return c.call(ctx, "session.history", params, out)
 }

@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T12:11:40+08:00"
+  at: "2026-12-09T02:39:53+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -120,7 +120,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 不提供 nameOrID 字段，不按 UUID 外形猜测、不尝试另一种引用作为回退。ID 和 interaction 都作为原始 JSON 字符串传输，无 URL escape 或 base64url。继续保留 Service 已有的合法性限制，包括 sessionId 不得为 `.` 或 `..`；是否删除旧限制是独立的业务合同决定。
 
-`session.answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 SessionQuery.page、HistoryQuery.after/limit/types 的原始嵌套，不复制 HTTP query 的平铺规则。
+`session.answer` 的 answer 属性必填，但值可以为 null；缺失和显式 null 不等价。分页保持 `SessionQuery.page` 和 `HistoryQuery` 的原始嵌套，不复制 HTTP query 的平铺规则。`session.history` 将 `order` 放在 `query` 内。字段只能省略或取 `"asc"`、`"desc"`。历史响应遵循[统一历史查询](../modules/service/history.md#统一历史查询)。
 
 `session.list` 默认排除已归档会话。`query.archive` 可为 `exclude`、`only` 或 `all`，与 namespace、runtimeRef 和 state 取交集。翻页沿用有效筛选条件并传入 `query.page.after`。`session.get` 仍按 SessionRef 查找已归档会话。归档与取消归档返回包含最新 `archived` 值的 Session 快照。操作语义见 [Session 归档](../modules/service/session.md#session-归档)。
 
