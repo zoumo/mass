@@ -544,9 +544,14 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		finish = closetrace.Start(ctx, "claude_relay")
 		select {
 		case <-s.relay.Done():
-			finish(nil)
+			relayErr := s.relay.Err()
+			result := "no_error_reported"
+			if relayErr != nil {
+				result = "error_reported"
+			}
+			finish(relayErr, released, attribute.String("relay_result", result))
 		case <-ctx.Done():
-			finish(ctx.Err(), released)
+			finish(ctx.Err(), released, attribute.String("relay_result", "unknown"))
 			return cmp.Or(closeErr, ctx.Err())
 		}
 	}
