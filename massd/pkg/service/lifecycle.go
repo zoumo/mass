@@ -377,12 +377,6 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Unlock()
 	for id, l := range lanes {
-		if !l.nativeClosed {
-			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l, false)
-			if err != nil {
-				return r, err
-			}
-		}
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" || r.Status.State == "closing" {
 				return false
@@ -391,6 +385,15 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 			return true
 		}); err != nil {
 			return r, err
+		}
+		if err := s.retryLaneHistory(ctx, l); err != nil {
+			return r, err
+		}
+		if !l.nativeClosed {
+			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l, false)
+			if err != nil {
+				return r, err
+			}
 		}
 		if err := s.sealLane(ctx, l); err != nil {
 			return r, err
@@ -422,6 +425,9 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Unlock()
 	for _, l := range retired {
+		if err := s.retryLaneHistory(ctx, l); err != nil {
+			return r, err
+		}
 		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
 		}
@@ -455,14 +461,29 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Unlock()
 	for _, l := range retired {
-		if err := s.drainStoppedLane(ctx, l, process != nil); err != nil {
+		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
 		}
 	}
-	for id, l := range lanes {
-		if err := s.drainStoppedLane(ctx, l, process != nil); err != nil {
+	for _, l := range lanes {
+		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
 		}
+	}
+	// Driver Stop settles its native process. Recheck the retained exit evidence
+	// after release and the final drains, even if the watcher has yet to run.
+	if process == nil {
+		process = runtime.ExitedRuntimeProcess(ctx, run.driver)
+		if process != nil {
+			if err := process.WaitRelease(ctx); err != nil {
+				return r, err
+			}
+		}
+	}
+	if err := s.stopPublicationError(run, lanes, retired, process != nil); err != nil {
+		return r, err
+	}
+	for id := range lanes {
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" {
 				return false
@@ -740,12 +761,17 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		// A failed input dispatch can still return a verified native connection.
 		// Retain its source and settle only that original connection's resources.
 		released := errors.Is(err, runtime.ErrResourcesReleased)
+		observer, _ := run.driver.(runtime.SessionProcessLifecycle)
+		watchExit := observer != nil && native.SessionID == r.Status.SessionID && native.Source.SameRun(native.Source)
 		if native.SessionID != "" {
-			cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
-			released = cleanup == nil
-			err = errors.Join(err, cleanup)
-			if released {
-				err = errors.Join(err, runtime.ErrResourcesReleased)
+			released = false
+			if !watchExit || !sessionExitKnown(ctx, observer, native) {
+				cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
+				released = cleanup == nil
+				err = errors.Join(err, cleanup)
+				if released {
+					err = errors.Join(err, runtime.ErrResourcesReleased)
+				}
 			}
 		}
 		s.mu.Lock()
@@ -755,6 +781,9 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		buffered := len(op.events) != 0
 		s.mu.Unlock()
 		current, settlementErr := settleFailure(released)
+		if !released && watchExit {
+			s.watchFailedResumeProcess(context.WithoutCancel(ctx), run, op, observer, native)
+		}
 		if !released || settlementErr != nil {
 			return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, settlementErr))
 		}
@@ -843,7 +872,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	fresh := l == nil
 	if fresh {
-		l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
+		l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 	}
 	l.source = native.Source
 	l.nativeClosed = false
@@ -1009,10 +1038,14 @@ func (s *Service) sessionCloseAcceptedLocked(id string) bool {
 }
 
 func (s *Service) sessionOperation(id string) (func(), error) {
-	return s.sessionOperationGuarded(id, false, nil)
+	unlock, err := s.sessionOperationGuarded(id, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	return func() { unlock(true) }, nil
 }
 
-func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(queued bool) bool) (func(), error) {
+func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(queued bool) bool) (func(keepCloseFence bool), error) {
 	s.mu.Lock()
 	op := s.sessionOps[id]
 	if op == nil {
@@ -1041,11 +1074,19 @@ func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(qu
 		op.Unlock()
 		return nil, errSessionOperationGuardRejected
 	}
+	alreadyClosing := op.closing
 	if closing {
 		op.closing = true
 	}
 	s.mu.Unlock()
-	return func() {
+	return func(keepCloseFence bool) {
+		if closing && !keepCloseFence {
+			// A rejected precondition owns no close. Restore any earlier
+			// fence before the next operation inspects this one.
+			s.mu.Lock()
+			op.closing = alreadyClosing
+			s.mu.Unlock()
+		}
 		op.Unlock()
 		s.mu.Lock()
 		op.users--
@@ -1059,14 +1100,19 @@ func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(qu
 // A normal runtime stop drains all publish calls, including those that already
 // reported a handler failure. Releasing a lost process binding also requires
 // successful delivery of that binding's accepted output.
-func (s *Service) drainStoppedLane(ctx context.Context, l *lane, runExited bool) error {
-	if err := s.drainLane(ctx, l); err != nil {
-		return err
-	}
+func (s *Service) stopPublicationError(run *runBinding, lanes map[string]*lane, retired []*lane, exitConfirmed bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if runExited || l.processExited {
-		return l.publicationErr
+	exitConfirmed = exitConfirmed || run.processExited
+	for _, l := range retired {
+		if (exitConfirmed || l.processExited) && l.publicationErr != nil {
+			return l.publicationErr
+		}
+	}
+	for _, l := range lanes {
+		if (exitConfirmed || l.processExited) && l.publicationErr != nil {
+			return l.publicationErr
+		}
 	}
 	return nil
 }

@@ -131,7 +131,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	load.span.SetAttributes(providerAttribute(run.provider))
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
-	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
+	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[input.SessionID] = l
 	delete(run.pending, key)

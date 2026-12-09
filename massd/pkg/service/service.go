@@ -118,27 +118,28 @@ func (retained *retainedDelivery) ownedBy(l *lane) bool {
 	return l != nil && retained.owner == l && l.source.SameRun(retained.entry.item.Route().Source)
 }
 
-func (r *runBinding) admissionError() error {
-	if r.err == nil && r.blocked != nil && r.blocked.owner != nil {
+func (run *runBinding) admissionError() error {
+	if run.err == nil && run.blocked != nil && run.blocked.owner != nil {
 		return errDeliveryCapacity
 	}
-	return r.err
+	return run.err
 }
 
 type opening struct {
-	cancel       context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
-	restoring    bool
-	buffering    bool
-	address      runtime.Address
-	events       []events.StreamItem
-	err          error
-	operationErr error
-	done         chan struct{}
-	doneOnce     sync.Once
-	abandoned    bool
-	native       runtime.DriverSession
-	requested    resource.Session
-	released     bool
+	cancel        context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
+	restoring     bool
+	buffering     bool
+	address       runtime.Address
+	events        []events.StreamItem
+	err           error
+	operationErr  error
+	done          chan struct{}
+	doneOnce      sync.Once
+	abandoned     bool
+	native        runtime.DriverSession
+	requested     resource.Session
+	released      bool
+	processExited bool
 }
 
 func (o *opening) finish() {
@@ -150,6 +151,12 @@ type delivery struct {
 	barrier           chan struct{}
 	idleChangeVersion uint64
 }
+
+type historyCommitRetry struct {
+	request   chan chan error
+	recovered chan struct{}
+}
+
 type lane struct {
 	inputInFlight      bool          // protected by Service.mu
 	unknownInputSource events.Source // protected by Service.mu; fences this native run
@@ -169,7 +176,7 @@ type lane struct {
 	closing            bool
 	overloaded         bool
 	settlingDelivery   bool
-	retry              chan chan error
+	historyRetry       *historyCommitRetry
 	commitErr          error
 	deliveryFailed     chan struct{}
 	publicationErr     error
@@ -682,7 +689,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
-			l := &lane{session: r, source: native.Source, queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
+			l := &lane{session: r, source: native.Source, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
@@ -1070,20 +1077,24 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			if err := s.commitHistory(e); err != nil {
 				s.telemetry.recordEventFailure(ctx, "history_commit")
 				s.fail(l, fmt.Errorf("history commit failed: %w", err))
+				retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
 				s.mu.Lock()
 				l.commitErr = err
+				l.historyRetry = retry
 				if l.deliveryFailed != nil {
 					close(l.deliveryFailed)
 				}
 				s.mu.Unlock()
 				s.failLoad(ctx, run, l, "failed", err)
 				for {
-					response := <-l.retry
+					response := <-retry.request
 					err = s.reconcileEvent(e)
 					if err == nil {
 						s.mu.Lock()
 						l.commitErr = nil
+						l.historyRetry = nil
 						l.deliveryFailed = nil
+						close(retry.recovered)
 						s.mu.Unlock()
 						response <- nil
 						break
@@ -1261,36 +1272,56 @@ func (s *Service) ReconcileHistory(ctx context.Context, ref resource.SessionRef)
 		return errors.New("original owner unavailable")
 	}
 	l := run.lanes[r.Status.SessionID]
-	if l == nil || l.commitErr == nil {
+	if l == nil || l.historyRetry == nil {
 		s.mu.Unlock()
 		return errors.New("no pending history commit")
 	}
+	retry := l.historyRetry
 	s.mu.Unlock()
+	if err := retry.reconcile(ctx); err != nil {
+		return err
+	}
+	if l.load != nil {
+		// Explicit local reconciliation does not repeat native cleanup.
+		// Re-evaluate its delivery proof after the original queue drains.
+		settleCtx := context.WithoutCancel(ctx)
+		go func() {
+			<-l.load.cleanupDone
+			if s.drainLane(settleCtx, l) != nil {
+				return
+			}
+			l.load.mu.Lock()
+			defer l.load.mu.Unlock()
+			if l.load.cleanupErr == nil {
+				l.load.status.CleanupCompleted = true
+				_ = s.writeLoad(l)
+			}
+		}()
+	}
+	return nil
+}
+
+func (s *Service) retryLaneHistory(ctx context.Context, l *lane) error {
+	s.mu.Lock()
+	retry := l.historyRetry
+	s.mu.Unlock()
+	if retry == nil {
+		return nil
+	}
+	return retry.reconcile(ctx)
+}
+
+func (retry *historyCommitRetry) reconcile(ctx context.Context) error {
 	response := make(chan error, 1)
 	select {
-	case l.retry <- response:
+	case retry.request <- response:
+	case <-retry.recovered:
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	select {
 	case err := <-response:
-		if err == nil && l.load != nil {
-			// Explicit local reconciliation does not repeat native cleanup.
-			// Re-evaluate its delivery proof after the original queue drains.
-			settleCtx := context.WithoutCancel(ctx)
-			go func() {
-				<-l.load.cleanupDone
-				if s.drainLane(settleCtx, l) != nil {
-					return
-				}
-				l.load.mu.Lock()
-				defer l.load.mu.Unlock()
-				if l.load.cleanupErr == nil {
-					l.load.status.CleanupCompleted = true
-					_ = s.writeLoad(l)
-				}
-			}()
-		}
 		return err
 	case <-ctx.Done():
 		return ctx.Err()

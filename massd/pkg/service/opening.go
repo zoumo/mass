@@ -119,7 +119,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		}
 		fresh := l == nil
 		if fresh {
-			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{}), retry: make(chan chan error)}
+			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 		}
 		l.source = native.Source
 		l.nativeClosed = false

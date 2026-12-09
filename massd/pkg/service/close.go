@@ -68,13 +68,15 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if err != nil {
 		return r, err
 	}
-	defer unlock()
+	keepCloseFence := true
+	defer func() { unlock(keepCloseFence) }()
 
 	r, err = s.GetSession(ref)
 	if err != nil {
 		return r, s.failClose(ctx, ref, err)
 	}
 	if precondition != nil && (r.Status.SessionID != id || r.Metadata.ResourceVersion != precondition.ResourceVersion) {
+		keepCloseFence = false
 		return r, errors.Join(runtime.ErrFailedPrecondition, &runtime.OperationError{
 			Code: "conflict", Reason: "session_resource_version_conflict",
 			Message: "Session identity or resourceVersion changed before close",
@@ -104,13 +106,9 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	address := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	key := addressKey(address)
 	s.mu.Lock()
-	if run.stop != nil && run.stop.ownsSessions {
-		select {
-		case <-run.stop.done:
-		default:
-			s.mu.Unlock()
-			return r, runtime.FailedPrecondition("Runtime stop owns Session settlement")
-		}
+	if run.stopInProgressLocked() && run.stop.ownsSessions {
+		s.mu.Unlock()
+		return r, runtime.FailedPrecondition("Runtime stop owns Session settlement")
 	}
 	if s.runs[r.Spec.RuntimeRef] != run {
 		s.mu.Unlock()
@@ -118,10 +116,6 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	}
 	l := run.lanes[id]
 	pending := run.pending[key]
-	if run.stopInProgressLocked() && (l != nil || pending != nil || r.Status.State != "offline") {
-		s.mu.Unlock()
-		return r, runtime.FailedPrecondition("runtime stop owns session cleanup")
-	}
 	if l != nil {
 		l.closing = true
 		l.releasing = true
@@ -154,7 +148,10 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		if err != nil {
 			return r, s.failClose(ctx, ref, err)
 		}
-		if len(pending.events) != 0 {
+		s.mu.Lock()
+		hasDeliveryOwner := len(pending.events) != 0 || pending.processExited
+		s.mu.Unlock()
+		if hasDeliveryOwner {
 			finish = closetrace.Start(ctx, "pending_delivery")
 			_, err = s.settlePendingEvents(ctx, run, pending, key, r)
 			finish(err)
@@ -198,6 +195,9 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	}
 
 	if guard == nil {
+		if err := s.retryLaneHistory(ctx, l); err != nil {
+			return r, s.failClose(ctx, ref, err)
+		}
 		s.mu.Lock()
 		retained := run.blocked
 		l.settlingDelivery = true
@@ -301,9 +301,10 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		s.mu.Unlock()
 		return nil, runtime.FailedPrecondition("original session responsibility remains unsettled")
 	}
-	l := &lane{session: r, source: native.Source.WithWork(""), queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
+	l := &lane{session: r, source: native.Source.WithWork(""), queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 	l.closing = true
 	l.releasing = true
+	l.processExited = pending.processExited
 	pending.buffering = true
 	s.mu.Unlock()
 

@@ -330,6 +330,11 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		d.mu.Unlock()
 	}
 	fail := func(cause error) (runtime.DriverSession, error) {
+		if resume != "" && initial != nil && s.process != nil && runtime.ProcessExitedUnexpectedly(ctx, s.process) {
+			// The Service still owns the failed resume and its accepted facts.
+			// Keep its original source available for process-exit settlement.
+			return runtime.DriverSession{SessionID: id, Source: s.source}, cause
+		}
 		if cleanup := s.arcClose(ctx); cleanup != nil {
 			return runtime.DriverSession{SessionID: id, Source: s.source}, errors.Join(cause, cleanup)
 		}
