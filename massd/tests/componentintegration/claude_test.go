@@ -51,7 +51,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 			// The executable is still strictly synthetic. Only launch configuration
 			// uses the real-runtime shape: scenario is not a required config field.
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
-				"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{strings.ToUpper(kind) + "_MOCK_SCENARIO": path}),
+				"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{strings.ToUpper(kind) + "_MOCK_SCENARIO": path}),
 				"contextSampling": runtime.ContextSamplingDisabled,
 			}}})
 			require.NoError(t, err)

@@ -1,9 +1,11 @@
 package runtime_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -13,14 +15,13 @@ import (
 
 var _ interface {
 	ResolveExecutable(string) (string, error)
-	Environment(string) []string
-	LookupEnv(string) (string, bool)
+	ResolveEnvironment() (processenv.Snapshot, error)
 } = runtime.ProcessConfig{}
 
 func TestRealRuntimeConfigurationDoesNotRequireSyntheticScenario(t *testing.T) {
 	for name, factory := range map[string]runtime.Factory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
 		t.Run(name, func(t *testing.T) {
-			require.NoError(t, factory.Validate(runtime.Config{"executable": "/opt/agents/" + name, "envPolicy": "inherit", "env": testpeer.RuntimeEnv(map[string]string{"MASS_TEST": "explicit"})}))
+			require.NoError(t, factory.Validate(runtime.Config{"executable": "/opt/agents/" + name, "env": testpeer.RuntimeEnv(map[string]string{"MASS_TEST": "explicit"})}))
 		})
 	}
 }
@@ -30,7 +31,8 @@ func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
 		for _, config := range []runtime.Config{
 			{"executable": "relative"},
 			{"executable": "/agent", "scenario": "/scenario\x00.json"},
-			{"executable": "/agent", "envPolicy": "implicit"},
+			{"executable": "/agent", "envPolicy": "inherit"},
+			{"executable": "/agent", "envPolicy": "replace"},
 			{"executable": "/agent", "contextSampling": "enabled"},
 			{"executable": "/agent", "contextSampling": true},
 			{"executable": "/agent", "env": map[string]any{"TOKEN": "legacy"}},
@@ -65,38 +67,30 @@ func TestContextSamplingAcceptsOnlyDisabled(t *testing.T) {
 	require.Empty(t, config.ContextSampling)
 }
 
-func TestRuntimeEnvironmentPolicyIsExplicit(t *testing.T) {
+func TestRuntimeEnvironmentUsesSDKSnapshot(t *testing.T) {
 	t.Setenv("MASS_CONFIG_INHERITED", "parent")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "synthetic-daemon-header")
-	for _, policy := range []string{"inherit", "replace"} {
-		config, err := runtime.ParseProcessConfig(runtime.Config{"executable": "/agent", "envPolicy": policy, "env": testpeer.RuntimeEnv(map[string]string{"MASS_CONFIG_OVERRIDE": "configured"})})
-		require.NoError(t, err)
-		env := config.Environment("codex")
-		require.Contains(t, env, "MASS_CONFIG_OVERRIDE=configured")
-		require.NotContains(t, env, "OTEL_EXPORTER_OTLP_HEADERS=synthetic-daemon-header")
-		_, hasDaemonHeaders := config.LookupEnv("OTEL_EXPORTER_OTLP_HEADERS")
-		require.False(t, hasDaemonHeaders)
-		if policy == "inherit" {
-			require.Contains(t, env, "MASS_CONFIG_INHERITED=parent")
-			value, ok := config.LookupEnv("MASS_CONFIG_INHERITED")
-			require.True(t, ok)
-			require.Equal(t, "parent", value)
-		} else {
-			require.Equal(t, []string{"MASS_CONFIG_OVERRIDE=configured"}, env)
-			_, ok := config.LookupEnv("MASS_CONFIG_INHERITED")
-			require.False(t, ok)
-		}
-		value, ok := config.LookupEnv("MASS_CONFIG_OVERRIDE")
-		require.True(t, ok)
-		require.Equal(t, "configured", value)
-	}
-	config, err := runtime.ParseProcessConfig(runtime.Config{"executable": "/agent", "envPolicy": "replace"})
-	require.NoError(t, err)
-	require.NotNil(t, config.Environment("claude"), "nil would silently inherit the environment in the SDK")
-	config, err = runtime.ParseProcessConfig(runtime.Config{
+	scenario := filepath.Join(t.TempDir(), "peer.json")
+	config, err := runtime.ParseProcessConfig(runtime.Config{
 		"executable": "/agent",
-		"env":        testpeer.RuntimeEnv(map[string]string{"OTEL_EXPORTER_OTLP_HEADERS": "explicit-native-header"}),
+		"scenario":   scenario,
+		"env":        testpeer.RuntimeEnv(map[string]string{"MASS_CONFIG_OVERRIDE": "configured", "CLAUDE_MOCK_SCENARIO": "earlier"}),
 	})
 	require.NoError(t, err)
-	require.Contains(t, config.Environment("claude"), "OTEL_EXPORTER_OTLP_HEADERS=explicit-native-header")
+	snapshot, err := config.ResolveEnvironment()
+	require.NoError(t, err)
+	t.Setenv("MASS_CONFIG_INHERITED", "changed")
+	value, ok := snapshot.LookupEnv("MASS_CONFIG_INHERITED")
+	require.True(t, ok)
+	require.Equal(t, "parent", value)
+	env := config.LaunchEnvironment(snapshot, "claude")
+	require.True(t, env.IsComplete())
+	require.Contains(t, env.Entries(), "MASS_CONFIG_INHERITED=parent")
+	require.Contains(t, env.Entries(), "OTEL_EXPORTER_OTLP_HEADERS=synthetic-daemon-header")
+	require.Contains(t, env.Entries(), "MASS_CONFIG_OVERRIDE=configured")
+	effective, err := env.Resolve(nil)
+	require.NoError(t, err)
+	value, ok = effective.LookupEnv("CLAUDE_MOCK_SCENARIO")
+	require.True(t, ok)
+	require.Equal(t, scenario, value)
 }

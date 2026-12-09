@@ -26,7 +26,7 @@ func TestCodexNativeHistoryUsesRuntimeEnvironment(t *testing.T) {
 
 func TestClaudeNativeHistoryUsesRuntimeEnvironment(t *testing.T) {
 	t.Run("relative_override", func(t *testing.T) { testNativeHistoryEnvironment(t, "claude", false) })
-	t.Run("replacement_home_default", func(t *testing.T) { testNativeHistoryEnvironment(t, "claude", true) })
+	t.Run("empty_config_uses_effective_home", func(t *testing.T) { testNativeHistoryEnvironment(t, "claude", true) })
 }
 
 func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome bool) {
@@ -43,23 +43,28 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			env := map[string]string{
 				"HOME": runtimeHome, "LOAD_CWD": cwd, "LOAD_EVIDENCE": evidence, "LOAD_PROVIDER": kind, "LOAD_SCOPED": "1",
 			}
-			id, policy, hostStore, runtimeStore := "native-thread", "inherit", hostHome, runtimeHome
+			id, hostStore, runtimeStore := "native-thread", hostHome, runtimeHome
+			directoryKey, directoryValue := "CODEX_HOME", runtimeStore
 			if kind == "codex" {
 				daemonEnv = append(daemonEnv, "CODEX_HOME="+hostStore)
-				env["CODEX_HOME"] = runtimeStore
 			} else {
+				directoryKey, directoryValue = "CLAUDE_CONFIG_DIR", "runtime-config"
 				id = fixture.ClaudeLoadID
 				env["LOAD_ID"] = id
 				hostStore = filepath.Join(hostHome, ".claude")
 				daemonEnv = append(daemonEnv, "CLAUDE_CONFIG_DIR="+hostStore)
 				if defaultClaudeHome {
-					policy = "replace"
+					directoryValue = ""
 					runtimeStore = filepath.Join(runtimeHome, ".claude")
 				} else {
-					env["CLAUDE_CONFIG_DIR"] = "runtime-config"
-					runtimeStore = filepath.Join(cwd, env["CLAUDE_CONFIG_DIR"])
+					runtimeStore = filepath.Join(cwd, directoryValue)
 				}
 			}
+			source := filepath.Join(t.TempDir(), "directory.env")
+			writeDirectory := func(value string) {
+				require.NoError(t, os.WriteFile(source, []byte("DIRECTORY='"+value+"'\n"), 0o600))
+			}
+			writeDirectory(directoryValue)
 
 			hostPath := nativeHistoryPath(kind, hostStore, cwd, id)
 			runtimePath := nativeHistoryPath(kind, runtimeStore, cwd, id)
@@ -73,17 +78,23 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			daemon := new(entrypointSuite)
 			daemon.SetT(t)
 			daemon.prepareDaemon("listen: 127.0.0.1:0\n", 40*time.Second)
-			daemon.startDaemon("", daemonEnv...)
+			daemon.startDaemon("", append(daemonEnv, "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")...)
 			ctx := fixture.Context(t)
 			client := fixture.NewRPCClient(t, daemon.url, "")
+			entries := append(testpeer.RuntimeEnv(env), map[string]any{
+				"name": directoryKey, "valueFrom": map[string]any{
+					"fileKeyRef": map[string]any{"path": source, "key": "DIRECTORY"},
+				},
+			})
 			config := resource.Runtime{Metadata: resource.Metadata{Name: runtimeName}, Spec: resource.RuntimeSpec{
 				Type: kind, Config: runtime.Config{
 					"executable": peer,
-					"envPolicy":  policy, "env": testpeer.RuntimeEnv(env),
+					"env":        entries,
 				},
 			}}
 			require.NoError(t, client.CreateRuntime(ctx, config, nil))
 			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))
+			writeDirectory(hostStore)
 			var accepted resource.SessionLoadAccepted
 			require.NoError(t, client.LoadSession(ctx, resource.SessionLoad{
 				Metadata:   resource.Metadata{Namespace: "demo", Name: "imported"},
@@ -132,6 +143,7 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			require.NotContains(t, string(history), hostAnswer)
 			require.NoError(t, client.CloseSession(ctx, ref, nil))
 			require.NoError(t, client.StopRuntime(ctx, runtimeName, nil))
+			writeDirectory(directoryValue)
 			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))
 
 			var resumed resource.SessionResumed
@@ -157,11 +169,7 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			require.NoError(t, client.StopRuntime(ctx, runtimeName, nil))
 			require.FileExists(t, hostPath)
 			if kind == "claude" {
-				effective := map[string]any{"home": runtimeHome, "configDir": nil, "hostOnly": nil}
-				if !defaultClaudeHome {
-					effective["configDir"] = env["CLAUDE_CONFIG_DIR"]
-					effective["hostOnly"] = "host"
-				}
+				effective := map[string]any{"home": runtimeHome, "configDir": directoryValue, "hostOnly": "host"}
 				requireNativeEnvironmentEvidence(t, evidence, "opened", 2, effective)
 			} else {
 				requireNativeEnvironmentEvidence(t, evidence, "resumed", 2, map[string]any{"home": runtimeStore, "id": id})

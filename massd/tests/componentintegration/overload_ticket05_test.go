@@ -95,7 +95,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 					}
 				}
 			})
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)

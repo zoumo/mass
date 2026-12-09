@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T02:55:08+08:00"
+  at: "2026-12-09T03:24:31+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -55,7 +55,9 @@ RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意�
 
 Claude 和 Codex 的 `config.executable` 省略时，构造 Driver 按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。解析出的绝对路径用于本次运行及现有恢复身份校验。
 
-启动 Runtime 时，MASS 用 `envPolicy`、`envFrom` 和 `env` 生成完整进程环境。`inherit` 从 daemon 环境继承，但排除 daemon 的 `OTEL_*`。`replace` 不继承。后置 `envFrom` 覆盖前置导入，显式 `env` 最后覆盖。MASS 把结果完整传给 SDK，SDK 不再用宿主环境填补缺失项。
+启动 Claude 或 Codex Runtime 时，MASS 将 `env` 和 `envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
+
+旧 Claude 和 Codex 记录中的 `envPolicy` 在读取时忽略。公开响应和该 Runtime 后续的正常保存不包含旧键。没有批量迁移，其他配置键仍由所属 Driver 校验。
 
 Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和历史加载只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Driver 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
 

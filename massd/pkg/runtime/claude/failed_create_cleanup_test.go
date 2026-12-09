@@ -162,7 +162,6 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 	require.NoError(t, os.WriteFile(launcher, fmt.Appendf(nil, "#!/bin/sh\nexec %q -test.run=^TestFailedCreateCleanupPeer$ -- \"$@\"\n", binary), 0o700))
 	driver, err := (Factory{RecoveryDir: filepath.Join(dir, "recovery")}).New("agent", runtime.Config{
 		"executable": launcher,
-		"envPolicy":  "replace",
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_FAILED_CREATE_CLEANUP_PEER":    dir,
 			"MASS_FAILED_CREATE_CLEANUP_WAIT":    wait,

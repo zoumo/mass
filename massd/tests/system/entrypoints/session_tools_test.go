@@ -23,7 +23,6 @@ func (s *entrypointSuite) TestSessionToolsAcrossDaemonRestart() {
 			Type: "codex",
 			Config: runtime.Config{
 				"executable": peer.Executable,
-				"envPolicy":  "replace",
 				"env":        testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String()}),
 			},
 			Tools: &runtime.ToolOptions{Elicitation: new(true), RestrictLocal: new(false)},

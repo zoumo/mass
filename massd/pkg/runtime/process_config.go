@@ -3,40 +3,32 @@ package runtime
 import (
 	"errors"
 	"fmt"
-	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
-	"github.com/zoumo/agent-sdk-go/mcp"
+	"github.com/zoumo/agent-sdk-go/processenv"
 )
 
 const ContextSamplingDisabled = "disabled"
 
 // ProcessConfig fixes launch inputs without reading provider credentials or data.
-//
-//nolint:recvcheck // Preserve the public value methods. ResolveEnvironment replaces Env.
 type ProcessConfig struct {
 	Executable string
 	Scenario   string
 	Args       []string
-	EnvPolicy  string
-	Env        map[string]string
 	// ContextSampling disables proactive context reads for strict Replay
 	// fixtures. It never changes native push handling.
 	ContextSampling string
 
-	envEntries []mcp.NamedValue
-	envFrom    []mcp.ImportSource
+	environment processenv.Declaration
 }
 
 func ParseProcessConfig(config Config) (ProcessConfig, error) {
-	o := ProcessConfig{EnvPolicy: "inherit", Env: map[string]string{}}
+	var o ProcessConfig
 	for key, value := range config {
 		switch key {
-		case "executable", "scenario", "envPolicy", "contextSampling":
+		case "executable", "scenario", "contextSampling":
 			s, ok := value.(string)
 			if !ok {
 				return o, fmt.Errorf("%s must be a string", key)
@@ -46,8 +38,6 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 				o.Executable = s
 			case "scenario":
 				o.Scenario = s
-			case "envPolicy":
-				o.EnvPolicy = s
 			case "contextSampling":
 				o.ContextSampling = s
 			}
@@ -68,17 +58,17 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 				return o, errors.New("args must be an array of strings")
 			}
 		case "env":
-			entries, err := decodeProcessEnvList[mcp.NamedValue](key, value)
+			entries, err := decodeProcessEnvList[processenv.NamedValue](key, value)
 			if err != nil {
 				return o, err
 			}
-			o.envEntries = entries
+			o.environment.Env = entries
 		case "envFrom":
-			sources, err := decodeProcessEnvList[mcp.ImportSource](key, value)
+			sources, err := decodeProcessEnvList[processenv.ImportSource](key, value)
 			if err != nil {
 				return o, err
 			}
-			o.envFrom = sources
+			o.environment.EnvFrom = sources
 		default:
 			return o, fmt.Errorf("unknown process config %q", key)
 		}
@@ -89,9 +79,6 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 	if o.Scenario != "" && (!filepath.IsAbs(o.Scenario) || strings.ContainsRune(o.Scenario, 0)) {
 		return o, errors.New("synthetic scenario must be absolute")
 	}
-	if o.EnvPolicy != "inherit" && o.EnvPolicy != "replace" {
-		return o, errors.New("envPolicy must be inherit or replace")
-	}
 	if o.ContextSampling != "" && o.ContextSampling != ContextSamplingDisabled {
 		return o, errors.New("contextSampling must be disabled when set")
 	}
@@ -100,13 +87,8 @@ func ParseProcessConfig(config Config) (ProcessConfig, error) {
 			return o, errors.New("invalid process argument")
 		}
 	}
-	if err := o.validateEnvironment(); err != nil {
+	if err := o.environment.Validate(); err != nil {
 		return o, err
-	}
-	for _, entry := range o.envEntries {
-		if entry.Value != nil {
-			o.Env[entry.Name] = *entry.Value
-		}
 	}
 	return o, nil
 }
@@ -128,45 +110,11 @@ func (o ProcessConfig) ResolveExecutable(command string) (string, error) {
 	return path, nil
 }
 
-// Environment explicitly merges overrides instead of accidentally replacing PATH,
-// HOME and other required inherited variables when adding a single setting.
-func (o ProcessConfig) Environment(provider string) []string {
-	values := map[string]string{}
-	if o.EnvPolicy == "inherit" {
-		for _, entry := range os.Environ() {
-			k, v, _ := strings.Cut(entry, "=")
-			// Daemon export configuration can contain Collector credentials.
-			// A Runtime can supply its own OpenTelemetry settings explicitly.
-			if strings.HasPrefix(k, "OTEL_") {
-				continue
-			}
-			values[k] = v
-		}
-	}
-	maps.Copy(values, o.Env)
+// LaunchEnvironment adds the synthetic peer selector to the SDK snapshot.
+func (o ProcessConfig) LaunchEnvironment(snapshot processenv.Snapshot, provider string) processenv.Declaration {
+	env := snapshot.Declaration()
 	if o.Scenario != "" {
-		values[strings.ToUpper(provider)+"_MOCK_SCENARIO"] = o.Scenario
+		env = env.WithOverrides(strings.ToUpper(provider) + "_MOCK_SCENARIO=" + o.Scenario)
 	}
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	result := make([]string, 0, len(keys))
-	for _, key := range keys {
-		result = append(result, key+"="+values[key])
-	}
-	return result
-}
-
-// LookupEnv resolves a value from the same environment that Environment
-// passes to the provider process. Explicit overrides take precedence.
-func (o ProcessConfig) LookupEnv(key string) (string, bool) {
-	if value, ok := o.Env[key]; ok {
-		return value, true
-	}
-	if o.EnvPolicy != "inherit" || strings.HasPrefix(key, "OTEL_") {
-		return "", false
-	}
-	return os.LookupEnv(key)
+	return env
 }

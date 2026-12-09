@@ -2,6 +2,8 @@
 
 ## 2026-12-09
 
+- [Runtime 环境声明](modules/runtime/design.md#配置与恢复)交由 SDK 解析，Claude 和 Codex 使用 SDK 的完整 `Env` 快照。不再支持 `envPolicy`，读取既有记录时忽略旧键。
+
 - [Runtime 原生环境](modules/runtime/design.md#配置与恢复)决定 Codex 和 Claude 的历史来源。Claude [加载历史](modules/service/load.md)不再要求显式 `CLAUDE_CONFIG_DIR`。恢复材料缺失只根据 SDK 的结构化证据判定。
 
 ## 2026-12-07

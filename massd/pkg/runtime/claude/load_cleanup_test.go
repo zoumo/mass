@@ -83,8 +83,8 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 				require.NoError(t, os.WriteFile(recoveryDir, []byte("blocks recovery directory creation"), 0o600))
 			}
 			created, err := (Factory{RecoveryDir: recoveryDir}).New("agent", runtime.Config{
-				"executable": filepath.Join(cwd, "unused-synthetic-peer"), "envPolicy": "replace",
-				"env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
+				"executable": filepath.Join(cwd, "unused-synthetic-peer"),
+				"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
 			})
 			require.NoError(t, err)
 			driver := created.(*Driver)
