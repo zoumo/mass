@@ -1,0 +1,32 @@
+massd/tests/performance/discover.go
+  h_23989114018fcb 1-413
+massd/tests/performance/discover_trial.go
+  h_23989114018fcb 1-354
+massd/tests/performance/duplex.go
+  h_23989114018fcb 43-46,88-90,109,153,191-193,213,263,438-440,445,460
+massd/tests/performance/duplex_history.go
+  h_23989114018fcb 154,157,162,166,170,178,183
+massd/tests/performance/main.go
+  h_23989114018fcb 29-50,60-73,120,141,148-149,169-187
+massd/tests/performance/measure.go
+  h_23989114018fcb 191-197
+massd/tests/performance/peer.go
+  h_23989114018fcb 27-29,73-75,101-105,150,212-216
+massd/tests/performance/prompt.go
+  h_23989114018fcb 538-540
+massd/tests/performance/prompt_peer.go
+  h_23989114018fcb 28-34,48,103,124-125,127-128,146-158,165-166,174-177,181-184,186
+massd/tests/performance/run.go
+  h_23989114018fcb 56-60,138-140,154-158,176-178,204-209,265-266,458,461,488-502,571,579-585,588,601-621,639-643,672,736,788,798,802,818,824-830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a3836d5cf1a05e2e25fae02ac5a7860433f618b",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
