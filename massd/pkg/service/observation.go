@@ -8,6 +8,8 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -43,7 +45,7 @@ func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exi
 	log.Info("Native process exited", "stage", "process_wait")
 	<-attempt.done
 	if attempt.err != nil {
-		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closeFailureReason(attempt.err))
+		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closetrace.Outcome(attempt.err))
 	} else {
 		log.Info("Native process exit settled", "stage", "runtime_stop")
 	}
@@ -94,7 +96,7 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 	if err == nil {
 		log.Info("Native process exit settled", "stage", "session_release")
 	} else if !errors.Is(err, errSessionOperationGuardRejected) {
-		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closeFailureReason(err))
+		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closetrace.Outcome(err))
 	}
 }
 

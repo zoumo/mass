@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,6 +39,64 @@ func TestRouterPreparationReconcilesLostCreate(t *testing.T) {
 	boundary.Driver.Mu.Lock()
 	defer boundary.Driver.Mu.Unlock()
 	require.Equal(t, 1, boundary.Driver.Opens)
+}
+
+func TestRouterClosingSettlesAndResumesSameBinding(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	boundary.Driver.CloseGate = gate
+	boundary.Driver.AllowResume = true
+	fixture, _ := corefixture.EventFixture(t, boundary.URL)
+	process := fixture.Start()
+	original := corefixture.WaitBinding(t, process, "router", "", "ready")
+	delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("before-closing"))
+	corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
+	ref := resource.SessionRef{SessionID: original.SessionID}
+	type result struct {
+		session resource.Session
+		err     error
+	}
+	done := make(chan result, 1)
+	go func() {
+		closed, err := boundary.Svc.CloseSession(t.Context(), ref)
+		done <- result{closed, err}
+	}()
+	require.Eventually(t, func() bool {
+		current, err := boundary.Svc.GetSession(ref)
+		return err == nil && current.Status.State == "closing"
+	}, time.Second, time.Millisecond)
+	waiting := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("during-closing"))
+	require.Eventually(t, func() bool {
+		current := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
+		return current.State == "pending" && current.LastError == "session_prepare_readiness_unavailable"
+	}, 10*time.Second, 25*time.Millisecond)
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "pending")
+	release()
+	select {
+	case closed := <-done:
+		require.NoError(t, closed.err)
+		require.EqualValues(t, "offline", closed.session.Status.State)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Router close did not settle")
+	}
+	corefixture.WaitRouteStatus(t, process, waiting.EventID, "sent")
+	ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, original.ID, ready.ID)
+	require.Equal(t, original.Generation, ready.Generation)
+	require.Equal(t, original.SessionID, ready.SessionID)
+	require.Equal(t, original.SessionUID, ready.SessionUID)
+	require.Len(t, corefixture.Bindings(t, process), 1)
+	boundary.Driver.Mu.Lock()
+	defer boundary.Driver.Mu.Unlock()
+	for _, eventID := range []string{delivered.EventID, waiting.EventID} {
+		count := 0
+		for _, input := range boundary.Driver.Inputs[original.SessionID] {
+			count += strings.Count(input.Content[0].Text.Text, `"event_id":"`+eventID+`"`)
+		}
+		require.Equal(t, 1, count, "deliveries for %s", eventID)
+	}
 }
 
 func TestRouterPreparationRetriesUnavailableResume(t *testing.T) {

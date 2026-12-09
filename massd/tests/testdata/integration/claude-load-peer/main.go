@@ -125,7 +125,9 @@ func main() {
 					observed = "22222222-2222-4222-8222-222222222222"
 				}
 				send(map[string]any{"type": "system", "subtype": "init", "session_id": observed, "cwd": cwd, "claude_code_version": clipeer.VersionNumber})
-				send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": observed, "state": "idle"})
+				if os.Getenv("LOAD_MODE") != "no-startup-idle" {
+					send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": observed, "state": "idle"})
+				}
 			case "interrupt":
 				result()
 			}

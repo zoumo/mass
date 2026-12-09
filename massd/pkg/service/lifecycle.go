@@ -8,6 +8,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
+	"github.com/zoumo/mass/massd/internal/streamend"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -176,21 +178,25 @@ type releasedLaneSettlement struct {
 }
 
 func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *lane, settlement releasedLaneSettlement) (resource.Session, error) {
-	if err := s.drainLane(ctx, l); err != nil {
+	finish := closetrace.Start(ctx, "service_drain")
+	err := s.drainLane(ctx, l)
+	if err == nil && settlement.requirePublication {
+		s.mu.Lock()
+		err = errors.Join(l.publicationErr, run.streamErr)
+		s.mu.Unlock()
+	}
+	finish(err)
+	if err != nil {
 		return resource.Session{}, err
 	}
-	if settlement.requirePublication {
-		s.mu.Lock()
-		publicationErr := l.publicationErr
-		s.mu.Unlock()
-		if publicationErr != nil {
-			return resource.Session{}, publicationErr
-		}
-	}
-	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
-		offlineStatus(r)
-		r.Status.Reason = settlement.reason
+	finish = closetrace.Start(ctx, "offline_commit")
+	closed, err := streamend.WhileOpen(run.stream, func() (resource.Session, error) {
+		return s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+			offlineStatus(r)
+			r.Status.Reason = settlement.reason
+		})
 	})
+	finish(err)
 	if err != nil {
 		return resource.Session{}, err
 	}
@@ -214,9 +220,11 @@ func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.Sessi
 // abandon only their wait. Failed attempts retain stopping and can be explicitly
 // settled by a later call without replacing the Driver.
 type runtimeStop struct {
-	done  chan struct{}
-	value resource.Runtime
-	err   error
+	done             chan struct{}
+	value            resource.Runtime
+	err              error
+	ownsSessions     bool
+	settlingDelivery bool
 }
 
 func (run *runBinding) stopInProgressLocked() bool {
@@ -306,7 +314,12 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	for _, cancel := range cancels {
 		cancel()
 	}
-	if err := waitAdmission(ctx, &run.admission); err != nil {
+	defer func() {
+		s.mu.Lock()
+		run.stop.settlingDelivery = false
+		s.mu.Unlock()
+	}()
+	if err := s.claimStopSessions(ctx, run); err != nil {
 		return r, err
 	}
 	if run.drained {
@@ -349,12 +362,11 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		}
 	}
 	s.mu.Lock()
-	if len(run.pending) != 0 || run.blocked != nil {
+	retained := run.blocked
+	if len(run.pending) != 0 || retained != nil && (!run.stop.settlingDelivery || !retained.ownedBy(run.lanes[retained.entry.item.Route().SessionID])) {
 		s.mu.Unlock()
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
 	}
-	s.mu.Unlock()
-	s.mu.Lock()
 	lanes := make(map[string]*lane, len(run.lanes))
 	for id, l := range run.lanes {
 		l.closing = true
@@ -424,8 +436,15 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		}
 		run.driverStopped = true
 	}
+	s.mu.Lock()
+	run.stop.settlingDelivery = false
+	readerDone := run.readerDone
+	if readerDone == nil {
+		readerDone = run.done
+	}
+	s.mu.Unlock()
 	select {
-	case <-run.done:
+	case <-readerDone:
 	case <-ctx.Done():
 		return r, ctx.Err()
 	}
@@ -663,8 +682,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Unlock()
 		return resource.SessionResumed{Session: r}, resumeRuntimeUnavailable()
 	}
-	if run.err != nil {
-		err := run.err
+	if err := run.admissionError(); err != nil {
 		s.mu.Unlock()
 		return resource.SessionResumed{Session: r}, upstreamResumeError(err)
 	}
@@ -829,6 +847,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	l.source = native.Source
 	l.nativeClosed = false
+	l.overloaded = false
 	l.closing = false
 	l.releasing = false
 	l.processExited = false
@@ -941,7 +960,7 @@ func (s *Service) controlWork(ctx context.Context, r resource.Session, opts sess
 		available = false
 	}
 	if !opts.canceling {
-		available = available && !s.closing && !run.stopping && run.err == nil && l.err == nil && !l.closing
+		available = available && !s.closing && !run.stopping && run.admissionError() == nil && l.err == nil && !l.closing
 	}
 	if !available {
 		s.mu.Unlock()
@@ -1165,18 +1184,50 @@ func lockOperation(ctx context.Context, op *sync.Mutex) error {
 	}
 }
 
-func waitAdmission(ctx context.Context, gate *sync.RWMutex) error {
+func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error {
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if gate.TryLock() {
-			gate.Unlock()
+		claimed := run.admission.TryLock()
+		s.mu.Lock()
+		s.resumeStopOpeningDeliveryLocked(ctx, run)
+		if claimed {
+			run.stop.ownsSessions = true
+			run.stop.settlingDelivery = run.stop.settlingDelivery || run.blocked == nil && !run.driverStopped
+		}
+		s.mu.Unlock()
+		if claimed {
+			run.admission.Unlock()
 			return nil
 		}
 		select {
 		case <-ctx.Done():
 			return fmtUnknown(ctx.Err())
 		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Service) resumeStopOpeningDeliveryLocked(ctx context.Context, run *runBinding) {
+	retained := run.blocked
+	if retained == nil || run.stop.settlingDelivery || run.driverStopped || run.err != nil {
+		return
+	}
+	owner := retained.destination(run)
+	if !retained.ownedBy(owner) || run.lanes[owner.session.Status.SessionID] != owner {
+		return
+	}
+	for _, op := range run.pending {
+		if op.cancel == nil || op.restoring {
+			continue
+		}
+		select {
+		case <-op.done:
+			continue
+		default:
+			run.stop.settlingDelivery = true
+			s.tryHandoffLocked(ctx, run, retained, owner)
+			return
 		}
 	}
 }

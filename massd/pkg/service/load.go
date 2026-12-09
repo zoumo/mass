@@ -83,7 +83,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	s.mu.Lock()
 	address := runtime.Address{Namespace: m.Namespace, SessionName: m.Name}
 	key := addressKey(address)
-	if s.closing || run.stopping || run.err != nil || !run.started || run.pending[key] != nil || len(run.lanes)+len(run.pending) >= queueCapacity {
+	if s.closing || run.stopping || run.admissionError() != nil || !run.started || run.pending[key] != nil || len(run.lanes)+len(run.pending) >= queueCapacity {
 		s.mu.Unlock()
 		return resource.SessionLoadAccepted{}, runtime.FailedPrecondition("runtime unavailable")
 	}
@@ -299,7 +299,7 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			h.status.NativeCompleted = true
 			if h.status.Error == nil {
 				s.mu.Lock()
-				healthy := run.err == nil && l.err == nil && !l.closing && !l.releasing && !run.stopping
+				healthy := run.admissionError() == nil && l.err == nil && !l.closing && !l.releasing && !run.stopping
 				s.mu.Unlock()
 				if !healthy {
 					err = runtime.FailedPrecondition("recovered binding unhealthy")
