@@ -76,14 +76,18 @@ func event(id, text string) map[string]any {
 
 func triggerStart(t *testing.T, endpoint, input, mode string, options ...func(*dwsConfig)) (*triggertest.Process, string) {
 	t.Helper()
-	c := dwsConfig{SelfChat: &selfChatConfig{Match: allTextRules()}, DatabasePath: dwsStatePath(t.TempDir())}
+	c := dwsConfig{
+		SelfChat:     &selfChatConfig{Match: allTextRules()},
+		DatabasePath: dwsStatePath(t.TempDir()),
+		FixtureToken: triggertest.Token,
+	}
 	for _, option := range options {
 		option(&c)
 	}
 	path := configFile(t, c)
 	pid := filepath.Join(t.TempDir(), "consumer.pid")
 	p := triggertest.Start(t, triggerBinary, []string{"triggers", "dws", "serve", "--config", path}, []string{
-		dwsFixturePath(t), "SUPERAGENT_CORE_ENDPOINT=" + endpoint, "SUPERAGENT_TRIGGER_TOKEN=" + triggertest.Token, "DWS_FIXTURE_INPUT=" + input, "DWS_FIXTURE_MODE=" + mode, "DWS_FIXTURE_PID=" + pid,
+		dwsFixturePath(t), "SUPERAGENT_CORE_ENDPOINT=" + endpoint, "SUPERAGENT_TRIGGER_TOKEN=" + c.FixtureToken, "DWS_FIXTURE_INPUT=" + input, "DWS_FIXTURE_MODE=" + mode, "DWS_FIXTURE_PID=" + pid,
 		// The four sequential CLI preflight probes need no race-runtime exit delay.
 		"GORACE=" + os.Getenv("GORACE") + " atexit_sleep_ms=0",
 	})
