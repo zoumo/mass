@@ -341,11 +341,24 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
 	}
 	lanes := make(map[string]*lane, len(run.lanes))
+	deliveryOwners := make(map[*lane]struct{}, len(run.lanes)+len(run.retired))
 	for id, l := range run.lanes {
 		l.closing = true
 		stopIdleTimerLocked(l)
 		s.clearContextBindingLocked(l)
 		lanes[id] = l
+		deliveryOwners[l] = struct{}{}
+	}
+	// A resumed lane can appear in both indexes. Snapshot them together,
+	// keeping one queue owner for each lane until the stream ends.
+	retired := make([]*lane, 0, len(run.retired))
+	for _, l := range run.retired {
+		if _, exists := deliveryOwners[l]; exists {
+			continue
+		}
+		deliveryOwners[l] = struct{}{}
+		retired = append(retired, l)
+		s.clearContextBindingLocked(l)
 	}
 	s.mu.Unlock()
 	for id, l := range lanes {
@@ -383,19 +396,6 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 			return r, err
 		}
 	}
-	// Retired delivery owners still carry accepted facts. Admission is sealed,
-	// so this unique lane set is stable through both pre-release and EOF drains.
-	s.mu.Lock()
-	retired := make([]*lane, 0, len(run.retired))
-	seen := map[*lane]bool{}
-	for _, l := range run.retired {
-		if !seen[l] && run.lanes[l.session.Status.SessionID] != l {
-			retired = append(retired, l)
-			seen[l] = true
-			s.clearContextBindingLocked(l)
-		}
-	}
-	s.mu.Unlock()
 	for _, l := range retired {
 		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
@@ -450,20 +450,14 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		return r, err
 	}
 	s.mu.Lock()
-	for _, l := range lanes {
-		close(l.queue)
-	}
-	for _, l := range retired {
+	for l := range deliveryOwners {
 		close(l.queue)
 	}
 	run.drained = true
 	s.registry.Remove(name)
 	delete(s.runs, name)
 	s.mu.Unlock()
-	for _, l := range lanes {
-		<-l.done
-	}
-	for _, l := range retired {
+	for l := range deliveryOwners {
 		<-l.done
 	}
 	return r, nil
