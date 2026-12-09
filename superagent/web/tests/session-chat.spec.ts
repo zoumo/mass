@@ -459,62 +459,145 @@ test('Workspace retains its history checkpoint while the binding refresh is temp
   await refresh.click()
   await failure
   await expect(detail.getByText('不可查看 · 无法确认 Session 绑定')).toBeVisible()
-  expect(await streamCount(page)).toBe(2)
+  expect(await streamCount(page)).toBe(1)
   expect(commands).toEqual([])
 })
 
-test('An older page keeps the expanded activity step anchored when it restores the turn prompt', async ({ page }) => {
-  const id = 'split-turn'
-  const release = Promise.withResolvers<void>()
-  const toolCall = (number: number, toolID: string, title: string) => ({
-    ...message(id, number), type: 'agent.tool_call', payload: { id: toolID, title },
+for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
+  test(`A temporary binding failure preserves the Session's ${scenario}`, async ({ page }) => {
+    const id = 'binding-control-recovery'
+    const releaseReceipt = Promise.withResolvers<void>()
+    let bindingStatus = 200
+    const sendEvent = await mockSessionStream(page)
+    await mockSavedHistory(page, id, [message(id, 1)])
+    await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({
+      status: bindingStatus,
+      json: {
+        id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
+        sessionId: id, sessionUid: id, state: 'ready', current: true,
+      },
+    }))
+    const commands: unknown[] = []
+    await page.route(`**/apis/core/v1/session-bindings/${id}/chat`, async route => {
+      const command = route.request().postDataJSON()
+      commands.push(command)
+      if (command.action === 'prompt') await releaseReceipt.promise
+      await route.fulfill({ json: { result: 'applied_new_work' } })
+    })
+    await page.goto(`/console/sessions?id=${id}`)
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    await expectMessageIDs(page, id, 1, 1)
+    const refresh = page.getByRole('button', { name: '刷新', exact: true })
+    const confirming = page.getByText(/正在重新确认 Session 绑定/)
+    const send = page.getByRole('button', { name: '发送' })
+    const composer = page.getByRole('textbox', { name: '消息' })
+    const approve = page.getByRole('button', { name: 'Approve once' })
+    const draft = 'Original prompt'
+    if (scenario === 'pending interaction') {
+      await sendEvent({
+        ...message(id, 2), type: 'session.interaction_requested',
+        payload: { interaction: 'approval', blocking: true, request: {
+          kind: 'permission', title: 'Pending approval', options: [{ optionId: 'allow', name: 'Approve once' }],
+        } },
+      })
+      await expect(approve).toBeEnabled()
+    } else {
+      await composer.fill(draft)
+      await send.click()
+      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft }])
+    }
+    try {
+      bindingStatus = 503
+      await refresh.click()
+      await expect(confirming).toBeVisible()
+      await expect(scenario === 'pending interaction' ? approve : send).toBeDisabled()
+      bindingStatus = 200
+      await refresh.click()
+      await expect(confirming).toHaveCount(0)
+      if (scenario === 'pending interaction') {
+        await expect(approve).toBeEnabled()
+        await approve.click()
+        await expect.poll(() => commands.slice()).toEqual([
+          { action: 'answer', interaction: 'approval', answer: { outcome: 'selected', optionId: 'allow' } },
+        ])
+      } else {
+        await expect(send).toBeDisabled()
+        await expect(composer).toHaveValue(draft)
+        await composer.press('Enter')
+        releaseReceipt.resolve()
+        await expect(composer).toHaveValue('')
+        await page.getByLabel('Session 详情', { exact: true }).click()
+        await page.getByText('最近回执 · 发送', { exact: true }).click()
+        await expect(page.getByText('已接纳为新一轮工作', { exact: true })).toBeVisible()
+        expect(commands).toEqual([{ action: 'prompt', text: draft }])
+      }
+      expect(await streamCount(page)).toBe(1)
+    } finally {
+      releaseReceipt.resolve()
+    }
   })
-  const result = {
-    ...message(id, 4), type: 'agent.tool_result',
-    payload: { id: 'visible-tool', title: 'Visible tool', content: [{ type: 'text', text: 'Visible tool result' }] },
-  }
-  await mockIssueBinding(page, id)
-  await mockSessionStream(page)
-  await page.route(historyPath(id), async route => {
-    const [order, cursor] = historyParameters(route.request().url())
-    if (order === 'asc') return route.fulfill({ json: { events: [], resumeAfter: 'checkpoint-20' } })
-    if (!cursor) return route.fulfill({ json: {
-      events: [result, ...messages(id, 5, 20)].reverse(), next: 'older-page', resumeAfter: 'checkpoint-20',
-    } })
-    expect(cursor).toBe('older-page')
-    await release.promise
-    return route.fulfill({ json: {
-      events: [toolCall(3, 'visible-tool', 'Visible tool'), toolCall(2, 'earlier-tool', 'Earlier tool'), message(id, 1)],
-    } })
-  })
+}
 
-  await page.goto(`/console/?chat=issue&id=${id}`)
-  const more = page.getByRole('button', { name: '加载更早记录' })
-  const activity = page.locator('.sc-activity')
-  await activity.locator(':scope > summary').click()
-  const step = activity.locator('.sc-step').filter({ hasText: 'Visible tool result' })
-  const anchor = step.locator(':scope > summary')
-  await anchor.click()
-  await expect(step.getByText('Visible tool result', { exact: true })).toBeVisible()
-  await more.click()
-  await expect(more).toBeDisabled()
-  await anchor.evaluate(row => {
-    const view = row.closest('.sc-viewport')!
-    view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top + 8
-    view.dispatchEvent(new Event('scroll'))
-  })
-  const anchorOffset = () => anchor.evaluate(row => row.getBoundingClientRect().top - row.closest('.sc-viewport')!.getBoundingClientRect().top)
-  const before = await anchorOffset()
-  expect(Math.abs(before + 8)).toBeLessThan(2)
+for (const visible of ['step heading', 'tool result'] as const) {
+  test(`An older page keeps the expanded ${visible} anchored when it restores the turn prompt`, async ({ page }) => {
+    const id = 'split-turn'
+    const release = Promise.withResolvers<void>()
+    const toolCall = (number: number, toolID: string, title: string) => ({
+      ...message(id, number), type: 'agent.tool_call', payload: {
+        id: toolID, title, ...(toolID === 'visible-tool' && { rawInput: { query: 'input restored above the result' } }),
+      },
+    })
+    const output = ['Visible tool result', ...Array(90).fill('A line within the result')].join('\n')
+    const result = {
+      ...message(id, 4), type: 'agent.tool_result',
+      payload: { id: 'visible-tool', title: 'Visible tool', content: [{ type: 'text', text: output }] },
+    }
+    await mockIssueBinding(page, id)
+    await mockSessionStream(page)
+    await page.route(historyPath(id), async route => {
+      const [order, cursor] = historyParameters(route.request().url())
+      if (order === 'asc') return route.fulfill({ json: { events: [], resumeAfter: 'checkpoint-20' } })
+      if (!cursor) return route.fulfill({ json: {
+        events: [result, ...messages(id, 5, 20)].reverse(), next: 'older-page', resumeAfter: 'checkpoint-20',
+      } })
+      expect(cursor).toBe('older-page')
+      await release.promise
+      return route.fulfill({ json: {
+        events: [toolCall(3, 'visible-tool', 'Visible tool'), toolCall(2, 'earlier-tool', 'Earlier tool'), message(id, 1)],
+      } })
+    })
 
-  release.resolve()
-  await expect(page.getByText(`${id} message 1`, { exact: true })).toBeVisible()
-  await expect(activity.locator(':scope > summary')).toContainText('2 次工具调用')
-  await expect(activity).toHaveJSProperty('open', true)
-  await expect(step).toHaveJSProperty('open', true)
-  await expect(step.getByText('Visible tool result', { exact: true })).toBeVisible()
-  expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
-})
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    const more = page.getByRole('button', { name: '加载更早记录' })
+    const activity = page.locator('.sc-activity')
+    await activity.locator(':scope > summary').click()
+    const step = activity.locator('.sc-step').filter({ hasText: 'Visible tool result' })
+    const heading = step.locator(':scope > summary')
+    const outputText = step.getByText(/^Visible tool result/)
+    const anchor = visible === 'step heading' ? heading : outputText
+    const inset = visible === 'step heading' ? 8 : 70
+    await heading.click()
+    await expect(outputText).toBeVisible()
+    await more.click()
+    await expect(more).toBeDisabled()
+    await anchor.evaluate((row, inset) => {
+      const view = row.closest('.sc-viewport')!
+      view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top + inset
+      view.dispatchEvent(new Event('scroll'))
+    }, inset)
+    const anchorOffset = () => anchor.evaluate(row => row.getBoundingClientRect().top - row.closest('.sc-viewport')!.getBoundingClientRect().top)
+    const before = await anchorOffset()
+    expect(Math.abs(before + inset)).toBeLessThan(2)
+
+    release.resolve()
+    await expect(page.getByText(`${id} message 1`, { exact: true })).toBeVisible()
+    await expect(activity.locator(':scope > summary')).toContainText('2 次工具调用')
+    await expect(activity).toHaveJSProperty('open', true)
+    await expect(step).toHaveJSProperty('open', true)
+    await expect(outputText).toBeVisible()
+    expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
+  })
+}
 
 test('A late history response for the previous binding cannot write into the selected Session', async ({ page }) => {
   const release = Promise.withResolvers<void>()

@@ -232,7 +232,7 @@ function toolActivity(group: SessionEvent[]) {
     {chunks.length > 0 && <div className="sc-tool-section"><small>工具增量</small>
       <div className="sc-tool-log"><Content appendText value={chunks.flatMap(row => list(row.payload.content))}/></div>
     </div>}
-    {result && <div className="sc-tool-section"><small>结果</small><Content value={tool.content}/><pre>{json(tool.rawOutput)}</pre>
+    {result && <div className="sc-tool-section" data-history-result={result.eventId}><small>结果</small><Content value={tool.content}/><pre>{json(tool.rawOutput)}</pre>
       {tool.exitCode != null && <span className="sc-event-chip">退出码 {String(tool.exitCode)}</span>}
       {!!tool.output && <details><summary>输出保留情况</summary><pre>{json(tool.output)}</pre></details>}
     </div>}

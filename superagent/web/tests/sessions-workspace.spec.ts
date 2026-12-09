@@ -249,11 +249,37 @@ test('An archived binding retains its verified transcript without subscribing or
   await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
   await page.clock.fastForward(10_000)
   expect(browserCalls.some(call => /\/(?:chat|live)\b/.test(call) || !call.startsWith('GET '))).toBeFalsy()
-  expect(historyOrders).toEqual(['desc'])
+  expect(historyOrders).toEqual(['desc', 'desc'])
   const after = await rpcCounts(request)
   for (const method of ['session.subscribe', 'session.create', 'session.resume', 'session.prompt', 'session.cancel', 'session.answer', 'session.load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
+})
+
+test('Archive recovery clears the transcript when Core rejects its ownership', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
+  let unavailable = false
+  let identityLost = false
+  await page.route(`**${bindingPath(archived.id)}?view=workspace`, route =>
+    unavailable ? route.fulfill({ status: 503 }) : route.continue())
+  await page.route(`**${bindingPath(archived.id)}/history?*`, route => identityLost
+    ? route.fulfill({ status: 503, json: { error: { retryable: false } } })
+    : route.continue())
+  await page.goto(sessionHref(archived.id))
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const detail = page.getByRole('region', { name: '所选 Session' })
+  const transcript = detail.getByText('Stored before the Ticket was archived')
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  await expect(transcript).toBeVisible()
+  unavailable = true
+  await refresh.click()
+  await expect(detail.getByText(/正在重新确认 Session 绑定/)).toBeVisible()
+  await expect(transcript).toBeVisible()
+  identityLost = true
+  unavailable = false
+  await refresh.click()
+  await expect(detail.getByRole('alert')).toContainText('无法确认此绑定的 Session 历史')
+  await expect(transcript).toHaveCount(0)
 })
 
 test('Reused MASS history does not appear on the old binding after refresh, back or forward', async ({ page, request }) => {

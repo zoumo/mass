@@ -133,17 +133,20 @@ type Client = ReturnType<typeof liveSession> | ReturnType<typeof readOnlySession
 type Demo = ReturnType<typeof demoSession>
 type Action = 'prompt' | 'cancel' | 'answer'
 type Receipt = { action: Action; value: unknown; failed?: boolean; draft?: string }
-type HistoryRow = { id: string; activity: boolean }
+type HistoryRow = { id: string; kind: 'event' | 'activity' | 'tool-result' }
 type PrependView = { expanded: HistoryRow[]; anchor?: { row: HistoryRow; offset: number } }
 
-const historyRow = (element: HTMLElement): HistoryRow => ({
-  id: element.dataset.eventId!, activity: element.hasAttribute('data-activity-anchor'),
-})
+function historyRow(element: HTMLElement): HistoryRow {
+  if (element.dataset.historyResult) return { id: element.dataset.historyResult, kind: 'tool-result' }
+  return { id: element.dataset.eventId!, kind: element.hasAttribute('data-activity-anchor') ? 'activity' : 'event' }
+}
 
-function findHistoryRow(view: HTMLElement, { id, activity }: HistoryRow) {
+function findHistoryRow(view: HTMLElement, { id, kind }: HistoryRow) {
   const escaped = CSS.escape(id)
-  const kind = activity ? '[data-activity-anchor]' : ':not([data-activity-anchor])'
-  return view.querySelector(`[data-event-id="${escaped}"]${kind}`) || view.querySelector(`[data-event-ids~="${escaped}"]${kind}`)
+  if (kind === 'tool-result') return view.querySelector(`[data-history-result="${escaped}"]`)
+  const activity = kind === 'activity' ? '[data-activity-anchor]' : ':not([data-activity-anchor])'
+  return view.querySelector(`[data-event-id="${escaped}"]${activity}`) ||
+    view.querySelector(`[data-event-ids~="${escaped}"]${activity}`)
 }
 
 const receiptLabels: Record<string, string> = {
@@ -186,7 +189,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const follow = useRef(true)
   const locks = useRef(new Set<string>())
   const historyProgress = useRef<{ resumeAfter?: string }>(undefined)
+  const verification = useRef<{ verified: boolean; resume?: () => void }>({ verified })
   const olderReading = useRef(false)
+  const suspended = !verified && readOnly
   const events = mergeEvents(history, live)
   const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
@@ -228,7 +233,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       const node = viewport.current
       if (node) {
         const { top, bottom } = node.getBoundingClientRect()
-        const rows = Array.from(node.querySelectorAll<HTMLElement>('[data-event-id]'))
+        const rows = Array.from(node.querySelectorAll<HTMLElement>('[data-event-id], [data-history-result]'))
         const first = !follow.current && (rows.find(row => {
           const rect = row.getBoundingClientRect()
           return rect.height > 0 && rect.bottom > top && rect.top < bottom
@@ -258,9 +263,15 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     }
   }
 
+  useLayoutEffect(() => {
+    const recovered = verified && !verification.current.verified
+    verification.current.verified = verified
+    if (recovered) verification.current.resume?.()
+  }, [verified])
+
   useEffect(() => {
     setConnection('connecting')
-    if (!verified) return
+    if (suspended) return
     setReason('')
     setInitialWork('')
     setLive(previous => demo ? previous.filter(isPersistentEvent) : [])
@@ -292,29 +303,32 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     }
     function requestSync() {
       requested = true
-      if (canSync() && !syncing) void syncHistory()
+      if (canSync() && verification.current.verified && !syncing) void syncHistory()
     }
     const current = demo ? demoSession(binding, receive, end)
       : readOnly ? readOnlySession(binding, access === 'observe', receive, end, requestSync)
       : liveSession(binding, receive, end)
     client.current = current
+    if (!readOnly) verification.current.resume = requestSync
     async function syncHistory() {
       syncing = true
       try {
-        if (!historyProgress.current || demo) {
+        if (!historyProgress.current || demo || access === 'history') {
           setLoading(true)
           const page = await current.history('desc')
           if (!canSync()) return
           if (!demo && access !== 'history' && !page.resumeAfter) throw new Error('首屏没有补读游标')
-          setHistory(demo ? page.events : page.events.slice().reverse())
-          setNext(page.next)
-          setHistoryLoaded(true)
+          if (access !== 'history' || !historyProgress.current) {
+            setHistory(demo ? page.events : page.events.slice().reverse())
+            setNext(page.next)
+            setHistoryLoaded(true)
+          }
           setHistoryError('')
           setLoading(false)
           historyProgress.current = access === 'history' ? {} : { resumeAfter: page.resumeAfter }
         }
         if (demo || access === 'history') return
-        while (canSync() && requested) {
+        while (canSync() && verification.current.verified && requested) {
           requested = false
           let more: string | undefined
           do {
@@ -326,7 +340,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             historyProgress.current = { resumeAfter: page.resumeAfter }
             setHistoryError('')
             more = page.next
-          } while (more)
+          } while (more && verification.current.verified)
         }
       } catch (error) {
         if (!canSync()) return
@@ -357,11 +371,12 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       else end(error.message)
     })
     return () => {
+      verification.current.resume = undefined
       client.current = null
       current.close()
       window.clearInterval(poll)
     }
-  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo, access, verified])
+  }, [attempt, binding.id, binding.namespace, binding.name, binding.sessionId, binding.sessionUid, demo, access, readOnly, suspended])
 
   useLayoutEffect(() => {
     const node = viewport.current
@@ -483,7 +498,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       }}>
         <div className="sc-width sc-scroll-body">
           {raw && <div className="sc-stream-title"><h2>事件流</h2><span>{events.length} 条事件</span></div>}
-          {next && <div className="sc-history-more"><Button size="sm" variant="ghost" disabled={!verified || loadingOlder}
+          {next && <div className="sc-history-more"><Button size="sm" variant="ghost"
+            disabled={!verified || loadingOlder || (access === 'history' && (!ready || loading))}
             onClick={() => { if (client.current) void readOlder(client.current, next) }}><ChevronUp size={14}/> 加载更早记录</Button></div>}
           {(historyError || olderError) && <p className="sc-error" role="alert">{readOnly ? '不可查看 · ' : '历史读取失败 · '}{historyError || olderError}</p>}
           {events.length === 0 && (!readOnly || !historyError) && <div className="sc-empty">
