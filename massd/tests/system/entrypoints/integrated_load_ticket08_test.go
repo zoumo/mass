@@ -22,16 +22,12 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func ticket08Daemon(t *testing.T, expectedShutdown ...string) *entrypointSuite {
+func ticket08Daemon(t *testing.T) *entrypointSuite {
 	t.Helper()
 	s := new(entrypointSuite)
 	s.SetT(t)
 	s.prepareDaemon("listen: 127.0.0.1:0\n", 40*time.Second)
-	var shutdownError string
-	if len(expectedShutdown) != 0 {
-		shutdownError = expectedShutdown[0]
-	}
-	s.startDaemon(shutdownError)
+	s.startDaemon("")
 	return s
 }
 

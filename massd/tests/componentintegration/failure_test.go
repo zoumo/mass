@@ -33,12 +33,11 @@ import (
 
 type failureSuite struct {
 	suite.Suite
-	st      *massdtest.FileStores
-	meta    metastore.MetaStore
-	svc     *service.Service
-	reg     *runtime.Registry
-	unknown bool
-	work    string
+	st   *massdtest.FileStores
+	meta metastore.MetaStore
+	svc  *service.Service
+	reg  *runtime.Registry
+	work string
 }
 
 func TestFailureSuite(t *testing.T) { suite.Run(t, new(failureSuite)) }
@@ -51,17 +50,11 @@ func (s *failureSuite) SetupTest() {
 	s.reg = runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}})
 	s.meta = s.st.Meta
 	s.svc = nil
-	s.unknown = false
 }
 
 func (s *failureSuite) TearDownTest() {
 	if s.svc != nil {
-		err := s.svc.Shutdown(fixture.Context(s.T()))
-		if s.unknown {
-			s.Require().Error(err)
-		} else {
-			s.Require().NoError(err)
-		}
+		s.Require().NoError(s.svc.Shutdown(fixture.Context(s.T())))
 	}
 	s.Require().NoError(s.st.Close())
 }
@@ -142,68 +135,39 @@ func (s *failureSuite) TestCodexCancelReceipt() { s.cancel("codex") }
 
 func (s *failureSuite) TestClaudeCancelReceipt() { s.cancel("claude") }
 
-func requireObservationLost(t *testing.T, svc *service.Service, ref resource.SessionRef) {
+func requireReleasedAfterExit(t *testing.T, svc *service.Service, ref resource.SessionRef, runtimeName, runtimeState string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		session, err := svc.GetSession(ref)
-		return err == nil && session.Status.State == events.Unknown && session.Status.Reason == "session_observation_lost"
+		if err != nil || session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased {
+			return false
+		}
+		instance, err := svc.GetRuntime(runtimeName)
+		return err == nil && instance.Status.State == runtimeState
 	}, 10*time.Second, 10*time.Millisecond)
 }
 
 func (s *failureSuite) disconnect(kind string) {
 	s.start(kind, "disconnect", s.st.Events)
-	s.unknown = true
 	ref := s.open("demo")
 	sub, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)
 	defer sub.Close()
 	receipt := s.input(ref)
-	s.Equal(runtime.Bool(true), receipt.Acceptance.Sent)
 	s.until(sub, events.Running)
-	requireObservationLost(s.T(), s.svc, ref)
-	// The returned ACK/write evidence is independent of subsequent observation loss.
+	state := "running"
+	if kind == "codex" {
+		state = "stopped"
+	}
+	requireReleasedAfterExit(s.T(), s.svc, ref, "agent", state)
 	s.Equal(runtime.Bool(true), receipt.Acceptance.Sent)
 	if kind == "codex" {
 		s.Equal(runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	}
 	_, err = s.svc.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must not resend")}})
-	s.Require().Error(err)
-	_, err = s.svc.StopRuntime(fixture.Context(s.T()), "agent")
-	if kind == "claude" {
-		s.Require().NoError(err)
-		s.unknown = false
-		stopped, err := s.svc.GetRuntime("agent")
-		s.Require().NoError(err)
-		s.Equal("stopped", stopped.Status.State)
-		closed, err := s.svc.GetSession(ref)
-		s.Require().NoError(err)
-		s.Equal(events.SessionState("offline"), closed.Status.State)
-		s.Equal(resource.SessionReasonOwnerReleased, closed.Status.Reason)
-		return
-	}
-	s.Require().Error(err)
-	r, err := s.svc.GetRuntime("agent")
-	s.Require().NoError(err)
-	s.Equal("stopping", r.Status.State)
-	_, err = s.svc.StartRuntime(fixture.Context(s.T()), "agent")
-	s.Require().Error(err)
-	cold := service.NewWithOptions(
-		s.st.Meta, s.st.Events, runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: s.T().TempDir()}, "claude": claude.Factory{RecoveryDir: s.T().TempDir()}}),
-		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
-	)
-	_, err = cold.StartRuntime(fixture.Context(s.T()), "agent")
-	s.Require().ErrorContains(err, "previous runtime release")
-	if kind == "codex" {
-		// Explicit owner settlement can release the disconnected provider after
-		// the first attempt reports observation loss. Read back that release.
-		_, err = s.svc.StopRuntime(fixture.Context(s.T()), "agent")
-		s.Require().NoError(err)
-		r, err = s.svc.GetRuntime("agent")
-		s.Require().NoError(err)
-		s.Equal("stopped", r.Status.State)
-		s.unknown = false
-	}
-	s.T().Log("PASS EOF preserves acceptance, seals original binding and retains stopping ownership; no automatic resend")
+	var rejected *runtime.OperationError
+	s.Require().ErrorAs(err, &rejected)
+	s.Equal("session_resume_required", rejected.Reason)
 }
 
 func (s *failureSuite) TestCodexDisconnect() { s.disconnect("codex") }
@@ -212,10 +176,10 @@ func (s *failureSuite) TestClaudeDisconnect() { s.disconnect("claude") }
 
 func (s *failureSuite) TestUnknownInputIsNotResent() {
 	s.start("codex", "unknown-input", s.st.Events)
-	s.unknown = true
 	ref := s.open("demo")
 	_, err := s.svc.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	s.Require().ErrorContains(err, "outcome_unknown")
+	requireReleasedAfterExit(s.T(), s.svc, ref, "agent", "stopped")
 	_, err = s.svc.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	s.Require().Error(err)
 }

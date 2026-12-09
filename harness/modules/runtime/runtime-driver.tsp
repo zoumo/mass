@@ -43,7 +43,8 @@ interface RuntimeDriver {
    * 有界背压、隔离、停止排空及错误终止见 events.md。 */
   events(): EventStream<SessionEvent | LoadControl> | OperationError;
 
-  /** 取得本类型的运行资源；重复启动不创建第二个所有者。 */
+  /** 取得本类型的运行资源；重复启动不创建第二个所有者。
+   * 本地 Codex Driver 从共享 Core 提供可晚订阅的进程退出证据，覆盖零个 Session 的运行。 */
   start(): AgentSDK.Capabilities | OperationError;
 
   /** Service 模块排空会话后调用；停止期间继续消费事件，不能先关闭接收。
@@ -75,8 +76,9 @@ interface RuntimeDriver {
 
   cancel(sessionId: string): CancelReceipt | OperationError;
 
-  /** Service 可从任意 Session 状态接纳 close；即使 active/sending 也须调用 SDK close，不得提前拒绝。
-   * 成功表示 SDK 接受该会话 close，保留恢复所需持久材料；失败由 Service 保持 closing 并决定公开原因。
+  /** Service 可从任意 Session 状态接纳 close，包括正在工作或发送输入。
+   * 成功须确认 SDK close 成功，或在本地进程确认意外退出后收到 SDK 释放证据。两种情况均须排空 Driver 已接纳的输出。
+   * 保留恢复材料。失败由 Service 保持 closing 并决定公开原因。
    * 并发及重复调用安全，结果可重复读取；不自动重试、cancel、interrupt、force kill 或做额外健康探测。 */
   closeSession(sessionId: string): void | OperationError;
 }

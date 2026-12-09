@@ -43,6 +43,59 @@ type SessionObservation interface {
 	Err() error
 }
 
+type SessionProcessLifecycle interface {
+	WaitSessionExit(context.Context, string, events.Source) (unexpected bool, err error)
+	ReleaseExitedSession(context.Context, string, events.Source) (exited bool, err error)
+}
+
+// HistoryLoadProcessLifecycle retains exit evidence when load cleanup releases
+// the original process binding, including when cleanup is still incomplete.
+type HistoryLoadProcessLifecycle interface {
+	CancelHistoryLoadWithExit(context.Context, string, string) (exited bool, err error)
+}
+
+func ExitedRuntimeProcess(ctx context.Context, driver Driver) agent.LocalProcess {
+	owner, ok := driver.(agent.LocalProcessOwner)
+	if !ok {
+		return nil
+	}
+	process, ok := owner.LocalProcess()
+	if ok && ProcessExitedUnexpectedly(ctx, process) {
+		return process
+	}
+	return nil
+}
+
+// ProcessExitedUnexpectedly checks for a retained exit result without waiting.
+func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) bool {
+	probe, cancel := context.WithCancel(ctx)
+	cancel()
+	exit, err := process.WaitExit(probe)
+	return err == nil && !exit.Expected
+}
+
+func CloseBoundSession(ctx context.Context, driver Driver, id string, source events.Source) error {
+	_, err := CloseBoundSessionWithExit(ctx, driver, id, source)
+	return err
+}
+
+// CloseBoundSessionWithExit reports unexpected exit evidence even when release fails.
+func CloseBoundSessionWithExit(ctx context.Context, driver Driver, id string, source events.Source) (exited bool, err error) {
+	process, supported := driver.(SessionProcessLifecycle)
+	if supported {
+		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
+			return true, err
+		}
+	}
+	closeErr := driver.CloseSession(ctx, id)
+	if closeErr != nil && supported {
+		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
+			return true, err
+		}
+	}
+	return false, closeErr
+}
+
 // TurnReconciler optionally reads native terminal evidence for the work
 // associated with a failed Session observation. An empty ID is inconclusive.
 type TurnReconciler interface {

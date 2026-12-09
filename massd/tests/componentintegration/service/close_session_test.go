@@ -378,7 +378,10 @@ func TestCloseAcceptanceRejectsWorkBeforeLaneIsMarked(t *testing.T) {
 		gate.MetaStore = meta
 		return gate
 	})
+	releaseMeta := sync.OnceFunc(func() { close(gate.release) })
+	t.Cleanup(releaseMeta)
 	f.driver.releaseClose()
+	f.driver.releasePrompt()
 	gate.calls.Store(0)
 	gate.blockAt.Store(2)
 
@@ -393,18 +396,25 @@ func TestCloseAcceptanceRejectsWorkBeforeLaneIsMarked(t *testing.T) {
 		t.Fatal("close did not pass operation acceptance")
 	}
 
-	_, err := f.svc.SendPrompt(context.Background(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked")}})
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	_, err := f.svc.SendPrompt(ctx, f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("blocked")}})
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
-	_, err = f.svc.AnswerInteraction(context.Background(), f.ref, "old", nil)
+	_, err = f.svc.AnswerInteraction(ctx, f.ref, "old", nil)
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
-	_, err = f.svc.Cancel(context.Background(), f.ref)
+	_, err = f.svc.Cancel(ctx, f.ref)
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 	require.Zero(t, f.driver.prompts.Load())
 	require.Zero(t, f.driver.answers.Load())
 	require.Zero(t, f.driver.cancels.Load())
 
-	close(gate.release)
-	require.NoError(t, <-closed)
+	releaseMeta()
+	select {
+	case err := <-closed:
+		require.NoError(t, err)
+	case <-time.After(time.Second):
+		t.Fatal("accepted close did not finish")
+	}
 	require.Equal(t, events.SessionState("offline"), mustSession(t, f.svc, f.ref).Status.State)
 }
 

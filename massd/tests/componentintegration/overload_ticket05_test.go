@@ -70,7 +70,9 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			expectProcesses := false
 			t.Cleanup(func() {
 				release()
-				cleanup, cancelCleanup := context.WithTimeout(context.Background(), 10*time.Second)
+				// After a fatal assertion, shutdown must still drain the same
+				// 160 durable appends as the successful observation path.
+				cleanup, cancelCleanup := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancelCleanup()
 				assert.NoError(t, svc.Shutdown(cleanup), "owned shutdown must be confirmed even after a failed assertion")
 				owned, globErr := filepath.Glob(pidFile + ".*")

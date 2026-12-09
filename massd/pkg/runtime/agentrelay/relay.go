@@ -42,12 +42,14 @@ type ReplayConfig struct {
 }
 
 type Relay struct {
-	cancel         context.CancelFunc
-	done           chan struct{}
-	replayComplete chan struct{}
+	cancel     context.CancelFunc
+	done       chan struct{}
+	replayDone chan struct{}
+	replayErr  error // Set before replayDone closes.
 
-	mu  sync.Mutex
-	err error
+	mu          sync.Mutex
+	err         error
+	deliveryErr error
 }
 
 // Start claims the Session's one SDK event stream and forwards validated
@@ -72,7 +74,7 @@ func Start(ctx context.Context, config Config) (*Relay, error) {
 	relayCtx, cancel := context.WithCancel(ctx)
 	relay := &Relay{cancel: cancel, done: make(chan struct{})}
 	if config.Replay != nil {
-		relay.replayComplete = make(chan struct{})
+		relay.replayDone = make(chan struct{})
 	}
 	go relay.consume(relayCtx, config, stream)
 	return relay, nil
@@ -82,16 +84,21 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 	defer close(r.done)
 	defer r.cancel()
 	if config.Replay != nil {
-		if err := consumeReplay(ctx, config, stream); err != nil {
-			r.setErr(err)
+		verifyEmptyTail := r.consumeReplay(ctx, config, stream)
+		r.replayErr = r.Err()
+		close(r.replayDone)
+		if verifyEmptyTail {
+			r.verifyCanceledReplayTail(ctx, stream)
+		}
+		if r.replayErr != nil {
 			return
 		}
-		close(r.replayComplete)
 	}
 	for {
 		event, err := stream.Next(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
+				r.setDeliveryErr(ctx.Err(), false)
 				return
 			}
 			if errors.Is(err, io.EOF) {
@@ -109,34 +116,32 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 			return
 		}
 		if event.SessionID != config.Session.ID() {
-			r.setErr(runtime.FailedPrecondition("agent event session identity mismatch"))
+			r.setDeliveryErr(runtime.FailedPrecondition("agent event session identity mismatch"), true)
 			return
 		}
 		mapped, err := MapEvent(config.Address, config.Source, event)
 		if err != nil {
-			r.setErr(err)
+			r.setDeliveryErr(err, true)
 			return
 		}
 		if config.Interactions != nil {
 			if err := config.Interactions.observe(mapped); err != nil {
-				r.setErr(err)
+				r.setDeliveryErr(err, true)
 				return
 			}
 		}
 		if err := config.Sink(ctx, mapped); err != nil {
-			if ctx.Err() == nil {
-				r.setErr(err)
-			}
+			r.setDeliveryErr(err, ctx.Err() == nil)
 			return
 		}
 	}
 }
 
-// Only the prefix uses the load context. The same consumer switches back to
-// the relay lifetime as soon as it has enqueued the internal completion.
+// Only the replay prefix uses the load context. A canceled handoff needs a
+// separate check that the SDK stream ends without undispatched live events.
 //
 //nolint:contextcheck // Replay uses the stored load owner context for its prefix.
-func consumeReplay(life context.Context, config Config, stream agent.EventStream) error {
+func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.EventStream) (verifyEmptyTail bool) {
 	replay := config.Replay
 	ctx, cancel := context.WithCancel(replay.Context)
 	defer cancel()
@@ -144,54 +149,93 @@ func consumeReplay(life context.Context, config Config, stream agent.EventStream
 	defer stop()
 	for {
 		event, err := stream.Next(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
+		marker := err == nil && event.Type() == agent.EventReplayCompleted
+		if canceled := ctx.Err(); canceled != nil && !marker {
+			r.setErr(canceled)
+			return false
 		}
 		if errors.Is(err, io.EOF) {
-			return runtime.FailedPrecondition("agent event stream ended before replay completion")
+			r.setErr(runtime.FailedPrecondition("agent event stream ended before replay completion"))
+			return false
 		}
 		if err != nil {
-			return MapError(err)
+			r.setErr(MapError(err))
+			return false
 		}
 		if event.SessionID != config.Session.ID() {
-			return runtime.FailedPrecondition("agent event session identity mismatch")
+			r.setDeliveryErr(runtime.FailedPrecondition("agent event session identity mismatch"), true)
+			return false
 		}
-		if event.Type() == agent.EventReplayCompleted {
+		if marker {
 			if err := event.Validate(); err != nil {
-				return MapError(err)
+				r.setDeliveryErr(MapError(err), true)
+				return false
 			}
-			return replay.Complete(ctx)
+			if canceled := ctx.Err(); canceled != nil {
+				return r.failReplayHandoff(life, replay.Context, canceled)
+			}
+			if err := replay.Complete(ctx); err != nil {
+				return r.failReplayHandoff(life, replay.Context, err)
+			}
+			return false
 		}
 		if event.Replay == nil {
-			return runtime.FailedPrecondition("agent live event arrived before replay completion")
+			r.setDeliveryErr(runtime.FailedPrecondition("agent live event arrived before replay completion"), true)
+			return false
 		}
 		mapped, err := mapEvent(config.Address, config.Source, event, replay)
 		if err != nil {
-			return err
+			r.setDeliveryErr(err, true)
+			return false
 		}
 		if err := config.Sink(ctx, mapped); err != nil {
-			return err
+			if ctx.Err() != nil {
+				r.setErr(ctx.Err())
+			} else {
+				r.setDeliveryErr(err, true)
+			}
+			return false
 		}
 	}
 }
 
-// WaitReplay settles the load when its marker is enqueued or the relay ends.
+func (r *Relay) failReplayHandoff(life, load context.Context, err error) bool {
+	if canceled := load.Err(); canceled != nil && errors.Is(err, canceled) && life.Err() == nil {
+		r.setErr(err)
+		return true
+	}
+	r.setDeliveryErr(err, true)
+	return false
+}
+
+func (r *Relay) verifyCanceledReplayTail(ctx context.Context, stream agent.EventStream) {
+	// WaitReplay has returned cancellation, so the owner can close the SDK
+	// session and let this read settle. A live event cannot be forwarded
+	// without the internal marker. EOF confirms there was nothing to deliver.
+	_, err := stream.Next(ctx)
+	if errors.Is(err, io.EOF) {
+		return
+	}
+	if err == nil {
+		err = runtime.FailedPrecondition("live event left undelivered after replay cancellation")
+	} else {
+		err = MapError(err)
+	}
+	r.setDeliveryErr(errors.Join(r.replayErr, err), false)
+}
+
+// WaitReplay settles when the internal marker is enqueued or replay fails.
 // Once the marker is sent, cancellation of the load context cannot stop live delivery.
 func (r *Relay) WaitReplay() error {
-	select {
-	case <-r.replayComplete:
-		return nil
-	case <-r.done:
+	if r.replayDone != nil {
+		<-r.replayDone
+		return r.replayErr
 	}
-	select {
-	case <-r.replayComplete:
-		return nil
-	default:
-		if err := r.Err(); err != nil {
-			return err
-		}
-		return runtime.FailedPrecondition("agent replay did not complete")
+	<-r.done
+	if err := r.Err(); err != nil {
+		return err
 	}
+	return runtime.FailedPrecondition("agent replay did not complete")
 }
 
 func (r *Relay) Done() <-chan struct{} { return r.done }
@@ -202,6 +246,25 @@ func (r *Relay) Err() error {
 	return r.err
 }
 
+func (r *Relay) DeliveryErr() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.deliveryErr
+}
+
+// ReplayDeliveryErr reports a delivery failure before the internal replay marker.
+// Call it after Done when deciding whether an unfinished load can release its binding.
+func (r *Relay) ReplayDeliveryErr() error {
+	select {
+	case <-r.replayDone:
+		if r.replayErr != nil {
+			return r.DeliveryErr()
+		}
+	default:
+	}
+	return nil
+}
+
 func (r *Relay) Close() {
 	r.cancel()
 }
@@ -209,6 +272,15 @@ func (r *Relay) Close() {
 func (r *Relay) setErr(err error) {
 	r.mu.Lock()
 	if r.err == nil {
+		r.err = err
+	}
+	r.mu.Unlock()
+}
+
+func (r *Relay) setDeliveryErr(err error, publish bool) {
+	r.mu.Lock()
+	r.deliveryErr = err
+	if publish && r.err == nil {
 		r.err = err
 	}
 	r.mu.Unlock()

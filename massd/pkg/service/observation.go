@@ -6,10 +6,49 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
+
+func (s *Service) watchRuntimeProcess(ctx context.Context, run *runBinding) {
+	owner, ok := run.driver.(agent.LocalProcessOwner)
+	if !ok {
+		return
+	}
+	process, ok := owner.LocalProcess()
+	if !ok {
+		return
+	}
+	go func() {
+		exit, err := process.WaitExit(ctx)
+		if err == nil && !exit.Expected {
+			s.releaseExitedRuntime(ctx, run, exit)
+		}
+	}()
+}
+
+func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exit agent.ProcessExit) {
+	s.mu.Lock()
+	if s.runs[run.runtimeName] != run || run.processExited {
+		s.mu.Unlock()
+		return
+	}
+	run.processExited = true
+	attempt := s.startStopLocked(ctx, run)
+	s.mu.Unlock()
+	log := slog.With("scope", "runtime", "runtime", run.runtimeName, "run_id", run.id, "provider", run.provider, "zero_exit_status", exit.WaitErr == nil)
+	log.Info("Native process exited", "stage", "process_wait")
+	<-attempt.done
+	if attempt.err != nil {
+		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closetrace.Outcome(attempt.err))
+	} else {
+		log.Info("Native process exit settled", "stage", "runtime_stop")
+	}
+}
 
 const sessionObservationLost = "session_observation_lost"
 
@@ -18,6 +57,96 @@ const (
 	turnReadTimeout      = 2 * time.Second
 	turnReleaseTimeout   = 30 * time.Second
 )
+
+func (s *Service) watchSessionProcess(ctx context.Context, run *runBinding, l *lane, id string, source events.Source) {
+	observer, ok := run.driver.(runtime.SessionProcessLifecycle)
+	if !ok {
+		return
+	}
+	go func() {
+		unexpected, err := observer.WaitSessionExit(ctx, id, source)
+		if err == nil && unexpected {
+			s.releaseExitedSession(ctx, run, l, id, source)
+		}
+	}()
+}
+
+func sessionExitKnown(ctx context.Context, observer runtime.SessionProcessLifecycle, native runtime.DriverSession) bool {
+	probe, cancel := context.WithCancel(ctx)
+	cancel()
+	unexpected, err := observer.WaitSessionExit(probe, native.SessionID, native.Source)
+	return err == nil && unexpected
+}
+
+func (s *Service) watchFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, observer runtime.SessionProcessLifecycle, native runtime.DriverSession, exitKnown bool) {
+	go func() {
+		if !exitKnown {
+			unexpected, err := observer.WaitSessionExit(ctx, native.SessionID, native.Source)
+			if err != nil || !unexpected {
+				return
+			}
+		}
+		s.releaseFailedResumeProcess(ctx, run, op, native)
+	}()
+}
+
+func (s *Service) releaseFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, native runtime.DriverSession) {
+	id := native.SessionID
+	key := addressKey(op.address)
+	currentLocked := func() bool {
+		return s.runs[run.runtimeName] == run && run.pending[key] == op && run.lanes[id] == nil &&
+			op.native.SessionID == id && op.native.Source.SameRun(native.Source)
+	}
+	s.mu.Lock()
+	current := currentLocked()
+	if current {
+		// Stop can take ownership before the watcher reaches the close guard.
+		op.processExited = true
+	}
+	closeAllowed := current && !s.closing && !run.stopping
+	s.mu.Unlock()
+	if !closeAllowed {
+		return
+	}
+	releaseCtx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
+	defer cancel()
+	_, err := s.closeSessionWithGuard(releaseCtx, resource.SessionRef{SessionID: id}, func(current resource.Session, _ bool) bool {
+		return current.Metadata.UID == op.requested.Metadata.UID && currentLocked() && !s.closing && !run.stopping
+	})
+	if err != nil && !errors.Is(err, errSessionOperationGuardRejected) {
+		slog.Warn("Native process exit settlement incomplete", "runtime", run.runtimeName, "session_id", id,
+			"stage", "failed_resume_release", "reason", closetrace.Outcome(err))
+	}
+}
+
+func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *lane, id string, source events.Source) {
+	currentLocked := func() bool {
+		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
+	}
+	s.mu.Lock()
+	// Load cleanup can record the exit before the watcher claims release.
+	if !currentLocked() || l.processExited && l.releasing {
+		s.mu.Unlock()
+		return
+	}
+	l.processExited = true
+	l.releasing = true
+	s.invalidateIdleLocked(l)
+	s.clearContextBindingLocked(l)
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
+	defer cancel()
+	log := slog.With("scope", "session", "runtime", l.session.Spec.RuntimeRef, "session_id", id, "source", source)
+	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: id}, func(current resource.Session, _ bool) bool {
+		return current.Metadata.UID == l.session.Metadata.UID && currentLocked() && !s.closing && !run.stopping && !l.closing
+	})
+	if err == nil {
+		log.Info("Native process exit settled", "stage", "session_release")
+	} else if !errors.Is(err, errSessionOperationGuardRejected) {
+		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closetrace.Outcome(err))
+	}
+}
 
 // Relay termination belongs to the original Session binding. It must not end
 // the Driver stream or manufacture a provider state event.
@@ -138,8 +267,8 @@ func (s *Service) turnReconcileReadyLocked(l *lane) bool {
 func (s *Service) releaseObservationOwner(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) bool {
 	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
 	defer cancel()
-	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, nil, func(current resource.Session) bool {
-		return current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&
+	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, func(current resource.Session, queued bool) bool {
+		return !queued && current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&
 			current.Status.Reason == sessionObservationLost &&
 			s.observationCurrentLocked(run, l, native) && s.turnReconcileReadyLocked(l)
 	})

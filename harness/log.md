@@ -2,6 +2,10 @@
 
 ## 2026-12-09
 
+- [Codex 共享进程退出](modules/service/design.md#停止-runtime-的协调职责)封闭该次 Runtime 的准入，结算原操作与事件。释放完成后 Runtime 为 `stopped`，原有 Session 可按需恢复。
+
+- [Claude Session 进程退出](modules/service/session.md#claude-session-进程意外退出)使用 SDK 退出与释放证据结算原绑定。完成交付后可用原 Session ID 恢复，其他 Session 和所属 Runtime 继续运行。
+
 - **v0.3.21** [统一历史查询](modules/service/history.md#统一历史查询)增加 `order` 与 `resumeAfter`。倒序首屏可从同一快照的已提交末尾正向补读。省略 `order` 时保留既有行为和响应形状。
 
 - [Runtime 环境声明](modules/runtime/design.md#配置与恢复)交由 SDK 解析，Claude 和 Codex 使用 SDK 的完整 `Env` 快照。不再支持 `envPolicy`，读取既有记录时忽略旧键。

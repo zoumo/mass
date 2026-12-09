@@ -37,14 +37,16 @@ type failedObservation struct{ done chan struct{} }
 func (o failedObservation) Done() <-chan struct{} { return o.done }
 func (failedObservation) Err() error              { return errors.New("test observation lost") }
 
-func turnReconciliationFixture(t *testing.T, d *turnReconciliationDriver) (*Service, *runBinding, *lane, runtime.DriverSession) {
+func turnReconciliationFixture(t *testing.T, d runtime.Driver) (*Service, *runBinding, *lane, runtime.DriverSession) {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	saved, err := st.Meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
-		Spec:     resource.SessionSpec{RuntimeRef: "agent"},
+		Spec: resource.SessionSpec{
+			RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()},
+		},
 		Status: resource.SessionStatus{
 			SessionID: "thread-original", State: events.Running, AppliedGeneration: 1, RuntimeGeneration: 1,
 		},
@@ -53,12 +55,17 @@ func turnReconciliationFixture(t *testing.T, d *turnReconciliationDriver) (*Serv
 	source := events.NewSource()
 	l := &lane{source: source, session: saved, queue: make(chan delivery, 2), done: make(chan struct{})}
 	run := &runBinding{driver: d, started: true, done: make(chan struct{}), lanes: map[string]*lane{saved.Status.SessionID: l}}
-	s := &Service{meta: st.Meta, runs: map[string]*runBinding{"agent": run}, sessionOps: map[string]*sessionOperation{}}
+	s := NewWithOptions(st.Meta, st.Events, nil, Options{})
+	s.runs["agent"] = run
 	go s.process(t.Context(), run, l)
 	t.Cleanup(func() {
 		close(run.done)
 		close(l.queue)
 		<-l.done
+		for _, owned := range s.broadcasts {
+			require.NoError(t, owned.broadcast.Close())
+		}
+		require.NoError(t, s.stopContextProjection())
 	})
 	return s, run, l, runtime.DriverSession{SessionID: saved.Status.SessionID, Source: source}
 }

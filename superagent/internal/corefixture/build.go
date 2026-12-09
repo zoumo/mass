@@ -49,7 +49,7 @@ func (a *artifact) executable(t *testing.T, name, pkg string, flags ...string) s
 	}
 	require.NotEmpty(t, buildDir, "call corefixture.Run from TestMain before building fixtures")
 	a.once.Do(func() {
-		a.path = filepath.Join(buildDir, name)
+		a.path = filepath.Join(buildDir, filepath.Base(name))
 		args := append([]string{"build", "-o", a.path}, flags...)
 		cmd := exec.CommandContext(context.Background(), "go", append(args, module+pkg)...)
 		cmd.Env = append(os.Environ(), "GOWORK=off", "GOPROXY=off", "GOSUMDB=off")
@@ -67,6 +67,7 @@ var (
 	massdBuild     artifact
 	relayBuild     artifact
 	claudeBuild    artifact
+	lifecycleBuild artifact
 )
 
 // BuildCore returns the race-built Core without test gates.
@@ -99,6 +100,11 @@ func BuildMASSD(t *testing.T) string {
 func BuildCodexRelay(t *testing.T) string {
 	t.Helper()
 	return relayBuild.executable(t, "live-config-peer-race", "massd/tests/testdata/integration/live-config-peer", "-race")
+}
+
+func BuildNativeLifecyclePeer(t *testing.T) string {
+	t.Helper()
+	return lifecycleBuild.executable(t, "mass-integration/fixtures/lifecycle-peer", "massd/tests/testdata/integration/lifecycle-peer")
 }
 
 // BuildClaudeMCPPeer installs the fake Claude executable at a case-owned path.

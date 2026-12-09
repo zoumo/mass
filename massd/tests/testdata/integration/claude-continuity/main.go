@@ -55,6 +55,11 @@ func main() {
 	if clipeer.AwaitingClaim() {
 		nativeSessionID = uuid.NewString()
 	}
+	if os.Getenv("PEER_RECORD_STARTS") == "1" {
+		if err := record.Encode(map[string]any{"event": "start", "pid": os.Getpid(), "ppid": os.Getppid(), "session_id": nativeSessionID}); err != nil {
+			panic(err)
+		}
+	}
 	init := func() {
 		send(map[string]any{"type": "system", "subtype": "init", "session_id": nativeSessionID, "cwd": cwd, "claude_code_version": clipeer.VersionNumber})
 		if !resumed {
@@ -123,7 +128,11 @@ func main() {
 			result(link)
 			continue
 		}
-		start := map[string]any{"type": "stream_event", "session_id": nativeSessionID, "event": map[string]any{"type": "message_start", "message": map[string]any{"id": fmt.Sprintf("message-%d", n), "role": "assistant", "content": []any{}}}}
+		messageID := fmt.Sprintf("message-%d", n)
+		if os.Getenv("PEER_RECORD_STARTS") == "1" && resumed {
+			messageID = "resumed-" + messageID
+		}
+		start := map[string]any{"type": "stream_event", "session_id": nativeSessionID, "event": map[string]any{"type": "message_start", "message": map[string]any{"id": messageID, "role": "assistant", "content": []any{}}}}
 		if link != "" {
 			start["user_message_uuid"] = link
 		}
@@ -171,13 +180,13 @@ func main() {
 		if text == "read-attachment-prompt" {
 			reply = "configured prompt: " + appendPrompt
 		}
-		message := map[string]any{"type": "assistant", "session_id": nativeSessionID, "message": map[string]any{"id": fmt.Sprintf("message-%d", n), "role": "assistant", "content": []any{map[string]any{"type": "text", "text": reply, "apiBlockIndex": 0}}}}
+		message := map[string]any{"type": "assistant", "session_id": nativeSessionID, "message": map[string]any{"id": messageID, "role": "assistant", "content": []any{map[string]any{"type": "text", "text": reply, "apiBlockIndex": 0}}}}
 		if link != "" {
 			message["user_message_uuid"] = link
 		}
 		send(message)
 		previous = link
-		if text == "hold" || text == "child-provenance" {
+		if text == "hold" || text == "child-provenance" || text == "generating" {
 			continue
 		}
 		if text == "ambiguous" {
