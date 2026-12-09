@@ -171,7 +171,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if err := s.sealLane(ctx, l); err != nil {
 		return r, s.failClose(ref, err)
 	}
-	loadClosed, err := s.closeHistoryLoad(ctx, run, l)
+	loadClosed, err := s.closeHistoryLoad(ctx, run, l, true)
 	if err != nil {
 		return r, s.failClose(ref, err)
 	}
@@ -343,7 +343,7 @@ func openingSettled(op *opening) bool {
 // A close during history load terminates that operation's local responsibility
 // instead of opening another native target. A successful load cleanup has
 // already released its own connection, so no second SDK close is required.
-func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane) (bool, error) {
+func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane, retryCleanup bool) (bool, error) {
 	h := l.load
 	if h == nil || h.complete.Load() {
 		return false, nil
@@ -375,6 +375,11 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 		return true, nil
 	}
 	if cleanupErr != nil {
+		// Normal runtime stop observes the original load cleanup result.
+		// A Session close or proven process exit can settle it explicitly.
+		if !retryCleanup && !processExited {
+			return false, cleanupErr
+		}
 		if err := run.driver.CancelHistoryLoad(ctx, l.session.Status.SessionID, h.id); err != nil {
 			return false, err
 		}

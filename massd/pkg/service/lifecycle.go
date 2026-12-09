@@ -366,7 +366,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	s.mu.Unlock()
 	for id, l := range lanes {
 		if !l.nativeClosed {
-			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l)
+			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l, false)
 			if err != nil {
 				return r, err
 			}
@@ -436,19 +436,13 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Unlock()
 	for _, l := range retired {
-		if err := s.drainLane(ctx, l); err != nil {
+		if err := s.drainStoppedLane(ctx, l, process != nil); err != nil {
 			return r, err
-		}
-		if l.publicationErr != nil {
-			return r, l.publicationErr
 		}
 	}
 	for id, l := range lanes {
-		if err := s.drainLane(ctx, l); err != nil {
+		if err := s.drainStoppedLane(ctx, l, process != nil); err != nil {
 			return r, err
-		}
-		if l.publicationErr != nil {
-			return r, l.publicationErr
 		}
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" {
@@ -1041,6 +1035,21 @@ func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(qu
 		}
 		s.mu.Unlock()
 	}, nil
+}
+
+// A normal runtime stop drains all publish calls, including those that already
+// reported a handler failure. Releasing a lost process binding also requires
+// successful delivery of that binding's accepted output.
+func (s *Service) drainStoppedLane(ctx context.Context, l *lane, runExited bool) error {
+	if err := s.drainLane(ctx, l); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if runExited || l.processExited {
+		return l.publicationErr
+	}
+	return nil
 }
 
 func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, source events.Source) error {
