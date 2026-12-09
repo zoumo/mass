@@ -31,6 +31,12 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 	if op == nil {
 		return errors.New("no original opening responsibility")
 	}
+	return s.reconcileOpening(ctx, run, op)
+}
+
+func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *opening) error {
+	address := op.address
+	key := addressKey(address)
 	select {
 	case <-op.done:
 	case <-ctx.Done():
@@ -136,16 +142,41 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 		return err
 	}
 	reason := ""
-	if op.restoring && op.requested.Status.State == "offline" {
+	if runtime.ExitedRuntimeProcess(ctx, run.driver) != nil {
+		reason = resource.SessionReasonOwnerReleased
+	} else if op.restoring && op.requested.Status.State == "offline" {
 		reason = op.requested.Status.Reason
 	}
 	_, err = s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
-		reason: reason,
+		reason:             reason,
+		requirePublication: true,
 		retirePendingLocked: func() {
 			delete(run.pending, key)
 		},
 	})
 	return err
+}
+
+func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *opening) error {
+	key := addressKey(op.address)
+	s.mu.Lock()
+	current := run.pending[key] == op
+	s.mu.Unlock()
+	if !current {
+		return nil
+	}
+	if err := s.closePendingTarget(ctx, run, op); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	op.released = true
+	if !op.restoring && op.requested.Status.SessionID == "" {
+		delete(run.pending, key)
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+	return s.reconcileOpening(ctx, run, op)
 }
 
 // A restoring Session keeps all arriving sources in its original bounded buffer

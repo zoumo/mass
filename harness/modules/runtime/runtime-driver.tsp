@@ -43,7 +43,8 @@ interface RuntimeDriver {
    * 有界背压、隔离、停止排空及错误终止见 events.md。 */
   events(): EventStream<SessionEvent | LoadControl> | OperationError;
 
-  /** 取得本类型的运行资源；重复启动不创建第二个所有者。 */
+  /** 取得本类型的运行资源；重复启动不创建第二个所有者。
+   * 本地 Codex Driver 从共享 Core 提供可晚订阅的进程退出证据，覆盖零个 Session 的运行。 */
   start(): AgentSDK.Capabilities | OperationError;
 
   /** Service 模块排空会话后调用；停止期间继续消费事件，不能先关闭接收。

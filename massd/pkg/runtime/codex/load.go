@@ -193,6 +193,15 @@ func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error
 	s := h.s
 	native := h.native
 	d.mu.Unlock()
+	if process := runtime.ExitedRuntimeProcess(ctx, d); process != nil {
+		if err := process.WaitRelease(ctx); err != nil {
+			return err
+		}
+		if s != nil {
+			return d.CloseSession(ctx, id)
+		}
+		return d.pipe.Flush(ctx)
+	}
 	if unknown {
 		return errors.New("native resume outcome unknown; original ownership retained")
 	}

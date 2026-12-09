@@ -6,10 +6,48 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
+
+func (s *Service) watchRuntimeProcess(ctx context.Context, run *runBinding) {
+	owner, ok := run.driver.(agent.LocalProcessOwner)
+	if !ok {
+		return
+	}
+	process, ok := owner.LocalProcess()
+	if !ok {
+		return
+	}
+	go func() {
+		exit, err := process.WaitExit(ctx)
+		if err == nil && !exit.Expected {
+			s.releaseExitedRuntime(ctx, run, exit)
+		}
+	}()
+}
+
+func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exit agent.ProcessExit) {
+	s.mu.Lock()
+	if s.runs[run.runtimeName] != run || run.processExited {
+		s.mu.Unlock()
+		return
+	}
+	run.processExited = true
+	attempt := s.startStopLocked(ctx, run)
+	s.mu.Unlock()
+	log := slog.With("scope", "runtime", "runtime", run.runtimeName, "run_id", run.id, "provider", run.provider, "zero_exit_status", exit.WaitErr == nil)
+	log.Info("Native process exited", "stage", "process_wait")
+	<-attempt.done
+	if attempt.err != nil {
+		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closeFailureReason(attempt.err))
+	} else {
+		log.Info("Native process exit settled", "stage", "runtime_stop")
+	}
+}
 
 const sessionObservationLost = "session_observation_lost"
 
