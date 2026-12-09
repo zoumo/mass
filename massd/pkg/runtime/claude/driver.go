@@ -588,6 +588,8 @@ func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery b
 			if err := relay.DeliveryErr(); err != nil {
 				return err
 			}
+		} else if err := relay.ReplayDeliveryErr(); err != nil {
+			return err
 		}
 	}
 	finish := closetrace.Start(ctx, "driver_route_ack")
