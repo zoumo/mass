@@ -45,13 +45,7 @@ func (d *Driver) WaitSessionExit(ctx context.Context, id string, source events.S
 
 func (d *Driver) ReleaseExitedSession(ctx context.Context, id string, source events.Source) (bool, error) {
 	session := d.processSession(id, source)
-	if session == nil {
-		return false, nil
-	}
-	probe, cancel := context.WithCancel(ctx)
-	cancel()
-	exit, err := session.process.WaitExit(probe)
-	if err != nil || exit.Expected {
+	if session == nil || !runtime.ProcessExitedUnexpectedly(ctx, session.process) {
 		return false, nil
 	}
 	session.mu.Lock()
