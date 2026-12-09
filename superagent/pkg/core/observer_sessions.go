@@ -118,7 +118,7 @@ func (s *Store) requireWorkspaceHistoryIdentity(ctx context.Context, b SessionBi
 		return storageError()
 	}
 	if !verified {
-		return problem("unavailable", "MASS history cannot be attributed to this Session Binding")
+		return workspaceHistoryIdentityError("MASS history cannot be attributed to this Session Binding")
 	}
 	return nil
 }

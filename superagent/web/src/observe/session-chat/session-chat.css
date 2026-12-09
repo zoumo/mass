@@ -27,7 +27,7 @@
 .sc-scenarios { display: flex; flex-wrap: wrap; gap: 7px }
 .sc-scenarios button:first-child { width: 100% }
 .sc-scenarios small { color: var(--muted) }
-.sc-viewport { min-height: 0; overflow: auto; scrollbar-color: #33445c transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges }
+.sc-viewport { min-height: 0; overflow: auto; scrollbar-color: #33445c transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
 .sc-viewport:focus-visible { outline-offset: -2px }
 .sc-scroll-body { min-height: 100%; padding-block: 28px 22px }
 .sc-stream-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 15px }
@@ -35,7 +35,7 @@
 .sc-empty { min-height: 150px; display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--muted); text-align: center }
 .sc-empty strong { font-size: 16px; color: var(--text) }
 .sc-empty svg { color: #8ddbd1 }
-.sc-history-more { display: flex; justify-content: center; margin-block-start: 14px }
+.sc-history-more { display: flex; justify-content: center; margin-block-end: 14px }
 .sc-transcript, .sc-turn { display: grid; gap: 22px; min-width: 0 }
 .sc-transcript { gap: 36px }
 .sc-prompt { justify-self: end; width: fit-content; max-width: 85%; padding: 11px 16px; border-radius: 17px 17px 5px 17px; background: #1e3543; color: #f1f9fd; font-size: 15px }

@@ -12,31 +12,75 @@ const usage = (sessionId: string, number: number, payload: Record<string, unknow
   time: '2026-12-07T12:00:00Z', type: 'session.usage_update', payload,
 })
 
-async function mockSessionStream(page: Page) {
-  await page.addInitScript(() => {
+async function mockSessionStream(page: Page, options: { manual?: boolean; lateHistory?: string } = {}) {
+  await page.addInitScript(({ manual, lateHistory }) => {
     const fetch = window.fetch.bind(window)
+    const fixture = Object.assign(window, { fixtureStreams: 0 })
     window.fetch = (input, init) => {
+      if (lateHistory && String(input).includes(lateHistory)) return fetch(input, { ...init, signal: undefined })
       if (!String(input).endsWith('/chat/live')) return fetch(input, init)
+      let cleanup = () => {}
       const stream = new ReadableStream({
         start(controller) {
           const send = (frame: unknown) => controller.enqueue(new TextEncoder().encode(JSON.stringify(frame) + '\n'))
-          send({ kind: 'connected', state: 'idle' })
-          const onEvent = (event: Event) => send({ kind: 'event', event: (event as CustomEvent).detail })
-          const close = () => {
-            window.removeEventListener('fixture-session-event', onEvent)
+          if (!manual) send({ kind: 'connected', state: 'idle' })
+          const onFrame = (event: Event) => send((event as CustomEvent).detail)
+          const close = () => { cleanup(); controller.close() }
+          cleanup = () => {
+            window.removeEventListener('fixture-session-frame', onFrame)
             window.removeEventListener('fixture-disconnect', close)
             init?.signal?.removeEventListener('abort', close)
-            controller.close()
           }
-          window.addEventListener('fixture-session-event', onEvent)
+          window.addEventListener('fixture-session-frame', onFrame)
           window.addEventListener('fixture-disconnect', close)
           init?.signal?.addEventListener('abort', close, { once: true })
+          fixture.fixtureStreams++
         },
+        cancel() { cleanup() },
       })
       return Promise.resolve(new Response(stream))
     }
+  }, options)
+  return (event: unknown) => sendFrame(page, { kind: 'event', event })
+}
+
+const sendFrame = (page: Page, frame: unknown) =>
+  page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-session-frame', { detail })), frame)
+const streamCount = (page: Page) => page.evaluate(() => Reflect.get(window, 'fixtureStreams'))
+const connectStream = (page: Page) => sendFrame(page, { kind: 'connected', state: 'idle' })
+const disconnectStream = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('fixture-disconnect')))
+const historyPath = (id: string) => `**/session-bindings/${id}/chat/history?*`
+const historyParameters = (url: string) => {
+  const query = new URL(url).searchParams
+  return [query.get('order'), query.get('cursor')] as const
+}
+const messages = (id: string, first: number, last: number) =>
+  Array.from({ length: last - first + 1 }, (_, index) => message(id, index + first))
+
+async function expectMessageIDs(page: Page, id: string, first: number, last: number) {
+  await expect.poll(() => page.locator('.sc-prompt[data-event-id]').evaluateAll(rows =>
+    rows.map(row => row.getAttribute('data-event-id')))).toEqual(messages(id, first, last).map(event => event.eventId))
+}
+
+async function mockIssueBinding(page: Page, id: string) {
+  await page.route(`**/apis/core/v1/issues/${id}`, route => route.fulfill({
+    json: { title: id, sessionBindingId: id },
+  }))
+  await page.route(`**/apis/core/v1/session-bindings/${id}`, route => route.fulfill({ json: {
+    id, name: id, namespace: 'fixture', role: 'issue', ownerId: id,
+    sessionId: id, sessionUid: id, state: 'ready',
+  } }))
+}
+
+async function mockSavedHistory(page: Page, id: string, saved: { eventId: string }[] = []) {
+  await page.route(historyPath(id), route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    const position = Number(cursor)
+    return route.fulfill({ json: {
+      events: order === 'desc' ? saved.slice().reverse() : saved.slice(position),
+      resumeAfter: String(saved.length),
+    } })
   })
-  return (event: unknown) => page.evaluate(detail => window.dispatchEvent(new CustomEvent('fixture-session-event', { detail })), event)
 }
 
 test('Session chat retries a pending Ticket Session until it becomes ready', async ({ page }) => {
@@ -53,11 +97,8 @@ test('Session chat retries a pending Ticket Session until it becomes ready', asy
       sessionUid: bindingReads === 1 ? '' : 'pending-session-uid',
     } })
   })
-  await page.route('**/session-bindings/pending-binding/chat/live', route => route.fulfill({
-    contentType: 'text/plain',
-    body: JSON.stringify({ kind: 'connected', state: 'idle' }) + '\n',
-  }))
-  await page.route('**/session-bindings/pending-binding/chat/history', route => route.fulfill({ json: { events: [] } }))
+  await mockSessionStream(page)
+  await mockSavedHistory(page, 'pending-binding')
 
   await page.goto('/console/?chat=ticket&id=pending-ticket')
   await expect(page.getByText('正在等待 Session 就绪…', { exact: true })).toBeVisible()
@@ -94,9 +135,7 @@ test('Session chat explains a blocked Issue and opens the original chat after re
       return Promise.resolve(new Response(stream))
     }
   })
-  await page.route('**/session-bindings/original-binding/chat/history', route => route.fulfill({
-    json: { events: [message('original-session', 1)] },
-  }))
+  await mockSavedHistory(page, 'original-binding', [message('original-session', 1)])
 
   await page.goto('/console/?chat=issue&id=blocked-issue')
   const status = page.getByRole('status')
@@ -182,9 +221,7 @@ test('Session chat shows Issue Session rebuild progress and links the retired co
       return Promise.resolve(new Response(stream))
     }
   })
-  await page.route('**/session-bindings/rebuilt-binding/chat/history', route => route.fulfill({
-    json: { events: [message('rebuilt-session', 1)] },
-  }))
+  await mockSavedHistory(page, 'rebuilt-binding', [message('rebuilt-session', 1)])
 
   await page.goto('/console/?chat=issue&id=rebuilt-issue')
   const status = page.getByRole('status')
@@ -216,57 +253,417 @@ test('Session chat distinguishes a failed read from an Issue with no binding', a
   await expect(page.getByRole('status')).toHaveText('当前没有 Session 绑定')
 })
 
-test('Session chat keeps paged and live durable messages across reconnect and isolates the next binding', async ({ page }) => {
-  const stored = Array.from({ length: 101 }, (_, i) => message('first', i + 1))
-  await page.route('**/apis/core/v1/issues/*', route => {
-    const id = new URL(route.request().url()).pathname.split('/').at(-1)!
-    return route.fulfill({ json: { title: id, sessionBindingId: id } })
+test('History merges the opening snapshot with overlapping notifications and polls silent commits', async ({ page }) => {
+  const id = 'opening'
+  const committed = messages(id, 1, 16)
+  const calls: ReturnType<typeof historyParameters>[] = []
+  const releaseFirst = Promise.withResolvers<void>()
+  await page.clock.install({ time: new Date('2026-12-01T12:00:00Z') })
+  await mockIssueBinding(page, id)
+  const send = await mockSessionStream(page, { manual: true })
+  await page.route(historyPath(id), async route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    calls.push([order, cursor])
+    if (order === 'desc') {
+      const snapshot = { events: committed.slice(4).reverse(), next: 'older-5', resumeAfter: 'checkpoint-16' }
+      await releaseFirst.promise
+      return route.fulfill({ json: snapshot })
+    }
+    const position = Number(cursor?.split('-').at(-1))
+    return route.fulfill({ json: { events: committed.slice(position), resumeAfter: `checkpoint-${committed.length}` } })
   })
-  await page.route('**/apis/core/v1/session-bindings/*', route => {
-    const id = new URL(route.request().url()).pathname.split('/').at(-1)!
-    return route.fulfill({ json: {
-      id, name: id, namespace: 'fixture', role: 'issue', ownerId: id,
-      sessionId: id, sessionUid: id, state: 'ready',
-    } })
-  })
-  await page.route('**/session-bindings/first/chat/history*', route => route.fulfill({
-    json: new URL(route.request().url()).searchParams.get('cursor') === 'second-page'
-      ? { events: stored.slice(100) } : { events: stored.slice(0, 100), next: 'second-page' },
-  }))
-  await page.route('**/session-bindings/second/chat/history', route => route.fulfill({ json: { events: [message('second', 1)] } }))
+
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect.poll(() => streamCount(page)).toBe(1)
+  await page.clock.pauseAt(await page.evaluate(() => new Date(Date.now() + 1000).toISOString()))
+  expect(calls).toEqual([])
+  await connectStream(page)
+  await expect.poll(() => calls.slice()).toEqual([['desc', null]])
+  committed.push(message(id, 17))
+  await send(message(id, 16))
+  await send(message(id, 17))
+  await send({ ...message(id, 101), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(page.getByRole('button', { name: '取消工作' })).toBeEnabled()
+  await expect(page.locator('.sc-prompt')).toHaveCount(0)
+  expect(calls).toEqual([['desc', null]])
+  releaseFirst.resolve()
+  await expectMessageIDs(page, id, 5, 17)
+  await expect.poll(() => calls.slice()).toEqual([['desc', null], ['asc', 'checkpoint-16']])
+  const viewport = page.locator('.sc-viewport')
+  expect(await viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2)
+
+  committed.push(message(id, 18))
+  await page.clock.fastForward(5000)
+  await send({ ...message(id, 102), type: 'session.state_update', payload: { state: 'idle' } })
+  await expect(page.getByRole('button', { name: '取消工作' })).toBeDisabled()
+  expect(calls).toHaveLength(2)
+  await page.clock.fastForward(5000)
+  await expectMessageIDs(page, id, 5, 18)
+  expect(calls).toEqual([['desc', null], ['asc', 'checkpoint-16'], ['asc', 'checkpoint-17']])
+})
+
+test('Reconnect drains more than two pages in order while an older page preserves the scroll anchor', async ({ page }) => {
+  const id = 'reconnect'
+  const committed = messages(id, 1, 24)
+  const calls: ReturnType<typeof historyParameters>[] = []
+  const releaseCatchUp = Promise.withResolvers<void>()
+  const releaseOlder = Promise.withResolvers<void>()
+  await mockIssueBinding(page, id)
   const send = await mockSessionStream(page)
-
-  await page.goto('/console/?chat=issue&id=first')
-  const more = page.getByRole('button', { name: '继续读取历史' })
-  await more.click()
-  const messages = page.locator('.sc-prompt .markdown-text')
-  await expect(messages).toHaveCount(101)
-  const live = message('first', 102)
-  stored.push(live)
-  await send(live)
-  await expect(messages.last()).toHaveText('first message 102')
-  await send({
-    ...live, eventId: 'running-before-disconnect', type: 'session.state_update', payload: { state: 'running' },
+  await page.route(historyPath(id), async route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    calls.push([order, cursor])
+    if (order === 'desc') {
+      if (cursor) {
+        expect(cursor).toBe('older-13')
+        await releaseOlder.promise
+        return route.fulfill({ json: { events: committed.slice(0, 12).reverse() } })
+      }
+      return route.fulfill({ json: { events: committed.slice(-12).reverse(), next: 'older-13', resumeAfter: 'checkpoint-24' } })
+    }
+    const position = Number(cursor?.split('-').at(-1))
+    const end = Math.min(position + 12, committed.length)
+    const next = end < committed.length ? `checkpoint-${end}` : undefined
+    const snapshot = { events: committed.slice(position, end), next, resumeAfter: `checkpoint-${end}` }
+    if (position === 24 && next) await releaseCatchUp.promise
+    return route.fulfill({ json: snapshot })
   })
-  const cancel = page.getByRole('button', { name: '取消工作' })
-  await expect(cancel).toBeEnabled()
-  await page.evaluate(() => window.dispatchEvent(new Event('fixture-disconnect')))
-  stored.push(message('first', 103))
-  await page.getByRole('button', { name: '重新连接' }).click()
-  await expect(more).toBeEnabled()
-  await expect(cancel).toBeDisabled()
-  await expect(messages.filter({ hasText: /^first message 10[12]$/ })).toHaveText(['first message 101', 'first message 102'])
-  await more.click()
-  await expect(messages).toHaveText(stored.map(event => event.payload.content[0].text))
 
-  await page.getByRole('button', { name: '查看事件流' }).click()
-  await expect(page.getByText('103 条事件', { exact: true })).toBeVisible()
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expectMessageIDs(page, id, 13, 24)
+  await expect.poll(() => calls.slice()).toEqual([['desc', null], ['asc', 'checkpoint-24']])
+  const cancel = page.getByRole('button', { name: '取消工作' })
+  await send({ ...message(id, 100), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(cancel).toBeEnabled()
+  await disconnectStream(page)
+  committed.push(...messages(id, 25, 49))
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await expect(cancel).toBeDisabled()
+  await expect.poll(() => calls.length).toBe(3)
+  expect(calls[2]).toEqual(['asc', 'checkpoint-24'])
+  const more = page.getByRole('button', { name: '加载更早记录' })
+  await more.click()
+  await expect.poll(() => calls[3]).toEqual(['desc', 'older-13'])
+  await expect(more).toBeDisabled()
+  const viewport = page.locator('.sc-viewport')
+  const anchor = page.locator(`[data-event-id="${id}-15"]`)
+  await anchor.evaluate(row => {
+    const view = row.closest('.sc-viewport')!
+    view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top + 10
+    view.dispatchEvent(new Event('scroll'))
+  })
+  const anchorOffset = () => anchor.evaluate(row => row.getBoundingClientRect().top - row.closest('.sc-viewport')!.getBoundingClientRect().top)
+  const before = await anchorOffset()
+  expect(Math.abs(before + 10)).toBeLessThan(2)
+  await send(message(id, 26))
+  await send(message(id, 35))
+  await send({ ...message(id, 101), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(cancel).toBeEnabled()
+  await expectMessageIDs(page, id, 13, 24)
+  releaseCatchUp.resolve()
+  await expectMessageIDs(page, id, 13, 49)
+  await expect.poll(() => calls.slice()).toEqual([
+    ['desc', null], ['asc', 'checkpoint-24'], ['asc', 'checkpoint-24'], ['desc', 'older-13'],
+    ['asc', 'checkpoint-36'], ['asc', 'checkpoint-48'], ['asc', 'checkpoint-49'],
+  ])
+  expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
+  releaseOlder.resolve()
+  await expectMessageIDs(page, id, 1, 49)
+  expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
+  await expect(more).toHaveCount(0)
+
+  await viewport.evaluate(node => {
+    node.scrollTop = node.scrollHeight
+    node.dispatchEvent(new Event('scroll'))
+  })
+  committed.push(message(id, 50))
+  await send(message(id, 50))
+  await expectMessageIDs(page, id, 1, 50)
+  expect(calls.at(-1)).toEqual(['asc', 'checkpoint-49'])
+  expect(calls.filter(([order, cursor]) => order === 'desc' && cursor === null)).toHaveLength(1)
+  expect(await viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2)
+})
+
+test('Workspace retains its history checkpoint while the binding refresh is temporarily unavailable', async ({ page }) => {
+  const id = 'workspace-revalidation'
+  const committed = messages(id, 1, 12)
+  const calls: ReturnType<typeof historyParameters>[] = []
+  const commands: string[] = []
+  let bindingStatus = 200
+  await page.clock.install()
+  const sendEvent = await mockSessionStream(page)
+  page.on('request', call => {
+    if (call.method() === 'POST' && new URL(call.url()).pathname.endsWith(`/session-bindings/${id}/chat`)) commands.push(call.url())
+  })
+  await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({
+    status: bindingStatus,
+    json: {
+      id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
+      sessionId: id, sessionUid: id, state: 'ready', current: true,
+    },
+  }))
+  await page.route(historyPath(id), route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    calls.push([order, cursor])
+    if (order === 'desc') {
+      return route.fulfill({ json: { events: committed.slice(-12).reverse(), resumeAfter: String(committed.length) } })
+    }
+    const start = Number(cursor)
+    const end = Math.min(start + 12, committed.length)
+    return route.fulfill({ json: { events: committed.slice(start, end), resumeAfter: String(end),
+      next: end < committed.length ? String(end) : undefined } })
+  })
+
+  await page.goto(`/console/sessions?id=${id}`)
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  await expectMessageIDs(page, id, 1, 12)
+  await expect.poll(() => calls.slice()).toEqual([['desc', null], ['asc', '12']])
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  const detail = page.getByRole('region', { name: '所选 Session' })
+  const composer = detail.getByRole('textbox', { name: '消息' })
+  const send = detail.getByRole('button', { name: '发送' })
+  const cancel = detail.getByRole('button', { name: '取消工作' })
+  await composer.fill('Unsaved draft during revalidation')
+  await expect(send).toBeEnabled()
+  await sendEvent({ ...message(id, 100), type: 'session.state_update', payload: { state: 'running' } })
+  await expect(cancel).toBeEnabled()
+
+  bindingStatus = 503
+  await refresh.click()
+  await expect(detail.getByRole('status').filter({ hasText: /无法确认 Session 绑定|正在重新确认 Session 绑定/ })).toBeVisible()
+  await expectMessageIDs(page, id, 1, 12)
+  await expect(send).toBeDisabled()
+  await expect(cancel).toBeDisabled()
+  await composer.press('Enter')
+  committed.push(...messages(id, 13, 37))
+  expect(calls).toEqual([['desc', null], ['asc', '12']])
+
+  bindingStatus = 200
+  await page.getByRole('button', { name: '恢复自动刷新' }).click()
+  await page.clock.fastForward(5000)
+  await expectMessageIDs(page, id, 1, 37)
+  await expect(composer).toHaveValue('Unsaved draft during revalidation')
+  await expect(send).toBeEnabled()
+  expect(calls).toEqual([['desc', null], ['asc', '12'], ['asc', '12'], ['asc', '24'], ['asc', '36']])
+
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  bindingStatus = 404
+  await refresh.click()
+  await expect(detail.getByText('不可查看 · 无法确认 Session 绑定')).toBeVisible()
+  await expect(composer).toHaveCount(0)
+  await expect(detail.locator('[data-event-id]')).toHaveCount(0)
+
+  bindingStatus = 503
+  const failure = page.waitForResponse(response => response.status() === 503
+    && new URL(response.url()).pathname.endsWith(`/session-bindings/${id}`))
+  await refresh.click()
+  await failure
+  await expect(detail.getByText('不可查看 · 无法确认 Session 绑定')).toBeVisible()
+  expect(await streamCount(page)).toBe(1)
+  expect(commands).toEqual([])
+})
+
+for (const scenario of ['pending interaction', 'in-flight prompt'] as const) {
+  test(`A temporary binding failure preserves the Session's ${scenario}`, async ({ page }) => {
+    const id = 'binding-control-recovery'
+    const releaseReceipt = Promise.withResolvers<void>()
+    let bindingStatus = 200
+    const sendEvent = await mockSessionStream(page)
+    await mockSavedHistory(page, id, [message(id, 1)])
+    await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace`, route => route.fulfill({
+      status: bindingStatus,
+      json: {
+        id, name: id, namespace: 'fixture', role: 'issue', ownerId: id, ownerTitle: id,
+        sessionId: id, sessionUid: id, state: 'ready', current: true,
+      },
+    }))
+    const commands: unknown[] = []
+    await page.route(`**/apis/core/v1/session-bindings/${id}/chat`, async route => {
+      const command = route.request().postDataJSON()
+      commands.push(command)
+      if (command.action === 'prompt') await releaseReceipt.promise
+      await route.fulfill({ json: { result: 'applied_new_work' } })
+    })
+    await page.goto(`/console/sessions?id=${id}`)
+    await page.getByRole('button', { name: '暂停自动刷新' }).click()
+    await expectMessageIDs(page, id, 1, 1)
+    const refresh = page.getByRole('button', { name: '刷新', exact: true })
+    const confirming = page.getByText(/正在重新确认 Session 绑定/)
+    const send = page.getByRole('button', { name: '发送' })
+    const composer = page.getByRole('textbox', { name: '消息' })
+    const approve = page.getByRole('button', { name: 'Approve once' })
+    const draft = 'Original prompt'
+    if (scenario === 'pending interaction') {
+      await sendEvent({
+        ...message(id, 2), type: 'session.interaction_requested',
+        payload: { interaction: 'approval', blocking: true, request: {
+          kind: 'permission', title: 'Pending approval', options: [{ optionId: 'allow', name: 'Approve once' }],
+        } },
+      })
+      await expect(approve).toBeEnabled()
+    } else {
+      await composer.fill(draft)
+      await send.click()
+      await expect.poll(() => commands.slice()).toEqual([{ action: 'prompt', text: draft }])
+    }
+    try {
+      bindingStatus = 503
+      await refresh.click()
+      await expect(confirming).toBeVisible()
+      await expect(scenario === 'pending interaction' ? approve : send).toBeDisabled()
+      bindingStatus = 200
+      await refresh.click()
+      await expect(confirming).toHaveCount(0)
+      if (scenario === 'pending interaction') {
+        await expect(approve).toBeEnabled()
+        await approve.click()
+        await expect.poll(() => commands.slice()).toEqual([
+          { action: 'answer', interaction: 'approval', answer: { outcome: 'selected', optionId: 'allow' } },
+        ])
+      } else {
+        await expect(send).toBeDisabled()
+        await expect(composer).toHaveValue(draft)
+        await composer.press('Enter')
+        releaseReceipt.resolve()
+        await expect(composer).toHaveValue('')
+        await page.getByLabel('Session 详情', { exact: true }).click()
+        await page.getByText('最近回执 · 发送', { exact: true }).click()
+        await expect(page.getByText('已接纳为新一轮工作', { exact: true })).toBeVisible()
+        expect(commands).toEqual([{ action: 'prompt', text: draft }])
+      }
+      expect(await streamCount(page)).toBe(1)
+    } finally {
+      releaseReceipt.resolve()
+    }
+  })
+}
+
+for (const visible of ['step heading', 'tool result'] as const) {
+  test(`An older page keeps the expanded ${visible} anchored when it restores the turn prompt`, async ({ page }) => {
+    const id = 'split-turn'
+    const release = Promise.withResolvers<void>()
+    const toolCall = (number: number, toolID: string, title: string) => ({
+      ...message(id, number), type: 'agent.tool_call', payload: {
+        id: toolID, title, ...(toolID === 'visible-tool' && { rawInput: { query: 'input restored above the result' } }),
+      },
+    })
+    const output = ['Visible tool result', ...Array(90).fill('A line within the result')].join('\n')
+    const result = {
+      ...message(id, 4), type: 'agent.tool_result',
+      payload: { id: 'visible-tool', title: 'Visible tool', content: [{ type: 'text', text: output }] },
+    }
+    await mockIssueBinding(page, id)
+    await mockSessionStream(page)
+    await page.route(historyPath(id), async route => {
+      const [order, cursor] = historyParameters(route.request().url())
+      if (order === 'asc') return route.fulfill({ json: { events: [], resumeAfter: 'checkpoint-20' } })
+      if (!cursor) return route.fulfill({ json: {
+        events: [result, ...messages(id, 5, 20)].reverse(), next: 'older-page', resumeAfter: 'checkpoint-20',
+      } })
+      expect(cursor).toBe('older-page')
+      await release.promise
+      return route.fulfill({ json: {
+        events: [toolCall(3, 'visible-tool', 'Visible tool'), toolCall(2, 'earlier-tool', 'Earlier tool'), message(id, 1)],
+      } })
+    })
+
+    await page.goto(`/console/?chat=issue&id=${id}`)
+    const more = page.getByRole('button', { name: '加载更早记录' })
+    const activity = page.locator('.sc-activity')
+    await activity.locator(':scope > summary').click()
+    const step = activity.locator('.sc-step').filter({ hasText: 'Visible tool result' })
+    const heading = step.locator(':scope > summary')
+    const outputText = step.getByText(/^Visible tool result/)
+    const anchor = visible === 'step heading' ? heading : outputText
+    const inset = visible === 'step heading' ? 8 : 70
+    await heading.click()
+    await expect(outputText).toBeVisible()
+    await more.click()
+    await expect(more).toBeDisabled()
+    await anchor.evaluate((row, inset) => {
+      const view = row.closest('.sc-viewport')!
+      view.scrollTop += row.getBoundingClientRect().top - view.getBoundingClientRect().top + inset
+      view.dispatchEvent(new Event('scroll'))
+    }, inset)
+    const anchorOffset = () => anchor.evaluate(row => row.getBoundingClientRect().top - row.closest('.sc-viewport')!.getBoundingClientRect().top)
+    const before = await anchorOffset()
+    expect(Math.abs(before + inset)).toBeLessThan(2)
+
+    release.resolve()
+    await expect(page.getByText(`${id} message 1`, { exact: true })).toBeVisible()
+    await expect(activity.locator(':scope > summary')).toContainText('2 次工具调用')
+    await expect(activity).toHaveJSProperty('open', true)
+    await expect(step).toHaveJSProperty('open', true)
+    await expect(outputText).toBeVisible()
+    expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
+  })
+}
+
+test('A late history response for the previous binding cannot write into the selected Session', async ({ page }) => {
+  const release = Promise.withResolvers<void>()
+  await mockIssueBinding(page, 'previous')
+  await mockIssueBinding(page, 'selected')
+  const selected = [message('selected', 1)]
+  await mockSavedHistory(page, 'selected', selected)
+  const send = await mockSessionStream(page, { lateHistory: '/previous/chat/history?' })
+  await page.route(historyPath('previous'), async route => {
+    await release.promise
+    await route.fulfill({ json: { events: [message('previous', 1)], resumeAfter: 'old-checkpoint' } })
+  })
+  const previousRequest = page.waitForRequest(request => request.url().includes('/previous/chat/history?'))
+  await page.goto('/console/?chat=issue&id=previous')
+  await previousRequest
 
   await page.evaluate(() => {
-    history.pushState(null, '', '?chat=issue&id=second')
+    history.pushState(null, '', '?chat=issue&id=selected')
     window.dispatchEvent(new PopStateEvent('popstate'))
   })
-  await expect(messages).toHaveText(['second message 1'])
+  await expectMessageIDs(page, 'selected', 1, 1)
+  const previousResponse = page.waitForResponse(response => response.url().includes('/previous/chat/history?'))
+  release.resolve()
+  expect(await (await previousResponse).finished()).toBeNull()
+  selected.push(message('selected', 2))
+  await send(message('selected', 2))
+  await expectMessageIDs(page, 'selected', 1, 2)
+  await expect(page.locator('[data-event-id="previous-1"]')).toHaveCount(0)
+})
+
+test('History retries failed pages from the last accepted checkpoint and stops on identity loss', async ({ page }) => {
+  const id = 'history-errors'
+  const calls: ReturnType<typeof historyParameters>[] = []
+  await mockIssueBinding(page, id)
+  const send = await mockSessionStream(page)
+  await page.route(historyPath(id), route => {
+    calls.push(historyParameters(route.request().url()))
+    const index = calls.length
+    if (index === 1 || index === 4) {
+      return route.fulfill({ status: 503, json: { error: { message: `fixture failure ${index}` } } })
+    }
+    if (index === 2) return route.fulfill({ json: { events: [message(id, 1)], resumeAfter: 'checkpoint-1' } })
+    if (index === 3) return route.fulfill({ json: { events: [message(id, 2)], next: 'checkpoint-2', resumeAfter: 'checkpoint-2' } })
+    if (index === 5) return route.fulfill({ json: { events: [message(id, 3)] } })
+    if (index === 6) return route.fulfill({ json: { events: [message(id, 3)], resumeAfter: 'checkpoint-3' } })
+    return route.fulfill({ status: 409, json: { error: { message: 'fixture identity changed' } } })
+  })
+  const error = page.getByRole('alert')
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect(error).toContainText('fixture failure 1')
+  await expect(page.locator('.sc-prompt')).toHaveCount(0)
+  await send(message(id, 1))
+  await expect(error).toContainText('fixture failure 4')
+  await expectMessageIDs(page, id, 1, 2)
+  await send(message(id, 3))
+  await expect(error).toContainText('补读没有有效的游标')
+  await expectMessageIDs(page, id, 1, 2)
+  await send(message(id, 3))
+  await expectMessageIDs(page, id, 1, 3)
+  await send(message(id, 4))
+  await expect(error).toContainText('fixture identity changed')
+  await expect(page.locator('.sc-prompt')).toHaveCount(0)
+  expect(calls).toEqual([
+    ['desc', null], ['desc', null], ['asc', 'checkpoint-1'], ['asc', 'checkpoint-2'],
+    ['asc', 'checkpoint-2'], ['asc', 'checkpoint-2'], ['asc', 'checkpoint-3'],
+  ])
 })
 
 test('Session chat renders message bodies, assembles a split fence, and keeps originals and diagnostics', async ({ page }) => {
@@ -283,7 +680,8 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
     json: { id: sessionId, name: sessionId, namespace: 'fixture', role: 'issue', ownerId: sessionId,
       sessionId, sessionUid: sessionId, state: 'ready' },
   }))
-  await page.route('**/session-bindings/markdown/chat/history', route => route.fulfill({ json: { events: [prompt] } }))
+  const committed = [prompt]
+  await mockSavedHistory(page, sessionId, committed)
   const send = await mockSessionStream(page)
   const imageRequests = await trackMarkdownImages(page)
   await page.goto('/console/?chat=issue&id=markdown')
@@ -317,10 +715,12 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   const final = markdownFixture.replace('const value = 1', 'const value = 2')
   const resourceText = '**Keep resource text literal**'
   const image = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }
-  await send(sessionEvent(5, 'agent.message', 'reply', { content: [
+  const completed = sessionEvent(5, 'agent.message', 'reply', { content: [
     textBlock(final), image,
     { type: 'resource', resource: { uri: 'file:///fixture.txt', text: resourceText } },
-  ] }))
+  ] })
+  committed.push(completed)
+  await send(completed)
   await expect(source).toHaveJSProperty('textContent', final)
   await reply.getByText('查看原文', { exact: true }).click()
   await expectMarkdown(rendered, 'const value = 2\n')
@@ -330,7 +730,9 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   await expect(reply.locator('details').filter({ hasText: 'file:///fixture.txt' }).locator('pre')).toHaveText(resourceText)
 
   const rawInput = { argument: '**literal tool input**' }
-  await send(sessionEvent(6, 'agent.tool_call', 'tool', { id: 'tool', title: 'Fixture tool', rawInput }))
+  const tool = sessionEvent(6, 'agent.tool_call', 'tool', { id: 'tool', title: 'Fixture tool', rawInput })
+  committed.push(tool)
+  await send(tool)
   await page.locator('.sc-activity > summary').click()
   await page.getByText('Fixture tool', { exact: true }).click()
   await expect(page.locator('.sc-tool-section pre')).toHaveJSProperty('textContent', JSON.stringify(rawInput, null, 2))
@@ -374,13 +776,12 @@ test('Session usage keeps context, turn, and totals independent', async ({ page 
       sessionId: 'usage', sessionUid: 'usage-uid', state: 'ready',
     },
   }))
-  await page.route('**/session-bindings/usage/chat/live', route => route.fulfill({
-    contentType: 'text/plain',
-    body: JSON.stringify({ kind: 'connected', state: 'idle' }) + '\n',
-  }))
-  await page.route('**/session-bindings/usage/chat/history', route => route.fulfill({ json: { events } }))
+  const send = await mockSessionStream(page)
+  await mockSavedHistory(page, 'usage')
 
   await page.goto('/console/?chat=issue&id=usage')
+  await expect.poll(() => streamCount(page)).toBe(1)
+  for (const event of events) await send(event)
   await page.getByRole('button', { name: '查看事件流' }).click()
   const cards = page.locator('[data-event-type="session.usage_update"]')
   await expect(cards).toHaveCount(events.length)

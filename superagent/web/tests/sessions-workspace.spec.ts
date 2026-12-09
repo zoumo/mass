@@ -150,21 +150,38 @@ test('Router receives verified history and live updates without control or wakeu
   const router = (await entries(request)).find(entry => entry.role === 'router')!
   const before = await rpcCounts(request)
   const browserCalls: string[] = []
+  const historyResponses: URL[] = []
   page.on('request', call => {
     if (call.url().includes('/session-bindings/')) browserCalls.push(`${call.method()} ${new URL(call.url()).pathname}`)
   })
+  page.on('response', response => {
+    const url = new URL(response.url())
+    if (url.pathname === bindingPath(router.id) + '/history') historyResponses.push(url)
+  })
   const live = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(router.id) + '/live')
+  const first = page.waitForResponse(response => new URL(response.url()).pathname === bindingPath(router.id) + '/history')
   await page.goto(sessionHref(router.id))
   const right = page.getByRole('region', { name: '所选 Session' })
   await expect(right.getByText('Router history stored before browsing')).toBeVisible()
   expect((await live).ok()).toBeTruthy()
+  const firstPage = await (await first).json()
+  expect(firstPage.resumeAfter).toBeTruthy()
+  await expect.poll(() => historyResponses.map(url => [
+    url.searchParams.get('view'), url.searchParams.get('sessionId'), url.searchParams.get('sessionUid'),
+    url.searchParams.get('order'), url.searchParams.get('cursor'),
+  ])).toEqual([
+    ['workspace', router.sessionId, router.sessionUid, 'desc', null],
+    ['workspace', router.sessionId, router.sessionUid, 'asc', firstPage.resumeAfter],
+  ])
   expect((await request.post(`${audit}/emit-router-stored`)).status()).toBe(204)
   await expect(right.getByText('Router history stored while viewing')).toBeVisible()
   await expect(right.getByText('Router Session，仅查看')).toBeVisible()
   await expect(right.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(right.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)
   expect((await request.post(bindingPath(router.id) + '/chat', { data: { action: 'prompt', text: 'blocked' } })).status()).toBe(404)
-  expect((await request.get(`${bindingPath(router.id)}/history?${readOnlyQuery(router, 'wrong-uid')}`)).status()).toBe(503)
+  const wrongIdentity = await request.get(`${bindingPath(router.id)}/history?${readOnlyQuery(router, 'wrong-uid')}&order=desc`)
+  expect(wrongIdentity.status()).toBe(503)
+  expect((await wrongIdentity.json()).error.retryable).toBe(false)
   expect(browserCalls.some(call => call.includes('/chat') || !call.startsWith('GET '))).toBeFalsy()
   const after = await rpcCounts(request)
   for (const method of ['session.create', 'session.resume', 'session.prompt', 'session.cancel', 'session.answer', 'session.load']) {
@@ -201,21 +218,68 @@ test('An archived binding retains its verified transcript without subscribing or
   expect(archived.current).toBeFalsy()
   const before = await rpcCounts(request)
   const browserCalls: string[] = []
+  const historyOrders: (string | null)[] = []
+  let unavailable = false
+  await page.clock.install()
+  await page.route(`**${bindingPath(archived.id)}?view=workspace`, route =>
+    unavailable ? route.fulfill({ status: 503 }) : route.continue())
   page.on('request', call => {
     if (call.url().includes('/session-bindings/')) browserCalls.push(`${call.method()} ${new URL(call.url()).pathname}`)
+    const url = new URL(call.url())
+    if (url.pathname === bindingPath(archived.id) + '/history') historyOrders.push(url.searchParams.get('order'))
   })
   await page.goto(sessionHref(archived.id))
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
   const detail = page.getByRole('region', { name: '所选 Session' })
   await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
   await expect(detail.getByText('已归档 Session，仅查看历史')).toBeVisible()
   await expect(detail.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   expect((await request.post(bindingPath(archived.id) + '/chat', { data: { action: 'prompt', text: 'blocked' } })).status()).toBe(404)
   expect((await request.get(`${bindingPath(archived.id)}/live?${readOnlyQuery(archived)}`)).status()).toBe(503)
+
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  const revalidating = detail.getByRole('status').filter({ hasText: '正在重新确认 Session 绑定' })
+  unavailable = true
+  await refresh.click()
+  await expect(revalidating).toBeVisible()
+  await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
+  unavailable = false
+  await refresh.click()
+  await expect(revalidating).toHaveCount(0)
+  await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
+  await page.clock.fastForward(10_000)
   expect(browserCalls.some(call => /\/(?:chat|live)\b/.test(call) || !call.startsWith('GET '))).toBeFalsy()
+  expect(historyOrders).toEqual(['desc', 'desc'])
   const after = await rpcCounts(request)
   for (const method of ['session.subscribe', 'session.create', 'session.resume', 'session.prompt', 'session.cancel', 'session.answer', 'session.load']) {
     expect(after[method] || 0, method).toBe(before[method] || 0)
   }
+})
+
+test('Archive recovery clears the transcript when Core rejects its ownership', async ({ page, request }) => {
+  const archived = (await entries(request)).find(entry => entry.ownerTitle === 'Canceled sample validation')!
+  let unavailable = false
+  let identityLost = false
+  await page.route(`**${bindingPath(archived.id)}?view=workspace`, route =>
+    unavailable ? route.fulfill({ status: 503 }) : route.continue())
+  await page.route(`**${bindingPath(archived.id)}/history?*`, route => identityLost
+    ? route.fulfill({ status: 503, json: { error: { retryable: false } } })
+    : route.continue())
+  await page.goto(sessionHref(archived.id))
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
+  const detail = page.getByRole('region', { name: '所选 Session' })
+  const transcript = detail.getByText('Stored before the Ticket was archived')
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  await expect(transcript).toBeVisible()
+  unavailable = true
+  await refresh.click()
+  await expect(detail.getByText(/正在重新确认 Session 绑定/)).toBeVisible()
+  await expect(transcript).toBeVisible()
+  identityLost = true
+  unavailable = false
+  await refresh.click()
+  await expect(detail.getByRole('alert')).toContainText('无法确认此绑定的 Session 历史')
+  await expect(transcript).toHaveCount(0)
 })
 
 test('Reused MASS history does not appear on the old binding after refresh, back or forward', async ({ page, request }) => {
