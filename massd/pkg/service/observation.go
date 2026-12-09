@@ -19,6 +19,47 @@ const (
 	turnReleaseTimeout   = 30 * time.Second
 )
 
+func (s *Service) watchSessionProcess(ctx context.Context, run *runBinding, l *lane, id string, source events.Source) {
+	observer, ok := run.driver.(runtime.SessionProcessLifecycle)
+	if !ok {
+		return
+	}
+	go func() {
+		unexpected, err := observer.WaitSessionExit(ctx, id, source)
+		if err == nil && unexpected {
+			s.releaseExitedSession(ctx, run, l, id, source)
+		}
+	}()
+}
+
+func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *lane, id string, source events.Source) {
+	currentLocked := func() bool {
+		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
+	}
+	s.mu.Lock()
+	if !currentLocked() || l.processExited {
+		s.mu.Unlock()
+		return
+	}
+	l.processExited = true
+	l.releasing = true
+	s.invalidateIdleLocked(l)
+	s.clearContextBindingLocked(l)
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
+	defer cancel()
+	log := slog.With("scope", "session", "runtime", l.session.Spec.RuntimeRef, "session_id", id, "source", source)
+	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: id}, nil, func(current resource.Session, _ bool) bool {
+		return current.Metadata.UID == l.session.Metadata.UID && currentLocked() && !s.closing && !run.stopping && !l.closing
+	})
+	if err == nil {
+		log.Info("Native process exit settled", "stage", "session_release")
+	} else if !errors.Is(err, errSessionOperationGuardRejected) {
+		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closeFailureReason(err))
+	}
+}
+
 // Relay termination belongs to the original Session binding. It must not end
 // the Driver stream or manufacture a provider state event.
 func (s *Service) watchObservation(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) {
@@ -138,8 +179,8 @@ func (s *Service) turnReconcileReadyLocked(l *lane) bool {
 func (s *Service) releaseObservationOwner(ctx context.Context, run *runBinding, l *lane, native runtime.DriverSession) bool {
 	ctx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
 	defer cancel()
-	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, nil, func(current resource.Session) bool {
-		return current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&
+	_, err := s.closeSessionWithGuard(ctx, resource.SessionRef{SessionID: native.SessionID}, nil, func(current resource.Session, queued bool) bool {
+		return !queued && current.Metadata.UID == l.session.Metadata.UID && current.Status.State == events.Unknown &&
 			current.Status.Reason == sessionObservationLost &&
 			s.observationCurrentLocked(run, l, native) && s.turnReconcileReadyLocked(l)
 	})

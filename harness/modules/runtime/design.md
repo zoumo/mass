@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T03:24:31+08:00"
+  at: "2026-12-09T23:17:01+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -87,7 +87,9 @@ Driver.start 取得本实例拥有的进程或连接，重复启动不创建第�
 
 Service 模块先封闭接纳并排空会话，再调用 Driver.stop。Driver 若仍有未结算执行必须拒绝停止；释放未知时保留清理责任。远端资源释放遵守[远端安全要求](#远端安全要求)。
 
-closeSession 只作用于一个 Session。Service 可从任意 Session 状态调用；即使 Session 为 active 或 sending，Driver 也必须把 close 交给底层 SDK Session close，不能先以工作未结算拒绝。SDK close 成功是唯一成功条件；Driver 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
+closeSession 只作用于一个 Session。Service 可从任意 Session 状态调用。即使 Session 仍在工作或发送输入，Driver 也将关闭请求交给 SDK。对已确认意外退出的本地进程，Driver 可用 SDK 释放证据结算。Driver 在确认释放并排空已接纳的输出后报告成功。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
+
+Claude Driver 采用 [SDK 本地子进程生命周期证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#本地子进程生命周期)。进程 Wait 结果归属于原 Session 绑定，可在退出后读取。Driver 独立确认 SDK 释放、原 Session 事件消费结束和已接纳输出完成路由，随后释放绑定。流 EOF 单独出现时沿用观察丢失流程。Driver 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。
 
 命令接纳时固定当前会话运行及工作；旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
 

@@ -1,0 +1,177 @@
+package entrypoints_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
+	for _, interrupted := range []struct {
+		prompt string
+		state  events.SessionState
+		facts  int
+	}{
+		{prompt: "generating", state: events.Running, facts: 2},
+		{prompt: "resume-unlinked", state: events.RequiresAction, facts: 1},
+	} {
+		t.Run(string(interrupted.state), func(t *testing.T) {
+			daemon := new(entrypointSuite)
+			daemon.SetT(t)
+			daemon.prepareDaemon("listen: 127.0.0.1:0\nsessionIdleTimeout: 0s\n", 60*time.Second)
+			daemon.startDaemon("", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
+			ctx := fixture.Context(t)
+			client := fixture.NewRPCClient(t, daemon.url, "")
+			config, evidence := t.TempDir(), filepath.Join(t.TempDir(), "peer.jsonl")
+			cwd, err := filepath.EvalSymlinks(t.TempDir())
+			require.NoError(t, err)
+			const runtimeName = "claude-exit"
+			require.NoError(t, client.CreateRuntime(ctx, resource.Runtime{
+				Metadata: resource.Metadata{Name: runtimeName},
+				Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+					"executable": fixtureBinary(t, "claude-continuity"),
+					"env": testpeer.RuntimeEnv(map[string]string{
+						"PEER_EVIDENCE": evidence, "PEER_RECORD_STARTS": "1", "CLAUDE_CONFIG_DIR": config,
+					}),
+				}},
+			}, nil))
+			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))
+			open := func(name string) resource.Session {
+				var value resource.Session
+				require.NoError(t, client.CreateSession(ctx, resource.Session{
+					Metadata: resource.Metadata{Namespace: "demo", Name: name},
+					Spec:     resource.SessionSpec{RuntimeRef: runtimeName, SessionSpec: runtime.SessionSpec{Cwd: cwd}},
+				}, &value))
+				return value
+			}
+			original := open("original")
+			healthy := open("healthy")
+			failedRef := resource.SessionRef{SessionID: original.Status.SessionID}
+			healthyRef := resource.SessionRef{SessionID: healthy.Status.SessionID}
+			require.NotEqual(t, failedRef, healthyRef)
+			fixture.PrepareClaudeSavedSession(t, config, cwd, failedRef.SessionID)
+
+			input := func(value string) runtime.Input {
+				return runtime.Input{Content: []events.ContentBlock{events.Text(value)}}
+			}
+			waitSession := func(ref resource.SessionRef, state events.SessionState) resource.Session {
+				var current resource.Session
+				require.Eventually(t, func() bool {
+					current = resource.Session{}
+					return client.GetSession(ctx, ref, &current) == nil && current.Status.State == state
+				}, 4*time.Second, 10*time.Millisecond, "expected %s, last status %+v", state, &current.Status)
+				return current
+			}
+			readHistory := func(ref resource.SessionRef, count int) store.HistoryPage {
+				var page store.HistoryPage
+				require.Eventually(t, func() bool {
+					return client.History(ctx, ref, store.HistoryQuery{}, &page) == nil && len(page.Events) == count
+				}, 4*time.Second, 10*time.Millisecond)
+				return page
+			}
+			peerRecords := func() []claudeExitPeerRecord {
+				content, err := os.ReadFile(evidence)
+				require.NoError(t, err)
+				decoder := json.NewDecoder(bytes.NewReader(content))
+				var records []claudeExitPeerRecord
+				for {
+					var record claudeExitPeerRecord
+					err := decoder.Decode(&record)
+					if errors.Is(err, io.EOF) {
+						return records
+					}
+					require.NoError(t, err)
+					records = append(records, record)
+				}
+			}
+			waitSession(failedRef, events.Idle)
+			require.NoError(t, client.SendPrompt(ctx, failedRef, input("before exit"), nil))
+			readHistory(failedRef, 1)
+			waitSession(failedRef, events.Idle)
+			var oldInteraction string
+			if interrupted.state == events.RequiresAction {
+				_, scan := daemon.observer(failedRef)
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt), nil))
+				for oldInteraction == "" && scan.Scan() {
+					var event events.SessionEvent
+					require.NoError(t, json.Unmarshal(scan.Bytes(), &event))
+					if request, ok := event.Payload().(events.InteractionRequested); ok {
+						oldInteraction = string(request.Interaction)
+					}
+				}
+				require.NotEmpty(t, oldInteraction)
+			} else {
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input(interrupted.prompt), nil))
+			}
+			waitSession(failedRef, interrupted.state)
+			before := readHistory(failedRef, interrupted.facts)
+			records := peerRecords()
+			require.Len(t, records, 4)
+			require.Equal(t, daemon.daemon.cmd.Process.Pid, records[0].ParentPID)
+			require.Equal(t, failedRef.SessionID, records[0].SessionID)
+			require.Equal(t, "start", records[0].Event)
+			require.Positive(t, records[0].PID)
+			require.NoError(t, syscall.Kill(records[0].PID, syscall.SIGKILL))
+
+			require.NoError(t, client.SendPrompt(ctx, healthyRef, input("healthy during exit"), nil))
+			healthyHistory := readHistory(healthyRef, 1)
+			require.Equal(t, events.Text("healthy during exit"), healthyHistory.Events[0].Payload().(events.AgentMessage).Content[0])
+			offline := waitSession(failedRef, "offline")
+			require.Equal(t, resource.SessionReasonOwnerReleased, offline.Status.Reason)
+			require.Zero(t, offline.Status.AppliedGeneration)
+			require.Nil(t, offline.Status.Capabilities)
+			require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+			waitSession(healthyRef, events.Idle)
+			var running resource.Runtime
+			require.NoError(t, client.GetRuntime(ctx, runtimeName, &running))
+			require.Equal(t, "running", running.Status.State)
+			var public *runtime.OperationError
+			require.ErrorAs(t, client.SendPrompt(ctx, failedRef, input("must not send"), nil), &public)
+			require.Equal(t, "session_resume_required", public.Reason)
+			require.Len(t, peerRecords(), 5, "no peer started and no old input was sent again")
+
+			var resumed resource.SessionResumed
+			require.NoError(t, client.ResumeSessionWithInput(ctx, failedRef, input("fresh input"), &resumed))
+			require.Equal(t, failedRef.SessionID, resumed.Status.SessionID)
+			require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
+			after := readHistory(failedRef, interrupted.facts+1)
+			require.Equal(t, before.Events, after.Events[:interrupted.facts])
+			require.Equal(t, events.Text("fresh input"), after.Events[interrupted.facts].Payload().(events.AgentMessage).Content[0])
+			if oldInteraction != "" {
+				require.Error(t, client.Answer(ctx, failedRef, oldInteraction, map[string]any{"action": "deny"}, nil))
+			}
+			records = peerRecords()
+			require.Len(t, records, 7)
+			require.Equal(t, "start", records[5].Event)
+			require.Equal(t, failedRef.SessionID, records[5].SessionID)
+			require.Equal(t, records[5].PID, records[6].PID)
+			require.Equal(t, "fresh input", records[6].Text)
+			require.NoError(t, client.CloseSession(ctx, failedRef, nil))
+			require.NoError(t, client.CloseSession(ctx, healthyRef, nil))
+			require.NoError(t, client.StopRuntime(ctx, runtimeName, nil))
+		})
+	}
+}
+
+type claudeExitPeerRecord struct {
+	Event     string `json:"event"`
+	PID       int    `json:"pid"`
+	ParentPID int    `json:"ppid"`
+	SessionID string `json:"session_id"`
+	Text      string `json:"text"`
+}

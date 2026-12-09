@@ -87,6 +87,7 @@ type session struct {
 	nativeReleased  bool
 	drainedCloseErr error // terminal Close result after event drain, guarded by Driver.mu
 	native          agent.Session
+	process         agent.LocalProcess
 	relay           *agentrelay.Relay
 	address         runtime.Address
 	source          events.Source
@@ -304,6 +305,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 
 	s := &session{
 		native:  native,
+		process: sessionLocalProcess(native),
 		address: address,
 		source:  events.NewSource(),
 	}
@@ -533,14 +535,7 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	if !s.nativeReleased {
 		return closeErr
 	}
-	if s.relay != nil {
-		select {
-		case <-s.relay.Done():
-		case <-ctx.Done():
-			return cmp.Or(closeErr, ctx.Err())
-		}
-	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.drainSession(ctx, s, false); err != nil {
 		return cmp.Or(closeErr, err)
 	}
 	d.mu.Lock()
@@ -556,6 +551,25 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		delete(d.sessions, id)
 	}
 	return nil
+}
+
+func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery bool) error {
+	d.mu.Lock()
+	relay := s.relay
+	d.mu.Unlock()
+	if relay != nil {
+		select {
+		case <-relay.Done():
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if requireDelivery {
+			if err := relay.DeliveryErr(); err != nil {
+				return err
+			}
+		}
+	}
+	return d.pipe.Flush(ctx)
 }
 
 func (d *Driver) Stop(ctx context.Context) error {

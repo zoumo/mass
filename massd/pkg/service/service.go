@@ -129,6 +129,7 @@ type lane struct {
 	load               *historyLoad
 	admission          sync.RWMutex
 	releasing          bool
+	processExited      bool
 	nativeClosed       bool
 	observedState      events.SessionState
 	stateObserved      bool
@@ -141,6 +142,7 @@ type lane struct {
 	overloaded         bool
 	retry              chan chan error
 	commitErr          error
+	deliveryFailed     chan struct{}
 	publicationErr     error
 	idleTimer          Timer
 	idleVersion        uint64
@@ -675,6 +677,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			s.mu.Unlock()
 			go s.process(context.WithoutCancel(ctx), run, l)
 			s.watchObservation(context.WithoutCancel(ctx), run, l, native)
+			s.watchSessionProcess(context.WithoutCancel(ctx), run, l, native.SessionID, native.Source)
 			if abandoned {
 				cleanup := s.settleAbandoned(context.WithoutCancel(owner), run, l)
 				if cleanup == nil {
@@ -892,12 +895,16 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 			continue
 		}
 		oldSource := run.retired[route.Source.WithWork("")] == l
+		var started *events.LoadControl
 		if l.load != nil && !l.load.bound {
 			p := e.Control
 			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
 				l.source = route.Source.WithWork("")
 				l.load.bound = true
 				s.bindContextLocked(run, l)
+				if p.Phase == "started" && p.Validate() == nil {
+					started = p
+				}
 			}
 		}
 		if !oldSource && !l.source.SameRun(route.Source) || route.Namespace != l.session.Metadata.Namespace || route.SessionName != l.session.Metadata.Name {
@@ -948,6 +955,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 			return
 		}
 		s.mu.Unlock()
+		if started != nil {
+			s.watchSessionProcess(ctx, run, l, started.SessionID, started.Source)
+		}
 		if marker := e.Control; marker != nil && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && marker.Validate() == nil {
 			// The reader may run ahead of a blocked append or required handler.
 			// Record native exhaustion without granting local delivery authority.
@@ -1034,8 +1044,8 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				s.fail(l, fmt.Errorf("history commit failed: %w", err))
 				s.mu.Lock()
 				l.commitErr = err
-				if l.load != nil {
-					close(l.load.deliveryFailed)
+				if l.deliveryFailed != nil {
+					close(l.deliveryFailed)
 				}
 				s.mu.Unlock()
 				s.failLoad(ctx, run, l, "failed", err)
@@ -1045,9 +1055,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 					if err == nil {
 						s.mu.Lock()
 						l.commitErr = nil
-						if l.load != nil {
-							l.load.deliveryFailed = make(chan struct{})
-						}
+						l.deliveryFailed = nil
 						s.mu.Unlock()
 						response <- nil
 						break
@@ -1130,7 +1138,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		if request, ok := e.Payload().(events.InteractionRequested); ok && s.policy != nil {
 			run.admission.RLock()
 			s.mu.Lock()
-			allowed := !s.closing && !run.stopping && !l.closing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && (l.load == nil || l.load.complete.Load()) && l.source.SameRun(e.Source())
+			allowed := !s.closing && !run.stopping && !l.closing && !l.releasing && !s.sessionCloseAcceptedLocked(e.SessionID) && l.err == nil && (l.load == nil || l.load.complete.Load()) && l.source.SameRun(e.Source())
 			if allowed {
 				l.admission.RLock()
 			}

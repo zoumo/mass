@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T20:31:54+08:00"
+  at: "2026-12-09T23:17:01+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -131,7 +131,7 @@ closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时
 | close 接纳或显式重试时的证据 | Service 的处理 |
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
-| 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Driver 将 close 交给底层 SDK。SDK close 返回成功才确认 native close；失败或结果未知时保留关闭栅栏和 `closing`，返回脱敏的原因。显式重试时对仍可调用的句柄幂等调用 SDK close。 |
+| 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Driver 将 close 交给底层 SDK。若已确认所属进程意外退出，Driver 用 SDK 释放证据结算。释放或交付无法确认时保留关闭栅栏和 `closing`，返回脱敏原因。显式重试继续结算同一绑定。 |
 | open、resume 或 load 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
 | 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open、resume 和 load 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。 |
 | 已确认 SDK close 成功，或已证明无需 SDK 目标 | 继续未完成的 MASS 清理，即使句柄已释放也可重试。 |
@@ -140,6 +140,12 @@ closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时
 MASS 清理须结算已接纳业务操作、delivery、history commit 和实时发布，清除当前运行版本、能力和实际功能，然后写入 `offline`。内部结算失败或未知时返回错误，保持 `closing` 与原责任。失败只由再次显式 close 推进；并发或重复 close 的结果不得相互矛盾。身份、历史、恢复材料、Broadcast、健康 Handler 与订阅继续保留。关闭最后一个 Session 后，所属 Runtime 仍然运行。
 
 SDK close 成功表示 MASS 接受该原生结果。Codex provider 仍可能继续处理 thread，Claude SDK 自行管理进程结束。MASS 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康；`offline` 只表示当前 MASS 无运行绑定且已结算自己的责任。
+
+### Claude Session 进程意外退出
+
+Service 从 [Driver](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，未完成的历史加载保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
+
+Service 在确认 SDK 释放并完成本地交付后写入 `offline` 和 `session_owner_released`，移除旧绑定。调用方可用原 Session ID 显式 resume。释放或交付尚未确认时，已接纳的关闭保持 `closing`，允许后续显式清理推进。所属 Runtime 保持运行，同级 Session 可继续工作。意外退出不会触发自动恢复或启动。
 
 ## Session 空闲自动 close
 

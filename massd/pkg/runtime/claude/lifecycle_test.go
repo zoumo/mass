@@ -65,6 +65,38 @@ type closeResultSession struct {
 
 func (s *closeResultSession) Close(context.Context) error { s.closes++; return s.err }
 
+type exitedProcess struct{ released chan struct{} }
+
+func (p exitedProcess) WaitExit(context.Context) (agent.ProcessExit, error) {
+	return agent.ProcessExit{}, nil
+}
+
+func (p exitedProcess) WaitRelease(ctx context.Context) error {
+	select {
+	case <-p.released:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestReleaseExitedSessionWaitsForProofWithoutNativeClose(t *testing.T) {
+	process := exitedProcess{released: make(chan struct{})}
+	native := &closeResultSession{}
+	source := events.NewSource()
+	driver := &Driver{pipe: events.NewEventPipe(1), sessions: map[string]*session{
+		"native": {native: native, source: source, process: process},
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, runtime.CloseBoundSession(ctx, driver, "native", source))
+	require.Contains(t, driver.sessions, "native")
+	close(process.released)
+	require.NoError(t, runtime.CloseBoundSession(t.Context(), driver, "native", source))
+	require.NotContains(t, driver.sessions, "native")
+	require.Zero(t, native.closes)
+}
+
 func TestConcurrentCloseCachesSDKFailure(t *testing.T) {
 	native := &closeResultSession{err: &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_failed"}}
 	provider := &lifecycleProvider{}
