@@ -54,16 +54,18 @@ func ExitedRuntimeProcess(ctx context.Context, driver Driver) agent.LocalProcess
 		return nil
 	}
 	process, ok := owner.LocalProcess()
-	if !ok {
-		return nil
-	}
-	probe, cancel := context.WithCancel(ctx)
-	cancel()
-	exit, err := process.WaitExit(probe)
-	if err == nil && !exit.Expected {
+	if ok && ProcessExitedUnexpectedly(ctx, process) {
 		return process
 	}
 	return nil
+}
+
+// ProcessExitedUnexpectedly checks for a retained exit result without waiting.
+func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) bool {
+	probe, cancel := context.WithCancel(ctx)
+	cancel()
+	exit, err := process.WaitExit(probe)
+	return err == nil && !exit.Expected
 }
 
 func CloseBoundSession(ctx context.Context, driver Driver, id string, source events.Source) error {

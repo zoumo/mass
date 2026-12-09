@@ -83,8 +83,7 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 	defer close(r.done)
 	defer r.cancel()
 	if config.Replay != nil {
-		if err := r.consumeReplay(ctx, config, stream); err != nil {
-			r.setErr(err)
+		if !r.consumeReplay(ctx, config, stream) {
 			return
 		}
 		close(r.replayComplete)
@@ -136,7 +135,7 @@ func (r *Relay) consume(ctx context.Context, config Config, stream agent.EventSt
 // the relay lifetime as soon as it has enqueued the internal completion.
 //
 //nolint:contextcheck // Replay uses the stored load owner context for its prefix.
-func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.EventStream) error {
+func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.EventStream) bool {
 	replay := config.Replay
 	ctx, cancel := context.WithCancel(replay.Context)
 	defer cancel()
@@ -145,35 +144,48 @@ func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.
 	for {
 		event, err := stream.Next(ctx)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			r.setErr(ctx.Err())
+			return false
 		}
 		if errors.Is(err, io.EOF) {
-			return runtime.FailedPrecondition("agent event stream ended before replay completion")
+			r.setErr(runtime.FailedPrecondition("agent event stream ended before replay completion"))
+			return false
 		}
 		if err != nil {
-			return MapError(err)
+			r.setErr(MapError(err))
+			return false
 		}
 		if event.SessionID != config.Session.ID() {
-			return r.setDeliveryErr(runtime.FailedPrecondition("agent event session identity mismatch"), true)
+			r.setDeliveryErr(runtime.FailedPrecondition("agent event session identity mismatch"), true)
+			return false
 		}
 		if event.Type() == agent.EventReplayCompleted {
 			if err := event.Validate(); err != nil {
-				return r.setDeliveryErr(MapError(err), true)
+				r.setDeliveryErr(MapError(err), true)
+				return false
 			}
-			return replay.Complete(ctx)
+			if err := replay.Complete(ctx); err != nil {
+				r.setErr(err)
+				return false
+			}
+			return true
 		}
 		if event.Replay == nil {
-			return r.setDeliveryErr(runtime.FailedPrecondition("agent live event arrived before replay completion"), true)
+			r.setDeliveryErr(runtime.FailedPrecondition("agent live event arrived before replay completion"), true)
+			return false
 		}
 		mapped, err := mapEvent(config.Address, config.Source, event, replay)
 		if err != nil {
-			return r.setDeliveryErr(err, true)
+			r.setDeliveryErr(err, true)
+			return false
 		}
 		if err := config.Sink(ctx, mapped); err != nil {
 			if ctx.Err() != nil {
-				return ctx.Err()
+				r.setErr(ctx.Err())
+			} else {
+				r.setDeliveryErr(err, true)
 			}
-			return r.setDeliveryErr(err, true)
+			return false
 		}
 	}
 }
@@ -223,14 +235,13 @@ func (r *Relay) setErr(err error) {
 	r.mu.Unlock()
 }
 
-func (r *Relay) setDeliveryErr(err error, publish bool) error {
+func (r *Relay) setDeliveryErr(err error, publish bool) {
 	r.mu.Lock()
 	r.deliveryErr = err
 	if publish && r.err == nil {
 		r.err = err
 	}
 	r.mu.Unlock()
-	return err
 }
 
 // MapEvent adds the MASS address and source to an SDK event.
