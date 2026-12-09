@@ -135,14 +135,6 @@ func (s *failureSuite) TestCodexCancelReceipt() { s.cancel("codex") }
 
 func (s *failureSuite) TestClaudeCancelReceipt() { s.cancel("claude") }
 
-func requireObservationLost(t *testing.T, svc *service.Service, ref resource.SessionRef) {
-	t.Helper()
-	require.Eventually(t, func() bool {
-		session, err := svc.GetSession(ref)
-		return err == nil && session.Status.State == events.Unknown && session.Status.Reason == "session_observation_lost"
-	}, 10*time.Second, 10*time.Millisecond)
-}
-
 func requireReleasedAfterExit(t *testing.T, svc *service.Service, ref resource.SessionRef, runtimeName, runtimeState string) {
 	t.Helper()
 	require.Eventually(t, func() bool {
