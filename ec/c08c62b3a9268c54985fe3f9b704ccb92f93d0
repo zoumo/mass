@@ -1,0 +1,20 @@
+massd/docs/performance.md
+  h_23989114018fcb 214-229
+massd/tests/performance/baseline.go
+  h_23989114018fcb 32-33,38,41-43,51-58,185-189,306-315,317-318,326
+massd/tests/performance/baseline_test.go
+  h_23989114018fcb 5,8,10,38-133
+massd/tests/performance/main.go
+  h_23989114018fcb 77-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ecc08c62b3a9268c54985fe3f9b704ccb92f93d0",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
