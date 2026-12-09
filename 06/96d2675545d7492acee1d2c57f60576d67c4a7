@@ -1,0 +1,33 @@
+superagent/pkg/core/observer_session.go
+  s_6eadd9c597696b::t_22550659fbc2c4 125,138-143
+superagent/pkg/core/session_chat.go
+  s_6eadd9c597696b::t_622462883daab8 182-184,186-189,210-224
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_6eadd9c597696b::t_2b732c1cd89dc0 10,14-15,23,25-26,110-118,167,171-175,202-212,251-318,323-346
+superagent/web/src/observe/SessionsWorkspace.tsx
+  s_6eadd9c597696b::t_bfef9cc737a0f4 15,99,101,114
+superagent/web/src/observe/observer.tsx
+  s_6eadd9c597696b::t_bf76974249743f 79-84,87,110,122-124,126
+superagent/web/src/observe/session-chat/SessionChat.tsx
+  s_6eadd9c597696b::t_3649078124ac9b 136-148,159-160,176,188,193,207,229-232,234-242,263,304,314,316,321,326,364,368-371,373-381,422-423,467-468,486,497-499
+superagent/web/tests/session-chat.spec.ts
+  s_6eadd9c597696b::t_607e19969907e8 387-518
+superagent/web/tests/sessions-workspace.spec.ts
+  s_6eadd9c597696b::t_580d44c506e1ac 222-225,232,239-250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0696d2675545d7492acee1d2c57f60576d67c4a7",
+  "prompts": {},
+  "sessions": {
+    "s_6eadd9c597696b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25889-f59f-79d2-8260-3b68d8c8bef4",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
