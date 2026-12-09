@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -20,6 +21,82 @@ import (
 	"github.com/zoumo/mass/superagent/triggers/internal/coreclient"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
+
+func TestDWSQueueRestartWaitsForCapacityWhileReconcilingReceipts(t *testing.T) {
+	const capacity = 100
+	for _, pending := range []int{capacity, capacity + 1} {
+		t.Run(fmt.Sprintf("pending-%d", pending), func(t *testing.T) {
+			t.Parallel()
+			f := newEgressFixture(t, false)
+			f.feed(1, "ask", "self", "request")
+			first := f.trigger(f.Endpoint)
+			id := f.reply("ask", "answer")
+			task := f.waitTask(id)
+
+			const echo = "actual-echo"
+			f.feed(2, echo, "self", "answer")
+			for i := 1; i < capacity; i++ {
+				f.feed(i+2, fmt.Sprintf("held-%d", i), "self", "potential echo")
+			}
+			expectProcessFailure(t, first, "buffer_full")
+
+			db, err := sql.Open("sqlite", dwsStatePath(f.Dir))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if pending > capacity {
+				// Older processes could leave more rows than the capacity allows.
+				if _, err := db.ExecContext(t.Context(), `INSERT INTO dws_submissions (account_id,native_message_id,observed_at,payload)
+					SELECT account_id,'legacy-overflow',observed_at,CAST(json_set(CAST(payload AS TEXT),
+						'$.operationId','dws-message:legacy-overflow','$.message.sourceMessageId','legacy-overflow') AS BLOB)
+					FROM dws_submissions WHERE native_message_id='held-1'`); err != nil {
+					t.Fatalf("seed legacy overflow: %v", err)
+				}
+			}
+			var stored int
+			if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM dws_submissions WHERE failure IS NULL`).Scan(&stored); err != nil || stored != pending {
+				t.Fatalf("before restart, SQLite has %d pending rows, want %d: %v", stored, pending, err)
+			}
+
+			feed := t.TempDir()
+			f.feedIn(feed, 1, "new-after-restart", "self", "new input")
+			queriesBefore := len(f.calls(true))
+			restarted := f.triggerFeed(f.Endpoint, feed)
+			statusURL := restarted.Endpoint(t, "statusEndpoint")
+			triggertest.Wait(t, "receipt polling with a full held queue", func() bool {
+				s := snapshot(t, statusURL)
+				// An extra self input would also be held, so any growth persists.
+				if s.Backlog > pending {
+					t.Fatalf("backlog grew from %d to %d while waiting for receipt: %+v", pending, s.Backlog, s)
+				}
+				return s.Held == pending && len(f.calls(true)) >= queriesBefore+2
+			})
+			if s := snapshot(t, statusURL); s.Backlog != pending || s.Held != pending ||
+				s.ReadyConsumers != 0 || s.Connection != "recovering" {
+				t.Fatalf("saturated Trigger did not wait for capacity: %+v", s)
+			}
+			for _, args := range f.calls(true)[queriesBefore:] {
+				if len(args) < 3 || args[1] != "--open-task-id" || args[2] != task {
+					t.Fatalf("restart queried a different task: %v", args)
+				}
+			}
+
+			f.settle(task, fixtureSelfConversation, echo)
+			triggertest.Wait(t, "original task settled", func() bool { return f.outbox(id).Status == "sent" })
+			f.assertLocalEcho(echo, "outbound_echo")
+			triggertest.Wait(t, "capacity recovered and new input accepted", func() bool {
+				s := snapshot(t, statusURL)
+				return s.ConsumerReady && s.Accepted == pending && s.Backlog == 0
+			})
+			f.AssertRouted(f.message("new-after-restart"), 1)
+			if result := f.outbox(id); result.Receipt == nil || result.Receipt.TaskID != task || len(f.calls(false)) != 1 {
+				t.Fatalf("restart changed the original send or sent again: %+v", result)
+			}
+			triggertest.Terminate(t, restarted)
+		})
+	}
+}
 
 func TestDWSQueueRestartsAfterOutageInOrder(t *testing.T) {
 	triggertest.CorePath(t)
