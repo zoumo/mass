@@ -121,7 +121,8 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 		return s.runs[l.session.Spec.RuntimeRef] == run && run.lanes[id] == l && l.source.SameRun(source)
 	}
 	s.mu.Lock()
-	if !currentLocked() || l.processExited {
+	// Load cleanup can record the exit before the watcher claims release.
+	if !currentLocked() || l.processExited && l.releasing {
 		s.mu.Unlock()
 		return
 	}

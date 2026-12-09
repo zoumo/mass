@@ -26,8 +26,8 @@ type historyLoad struct {
 	id                string
 	status            resource.HistoryLoadStatus
 	complete          atomic.Bool
-	bound             bool // guarded by Service.mu; only the first legal marker binds the run
-	nativeTerminal    bool // guarded by historyLoad.mu
+	source            events.Source // guarded by Service.mu; only the first legal marker binds the run
+	nativeTerminal    bool          // guarded by historyLoad.mu
 	cleanupStarted    bool
 	cancel            context.CancelFunc
 	done              chan struct{}
@@ -182,6 +182,12 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 	if h == nil {
 		return
 	}
+	s.mu.Lock()
+	loadOwnsBinding := h.source == l.source
+	s.mu.Unlock()
+	if !loadOwnsBinding {
+		return
+	}
 	h.mu.Lock()
 	if h.complete.Load() {
 		h.mu.Unlock()
@@ -202,7 +208,7 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 			// The producer must finish registration before cancellation targets it.
 			// This also covers cancellation immediately after durable acceptance.
 			<-h.done
-			err := run.driver.CancelHistoryLoad(cleanupCtx, l.session.Status.SessionID, h.id)
+			err := s.cancelBoundHistoryLoad(cleanupCtx, run, l)
 			var deliveryErr error
 			if err == nil {
 				deliveryErr = s.drainLane(cleanupCtx, l)
@@ -227,6 +233,34 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 	}
 }
 
+func (s *Service) cancelBoundHistoryLoad(ctx context.Context, run *runBinding, l *lane) error {
+	id, h := l.session.Status.SessionID, l.load
+	if driver, ok := run.driver.(runtime.HistoryLoadProcessLifecycle); ok {
+		exited, err := driver.CancelHistoryLoadWithExit(ctx, id, h.id)
+		if exited {
+			s.recordLoadExit(run, l)
+		}
+		return err
+	}
+	if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
+		s.mu.Lock()
+		source := h.source
+		s.mu.Unlock()
+		if source.SameRun(source) && sessionExitKnown(ctx, observer, runtime.DriverSession{SessionID: id, Source: source}) {
+			s.recordLoadExit(run, l)
+		}
+	}
+	return run.driver.CancelHistoryLoad(ctx, id, h.id)
+}
+
+func (s *Service) recordLoadExit(run *runBinding, l *lane) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run.lanes[l.session.Status.SessionID] == l && l.source == l.load.source {
+		l.processExited = true
+	}
+}
+
 func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef, id string) (resource.HistoryLoadStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return resource.HistoryLoadStatus{}, err
@@ -241,8 +275,9 @@ func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef
 	if run != nil {
 		l = run.lanes[r.Status.SessionID]
 	}
+	current := l != nil && l.load != nil && l.load.source == l.source
 	s.mu.Unlock()
-	if id == "" || l == nil || l.load == nil || l.load.id != id {
+	if id == "" || !current || l.load.id != id {
 		return resource.HistoryLoadStatus{}, runtime.FailedPrecondition("original load unavailable")
 	}
 	h := l.load

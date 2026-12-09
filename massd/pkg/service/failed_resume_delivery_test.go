@@ -1,0 +1,300 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+type mixedResumeDriver struct {
+	*failedInputResumeDriver
+	retired  events.Source
+	buffered []events.SessionEvent
+}
+
+func (d *mixedResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+	return runtime.DriverSession{SessionID: d.native.SessionID, Source: d.retired}, nil
+}
+
+func (d *mixedResumeDriver) CloseSession(ctx context.Context, id string) error {
+	if d.inputs.Load() == 0 {
+		return d.pendingCloseDriver.CloseSession(ctx, id)
+	}
+	return d.failedInputResumeDriver.CloseSession(ctx, id)
+}
+
+func (d *mixedResumeDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+	for _, fact := range d.buffered {
+		if err := d.pipe.Send(ctx, fact); err != nil {
+			return d.native, err
+		}
+	}
+	if err := d.pipe.Flush(ctx); err != nil {
+		return d.native, err
+	}
+	return d.failedInputResumeDriver.ResumeSessionWithInput(ctx, id, address, spec, input)
+}
+
+func TestFailedResumeCleanupPreservesSourceOrder(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		name := "close"
+		if stop {
+			name = "stop"
+		}
+		t.Run(name, func(t *testing.T) {
+			testFailedResumeCleanupPreservesSourceOrder(t, stop)
+		})
+	}
+}
+
+func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
+	t.Helper()
+	const id = "thread-original"
+	driver := &mixedResumeDriver{
+		failedInputResumeDriver: &failedInputResumeDriver{
+			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+			native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+			exit:               make(chan struct{}),
+			watcherEntered:     make(chan struct{}),
+			watcherReady:       make(chan struct{}),
+		},
+		retired: events.NewSource(),
+	}
+	head := acceptedExitFact(t, id, "original", driver.retired)
+	current := acceptedExitFact(t, id, "original", driver.native.Source)
+	retired := acceptedExitFact(t, id, "original", driver.retired)
+	stale := acceptedExitFact(t, id, "original", events.NewSource())
+	driver.buffered = []events.SessionEvent{current, stale, retired}
+	var fault atomic.Bool
+	fault.Store(true)
+	writeErr := errors.New("original history append failed")
+	svc, ctx := newProcessService(t, driver, func(history EventStore) EventStore {
+		return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+			if batch[0].EventID == head.EventID && fault.Load() {
+				return nil, writeErr
+			}
+			return history.Append(id, batch)
+		}}
+	})
+	exit := sync.OnceFunc(func() { close(driver.exit) })
+	defer close(driver.watcherReady)
+	ref := resource.SessionRef{SessionID: id}
+	t.Cleanup(func() {
+		fault.Store(false)
+		exit()
+		// Keep the fixture releasable even on a regression in prefix routing.
+		svc.mu.Lock()
+		if run := svc.runs["agent"]; run != nil {
+			if op := run.pending[addressKey(runtime.Address{Namespace: "one", SessionName: "original"})]; op != nil {
+				op.events = nil
+			}
+		}
+		svc.mu.Unlock()
+	})
+	_, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	})
+	require.NoError(t, err)
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	subscription, err := svc.SubscribeEvents(ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
+	require.NoError(t, driver.pipe.Send(ctx, head))
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return svc.runs["agent"].retired[driver.retired].historyRetry != nil
+	}, 2*time.Second, time.Millisecond)
+
+	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+	require.ErrorContains(t, err, "outcome_unknown")
+	exit()
+	settle := func() error {
+		if stop {
+			_, err := svc.StopRuntime(ctx, "agent")
+			return err
+		}
+		_, err := svc.CloseSession(ctx, ref)
+		return err
+	}
+	err = settle()
+	if stop {
+		require.ErrorIs(t, err, writeErr)
+	} else {
+		require.ErrorContains(t, err, sessionCloseFailed)
+	}
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Empty(t, page.Events, "later facts must wait for the first accepted fact")
+	require.Empty(t, subscription.Events())
+
+	fault.Store(false)
+	require.NoError(t, settle())
+	require.NoError(t, settle())
+	currentSession, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("offline"), currentSession.Status.State)
+	require.EqualValues(t, 1, driver.releases.Load())
+	require.EqualValues(t, 1, driver.inputs.Load())
+	page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 3)
+	require.Len(t, subscription.Events(), 3)
+	for i, eventID := range []string{head.EventID, current.EventID, retired.EventID} {
+		require.Equal(t, eventID, page.Events[i].EventID)
+		require.Equal(t, eventID, (<-subscription.Events()).EventID)
+	}
+}
+
+func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
+	const id = "thread-original"
+	driver := &failedInputResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		exit:               make(chan struct{}),
+		watcherEntered:     make(chan struct{}),
+		watcherReady:       make(chan struct{}),
+	}
+	driver.fact = acceptedExitFact(t, "wrong-session", "original", driver.native.Source)
+	svc, ctx := newProcessService(t, driver, nil)
+	exit := sync.OnceFunc(func() { close(driver.exit) })
+	defer close(driver.watcherReady)
+	key := addressKey(runtime.Address{Namespace: "one", SessionName: "original"})
+	t.Cleanup(func() {
+		exit()
+		svc.mu.Lock()
+		if run := svc.runs["agent"]; run != nil && run.pending[key] != nil {
+			run.pending[key].events = nil
+		}
+		svc.mu.Unlock()
+	})
+	_, err := svc.meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: id}
+	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+	require.ErrorContains(t, err, "outcome_unknown")
+	_, err = svc.StopRuntime(ctx, "agent")
+	require.ErrorContains(t, err, "runtime_stop_unsettled")
+	exit()
+	for range 2 {
+		_, err = svc.StopRuntime(ctx, "agent")
+		require.ErrorContains(t, err, "pending event source mismatch")
+	}
+	require.Zero(t, driver.releases.Load())
+	svc.mu.Lock()
+	retained := append([]events.StreamItem(nil), svc.runs["agent"].pending[key].events...)
+	svc.mu.Unlock()
+	require.Len(t, retained, 1)
+	require.Equal(t, driver.fact.EventID, retained[0].Event.EventID)
+}
+
+type failedResumeBurstDriver struct {
+	*failedInputResumeDriver
+	burst []events.SessionEvent
+}
+
+func (d *failedResumeBurstDriver) ReleaseExitedSession(ctx context.Context, id string, source events.Source) (bool, error) {
+	select {
+	case <-d.exit:
+	default:
+		return false, nil
+	}
+	for _, f := range d.burst {
+		if err := d.pipe.Send(ctx, f); err != nil {
+			return true, err
+		}
+	}
+	return d.failedInputResumeDriver.ReleaseExitedSession(ctx, id, source)
+}
+
+type firstFactGate struct {
+	first   string
+	wait    <-chan struct{}
+	handled atomic.Int32
+}
+
+func (h *firstFactGate) Handle(e events.SessionEvent) error {
+	if e.EventID == h.first {
+		<-h.wait
+	}
+	h.handled.Add(1)
+	return nil
+}
+func (*firstFactGate) Required() bool { return true }
+func (*firstFactGate) Close() error   { return nil }
+
+func TestCloseFailedResumeRestartsPausedReader(t *testing.T) {
+	const id = "thread-original"
+	source := events.NewSource()
+	driver := &failedResumeBurstDriver{
+		failedInputResumeDriver: &failedInputResumeDriver{
+			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512)},
+			native:             runtime.DriverSession{SessionID: id, Source: source}, exit: make(chan struct{}),
+			watcherEntered: make(chan struct{}), watcherReady: make(chan struct{}),
+		},
+	}
+	for range queueCapacity + 8 {
+		idle := events.Idle
+		e, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), SessionID: id, Namespace: "one", SessionName: "original", Time: time.Now(),
+		}, events.StateUpdate{State: &idle}, source)
+		require.NoError(t, err)
+		driver.burst = append(driver.burst, e)
+	}
+	svc, ctx := newProcessService(t, driver, nil)
+	defer close(driver.watcherReady)
+	_, err := svc.meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: id}
+	gate := make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(gate) })
+	defer unblock()
+	b, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	handler := &firstFactGate{first: driver.burst[0].EventID, wait: gate}
+	require.NoError(t, b.AddHandler(handler))
+	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	require.ErrorContains(t, err, "outcome_unknown")
+	close(driver.exit)
+	result := make(chan error, 1)
+	go func() { _, err := svc.CloseSession(ctx, ref); result <- err }()
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return svc.runs["agent"].blocked != nil
+	}, time.Second, time.Millisecond)
+	unblock()
+	select {
+	case err := <-result:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		session, err := svc.GetSession(ref)
+		require.NoError(t, err)
+		require.NoError(t, svc.ReconcileDelivery(ctx, "agent"), "test cleanup hands the retained event back to the reader")
+		require.NoError(t, <-result)
+		t.Fatalf("explicit CloseSession left the reader paused and Session %s until an internal ReconcileDelivery", session.Status.State)
+	}
+	require.EqualValues(t, len(driver.burst), handler.handled.Load())
+	require.EqualValues(t, 1, driver.releases.Load())
+}

@@ -355,14 +355,14 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		if err := process.WaitRelease(ctx); err != nil {
 			return r, err
 		}
-		for _, op := range pending {
-			if err := s.settleExitedOpening(ctx, run, op); err != nil {
-				return r, err
-			}
+	}
+	for _, op := range pending {
+		adopted, err := s.adoptExitedResumeForStop(ctx, run, op, process != nil)
+		if err != nil {
+			return r, err
 		}
-	} else if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
-		for _, op := range pending {
-			if err := s.adoptExitedResumeForStop(ctx, run, op, observer); err != nil {
+		if !adopted && process != nil {
+			if err := s.settleExitedOpening(ctx, run, op); err != nil {
 				return r, err
 			}
 		}
@@ -875,13 +875,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, cleanup))
 	}
 	s.mu.Lock()
-	var l *lane
-	for _, previous := range run.retired {
-		if previous.session.Status.SessionID == r.Status.SessionID {
-			l = previous
-			break
-		}
-	}
+	l := run.retiredSessionLane(r)
 	fresh := l == nil
 	if fresh {
 		l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
