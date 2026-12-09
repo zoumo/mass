@@ -1,0 +1,16 @@
+massd/tests/componentintegration/history_load_ticket07_test.go
+  h_23989114018fcb 115
+massd/tests/testdata/integration/claude-load-peer/main.go
+  h_23989114018fcb 128-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "460cf12aeef9f5af26e42cb121c0b6ffaa32eac6",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
