@@ -292,7 +292,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			}
 			return errors.New(fatalReason)
 		}
-		if (backlog == 0 || allDeferred) && startupTimer == nil && !stopping && ctx.Err() == nil {
+		if backlog < c.Capacity && (backlog == 0 || allDeferred) && startupTimer == nil && !stopping && ctx.Err() == nil {
 			startConsumers()
 		}
 		select {
@@ -334,6 +334,10 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			case "exit", "disconnected":
 				stop(in.reason)
 			case "message":
+				if backlog >= c.Capacity {
+					stop("buffer_full")
+					continue
+				}
 				observedAt := time.Now().UTC()
 				st.update(func(s *statusSnapshot) { s.LastReceivedAt = observedAt.Format(time.RFC3339Nano) })
 				if !ready[in.consumer] {
@@ -384,7 +388,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						return err
 					}
 				}
-				if backlog == c.Capacity {
+				if backlog >= c.Capacity {
 					stop("buffer_full")
 				}
 			}
