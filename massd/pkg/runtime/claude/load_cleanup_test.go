@@ -14,7 +14,9 @@ import (
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
 	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
 type loadCleanupSession struct {
@@ -171,4 +173,47 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			require.NoError(t, driver.Stop(ctx))
 		})
 	}
+}
+
+func TestClaudeCancelLoadRetainsUnsettledReplayHandoff(t *testing.T) {
+	load, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	closed := &closeResultSession{}
+	native := &relaySession{Session: closed, events: make(chan agent.Event, 1)}
+	native.events <- agent.Event{
+		EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: native.ID(), Time: time.Now(),
+		Payload: agent.ReplayCompletedPayload{Verification: "test boundary"},
+	}
+	target := &session{
+		native: native, source: events.NewSource(),
+		address: runtime.Address{Namespace: "one", SessionName: "original"},
+	}
+	h := &nativeLoad{id: "load", s: target, cancel: cancel, done: make(chan struct{})}
+	driver := &Driver{
+		life: t.Context(), pipe: events.NewEventPipe(1),
+		sessions: map[string]*session{native.ID(): target},
+		loads:    map[string]*nativeLoad{native.ID(): h},
+	}
+	require.NoError(t, driver.startRelay(target, &agentrelay.ReplayConfig{
+		Context: load, LoadID: h.id,
+		Complete: func(ctx context.Context) error {
+			cancel()
+			return ctx.Err()
+		},
+	}))
+	select {
+	case <-target.relay.Done():
+	case <-time.After(time.Second):
+		t.Fatal("replay relay did not settle")
+	}
+	require.ErrorIs(t, target.relay.WaitReplay(), context.Canceled)
+	close(h.done)
+
+	for range 2 {
+		err := driver.CancelHistoryLoad(t.Context(), native.ID(), h.id)
+		require.ErrorIs(t, err, context.Canceled)
+		require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
+		require.Same(t, target, driver.sessions[native.ID()])
+	}
+	require.Equal(t, 1, closed.closes)
 }

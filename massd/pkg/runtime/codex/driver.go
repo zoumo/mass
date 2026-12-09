@@ -664,6 +664,8 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		if err := s.relay.DeliveryErr(); err != nil {
 			return err
 		}
+	} else if err := s.relay.ReplayDeliveryErr(); err != nil {
+		return err
 	}
 	d.mu.Lock()
 	if d.sessions[id] == s {

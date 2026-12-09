@@ -143,8 +143,14 @@ func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.
 	defer stop()
 	for {
 		event, err := stream.Next(ctx)
-		if ctx.Err() != nil {
-			r.setErr(ctx.Err())
+		if canceled := ctx.Err(); canceled != nil {
+			// Returning the SDK marker transfers the staged live events to
+			// this consumer, even when cancellation wins before Complete.
+			if err == nil && event.Type() == agent.EventReplayCompleted {
+				r.setDeliveryErr(canceled, true)
+			} else {
+				r.setErr(canceled)
+			}
 			return false
 		}
 		if errors.Is(err, io.EOF) {
@@ -165,7 +171,8 @@ func (r *Relay) consumeReplay(life context.Context, config Config, stream agent.
 				return false
 			}
 			if err := replay.Complete(ctx); err != nil {
-				r.setErr(err)
+				// Live events require the internal marker to be enqueued first.
+				r.setDeliveryErr(err, true)
 				return false
 			}
 			return true
@@ -221,6 +228,20 @@ func (r *Relay) DeliveryErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.deliveryErr
+}
+
+// ReplayDeliveryErr reports a delivery failure before the internal replay marker.
+// Call it after Done when deciding whether an unfinished load can release its binding.
+func (r *Relay) ReplayDeliveryErr() error {
+	if r.replayComplete == nil {
+		return nil
+	}
+	select {
+	case <-r.replayComplete:
+		return nil
+	default:
+		return r.DeliveryErr()
+	}
 }
 
 func (r *Relay) Close() {
