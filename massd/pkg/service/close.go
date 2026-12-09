@@ -37,38 +37,47 @@ func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource
 	if precondition != nil && precondition.ResourceVersion == "" {
 		return resource.Session{}, runtime.InvalidArgument("resourceVersion must not be empty")
 	}
+	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
+		return s.closeSession(owner, ctx, ref, precondition)
+	})
+}
+
+func (s *Service) closeSession(ctx, wait context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (_ resource.Session, resultErr error) {
+	ctx, span := s.telemetry.start(ctx, "mass.session.close")
+	span.SetAttributes(attribute.String("trigger", "explicit"))
+	defer func() { finishOperation(span, resultErr, "") }()
+	r, err := s.GetSession(ref)
+	if err != nil {
+		return r, err
+	}
 	if precondition == nil {
-		attempt, err := s.joinClosingHistory(ctx, ref)
+		// A join may use the first identity lookup. A new Close must fence
+		// admission before it reads this Session again.
+		attempt, err := s.joinClosingHistory(wait, r)
 		if err != nil {
-			if ctx.Err() != nil {
-				return resource.Session{}, lifecycleWaitAbandoned()
+			if wait.Err() != nil {
+				return r, lifecycleWaitAbandoned()
 			}
-			return resource.Session{}, closeOperationError()
+			return r, closeOperationError()
 		}
 		if attempt != nil {
 			return attempt.value, attempt.err
 		}
 	}
-	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
-		return s.closeSession(owner, ref, precondition)
-	})
+	return s.closeResolvedSession(ctx, r, precondition, nil)
 }
 
-func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
-	ctx, span := s.telemetry.start(ctx, "mass.session.close")
-	span.SetAttributes(attribute.String("trigger", "explicit"))
-	value, err := s.closeSessionWithGuard(ctx, ref, precondition, nil)
-	finishOperation(span, err, "")
-	return value, err
-}
-
-func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (value resource.Session, resultErr error) {
+func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, guard func(resource.Session, bool) bool) (resource.Session, error) {
 	r, err := s.GetSession(ref)
 	if err != nil {
 		return r, err
 	}
+	return s.closeResolvedSession(ctx, r, nil, guard)
+}
+
+func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (value resource.Session, resultErr error) {
 	id := r.Status.SessionID
-	ref = resource.SessionRef{SessionID: id}
+	ref := resource.SessionRef{SessionID: id}
 	ctx = closetrace.Bind(ctx, id, "")
 	var eligible func(queued bool) bool
 	if guard != nil {

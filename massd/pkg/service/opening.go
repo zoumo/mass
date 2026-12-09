@@ -210,6 +210,28 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	return err == nil, err
 }
 
+// An opening owns buffered facts until it hands them to a lane. Do not hold
+// Resume's admission gate waiting on Driver Flush if that Flush needs the
+// handoff. This cancels only the opportunistic Close wait; a later settlement
+// still needs the Driver's release proof and all original facts.
+func (s *Service) tryCloseResumeBinding(ctx context.Context, run *runBinding, op *opening, native runtime.DriverSession) (bool, error) {
+	owner, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	s.mu.Lock()
+	if run.blocked != nil && run.blocked.opening == op {
+		s.mu.Unlock()
+		return false, errDeliveryCapacity
+	}
+	op.cancelClose = cancel
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		op.cancelClose = nil
+		s.mu.Unlock()
+	}()
+	return runtime.CloseBoundSessionWithExit(owner, run.driver, native.SessionID, native.Source)
+}
+
 func (o *opening) hasFailedResumeBinding() bool {
 	native := o.native
 	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.SessionID &&

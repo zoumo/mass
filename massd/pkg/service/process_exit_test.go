@@ -259,7 +259,7 @@ func TestExitedSessionSharesManualCloseAndIgnoresLateNotification(t *testing.T) 
 	defer cancel()
 	explicit := make(chan error, 1)
 	go func() {
-		_, err := svc.closeSession(ctx, ref, nil)
+		_, err := svc.CloseSession(ctx, ref)
 		explicit <- err
 	}()
 	select {

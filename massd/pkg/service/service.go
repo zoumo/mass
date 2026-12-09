@@ -131,6 +131,7 @@ func (run *runBinding) admissionError() error {
 
 type opening struct {
 	cancel        context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
+	cancelClose   context.CancelFunc // A paused reader needs this Resume to hand off its opening.
 	restoring     bool
 	buffering     bool
 	address       runtime.Address
@@ -905,6 +906,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		if pending != nil && pending.buffering {
 			if len(pending.events) >= queueCapacity {
 				run.blocked = &retainedDelivery{entry: delivery{item: e}, opening: pending}
+				if pending.cancelClose != nil {
+					pending.cancelClose()
+				}
 				s.mu.Unlock()
 				return
 			}
