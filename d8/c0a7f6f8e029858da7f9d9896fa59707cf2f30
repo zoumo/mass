@@ -1,0 +1,94 @@
+massd/pkg/service/observation.go
+  s_f5c4867c8c32d6::t_d9f9927f34575f 23
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 22,24-62,182-183
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_f5c4867c8c32d6::t_2a32e70a2b483d 68-99
+harness/log.md
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 5-6
+massd/pkg/runtime/agentrelay/relay_test.go
+  s_f5c4867c8c32d6::t_0ead73385737c4 301,541
+massd/pkg/service/load.go
+  s_f5c4867c8c32d6::t_0ead73385737c4 302
+massd/pkg/runtime/claude/process.go
+  s_f5c4867c8c32d6::t_d9f9927f34575f 1-62,64-76
+  s_f5c4867c8c32d6::t_2a32e70a2b483d 63
+massd/pkg/service/idle.go
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 138-139
+harness/modules/runtime/runtime-driver.tsp
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 78-80
+massd/pkg/service/lifecycle.go
+  s_f5c4867c8c32d6::t_492bf9bef1d131 381
+  s_f5c4867c8c32d6::t_717115e3b0bcfb 222-233,841
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 131-133,135-138,140-141,146,153,207,209,821,833,983,1003
+  s_f5c4867c8c32d6::t_d9f9927f34575f 379,1027,1033-1038,1041-1046
+massd/pkg/runtime/claude/load.go
+  s_f5c4867c8c32d6::t_d9f9927f34575f 110,206
+harness/modules/service/session.md
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 8,134,144-148
+  s_0dc26eb755490b::t_73345ae3e7f1b2 149
+massd/pkg/service/turn_reconciliation_test.go
+  s_f5c4867c8c32d6::t_69238fbb32ed12 56,58-59,65-68
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 47-49
+  s_f5c4867c8c32d6::t_717115e3b0bcfb 40
+massd/pkg/service/process_exit_test.go
+  s_f5c4867c8c32d6::t_492bf9bef1d131 70-72
+  s_f5c4867c8c32d6::t_69238fbb32ed12 1-69,73-154
+massd/pkg/service/close.go
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 51,58,60,350-357
+  s_f5c4867c8c32d6::t_d9f9927f34575f 187,219
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 101,105-108
+harness/modules/runtime/design.md
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 8,90-92
+massd/tests/testdata/integration/claude-continuity/main.go
+  s_f5c4867c8c32d6::t_5280c7a2330e88 58-62,183
+  s_f5c4867c8c32d6::t_e47bf66d219193 131-135
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 189
+massd/pkg/runtime/claude/driver.go
+  s_f5c4867c8c32d6::t_1692472be406cc 566-569
+  s_f5c4867c8c32d6::t_d9f9927f34575f 90,308,561,563-564,570-572
+  s_f5c4867c8c32d6::t_2a32e70a2b483d 538,556-560,562,565
+  s_f5c4867c8c32d6::t_a7590080a3d939 573-574
+massd/tests/system/entrypoints/claude_process_exit_test.go
+  s_f5c4867c8c32d6::t_0ead73385737c4 75,136-137
+  s_f5c4867c8c32d6::t_d0e3ccb3b381d3 4,88,90
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 30
+  s_f5c4867c8c32d6::t_e47bf66d219193 1-3,5-29,31-74,76-87,89,91-135,138-177
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  s_f5c4867c8c32d6::t_2a32e70a2b483d 148-153,158-160
+massd/pkg/runtime/runtime.go
+  s_f5c4867c8c32d6::t_d9f9927f34575f 46,48-64
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 47,65-66
+massd/pkg/service/service.go
+  s_f5c4867c8c32d6::t_717115e3b0bcfb 898,905-907,958-959
+  s_f5c4867c8c32d6::t_33acaf16d3bbc3 132,145,680,960,1047-1048,1058,1141
+massd/pkg/runtime/agentrelay/relay.go
+  s_f5c4867c8c32d6::t_93f835e0bc5563 96,114,119,124,129,157,161,166,170,176,226,229
+  s_f5c4867c8c32d6::t_28840c4aa43360 49-51,86,139,173-175,208-211,227-228,233
+  s_f5c4867c8c32d6::t_06bb68348fc1ab 212-213
+  s_f5c4867c8c32d6::t_56d1fdd94f4167 230-232
+  s_f5c4867c8c32d6::t_95afb06c3793a2 234-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8c0a7f6f8e029858da7f9d9896fa59707cf2f30",
+  "prompts": {},
+  "sessions": {
+    "s_0dc26eb755490b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b55-6904-7c90-84b5-d835dae00d67",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_f5c4867c8c32d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b1f-55ac-7e72-9fcf-8528fad0dfb0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
