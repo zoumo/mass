@@ -1,0 +1,16 @@
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 306-308,1130-1133,1135-1138,1150-1173
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  h_23989114018fcb 27-33,73-81,83-103,163,165,276,287-415
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "63fd248bf69753e2f0a877e293fa8ea3fec082f3",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
