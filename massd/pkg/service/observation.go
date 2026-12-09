@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -43,7 +44,7 @@ func (s *Service) releaseExitedRuntime(ctx context.Context, run *runBinding, exi
 	log.Info("Native process exited", "stage", "process_wait")
 	<-attempt.done
 	if attempt.err != nil {
-		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closeFailureReason(attempt.err))
+		log.Warn("Native process exit settlement incomplete", "stage", "runtime_stop", "reason", closetrace.Outcome(attempt.err))
 	} else {
 		log.Info("Native process exit settled", "stage", "runtime_stop")
 	}
@@ -66,6 +67,38 @@ func (s *Service) watchSessionProcess(ctx context.Context, run *runBinding, l *l
 		unexpected, err := observer.WaitSessionExit(ctx, id, source)
 		if err == nil && unexpected {
 			s.releaseExitedSession(ctx, run, l, id, source)
+		}
+	}()
+}
+
+func sessionExitKnown(ctx context.Context, observer runtime.SessionProcessLifecycle, native runtime.DriverSession) bool {
+	probe, cancel := context.WithCancel(ctx)
+	cancel()
+	unexpected, err := observer.WaitSessionExit(probe, native.SessionID, native.Source)
+	return err == nil && unexpected
+}
+
+func (s *Service) watchFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, observer runtime.SessionProcessLifecycle, native runtime.DriverSession) {
+	go func() {
+		id := native.SessionID
+		unexpected, err := observer.WaitSessionExit(ctx, id, native.Source)
+		if err != nil || !unexpected {
+			return
+		}
+		releaseCtx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
+		defer cancel()
+		key := addressKey(op.address)
+		_, err = s.closeSessionWithGuard(releaseCtx, resource.SessionRef{SessionID: id}, nil, func(current resource.Session, _ bool) bool {
+			if current.Metadata.UID != op.requested.Metadata.UID || s.runs[run.runtimeName] != run ||
+				run.pending[key] != op || run.lanes[id] != nil || s.closing || run.stopping {
+				return false
+			}
+			op.processExited = true
+			return true
+		})
+		if err != nil && !errors.Is(err, errSessionOperationGuardRejected) {
+			slog.Warn("Native process exit settlement incomplete", "runtime", run.runtimeName, "session_id", id,
+				"stage", "failed_resume_release", "reason", closetrace.Outcome(err))
 		}
 	}()
 }
@@ -94,7 +127,7 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 	if err == nil {
 		log.Info("Native process exit settled", "stage", "session_release")
 	} else if !errors.Is(err, errSessionOperationGuardRejected) {
-		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closeFailureReason(err))
+		log.Warn("Native process exit settlement incomplete", "stage", "session_release", "reason", closetrace.Outcome(err))
 	}
 }
 

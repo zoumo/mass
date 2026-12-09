@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -275,10 +276,11 @@ func TestCloseRetriesPendingReleaseAfterStatusFailure(t *testing.T) {
 }
 
 func TestCloseFailureReasonOmitsProviderDiagnostics(t *testing.T) {
-	require.Equal(t, "unavailable:private_reason", closeFailureReason(&runtime.OperationError{Code: "unavailable", Reason: "private_reason"}))
-	require.Equal(t, "context_canceled", closeFailureReason(context.Canceled))
-	require.Equal(t, "context_deadline_exceeded", closeFailureReason(context.DeadlineExceeded))
-	require.Equal(t, "internal_error", closeFailureReason(errors.New("/private/provider/path and token")))
+	native := &runtime.OperationError{Code: "unavailable", Reason: "private_reason"}
+	require.Equal(t, "failed", closetrace.Outcome(native))
+	require.Equal(t, "context_canceled", closetrace.Outcome(context.Canceled))
+	require.Equal(t, "context_deadline_exceeded", closetrace.Outcome(errors.Join(native, context.DeadlineExceeded)))
+	require.Equal(t, "failed", closetrace.Outcome(errors.New("/private/provider/path and token")))
 }
 
 func newPendingCloseFixture(t *testing.T) (*Service, *massdtest.FileStores, *pendingCloseDriver, resource.SessionRef) {

@@ -53,7 +53,7 @@ func turnReconciliationFixture(t *testing.T, d runtime.Driver) (*Service, *runBi
 	})
 	require.NoError(t, err)
 	source := events.NewSource()
-	l := &lane{source: source, session: saved, queue: make(chan delivery, 2), done: make(chan struct{}), retry: make(chan chan error)}
+	l := &lane{source: source, session: saved, queue: make(chan delivery, 2), done: make(chan struct{})}
 	run := &runBinding{driver: d, started: true, done: make(chan struct{}), lanes: map[string]*lane{saved.Status.SessionID: l}}
 	s := NewWithOptions(st.Meta, st.Events, nil, Options{})
 	s.runs["agent"] = run

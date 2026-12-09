@@ -119,7 +119,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		}
 		fresh := l == nil
 		if fresh {
-			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{}), retry: make(chan chan error)}
+			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 		}
 		l.source = native.Source
 		l.nativeClosed = false
@@ -238,8 +238,7 @@ func (s *Service) settleFailedRestore(ctx context.Context, run *runBinding, op *
 			s.mu.Unlock()
 			return errors.New("original opening responsibility changed")
 		}
-		if run.err != nil {
-			err := run.err
+		if err := run.admissionError(); err != nil {
 			s.mu.Unlock()
 			return err
 		}

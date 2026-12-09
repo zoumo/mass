@@ -3,11 +3,12 @@ package events
 import (
 	"context"
 	"errors"
-	"io"
 	"sync"
 	"sync/atomic"
 
 	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/internal/streamend"
 )
 
 // LoadControl travels only on the Driver stream, in order with that load's facts.
@@ -69,10 +70,13 @@ type streamEntry struct {
 	sequence uint64
 }
 
+type endState = streamend.State
+
 // EventPipe shares a fixed total budget fairly: each Session may occupy at most
 // half (rounded up) of it. Next serves nonempty Sessions round-robin. Producers
 // wait with their caller context, never in another forwarding queue.
 type EventPipe struct {
+	endState
 	mu                          sync.Mutex
 	queues                      map[string][]streamEntry
 	ready                       []string
@@ -81,7 +85,6 @@ type EventPipe struct {
 	inFlight                    uint64
 	changed                     chan struct{}
 	ended                       bool
-	err                         error
 	reading                     atomic.Bool
 }
 
@@ -157,8 +160,8 @@ func (p *EventPipe) End(err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.ended {
+		streamend.End(&p.endState, err)
 		p.ended = true
-		p.err = err
 		p.signal()
 	}
 }
@@ -196,10 +199,7 @@ func (p *EventPipe) Next(ctx context.Context) (StreamItem, error) {
 			return entry.item, nil
 		}
 		if p.ended {
-			err := p.err
-			if err == nil {
-				err = io.EOF
-			}
+			err := streamend.Cause(&p.endState)
 			p.mu.Unlock()
 			return StreamItem{}, err
 		}

@@ -17,9 +17,11 @@ import (
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/processenv"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
@@ -328,6 +330,11 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		d.mu.Unlock()
 	}
 	fail := func(cause error) (runtime.DriverSession, error) {
+		if resume != "" && initial != nil && s.process != nil && runtime.ProcessExitedUnexpectedly(ctx, s.process) {
+			// The Service still owns the failed resume and its accepted facts.
+			// Keep its original source available for process-exit settlement.
+			return runtime.DriverSession{SessionID: id, Source: s.source}, cause
+		}
 		if cleanup := s.arcClose(ctx); cleanup != nil {
 			return runtime.DriverSession{SessionID: id, Source: s.source}, errors.Join(cause, cleanup)
 		}
@@ -525,13 +532,18 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	if s.drainedCloseErr != nil {
 		err := s.drainedCloseErr
 		d.mu.Unlock()
+		closetrace.NativeReleased(ctx, true)
 		return err
 	}
 	d.mu.Unlock()
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()
+	finish := closetrace.Start(ctx, "native_release")
 	closeErr := s.closeNative(ctx)
+	released := attribute.Bool("native_released", s.nativeReleased)
+	closetrace.NativeReleased(ctx, s.nativeReleased)
+	finish(closeErr, released)
 	if !s.nativeReleased {
 		return closeErr
 	}
@@ -554,13 +566,22 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 }
 
 func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery bool) error {
+	released := attribute.Bool("native_released", true)
 	d.mu.Lock()
 	relay := s.relay
 	d.mu.Unlock()
 	if relay != nil {
+		finish := closetrace.Start(ctx, "claude_relay")
 		select {
 		case <-relay.Done():
+			relayErr := relay.Err()
+			result := "no_error_reported"
+			if relayErr != nil {
+				result = "error_reported"
+			}
+			finish(relayErr, released, attribute.String("relay_result", result))
 		case <-ctx.Done():
+			finish(ctx.Err(), released, attribute.String("relay_result", "unknown"))
 			return ctx.Err()
 		}
 		if requireDelivery {
@@ -569,7 +590,10 @@ func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery b
 			}
 		}
 	}
-	return d.pipe.Flush(ctx)
+	finish := closetrace.Start(ctx, "driver_route_ack")
+	err := d.pipe.Flush(ctx)
+	finish(err, released)
+	return err
 }
 
 func (d *Driver) Stop(ctx context.Context) error {
