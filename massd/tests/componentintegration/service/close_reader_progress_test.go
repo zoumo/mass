@@ -24,6 +24,13 @@ type readerProgressDriver struct {
 	entered     sync.Once
 	pauseAtStop bool
 	factsRead   atomic.Int32
+	opening     *readerProgressOpening
+}
+
+type readerProgressOpening struct {
+	entered, closing chan struct{}
+	unblockCleanup   chan struct{}
+	closes           atomic.Int32
 }
 
 type readerProgressStore struct {
@@ -63,7 +70,37 @@ func (history *readerProgressStore) Append(id string, batch []events.SessionEven
 	return history.EventStore.Append(id, batch)
 }
 
+func (driver *readerProgressDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+	if address.SessionName == "opening" && driver.opening != nil {
+		close(driver.opening.entered)
+		<-ctx.Done()
+		return runtime.DriverSession{SessionID: address.SessionName, Source: events.NewSource()}, nil
+	}
+	return driver.overloadDriver.OpenSession(ctx, address, spec)
+}
+
 func (driver *readerProgressDriver) CloseSession(ctx context.Context, id string) error {
+	if id == "opening" && driver.opening != nil {
+		if driver.opening.closes.Add(1) == 1 {
+			close(driver.opening.closing)
+		}
+		flushCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			select {
+			case <-driver.opening.unblockCleanup:
+				cancel()
+			case <-flushCtx.Done():
+			}
+		}()
+		err := driver.pipe.Flush(flushCtx)
+		select {
+		case <-driver.opening.unblockCleanup:
+			return nil
+		default:
+			return err
+		}
+	}
 	if id == "slow" && !driver.unknown.Load() && !driver.pauseAtStop {
 		if err := driver.waitForRelease(ctx); err != nil {
 			return err
@@ -123,9 +160,9 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 		fixture.openSecond()
 		fixture.allowClose()
 		driver.unknown.Store(false)
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
-		require.NoError(t, fixture.service.Shutdown(ctx))
+		require.NoError(t, fixture.service.Shutdown(cleanup))
 	})
 	_, err = fixture.service.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
@@ -236,13 +273,142 @@ func TestCloseReaderProgress(t *testing.T) {
 			} else {
 				receipt, err := svc.SendPrompt(ctx, fast, input)
 				require.NoError(t, err)
-				require.EqualValues(t, "accepted", receipt.Submission)
+				require.Equal(t, "accepted", receipt.Submission)
 				require.Eventually(t, func() bool {
 					page, err := svc.ListHistoryEvents(fast, store.HistoryQuery{Limit: 400})
 					return err == nil && len(page.Events) == peerAccepted+1
 				}, time.Second, time.Millisecond)
 			}
 			fixture.checkHistory(t)
+		})
+	}
+}
+
+func TestRuntimeStopWithPausedReader(t *testing.T) {
+	for _, scenario := range []string{"pending create", "pending create after queue drains", "no pending create"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			fixture := newReaderProgressFixture(t, ctx, false)
+			svc, driver := fixture.service, fixture.driver
+			fixture.allowClose()
+			slow := resource.SessionRef{SessionID: "slow"}
+			opening := resource.SessionRef{Namespace: "one", Name: "opening"}
+			broadcast, err := svc.EventBroadcast(slow)
+			require.NoError(t, err)
+			var published []string
+			var publishedCount atomic.Int32
+			require.NoError(t, broadcast.AddHandler(&observingHandler{handle: func(event events.SessionEvent) error {
+				if event.Persistent() {
+					published = append(published, event.EventID)
+					publishedCount.Add(1)
+				}
+				return nil
+			}}))
+			var created chan error
+			if scenario != "no pending create" {
+				driver.opening = &readerProgressOpening{entered: make(chan struct{}), closing: make(chan struct{}), unblockCleanup: make(chan struct{})}
+				t.Cleanup(func() {
+					close(driver.opening.unblockCleanup)
+					if t.Failed() {
+						fixture.openFirst()
+						fixture.openSecond()
+						cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+						defer cancel()
+						fixture.allowClose()
+						driver.unknown.Store(false)
+						_, _ = svc.StopRuntime(cleanup, "agent")
+						_, _ = svc.CloseSession(cleanup, slow)
+					}
+				})
+				created = make(chan error, 1)
+				go func() {
+					_, err := svc.CreateSession(ctx, resource.Session{
+						Metadata: resource.Metadata{Namespace: opening.Namespace, Name: opening.Name},
+						Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+					})
+					created <- err
+				}()
+				select {
+				case <-driver.opening.entered:
+				case <-ctx.Done():
+					t.Fatal("the original create never reached native open")
+				}
+			}
+			driver.unknown.Store(true)
+			input := runtime.Input{Content: []events.ContentBlock{events.Text("marked facts")}}
+			_, err = svc.SendPrompt(ctx, slow, input)
+			require.NoError(t, err)
+			require.Eventually(t, func() bool {
+				current, err := svc.GetSession(slow)
+				return err == nil && current.Status.Reason == "session_close_failed"
+			}, time.Second, time.Millisecond)
+			require.Eventually(t, func() bool {
+				_, err := svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+				return err != nil
+			}, time.Second, time.Millisecond, "the reader must already be paused before Stop")
+			driver.unknown.Store(false)
+			readAtPause := driver.factsRead.Load()
+			require.Less(t, readAtPause, int32(driver.count))
+			if scenario == "pending create after queue drains" {
+				fixture.openFirst()
+				fixture.openSecond()
+				require.Eventually(t, func() bool {
+					return publishedCount.Load() == readAtPause-1
+				}, 30*time.Second, 5*time.Millisecond, "all facts before the retained event must finish before Stop")
+			}
+
+			if created == nil {
+				_, err := svc.StopRuntime(ctx, "agent")
+				require.ErrorContains(t, err, "runtime_stop_unsettled")
+				require.Zero(t, driver.stops.Load())
+				fixture.openFirst()
+				fixture.openSecond()
+				_, err = svc.CloseSession(ctx, slow)
+				require.NoError(t, err)
+				fixture.checkHistory(t)
+				return
+			}
+
+			type stopResult struct {
+				value resource.Runtime
+				err   error
+			}
+			stopped := make(chan stopResult, 1)
+			go func() {
+				value, err := svc.StopRuntime(ctx, "agent")
+				stopped <- stopResult{value, err}
+			}()
+			select {
+			case <-driver.opening.closing:
+			case <-ctx.Done():
+				t.Fatal("Stop did not cancel native open and reach the original create cleanup")
+			}
+			if scenario == "pending create" {
+				require.Zero(t, driver.stops.Load(), "Driver Stop must wait for opening cleanup")
+			}
+			fixture.openFirst()
+			require.Eventually(t, func() bool {
+				return driver.factsRead.Load() > readAtPause
+			}, 5*time.Second, time.Millisecond, "one freed lane slot must let the original reader continue")
+			fixture.openSecond()
+			select {
+			case result := <-stopped:
+				require.NoError(t, result.err)
+				require.Equal(t, "stopped", result.value.Status.State)
+			case <-ctx.Done():
+				t.Fatal("Stop did not finish after the queue became writable")
+			}
+			require.ErrorContains(t, <-created, "create_outcome_unconfirmed")
+			require.EqualValues(t, 1, driver.opening.closes.Load())
+			require.EqualValues(t, 1, driver.stops.Load())
+			_, err = svc.GetSession(opening)
+			require.ErrorIs(t, err, store.ErrNotFound)
+			fixture.checkHistory(t)
+			require.Len(t, published, driver.count)
+			for index, fact := range driver.sent {
+				require.Equal(t, fact.EventID, published[index])
+			}
 		})
 	}
 }

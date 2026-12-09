@@ -298,14 +298,14 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	for _, cancel := range cancels {
 		cancel()
 	}
-	if err := s.claimStopSessions(ctx, run); err != nil {
-		return r, err
-	}
 	defer func() {
 		s.mu.Lock()
 		run.stop.settlingDelivery = false
 		s.mu.Unlock()
 	}()
+	if err := s.claimStopSessions(ctx, run); err != nil {
+		return r, err
+	}
 	if run.drained {
 		return s.meta.GetRuntime(name)
 	}
@@ -1127,11 +1127,15 @@ func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error 
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		if run.admission.TryLock() {
-			s.mu.Lock()
+		claimed := run.admission.TryLock()
+		s.mu.Lock()
+		s.resumeStopOpeningDeliveryLocked(ctx, run)
+		if claimed {
 			run.stop.ownsSessions = true
-			run.stop.settlingDelivery = run.blocked == nil && !run.driverStopped
-			s.mu.Unlock()
+			run.stop.settlingDelivery = run.stop.settlingDelivery || run.blocked == nil && !run.driverStopped
+		}
+		s.mu.Unlock()
+		if claimed {
 			run.admission.Unlock()
 			return nil
 		}
@@ -1139,6 +1143,30 @@ func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error 
 		case <-ctx.Done():
 			return fmtUnknown(ctx.Err())
 		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Service) resumeStopOpeningDeliveryLocked(ctx context.Context, run *runBinding) {
+	retained := run.blocked
+	if retained == nil || run.stop.settlingDelivery || run.driverStopped || run.err != nil {
+		return
+	}
+	owner := retained.destination(run)
+	if !retained.ownedBy(owner) || run.lanes[owner.session.Status.SessionID] != owner {
+		return
+	}
+	for _, op := range run.pending {
+		if op.cancel == nil || op.restoring {
+			continue
+		}
+		select {
+		case <-op.done:
+			continue
+		default:
+			run.stop.settlingDelivery = true
+			s.tryHandoffLocked(ctx, run, retained, owner)
+			return
 		}
 	}
 }
