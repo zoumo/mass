@@ -189,6 +189,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	var retry <-chan time.Time
 	backoff := time.Duration(c.RetryMillis) * time.Millisecond
 	rootDone := ctx.Done()
+	egressExited := egressDone
 	stop := func(reason string) {
 		if stopping {
 			return
@@ -303,6 +304,13 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			rootDone = nil
 			stop("shutdown")
 			deadline = time.After(5 * time.Second)
+		case <-egressExited:
+			egressExited = nil
+			if !stopping && ctx.Err() == nil {
+				const reason = "outbox_poll_failed"
+				stop(reason)
+				return errors.New(reason)
+			}
 		case <-deadline:
 			emit("shutdown_pending", "database_queue_retained")
 			return errors.New("shutdown deadline; pending SQLite submissions retained")
