@@ -196,8 +196,8 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if guard == nil {
 		s.mu.Lock()
 		retained := run.blocked
-		l.settlingDelivery = l.overloaded || retained != nil && retained.owner == l
-		matches := retained != nil && retained.owner == l && l.source.SameRun(retained.entry.item.Route().Source)
+		l.settlingDelivery = true
+		matches := retained != nil && retained.ownedBy(l)
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()

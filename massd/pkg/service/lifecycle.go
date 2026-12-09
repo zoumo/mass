@@ -215,10 +215,11 @@ func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.Sessi
 // abandon only their wait. Failed attempts retain stopping and can be explicitly
 // settled by a later call without replacing the Driver.
 type runtimeStop struct {
-	done         chan struct{}
-	value        resource.Runtime
-	err          error
-	ownsSessions bool
+	done             chan struct{}
+	value            resource.Runtime
+	err              error
+	ownsSessions     bool
+	settlingDelivery bool
 }
 
 func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtime, error) {
@@ -300,6 +301,11 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	if err := s.claimStopSessions(ctx, run); err != nil {
 		return r, err
 	}
+	defer func() {
+		s.mu.Lock()
+		run.stop.settlingDelivery = false
+		s.mu.Unlock()
+	}()
 	if run.drained {
 		return s.meta.GetRuntime(name)
 	}
@@ -329,12 +335,11 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		}
 	}
 	s.mu.Lock()
-	if len(run.pending) != 0 || run.blocked != nil {
+	retained := run.blocked
+	if len(run.pending) != 0 || retained != nil && (!run.stop.settlingDelivery || !retained.ownedBy(run.lanes[retained.entry.item.Route().SessionID])) {
 		s.mu.Unlock()
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
 	}
-	s.mu.Unlock()
-	s.mu.Lock()
 	lanes := make(map[string]*lane, len(run.lanes))
 	for id, l := range run.lanes {
 		l.closing = true
@@ -407,6 +412,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		run.driverStopped = true
 	}
 	s.mu.Lock()
+	run.stop.settlingDelivery = false
 	readerDone := run.readerDone
 	if readerDone == nil {
 		readerDone = run.done
@@ -1124,6 +1130,7 @@ func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error 
 		if run.admission.TryLock() {
 			s.mu.Lock()
 			run.stop.ownsSessions = true
+			run.stop.settlingDelivery = run.blocked == nil && !run.driverStopped
 			s.mu.Unlock()
 			run.admission.Unlock()
 			return nil
