@@ -1,0 +1,53 @@
+massd/tests/performance/claude_peer.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 1-63,65-96,98-102,104-119,121,123-135
+  s_14c9cc32a3329d::t_683642405fa5fe 64,97,103,120,122
+massd/tests/performance/stream_plan.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 1-48,50-99,101-130
+  s_14c9cc32a3329d::t_683642405fa5fe 49,100
+massd/instance.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 87
+massd/docs/performance.md
+  s_14c9cc32a3329d::t_3d9709ff5dd2af 113-142
+massd/tests/performance/measure.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 172-175,177
+  s_14c9cc32a3329d::t_683642405fa5fe 176
+massd/tests/performance/peer.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 26-27,30-31,88-90,263-269
+  s_14c9cc32a3329d::t_cc0758034807e2 274-275,278
+massd/tests/performance/stream_history_test.go
+  s_14c9cc32a3329d::t_3d9709ff5dd2af 12-20,22-26
+  s_14c9cc32a3329d::t_ba84deb8544dea 1-11,21,27-42
+massd/tests/performance/main.go
+  s_14c9cc32a3329d::t_683642405fa5fe 31-32,72-77,116-117,163-176
+internal/perfmetrics/metrics.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 134-151,158,196-217,286-290
+massd/pkg/events/stream.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 9,71-76,93,97-100,104,152-156,210-212
+massd/tests/performance/run.go
+  s_14c9cc32a3329d::t_683642405fa5fe 92,94,96
+  s_14c9cc32a3329d::t_ba84deb8544dea 36,55,66,91,93,95,97,179,246-255,257-266,268,272,276,279,281,300-307,337,364-366,406,410,425-429,494-496,647-653
+massd/pkg/service/service.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 125,944-947,952-954,1031-1033
+massd/tests/performance/stream_history.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 1-143,147-374
+  s_14c9cc32a3329d::t_3d9709ff5dd2af 144-146
+massd/pkg/runtime/claude/driver.go
+  s_14c9cc32a3329d::t_ba84deb8544dea 16,24,52-55,84-88,90-97,128-131,449,453-455
+  s_14c9cc32a3329d::t_6a6ff81c924e40 456
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "33094a9cbf56a06377b5b630f727d690ca44ff23",
+  "prompts": {},
+  "sessions": {
+    "s_14c9cc32a3329d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ad4-4916-7250-ba0a-e6773fc13a7b",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
