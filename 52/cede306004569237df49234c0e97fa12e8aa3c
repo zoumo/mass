@@ -1,0 +1,44 @@
+massd/docs/performance.md
+  s_92bcecfc528cac::t_25dce5748ca096 143-172
+massd/tests/performance/prompt.go
+  s_92bcecfc528cac::t_25dce5748ca096 434,437,439,443,447,449-456,459-500,504,507
+massd/tests/performance/duplex_history.go
+  s_92bcecfc528cac::t_25dce5748ca096 1-204
+massd/tests/performance/stream_history.go
+  s_92bcecfc528cac::t_25dce5748ca096 45
+massd/tests/performance/duplex_test.go
+  s_92bcecfc528cac::t_25dce5748ca096 1-59
+massd/tests/performance/duplex.go
+  s_92bcecfc528cac::t_25dce5748ca096 1-454
+massd/tests/performance/measure.go
+  s_92bcecfc528cac::t_25dce5748ca096 190-199
+massd/tests/performance/main.go
+  s_92bcecfc528cac::t_25dce5748ca096 47,70,118,123-125,167-176,184,202,206,229-232
+  s_92bcecfc528cac::t_5ca8660112c00c 233
+massd/tests/performance/session_metrics.go
+  s_92bcecfc528cac::t_25dce5748ca096 266,274-281,303,352-354
+massd/tests/performance/prompt_peer.go
+  s_92bcecfc528cac::t_25dce5748ca096 24,61-64,91,94-96,118-128,141-163
+  s_92bcecfc528cac::t_8e8982bf185ad3 164
+massd/tests/performance/run.go
+  s_92bcecfc528cac::t_25dce5748ca096 56,68,93,166-170,199-207,246-247,387,406,443-445,457-459,475-476,478-488,497,501-505,522-524,535-537,605,608,612-618,635,640,660-661,712,741-743,762
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52cede306004569237df49234c0e97fa12e8aa3c",
+  "prompts": {},
+  "sessions": {
+    "s_92bcecfc528cac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a98-42a1-7ff0-8eb0-bc83c8ae4f23",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25dce5748ca096": 21
+  }
+}
