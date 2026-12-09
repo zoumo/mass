@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
@@ -35,6 +36,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			daemon.SetT(t)
 			daemon.prepareDaemon("listen: 127.0.0.1:0\nsessionIdleTimeout: 0s\n", 60*time.Second)
 			daemon.startDaemon("", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
+			peer := fixtureBinary(t, "claude-continuity")
 			ctx := fixture.Context(t)
 			client := fixture.NewRPCClient(t, daemon.url, "")
 			config, evidence := t.TempDir(), filepath.Join(t.TempDir(), "peer.jsonl")
@@ -44,7 +46,7 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.NoError(t, client.CreateRuntime(ctx, resource.Runtime{
 				Metadata: resource.Metadata{Name: runtimeName},
 				Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
-					"executable": fixtureBinary(t, "claude-continuity"),
+					"executable": peer,
 					"env": testpeer.RuntimeEnv(map[string]string{
 						"PEER_EVIDENCE": evidence, "PEER_RECORD_STARTS": "1", "CLAUDE_CONFIG_DIR": config,
 					}),
@@ -64,7 +66,6 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			failedRef := resource.SessionRef{SessionID: original.Status.SessionID}
 			healthyRef := resource.SessionRef{SessionID: healthy.Status.SessionID}
 			require.NotEqual(t, failedRef, healthyRef)
-			fixture.PrepareClaudeSavedSession(t, config, cwd, failedRef.SessionID)
 
 			input := func(value string) runtime.Input {
 				return runtime.Input{Content: []events.ContentBlock{events.Text(value)}}
@@ -145,15 +146,38 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			require.Equal(t, "session_resume_required", public.Reason)
 			require.Len(t, peerRecords(), 5, "no peer started and no old input was sent again")
 
+			require.NoError(t, client.StartRuntime(ctx, runtimeName, &running))
+			require.Equal(t, "running", running.Status.State)
+			require.Equal(t, offline, waitSession(failedRef, "offline"))
+			require.Len(t, peerRecords(), 5, "runtime start does not reattach an offline Claude Session")
+			require.ErrorAs(t, client.ResumeSessionWithInput(ctx, failedRef, input("missing material must not send"), nil), &public)
+			require.Equal(t, "conflict", public.Code)
+			require.Equal(t, resource.SessionReasonRecoveryMissing, public.Reason)
+			missing := waitSession(failedRef, "offline")
+			require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Status.Reason)
+			require.Equal(t, failedRef.SessionID, missing.Status.SessionID)
+			require.Equal(t, original.Metadata.UID, missing.Metadata.UID)
+			require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+			require.Len(t, peerRecords(), 5, "missing material must not start another Session")
+			fixture.PrepareClaudeSavedSession(t, config, cwd, failedRef.SessionID)
+
 			var resumed resource.SessionResumed
-			require.NoError(t, client.ResumeSessionWithInput(ctx, failedRef, input("fresh input"), &resumed))
+			if oldInteraction == "" {
+				require.NoError(t, client.ResumeSession(ctx, failedRef, &resumed.Session))
+				require.Equal(t, before, readHistory(failedRef, interrupted.facts))
+				require.Len(t, peerRecords(), 6, "resume without input must not send old work")
+				require.NoError(t, client.SendPrompt(ctx, failedRef, input("fresh input"), nil))
+			} else {
+				require.NoError(t, client.ResumeSessionWithInput(ctx, failedRef, input("fresh input"), &resumed))
+			}
 			require.Equal(t, failedRef.SessionID, resumed.Status.SessionID)
 			require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
 			after := readHistory(failedRef, interrupted.facts+1)
 			require.Equal(t, before.Events, after.Events[:interrupted.facts])
 			require.Equal(t, events.Text("fresh input"), after.Events[interrupted.facts].Payload().(events.AgentMessage).Content[0])
 			if oldInteraction != "" {
-				require.Error(t, client.Answer(ctx, failedRef, oldInteraction, map[string]any{"action": "deny"}, nil))
+				require.ErrorAs(t, client.Answer(ctx, failedRef, oldInteraction, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
+				require.Equal(t, "operation_rejected", public.Reason)
 			}
 			records = peerRecords()
 			require.Len(t, records, 7)
