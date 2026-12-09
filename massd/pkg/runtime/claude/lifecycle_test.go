@@ -155,6 +155,7 @@ type closeStageReceiver struct {
 	closeResultSession
 	receiving chan struct{}
 	release   chan struct{}
+	streamErr error
 }
 
 func (s *closeStageReceiver) Events() (agent.EventStream, error) { return s, nil }
@@ -163,6 +164,9 @@ func (s *closeStageReceiver) Next(ctx context.Context) (agent.Event, error) {
 	close(s.receiving)
 	select {
 	case <-s.release:
+		if s.streamErr != nil {
+			return agent.Event{}, s.streamErr
+		}
 		return agent.Event{}, io.EOF
 	case <-ctx.Done():
 		return agent.Event{}, ctx.Err()
@@ -171,8 +175,18 @@ func (s *closeStageReceiver) Next(ctx context.Context) (agent.Event, error) {
 
 func TestClaudeCloseStageTelemetry(t *testing.T) {
 	const secret = "private-native-diagnostic"
-	for _, stage := range []string{"native_release", "claude_relay", "driver_route_ack"} {
-		t.Run(stage, func(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		stage       string
+		outcome     string
+		relayResult string
+	}{
+		{"native_release", "native_release", "failed", ""},
+		{"claude_relay", "claude_relay", "context_deadline_exceeded", "unknown"},
+		{"driver_route_ack", "driver_route_ack", "context_deadline_exceeded", "no_error_reported"},
+		{"relay_error", "claude_relay", "failed", "error_reported"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			previous := slog.Default()
 			slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
@@ -185,9 +199,12 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 			native := &closeStageReceiver{receiving: make(chan struct{}), release: make(chan struct{})}
 			driver := &Driver{pipe: pipe, sessions: map[string]*session{"native": {native: native}}}
 			target := driver.sessions["native"]
-			if stage == "native_release" {
+			if tc.name == "native_release" {
 				native.err = &runtime.OperationError{Code: "unavailable", Reason: secret, Message: secret}
 			} else {
+				if tc.name == "relay_error" {
+					native.streamErr = errors.New(secret)
+				}
 				var err error
 				target.relay, err = agentrelay.Start(t.Context(), agentrelay.Config{
 					Session: native, Address: runtime.Address{Namespace: "one", SessionName: "target"},
@@ -203,9 +220,11 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 				case <-time.After(time.Second):
 					t.Fatal("Claude relay did not reach its offline receive gate")
 				}
-				if stage == "driver_route_ack" {
+				if tc.name == "driver_route_ack" || tc.name == "relay_error" {
 					close(native.release)
 					<-target.relay.Done()
+				}
+				if tc.name == "driver_route_ack" {
 					require.NoError(t, pipe.SendLoadControl(t.Context(), events.LoadControl{
 						Namespace: "one", SessionName: "target", SessionID: "native", Source: events.NewSource(),
 						LoadID: secret, Phase: "failed",
@@ -221,38 +240,46 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 			ctx = closetrace.Bind(ctx, "native", "claude")
 			err := driver.CloseSession(ctx, "native")
 			span.End()
-			wantOutcome := "context_deadline_exceeded"
-			if stage == "native_release" {
+			switch tc.name {
+			case "native_release":
 				require.ErrorIs(t, err, native.err)
-				wantOutcome = "failed"
-			} else {
+			case "relay_error":
+				require.NoError(t, err, "a relay error does not undo native release or a completed flush")
+			default:
 				require.ErrorIs(t, err, context.DeadlineExceeded)
 			}
 			require.NotErrorIs(t, err, runtime.ErrResourcesReleased, "telemetry must not change the Driver result")
 			require.Equal(t, 1, native.closes)
-			require.Contains(t, driver.sessions, "native")
+			require.Equal(t, tc.name != "relay_error", driver.sessions["native"] != nil)
 
 			recorded := recorder.Ended()
 			require.Len(t, recorded, 1)
-			released := attribute.Bool("native_released", stage != "native_release")
+			released := attribute.Bool("native_released", tc.name != "native_release")
 			require.Subset(t, recorded[0].Attributes(), []attribute.KeyValue{
 				released, attribute.String("session_id", "native"), attribute.String("provider", "claude"),
 			})
 			stages := recorded[0].Events()
 			require.NotEmpty(t, stages)
 			require.Subset(t, stages[0].Attributes, []attribute.KeyValue{attribute.String("stage", "native_release"), released})
-			if stage != "native_release" {
+			if tc.relayResult != "" {
 				require.Contains(t, stages[0].Attributes, attribute.String("outcome", "success"))
+				require.Subset(t, stages[1].Attributes, []attribute.KeyValue{
+					attribute.String("stage", "claude_relay"), attribute.String("relay_result", tc.relayResult),
+				})
 			}
-			failed := stages[len(stages)-1]
-			require.Equal(t, "close.stage", failed.Name)
-			require.Subset(t, failed.Attributes, []attribute.KeyValue{attribute.String("stage", stage), attribute.String("outcome", wantOutcome)})
+			result := stages[len(stages)-1]
+			if tc.name == "relay_error" {
+				require.Contains(t, result.Attributes, attribute.String("outcome", "success"))
+				result = stages[1]
+			}
+			require.Equal(t, "close.stage", result.Name)
+			require.Subset(t, result.Attributes, []attribute.KeyValue{attribute.String("stage", tc.stage), attribute.String("outcome", tc.outcome)})
 			require.NotContains(t, fmt.Sprint(recorded[0].Attributes(), recorded[0].Events(), recorded[0].Status()), secret)
-			require.Contains(t, logs.String(), `"stage":"`+stage+`","outcome":"`+wantOutcome+`"`)
+			require.Contains(t, logs.String(), `"stage":"`+tc.stage+`","outcome":"`+tc.outcome+`"`)
 			require.Contains(t, logs.String(), `"trace_id":"`+span.SpanContext().TraceID().String()+`"`)
 			require.NotContains(t, logs.String(), secret)
 
-			switch stage {
+			switch tc.name {
 			case "claude_relay":
 				close(native.release)
 				<-target.relay.Done()
@@ -262,7 +289,7 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 				_, err = pipe.Next(ack)
 				require.ErrorIs(t, err, context.Canceled)
 			}
-			if stage != "native_release" {
+			if tc.name != "native_release" {
 				require.NoError(t, driver.CloseSession(t.Context(), "native"))
 				require.Equal(t, 1, native.closes, "a later close reuses native release evidence")
 			}

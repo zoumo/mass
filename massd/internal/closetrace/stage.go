@@ -41,7 +41,7 @@ func Start(ctx context.Context, stage string) func(error, ...attribute.KeyValue)
 		return func(error, ...attribute.KeyValue) {}
 	}
 	start := time.Now()
-	log(ctx, slog.LevelDebug, bound, "Session close stage started", "stage", stage)
+	log(ctx, slog.LevelInfo, bound, "Session close stage started", "stage", stage)
 	return func(err error, evidence ...attribute.KeyValue) {
 		outcome := Outcome(err)
 		elapsed := float64(time.Since(start)) / float64(time.Millisecond)

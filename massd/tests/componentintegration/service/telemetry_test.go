@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -317,6 +319,52 @@ func assertCloseStage(t *testing.T, span sdktrace.ReadOnlySpan, stage, outcome s
 		}
 	}
 	t.Fatalf("missing close stage %q", stage)
+}
+
+func TestCloseStageVisibleWhenWaiterReturns(t *testing.T) {
+	logfile, err := os.CreateTemp(t.TempDir(), "close.log")
+	require.NoError(t, err)
+	defer func() { require.NoError(t, logfile.Close()) }()
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(logfile, nil)))
+	defer slog.SetDefault(previous)
+
+	telemetry := newServiceTelemetryFixture(t)
+	f := newIdleFixture(t, time.Hour, telemetry.configure)
+	parentCtx, parent := telemetry.traces.Tracer("test").Start(t.Context(), "request")
+	defer parent.End()
+	waiter, cancel := context.WithCancel(parentCtx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.CloseSession(waiter, f.ref)
+		done <- err
+	}()
+	select {
+	case <-f.driver.closeEntered:
+	case <-time.After(time.Second):
+		t.Fatal("driver did not receive close")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		var operation *runtime.OperationError
+		require.ErrorAs(t, err, &operation)
+		require.Equal(t, "outcome_unknown", operation.Code)
+		require.Equal(t, "lifecycle_wait_abandoned", operation.Reason)
+	case <-time.After(time.Second):
+		t.Fatal("caller still waiting for driver close")
+	}
+	require.Empty(t, telemetry.spans("mass.session.close"))
+	logs, err := os.ReadFile(logfile.Name())
+	require.NoError(t, err)
+	require.Regexp(t, `"msg":"Session close stage started","stage":"driver_close"[^\n]*"trace_id":"`+parent.SpanContext().TraceID().String()+`"`, string(logs))
+
+	f.driver.releaseClose()
+	require.Eventually(t, func() bool { return len(telemetry.spans("mass.session.close")) == 1 }, time.Second, time.Millisecond)
+	closed := telemetry.spans("mass.session.close")[0]
+	assertCloseStage(t, closed, "driver_close", "success")
+	assertCloseStage(t, closed, "offline_commit", "success")
 }
 
 func TestEventFailureTelemetry(t *testing.T) {
