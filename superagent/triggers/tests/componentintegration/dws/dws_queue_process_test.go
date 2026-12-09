@@ -421,7 +421,104 @@ func TestDWSQueueWriteFailurePreservesCommittedRow(t *testing.T) {
 	}
 }
 
+func TestDWSQueueRecoversAfterCoreCredentialRejection(t *testing.T) {
+	const messageID = "credential-recovery"
+	database := dwsStatePath(t.TempDir())
+	var mu sync.Mutex
+	var requests [][]byte
+	core := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == coreclient.OutboxMessagesPath:
+			// Keep the outbox available to exercise the submission's 401 directly.
+			_, _ = io.WriteString(w, `{"items":[]}`)
+		case r.Method == http.MethodPost && r.URL.Path == coreclient.TriggerMessagesPath:
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			requests = append(requests, body)
+			mu.Unlock()
+			if r.Header.Get("Authorization") != "Bearer "+triggertest.Token {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = io.WriteString(w, `{"error":{"code":"unauthorized","retryable":false}}`)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(coreclient.Receipt{
+				Status: "accepted", MessageID: "core-message", ThreadID: fixtureSelfThreadPrefix + messageID,
+				AcceptedAt: time.Now().UTC().Format(time.RFC3339Nano),
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer core.Close()
+
+	staleCredentials := func(c *dwsConfig) {
+		c.DatabasePath = database
+		c.FixtureToken = strings.Repeat("x", 32)
+	}
+	failed, _ := triggerStart(t, core.URL, events(t, event(messageID, "preserve this")), "", staleCredentials)
+	expectProcessFailure(t, failed, "unauthorized")
+	db, err := sql.Open("sqlite", database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var failure sql.NullString
+	if err := db.QueryRowContext(t.Context(), `SELECT failure FROM dws_submissions WHERE native_message_id=?`, messageID).
+		Scan(&failure); err != nil || failure.Valid {
+		t.Fatalf("after Core HTTP 401, want a pending row with NULL failure, got %+v: %v", failure, err)
+	}
+	waitFeedbackPhase(t, database, fixtureSelfConversation, messageID, feedbackAwaiting)
+	if !strings.Contains(failed.Text(), `"stopReason":"core_unauthorized"`) {
+		t.Fatalf("missing authentication stop diagnostic:\n%s", failed.Text())
+	}
+
+	// With stale credentials, recovery must stop before starting a subscription.
+	restarted, _ := triggerStart(t, core.URL, events(t, event("new-input", "do not admit")), "", staleCredentials)
+	expectProcessFailure(t, restarted, `"stopReason":"core_unauthorized"`)
+	if strings.Contains(restarted.Text(), `"event":"consumer_ready"`) {
+		t.Fatalf("subscription started before Core credentials recovered:\n%s", restarted.Text())
+	}
+	var rows int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM dws_submissions`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("SQLite queue has %d rows after the second HTTP 401, want 1: %v", rows, err)
+	}
+
+	// No native redelivery is available on the restart with restored credentials.
+	recovered, status := triggerStart(t, core.URL, "", "", func(c *dwsConfig) { c.DatabasePath = database })
+	triggertest.Wait(t, "queued input accepted and subscription resumed", func() bool {
+		s := snapshot(t, status)
+		return s.ConsumerReady && s.Accepted == 1 && s.Backlog == 0 && s.PermanentFailures == 0 && s.Rejected == 0
+	})
+	triggertest.Terminate(t, recovered)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(requests) != 3 || !bytes.Equal(requests[0], requests[1]) || !bytes.Equal(requests[0], requests[2]) {
+		t.Fatalf("want three byte-identical Core submissions, got %q", requests)
+	}
+	var submitted coreclient.TriggerSubmission
+	if err := json.Unmarshal(requests[0], &submitted); err != nil ||
+		submitted.OperationID != "dws-message:"+messageID || submitted.Message.SourceMessageID != messageID {
+		t.Fatalf("unexpected Core submission identity: %+v, %v", submitted, err)
+	}
+	t.Logf("two HTTP 401 responses retained the pending input; restored credentials replayed %q with the original payload", submitted.OperationID)
+}
+
 func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
+	t.Run("forbidden", func(t *testing.T) {
+		assertDWSQueueRetainsPermanentFailure(t, http.StatusForbidden, "forbidden")
+	})
+	t.Run("invalid_argument", func(t *testing.T) {
+		assertDWSQueueRetainsPermanentFailure(t, http.StatusBadRequest, "invalid_argument")
+	})
+}
+
+func assertDWSQueueRetainsPermanentFailure(t *testing.T, httpStatus int, code string) {
+	t.Helper()
 	database := dwsStatePath(t.TempDir())
 	feedbackPath := database + ".feedback.json"
 	beforeRejection := make(chan []byte, 1)
@@ -436,8 +533,8 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 				t.Error(err)
 			}
 			beforeRejection <- raw
-			w.WriteHeader(http.StatusForbidden)
-			_, _ = io.WriteString(w, `{"error":{"code":"forbidden"}}`)
+			w.WriteHeader(httpStatus)
+			_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"retryable":false}}`, code)
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
@@ -445,7 +542,7 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 	defer rejecting.Close()
 	configure := func(c *dwsConfig) { c.DatabasePath = database }
 	trigger, _ := triggerStart(t, rejecting.URL, events(t, event("rejected", "retain this")), "", configure)
-	expectProcessFailure(t, trigger, "core_rejected_forbidden")
+	expectProcessFailure(t, trigger, "core_rejected_"+code)
 	if !strings.Contains(trigger.Text(), `"permanentFailures":1`) {
 		t.Fatalf("permanent failures absent from status: %s", trigger.Text())
 	}
@@ -461,7 +558,7 @@ func TestDWSQueueRetainsPermanentFailure(t *testing.T) {
 	var failure string
 	var payload []byte
 	if err := db.QueryRowContext(t.Context(), `SELECT failure, payload FROM dws_submissions`).Scan(&failure, &payload); err != nil ||
-		failure != "forbidden" || !bytes.Contains(payload, []byte("retain this")) {
+		failure != code || !bytes.Contains(payload, []byte("retain this")) {
 		t.Fatalf("permanent queue record: %q, %s, %v", failure, payload, err)
 	}
 	waitFeedbackPhase(t, database, fixtureSelfConversation, "rejected", "suppressed")

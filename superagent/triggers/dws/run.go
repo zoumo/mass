@@ -452,6 +452,13 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			} else {
 				st.update(func(s *statusSnapshot) { s.Admission = "failed"; s.LastError = result.Code; s.LastErrorAt = stamp() })
 				emit("core_admission_failed", result.Code)
+				if result.Code == "unauthorized" {
+					// A credential failure applies to every queued request. Leave
+					// the prepared input pending for a restart with valid credentials.
+					const reason = "core_unauthorized"
+					stop(reason)
+					return errors.New(reason)
+				}
 				if result.Retry {
 					retry = time.After(backoff)
 					backoff *= 2
