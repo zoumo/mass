@@ -1,0 +1,44 @@
+massd/tests/componentintegration/service/telemetry_test.go
+  s_ac941cc7208801::t_7ae1694e713ac3 283-285
+massd/pkg/service/close.go
+  s_ac941cc7208801::t_7ae1694e713ac3 107-114,196-218,483,488
+massd/pkg/service/load.go
+  s_ac941cc7208801::t_7ae1694e713ac3 87,304
+massd/pkg/service/idle.go
+  s_ac941cc7208801::t_7ae1694e713ac3 153
+superagent/internal/corefixture/routing_process.go
+  s_ac941cc7208801::t_7ae1694e713ac3 41,122-131
+massd/pkg/service/opening.go
+  s_ac941cc7208801::t_7ae1694e713ac3 210
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  s_ac941cc7208801::t_7ae1694e713ac3 10,44-99
+  s_ac941cc7208801::t_d999f4a603fd3b 100-101
+massd/pkg/service/lifecycle.go
+  s_ac941cc7208801::t_7ae1694e713ac3 179,215-218,297,406-411,413,646,811,922,1117,1121-1125
+massd/tests/componentintegration/service/overload_test.go
+  s_ac941cc7208801::t_7ae1694e713ac3 35-117,199-213,237-241,285-340
+  s_ac941cc7208801::t_ec15574d9693a8 341
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_ac941cc7208801::t_7ae1694e713ac3 530-533
+massd/pkg/service/service.go
+  s_ac941cc7208801::t_7ae1694e713ac3 92,105,107-120,162,406-407,520,561,846-847,873-874,884,902,910,947,964-968,973-974,1334,1345,1347,1350-1364,1366,1371,1378-1379,1385,1391-1392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eada11114f8c7ec0ff3fff228fff1c7cdf722381",
+  "prompts": {},
+  "sessions": {
+    "s_ac941cc7208801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ab5-8e9f-77f3-b683-cd6c0e7d8680",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7ae1694e713ac3": 5
+  }
+}
