@@ -191,6 +191,70 @@ func (f *egressFixture) nativeResult(id, messageID string) bool {
 	return false
 }
 
+func TestEgressPollFailureStopsTriggerAndRestartDelivers(t *testing.T) {
+	t.Parallel()
+	f := newEgressFixture(t, false)
+	var restored atomic.Bool
+	rejectPoll := make(chan struct{})
+	proxy := f.Proxy(func(w http.ResponseWriter, r *http.Request) bool {
+		if restored.Load() || r.Method != http.MethodGet ||
+			r.URL.Path != coreclient.OutboxMessagesPath || r.URL.Query().Get("view") != "delivery" {
+			return false
+		}
+		select {
+		case <-rejectPoll:
+		case <-r.Context().Done():
+			return true
+		}
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"error":{"code":"forbidden","retryable":false}}`)
+		return true
+	}, nil)
+
+	f.feed(1, "ask", "self", "request")
+	p := f.trigger(proxy.URL)
+	endpoint := p.Endpoint(t, "statusEndpoint")
+	triggertest.Wait(t, "Trigger ready before Outbox rejection", func() bool {
+		return snapshot(t, endpoint).ConsumerReady
+	})
+	const text = "reply after Core recovers"
+	f.AssertRouted(f.message("ask"), 1)
+	id := f.reply("ask", text)
+
+	close(rejectPoll)
+	triggertest.Wait(t, "Core rejected Outbox polling", func() bool {
+		return strings.Contains(p.Text(), `"event":"outbox_poll_failed","reason":"forbidden"`)
+	})
+	select {
+	case err := <-p.Done:
+		p.Done <- err
+		if err == nil || !strings.Contains(p.Text(), `"stopReason":"outbox_poll_failed"`) {
+			t.Fatalf("expected Trigger to fail with an Outbox stop reason, got %v\n%s", err, p.Text())
+		}
+	case <-time.After(5 * time.Second):
+		status := snapshot(t, endpoint)
+		t.Fatalf("Outbox worker failed but Trigger stayed up with status %+v\n%s", status, p.Text())
+	}
+	if item := f.outbox(id); item.Status != "pending" || len(f.calls(false)) != 0 {
+		t.Fatalf("expected reply to remain pending while Outbox was unavailable, got %+v", item)
+	}
+
+	restored.Store(true)
+	restarted := f.trigger(proxy.URL)
+	endpoint = restarted.Endpoint(t, "statusEndpoint")
+	triggertest.Wait(t, "restarted Trigger ready", func() bool {
+		return snapshot(t, endpoint).ConsumerReady
+	})
+	task := f.waitTask(id)
+	f.settle(task, fixtureSelfConversation, "recovered-echo")
+	triggertest.Wait(t, "original Outbox item delivered", func() bool {
+		item := f.outbox(id)
+		return item.Status == "sent" && item.Receipt != nil && item.Receipt.TaskID == task &&
+			f.nativeResult(id, "recovered-echo")
+	})
+	f.assertContentSentOnce(text)
+}
+
 func TestEgressDurableTaskExactEchoAndLostWriteReceipt(t *testing.T) {
 	t.Parallel()
 	f := newEgressFixture(t, false)
