@@ -179,6 +179,38 @@ func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *
 	return s.reconcileOpening(ctx, run, op)
 }
 
+// Stop owns the drained admission gate. Move a proven failed resume to its
+// closing delivery lane before releasing the native binding or draining stop.
+func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding, op *opening, observer runtime.SessionProcessLifecycle) error {
+	key := addressKey(op.address)
+	s.mu.Lock()
+	native := op.native
+	exited := op.processExited
+	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && !op.released && run.lanes[native.SessionID] == nil
+	s.mu.Unlock()
+	if !eligible || !exited && !sessionExitKnown(ctx, observer, native) {
+		return nil
+	}
+
+	s.mu.Lock()
+	op.processExited = true
+	s.mu.Unlock()
+	current, err := s.GetSession(resource.SessionRef{SessionID: native.SessionID})
+	if err != nil {
+		return err
+	}
+	if current.Metadata.UID != op.requested.Metadata.UID || current.Spec.RuntimeRef != run.runtimeName {
+		return runtime.FailedPrecondition("original Session identity changed during stop")
+	}
+	return s.settlePendingEvents(ctx, run, op, key, current)
+}
+
+func (o *opening) hasFailedResumeBinding() bool {
+	native := o.native
+	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.SessionID &&
+		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
+}
+
 // A restoring Session keeps all arriving sources in its original bounded buffer
 // until the buffered prefix has entered the one delivery queue. Never wait for
 // queue capacity while holding the Service mutex: its consumer also needs it.

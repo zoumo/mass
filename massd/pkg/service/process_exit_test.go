@@ -567,8 +567,17 @@ type failedInputResumeDriver struct {
 	native           runtime.DriverSession
 	fact             events.SessionEvent
 	exit             chan struct{}
+	watcherEntered   chan struct{}
+	watcherReady     chan struct{}
+	releaseErr       error
+	duringClose      func()
 	inputs, releases atomic.Int32
 	released         atomic.Bool
+	suppressProbe    atomic.Bool
+}
+
+func (d *failedInputResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+	return d.native, nil
 }
 
 func (*failedInputResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
@@ -597,6 +606,17 @@ func (d *failedInputResumeDriver) WaitSessionExit(ctx context.Context, id string
 	if id != d.native.SessionID || !source.SameRun(d.native.Source) {
 		return false, nil
 	}
+	if ctx.Err() != nil && d.suppressProbe.Load() {
+		return false, nil
+	}
+	if d.watcherReady != nil && ctx.Err() == nil {
+		close(d.watcherEntered)
+		select {
+		case <-d.watcherReady:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
 	select {
 	case <-d.exit:
 		return true, nil
@@ -616,7 +636,9 @@ func (d *failedInputResumeDriver) ReleaseExitedSession(ctx context.Context, id s
 	}
 	select {
 	case <-d.exit:
-		d.releases.Add(1)
+		if d.releases.Add(1) == 1 && d.releaseErr != nil {
+			return true, d.releaseErr
+		}
 		d.released.Store(true)
 		return true, d.pipe.Flush(ctx)
 	default:
@@ -624,11 +646,249 @@ func (d *failedInputResumeDriver) ReleaseExitedSession(ctx context.Context, id s
 	}
 }
 
+func TestStopRuntimeSettlesExitedFailedInputResume(t *testing.T) {
+	t.Run("stop probes while watcher is paused", func(t *testing.T) {
+		testStopRuntimeSettlesExitedFailedInputResume(t, false)
+	})
+	t.Run("watcher records exit after failed stop", func(t *testing.T) {
+		testStopRuntimeSettlesExitedFailedInputResume(t, true)
+	})
+}
+
+func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly bool) {
+	t.Helper()
+	const id = "thread-original"
+	driver := &failedInputResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		exit:               make(chan struct{}),
+		watcherEntered:     make(chan struct{}),
+		watcherReady:       make(chan struct{}),
+	}
+	driver.fact = acceptedExitFact(t, id, "original", driver.native.Source)
+	svc, ctx := newProcessService(t, driver, nil)
+	exit := sync.OnceFunc(func() { close(driver.exit) })
+	allowWatcher := sync.OnceFunc(func() { close(driver.watcherReady) })
+	defer allowWatcher()
+	ref := resource.SessionRef{SessionID: id}
+	t.Cleanup(func() {
+		exit()
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _ = svc.CloseSession(cleanup, ref)
+	})
+	original, err := svc.meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+	})
+	require.NoError(t, err)
+	subscription, err := svc.SubscribeEvents(ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
+	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	require.ErrorContains(t, err, "outcome_unknown")
+	select {
+	case <-driver.watcherEntered:
+	case <-ctx.Done():
+		t.Fatal("watcher did not start")
+	}
+	_, err = svc.StopRuntime(ctx, "agent")
+	require.ErrorContains(t, err, "runtime_stop_unsettled")
+	require.Zero(t, driver.releases.Load())
+
+	exit()
+	if watcherOnly {
+		driver.suppressProbe.Store(true)
+		allowWatcher()
+		require.Eventually(t, func() bool {
+			svc.mu.Lock()
+			defer svc.mu.Unlock()
+			op := svc.runs["agent"].pending[addressKey(runtime.Address{Namespace: "one", SessionName: "original"})]
+			return op != nil && op.processExited
+		}, time.Second, time.Millisecond)
+	}
+	for range 2 {
+		stopped, err := svc.StopRuntime(ctx, "agent")
+		require.NoError(t, err)
+		require.Equal(t, "stopped", stopped.Status.State)
+	}
+	current, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+	require.Equal(t, id, current.Status.SessionID)
+	require.Equal(t, events.SessionState("offline"), current.Status.State)
+	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
+	require.EqualValues(t, 1, driver.releases.Load())
+	require.EqualValues(t, 1, driver.inputs.Load())
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, driver.fact.EventID, page.Events[0].EventID)
+	require.Len(t, subscription.Events(), 1)
+	require.Equal(t, driver.fact.EventID, (<-subscription.Events()).EventID)
+}
+
+func TestStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T) {
+	t.Run("before cancel", func(t *testing.T) {
+		testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t, false)
+	})
+	t.Run("during fallback close", func(t *testing.T) {
+		testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t, true)
+	})
+}
+
+func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, exitDuringClose bool) {
+	t.Helper()
+	releaseErr := errors.New("native release incomplete")
+	driver := &failedInputResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		native:             runtime.DriverSession{SessionID: "thread-original", Source: events.NewSource()},
+		exit:               make(chan struct{}),
+		watcherEntered:     make(chan struct{}),
+		watcherReady:       make(chan struct{}),
+		releaseErr:         releaseErr,
+	}
+	exit := sync.OnceFunc(func() { close(driver.exit) })
+	if exitDuringClose {
+		driver.duringClose = exit
+	}
+	svc, ctx := newProcessService(t, driver, nil)
+	allowWatcher := sync.OnceFunc(func() { close(driver.watcherReady) })
+	defer allowWatcher()
+	defer exit()
+	created, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	})
+	require.NoError(t, err)
+	select {
+	case <-driver.watcherEntered:
+	case <-ctx.Done():
+		t.Fatal("watcher did not start")
+	}
+	ref := resource.SessionRef{SessionID: created.Status.SessionID}
+	publicationErr := errors.New("required handler failed")
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	require.NoError(t, broadcast.AddHandler(&failedExitPublication{err: publicationErr}))
+	svc.mu.Lock()
+	l := svc.runs["agent"].lanes[ref.SessionID]
+	svc.mu.Unlock()
+	t.Cleanup(func() {
+		svc.mu.Lock()
+		l.publicationErr = nil
+		svc.mu.Unlock()
+	})
+	fact := acceptedExitFact(t, ref.SessionID, "original", driver.native.Source)
+	require.NoError(t, driver.pipe.Send(ctx, fact))
+	if !exitDuringClose {
+		exit()
+	}
+
+	_, err = svc.StopRuntime(ctx, "agent")
+	require.ErrorIs(t, err, releaseErr)
+	svc.mu.Lock()
+	exitRecorded := l.processExited
+	svc.mu.Unlock()
+	require.True(t, exitRecorded, "failed native release must retain the exit evidence")
+	for range 2 {
+		_, err = svc.StopRuntime(ctx, "agent")
+		require.ErrorIs(t, err, publicationErr)
+	}
+	require.EqualValues(t, 2, driver.releases.Load(), "stop only retries unconfirmed release")
+	current, err := svc.GetRuntime("agent")
+	require.NoError(t, err)
+	require.Equal(t, "stopping", current.Status.State)
+	session, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("closing"), session.Status.State)
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, fact.EventID, page.Events[0].EventID)
+}
+
 func (d *failedInputResumeDriver) CloseSession(context.Context, string) error {
 	if !d.released.Load() {
+		if d.duringClose != nil {
+			d.duringClose()
+		}
 		return errors.New("normal native close unavailable")
 	}
 	return nil
+}
+
+func (*failedInputResumeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
+	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
+}
+
+func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
+	const id = "thread-original"
+	driver := &failedInputResumeDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		exit:               make(chan struct{}),
+		watcherEntered:     make(chan struct{}),
+		watcherReady:       make(chan struct{}),
+	}
+	svc, ctx := newProcessService(t, driver, nil)
+	exit := sync.OnceFunc(func() { close(driver.exit) })
+	defer exit()
+	defer close(driver.watcherReady)
+	ref := resource.SessionRef{SessionID: id}
+	t.Cleanup(func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_, _ = svc.CloseSession(cleanup, ref)
+	})
+	_, err := svc.meta.CreateSession(resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+		Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+	})
+	require.NoError(t, err)
+	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	require.ErrorContains(t, err, "outcome_unknown")
+	svc.mu.Lock()
+	run := svc.runs["agent"]
+	op := run.pending[addressKey(runtime.Address{Namespace: "one", SessionName: "original"})]
+	svc.mu.Unlock()
+	require.NotNil(t, op)
+
+	exit()
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	_, err = svc.ResumeSession(ctx, ref)
+	require.NoError(t, err)
+	svc.releaseFailedResumeProcess(ctx, run, op, driver.native)
+
+	svc.mu.Lock()
+	successor := run.lanes[id]
+	source := successor.source
+	fenced := successor.processExited || successor.closing || successor.releasing
+	svc.mu.Unlock()
+	require.False(t, source.SameRun(driver.native.Source))
+	require.False(t, fenced)
+	require.EqualValues(t, 1, driver.releases.Load())
+
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	require.NoError(t, broadcast.AddHandler(&failedExitPublication{err: errors.New("successor handler failed")}))
+	t.Cleanup(func() {
+		svc.mu.Lock()
+		successor.publicationErr = nil
+		svc.mu.Unlock()
+	})
+	fact := acceptedExitFact(t, id, "original", source)
+	require.NoError(t, driver.pipe.Send(ctx, fact))
+	stopped, err := svc.StopRuntime(ctx, "agent")
+	require.NoError(t, err)
+	require.Equal(t, "stopped", stopped.Status.State)
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, fact.EventID, page.Events[0].EventID)
 }
 
 func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {

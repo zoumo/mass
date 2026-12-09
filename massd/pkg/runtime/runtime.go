@@ -69,19 +69,25 @@ func ProcessExitedUnexpectedly(ctx context.Context, process agent.LocalProcess) 
 }
 
 func CloseBoundSession(ctx context.Context, driver Driver, id string, source events.Source) error {
+	_, err := CloseBoundSessionWithExit(ctx, driver, id, source)
+	return err
+}
+
+// CloseBoundSessionWithExit reports unexpected exit evidence even when release fails.
+func CloseBoundSessionWithExit(ctx context.Context, driver Driver, id string, source events.Source) (exited bool, err error) {
 	process, supported := driver.(SessionProcessLifecycle)
 	if supported {
 		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
-			return err
+			return true, err
 		}
 	}
 	closeErr := driver.CloseSession(ctx, id)
 	if closeErr != nil && supported {
 		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
-			return err
+			return true, err
 		}
 	}
-	return closeErr
+	return false, closeErr
 }
 
 // TurnReconciler optionally reads native terminal evidence for the work

@@ -80,27 +80,40 @@ func sessionExitKnown(ctx context.Context, observer runtime.SessionProcessLifecy
 
 func (s *Service) watchFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, observer runtime.SessionProcessLifecycle, native runtime.DriverSession) {
 	go func() {
-		id := native.SessionID
-		unexpected, err := observer.WaitSessionExit(ctx, id, native.Source)
-		if err != nil || !unexpected {
-			return
-		}
-		releaseCtx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
-		defer cancel()
-		key := addressKey(op.address)
-		_, err = s.closeSessionWithGuard(releaseCtx, resource.SessionRef{SessionID: id}, nil, func(current resource.Session, _ bool) bool {
-			if current.Metadata.UID != op.requested.Metadata.UID || s.runs[run.runtimeName] != run ||
-				run.pending[key] != op || run.lanes[id] != nil || s.closing || run.stopping {
-				return false
-			}
-			op.processExited = true
-			return true
-		})
-		if err != nil && !errors.Is(err, errSessionOperationGuardRejected) {
-			slog.Warn("Native process exit settlement incomplete", "runtime", run.runtimeName, "session_id", id,
-				"stage", "failed_resume_release", "reason", closetrace.Outcome(err))
+		unexpected, err := observer.WaitSessionExit(ctx, native.SessionID, native.Source)
+		if err == nil && unexpected {
+			s.releaseFailedResumeProcess(ctx, run, op, native)
 		}
 	}()
+}
+
+func (s *Service) releaseFailedResumeProcess(ctx context.Context, run *runBinding, op *opening, native runtime.DriverSession) {
+	id := native.SessionID
+	key := addressKey(op.address)
+	currentLocked := func() bool {
+		return s.runs[run.runtimeName] == run && run.pending[key] == op && run.lanes[id] == nil &&
+			op.native.SessionID == id && op.native.Source.SameRun(native.Source)
+	}
+	s.mu.Lock()
+	current := currentLocked()
+	if current {
+		// Stop can take ownership before the watcher reaches the close guard.
+		op.processExited = true
+	}
+	closeAllowed := current && !s.closing && !run.stopping
+	s.mu.Unlock()
+	if !closeAllowed {
+		return
+	}
+	releaseCtx, cancel := context.WithTimeout(ctx, turnReleaseTimeout)
+	defer cancel()
+	_, err := s.closeSessionWithGuard(releaseCtx, resource.SessionRef{SessionID: id}, nil, func(current resource.Session, _ bool) bool {
+		return current.Metadata.UID == op.requested.Metadata.UID && currentLocked() && !s.closing && !run.stopping
+	})
+	if err != nil && !errors.Is(err, errSessionOperationGuardRejected) {
+		slog.Warn("Native process exit settlement incomplete", "runtime", run.runtimeName, "session_id", id,
+			"stage", "failed_resume_release", "reason", closetrace.Outcome(err))
+	}
 }
 
 func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *lane, id string, source events.Source) {
