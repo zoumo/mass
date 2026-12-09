@@ -17,9 +17,11 @@ import (
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/processenv"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
@@ -523,24 +525,40 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	if s.drainedCloseErr != nil {
 		err := s.drainedCloseErr
 		d.mu.Unlock()
+		closetrace.NativeReleased(ctx, true)
 		return err
 	}
 	d.mu.Unlock()
 	s.mu.Lock()
 	s.closing = true
 	s.mu.Unlock()
+	finish := closetrace.Start(ctx, "native_release")
 	closeErr := s.closeNative(ctx)
+	released := attribute.Bool("native_released", s.nativeReleased)
+	closetrace.NativeReleased(ctx, s.nativeReleased)
+	finish(closeErr, released)
 	if !s.nativeReleased {
 		return closeErr
 	}
 	if s.relay != nil {
+		finish = closetrace.Start(ctx, "claude_relay")
 		select {
 		case <-s.relay.Done():
+			relayErr := s.relay.Err()
+			result := "no_error_reported"
+			if relayErr != nil {
+				result = "error_reported"
+			}
+			finish(relayErr, released, attribute.String("relay_result", result))
 		case <-ctx.Done():
+			finish(ctx.Err(), released, attribute.String("relay_result", "unknown"))
 			return cmp.Or(closeErr, ctx.Err())
 		}
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	finish = closetrace.Start(ctx, "driver_route_ack")
+	err := d.pipe.Flush(ctx)
+	finish(err, released)
+	if err != nil {
 		return cmp.Or(closeErr, err)
 	}
 	d.mu.Lock()
