@@ -3,13 +3,26 @@ package service
 import (
 	"context"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
 type laneClose struct {
-	done  chan struct{}
-	value resource.Session
-	err   error
+	done       chan struct{}
+	value      resource.Session
+	err        error
+	drainRetry *closeBinding
+}
+
+type closeBinding struct {
+	run    *runBinding
+	lane   *lane
+	source events.Source
+}
+
+func (b *closeBinding) currentLocked(run *runBinding, r resource.Session) bool {
+	return b.run == run && b.lane.session.Metadata.UID == r.Metadata.UID &&
+		run.lanes[r.Status.SessionID] == b.lane && b.lane.source == b.source && b.lane.nativeClosed
 }
 
 // A Driver can be waiting for Flush while the delivery lane is waiting for a

@@ -61,10 +61,15 @@ func (s *Service) closeSession(ctx, wait context.Context, ref resource.SessionRe
 			return r, closeOperationError()
 		}
 		if attempt != nil {
-			return attempt.value, attempt.err
+			if attempt.drainRetry == nil {
+				return attempt.value, attempt.err
+			}
+			// A bounded background Close ran out of drain time after native
+			// release. Continue settling the same binding under public Close.
+			return s.closeResolvedSession(ctx, r, nil, nil, attempt.drainRetry)
 		}
 	}
-	return s.closeResolvedSession(ctx, r, precondition, nil)
+	return s.closeResolvedSession(ctx, r, precondition, nil, nil)
 }
 
 func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, guard func(resource.Session, bool) bool) (resource.Session, error) {
@@ -72,10 +77,10 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	if err != nil {
 		return r, err
 	}
-	return s.closeResolvedSession(ctx, r, nil, guard)
+	return s.closeResolvedSession(ctx, r, nil, guard, nil)
 }
 
-func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (value resource.Session, resultErr error) {
+func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool, drainRetry *closeBinding) (value resource.Session, resultErr error) {
 	id := r.Status.SessionID
 	ref := resource.SessionRef{SessionID: id}
 	ctx = closetrace.Bind(ctx, id, "")
@@ -94,6 +99,10 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 
 	r, err = s.GetSession(ref)
 	if err != nil {
+		if drainRetry != nil {
+			keepCloseFence = false
+			return r, closeOperationError()
+		}
 		return r, s.failClose(ctx, ref, err)
 	}
 	if precondition != nil && (r.Status.SessionID != id || r.Metadata.ResourceVersion != precondition.ResourceVersion) {
@@ -106,6 +115,14 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	prior := r.Status.State
 	s.mu.Lock()
 	run := s.runs[r.Spec.RuntimeRef]
+	if drainRetry != nil && !drainRetry.currentLocked(run, r) {
+		s.mu.Unlock()
+		keepCloseFence = false
+		if r.Metadata.UID == drainRetry.lane.session.Metadata.UID && prior == "offline" {
+			return r, nil
+		}
+		return r, closeOperationError()
+	}
 	if run != nil {
 		s.invalidateIdleLocked(run.lanes[id])
 	}
@@ -216,6 +233,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 
 	attempt := &laneClose{done: make(chan struct{})}
 	s.mu.Lock()
+	binding := closeBinding{run: run, lane: l, source: l.source}
 	l.closeAttempt = attempt
 	s.mu.Unlock()
 	defer func() {
@@ -293,6 +311,9 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		},
 	})
 	if err != nil {
+		if ctxErr := ctx.Err(); guard != nil && ctxErr != nil && errors.Is(err, ctxErr) {
+			attempt.drainRetry = &binding
+		}
 		return r, s.failClose(ctx, ref, err)
 	}
 	return closed, nil
