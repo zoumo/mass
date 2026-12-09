@@ -1,0 +1,56 @@
+harness/log.md
+  h_23989114018fcb 5-6
+harness/modules/runtime/design.md
+  h_23989114018fcb 8,90-92
+harness/modules/runtime/runtime-driver.tsp
+  h_23989114018fcb 78-80
+harness/modules/service/session.md
+  h_23989114018fcb 8,134,144-149
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 49-51,86,96,114,119,124,129,139,157,161,166,170,173-176,208-213,226-235
+massd/pkg/runtime/agentrelay/relay_test.go
+  h_23989114018fcb 301,541
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 90,308,538,556-574
+massd/pkg/runtime/claude/failed_create_cleanup_test.go
+  h_23989114018fcb 148-153,158-160
+massd/pkg/runtime/claude/lifecycle_test.go
+  h_23989114018fcb 68-99
+massd/pkg/runtime/claude/load.go
+  h_23989114018fcb 110,206
+massd/pkg/runtime/claude/process.go
+  h_23989114018fcb 1-76
+massd/pkg/runtime/runtime.go
+  h_23989114018fcb 46-66
+massd/pkg/service/close.go
+  h_23989114018fcb 51,58,60,101,105-108,187,219,350-357
+massd/pkg/service/idle.go
+  h_23989114018fcb 138-139
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 131-133,135-138,140-141,146,153,207,209,222-233,379,381,821,833,841,983,1003,1027,1033-1038,1041-1046
+massd/pkg/service/load.go
+  h_23989114018fcb 302
+massd/pkg/service/observation.go
+  h_23989114018fcb 22-62,182-183
+massd/pkg/service/process_exit_test.go
+  h_23989114018fcb 1-154
+massd/pkg/service/service.go
+  h_23989114018fcb 132,145,680,898,905-907,958-960,1047-1048,1058,1141
+massd/pkg/service/turn_reconciliation_test.go
+  h_23989114018fcb 40,47-49,56,58-59,65-68
+massd/tests/system/entrypoints/claude_process_exit_test.go
+  h_23989114018fcb 1-177
+massd/tests/testdata/integration/claude-continuity/main.go
+  h_23989114018fcb 58-62,131-135,183,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bec2e712e3654f927cc8f73570980a9f92f981b4",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
