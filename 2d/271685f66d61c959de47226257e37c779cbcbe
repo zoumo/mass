@@ -1,0 +1,16 @@
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  h_23989114018fcb 60-61,327-333
+superagent/tests/componentintegration/core/markdown_prompt_process_test.go
+  h_23989114018fcb 83,123-143,145-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d271685f66d61c959de47226257e37c779cbcbe",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
