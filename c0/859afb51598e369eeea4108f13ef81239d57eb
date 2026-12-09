@@ -1,0 +1,16 @@
+superagent/triggers/dws/run.go
+  h_23989114018fcb 192,307-313
+superagent/triggers/tests/componentintegration/dws/egress_process_test.go
+  h_23989114018fcb 194-257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0859afb51598e369eeea4108f13ef81239d57eb",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
