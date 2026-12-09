@@ -131,7 +131,7 @@ func (run *runBinding) admissionError() error {
 
 type opening struct {
 	cancel        context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
-	cancelClose   context.CancelFunc // A paused reader needs this Resume to hand off its opening.
+	cancelClose   context.CancelFunc // The shared reader paused during opportunistic Resume cleanup.
 	restoring     bool
 	buffering     bool
 	address       runtime.Address
@@ -905,10 +905,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
 		if pending != nil && pending.buffering {
 			if len(pending.events) >= queueCapacity {
-				run.blocked = &retainedDelivery{entry: delivery{item: e}, opening: pending}
-				if pending.cancelClose != nil {
-					pending.cancelClose()
-				}
+				run.pauseReaderLocked(&retainedDelivery{entry: delivery{item: e}, opening: pending})
 				s.mu.Unlock()
 				return
 			}
@@ -926,7 +923,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 				if len(op.events) == queueCapacity {
 					op.err = errors.New("creation event buffer exhausted; stream responsibility retained")
 					run.err = op.err
-					run.blocked = &retainedDelivery{entry: delivery{item: e}}
+					run.pauseReaderLocked(&retainedDelivery{entry: delivery{item: e}})
 					s.mu.Unlock()
 					return
 				} else {
@@ -934,7 +931,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 				}
 			} else {
 				run.err = errors.New("unbound session event; original delivery retained")
-				run.blocked = &retainedDelivery{entry: delivery{item: e}}
+				run.pauseReaderLocked(&retainedDelivery{entry: delivery{item: e}})
 				s.mu.Unlock()
 				return
 			}
@@ -981,7 +978,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 			}
 		}
 		if !l.offer(entry) {
-			run.blocked = &retainedDelivery{entry: entry, owner: l}
+			run.pauseReaderLocked(&retainedDelivery{entry: entry, owner: l})
 			settling := (!oldSource || l.closingRestore) && run.lanes[route.SessionID] == l &&
 				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
@@ -1486,6 +1483,15 @@ func (s *Service) tryHandoffLocked(ctx context.Context, run *runBinding, retaine
 	}
 	s.restartReaderLocked(ctx, run, retained)
 	return true
+}
+
+func (run *runBinding) pauseReaderLocked(retained *retainedDelivery) {
+	run.blocked = retained
+	for _, op := range run.pending {
+		if op.cancelClose != nil {
+			op.cancelClose()
+		}
+	}
 }
 
 func (s *Service) restartReaderLocked(ctx context.Context, run *runBinding, retained *retainedDelivery) {
