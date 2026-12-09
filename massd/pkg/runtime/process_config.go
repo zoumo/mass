@@ -111,10 +111,10 @@ func (o ProcessConfig) ResolveExecutable(command string) (string, error) {
 }
 
 // LaunchEnvironment adds the synthetic peer selector to the SDK snapshot.
-func (o ProcessConfig) LaunchEnvironment(snapshot processenv.Snapshot, provider string) []string {
-	entries := snapshot.Entries()
+func (o ProcessConfig) LaunchEnvironment(snapshot processenv.Snapshot, provider string) processenv.Declaration {
+	env := snapshot.Declaration()
 	if o.Scenario != "" {
-		entries = append(entries, strings.ToUpper(provider)+"_MOCK_SCENARIO="+o.Scenario)
+		env = env.WithOverrides(strings.ToUpper(provider) + "_MOCK_SCENARIO=" + o.Scenario)
 	}
-	return entries
+	return env
 }
