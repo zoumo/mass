@@ -1,0 +1,24 @@
+massd/tests/componentintegration/claude_test.go
+  h_23989114018fcb 370,381
+massd/tests/componentintegration/failure_test.go
+  h_23989114018fcb 36-40,57,146-157,166-170,176-178,190
+massd/tests/componentintegration/overload_ticket05_test.go
+  h_23989114018fcb 73-75
+massd/tests/system/entrypoints/inject_test.go
+  h_23989114018fcb 28,305
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  h_23989114018fcb 25,30
+massd/tests/system/entrypoints/prompt_disconnect_test.go
+  h_23989114018fcb 24,50,55,79,115,138,143,148-152,162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee9b4b17640f1a487f6926d4e596550ca0e14558",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
