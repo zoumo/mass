@@ -43,6 +43,27 @@ type SessionObservation interface {
 	Err() error
 }
 
+type SessionProcessLifecycle interface {
+	WaitSessionExit(context.Context, string, events.Source) (unexpected bool, err error)
+	ReleaseExitedSession(context.Context, string, events.Source) (exited bool, err error)
+}
+
+func CloseBoundSession(ctx context.Context, driver Driver, id string, source events.Source) error {
+	process, supported := driver.(SessionProcessLifecycle)
+	if supported {
+		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
+			return err
+		}
+	}
+	closeErr := driver.CloseSession(ctx, id)
+	if closeErr != nil && supported {
+		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
+			return err
+		}
+	}
+	return closeErr
+}
+
 // TurnReconciler optionally reads native terminal evidence for the work
 // associated with a failed Session observation. An empty ID is inconclusive.
 type TurnReconciler interface {

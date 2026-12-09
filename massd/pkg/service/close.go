@@ -48,16 +48,16 @@ func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, pre
 	return value, err
 }
 
-func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session) bool) (resource.Session, error) {
+func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (resource.Session, error) {
 	r, err := s.GetSession(ref)
 	if err != nil {
 		return r, err
 	}
 	id := r.Status.SessionID
 	ref = resource.SessionRef{SessionID: id}
-	var eligible func() bool
+	var eligible func(queued bool) bool
 	if guard != nil {
-		eligible = func() bool { return guard(r) }
+		eligible = func(queued bool) bool { return guard(r, queued) }
 	}
 	unlock, err := s.sessionOperationGuarded(id, true, eligible)
 	if err != nil {
@@ -98,10 +98,14 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	s.mu.Lock()
 	if s.runs[r.Spec.RuntimeRef] != run {
 		s.mu.Unlock()
-		return r, s.failClose(ref, runtime.FailedPrecondition("runtime ownership changed during close"))
+		return r, runtime.FailedPrecondition("runtime ownership changed during close")
 	}
 	l := run.lanes[id]
 	pending := run.pending[key]
+	if run.stopInProgressLocked() && (l != nil || pending != nil || r.Status.State != "offline") {
+		s.mu.Unlock()
+		return r, runtime.FailedPrecondition("runtime stop owns session cleanup")
+	}
 	if l != nil {
 		l.closing = true
 		l.releasing = true
@@ -180,7 +184,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	nativeClosed := l.nativeClosed
 	s.mu.Unlock()
 	if !nativeClosed {
-		if err := run.driver.CloseSession(ctx, r.Status.SessionID); err != nil {
+		if err := runtime.CloseBoundSession(ctx, run.driver, r.Status.SessionID, l.source); err != nil {
 			return r, s.failClose(ref, err)
 		}
 		s.mu.Lock()
@@ -212,7 +216,7 @@ func (s *Service) closePendingTarget(ctx context.Context, run *runBinding, pendi
 	if native.SessionID == "" || released {
 		return nil
 	}
-	if err := run.driver.CloseSession(ctx, native.SessionID); err != nil {
+	if err := runtime.CloseBoundSession(ctx, run.driver, native.SessionID, native.Source); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -343,7 +347,14 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 	if h == nil || h.complete.Load() {
 		return false, nil
 	}
-	s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
+	s.mu.Lock()
+	processExited := l.processExited
+	s.mu.Unlock()
+	if processExited {
+		s.failLoad(ctx, run, l, "failed", runtime.FailedPrecondition("native process exited during history load"))
+	} else {
+		s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
+	}
 	h.mu.Lock()
 	launched := h.cleanupStarted
 	h.mu.Unlock()

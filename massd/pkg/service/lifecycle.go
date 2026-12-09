@@ -128,24 +128,29 @@ func (s *Service) DeleteRuntime(name string) error {
 }
 
 func (s *Service) drainLane(ctx context.Context, l *lane) error {
-	var failed <-chan struct{}
-	if l.load != nil {
-		s.mu.Lock()
-		failed = l.load.deliveryFailed
+	s.mu.Lock()
+	if l.commitErr != nil {
+		err := l.commitErr
 		s.mu.Unlock()
+		return err
 	}
+	if l.deliveryFailed == nil {
+		l.deliveryFailed = make(chan struct{})
+	}
+	failed := l.deliveryFailed
+	s.mu.Unlock()
 	b := make(chan struct{})
 	select {
 	case l.queue <- delivery{barrier: b}:
 	case <-failed:
-		return runtime.FailedPrecondition("original load history commit requires explicit reconciliation")
+		return runtime.FailedPrecondition("original history commit requires explicit reconciliation")
 	case <-ctx.Done():
 		return ctx.Err()
 	}
 	select {
 	case <-b:
 	case <-failed:
-		return runtime.FailedPrecondition("original load history commit requires explicit reconciliation")
+		return runtime.FailedPrecondition("original history commit requires explicit reconciliation")
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -199,9 +204,9 @@ func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *la
 // closeOverloadedSession targets only the over-capacity owner observed by the
 // stream reader. A later resume or explicit operation cannot become its victim.
 func (s *Service) closeOverloadedSession(ctx context.Context, ref resource.SessionRef, expected *runBinding, source events.Source) (resource.Session, error) {
-	return s.closeSessionWithGuard(ctx, ref, nil, func(r resource.Session) bool {
+	return s.closeSessionWithGuard(ctx, ref, nil, func(r resource.Session, queued bool) bool {
 		l := expected.lanes[r.Status.SessionID]
-		return s.runs[r.Spec.RuntimeRef] == expected && l != nil && l.overloaded && l.source.SameRun(source)
+		return !queued && s.runs[r.Spec.RuntimeRef] == expected && l != nil && l.overloaded && l.source.SameRun(source)
 	})
 }
 
@@ -212,6 +217,18 @@ type runtimeStop struct {
 	done  chan struct{}
 	value resource.Runtime
 	err   error
+}
+
+func (run *runBinding) stopInProgressLocked() bool {
+	if run.stop == nil {
+		return false
+	}
+	select {
+	case <-run.stop.done:
+		return false
+	default:
+		return true
+	}
 }
 
 func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtime, error) {
@@ -359,9 +376,9 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 			return r, err
 		}
 		if !l.nativeClosed {
-			if err := s.closeForStop(ctx, run, id); err != nil {
+			if err := s.closeForStop(ctx, run, id, l.source); err != nil {
 				s.mu.Lock()
-				l.releasing = false
+				l.releasing = l.processExited
 				s.mu.Unlock()
 				return r, err
 			}
@@ -801,6 +818,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	l.nativeClosed = false
 	l.closing = false
 	l.releasing = false
+	l.processExited = false
 	l.observedState = ""
 	l.stateObserved = false
 	l.idleObservationVersion = 0
@@ -812,7 +830,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	l.idleAfterAdmission = false
 	l.activeTools = nil
 	l.interactions = nil
-	l.err = errors.Join(l.err, op.err)
+	l.err = op.err
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
 	s.mu.Unlock()
@@ -820,6 +838,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		go s.process(context.WithoutCancel(ctx), run, l)
 	}
 	s.watchObservation(context.WithoutCancel(ctx), run, l, native)
+	s.watchSessionProcess(context.WithoutCancel(ctx), run, l, native.SessionID, native.Source)
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
 		recordSettlement("delivery_unsettled")
 		return resource.SessionResumed{Session: r}, unconfirmedResume(err)
@@ -961,7 +980,7 @@ func (s *Service) sessionOperation(id string) (func(), error) {
 	return s.sessionOperationGuarded(id, false, nil)
 }
 
-func (s *Service) sessionOperationGuarded(id string, closing bool, guard func() bool) (func(), error) {
+func (s *Service) sessionOperationGuarded(id string, closing bool, guard func(queued bool) bool) (func(), error) {
 	s.mu.Lock()
 	op := s.sessionOps[id]
 	if op == nil {
@@ -981,7 +1000,7 @@ func (s *Service) sessionOperationGuarded(id string, closing bool, guard func() 
 		op.Unlock()
 		return nil, runtime.FailedPrecondition("session close already accepted")
 	}
-	if closing && guard != nil && (op.closing || op.users != 1 || !guard()) {
+	if closing && guard != nil && (op.closing || !guard(op.users != 1)) {
 		op.users--
 		if op.users == 0 {
 			delete(s.sessionOps, id)
@@ -1005,15 +1024,26 @@ func (s *Service) sessionOperationGuarded(id string, closing bool, guard func() 
 	}, nil
 }
 
-func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string) error {
+func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, source events.Source) error {
 	// Manual close hands active work directly to SDK close. Stop additionally
 	// cancels and waits for work to settle so final facts precede release.
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		process, supportsExit := run.driver.(runtime.SessionProcessLifecycle)
+		if supportsExit {
+			if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
+				return err
+			}
+		}
 		receipt, err := run.driver.Cancel(ctx, id)
 		if err != nil || receipt.Result == "noActiveWork" {
-			closeErr := run.driver.CloseSession(ctx, id)
+			if supportsExit {
+				if exited, releaseErr := process.ReleaseExitedSession(ctx, id, source); exited {
+					return releaseErr
+				}
+			}
+			closeErr := runtime.CloseBoundSession(ctx, run.driver, id, source)
 			// A terminal session failure can outlive its resources. The driver
 			// supplies release proof only after draining its accepted events.
 			if errors.Is(closeErr, runtime.ErrResourcesReleased) {

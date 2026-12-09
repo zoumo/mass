@@ -36,7 +36,6 @@ type historyLoad struct {
 	cleanupStatusErr  error
 	capabilities      agent.Capabilities
 	effectiveTools    agent.EffectiveTools
-	deliveryFailed    chan struct{}
 	completionSettled chan struct{}
 }
 
@@ -111,7 +110,6 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 		id:                uuid.NewString(),
 		done:              make(chan struct{}),
 		cleanupDone:       make(chan struct{}),
-		deliveryFailed:    make(chan struct{}),
 		completionSettled: make(chan struct{}),
 	}
 	load.status = resource.HistoryLoadStatus{LoadID: load.id, Phase: "accepted"}
@@ -301,7 +299,7 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			h.status.NativeCompleted = true
 			if h.status.Error == nil {
 				s.mu.Lock()
-				healthy := run.err == nil && l.err == nil && !l.closing && !run.stopping
+				healthy := run.err == nil && l.err == nil && !l.closing && !l.releasing && !run.stopping
 				s.mu.Unlock()
 				if !healthy {
 					err = runtime.FailedPrecondition("recovered binding unhealthy")

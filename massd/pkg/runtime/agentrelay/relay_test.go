@@ -298,6 +298,7 @@ func TestRelayUnexpectedEOFIsTerminal(t *testing.T) {
 	require.ErrorAs(t, relay.Err(), &operation)
 	require.Equal(t, "outcome_unknown", operation.Code)
 	require.Equal(t, "session_observation_eof", operation.Reason)
+	require.NoError(t, relay.DeliveryErr())
 }
 
 func TestRelayCloseUnblocksSinkWithRelayContext(t *testing.T) {
@@ -537,4 +538,5 @@ func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 		t.Fatal("relay did not reject mismatched identity")
 	}
 	require.ErrorIs(t, relay.Err(), runtime.ErrFailedPrecondition)
+	require.ErrorIs(t, relay.DeliveryErr(), runtime.ErrFailedPrecondition)
 }

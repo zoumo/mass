@@ -107,7 +107,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 			Message: "Claude resumed a different native session",
 		}, mapClaudeError(cleanup))
 	}
-	s := &session{native: native, address: address, source: h.source}
+	s := &session{native: native, process: sessionLocalProcess(native), address: address, source: h.source}
 	d.mu.Lock()
 	if d.sessions[id] != nil {
 		d.mu.Unlock()
@@ -203,5 +203,5 @@ func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error
 	if h.s == nil {
 		return nil
 	}
-	return d.CloseSession(ctx, id)
+	return runtime.CloseBoundSession(ctx, d, id, h.source)
 }
