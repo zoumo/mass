@@ -219,18 +219,35 @@ test('An archived binding retains its verified transcript without subscribing or
   const before = await rpcCounts(request)
   const browserCalls: string[] = []
   const historyOrders: (string | null)[] = []
+  let unavailable = false
+  await page.clock.install()
+  await page.route(`**${bindingPath(archived.id)}?view=workspace`, route =>
+    unavailable ? route.fulfill({ status: 503 }) : route.continue())
   page.on('request', call => {
     if (call.url().includes('/session-bindings/')) browserCalls.push(`${call.method()} ${new URL(call.url()).pathname}`)
     const url = new URL(call.url())
     if (url.pathname === bindingPath(archived.id) + '/history') historyOrders.push(url.searchParams.get('order'))
   })
   await page.goto(sessionHref(archived.id))
+  await page.getByRole('button', { name: '暂停自动刷新' }).click()
   const detail = page.getByRole('region', { name: '所选 Session' })
   await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
   await expect(detail.getByText('已归档 Session，仅查看历史')).toBeVisible()
   await expect(detail.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   expect((await request.post(bindingPath(archived.id) + '/chat', { data: { action: 'prompt', text: 'blocked' } })).status()).toBe(404)
   expect((await request.get(`${bindingPath(archived.id)}/live?${readOnlyQuery(archived)}`)).status()).toBe(503)
+
+  const refresh = page.getByRole('button', { name: '刷新', exact: true })
+  const revalidating = detail.getByRole('status').filter({ hasText: '正在重新确认 Session 绑定' })
+  unavailable = true
+  await refresh.click()
+  await expect(revalidating).toBeVisible()
+  await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
+  unavailable = false
+  await refresh.click()
+  await expect(revalidating).toHaveCount(0)
+  await expect(detail.getByText('Stored before the Ticket was archived')).toBeVisible()
+  await page.clock.fastForward(10_000)
   expect(browserCalls.some(call => /\/(?:chat|live)\b/.test(call) || !call.startsWith('GET '))).toBeFalsy()
   expect(historyOrders).toEqual(['desc'])
   const after = await rpcCounts(request)

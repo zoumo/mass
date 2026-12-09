@@ -118,12 +118,11 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		s.streamSessionPreview(ctx, w, sub, binding, workspace)
 		return
 	}
-	var page massstore.HistoryPage
 	history := massstore.HistoryQuery{After: query.Get("cursor"), Limit: 50}
 	if workspace {
 		history.Order = query.Get("order")
 	}
-	err = c.History(setup, ref, history, &page)
+	page, err := readSessionHistoryPage(setup, c, ref, history)
 	if err != nil {
 		switch errorCode(err) {
 		case "invalid_argument", "not_found":
@@ -136,7 +135,12 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 	rows := make([]sessionPreviewEvent, 0, len(page.Events))
 	for _, event := range page.Events {
 		if !previewEventMatches(event, binding) {
-			s.fail(w, problem("unavailable", "massd history identity unconfirmed"))
+			const message = "massd history identity unconfirmed"
+			if workspace {
+				s.fail(w, workspaceHistoryIdentityError(message))
+			} else {
+				s.fail(w, problem("unavailable", message))
+			}
 			return
 		}
 		rows = append(rows, projectPreviewEvent(event))

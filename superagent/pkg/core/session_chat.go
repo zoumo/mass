@@ -179,13 +179,14 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = chat.client.Close() }()
-	var page massstore.HistoryPage
-	query := r.URL.Query()
-	if _, err = chat.state(ctx); err == nil {
-		err = chat.client.History(ctx, chat.ref, massstore.HistoryQuery{
-			After: query.Get("cursor"), Limit: 100, Order: query.Get("order"),
-		}, &page)
+	if _, err := chat.state(ctx); err != nil {
+		s.failSessionChat(w, err)
+		return
 	}
+	query := r.URL.Query()
+	page, err := readSessionHistoryPage(ctx, chat.client, chat.ref, massstore.HistoryQuery{
+		After: query.Get("cursor"), Limit: 100, Order: query.Get("order"),
+	})
 	if err != nil {
 		s.failSessionChat(w, err)
 		return
@@ -204,6 +205,21 @@ func (s *Server) readSessionChatHistory(w http.ResponseWriter, r *http.Request) 
 		page.Events = []events.SessionEvent{}
 	}
 	s.write(w, http.StatusOK, page)
+}
+
+func readSessionHistoryPage(ctx context.Context, historyClient *client.Client, ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+	for {
+		var page massstore.HistoryPage
+		err := historyClient.History(ctx, ref, query, &page)
+		if err == nil || query.Order == "" || query.Limit <= 1 {
+			return page, err
+		}
+		failure, ok := errors.AsType[*runtime.OperationError](err)
+		if !ok || failure.Code != "resource_exhausted" || failure.Reason != "history_page_capacity" {
+			return page, err
+		}
+		query.Limit /= 2
+	}
 }
 
 func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {

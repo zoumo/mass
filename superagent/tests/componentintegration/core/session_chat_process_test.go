@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,7 +20,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	massstore "github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -101,7 +107,15 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 	boundary := corefixture.NewRouteBoundary(t)
-	f, _ := corefixture.EventFixture(t, boundary.URL)
+	historyAPI := &sessionHistoryFaultAPI{API: boundary.Svc}
+	transportServer, err := transport.New(historyAPI, transport.Options{WriteTimeout: time.Second, ServerVersion: "controlled-history-boundary"})
+	require.NoError(t, err)
+	server := httptest.NewServer(transportServer)
+	t.Cleanup(func() {
+		transportServer.Shutdown()
+		server.Close()
+	})
+	f, _ := corefixture.EventFixture(t, "ws"+strings.TrimPrefix(server.URL, "http")+"/jsonrpc")
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("history-order", "history-order"))
@@ -150,11 +164,15 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 				query.Set("sessionUid", binding.SessionUID)
 			}
 			path += "/history"
-			read := func(order, cursor string, statusCode int) (ids []string, next, resumeAfter string) {
+			request := func(order, cursor string) (int, []byte) {
 				t.Helper()
 				query.Set("order", order)
 				query.Set("cursor", cursor)
-				status, data := corefixture.Request(t, http.MethodGet, p.Endpoint, path+"?"+query.Encode(), "", nil)
+				return corefixture.Request(t, http.MethodGet, p.Endpoint, path+"?"+query.Encode(), "", nil)
+			}
+			read := func(order, cursor string, statusCode int) (ids []string, next, resumeAfter string) {
+				t.Helper()
+				status, data := request(order, cursor)
 				require.Equal(t, statusCode, status, string(data))
 				if status != http.StatusOK {
 					return nil, "", ""
@@ -180,6 +198,17 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 					}
 				}
 				return ids, response.Next + response.NextCursor, response.ResumeAfter
+			}
+			readFailure := func(order, cursor string, wantStatus int, code string, retryable bool) {
+				t.Helper()
+				status, data := request(order, cursor)
+				errorCode(t, status, data, wantStatus, code)
+				var failure struct {
+					Error struct{ Retryable *bool }
+				}
+				require.NoError(t, json.Unmarshal(data, &failure))
+				require.NotNil(t, failure.Error.Retryable)
+				require.Equal(t, retryable, *failure.Error.Retryable)
 			}
 
 			seed := appendHistory(scenario.limit + 2)
@@ -219,8 +248,99 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 				require.Empty(t, diagnosticResume)
 				query.Set("view", "workspace")
 				query.Set("sessionUid", "wrong-uid")
-				read("asc", resume, http.StatusServiceUnavailable)
+				readFailure("asc", resume, http.StatusServiceUnavailable, "unavailable", false)
+				query.Set("sessionUid", binding.SessionUID)
+			}
+
+			t.Cleanup(func() { historyAPI.fault.Store(nil) })
+			after := resume
+			recent := appendHistory(5)
+			capacity := &runtime.OperationError{Code: "resource_exhausted", Reason: "history_page_capacity", Message: "Synthetic history capacity limit"}
+			historyAPI.fault.Store(&sessionHistoryFault{failure: capacity})
+			latest, olderCursor, _ = read("desc", "", http.StatusOK)
+			want = append(slices.Clone(added), recent...)
+			slices.Reverse(want)
+			require.NotEmpty(t, latest)
+			require.LessOrEqual(t, len(latest), historyFaultLimit)
+			require.Equal(t, want[:len(latest)], latest)
+			require.NotEmpty(t, olderCursor)
+			older, _, _ = read("desc", olderCursor, http.StatusOK)
+			require.NotEmpty(t, older)
+			require.LessOrEqual(t, len(older), historyFaultLimit)
+			require.Equal(t, want[len(latest):len(latest)+len(older)], older)
+
+			var caughtUp []string
+			cursor := after
+			for range recent {
+				pageIDs, next, resumeAfter := read("asc", cursor, http.StatusOK)
+				require.NotEmpty(t, pageIDs)
+				require.LessOrEqual(t, len(pageIDs), historyFaultLimit)
+				caughtUp = append(caughtUp, pageIDs...)
+				require.NotEmpty(t, resumeAfter)
+				require.NotEqual(t, cursor, resumeAfter)
+				if next == "" {
+					break
+				}
+				require.Equal(t, next, resumeAfter)
+				cursor = resumeAfter
+			}
+			require.Equal(t, recent, caughtUp)
+
+			if scenario.name == "chat" {
+				readFailure("", "", http.StatusBadRequest, "resource_exhausted", false)
+			} else {
+				readFailure("", "", http.StatusServiceUnavailable, "unavailable", true)
+				query.Del("view")
+				readFailure("desc", "", http.StatusServiceUnavailable, "unavailable", true)
+				query.Set("view", "workspace")
+			}
+
+			historyAPI.fault.Store(&sessionHistoryFault{failure: &runtime.OperationError{
+				Code: "resource_exhausted", Reason: "observer_capacity_exhausted", Message: "Synthetic observer capacity limit",
+			}})
+			if scenario.name == "chat" {
+				readFailure("asc", after, http.StatusBadRequest, "resource_exhausted", false)
+			} else {
+				readFailure("asc", after, http.StatusServiceUnavailable, "unavailable", true)
+			}
+			historyAPI.fault.Store(&sessionHistoryFault{failure: &runtime.OperationError{
+				Code: "unavailable", Reason: capacity.Reason, Message: "Synthetic history unavailability",
+			}})
+			readFailure("asc", after, http.StatusServiceUnavailable, "unavailable", true)
+
+			historyAPI.fault.Store(&sessionHistoryFault{failure: capacity, wrongIdentity: true})
+			if scenario.name == "chat" {
+				readFailure("asc", after, http.StatusConflict, "conflict", false)
+			} else {
+				readFailure("asc", after, http.StatusServiceUnavailable, "unavailable", false)
+				historyAPI.fault.Store(&sessionHistoryFault{wrongIdentity: true})
+				query.Del("view")
+				readFailure("", "", http.StatusServiceUnavailable, "unavailable", true)
 			}
 		})
 	}
+}
+
+const historyFaultLimit = 3
+
+type sessionHistoryFault struct {
+	failure       *runtime.OperationError
+	wrongIdentity bool
+}
+
+type sessionHistoryFaultAPI struct {
+	transport.API
+	fault atomic.Pointer[sessionHistoryFault]
+}
+
+func (api *sessionHistoryFaultAPI) ListHistoryEvents(ref resource.SessionRef, query massstore.HistoryQuery) (massstore.HistoryPage, error) {
+	fault := api.fault.Load()
+	if fault != nil && fault.failure != nil && query.Limit > historyFaultLimit {
+		return massstore.HistoryPage{}, fault.failure
+	}
+	page, err := api.API.ListHistoryEvents(ref, query)
+	if err == nil && fault != nil && fault.wrongIdentity && len(page.Events) > 0 {
+		page.Events[0].SessionName += "-wrong"
+	}
+	return page, err
 }
