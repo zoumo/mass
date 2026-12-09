@@ -10,6 +10,7 @@ type dwsConfig struct {
 
 	DatabasePath    string `yaml:"-"`
 	FixtureIdentity string `yaml:"-"`
+	FixtureToken    string `yaml:"-"`
 }
 
 type directConfig struct {
