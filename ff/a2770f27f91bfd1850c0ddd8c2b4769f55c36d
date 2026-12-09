@@ -1,0 +1,109 @@
+massd/instance.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 15,43,94
+  s_6bdf2ed3b4dd37::t_392e4f13555431 89
+massd/pkg/service/history_retry_test.go
+  s_6bdf2ed3b4dd37::t_ab8ef51878b158 40,58
+massd/pkg/eventstore/file/file.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 46-54
+  s_6bdf2ed3b4dd37::t_c5af2ad3d8f047 44-45
+massd/pkg/service/telemetry.go
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 22-23,26-27,50-52,85,87,91,102
+  s_6bdf2ed3b4dd37::t_b2ea484b81ddb2 11,15,24-25,31-32,34,36-49,53,57-64,66,68-71,73,76,78-82,84,86,88-90,92-97,99-101,103-104
+  s_6bdf2ed3b4dd37::t_392e4f13555431 54-56,65,67,72,77,83,98
+massd/tests/performance/peer.go
+  s_6bdf2ed3b4dd37::t_cadbebabf937df 25,33-39,68,81-84,94-101,207,234,237,244,249
+massd/pkg/eventstore/file/live_recovery.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 30,68-72
+  s_6bdf2ed3b4dd37::t_c16e9d8584bedc 23-29
+massd/pkg/service/idle.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 10,42
+massd/pkg/service/service.go
+  s_6bdf2ed3b4dd37::t_392e4f13555431 855,987-988,1002,1033,1045,1106,1265,1299,1381,1398
+  s_6bdf2ed3b4dd37::t_b2ea484b81ddb2 22,1390-1393,1395-1397,1399-1403
+massd/tests/performance/run.go
+  s_6bdf2ed3b4dd37::t_309de9dfc9b2da 11,431-432,490-503,507-549,554-558,565,573,575,578,581,584,587,589-594,596,598-607,613-614,616-633,636-639,642-643,649,663-664,667-669,673,683-686,694-696,705,711-713,724
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 30-35,57-67,77-83,354,437-439,650-652
+  s_6bdf2ed3b4dd37::t_310d7660c1ead2 19,53,73,88-93,150-153,183-191,303-307,349-353,355-356,358-359,367,377-378,390,413-422,426-427,429-430,440,444,452-454
+  s_6bdf2ed3b4dd37::t_00b054e3c558a1 84,195-203,428
+internal/perfmetrics/socket.go
+  s_6bdf2ed3b4dd37::t_f7950445d75419 1-6,8-44,48-70
+  s_6bdf2ed3b4dd37::t_392e4f13555431 7,45-47
+massd/tests/performance/session_metrics_test.go
+  s_6bdf2ed3b4dd37::t_2c8af016f25472 39
+  s_6bdf2ed3b4dd37::t_ab8ef51878b158 22,37,41-87
+  s_fa9647d3e94361::t_f323532285ee16 1-21,23-36,38,40,88
+massd/tests/componentintegration/service/telemetry_test.go
+  s_6bdf2ed3b4dd37::t_ab8ba43713881c 12,161-197
+  s_6bdf2ed3b4dd37::t_94816ec1e2fc35 251-257
+massd/docs/performance.md
+  s_6bdf2ed3b4dd37::t_d743b2bc6afa71 46-78
+massd/tests/performance/measure.go
+  s_6bdf2ed3b4dd37::t_00b054e3c558a1 168,170-171,202
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 169
+cmd/massd/main.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 22,122-130,134
+massd/tests/performance/session_metrics.go
+  s_6bdf2ed3b4dd37::t_b36f552dbd3f15 164,250,262,280,367-370,378,391-393,395-401,410-411,415-417
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 18,23,25,56-57,59-60,70,73,81,85-90,95-96,100-103,133,139-151,155-159,163,165-173,181-184,246,260,267,294,316
+  s_6bdf2ed3b4dd37::t_2c8af016f25472 342
+  s_6bdf2ed3b4dd37::t_c06646b65a26b2 1-7,9-17,19-22,24,26-42,44-55,58,61-69,71-72,74-80,82-84,91-94,97-99,104-132,134-138,152-154,160-162,174-180,185-245,247-249,251-259,261,263-266,268-279,281-293,295-315,317-341,343-366,371-377,379-390,394,402-409,412-414,418-423
+  s_6bdf2ed3b4dd37::t_00b054e3c558a1 8,43
+massd/tests/performance/main.go
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 147
+  s_6bdf2ed3b4dd37::t_cadbebabf937df 40,64,104,114,125-126,146,148
+  s_6bdf2ed3b4dd37::t_98bd2907c85cf9 149
+massd/pkg/eventstore/file/history.go
+  s_6bdf2ed3b4dd37::t_f7e4bbb134b4d5 203,227-229,237
+internal/perfmetrics/metrics.go
+  s_6bdf2ed3b4dd37::t_392e4f13555431 15
+  s_6bdf2ed3b4dd37::t_7afde9631a6ac4 16-17,76-80,124,135,137-139,143-144,149-151,156-158,160,182-190,197,200-205,220,223,230-232,244
+  s_6bdf2ed3b4dd37::t_2c8af016f25472 101-102,104,112,114,119
+  s_6bdf2ed3b4dd37::t_f7950445d75419 1-14,18-75,81-100,103,105-111,113,115-118,120-123,125-134,136,140-142,146-148,152-155,159,161-163,168-181,191-196,198-199,206-215,217-219,221-222,224-229,233-239,241-243,245-251
+  s_6bdf2ed3b4dd37::t_71e1f744e509ec 145,216,240
+  s_6bdf2ed3b4dd37::t_ab8ef51878b158 164-167
+massd/pkg/eventstore/file/append_recovery_test.go
+  s_6bdf2ed3b4dd37::t_2d25d9a08f5f5e 92-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffa2770f27f91bfd1850c0ddd8c2b4769f55c36d",
+  "prompts": {},
+  "sessions": {
+    "s_6bdf2ed3b4dd37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25abd-ecb0-70d1-8e91-6193ec2743b0",
+        "model": "auto/gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    },
+    "s_fa9647d3e94361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25acf-ea73-7f42-a9eb-5a4553e0eddc",
+        "model": "group/worker"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00b054e3c558a1": 1,
+    "t_2c8af016f25472": 1,
+    "t_309de9dfc9b2da": 1,
+    "t_310d7660c1ead2": 1,
+    "t_392e4f13555431": 1,
+    "t_71e1f744e509ec": 1,
+    "t_7afde9631a6ac4": 1,
+    "t_94816ec1e2fc35": 1,
+    "t_ab8ba43713881c": 1,
+    "t_ab8ef51878b158": 1,
+    "t_b2ea484b81ddb2": 1,
+    "t_b36f552dbd3f15": 1,
+    "t_c06646b65a26b2": 1,
+    "t_cadbebabf937df": 1,
+    "t_d743b2bc6afa71": 1,
+    "t_f7950445d75419": 1,
+    "t_f7e4bbb134b4d5": 1
+  }
+}
