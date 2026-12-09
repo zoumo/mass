@@ -379,9 +379,16 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Lock()
 	retained := run.blocked
-	if len(run.pending) != 0 || retained != nil && (!run.stop.settlingDelivery || !retained.ownedBy(run, run.lanes[retained.entry.item.Route().SessionID])) {
+	canSettleDelivery := run.stop.settlingDelivery ||
+		!run.driverStopped && run.err == nil && (process != nil || run.processExited)
+	if len(run.pending) != 0 || retained != nil && (!canSettleDelivery || !retained.ownedBy(run, run.lanes[retained.entry.item.Route().SessionID])) {
 		s.mu.Unlock()
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
+	}
+	if retained != nil {
+		// The owner may already have a free slot from before Stop claimed it.
+		run.stop.settlingDelivery = true
+		s.tryHandoffLocked(ctx, run, retained, retained.owner)
 	}
 	run.stop.draining = true
 	run.signalHistoryChangedLocked()
@@ -394,6 +401,8 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		lanes[id] = l
 	}
 	s.mu.Unlock()
+	// Any Driver Close can Flush the shared reader. Give each original owner a
+	// chance to recover its history before starting native cleanup on any lane.
 	for id, l := range lanes {
 		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" || r.Status.State == "closing" {
@@ -407,6 +416,8 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		if err := s.retryLaneHistory(ctx, l); err != nil {
 			return r, err
 		}
+	}
+	for id, l := range lanes {
 		if !l.nativeClosed {
 			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l, false)
 			if err != nil {
