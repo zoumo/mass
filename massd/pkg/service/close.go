@@ -3,10 +3,11 @@ package service
 import (
 	"context"
 	"errors"
-	"log/slog"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -43,6 +44,7 @@ func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource
 
 func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition) (resource.Session, error) {
 	ctx, span := s.telemetry.start(ctx, "mass.session.close")
+	span.SetAttributes(attribute.String("trigger", "explicit"))
 	value, err := s.closeSessionWithGuard(ctx, ref, precondition, nil)
 	finishOperation(span, err, "")
 	return value, err
@@ -55,11 +57,14 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	}
 	id := r.Status.SessionID
 	ref = resource.SessionRef{SessionID: id}
+	ctx = closetrace.Bind(ctx, id, "")
 	var eligible func() bool
 	if guard != nil {
 		eligible = func() bool { return guard(r) }
 	}
+	finish := closetrace.Start(ctx, "session_operation")
 	unlock, err := s.sessionOperationGuarded(id, true, eligible)
+	finish(err)
 	if err != nil {
 		return r, err
 	}
@@ -67,7 +72,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 
 	r, err = s.GetSession(ref)
 	if err != nil {
-		return r, s.failClose(ref, err)
+		return r, s.failClose(ctx, ref, err)
 	}
 	if precondition != nil && (r.Status.SessionID != id || r.Metadata.ResourceVersion != precondition.ResourceVersion) {
 		return r, errors.Join(runtime.ErrFailedPrecondition, &runtime.OperationError{
@@ -83,22 +88,25 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	}
 	s.mu.Unlock()
 	if run == nil {
-		return s.closeWithoutHandle(ref, r, prior, false, false)
+		return s.closeWithoutHandle(ctx, ref, r, prior, false, false)
 	}
-	trace.SpanFromContext(ctx).SetAttributes(providerAttribute(run.provider))
+	ctx = closetrace.Bind(ctx, id, providerAttribute(run.provider).Value.AsString())
+	defer s.traceRetainedCloseDelivery(ctx, run)
+	finish = closetrace.Start(ctx, "runtime_admission")
 	run.admission.RLock()
 	defer run.admission.RUnlock()
+	finish(nil)
 
 	r, err = s.GetSession(ref)
 	if err != nil {
-		return r, s.failClose(ref, err)
+		return r, s.failClose(ctx, ref, err)
 	}
 	address := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	key := addressKey(address)
 	s.mu.Lock()
 	if s.runs[r.Spec.RuntimeRef] != run {
 		s.mu.Unlock()
-		return r, s.failClose(ref, runtime.FailedPrecondition("runtime ownership changed during close"))
+		return r, s.failClose(ctx, ref, runtime.FailedPrecondition("runtime ownership changed during close"))
 	}
 	l := run.lanes[id]
 	pending := run.pending[key]
@@ -109,37 +117,47 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	}
 	s.mu.Unlock()
 	if l == nil && pending == nil {
-		return s.closeWithoutHandle(ref, r, prior, true, false)
+		return s.closeWithoutHandle(ctx, ref, r, prior, true, false)
 	}
-	if _, err = s.sessionStatus(ref, func(r *resource.Session) {
+	finish = closetrace.Start(ctx, "closing_commit")
+	_, err = s.sessionStatus(ref, func(r *resource.Session) {
 		r.Status.State = "closing"
 		r.Status.Reason = ""
-	}); err != nil {
-		return r, s.failClose(ref, err)
+	})
+	finish(err)
+	if err != nil {
+		return r, s.failClose(ctx, ref, err)
 	}
 
 	if l == nil {
+		finish = closetrace.Start(ctx, "pending_owner")
 		select {
 		case <-pending.done:
+			finish(nil)
 		case <-ctx.Done():
-			return r, s.failClose(ref, ctx.Err())
+			finish(ctx.Err())
+			return r, s.failClose(ctx, ref, ctx.Err())
 		}
 		r, err = s.GetSession(ref)
 		if err != nil {
-			return r, s.failClose(ref, err)
+			return r, s.failClose(ctx, ref, err)
 		}
 		if len(pending.events) != 0 {
-			if _, err = s.settlePendingEvents(ctx, run, pending, key, r); err != nil {
-				return r, s.failClose(ref, err)
+			finish = closetrace.Start(ctx, "pending_delivery")
+			_, err = s.settlePendingEvents(ctx, run, pending, key, r)
+			finish(err)
+			if err != nil {
+				return r, s.failClose(ctx, ref, err)
 			}
 		}
 		if err := s.closePendingTarget(ctx, run, pending); err != nil {
-			return r, s.failClose(ref, err)
+			return r, s.failClose(ctx, ref, err)
 		}
 		s.mu.Lock()
 		l = run.lanes[id]
+		released := pending.released
 		if l != nil {
-			l.nativeClosed = pending.released
+			l.nativeClosed = released
 		}
 		settled := openingSettled(pending)
 		if l != nil {
@@ -148,11 +166,14 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 			s.clearContextBindingLocked(l)
 		}
 		s.mu.Unlock()
+		if released {
+			closetrace.NativeReleased(ctx, true)
+		}
 		if l == nil {
 			if !settled {
-				return r, s.failClose(ref, runtime.FailedPrecondition("original session responsibility remains unsettled"))
+				return r, s.failClose(ctx, ref, runtime.FailedPrecondition("original session responsibility remains unsettled"))
 			}
-			closed, closeErr := s.closeWithoutHandle(ref, r, prior, true, true)
+			closed, closeErr := s.closeWithoutHandle(ctx, ref, r, prior, true, true)
 			if closeErr == nil {
 				s.mu.Lock()
 				if run.pending[key] == pending {
@@ -164,12 +185,15 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		}
 	}
 
-	if err := s.sealLane(ctx, l); err != nil {
-		return r, s.failClose(ref, err)
+	finish = closetrace.Start(ctx, "lane_seal")
+	err = s.sealLane(ctx, l)
+	finish(err)
+	if err != nil {
+		return r, s.failClose(ctx, ref, err)
 	}
 	loadClosed, err := s.closeHistoryLoad(ctx, run, l)
 	if err != nil {
-		return r, s.failClose(ref, err)
+		return r, s.failClose(ctx, ref, err)
 	}
 	if loadClosed {
 		s.mu.Lock()
@@ -180,13 +204,17 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 	nativeClosed := l.nativeClosed
 	s.mu.Unlock()
 	if !nativeClosed {
-		if err := run.driver.CloseSession(ctx, r.Status.SessionID); err != nil {
-			return r, s.failClose(ref, err)
+		finish = closetrace.Start(ctx, "driver_close")
+		err = run.driver.CloseSession(ctx, r.Status.SessionID)
+		finish(err)
+		if err != nil {
+			return r, s.failClose(ctx, ref, err)
 		}
 		s.mu.Lock()
 		l.nativeClosed = true
 		s.mu.Unlock()
 	}
+	closetrace.NativeReleased(ctx, true)
 	closed, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
 		reason:             resource.SessionReasonOwnerReleased,
 		requirePublication: true,
@@ -197,7 +225,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		},
 	})
 	if err != nil {
-		return r, s.failClose(ref, err)
+		return r, s.failClose(ctx, ref, err)
 	}
 	return closed, nil
 }
@@ -212,7 +240,10 @@ func (s *Service) closePendingTarget(ctx context.Context, run *runBinding, pendi
 	if native.SessionID == "" || released {
 		return nil
 	}
-	if err := run.driver.CloseSession(ctx, native.SessionID); err != nil {
+	finish := closetrace.Start(ctx, "driver_close")
+	err := run.driver.CloseSession(ctx, native.SessionID)
+	finish(err)
+	if err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -282,25 +313,25 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 	}
 }
 
-func (s *Service) closeWithoutHandle(ref resource.SessionRef, r resource.Session, prior events.SessionState, allowOpening, allowClosing bool) (resource.Session, error) {
+func (s *Service) closeWithoutHandle(ctx context.Context, ref resource.SessionRef, r resource.Session, prior events.SessionState, allowOpening, allowClosing bool) (resource.Session, error) {
 	if unresolvedHistoryLoad(r) {
-		return r, s.failClose(ref, runtime.FailedPrecondition("unresolved history load remains owned"))
+		return r, s.failClose(ctx, ref, runtime.FailedPrecondition("unresolved history load remains owned"))
 	}
 	switch prior {
 	case "offline":
-		return s.closeOffline(ref)
+		return s.closeOffline(ctx, ref)
 	case events.Unknown:
-		return s.closeOffline(ref)
+		return s.closeOffline(ctx, ref)
 	case "opening":
 		if allowOpening || r.Status.AppliedGeneration == 0 {
-			return s.closeOffline(ref)
+			return s.closeOffline(ctx, ref)
 		}
 	case "closing":
 		if allowClosing || r.Status.AppliedGeneration == 0 {
-			return s.closeOffline(ref)
+			return s.closeOffline(ctx, ref)
 		}
 	}
-	return r, s.failClose(ref, runtime.FailedPrecondition("session release not confirmed in this process"))
+	return r, s.failClose(ctx, ref, runtime.FailedPrecondition("session release not confirmed in this process"))
 }
 
 func unresolvedHistoryLoad(r resource.Session) bool {
@@ -308,7 +339,8 @@ func unresolvedHistoryLoad(r resource.Session) bool {
 	return h != nil && h.Phase != "completed" && !h.CleanupCompleted
 }
 
-func (s *Service) closeOffline(ref resource.SessionRef) (resource.Session, error) {
+func (s *Service) closeOffline(ctx context.Context, ref resource.SessionRef) (resource.Session, error) {
+	finish := closetrace.Start(ctx, "offline_commit")
 	closed, err := s.sessionStatus(ref, func(r *resource.Session) {
 		previous := r.Status
 		offlineStatus(r)
@@ -316,8 +348,9 @@ func (s *Service) closeOffline(ref resource.SessionRef) (resource.Session, error
 			r.Status.Reason = previous.Reason
 		}
 	})
+	finish(err)
 	if err != nil {
-		return closed, s.failClose(ref, err)
+		return closed, s.failClose(ctx, ref, err)
 	}
 	return closed, nil
 }
@@ -338,11 +371,13 @@ func openingSettled(op *opening) bool {
 // A close during history load terminates that operation's local responsibility
 // instead of opening another native target. A successful load cleanup has
 // already released its own connection, so no second SDK close is required.
-func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane) (bool, error) {
+func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane) (_ bool, err error) {
 	h := l.load
 	if h == nil || h.complete.Load() {
 		return false, nil
 	}
+	finish := closetrace.Start(ctx, "history_load_cleanup")
+	defer func() { finish(err) }()
 	s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("session closed during history load"))
 	h.mu.Lock()
 	launched := h.cleanupStarted
@@ -398,29 +433,28 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 	return true, nil
 }
 
-func (s *Service) failClose(ref resource.SessionRef, cause error) error {
+func (s *Service) failClose(ctx context.Context, ref resource.SessionRef, cause error) error {
 	if cause != nil {
-		slog.Warn("Session close unsuccessful", "session_id", ref.SessionID, "reason", closeFailureReason(cause))
+		closetrace.Warn(ctx, "Session close unsuccessful", "reason", closetrace.Outcome(cause))
 	}
 	if _, err := s.sessionStatus(ref, func(r *resource.Session) {
 		r.Status.State = "closing"
 		r.Status.Reason = sessionCloseFailed
 	}); err != nil {
-		slog.Warn("Session close failure status was not committed", "session_id", ref.SessionID, "reason", "status_commit_failed")
+		closetrace.Warn(ctx, "Session close failure status was not committed", "reason", "status_commit_failed")
 	}
 	return closeOperationError()
 }
 
-func closeFailureReason(cause error) string {
-	if public, ok := errors.AsType[*runtime.OperationError](cause); ok {
-		return public.Code + ":" + public.Reason
-	}
-	switch {
-	case errors.Is(cause, context.Canceled):
-		return "context_canceled"
-	case errors.Is(cause, context.DeadlineExceeded):
-		return "context_deadline_exceeded"
-	default:
-		return "internal_error"
+func (s *Service) traceRetainedCloseDelivery(ctx context.Context, run *runBinding) {
+	s.mu.Lock()
+	retained := run.blocked
+	paused := retained != nil && errors.Is(run.err, errDeliveryCapacity)
+	s.mu.Unlock()
+	if paused {
+		trace.SpanFromContext(ctx).AddEvent("close.delivery_retained", trace.WithAttributes(
+			attribute.String("reason", "queue_capacity"),
+			attribute.String("retained_session_id", retained.Route().SessionID),
+		))
 	}
 }
