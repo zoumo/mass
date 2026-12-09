@@ -1,0 +1,46 @@
+massd/pkg/service/close.go
+  s_4128041c170f5a::t_29faafe68d319b 158,160,169-171,217
+  s_4128041c170f5a::t_43498c86d20a14 7,10,47,60,65,67,75,91,93-95,98,102,109,120,122-123,126-129,133,136,138-139,143,146-150,154,174,176,188-192,196,207,209-211,228,243-246,316,318,322,324,327,331,334,342-343,351,353,374,379-380,436,438,444,449-451,453-458
+  s_4128041c170f5a::t_12774205d0c510 452
+  s_4128041c170f5a::t_15090f8c3d8752 208
+massd/internal/closetrace/stage.go
+  s_4128041c170f5a::t_29faafe68d319b 32-37
+  s_4128041c170f5a::t_43498c86d20a14 1-20,24-31,38-98
+  s_4128041c170f5a::t_15090f8c3d8752 21-23
+massd/pkg/service/lifecycle.go
+  s_4128041c170f5a::t_15090f8c3d8752 11,175-177,179,182-186,191
+massd/pkg/service/service.go
+  s_4128041c170f5a::t_a8b429aaede20f 986
+  s_4128041c170f5a::t_15090f8c3d8752 21-22,24,44-45,939-945,947-948,952-953,980-985,988
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_4128041c170f5a::t_5dce26bac1a98c 4,9,12,17-19,153-220,222-249,251-271
+  s_4128041c170f5a::t_fc8b285bc045fd 7,250
+  s_4128041c170f5a::t_29faafe68d319b 21,221
+massd/pkg/runtime/claude/driver.go
+  s_4128041c170f5a::t_29faafe68d319b 528,538
+  s_4128041c170f5a::t_15090f8c3d8752 20,24,535,537,539,544,547,549,553-556
+massd/tests/componentintegration/service/telemetry_test.go
+  s_4128041c170f5a::t_9d6e4e23aec4bd 10,199,211-222,271-275
+  s_4128041c170f5a::t_fc8b285bc045fd 5,9,164-198,200,202-210,223-270,276-318
+  s_4128041c170f5a::t_10c2fb7f9e13b7 201
+  s_4128041c170f5a::t_29faafe68d319b 27
+  s_4128041c170f5a::t_25c3517df57639 319
+massd/pkg/service/close_pending_internal_test.go
+  s_4128041c170f5a::t_840ba1be9801ff 14,279-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e0b99a4525d77cbc4a56d458e810217ac1e402b0",
+  "prompts": {},
+  "sessions": {
+    "s_4128041c170f5a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ad7-dd32-7db1-821e-36871d051977",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
