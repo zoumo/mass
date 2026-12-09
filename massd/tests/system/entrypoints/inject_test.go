@@ -23,18 +23,9 @@ import (
 // The real daemon, CLI, Service, Drivers and pinned SDK use an owned native
 // protocol peer. No model or external channel is called.
 func injectDaemon(t *testing.T, kind string, version ...string) (*client.Client, string, *fixture.ConfigNativePeer, resource.SessionRef) {
-	return injectDaemonWithShutdown(t, kind, "", version...)
-}
-
-func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version ...string) (*client.Client, string, *fixture.ConfigNativePeer, resource.SessionRef) {
 	t.Helper()
 	peer := fixture.NewConfigNativePeer(t, fixtureBinary(t, "live-config-peer"), kind, version...)
-	var daemon *entrypointSuite
-	if shutdownReason == "" {
-		daemon = ticket08Daemon(t)
-	} else {
-		daemon = ticket08Daemon(t, shutdownReason)
-	}
+	daemon := ticket08Daemon(t)
 	c := fixture.NewRPCClient(t, daemon.url, "")
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	ref := openConfigDaemonSession(t, c, peer)
@@ -311,7 +302,7 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 }
 
 func TestInjectNativeDaemonUnknown(t *testing.T) {
-	c, _, peer, ref := injectDaemonWithShutdown(t, "codex", "session_observation_eof")
+	c, _, peer, ref := injectDaemon(t, "codex")
 	first := injectAsync(t, c, ref)
 	peer.Next(t).Disconnect()
 	result := injectResultOf(t, first)
