@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/zoumo/mass/massd/internal/closetrace"
+	"github.com/zoumo/mass/massd/internal/streamend"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -184,9 +185,11 @@ func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *la
 		return resource.Session{}, err
 	}
 	finish = closetrace.Start(ctx, "offline_commit")
-	closed, err := s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
-		offlineStatus(r)
-		r.Status.Reason = settlement.reason
+	closed, err := streamend.WhileOpen(run.stream, func() (resource.Session, error) {
+		return s.sessionStatus(resource.SessionRef{SessionID: l.session.Status.SessionID}, func(r *resource.Session) {
+			offlineStatus(r)
+			r.Status.Reason = settlement.reason
+		})
 	})
 	finish(err)
 	if err != nil {
