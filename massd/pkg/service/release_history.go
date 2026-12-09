@@ -28,6 +28,7 @@ func (b *closeBinding) currentLocked(run *runBinding, r resource.Session) bool {
 // A Driver can be waiting for Flush while the delivery lane is waiting for a
 // history retry. A second public lifecycle call can retry accepted history on
 // the in-flight owner, without taking over its native release or its locks.
+// Use the lifecycle owner context so a caller leaving cannot lose a drain handoff.
 func (s *Service) joinClosingHistory(ctx context.Context, r resource.Session) (*laneClose, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
