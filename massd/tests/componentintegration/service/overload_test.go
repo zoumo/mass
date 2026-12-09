@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -35,6 +38,23 @@ type overloadDriver struct {
 	resumes            atomic.Int32
 	streamReads        atomic.Int32
 	peerObservation    overloadObservation
+	delayedEnd         *delayedEndStream
+	stops              atomic.Int32
+}
+
+type delayedEndStream struct {
+	*events.EventPipe
+	observed chan struct{}
+	deliver  chan struct{}
+}
+
+func (stream *delayedEndStream) Next(ctx context.Context) (events.StreamItem, error) {
+	item, err := stream.EventPipe.Next(ctx)
+	if err != nil {
+		close(stream.observed)
+		<-stream.deliver
+	}
+	return item, err
 }
 
 type overloadObservation chan struct{}
@@ -44,18 +64,46 @@ func (overloadObservation) Err() error              { return errors.New("peer ob
 
 func retainedCloseFixture(t *testing.T) (*service.Service, *overloadDriver, func()) {
 	t.Helper()
+	return retainedCloseFixtureWithStream(t, nil)
+}
+
+func retainedCloseFixtureWithStream(t *testing.T, delayedEnd *delayedEndStream) (*service.Service, *overloadDriver, func()) {
+	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
 	driver := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320, peerObservation: make(overloadObservation)}
+	if delayedEnd != nil {
+		delayedEnd.EventPipe = driver.pipe
+		driver.delayedEnd = delayedEnd
+	}
 	svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{driver}}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() {
 		release()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = svc.Shutdown(ctx)
-		require.NoError(t, st.Close())
+		if delayedEnd != nil {
+			close(delayedEnd.deliver)
+		}
+		err := svc.Shutdown(ctx)
+		wantState := "stopped"
+		if delayedEnd == nil {
+			assert.NoError(t, err)
+		} else {
+			wantState = "stopping"
+			var failure *runtime.OperationError
+			if assert.ErrorAs(t, err, &failure) {
+				assert.Equal(t, "runtime_delivery_unsettled", failure.Reason)
+				assert.EqualError(t, err, failure.Error())
+			}
+		}
+		assert.EqualValues(t, 1, driver.stops.Load())
+		current, err := svc.GetRuntime("agent")
+		if assert.NoError(t, err) {
+			assert.Equal(t, wantState, current.Status.State)
+		}
+		assert.NoError(t, st.Close())
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
@@ -132,7 +180,11 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	defer func() { release.Do(func() { close(gate) }); d.unknown.Store(false); _ = svc.Shutdown(ctx) }()
+	defer func() {
+		release.Do(func() { close(gate) })
+		d.unknown.Store(false)
+		assert.NoError(t, svc.Shutdown(ctx))
+	}()
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
@@ -199,6 +251,9 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 
 func (d *overloadDriver) Events() (events.Stream, error) {
 	d.streamReads.Add(1)
+	if d.delayedEnd != nil {
+		return d.delayedEnd, nil
+	}
 	return d.pipe, nil
 }
 
@@ -248,13 +303,23 @@ func (d *overloadDriver) CloseSession(ctx context.Context, id string) error {
 			return runtime.Unavailable("release unknown")
 		}
 	}
-	return d.pipe.Flush(ctx)
+	err := d.pipe.Flush(ctx)
+	if err == nil && id == "slow" && d.delayedEnd != nil {
+		d.pipe.End(errors.New("original stream failed"))
+	}
+	return err
 }
 
 func (*overloadDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
-func (d *overloadDriver) Stop(context.Context) error { d.pipe.End(nil); return nil }
+
+func (d *overloadDriver) Stop(context.Context) error {
+	d.pipe.End(nil)
+	d.stops.Add(1)
+	return nil
+}
+
 func (d *overloadDriver) SendPrompt(ctx context.Context, id string, _ runtime.Input) (runtime.InputReceipt, error) {
 	n := 1
 	if id == "slow" {
@@ -325,17 +390,39 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		require.Len(t, page.Events, driver.count)
 	})
 	t.Run("broken stream remains unsettled", func(t *testing.T) {
-		svc, driver, release := retainedCloseFixture(t)
-		driver.pipe.End(errors.New("original stream failed"))
+		if os.Getenv("MASS_TEST_UNSETTLED_STREAM_CHILD") != "1" {
+			ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, os.Args[0], "-test.v", "-test.run=^"+strings.ReplaceAll(t.Name(), "/", "$/^")+"$")
+			child.Env = append(os.Environ(), "MASS_TEST_UNSETTLED_STREAM_CHILD=1")
+			output, err := child.CombinedOutput()
+			require.NoError(t, err, "%s", output)
+			require.Contains(t, string(output), "--- PASS: "+t.Name())
+			return
+		}
+		end := &delayedEndStream{observed: make(chan struct{}), deliver: make(chan struct{})}
+		svc, driver, release := retainedCloseFixtureWithStream(t, end)
 		release()
 		slow := resource.SessionRef{SessionID: "slow"}
 		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancel()
 		_, err := svc.CloseSession(ctx, slow)
 		require.ErrorContains(t, err, "session_close_failed")
+		select {
+		case <-end.observed:
+		case <-ctx.Done():
+			t.Fatal("last routed fact was never acknowledged")
+		}
 		current, err := svc.GetSession(slow)
 		require.NoError(t, err)
 		require.EqualValues(t, "closing", current.Status.State)
+		require.Equal(t, "session_close_failed", current.Status.Reason)
+		page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
+		require.NoError(t, err)
+		require.Len(t, page.Events, driver.count)
+		for index, fact := range page.Events {
+			require.Equal(t, driver.sent[index].EventID, fact.EventID)
+		}
 	})
 }
 
@@ -393,7 +480,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					settle, stop := context.WithTimeout(context.Background(), time.Second)
 					defer stop()
 					_ = svc.ReconcileDelivery(settle, "agent")
-					_ = svc.Shutdown(settle)
+					assert.NoError(t, svc.Shutdown(settle))
 				}()
 				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 				require.NoError(t, err)
