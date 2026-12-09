@@ -214,11 +214,11 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 				deliveryErr = s.drainLane(cleanupCtx, l)
 			}
 			h.mu.Lock()
-			defer h.mu.Unlock()
 			s.mu.Lock()
 			settled := l.commitErr == nil
 			s.mu.Unlock()
-			if err == nil && settled && deliveryErr == nil {
+			cleanupCompleted := err == nil && settled && deliveryErr == nil
+			if cleanupCompleted {
 				h.status.CleanupCompleted = true
 			}
 			h.cleanupErr = err
@@ -228,7 +228,19 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 				outcome = "outcome_unknown"
 			}
 			s.telemetry.finishLoad(h, run.provider, h.status.Error, outcome)
+			h.mu.Unlock()
 			close(h.cleanupDone)
+
+			if cleanupCompleted {
+				s.mu.Lock()
+				exited, source := l.processExited, h.source
+				s.mu.Unlock()
+				if exited {
+					// Cleanup may have removed the native binding before the
+					// watcher could find it. Reuse the guarded exit close.
+					s.releaseExitedSession(cleanupCtx, run, l, l.session.Status.SessionID, source)
+				}
+			}
 		}()
 	}
 }
