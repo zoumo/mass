@@ -1,0 +1,37 @@
+massd/internal/closetrace/stage.go
+  s_ac941cc7208801::t_c31e47cc869c89 1-98
+massd/pkg/service/lifecycle.go
+  s_ac941cc7208801::t_c31e47cc869c89 11,175-177,179,182-186,191
+massd/pkg/runtime/claude/lifecycle_test.go
+  s_ac941cc7208801::t_c31e47cc869c89 4,7,9,12,17-19,21,153-271
+massd/pkg/service/service.go
+  s_ac941cc7208801::t_c31e47cc869c89 21-22,24,44-45,939-945,947-948,952-953,980-986,988
+massd/pkg/service/close_pending_internal_test.go
+  s_ac941cc7208801::t_c31e47cc869c89 14,279-283
+massd/tests/componentintegration/service/telemetry_test.go
+  s_ac941cc7208801::t_c31e47cc869c89 5,9-10,27,164-318
+  s_ac941cc7208801::t_f7a602b220558f 319
+massd/pkg/service/close.go
+  s_ac941cc7208801::t_c31e47cc869c89 7,10,47,60,65,67,75,91,93-95,98,102,109,120,122-123,126-129,133,136,138-139,143,146-150,154,158,160,169-171,174,176,188-192,196,207-211,217,228,243-246,316,318,322,324,327,331,334,342-343,351,353,374,379-380,436,438,444,449-458
+massd/pkg/runtime/claude/driver.go
+  s_ac941cc7208801::t_c31e47cc869c89 20,24,528,535,537-539,544,547,549,553-556
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ddded2e8bc9df90f7bcc3b0eee396d08d0235eb8",
+  "prompts": {},
+  "sessions": {
+    "s_ac941cc7208801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ab5-8e9f-77f3-b683-cd6c0e7d8680",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c31e47cc869c89": 5
+  }
+}
