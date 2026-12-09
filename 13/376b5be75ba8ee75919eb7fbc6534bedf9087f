@@ -1,0 +1,45 @@
+internal/perfmetrics/metrics.go
+  s_92bcecfc528cac::t_81b6d8ef24cfb8 134-151,158,196-217,286-290
+massd/docs/performance.md
+  s_92bcecfc528cac::t_ffe5b4acb305a5 113-142
+massd/instance.go
+  s_92bcecfc528cac::t_050657d7d1f77b 87
+massd/pkg/events/stream.go
+  s_92bcecfc528cac::t_99d4f84602b325 9,71-76,93,97-100,104,152-156,210-212
+massd/pkg/runtime/claude/driver.go
+  s_92bcecfc528cac::t_3f36218c3bf791 16,24,52-55,84-88,90-97,128-131,449,453-456
+massd/pkg/service/service.go
+  s_92bcecfc528cac::t_9d1e980cd1ba55 125,944-947,952-954,1031-1033
+massd/tests/performance/claude_peer.go
+  s_92bcecfc528cac::t_27c89a82ed4da7 1-135
+massd/tests/performance/main.go
+  s_92bcecfc528cac::t_16dfa53cdd9879 31-32,72-77,116-117,163-176
+massd/tests/performance/measure.go
+  s_92bcecfc528cac::t_a529fe27a0188a 172-177
+massd/tests/performance/peer.go
+  s_92bcecfc528cac::t_b0e57f8512601f 26-27,30-31,88-90,263-269,274-275,278
+massd/tests/performance/run.go
+  s_92bcecfc528cac::t_d8e440dfa1863d 36,55,66,91-97,179,246-255,257-266,268,272,276,279,281,300-307,337,364-366,406,410,425-429,494-496,647-653
+massd/tests/performance/stream_history.go
+  s_92bcecfc528cac::t_3e3c9b7707d015 1-374
+massd/tests/performance/stream_history_test.go
+  s_92bcecfc528cac::t_477ef8f737d709 1-42
+massd/tests/performance/stream_plan.go
+  s_92bcecfc528cac::t_739a231ea11846 1-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13376b5be75ba8ee75919eb7fbc6534bedf9087f",
+  "prompts": {},
+  "sessions": {
+    "s_92bcecfc528cac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a98-42a1-7ff0-8eb0-bc83c8ae4f23",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
