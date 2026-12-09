@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -20,6 +21,7 @@ type sharedFailedResumeDriver struct {
 	native          runtime.DriverSession
 	fact            events.SessionEvent
 	closeBeforeExit bool
+	resumeSucceeds  bool
 }
 
 func (*sharedFailedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
@@ -30,6 +32,9 @@ func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _
 	}
 	if err := d.pipe.Flush(ctx); err != nil {
 		return d.native, err
+	}
+	if d.resumeSucceeds {
+		return d.native, nil
 	}
 	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
 }
@@ -48,14 +53,35 @@ func (d *sharedFailedResumeDriver) CloseSession(ctx context.Context, id string) 
 
 func TestStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T) {
 	t.Run("original binding still owned", func(t *testing.T) {
-		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, false)
+		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, false, false)
 	})
 	t.Run("original binding already released", func(t *testing.T) {
-		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, true)
+		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, true, false)
 	})
 }
 
-func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBeforeExit bool) {
+func TestStopRuntimeRetriesSharedExitAfterResumeBindingWriteFails(t *testing.T) {
+	t.Run("original binding still owned", func(t *testing.T) {
+		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, false, true)
+	})
+	t.Run("original binding already released", func(t *testing.T) {
+		testStopRuntimeRetriesSharedExitPendingResumeHistory(t, true, true)
+	})
+}
+
+type failResumeBindingStore struct {
+	metastore.MetaStore
+	err error
+}
+
+func (s failResumeBindingStore) UpdateSession(r resource.Session) (resource.Session, error) {
+	if r.Status.State == events.Unknown && r.Status.AppliedGeneration != 0 {
+		return resource.Session{}, s.err
+	}
+	return s.MetaStore.UpdateSession(r)
+}
+
+func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBeforeExit, bindingWriteFails bool) {
 	t.Helper()
 	const id = "thread-original"
 	d := &sharedFailedResumeDriver{
@@ -64,18 +90,25 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 		},
 		native:          runtime.DriverSession{SessionID: id, Source: events.NewSource()},
 		closeBeforeExit: closeBeforeExit,
+		resumeSucceeds:  bindingWriteFails,
 	}
 	d.fact = acceptedExitFact(t, id, "original", d.native.Source)
 	appendErr := errors.New("opening history write unavailable")
 	var fault atomic.Bool
 	fault.Store(true)
-	svc, ctx := newProcessService(t, d, func(history EventStore) EventStore {
+	bindingErr := errors.New("injected resume binding write failure")
+	svc, ctx := newProcessServiceWithMeta(t, d, func(history EventStore) EventStore {
 		return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
 			if fault.Load() {
 				return nil, appendErr
 			}
 			return history.Append(id, batch)
 		}}
+	}, func(meta metastore.MetaStore) metastore.MetaStore {
+		if bindingWriteFails {
+			return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+		}
+		return meta
 	})
 	_, err := svc.meta.CreateSession(resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "original"},
@@ -92,6 +125,9 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 	})
 	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
 	require.ErrorContains(t, err, "outcome_unknown")
+	if bindingWriteFails {
+		require.ErrorIs(t, err, bindingErr)
+	}
 	close(d.release)
 	close(d.exit)
 	_, err = svc.StopRuntime(ctx, "agent")

@@ -105,21 +105,25 @@ type runBinding struct {
 	streamErr     error
 	drained       bool
 	blocked       *retainedDelivery
+
+	historyChanged chan struct{}
 }
 
 type retainedDelivery struct {
 	entry   delivery
 	owner   *lane
+	opening *opening
 	waiters int
 	routed  chan struct{}
 }
 
-func (retained *retainedDelivery) ownedBy(l *lane) bool {
-	return l != nil && retained.owner == l && l.source.SameRun(retained.entry.item.Route().Source)
+func (retained *retainedDelivery) ownedBy(run *runBinding, l *lane) bool {
+	return l != nil && retained.owner == l &&
+		(l.closingRestore || l.source.SameRun(retained.entry.item.Route().Source)) && retained.destination(run) == l
 }
 
 func (run *runBinding) admissionError() error {
-	if run.err == nil && run.blocked != nil && run.blocked.owner != nil {
+	if run.err == nil && run.blocked != nil && (run.blocked.owner != nil || run.blocked.opening != nil) {
 		return errDeliveryCapacity
 	}
 	return run.err
@@ -176,6 +180,8 @@ type lane struct {
 	closing            bool
 	overloaded         bool
 	settlingDelivery   bool
+	closingRestore     bool // Failed restore adopted this Session's retired delivery queue.
+	closeAttempt       *laneClose
 	historyRetry       *historyCommitRetry
 	commitErr          error
 	deliveryFailed     chan struct{}
@@ -898,9 +904,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		pending := run.pending[addressKey(runtime.Address{Namespace: route.Namespace, SessionName: route.SessionName})]
 		if pending != nil && pending.buffering {
 			if len(pending.events) >= queueCapacity {
-				pending.err = errors.New("restore event buffer exhausted; stream responsibility retained")
-				run.err = pending.err
-				run.blocked = &retainedDelivery{entry: delivery{item: e}}
+				run.blocked = &retainedDelivery{entry: delivery{item: e}, opening: pending}
 				s.mu.Unlock()
 				return
 			}
@@ -946,7 +950,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 				}
 			}
 		}
-		if !oldSource && !l.source.SameRun(route.Source) || route.Namespace != l.session.Metadata.Namespace || route.SessionName != l.session.Metadata.Name {
+		if !oldSource && !l.source.SameRun(route.Source) || !sessionRouteMatches(route, l.session) {
 			// Old run facts cannot mutate or poison the current lane.
 			s.mu.Unlock()
 			continue
@@ -974,9 +978,10 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		}
 		if !l.offer(entry) {
 			run.blocked = &retainedDelivery{entry: entry, owner: l}
-			settling := l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery
+			settling := (!oldSource || l.closingRestore) && run.lanes[route.SessionID] == l &&
+				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
-			if !settling || oldSource {
+			if !settling {
 				slog.WarnContext(ctx, "Runtime delivery paused with a retained event",
 					"session_id", route.SessionID, "provider", providerAttribute(run.provider).Value.AsString(), "reason", "queue_capacity")
 			}
@@ -1081,6 +1086,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				s.mu.Lock()
 				l.commitErr = err
 				l.historyRetry = retry
+				run.signalHistoryChangedLocked()
 				if l.deliveryFailed != nil {
 					close(l.deliveryFailed)
 				}
@@ -1429,6 +1435,9 @@ func (s *Service) handoffDelivery(ctx context.Context, run *runBinding, retained
 }
 
 func (retained *retainedDelivery) destination(run *runBinding) *lane {
+	if retained.opening != nil {
+		return nil // The verified buffered prefix must enter its lane first.
+	}
 	route := retained.entry.item.Route()
 	l := run.lanes[route.SessionID]
 	if original := run.retired[route.Source.WithWork("")]; original != nil {
@@ -1436,8 +1445,7 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 	} else if l != nil && !l.source.SameRun(route.Source) {
 		l = nil
 	}
-	if l == nil || retained.owner != nil && l != retained.owner || l.session.Status.SessionID != route.SessionID ||
-		l.session.Metadata.Name != route.SessionName || l.session.Metadata.Namespace != route.Namespace {
+	if l == nil || retained.owner != nil && l != retained.owner || !sessionRouteMatches(route, l.session) {
 		return nil
 	}
 	return l
@@ -1459,11 +1467,11 @@ func (s *Service) resumeDeliveryOnDequeue(ctx context.Context, run *runBinding, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	retained := run.blocked
-	if retained == nil || retained.destination(run) != l {
+	if retained == nil {
 		return
 	}
 	settling := l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery
-	if retained.waiters > 0 || settling && retained.ownedBy(l) && run.lanes[l.session.Status.SessionID] == l {
+	if retained.waiters > 0 && retained.destination(run) == l || settling && retained.ownedBy(run, l) && run.lanes[l.session.Status.SessionID] == l {
 		s.tryHandoffLocked(ctx, run, retained, l)
 	}
 }
@@ -1472,6 +1480,11 @@ func (s *Service) tryHandoffLocked(ctx context.Context, run *runBinding, retaine
 	if !l.offer(retained.entry) {
 		return false
 	}
+	s.restartReaderLocked(ctx, run, retained)
+	return true
+}
+
+func (s *Service) restartReaderLocked(ctx context.Context, run *runBinding, retained *retainedDelivery) {
 	run.blocked = nil
 	if retained.routed != nil {
 		close(retained.routed)
@@ -1483,7 +1496,6 @@ func (s *Service) tryHandoffLocked(ctx context.Context, run *runBinding, retaine
 		<-previous
 		s.consume(context.WithoutCancel(ctx), run, run.stream, next)
 	}()
-	return true
 }
 
 // Called only by the original opening owner. Stop waits op.done before touching

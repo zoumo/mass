@@ -37,6 +37,18 @@ func (s *Service) CloseSessionWithPrecondition(ctx context.Context, ref resource
 	if precondition != nil && precondition.ResourceVersion == "" {
 		return resource.Session{}, runtime.InvalidArgument("resourceVersion must not be empty")
 	}
+	if precondition == nil {
+		attempt, err := s.joinClosingHistory(ctx, ref)
+		if err != nil {
+			if ctx.Err() != nil {
+				return resource.Session{}, lifecycleWaitAbandoned()
+			}
+			return resource.Session{}, closeOperationError()
+		}
+		if attempt != nil {
+			return attempt.value, attempt.err
+		}
+	}
 	return awaitSessionLifecycle(ctx, func(owner context.Context) (resource.Session, error) {
 		return s.closeSession(owner, ref, precondition)
 	})
@@ -50,7 +62,7 @@ func (s *Service) closeSession(ctx context.Context, ref resource.SessionRef, pre
 	return value, err
 }
 
-func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (resource.Session, error) {
+func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.SessionRef, precondition *resource.SessionClosePrecondition, guard func(resource.Session, bool) bool) (value resource.Session, resultErr error) {
 	r, err := s.GetSession(ref)
 	if err != nil {
 		return r, err
@@ -156,7 +168,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 			l.releasing = true
 			s.clearContextBindingLocked(l)
 		}
-		hasDeliveryOwner := len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
+		hasDeliveryOwner := (run.blocked != nil && run.blocked.opening == pending) || len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
 		s.mu.Unlock()
 		if l == nil && hasDeliveryOwner {
 			finish = closetrace.Start(ctx, "pending_delivery")
@@ -193,6 +205,18 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		}
 	}
 
+	attempt := &laneClose{done: make(chan struct{})}
+	s.mu.Lock()
+	l.closeAttempt = attempt
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		l.closeAttempt = nil
+		attempt.value, attempt.err = value, resultErr
+		close(attempt.done)
+		s.mu.Unlock()
+	}()
+
 	if guard == nil || adoptedPending {
 		if err := s.retryLaneHistory(ctx, l); err != nil {
 			return r, s.failClose(ctx, ref, err)
@@ -200,7 +224,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		s.mu.Lock()
 		retained := run.blocked
 		l.settlingDelivery = true
-		matches := retained != nil && retained.ownedBy(l)
+		matches := retained != nil && retained.ownedBy(run, l)
 		s.mu.Unlock()
 		defer func() {
 			s.mu.Lock()
@@ -308,7 +332,11 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 			return nil, runtime.FailedPrecondition("original Session delivery owner changed")
 		}
 		l := run.retiredSessionLane(r)
-		facts, err := pending.closingFacts(run, l, r)
+		retained := run.blocked
+		if retained != nil && retained.opening != pending {
+			retained = nil
+		}
+		facts, err := pending.closingFacts(run, l, r, retained)
 		if err != nil {
 			s.mu.Unlock()
 			return nil, err
@@ -336,6 +364,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		// The same queue owns this Session's already accepted history. Append
 		// the verified prefix before the reader can route any newer facts.
 		l.source = native.Source.WithWork("")
+		l.closingRestore = pending.hasFailedResumeBinding()
 		l.closing = true
 		l.releasing = true
 		l.processExited = pending.processExited
@@ -348,6 +377,12 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		pending.buffering = false
 		run.lanes[native.SessionID] = l
 		delete(run.pending, key)
+		if retained != nil {
+			if run.stop != nil && run.stop.ownsSessions {
+				run.stop.settlingDelivery = true
+			}
+			s.restartReaderLocked(ctx, run, retained)
+		}
 		s.mu.Unlock()
 		if fresh {
 			go s.process(context.WithoutCancel(ctx), run, l)

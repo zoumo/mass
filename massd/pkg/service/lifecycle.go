@@ -224,6 +224,7 @@ type runtimeStop struct {
 	value            resource.Runtime
 	err              error
 	ownsSessions     bool
+	draining         bool
 	settlingDelivery bool
 }
 
@@ -260,13 +261,22 @@ func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtim
 		}
 		return r, runtime.FailedPrecondition("runtime release not confirmed in this process")
 	}
+	joined := run.stopInProgressLocked()
 	attempt := s.startStopLocked(ctx, run)
 	s.mu.Unlock()
+	if joined {
+		if err := s.retryStoppingHistory(ctx, run, attempt); err != nil {
+			if ctx.Err() != nil {
+				return r, stopWaitAbandoned()
+			}
+			return r, err
+		}
+	}
 	select {
 	case <-attempt.done:
 		return attempt.value, attempt.err
 	case <-ctx.Done():
-		return r, &runtime.OperationError{Code: "outcome_unknown", Reason: "runtime_stop_wait_abandoned", Message: "Stop remains owned by the original Runtime; inspect state before further action"}
+		return r, stopWaitAbandoned()
 	}
 }
 
@@ -369,10 +379,12 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	}
 	s.mu.Lock()
 	retained := run.blocked
-	if len(run.pending) != 0 || retained != nil && (!run.stop.settlingDelivery || !retained.ownedBy(run.lanes[retained.entry.item.Route().SessionID])) {
+	if len(run.pending) != 0 || retained != nil && (!run.stop.settlingDelivery || !retained.ownedBy(run, run.lanes[retained.entry.item.Route().SessionID])) {
 		s.mu.Unlock()
 		return r, unknownOutcome("runtime_stop_unsettled", "Runtime stop remains unsettled by retained opening or stream responsibility; inspect state before further action")
 	}
+	run.stop.draining = true
+	run.signalHistoryChangedLocked()
 	lanes := make(map[string]*lane, len(run.lanes))
 	for id, l := range run.lanes {
 		l.closing = true
@@ -864,10 +876,18 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		r.Status = resource.SessionStatus{SessionID: r.Status.SessionID, State: events.Unknown, AppliedGeneration: r.Metadata.Generation, RuntimeGeneration: run.generation, Capabilities: new(native.Capabilities.Clone()), EffectiveTools: new(native.EffectiveTools), ContextUsage: priorContextUsage}
 	})
 	if err != nil {
-		cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
+		cleanupCtx := context.WithoutCancel(ctx)
+		exited, cleanup := runtime.CloseBoundSessionWithExit(cleanupCtx, run.driver, native.SessionID, native.Source)
 		s.mu.Lock()
+		op.operationErr = err
 		op.released = cleanup == nil
+		op.processExited = exited
 		s.mu.Unlock()
+		if !exited && cleanup != nil && native.Source.SameRun(native.Source) {
+			if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
+				s.watchFailedResumeProcess(cleanupCtx, run, op, observer, native)
+			}
+		}
 		recordSettlement("status_commit_failed")
 		if initial != nil {
 			err = errors.Join(&runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_commit_unknown", Message: "New input was submitted but resume binding commit failed; do not resend"}, err)
@@ -884,6 +904,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	l.nativeClosed = false
 	l.overloaded = false
 	l.closing = false
+	l.closingRestore = false
 	l.releasing = false
 	l.processExited = false
 	l.observedState = ""
@@ -1264,7 +1285,7 @@ func (s *Service) resumeStopOpeningDeliveryLocked(ctx context.Context, run *runB
 		return
 	}
 	owner := retained.destination(run)
-	if !retained.ownedBy(owner) || run.lanes[owner.session.Status.SessionID] != owner {
+	if !retained.ownedBy(run, owner) || run.lanes[owner.session.Status.SessionID] != owner {
 		return
 	}
 	for _, op := range run.pending {
@@ -1325,14 +1346,23 @@ func awaitSessionLifecycle[T any](ctx context.Context, operation func(context.Co
 		default:
 		}
 		var zero T
-		return zero, &runtime.OperationError{Code: "outcome_unknown", Reason: "lifecycle_wait_abandoned", Message: "Lifecycle operation remains owned by its original Session; inspect state before further action"}
+		return zero, lifecycleWaitAbandoned()
 	}
+}
+
+func lifecycleWaitAbandoned() error {
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: "lifecycle_wait_abandoned", Message: "Lifecycle operation remains owned by its original Session; inspect state before further action"}
+}
+
+func stopWaitAbandoned() error {
+	return &runtime.OperationError{Code: "outcome_unknown", Reason: "runtime_stop_wait_abandoned", Message: "Stop remains owned by the original Runtime; inspect state before further action"}
 }
 
 // Keep the original delivery owner until its Driver stream ends. Close confirms
 // native release, but facts already in the shared stream may still arrive here.
 // Caller holds s.mu; state projection is sealed by l.closing.
 func (s *Service) retireLane(run *runBinding, l *lane) {
+	l.closingRestore = false
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
 	if run.retired == nil {
