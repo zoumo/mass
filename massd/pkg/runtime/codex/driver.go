@@ -168,6 +168,14 @@ func (d *Driver) Events() (events.Stream, error) {
 	return d.pipe, nil
 }
 
+func (d *Driver) LocalProcess() (agent.LocalProcess, bool) {
+	owner, ok := d.provider.(agent.LocalProcessOwner)
+	if !ok {
+		return nil, false
+	}
+	return owner.LocalProcess()
+}
+
 func (d *Driver) Start(ctx context.Context) (agent.Capabilities, error) {
 	d.op.Lock()
 	defer d.op.Unlock()
@@ -625,9 +633,20 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 
 	s.closeMu.Lock()
 	defer s.closeMu.Unlock()
-	s.closeOnce.Do(func() { s.closeErr = agentrelay.MapError(s.native.Close(context.WithoutCancel(ctx))) })
-	if s.closeErr != nil {
-		return s.closeErr
+	process := runtime.ExitedRuntimeProcess(ctx, d)
+	if process == nil {
+		s.closeOnce.Do(func() { s.closeErr = agentrelay.MapError(s.native.Close(context.WithoutCancel(ctx))) })
+		if s.closeErr != nil {
+			process = runtime.ExitedRuntimeProcess(ctx, d)
+			if process == nil {
+				return s.closeErr
+			}
+		}
+	}
+	if process != nil {
+		if err := process.WaitRelease(ctx); err != nil {
+			return err
+		}
 	}
 	select {
 	case <-s.relay.Done():
@@ -640,6 +659,11 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	}
 	if err := d.pipe.Flush(ctx); err != nil {
 		return err
+	}
+	if process != nil {
+		if err := s.relay.DeliveryErr(); err != nil {
+			return err
+		}
 	}
 	d.mu.Lock()
 	if d.sessions[id] == s {

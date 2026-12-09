@@ -78,6 +78,7 @@ type SessionService interface {
 	SubscribeEvents(resource.SessionRef) (*Subscription, error)
 }
 type runBinding struct {
+	id            string
 	runtimeName   string
 	provider      string
 	driver        runtime.Driver
@@ -92,6 +93,7 @@ type runBinding struct {
 	admission     sync.RWMutex
 	started       bool
 	stopping      bool
+	processExited bool
 	stop          *runtimeStop
 	driverStopped bool
 	streamErr     error
@@ -99,18 +101,19 @@ type runBinding struct {
 	blocked       *events.StreamItem
 }
 type opening struct {
-	cancel    context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
-	restoring bool
-	buffering bool
-	address   runtime.Address
-	events    []events.StreamItem
-	err       error
-	done      chan struct{}
-	doneOnce  sync.Once
-	abandoned bool
-	native    runtime.DriverSession
-	requested resource.Session
-	released  bool
+	cancel       context.CancelFunc // Stop requests cleanup; the opening owner still proves release.
+	restoring    bool
+	buffering    bool
+	address      runtime.Address
+	events       []events.StreamItem
+	err          error
+	operationErr error
+	done         chan struct{}
+	doneOnce     sync.Once
+	abandoned    bool
+	native       runtime.DriverSession
+	requested    resource.Session
+	released     bool
 }
 
 func (o *opening) finish() {
@@ -350,7 +353,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		return r, errors.Join(runtime.ErrResumeCapacity, errors.New("runtime capacity exhausted"))
 	}
 	// Reserve the original owner before constructing or starting any Driver.
-	run := &runBinding{runtimeName: name, provider: r.Spec.Type, done: make(chan struct{}), pending: map[string]*opening{}, lanes: map[string]*lane{}}
+	run := &runBinding{id: uuid.NewString(), runtimeName: name, provider: r.Spec.Type, done: make(chan struct{}), pending: map[string]*opening{}, lanes: map[string]*lane{}}
 	run.op.Lock()
 	s.runs[name] = run
 	s.mu.Unlock()
@@ -412,6 +415,7 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 		return r, errors.Join(err, statusErr)
 	}
 	applied := r.Metadata.Generation
+	s.watchRuntimeProcess(context.WithoutCancel(ctx), run)
 	s.mu.Lock()
 	state := "running"
 	if run.stopping || s.closing {
@@ -589,7 +593,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				s.mu.Lock()
 				op.native = native
 				op.released = cleanup == nil
-				op.err = err
+				op.operationErr = err
 				s.mu.Unlock()
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
@@ -600,13 +604,13 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				// Unknown opens retain the original reservation.
 				s.mu.Lock()
-				op.err = err
+				op.operationErr = err
 				s.mu.Unlock()
 				return r, err
 			}
 			s.mu.Lock()
 			op.native = native
-			abandoned := op.abandoned || run.stopping
+			abandoned := op.abandoned || run.stopping && !run.processExited
 			s.mu.Unlock()
 			if invalid := resource.ValidateSessionID(native.SessionID); invalid != nil {
 				cleanup := run.driver.CloseSession(context.WithoutCancel(owner), native.SessionID)
@@ -634,7 +638,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				cleanup := run.driver.CloseSession(context.WithoutCancel(owner), native.SessionID)
 				s.mu.Lock()
 				op.released = cleanup == nil
-				op.err = err
+				op.operationErr = err
 				s.mu.Unlock()
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
@@ -665,7 +669,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				l.queue <- s.admitDeliveryLocked(l, e)
 			}
-			abandoned = op.abandoned || run.stopping
+			abandoned = op.abandoned || run.stopping && !run.processExited
 			if !abandoned {
 				delete(run.pending, k)
 			}

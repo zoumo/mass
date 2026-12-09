@@ -48,6 +48,24 @@ type SessionProcessLifecycle interface {
 	ReleaseExitedSession(context.Context, string, events.Source) (exited bool, err error)
 }
 
+func ExitedRuntimeProcess(ctx context.Context, driver Driver) agent.LocalProcess {
+	owner, ok := driver.(agent.LocalProcessOwner)
+	if !ok {
+		return nil
+	}
+	process, ok := owner.LocalProcess()
+	if !ok {
+		return nil
+	}
+	probe, cancel := context.WithCancel(ctx)
+	cancel()
+	exit, err := process.WaitExit(probe)
+	if err == nil && !exit.Expected {
+		return process
+	}
+	return nil
+}
+
 func CloseBoundSession(ctx context.Context, driver Driver, id string, source events.Source) error {
 	process, supported := driver.(SessionProcessLifecycle)
 	if supported {

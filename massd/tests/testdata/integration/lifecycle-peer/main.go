@@ -56,6 +56,19 @@ func main() {
 		if v.Method == "" {
 			continue
 		}
+		if os.Getenv("PEER_CONTROL") == "exit-on-"+v.Method {
+			file, err := os.OpenFile(pidPath+".exits", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				panic(err)
+			}
+			if _, err := fmt.Fprintln(file, v.Method); err != nil {
+				panic(err)
+			}
+			if err := file.Close(); err != nil {
+				panic(err)
+			}
+			return
+		}
 		respond := func(result any) { send(map[string]any{"id": v.ID, "result": result}) }
 		switch v.Method {
 		case "initialize":
@@ -63,11 +76,14 @@ func main() {
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
-		case "thread/start":
+		case "thread/start", "thread/resume":
 			threads++
 			id := "healthy"
 			if threads == 2 {
 				id = "damaged"
+			}
+			if v.Method == "thread/resume" {
+				id = v.Params["threadId"].(string)
 			}
 			threadCwds[id] = v.Params["cwd"]
 			respond(map[string]any{"thread": map[string]any{"id": id, "sessionId": id, "turns": []any{}, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 1, "cwd": v.Params["cwd"], "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}}, "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": v.Params["cwd"], "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})

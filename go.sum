@@ -163,6 +163,8 @@ github.com/zoumo/agent-sdk-go v0.2.1-0.20261209030446-0240d46bafc9 h1:KiQjUJmSPj
 github.com/zoumo/agent-sdk-go v0.2.1-0.20261209030446-0240d46bafc9/go.mod h1:hKqEttqMsVNi7fQe/0BaImG9L4nnyNZR3I4t35I5GYw=
 github.com/zoumo/agent-sdk-go v0.2.1-0.20261209091754-cde99d325fd3 h1:6XOUOIyJlhGy14pCDb10rp/zDUKYPO1+zOh69UJY/xg=
 github.com/zoumo/agent-sdk-go v0.2.1-0.20261209091754-cde99d325fd3/go.mod h1:hKqEttqMsVNi7fQe/0BaImG9L4nnyNZR3I4t35I5GYw=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261209153419-e5456d9fd12f h1:aOpk0De6+OEK22ro75rTESInrAwEtejhMKinqbHip+Y=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261209153419-e5456d9fd12f/go.mod h1:hKqEttqMsVNi7fQe/0BaImG9L4nnyNZR3I4t35I5GYw=
 github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a h1:Hyb0V2EaZhrmAh/kEl4Cxi1p3uAmSXAI2ZCL9xLbUWY=
 github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a/go.mod h1:bBk2oZ4wN9zgq+9H2bObmGW7vVEetcJV1M/AvieZUN0=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=

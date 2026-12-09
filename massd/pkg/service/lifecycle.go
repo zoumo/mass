@@ -252,26 +252,7 @@ func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtim
 		}
 		return r, runtime.FailedPrecondition("runtime release not confirmed in this process")
 	}
-	attempt := run.stop
-	if attempt != nil {
-		select {
-		case <-attempt.done:
-			attempt = nil
-		default:
-		}
-	}
-	if attempt == nil {
-		attempt = &runtimeStop{done: make(chan struct{})}
-		run.stop = attempt
-		run.stopping = true
-		go func() {
-			owner, span := s.telemetry.start(context.WithoutCancel(ctx), "mass.runtime.stop")
-			span.SetAttributes(providerAttribute(run.provider))
-			attempt.value, attempt.err = s.stopRuntime(owner, name, run)
-			finishOperation(span, attempt.err, "")
-			close(attempt.done)
-		}()
-	}
+	attempt := s.startStopLocked(ctx, run)
 	s.mu.Unlock()
 	select {
 	case <-attempt.done:
@@ -281,7 +262,25 @@ func (s *Service) StopRuntime(ctx context.Context, name string) (resource.Runtim
 	}
 }
 
-func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding) (resource.Runtime, error) {
+func (s *Service) startStopLocked(ctx context.Context, run *runBinding) *runtimeStop {
+	if run.stopInProgressLocked() {
+		return run.stop
+	}
+	attempt := &runtimeStop{done: make(chan struct{})}
+	run.stop = attempt
+	run.stopping = true
+	go func() {
+		owner, span := s.telemetry.start(context.WithoutCancel(ctx), "mass.runtime.stop")
+		span.SetAttributes(providerAttribute(run.provider), attribute.String("runtime.run_id", run.id))
+		attempt.value, attempt.err = s.stopRuntime(owner, run)
+		finishOperation(span, attempt.err, "")
+		close(attempt.done)
+	}()
+	return attempt
+}
+
+func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Runtime, error) {
+	name := run.runtimeName
 	r, err := s.meta.GetRuntime(name)
 	if err != nil {
 		return r, err
@@ -299,7 +298,7 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	s.mu.Lock()
 	var cancels []context.CancelFunc
 	for _, op := range run.pending {
-		if op.cancel != nil {
+		if op.cancel != nil && !run.processExited {
 			cancels = append(cancels, op.cancel)
 		}
 	}
@@ -338,6 +337,17 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 			return r, ctx.Err()
 		}
 	}
+	process := runtime.ExitedRuntimeProcess(ctx, run.driver)
+	if process != nil {
+		if err := process.WaitRelease(ctx); err != nil {
+			return r, err
+		}
+		for _, op := range pending {
+			if err := s.settleExitedOpening(ctx, run, op); err != nil {
+				return r, err
+			}
+		}
+	}
 	s.mu.Lock()
 	if len(run.pending) != 0 || run.blocked != nil {
 		s.mu.Unlock()
@@ -348,28 +358,26 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 	lanes := make(map[string]*lane, len(run.lanes))
 	for id, l := range run.lanes {
 		l.closing = true
+		l.processExited = l.processExited || process != nil
 		stopIdleTimerLocked(l)
 		s.clearContextBindingLocked(l)
 		lanes[id] = l
 	}
 	s.mu.Unlock()
 	for id, l := range lanes {
-		if l.load != nil && !l.load.complete.Load() {
-			s.failLoad(ctx, run, l, "canceled", runtime.FailedPrecondition("runtime stopped during history load"))
-			select {
-			case <-l.load.cleanupDone:
-			case <-ctx.Done():
-				return r, ctx.Err()
+		if !l.nativeClosed {
+			l.nativeClosed, err = s.closeHistoryLoad(ctx, run, l)
+			if err != nil {
+				return r, err
 			}
-			l.load.mu.Lock()
-			cleanupErr := l.load.cleanupErr
-			l.load.mu.Unlock()
-			if cleanupErr != nil {
-				return r, cleanupErr
-			}
-			l.nativeClosed = true
 		}
-		if _, err = s.sessionStatus(resource.SessionRef{SessionID: id}, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
+		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
+			if r.Status.State == "offline" || r.Status.State == "closing" {
+				return false
+			}
+			r.Status.State = "closing"
+			return true
+		}); err != nil {
 			return r, err
 		}
 		if err := s.sealLane(ctx, l); err != nil {
@@ -431,23 +439,34 @@ func (s *Service) stopRuntime(ctx context.Context, name string, run *runBinding)
 		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
 		}
+		if l.publicationErr != nil {
+			return r, l.publicationErr
+		}
 	}
 	for id, l := range lanes {
 		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
 		}
-		if _, err = s.sessionStatus(resource.SessionRef{SessionID: id}, func(r *resource.Session) {
+		if l.publicationErr != nil {
+			return r, l.publicationErr
+		}
+		if _, err = s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
+			if r.Status.State == "offline" {
+				return false
+			}
 			offlineStatus(r)
 			r.Status.Reason = resource.SessionReasonOwnerReleased
+			return true
 		}); err != nil {
 			return r, err
 		}
 	}
+	s.mu.Lock()
 	r, err = s.runtimeStatus(name, func(status *resource.RuntimeStatus) { *status = resource.RuntimeStatus{State: "stopped"} })
 	if err != nil {
+		s.mu.Unlock()
 		return r, err
 	}
-	s.mu.Lock()
 	for _, l := range lanes {
 		close(l.queue)
 	}
@@ -720,7 +739,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Lock()
 		op.native = native
 		op.released = released
-		op.err = errors.Join(err, op.err)
+		op.operationErr = err
 		buffered := len(op.events) != 0
 		s.mu.Unlock()
 		current, settlementErr := settleFailure(released)
@@ -1030,6 +1049,9 @@ func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, 
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
+		if runtime.ExitedRuntimeProcess(ctx, run.driver) != nil {
+			return run.driver.CloseSession(ctx, id)
+		}
 		process, supportsExit := run.driver.(runtime.SessionProcessLifecycle)
 		if supportsExit {
 			if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
@@ -1049,7 +1071,7 @@ func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, 
 			if errors.Is(closeErr, runtime.ErrResourcesReleased) {
 				return nil
 			}
-			if err != nil && !errors.Is(err, runtime.ErrFailedPrecondition) {
+			if err != nil && !errors.Is(err, runtime.ErrFailedPrecondition) && runtime.ExitedRuntimeProcess(ctx, run.driver) == nil {
 				return errors.Join(err, closeErr)
 			}
 			return closeErr

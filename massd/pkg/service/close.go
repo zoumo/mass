@@ -334,7 +334,8 @@ func openingSettled(op *opening) bool {
 		return false
 	}
 	if op.native.SessionID == "" {
-		return op.released || op.err == nil || errors.Is(op.err, runtime.ErrResourcesReleased)
+		err := errors.Join(op.operationErr, op.err)
+		return op.released || err == nil || errors.Is(err, runtime.ErrResourcesReleased)
 	}
 	return op.released
 }
@@ -358,55 +359,37 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 	h.mu.Lock()
 	launched := h.cleanupStarted
 	h.mu.Unlock()
-	if launched {
-		select {
-		case <-h.cleanupDone:
-		case <-ctx.Done():
-			return false, ctx.Err()
-		}
+	if !launched {
+		return false, nil
+	}
+	select {
+	case <-h.cleanupDone:
+	case <-ctx.Done():
+		return false, ctx.Err()
 	}
 	h.mu.Lock()
 	cleanupErr := h.cleanupErr
-	cleanupStatusErr := h.cleanupStatusErr
-	loadID := h.id
+	settled := h.status.CleanupCompleted && h.cleanupStatusErr == nil
 	h.mu.Unlock()
-	if cleanupErr == nil {
-		if cleanupStatusErr != nil {
-			if err := s.writeLoad(l); err != nil {
-				h.mu.Lock()
-				h.cleanupStatusErr = err
-				h.mu.Unlock()
-				return false, err
-			}
-			h.mu.Lock()
-			h.cleanupStatusErr = nil
-			h.mu.Unlock()
-		}
+	if settled {
 		return true, nil
 	}
-
-	// A prior close attempt may have left only this idempotent load cleanup.
-	// Repeating it is the explicit retry; it never launches a new load or open.
-	if err := run.driver.CancelHistoryLoad(ctx, l.session.Status.SessionID, loadID); err != nil {
-		return false, err
+	if cleanupErr != nil {
+		if err := run.driver.CancelHistoryLoad(ctx, l.session.Status.SessionID, h.id); err != nil {
+			return false, err
+		}
+		h.mu.Lock()
+		h.cleanupErr = nil
+		h.mu.Unlock()
 	}
 	if err := s.drainLane(ctx, l); err != nil {
 		return false, err
 	}
 	h.mu.Lock()
-	h.cleanupErr = nil
+	defer h.mu.Unlock()
 	h.status.CleanupCompleted = true
-	h.mu.Unlock()
-	if err := s.writeLoad(l); err != nil {
-		h.mu.Lock()
-		h.cleanupStatusErr = err
-		h.mu.Unlock()
-		return false, err
-	}
-	h.mu.Lock()
-	h.cleanupStatusErr = nil
-	h.mu.Unlock()
-	return true, nil
+	h.cleanupStatusErr = s.writeLoad(l)
+	return h.cleanupStatusErr == nil, h.cleanupStatusErr
 }
 
 func (s *Service) failClose(ref resource.SessionRef, cause error) error {

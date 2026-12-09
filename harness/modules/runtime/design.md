@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T23:17:01+08:00"
+  at: "2026-12-09T23:37:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -92,6 +92,8 @@ closeSession 只作用于一个 Session。Service 可从任意 Session 状态调
 Claude Driver 采用 [SDK 本地子进程生命周期证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#本地子进程生命周期)。进程 Wait 结果归属于原 Session 绑定，可在退出后读取。Driver 独立确认 SDK 释放、原 Session 事件消费结束和已接纳输出完成路由，随后释放绑定。流 EOF 单独出现时沿用观察丢失流程。Driver 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。
 
 命令接纳时固定当前会话运行及工作；旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
+
+Codex Driver 在 start 取得共享 Core 的本地进程证据，退出结果可由 Service 晚订阅读取。单个 Session 关闭只释放其绑定。确认共享进程意外退出后，Driver 等待 SDK 释放证据，排空各 Session 已接纳的输出，并完成共享流的交付。Service 按[停止 Runtime 的协调职责](../service/design.md#停止-runtime-的协调职责)结算整次运行。
 
 Runtime 交付身份和名称完整的 [SessionEvent](session-events.tsp)。Service 按会话绑定核对归属并提交历史。公共事实沿用原事件身份，暂不做原生事件去重。
 
