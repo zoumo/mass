@@ -1,0 +1,14 @@
+massd/tests/componentintegration/claude_message_linkage_ticket17_test.go
+  h_23989114018fcb 47,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5a1fc6b9cbcb92ad65b25e85d9e5ef70ae1c5c42",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
