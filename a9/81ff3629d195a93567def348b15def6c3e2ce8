@@ -1,0 +1,58 @@
+massd/internal/closetrace/stage.go
+  h_23989114018fcb 1-98
+massd/internal/streamend/state.go
+  h_23989114018fcb 1-41
+massd/pkg/events/stream.go
+  h_23989114018fcb 10-11,73-74,79,163,202
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 20,24,530,537,539-541,564,569,572-577,579,588-591
+massd/pkg/runtime/claude/lifecycle_test.go
+  h_23989114018fcb 4,7,9,12,17-19,21,185-330
+massd/pkg/service/close.go
+  h_23989114018fcb 7,10,47,60,65,67,75,91,93-95,98,102,107-114,132,134-135,138-141,145,148,150-151,155,158-162,166,170,172,181-183,186,188,200-227,231,242-246,252,263,278-281,351,353,357,359,362,366,369,377-378,386,388,410,415-416,466,468,474,479-488
+massd/pkg/service/close_pending_internal_test.go
+  h_23989114018fcb 14,279-283
+massd/pkg/service/idle.go
+  h_23989114018fcb 153
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 11-12,181-183,185,188-197,199,223-227,317-322,365-366,439-445,447,685,850,963,1187,1191-1200,1211-1234
+massd/pkg/service/load.go
+  h_23989114018fcb 86,302
+massd/pkg/service/observation.go
+  h_23989114018fcb 11-12,48,99
+massd/pkg/service/opening.go
+  h_23989114018fcb 241
+massd/pkg/service/service.go
+  h_23989114018fcb 21-22,24,44-45,93,107-118,120-127,171,416-417,531,572,858-859,885-886,896,914,922,963,968-970,972-975,1005-1011,1013,1047,1339,1347-1349,1352,1354,1357-1362,1365,1367,1369,1374-1382,1384-1391,1393-1394,1398-1427,1429-1443,1445-1455
+massd/tests/componentintegration/history_load_ticket07_test.go
+  h_23989114018fcb 115
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  h_23989114018fcb 1-488
+massd/tests/componentintegration/service/overload_test.go
+  h_23989114018fcb 8-9,17,38-165,183-187,251-268,292-296,306-310,316-322,350-428,483
+massd/tests/componentintegration/service/runtime_stop_test.go
+  h_23989114018fcb 530-533
+massd/tests/componentintegration/service/telemetry_test.go
+  h_23989114018fcb 5,7,10-12,29,166-369
+massd/tests/testdata/integration/claude-load-peer/main.go
+  h_23989114018fcb 128-130
+superagent/internal/corefixture/routing_process.go
+  h_23989114018fcb 41,122-131
+superagent/tests/componentintegration/core/event_dispatch_native_test.go
+  h_23989114018fcb 60-61,327-333
+superagent/tests/componentintegration/core/markdown_prompt_process_test.go
+  h_23989114018fcb 83,123-143,145-146
+superagent/tests/componentintegration/core/router_recovery_process_test.go
+  h_23989114018fcb 10,44-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a981ff3629d195a93567def348b15def6c3e2ce8",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
