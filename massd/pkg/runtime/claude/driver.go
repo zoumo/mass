@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
+	"github.com/zoumo/agent-sdk-go/processenv"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -36,14 +36,7 @@ func parse(c runtime.Config) (options, error) {
 	if len(o.Args) > 0 {
 		return o, errors.New("claude SDK does not support additional process args; use an explicit launcher")
 	}
-	return o, validateConfigDir(o.Env["CLAUDE_CONFIG_DIR"])
-}
-
-func validateConfigDir(dir string) error {
-	if dir != "" && !filepath.IsAbs(dir) {
-		return runtime.InvalidArgument("explicit absolute Claude config directory required")
-	}
-	return nil
+	return o, nil
 }
 
 type Factory struct {
@@ -63,29 +56,26 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.ResolveEnvironment(); err != nil {
+	environment, err := o.ResolveEnvironment()
+	if err != nil {
 		return nil, err
-	}
-	if err := validateConfigDir(o.Env["CLAUDE_CONFIG_DIR"]); err != nil {
-		return nil, errors.Join(runtime.ErrResourcesReleased, err)
 	}
 	life, cancel := context.WithCancel(context.Background())
 	provider := agentclaude.New(agentclaude.Config{
 		CLIPath:                o.Executable,
-		Env:                    o.Environment("claude"),
-		ConfigDir:              o.Env["CLAUDE_CONFIG_DIR"],
+		Env:                    o.LaunchEnvironment(environment, "claude"),
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
 		TracerProvider:         f.TracerProvider,
 		MeterProvider:          f.MeterProvider,
 	})
 	return &Driver{
-		provider: provider,
-		vault:    recovery.Vault{Dir: f.RecoveryDir, Kind: "claude", Owner: name, Executable: o.Executable},
-		options:  o,
-		pipe:     events.NewEventPipe(128),
-		sessions: map[string]*session{},
-		life:     life,
-		cancel:   cancel,
+		provider:    provider,
+		vault:       recovery.Vault{Dir: f.RecoveryDir, Kind: "claude", Owner: name, Executable: o.Executable},
+		environment: environment,
+		pipe:        events.NewEventPipe(128),
+		sessions:    map[string]*session{},
+		life:        life,
+		cancel:      cancel,
 	}, nil
 }
 
@@ -120,20 +110,20 @@ type Driver struct {
 	loading int
 	vault   recovery.Vault
 
-	mu       sync.Mutex
-	op       sync.Mutex
-	options  options
-	pipe     *events.EventPipe
-	taken    bool
-	started  bool
-	stopping bool
-	stopped  bool
-	stopErr  error
-	provider agent.Core
-	sessions map[string]*session
-	loads    map[string]*nativeLoad
-	life     context.Context
-	cancel   context.CancelFunc
+	mu          sync.Mutex
+	op          sync.Mutex
+	environment processenv.Snapshot
+	pipe        *events.EventPipe
+	taken       bool
+	started     bool
+	stopping    bool
+	stopped     bool
+	stopErr     error
+	provider    agent.Core
+	sessions    map[string]*session
+	loads       map[string]*nativeLoad
+	life        context.Context
+	cancel      context.CancelFunc
 }
 
 func (d *Driver) Events() (events.Stream, error) {
@@ -267,7 +257,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		}
 	}
 
-	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
+	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
 	}
@@ -305,7 +295,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		if failedNativeCleanup(err) {
 			return runtime.DriverSession{}, cause
 		}
-		if resume != "" && claudeRecoveryMissing(err, resume, d.options.Env["CLAUDE_CONFIG_DIR"], spec.Cwd) {
+		if resume != "" && claudeRecoveryMissing(err) {
 			cause = errors.Join(runtime.ErrRecoveryMaterialMissing, cause)
 		}
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, cause)
@@ -684,35 +674,9 @@ func inputMayBeUnknown(err error) bool {
 	}
 }
 
-func claudeRecoveryMissing(err error, id, configDir, cwd string) bool {
+func claudeRecoveryMissing(err error) bool {
 	var nativeError *agent.Error
-	if !errors.As(err, &nativeError) {
-		return false
-	}
-	switch nativeError.Reason {
-	case agentclaude.ErrorReasonResumePreflightMissing:
-		return true
-	case agentclaude.ErrorReasonResumePreflightQueryFailed:
-		var query *nativeclaude.SessionQueryError
-		if !errors.As(nativeError.Cause, &query) || query.Kind != "missing" || !errors.Is(query, os.ErrNotExist) {
-			return false
-		}
-		path := query.Path
-		transcript := filepath.Base(path) == id+".jsonl" &&
-			filepath.Dir(filepath.Dir(path)) == filepath.Join(configDir, "projects")
-		// Scoped SDK queries report "projects" and the project key as relative
-		// names. The configured directory and workspace errors carry absolute paths.
-		projectDirectory := filepath.IsLocal(path) && path != "." && filepath.Base(path) == path
-		if !transcript && !projectDirectory {
-			return false
-		}
-		// The SDK checks "projects" before resolving the workspace.
-		config, configErr := os.Stat(configDir)
-		work, workErr := os.Stat(cwd)
-		return configErr == nil && config.IsDir() && workErr == nil && work.IsDir()
-	default:
-		return false
-	}
+	return errors.As(err, &nativeError) && nativeError != nil && nativeError.Reason == agentclaude.ErrorReasonResumePreflightMissing
 }
 
 func mapClaudeError(err error) error {

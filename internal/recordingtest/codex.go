@@ -40,6 +40,14 @@ const (
 
 type route = replay.Route
 
+func recordingEnvironment(values map[string]string) []string {
+	env := make([]string, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		env = append(env, name+"="+values[name])
+	}
+	return env
+}
+
 type factEvent struct {
 	Kind       string `json:"kind"`
 	Text       string `json:"text,omitempty"`
@@ -368,7 +376,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 15 * time.Second
 	cmd.Dir = route.Workspace
-	cmd.Env = (&runtime.ProcessConfig{EnvPolicy: "replace", Env: route.Env}).Environment(provider)
+	cmd.Env = recordingEnvironment(route.Env)
 	cmd.Stderr = log
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
@@ -485,7 +493,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			_ = h.diagnostic.save()
 		}
 	}()
-	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "envPolicy": "replace", "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
+	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
 	require.NoError(t, api.StartRuntime(h.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
 	if h.diagnostic != nil {

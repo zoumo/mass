@@ -32,8 +32,8 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
-			"executable": bin, "envPolicy": "replace",
-			"env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "PEER_EVIDENCE": trace}),
+			"executable": bin,
+			"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "PEER_EVIDENCE": trace}),
 		}},
 	})
 	require.NoError(t, err)

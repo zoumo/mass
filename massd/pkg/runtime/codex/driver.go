@@ -15,6 +15,7 @@ import (
 	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 	sdk "github.com/zoumo/agent-sdk-go/client/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
+	"github.com/zoumo/agent-sdk-go/processenv"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -54,7 +55,8 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.ResolveEnvironment(); err != nil {
+	environment, err := o.ResolveEnvironment()
+	if err != nil {
 		return nil, err
 	}
 	args := o.Args
@@ -67,11 +69,11 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 		Stdio: sdk.StdioOptions{
 			Executable: o.Executable,
 			Args:       args,
-			Env:        o.Environment("codex"),
+			Env:        o.LaunchEnvironment(environment, "codex"),
 			Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass", Version: "2"}},
 		},
 	})
-	return newDriver(
+	driver := newDriver(
 		recovery.Vault{Dir: f.RecoveryDir, Kind: "codex", Owner: name, Executable: o.Executable},
 		o,
 		provider,
@@ -82,7 +84,9 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 			}
 			return client, nil
 		},
-	), nil
+	)
+	driver.environment = environment
+	return driver, nil
 }
 
 func newDriver(vault recovery.Vault, options options, provider agent.Core, nativeClient func() (codexReadClient, error)) *Driver {
@@ -139,6 +143,7 @@ type Driver struct {
 	mu            sync.Mutex
 	op            sync.Mutex
 	options       options
+	environment   processenv.Snapshot
 	pipe          *events.EventPipe
 	taken         bool
 	provider      agent.Core
@@ -293,7 +298,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	if len(spec.AdditionalDirs) > 0 {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, runtime.UnsupportedOption("additional_dirs_unsupported", "Additional directories are not supported by this Codex runtime"))
 	}
-	mcpServers, err := codexMCPServers(spec.MCPServers, d.options)
+	mcpServers, err := codexMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
 	}

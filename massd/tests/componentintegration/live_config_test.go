@@ -64,7 +64,7 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 			require.NoError(t, err)
 		}
 	})
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": peer.Executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": configDir})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": peer.Executable, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": configDir})}}})
 	require.NoError(t, err)
 	h, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
 	require.NoError(t, err)

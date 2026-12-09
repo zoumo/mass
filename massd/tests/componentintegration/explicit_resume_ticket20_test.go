@@ -122,7 +122,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				assert.NoError(t, svc.Shutdown(cleanup))
 			})
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": native, "WORK_DIR": work, "RESUME_INPUT_MODE": scenario.mode, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(env)}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -296,7 +296,7 @@ func ticket20Setup(t *testing.T, kind, mode string) *ticket20Fixture {
 	project := filepath.Join(config, "projects", key)
 	require.NoError(t, os.MkdirAll(project, 0o700))
 	env := map[string]string{"PEER_KIND": kind, "PEER_DIR": f.native, "WORK_DIR": f.work, "RESUME_INPUT_MODE": mode, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-	f.runtimeResource = resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": fixtureBinary(t, "ticket14-recovery-peer"), "envPolicy": "replace", "env": testpeer.RuntimeEnv(env)}}}
+	f.runtimeResource = resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": fixtureBinary(t, "ticket14-recovery-peer"), "env": testpeer.RuntimeEnv(env)}}}
 	ticket20Open(t, f, true)
 	first := runtime.Input{Content: []events.ContentBlock{events.Text("original input")}}
 	created, err := f.svc.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.work}}, InitialInput: &first})

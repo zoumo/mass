@@ -29,7 +29,6 @@ type nativeLoad struct {
 func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) (result error) {
 	cwd := spec.Cwd
 	read, cancel := context.WithCancel(ctx)
-	config := d.options.Env["CLAUDE_CONFIG_DIR"]
 	h := &nativeLoad{
 		id:      loadID,
 		cancel:  cancel,
@@ -66,9 +65,8 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 		close(h.done)
 	}()
 
-	// Never infer an import source from inherited HOME or CLAUDE_CONFIG_DIR.
-	if !filepath.IsAbs(config) || !filepath.IsAbs(cwd) {
-		return errors.New("explicit absolute config and project required")
+	if !filepath.IsAbs(cwd) {
+		return runtime.InvalidArgument("absolute cwd required")
 	}
 	if len(spec.AdditionalDirs) > 0 {
 		return runtime.UnsupportedOption("additional_dirs_unsupported", "Claude runtime does not support additional directories")
@@ -83,13 +81,12 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	if !ok {
 		return runtime.Unsupported()
 	}
-	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.options)
+	mcpConfig, err := claudeMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return err
 	}
 	h.unknown = true
 	openOptions := sessionOpenOptions(spec, mcpConfig)
-	openOptions.Cwd = cwd
 	native, err := replay.ResumeWithReplay(read, agent.ResumeOptions{
 		SessionID:   id,
 		OpenOptions: openOptions,
@@ -125,7 +122,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 	source := native.ReplaySource()
 	var evidence agentclaude.HistorySource
 	if source.SessionID != id || source.Scope != agent.HistoryMainSession || json.Unmarshal(source.Native, &evidence) != nil ||
-		evidence.ID != id || !runtime.EqualNativePath(evidence.Cwd, cwd) || !runtime.EqualNativePath(evidence.ConfigDir, config) || !filepath.IsAbs(evidence.Path) {
+		evidence.ID != id || !runtime.EqualNativePath(evidence.Cwd, cwd) || !filepath.IsAbs(evidence.Path) {
 		return errors.New("missing or mismatched Claude history source")
 	}
 	// Open and load share the same recovery record for this Session.

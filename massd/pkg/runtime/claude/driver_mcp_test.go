@@ -97,7 +97,6 @@ func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
 	require.NoError(t, os.WriteFile(authFile, []byte("MCP_AUTH='"+fileAuth+"'\n"), 0o600))
 	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
 		"executable": script,
-		"envPolicy":  "replace",
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CLAUDE_DRIVER_PEER":    "1",
 			"MASS_CLAUDE_DRIVER_CAPTURE": capture,

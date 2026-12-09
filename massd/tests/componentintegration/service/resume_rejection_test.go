@@ -158,7 +158,7 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			_, err = svc.CreateRuntime(resource.Runtime{
 				Metadata: resource.Metadata{Name: "agent"},
 				Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
-					"executable": peer, "envPolicy": "replace", "env": testpeer.RuntimeEnv(env),
+					"executable": peer, "env": testpeer.RuntimeEnv(env),
 				}},
 			})
 			require.NoError(t, err)

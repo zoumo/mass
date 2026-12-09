@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T10:58:58+08:00"
+  at: "2026-12-09T03:24:31+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -55,6 +55,14 @@ RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意�
 
 Claude 和 Codex 的 `config.executable` 省略时，构造 Driver 按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。解析出的绝对路径用于本次运行及现有恢复身份校验。
 
+启动 Claude 或 Codex Runtime 时，MASS 将 `env` 和 `envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
+
+旧 Claude 和 Codex 记录中的 `envPolicy` 在读取时忽略。公开响应和该 Runtime 后续的正常保存不包含旧键。没有批量迁移，其他配置键仍由所属 Driver 校验。
+
+Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和历史加载只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Driver 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
+
+Codex 的 `CODEX_HOME` 属于共享 app-server 的进程环境，不属于单个 Session 的 shell 环境。加载和恢复通过该进程的原生 RPC 定位会话，不扫描宿主目录。
+
 Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快照。Service 按 [Runtime Session 默认配置](session-defaults.md) 解析后传给 Driver。
 
 Driver 内部持久保存和读取恢复材料，不能仅依赖内存。恢复验证原会话、账号及数据归属，不以相同 URL、名称或 ID 格式替代验证；失败不能新建会话代替恢复。closeSession 结束本次 MASS 会话运行绑定但保留后续恢复所需材料，不关闭共享事件流，也不停止 Runtime。
@@ -92,6 +100,8 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 ## 验收与待决
 
 类型查找与配置校验不启动 Agent；构造 Driver 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Driver 构造或 start，只有 open/resume/load 接收已合并的 DriverSessionSpec。验收还须覆盖 工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Driver 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Driver 实现中验证。closeSession 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证重复取流拒绝、多个 Session 顺序与公平性、慢会话隔离、有界背压、关闭单会话不关闭共享流、停止排空和异常终止。
+
+使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，加载和恢复都须失败。Claude 还须验证 `replace` 不继承 daemon 设置，省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 加载和恢复。
 
 远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。协议握手成功不能代替账号与数据归属验证。
 

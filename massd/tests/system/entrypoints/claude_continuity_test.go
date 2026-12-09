@@ -20,7 +20,7 @@ func (s *entrypointSuite) openClaudeContinuity() (resource.SessionRef, string) {
 	linkFixture(s.T(), bin, "claude-continuity")
 	evidence := filepath.Join(s.T().TempDir(), "inputs.jsonl")
 	config := s.T().TempDir()
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "continuous"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "continuous"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "continuous"}, nil)
 	work, err := filepath.EvalSymlinks(s.T().TempDir())
