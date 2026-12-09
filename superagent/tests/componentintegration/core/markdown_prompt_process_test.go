@@ -80,6 +80,7 @@ func TestLegacyRouterPromptAcrossRestart(t *testing.T) {
 func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
+	peer.autoCompleteInputs.Store(true)
 	endpoint, _ := startEventTestMassd(t, peer)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	process := f.Start()
@@ -88,13 +89,11 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	receipt := corefixture.AcceptPRMessage(t, process, f.Token, "github", seed)
 	request := peer.next(t, "turn/start")
 	decodeInternalBatch(t, request, receipt.EventID)
-	request.answer <- nativeSubmitAnswer{complete: true}
 	decision := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("pr-scope", []string{receipt.MessageID}, f.Dir))
 	target := decision.Targets[0]
 	issue := corefixture.WaitBinding(t, process, "issue", target.IssueID, "ready")
 	initial := peer.next(t, "turn/start")
 	decodeInternalBatch(t, initial, target.EventIDs[receipt.MessageID])
-	initial.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, process, target.EventIDs[receipt.MessageID], "sent")
 
 	const reviewTemplate = "### Review Summary\n" + "Review details retained in the source notification."
@@ -112,7 +111,6 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 			{"summary-complete", reviewTemplate + "\nStatus: Completed", "#issuecomment-100"},
 		},
 	} {
-		var receipts []core.Receipt
 		var ids []string
 		for _, item := range batch {
 			input := corefixture.PRMessage(item.id, corefixture.FirstPR, item.body)
@@ -120,26 +118,33 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 				URI: corefixture.FirstPR + item.link, Name: "URL",
 			}})
 			accepted := corefixture.AcceptPRMessage(t, process, f.Token, "github", input)
-			receipts = append(receipts, accepted)
 			ids = append(ids, accepted.EventID)
 		}
-		delivered := peer.next(t, "turn/start")
-		require.Equal(t, issue.SessionID, delivered.session)
-		decodeInternalBatch(t, delivered, ids...)
-		require.Len(t, delivered.blocks, 1)
-		require.Equal(t, 1, strings.Count(delivered.text, `"issue":`))
-		require.Equal(t, len(batch), strings.Count(delivered.text, `"inline":true`))
-		require.Equal(t, len(batch), strings.Count(delivered.text, "> 来源 · github\n"))
-		for _, item := range batch {
-			require.Contains(t, delivered.text, "> <"+corefixture.FirstPR+item.link+">\n")
+		for offset := 0; offset < len(ids); {
+			delivered := peer.next(t, "turn/start")
+			require.Equal(t, issue.SessionID, delivered.session)
+			items := decodeInternalBatch(t, delivered)
+			require.NotEmpty(t, items)
+			require.LessOrEqual(t, len(items), len(ids)-offset)
+			require.Len(t, delivered.blocks, 1)
+			require.Equal(t, 1, strings.Count(delivered.text, `"issue":`))
+			require.Equal(t, len(items), strings.Count(delivered.text, `"inline":true`))
+			require.Equal(t, len(items), strings.Count(delivered.text, "> 来源 · github\n"))
+			for index, event := range items {
+				item := batch[offset+index]
+				require.Equal(t, ids[offset+index], event.ID)
+				require.Contains(t, delivered.text, "> <"+corefixture.FirstPR+item.link+">\n")
+				if item.id == "inline-comment" {
+					require.Contains(t, delivered.text, "> P1 comment\n> ## 消息 9\n> ```json\n> {}\n> ```\n")
+					require.NotContains(t, delivered.text, "\n## 消息 9\n")
+				}
+			}
+			offset += len(items)
+			t.Logf("GitHub fixture with %d events: %d Markdown bytes", len(items), len(delivered.text))
 		}
-		if len(batch) == 3 {
-			require.Contains(t, delivered.text, "> P1 comment\n> ## 消息 9\n> ```json\n> {}\n> ```\n")
-			require.NotContains(t, delivered.text, "\n## 消息 9\n")
+		for _, id := range ids {
+			corefixture.WaitRouteStatus(t, process, id, "sent")
 		}
-		t.Logf("GitHub fixture with %d events: %d Markdown bytes", len(batch), len(delivered.text))
-		delivered.answer <- nativeSubmitAnswer{complete: true}
-		corefixture.WaitRouteStatus(t, process, receipts[len(receipts)-1].EventID, "sent")
 	}
 
 	const prURL = "https://code.alipay.example/owner/repo/pulls/42"
@@ -179,7 +184,6 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	require.Equal(t, imageURL, call.blocks[second.InputIndex].URL)
 	require.Contains(t, call.text, "> 来源 · antcode\n>\n> AntCode check completed\n> <"+prURL+">\n")
 	require.NotContains(t, call.text, imageURL)
-	call.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, process, accepted.EventID, "sent")
 	require.Len(t, corefixture.RoutingEvents(t, process, accepted.MessageID), 1)
 }
