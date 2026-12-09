@@ -135,6 +135,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		return r, s.failClose(ctx, ref, err)
 	}
 
+	adoptedPending := false
 	if l == nil {
 		finish = closetrace.Start(ctx, "pending_owner")
 		select {
@@ -149,37 +150,34 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 			return r, s.failClose(ctx, ref, err)
 		}
 		s.mu.Lock()
-		_, observesSessionExit := run.driver.(runtime.SessionProcessLifecycle)
-		hasDeliveryOwner := len(pending.events) != 0 || pending.processExited || observesSessionExit && pending.hasFailedResumeBinding()
-		s.mu.Unlock()
-		if hasDeliveryOwner {
-			finish = closetrace.Start(ctx, "pending_delivery")
-			err = s.settlePendingEvents(ctx, run, pending, key, r)
-			finish(err)
-			if err != nil {
-				return r, s.failClose(ctx, ref, err)
-			}
-		}
-		if err := s.closePendingTarget(ctx, run, pending); err != nil {
-			return r, s.failClose(ctx, ref, err)
-		}
-		s.mu.Lock()
 		l = run.lanes[id]
-		released := pending.released
-		if l != nil {
-			l.nativeClosed = released
-		}
-		settled := openingSettled(pending)
 		if l != nil {
 			l.closing = true
 			l.releasing = true
 			s.clearContextBindingLocked(l)
 		}
+		hasDeliveryOwner := len(pending.events) != 0 || pending.processExited || pending.hasFailedResumeBinding()
 		s.mu.Unlock()
-		if released {
-			closetrace.NativeReleased(ctx, true)
+		if l == nil && hasDeliveryOwner {
+			finish = closetrace.Start(ctx, "pending_delivery")
+			l, err = s.settlePendingEvents(ctx, run, pending, key, r)
+			finish(err)
+			if err != nil {
+				return r, s.failClose(ctx, ref, err)
+			}
+			adoptedPending = true
 		}
 		if l == nil {
+			if err := s.closePendingTarget(ctx, run, pending); err != nil {
+				return r, s.failClose(ctx, ref, err)
+			}
+			s.mu.Lock()
+			settled := openingSettled(pending)
+			released := pending.released
+			s.mu.Unlock()
+			if released {
+				closetrace.NativeReleased(ctx, true)
+			}
 			if !settled {
 				return r, s.failClose(ctx, ref, runtime.FailedPrecondition("original session responsibility remains unsettled"))
 			}
@@ -195,7 +193,7 @@ func (s *Service) closeSessionWithGuard(ctx context.Context, ref resource.Sessio
 		}
 	}
 
-	if guard == nil {
+	if guard == nil || adoptedPending {
 		if err := s.retryLaneHistory(ctx, l); err != nil {
 			return r, s.failClose(ctx, ref, err)
 		}
@@ -293,40 +291,69 @@ func (s *Service) closePendingTarget(ctx context.Context, run *runBinding, pendi
 // A pending opening can have accepted events before its delivery lane exists.
 // Register a closing lane and move that bounded prefix into it before releasing
 // the native target, so close-time facts still have their original owner.
-func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pending *opening, key string, r resource.Session) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	native := pending.native
-	if run.pending[key] != pending || native.SessionID != r.Status.SessionID || resource.ValidateSessionID(native.SessionID) != nil || !native.Source.SameRun(native.Source) {
-		return runtime.FailedPrecondition("original session responsibility remains unsettled")
-	}
-	if run.lanes[r.Status.SessionID] != nil {
-		return runtime.FailedPrecondition("original Session delivery owner changed")
-	}
-	if len(pending.events) > laneRetentionCapacity {
-		return runtime.Exhausted("pending Session delivery exceeds lane capacity")
-	}
-	for _, e := range pending.events {
-		route := e.Route()
-		if route.SessionID != native.SessionID || !native.Source.SameRun(route.Source) {
-			return errors.New("pending event source mismatch")
+func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pending *opening, key string, r resource.Session) (*lane, error) {
+	for {
+		s.mu.Lock()
+		native := pending.native
+		if run.pending[key] != pending || native.SessionID != r.Status.SessionID || resource.ValidateSessionID(native.SessionID) != nil || !native.Source.SameRun(native.Source) {
+			s.mu.Unlock()
+			return nil, runtime.FailedPrecondition("original session responsibility remains unsettled")
 		}
+		if pending.hasFailedResumeBinding() && (r.Metadata.UID != pending.requested.Metadata.UID || r.Spec.RuntimeRef != run.runtimeName) {
+			s.mu.Unlock()
+			return nil, runtime.FailedPrecondition("original Session identity changed")
+		}
+		if run.lanes[native.SessionID] != nil {
+			s.mu.Unlock()
+			return nil, runtime.FailedPrecondition("original Session delivery owner changed")
+		}
+		l := run.retiredSessionLane(r)
+		facts, err := pending.closingFacts(run, l, r)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+		if len(facts) > laneRetentionCapacity {
+			s.mu.Unlock()
+			return nil, runtime.Exhausted("pending Session delivery exceeds lane capacity")
+		}
+		fresh := l == nil
+		if fresh {
+			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+		}
+		if len(facts) > cap(l.queue)-len(l.queue) {
+			// Keep the reader buffering while the old queue makes room.
+			pending.buffering = true
+			s.mu.Unlock()
+			if err := s.retryLaneHistory(ctx, l); err != nil {
+				return nil, err
+			}
+			if err := s.drainLane(ctx, l); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		// The same queue owns this Session's already accepted history. Append
+		// the verified prefix before the reader can route any newer facts.
+		l.source = native.Source.WithWork("")
+		l.closing = true
+		l.releasing = true
+		l.processExited = pending.processExited
+		l.nativeClosed = pending.released
+		l.err = errors.Join(l.err, pending.err)
+		for _, e := range facts {
+			l.queue <- delivery{item: e}
+		}
+		pending.events = nil
+		pending.buffering = false
+		run.lanes[native.SessionID] = l
+		delete(run.pending, key)
+		s.mu.Unlock()
+		if fresh {
+			go s.process(context.WithoutCancel(ctx), run, l)
+		}
+		return l, nil
 	}
-	// The reader bounds the opening prefix below the fresh lane's capacity.
-	// Install it and the exact binding together so newer facts cannot overtake it.
-	l := &lane{
-		session: r, source: native.Source.WithWork(""), queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{}),
-		closing: true, releasing: true, processExited: pending.processExited, nativeClosed: pending.released, err: pending.err,
-	}
-	for _, e := range pending.events {
-		l.queue <- delivery{item: e}
-	}
-	pending.events = nil
-	pending.buffering = false
-	run.lanes[r.Status.SessionID] = l
-	delete(run.pending, key)
-	go s.process(context.WithoutCancel(ctx), run, l)
-	return nil
 }
 
 func (s *Service) closeWithoutHandle(ctx context.Context, ref resource.SessionRef, r resource.Session, prior events.SessionState, allowOpening, allowClosing bool) (resource.Session, error) {
@@ -396,8 +423,12 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 	finish := closetrace.Start(ctx, "history_load_cleanup")
 	defer func() { finish(err) }()
 	s.mu.Lock()
+	loadOwnsBinding := h.source == l.source
 	processExited := l.processExited
 	s.mu.Unlock()
+	if !loadOwnsBinding {
+		return false, nil
+	}
 	if processExited {
 		s.failLoad(ctx, run, l, "failed", runtime.FailedPrecondition("native process exited during history load"))
 	} else {
@@ -427,7 +458,7 @@ func (s *Service) closeHistoryLoad(ctx context.Context, run *runBinding, l *lane
 		if !retryCleanup && !processExited {
 			return false, cleanupErr
 		}
-		if err := run.driver.CancelHistoryLoad(ctx, l.session.Status.SessionID, h.id); err != nil {
+		if err := s.cancelBoundHistoryLoad(ctx, run, l); err != nil {
 			return false, err
 		}
 		h.mu.Lock()

@@ -48,6 +48,12 @@ type SessionProcessLifecycle interface {
 	ReleaseExitedSession(context.Context, string, events.Source) (exited bool, err error)
 }
 
+// HistoryLoadProcessLifecycle retains exit evidence when load cleanup releases
+// the original process binding, including when cleanup is still incomplete.
+type HistoryLoadProcessLifecycle interface {
+	CancelHistoryLoadWithExit(context.Context, string, string) (exited bool, err error)
+}
+
 func ExitedRuntimeProcess(ctx context.Context, driver Driver) agent.LocalProcess {
 	owner, ok := driver.(agent.LocalProcessOwner)
 	if !ok {

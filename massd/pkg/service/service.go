@@ -935,11 +935,11 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		}
 		oldSource := run.retired[route.Source.WithWork("")] == l
 		var started *events.LoadControl
-		if l.load != nil && !l.load.bound {
+		if l.load != nil && l.source == (events.Source{}) && l.load.source == (events.Source{}) {
 			p := e.Control
 			if p != nil && route.Source.SameRun(route.Source) && p.LoadID == l.load.id && (p.Phase == "started" || p.Phase == "failed" || p.Phase == "canceled") && route.Namespace == l.session.Metadata.Namespace && route.SessionName == l.session.Metadata.Name {
 				l.source = route.Source.WithWork("")
-				l.load.bound = true
+				l.load.source = l.source
 				s.bindContextLocked(run, l)
 				if p.Phase == "started" && p.Validate() == nil {
 					started = p

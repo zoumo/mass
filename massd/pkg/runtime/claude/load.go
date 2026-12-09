@@ -183,25 +183,30 @@ func (d *Driver) sendLoadControl(ctx context.Context, h *nativeLoad, id, phase s
 }
 
 func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error {
+	_, err := d.CancelHistoryLoadWithExit(ctx, id, loadID)
+	return err
+}
+
+func (d *Driver) CancelHistoryLoadWithExit(ctx context.Context, id, loadID string) (bool, error) {
 	d.mu.Lock()
 	h := d.loads[id]
 	d.mu.Unlock()
 	if h == nil || h.id != loadID {
-		return runtime.FailedPrecondition("original native load unavailable")
+		return false, runtime.FailedPrecondition("original native load unavailable")
 	}
 	h.cancel()
 	select {
 	case <-h.done:
 	case <-ctx.Done():
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	h.cleanup.Lock()
 	defer h.cleanup.Unlock()
 	if h.unknown {
-		return errors.New("native resume outcome unknown; original ownership retained")
+		return false, errors.New("native resume outcome unknown; original ownership retained")
 	}
 	if h.s == nil {
-		return nil
+		return false, nil
 	}
-	return runtime.CloseBoundSession(ctx, d, id, h.source)
+	return runtime.CloseBoundSessionWithExit(ctx, d, id, h.source)
 }

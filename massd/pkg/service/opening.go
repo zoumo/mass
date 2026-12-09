@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
@@ -181,15 +182,21 @@ func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *
 
 // Stop owns the drained admission gate. Move a proven failed resume to its
 // closing delivery lane before releasing the native binding or draining stop.
-func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding, op *opening, observer runtime.SessionProcessLifecycle) error {
+func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding, op *opening, runtimeExited bool) (bool, error) {
 	key := addressKey(op.address)
 	s.mu.Lock()
 	native := op.native
-	exited := op.processExited
-	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && !op.released && run.lanes[native.SessionID] == nil
+	exited := runtimeExited || op.processExited
+	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[native.SessionID] == nil
 	s.mu.Unlock()
-	if !eligible || !exited && !sessionExitKnown(ctx, observer, native) {
-		return nil
+	if !eligible {
+		return false, nil
+	}
+	if !exited {
+		observer, ok := run.driver.(runtime.SessionProcessLifecycle)
+		if !ok || !sessionExitKnown(ctx, observer, native) {
+			return false, nil
+		}
 	}
 
 	s.mu.Lock()
@@ -197,18 +204,46 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	s.mu.Unlock()
 	current, err := s.GetSession(resource.SessionRef{SessionID: native.SessionID})
 	if err != nil {
-		return err
+		return false, err
 	}
-	if current.Metadata.UID != op.requested.Metadata.UID || current.Spec.RuntimeRef != run.runtimeName {
-		return runtime.FailedPrecondition("original Session identity changed during stop")
-	}
-	return s.settlePendingEvents(ctx, run, op, key, current)
+	_, err = s.settlePendingEvents(ctx, run, op, key, current)
+	return err == nil, err
 }
 
 func (o *opening) hasFailedResumeBinding() bool {
 	native := o.native
 	return o.restoring && o.operationErr != nil && native.SessionID == o.requested.Status.SessionID &&
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
+}
+
+func (run *runBinding) retiredSessionLane(r resource.Session) *lane {
+	for _, previous := range run.retired {
+		if previous.session.Status.SessionID == r.Status.SessionID && previous.session.Metadata.UID == r.Metadata.UID {
+			return previous
+		}
+	}
+	return nil
+}
+
+// Keep the admitted order for verified sources. An unrelated source cannot
+// poison a failed resume, but inconsistent routing from its own source stays
+// unresolved. A known retired source must still use its original owner's queue.
+func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Session) ([]events.StreamItem, error) {
+	facts := make([]events.StreamItem, 0, len(o.events))
+	failedResume := o.hasFailedResumeBinding()
+	for _, e := range o.events {
+		route := e.Route()
+		current := o.native.Source.SameRun(route.Source)
+		retired := run.retired[route.Source.WithWork("")]
+		matches := route.SessionID == r.Status.SessionID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
+		switch {
+		case current && matches, !current && matches && retired != nil && retired == previous:
+			facts = append(facts, e)
+		case current, !failedResume, matches && retired != nil && retired.session.Metadata.UID == r.Metadata.UID:
+			return nil, errors.New("pending event source mismatch")
+		}
+	}
+	return facts, nil
 }
 
 // A restoring Session keeps all arriving sources in its original bounded buffer
