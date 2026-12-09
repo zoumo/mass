@@ -360,6 +360,12 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 				return r, err
 			}
 		}
+	} else if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
+		for _, op := range pending {
+			if err := s.adoptExitedResumeForStop(ctx, run, op, observer); err != nil {
+				return r, err
+			}
+		}
 	}
 	s.mu.Lock()
 	retained := run.blocked
@@ -399,13 +405,17 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 			return r, err
 		}
 		if !l.nativeClosed {
-			if err := s.closeForStop(ctx, run, id, l.source); err != nil {
-				s.mu.Lock()
+			exited, err := s.closeForStop(ctx, run, id, l.source)
+			s.mu.Lock()
+			l.processExited = l.processExited || exited
+			l.nativeClosed = err == nil
+			if err != nil {
 				l.releasing = l.processExited
-				s.mu.Unlock()
+			}
+			s.mu.Unlock()
+			if err != nil {
 				return r, err
 			}
-			l.nativeClosed = true
 		}
 		if err := s.drainLane(ctx, l); err != nil {
 			return r, err
@@ -763,9 +773,10 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		released := errors.Is(err, runtime.ErrResourcesReleased)
 		observer, _ := run.driver.(runtime.SessionProcessLifecycle)
 		watchExit := observer != nil && native.SessionID == r.Status.SessionID && native.Source.SameRun(native.Source)
+		exitKnown := watchExit && sessionExitKnown(ctx, observer, native)
 		if native.SessionID != "" {
 			released = false
-			if !watchExit || !sessionExitKnown(ctx, observer, native) {
+			if !exitKnown {
 				cleanup := run.driver.CloseSession(context.WithoutCancel(ctx), native.SessionID)
 				released = cleanup == nil
 				err = errors.Join(err, cleanup)
@@ -777,6 +788,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		s.mu.Lock()
 		op.native = native
 		op.released = released
+		op.processExited = exitKnown
 		op.operationErr = err
 		buffered := len(op.events) != 0
 		s.mu.Unlock()
@@ -1117,42 +1129,40 @@ func (s *Service) stopPublicationError(run *runBinding, lanes map[string]*lane, 
 	return nil
 }
 
-func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, source events.Source) error {
+func (s *Service) closeForStop(ctx context.Context, run *runBinding, id string, source events.Source) (exited bool, err error) {
 	// Manual close hands active work directly to SDK close. Stop additionally
 	// cancels and waits for work to settle so final facts precede release.
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		if runtime.ExitedRuntimeProcess(ctx, run.driver) != nil {
-			return run.driver.CloseSession(ctx, id)
+			return false, run.driver.CloseSession(ctx, id)
 		}
 		process, supportsExit := run.driver.(runtime.SessionProcessLifecycle)
 		if supportsExit {
 			if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
-				return err
+				return true, err
 			}
 		}
 		receipt, err := run.driver.Cancel(ctx, id)
 		if err != nil || receipt.Result == "noActiveWork" {
-			if supportsExit {
-				if exited, releaseErr := process.ReleaseExitedSession(ctx, id, source); exited {
-					return releaseErr
-				}
+			exited, closeErr := runtime.CloseBoundSessionWithExit(ctx, run.driver, id, source)
+			if exited {
+				return true, closeErr
 			}
-			closeErr := runtime.CloseBoundSession(ctx, run.driver, id, source)
 			// A terminal session failure can outlive its resources. The driver
 			// supplies release proof only after draining its accepted events.
 			if errors.Is(closeErr, runtime.ErrResourcesReleased) {
-				return nil
+				return false, nil
 			}
 			if err != nil && !errors.Is(err, runtime.ErrFailedPrecondition) && runtime.ExitedRuntimeProcess(ctx, run.driver) == nil {
-				return errors.Join(err, closeErr)
+				return false, errors.Join(err, closeErr)
 			}
-			return closeErr
+			return false, closeErr
 		}
 		select {
 		case <-ctx.Done():
-			return fmtUnknown(ctx.Err())
+			return false, fmtUnknown(ctx.Err())
 		case <-ticker.C:
 		}
 	}
