@@ -1,0 +1,20 @@
+massd/internal/closetrace/stage.go
+  h_23989114018fcb 44
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 547-552,554
+massd/pkg/runtime/claude/lifecycle_test.go
+  h_23989114018fcb 158,167-169,178-189,202,205-207,223,226-227,243-244,246-248,253,257,264,266-273,275-276,278,282,292
+massd/tests/componentintegration/service/telemetry_test.go
+  h_23989114018fcb 7,10,324-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1d7bf47f932bacd76aeaab3e563b015f9c999686",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
