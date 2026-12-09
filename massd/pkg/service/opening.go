@@ -186,7 +186,7 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	key := addressKey(op.address)
 	s.mu.Lock()
 	native := op.native
-	exited := runtimeExited || op.processExited
+	exited := runtimeExited || run.processExited || op.processExited
 	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[native.SessionID] == nil
 	s.mu.Unlock()
 	if !eligible {
@@ -228,14 +228,24 @@ func (run *runBinding) retiredSessionLane(r resource.Session) *lane {
 // Keep the admitted order for verified sources. An unrelated source cannot
 // poison a failed resume, but inconsistent routing from its own source stays
 // unresolved. A known retired source must still use its original owner's queue.
-func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Session) ([]events.StreamItem, error) {
-	facts := make([]events.StreamItem, 0, len(o.events))
+func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
+	count := len(o.events)
+	if retained != nil {
+		count++
+	}
+	facts := make([]events.StreamItem, 0, count)
 	failedResume := o.hasFailedResumeBinding()
-	for _, e := range o.events {
+	for i := range count {
+		var e events.StreamItem
+		if i < len(o.events) {
+			e = o.events[i]
+		} else {
+			e = retained.entry.item
+		}
 		route := e.Route()
 		current := o.native.Source.SameRun(route.Source)
 		retired := run.retired[route.Source.WithWork("")]
-		matches := route.SessionID == r.Status.SessionID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
+		matches := sessionRouteMatches(route, r)
 		switch {
 		case current && matches, !current && matches && retired != nil && retired == previous:
 			facts = append(facts, e)
@@ -246,13 +256,21 @@ func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Sessi
 	return facts, nil
 }
 
+func sessionRouteMatches(route events.StreamRoute, r resource.Session) bool {
+	return route.SessionID == r.Status.SessionID && route.Namespace == r.Metadata.Namespace && route.SessionName == r.Metadata.Name
+}
+
 // A restoring Session keeps all arriving sources in its original bounded buffer
 // until the buffered prefix has entered the one delivery queue. Never wait for
 // queue capacity while holding the Service mutex: its consumer also needs it.
 func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op *opening) error {
 	for {
 		s.mu.Lock()
-		if len(op.events) == 0 {
+		retained := run.blocked
+		if retained != nil && retained.opening != op {
+			retained = nil
+		}
+		if len(op.events) == 0 && retained == nil {
 			op.buffering = false
 			err := op.err
 			if err != nil {
@@ -263,11 +281,16 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 		}
 		batch := op.events
 		op.events = nil
+		// Only the last batch handed over after a reader pause can restart
+		// the reader. Keep the trailing fact after the buffered prefix.
+		if retained != nil {
+			batch = append(batch, retained.entry.item)
+		}
 		s.mu.Unlock()
 		for i, e := range batch {
 			s.mu.Lock()
-			source := e.Route().Source
-			valid := l.source.SameRun(source) || run.retired[source.WithWork("")] == l
+			route := e.Route()
+			valid := sessionRouteMatches(route, l.session) && (l.source.SameRun(route.Source) || run.retired[route.Source.WithWork("")] == l)
 			var entry delivery
 			if valid {
 				entry = s.admitDeliveryLocked(l, e)
@@ -285,12 +308,25 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 			}
 			if err != nil {
 				s.mu.Lock()
-				op.events = append(batch[i:], op.events...)
+				end := len(batch)
+				if retained != nil {
+					end-- // The paused fact is still held by run.blocked.
+				}
+				op.events = append(batch[i:end], op.events...)
 				op.err = err
 				l.err = errors.Join(l.err, err)
 				s.mu.Unlock()
 				return err
 			}
+		}
+		if retained != nil {
+			s.mu.Lock()
+			op.buffering = false
+			s.restartReaderLocked(ctx, run, retained)
+			err := op.err
+			l.err = errors.Join(l.err, err)
+			s.mu.Unlock()
+			return err
 		}
 	}
 }
