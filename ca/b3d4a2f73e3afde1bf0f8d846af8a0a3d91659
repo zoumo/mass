@@ -1,0 +1,60 @@
+cmd/massd/main.go
+  s_92bcecfc528cac::t_f0d01ce4420a02 22,122-130,134
+internal/perfmetrics/metrics.go
+  s_92bcecfc528cac::t_6892893e96bbec 1-251
+internal/perfmetrics/socket.go
+  s_92bcecfc528cac::t_f425f90f00819d 1-70
+massd/docs/performance.md
+  s_92bcecfc528cac::t_5e7ee182c89715 46-78
+massd/instance.go
+  s_92bcecfc528cac::t_55f165a1f89df4 15,43,89,94
+massd/pkg/eventstore/file/append_recovery_test.go
+  s_92bcecfc528cac::t_923ad2814bbf60 92-117
+massd/pkg/eventstore/file/file.go
+  s_92bcecfc528cac::t_598c5b9c2267bc 44-54
+massd/pkg/eventstore/file/history.go
+  s_92bcecfc528cac::t_c141e0c6895e24 203,227-229,237
+massd/pkg/eventstore/file/live_recovery.go
+  s_92bcecfc528cac::t_8eeaeb55a17b5c 23-30,68-72
+massd/pkg/service/history_retry_test.go
+  s_92bcecfc528cac::t_1717e8a4b80fa2 40,58
+massd/pkg/service/idle.go
+  s_92bcecfc528cac::t_14352ae84f68ea 10,42
+massd/pkg/service/service.go
+  s_92bcecfc528cac::t_eda083224e0b12 22,855,987-988,1002,1033,1045,1106,1265,1299,1381,1390-1393,1395-1403
+massd/pkg/service/telemetry.go
+  s_92bcecfc528cac::t_25ada8f78b9b00 11,15,22-27,31-32,34,36-73,76-104
+massd/tests/componentintegration/service/telemetry_test.go
+  s_92bcecfc528cac::t_07bba6f131e8d4 12,161-197,251-257
+massd/tests/performance/main.go
+  s_92bcecfc528cac::t_ea4332c40d20c1 40,64,104,114,125-126,146-149
+massd/tests/performance/measure.go
+  s_92bcecfc528cac::t_f82762c518d798 168-171,202
+massd/tests/performance/peer.go
+  s_92bcecfc528cac::t_5bf36c01afe77e 25,33-39,68,81-84,94-101,207,234,237,244,249
+massd/tests/performance/run.go
+  s_92bcecfc528cac::t_a9357990ce1fb2 11,19,30-35,53,57-67,73,77-84,88-93,150-153,183-191,195-203,303-307,349-356,358-359,367,377-378,390,413-422,426-432,437-440,444,452-454,490-503,507-549,554-558,565,573,575,578,581,584,587,589-594,596,598-607,613-614,616-633,636-639,642-643,649-652,663-664,667-669,673,683-686,694-696,705,711-713,724
+massd/tests/performance/session_metrics.go
+  s_92bcecfc528cac::t_590e970586d70e 1-423
+massd/tests/performance/session_metrics_test.go
+  s_92bcecfc528cac::t_5b77c2ab2709ef 1-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cab3d4a2f73e3afde1bf0f8d846af8a0a3d91659",
+  "prompts": {},
+  "sessions": {
+    "s_92bcecfc528cac": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25a98-42a1-7ff0-8eb0-bc83c8ae4f23",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9d1b5dfb497604": 15
+  }
+}
