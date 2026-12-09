@@ -57,6 +57,8 @@ type nativeSubmitPeer struct {
 	resumeIdle     sync.Map
 	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
+
+	autoCompleteInputs atomic.Bool
 }
 
 type nativeOpenGate struct {
@@ -322,11 +324,13 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 	case <-p.done:
 		return
 	}
-	var result nativeSubmitAnswer
-	select {
-	case result = <-call.answer:
-	case <-p.done:
-		return
+	result := nativeSubmitAnswer{complete: p.autoCompleteInputs.Load()}
+	if !result.complete {
+		select {
+		case result = <-call.answer:
+		case <-p.done:
+			return
+		}
 	}
 	switch {
 	case result.code != 0:
