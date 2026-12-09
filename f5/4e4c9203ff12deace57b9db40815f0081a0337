@@ -1,0 +1,20 @@
+massd/internal/streamend/state.go
+  h_23989114018fcb 1-41
+massd/pkg/events/stream.go
+  h_23989114018fcb 10-11,73-74,79,163,202
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 12,188-192
+massd/tests/componentintegration/service/overload_test.go
+  h_23989114018fcb 8-9,17,41-57,66-70,77-80,84,86-106,183-187,254-256,306-310,316-322,393-404,411-415,419-425,483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f54e4c9203ff12deace57b9db40815f0081a0337",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
