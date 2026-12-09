@@ -1,0 +1,16 @@
+superagent/triggers/dws/run.go
+  h_23989114018fcb 295,337-340,391
+superagent/triggers/tests/componentintegration/dws/dws_queue_process_test.go
+  h_23989114018fcb 7,25-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1677eb12f1baf23b21a0ec0cb8807aa52703aae6",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
