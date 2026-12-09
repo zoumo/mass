@@ -1,0 +1,73 @@
+massd/instance.go
+  s_14c9cc32a3329d::t_b1d1a1c76393b1 87
+massd/pkg/events/stream.go
+  s_14c9cc32a3329d::t_b1d1a1c76393b1 9,71-76,93,97-100,104,152-156,210-212
+massd/tests/performance/stream_history_test.go
+  s_14c9cc32a3329d::t_2006e81659a6f6 1-48
+massd/tests/performance/stream_plan.go
+  s_14c9cc32a3329d::t_5da0f3a7f55f02 17,91
+  s_14c9cc32a3329d::t_7f0f560e245541 28
+  s_14c9cc32a3329d::t_5b502af63598b7 1-3,5-15,18-20,25-27,29-31,33,35-36,44-58,60-64,67-68,70,72-80,85-88,90,92-96,98-126,129,134-157
+  s_14c9cc32a3329d::t_a742d08838fe0d 16,83
+  s_14c9cc32a3329d::t_ef18c4e4c99e63 65-66,69,71,81-82,84,89,127-128
+  s_14c9cc32a3329d::t_b8a93015f547b2 4,37-43,59,97,130-133
+  s_14c9cc32a3329d::t_f544cb3e0effad 21-24,32,34
+massd/tests/performance/peer.go
+  s_14c9cc32a3329d::t_b8a93015f547b2 261-267,272-273,276
+  s_14c9cc32a3329d::t_37c68c3e1f2dec 94-96
+  s_14c9cc32a3329d::t_5da0f3a7f55f02 28
+  s_14c9cc32a3329d::t_54c42c34b21a38 31-32
+  s_14c9cc32a3329d::t_5b502af63598b7 43-44,46-47
+  s_14c9cc32a3329d::t_a742d08838fe0d 21-27
+  s_14c9cc32a3329d::t_ef18c4e4c99e63 45
+massd/pkg/runtime/claude/driver.go
+  s_14c9cc32a3329d::t_b1d1a1c76393b1 16,24,55,84-88,94,131,449,453-455
+  s_14c9cc32a3329d::t_f544cb3e0effad 52-54,90-93,95-97,128-130
+  s_14c9cc32a3329d::t_ff6ff4d7ef1dde 456
+internal/perfmetrics/metrics.go
+  s_14c9cc32a3329d::t_b1d1a1c76393b1 134-148,150-151,158,196-217,286-290
+  s_14c9cc32a3329d::t_f544cb3e0effad 149
+massd/tests/performance/stream_history.go
+  s_14c9cc32a3329d::t_ef18c4e4c99e63 70-72
+  s_14c9cc32a3329d::t_f544cb3e0effad 28-33,233,235,237,380
+  s_14c9cc32a3329d::t_5da0f3a7f55f02 67-69,157-159
+  s_14c9cc32a3329d::t_2006e81659a6f6 218-220,223-225
+  s_14c9cc32a3329d::t_7f0f560e245541 1-27,34-66,73-156,160-217,221-222,226-232,234,236,238-379,381-396
+massd/tests/performance/main.go
+  s_14c9cc32a3329d::t_5da0f3a7f55f02 33,116,171-173,175-177
+  s_14c9cc32a3329d::t_37c68c3e1f2dec 71-76,114-115,158-170,178
+  s_14c9cc32a3329d::t_a742d08838fe0d 29-32,34-47
+  s_14c9cc32a3329d::t_54c42c34b21a38 174
+massd/tests/performance/run.go
+  s_14c9cc32a3329d::t_342cd10413e1af 239-240,638-639
+  s_14c9cc32a3329d::t_5da0f3a7f55f02 392-394
+  s_14c9cc32a3329d::t_37c68c3e1f2dec 36,55,66,91-101,177,231-238,242-251,253,257,261,264,266,285-292,322,349-351,391,398,413-417,482-484,635-637,640-641
+massd/tests/performance/claude_peer.go
+  s_14c9cc32a3329d::t_b8a93015f547b2 1-57,62-79,83-142
+  s_14c9cc32a3329d::t_342cd10413e1af 80-82
+  s_14c9cc32a3329d::t_54c42c34b21a38 58-61
+massd/docs/performance.md
+  s_14c9cc32a3329d::t_2006e81659a6f6 79-119
+massd/tests/performance/measure.go
+  s_14c9cc32a3329d::t_b85b60ee6a652e 177
+  s_14c9cc32a3329d::t_ef18c4e4c99e63 212
+  s_14c9cc32a3329d::t_b8a93015f547b2 172-176,178,210-211,213
+massd/pkg/service/service.go
+  s_14c9cc32a3329d::t_37c68c3e1f2dec 125,944-947,952-954,1031-1033
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "865b2798726a03b32c0f59b4c7b41603824415ca",
+  "prompts": {},
+  "sessions": {
+    "s_14c9cc32a3329d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ad4-4916-7250-ba0a-e6773fc13a7b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
