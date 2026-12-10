@@ -668,10 +668,15 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
 		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("unresolved history load cannot be resumed or reimported")
 	}
-	q := store.HistoryQuery{}
+	q := store.HistoryQuery{Limit: 100}
 	for {
 		page, e := s.history.ListHistory(r.Status.SessionID, q)
 		if e != nil {
+			failure, ok := errors.AsType[*runtime.OperationError](e)
+			if ok && failure.Code == "resource_exhausted" && failure.Reason == "history_page_capacity" && q.Limit > 1 {
+				q.Limit /= 2
+				continue
+			}
 			return resource.SessionResumed{Session: r}, e
 		}
 		for _, event := range page.Events {

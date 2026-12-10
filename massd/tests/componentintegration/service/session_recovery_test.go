@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -113,10 +114,18 @@ func (f recoveryFactory) New(string, runtime.Config) (runtime.Driver, error) { r
 
 type recoveryHistory struct {
 	service.EventStore
+	read    func(string, store.HistoryQuery) (store.HistoryPage, error)
 	blocked atomic.Bool
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
+}
+
+func (h *recoveryHistory) ListHistory(id string, query store.HistoryQuery) (store.HistoryPage, error) {
+	if h.read != nil {
+		return h.read(id, query)
+	}
+	return h.EventStore.ListHistory(id, query)
 }
 
 func (h *recoveryHistory) Append(id string, records []events.SessionEvent) (*string, error) {
@@ -246,6 +255,129 @@ func (s *RecoverySuite) TestSlowCloseDoesNotBlockAnotherSessionsLifecycle() {
 	s.Require().NoError(<-done)
 }
 func TestRecoverySuite(t *testing.T) { suite.Run(t, new(RecoverySuite)) }
+
+func (s *RecoverySuite) TestResumeValidatesEveryHistoryPage() {
+	capacity := &runtime.OperationError{Code: "resource_exhausted", Reason: "history_page_capacity"}
+	for _, test := range []struct {
+		name        string
+		pageError   error
+		fitsAtOne   bool
+		corruptTail bool
+	}{
+		{name: "ordinary pages"},
+		{name: "corrupt final page", corruptTail: true},
+		{name: "page fits after shrinking", pageError: capacity, fitsAtOne: true},
+		{name: "corrupt final page after shrinking", pageError: capacity, fitsAtOne: true, corruptTail: true},
+		{name: "single event still exceeds capacity", pageError: capacity},
+		{name: "other capacity error", pageError: &runtime.OperationError{Code: "resource_exhausted", Reason: "other"}},
+		{name: "other error code", pageError: &runtime.OperationError{Code: "unavailable", Reason: "history_page_capacity"}},
+	} {
+		s.Run(test.name, func() {
+			ctx := s.T().Context()
+			id := uuid.NewString()
+			ref := resource.SessionRef{SessionID: id}
+			original, err := s.meta.CreateSession(resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: id},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+				Status:   resource.SessionStatus{SessionID: id, State: "offline"},
+			})
+			s.Require().NoError(err)
+			first, middle, tail := s.historyFact(id, "first"), s.historyFact(id, "middle"), s.historyFact(id, "tail")
+			firstRead, tailRead, resumed := false, false, false
+			var limits []int
+			s.T().Cleanup(func() { s.history.read, s.d.onResume = nil, nil })
+			s.history.read = func(sessionID string, query store.HistoryQuery) (store.HistoryPage, error) {
+				s.Require().Equal(id, sessionID)
+				switch query.After {
+				case "":
+					s.Require().False(firstRead, "restarted from the beginning")
+					firstRead = true
+					return store.HistoryPage{Events: []events.SessionEvent{first}, Next: "middle"}, nil
+				case "middle":
+					if len(limits) > 0 {
+						s.Require().Positive(query.Limit)
+						s.Require().Less(query.Limit, limits[len(limits)-1])
+					}
+					limits = append(limits, query.Limit)
+					if test.pageError != nil && (!test.fitsAtOne || query.Limit != 1) {
+						return store.HistoryPage{}, test.pageError
+					}
+					return store.HistoryPage{Events: []events.SessionEvent{middle}, Next: "tail"}, nil
+				case "tail":
+					tailRead = true
+					if test.corruptTail {
+						tail.SessionID = "different"
+					}
+					return store.HistoryPage{Events: []events.SessionEvent{tail}}, nil
+				default:
+					s.T().Fatalf("unexpected cursor %q", query.After)
+					return store.HistoryPage{}, nil
+				}
+			}
+			s.d.onResume = func() error { resumed = true; return nil }
+			got, err := s.svc.ResumeSession(ctx, ref)
+			if test.pageError == nil || test.fitsAtOne {
+				s.Require().True(tailRead)
+				s.Equal(!test.corruptTail, resumed)
+				if test.corruptTail {
+					s.Require().EqualError(err, "invalid committed history identity")
+				} else {
+					s.Require().NoError(err)
+					s.Equal(original.Metadata.UID, got.Metadata.UID)
+				}
+				return
+			}
+			s.Require().ErrorIs(err, test.pageError)
+			s.False(resumed)
+			s.False(tailRead)
+			s.Require().NotEmpty(limits)
+			if errors.Is(test.pageError, capacity) {
+				s.Equal(1, limits[len(limits)-1])
+			} else {
+				s.Len(limits, 1)
+			}
+		})
+	}
+}
+
+func (s *RecoverySuite) TestResumeLargeCommittedHistory() {
+	ctx := s.T().Context()
+	ref := resource.SessionRef{SessionID: "fast"}
+	offline, err := s.svc.CloseSession(ctx, ref)
+	s.Require().NoError(err)
+	payload := strings.Repeat("x", 512<<10)
+	batch := make([]events.SessionEvent, 65)
+	for index := range batch {
+		batch[index] = s.historyFact(ref.SessionID, payload)
+	}
+	_, err = s.history.Append(ref.SessionID, batch)
+	s.Require().NoError(err)
+
+	_, err = s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	var failure *runtime.OperationError
+	s.Require().ErrorAs(err, &failure)
+	s.Equal("resource_exhausted", failure.Code)
+	s.Equal("history_page_capacity", failure.Reason)
+	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: 10})
+	s.Require().NoError(err)
+	s.Len(page.Events, 10)
+	s.NotEmpty(page.Next)
+
+	resumed, err := s.svc.ResumeSession(ctx, ref)
+	s.Require().NoError(err)
+	s.Equal(offline.Metadata.UID, resumed.Metadata.UID)
+	s.NotEqual(offline.Status.State, resumed.Status.State)
+}
+
+func (s *RecoverySuite) historyFact(id, text string) events.SessionEvent {
+	s.T().Helper()
+	itemID := uuid.NewString()
+	fact, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), SessionID: id, Namespace: "one", SessionName: id, ItemID: itemID, Time: time.Now().UTC(),
+	}, events.AgentMessage{MessageID: itemID, Content: []events.ContentBlock{events.Text(text)}}, events.NewSource())
+	s.Require().NoError(err)
+	return fact
+}
 
 func (s *RecoverySuite) TestCloseCallerCancellationOnlyEndsWait() {
 	ctx, cancel := context.WithCancel(context.Background())
