@@ -1,0 +1,16 @@
+massd/pkg/service/service.go
+  h_23989114018fcb 1545-1549
+massd/pkg/service/state_projection_test.go
+  h_23989114018fcb 32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fa61a3822dbb5ec59a14d4a66d31a796a4688ab7",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
