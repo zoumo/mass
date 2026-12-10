@@ -1,0 +1,20 @@
+massd/pkg/service/close.go
+  h_23989114018fcb 439
+massd/pkg/service/history_batch.go
+  h_23989114018fcb 1-77
+massd/pkg/service/history_batch_test.go
+  h_23989114018fcb 1-136
+massd/pkg/service/service.go
+  h_23989114018fcb 188,976,1049-1054,1068,1076-1094,1117-1120,1137,1377-1382,1397,1402,1416,1499-1503,1505-1506
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "482352cc6124aee73a4d8f75420c45458fef906f",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
