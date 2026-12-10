@@ -112,13 +112,15 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 
 func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 	for _, test := range []struct {
-		name       string
-		proven     bool
-		otherFault error
-		reclaim    bool
+		name            string
+		proven          bool
+		otherFault      error
+		faultAfterWrite bool
+		reclaim         bool
 	}{
 		{name: "recovered write", proven: true, reclaim: true},
 		{name: "other fault remains", proven: true, otherFault: errors.New("observation lost")},
+		{name: "joined fault remains", proven: true, otherFault: errors.New("observation lost"), faultAfterWrite: true},
 		{name: "no delivery proof"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -156,7 +158,7 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 			run := svc.runs["agent"]
 			owner := run.lanes[ref.SessionID]
 			svc.mu.Unlock()
-			if test.otherFault != nil {
+			if test.otherFault != nil && !test.faultAfterWrite {
 				svc.fail(owner, test.otherFault)
 			}
 			driver.tail = acceptedExitFact(t, ref.SessionID, "target", owner.source)
@@ -172,6 +174,11 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 			require.Same(t, owner, active)
 			require.ErrorIs(t, commitErr, writeErr)
 
+			if test.faultAfterWrite {
+				svc.mu.Lock()
+				owner.err = errors.Join(owner.err, test.otherFault)
+				svc.mu.Unlock()
+			}
 			writeFailing.Store(false)
 			closed, err := svc.CloseSession(ctx, ref)
 			require.NoError(t, err)

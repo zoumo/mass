@@ -1409,6 +1409,7 @@ func (s *Service) retireLane(run *runBinding, l *lane) bool {
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
 	delete(run.lanes, l.session.Status.SessionID)
+	//nolint:errorlint // A nested history failure cannot prove that it is the only fault.
 	_, historyFailureOnly := l.err.(*historyCommitFailure)
 	if l.source.SameRun(l.deliveryClosed) && l.load == nil && !l.overloaded &&
 		l.commitErr == nil && (l.err == nil || historyFailureOnly) {
