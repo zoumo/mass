@@ -1542,6 +1542,11 @@ func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
 		s.mu.Unlock()
 		return err
 	}
+	ref := owned.projection.ref
+	if e.Namespace != ref.Namespace || e.SessionName != ref.Name || e.SessionID != ref.SessionID {
+		s.mu.Unlock()
+		return errors.New("broadcast session mismatch")
+	}
 	owned.publishers++
 	s.mu.Unlock()
 	if err := owned.projection.Handle(e); err != nil {

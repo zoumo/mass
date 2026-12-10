@@ -29,6 +29,9 @@ func TestStateProjectionFollowsSessionReattachment(t *testing.T) {
 				select {
 				case event, ok := <-sub.Events():
 					require.True(t, ok)
+					require.Equal(t, "one", event.Namespace)
+					require.Equal(t, "demo", event.SessionName)
+					require.Equal(t, ref.SessionID, event.SessionID)
 					require.Equal(t, state, *event.Payload().(events.StateUpdate).State)
 					require.Equal(t, events.Source{}, event.Source())
 				case <-time.After(time.Second):
