@@ -1,0 +1,28 @@
+superagent/pkg/core/ent_store.go
+  h_23989114018fcb 8,145-156,158-180
+superagent/pkg/core/execution.go
+  h_23989114018fcb 232-233,265,269-270,273-274,281,288,293,297,327-328,349,446
+superagent/pkg/core/execution_test.go
+  h_23989114018fcb 265
+superagent/pkg/core/http_core_read_test.go
+  h_23989114018fcb 29
+superagent/pkg/core/internal_event_recovery.go
+  h_23989114018fcb 462
+superagent/pkg/core/redaction_test.go
+  h_23989114018fcb 1-339
+superagent/pkg/core/store.go
+  h_23989114018fcb 48,113-116,207,359
+superagent/pkg/core/work.go
+  h_23989114018fcb 441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1850c79443e0793930e86e2052548e2396c001f9",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
