@@ -26,6 +26,7 @@ func startCoreResourceFixture(t *testing.T) (*Server, *httptest.Server) {
 	store := &Store{
 		db: db, entities: newCoreEntClient(db),
 		hasTraceAssociations: true, telemetry: newCoreTelemetry(TelemetryOptions{}),
+		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
 	}
 	s := &Server{store: store}
 	httpServer := httptest.NewUnstartedServer(nil)

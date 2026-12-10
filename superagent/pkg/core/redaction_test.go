@@ -1,0 +1,339 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
+	"github.com/stretchr/testify/require"
+
+	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
+)
+
+type redactionQueryCounter struct {
+	dialect.Driver
+	queries             atomic.Uint64
+	fail                atomic.Bool
+	afterFirstRowsClose func()
+}
+
+func (counter *redactionQueryCounter) Query(ctx context.Context, query string, args, result any) error {
+	number := counter.queries.Add(1)
+	if counter.fail.Load() {
+		return errors.New("synthetic binding query failure")
+	}
+	err := counter.Driver.Query(ctx, query, args, result)
+	if err == nil && number == 1 && counter.afterFirstRowsClose != nil {
+		rows := result.(*entsql.Rows)
+		rows.ColumnScanner = redactionRows{rows.ColumnScanner, counter.afterFirstRowsClose}
+	}
+	return err
+}
+
+type redactionRows struct {
+	entsql.ColumnScanner
+	afterClose func()
+}
+
+func (rows redactionRows) Close() error {
+	err := rows.ColumnScanner.Close()
+	rows.afterClose()
+	return err
+}
+
+type redactionFrameRecorder struct{ *httptest.ResponseRecorder }
+
+func (redactionFrameRecorder) SetWriteDeadline(time.Time) error { return nil }
+
+func openRedactionStore(tb testing.TB) *Store {
+	tb.Helper()
+	config, err := LoadComposeConfig(filepath.Join(tb.TempDir(), "core.yaml"), strings.NewReader("{}"))
+	require.NoError(tb, err)
+	store, err := OpenStore(tb.Context(), config, TelemetryOptions{})
+	require.NoError(tb, err)
+	return store
+}
+
+func countRedactionQueries(store *Store) *redactionQueryCounter {
+	counter := &redactionQueryCounter{Driver: entsql.OpenDB(dialect.SQLite, store.db)}
+	store.entities = coreent.NewClient(coreent.Driver(counter))
+	return counter
+}
+
+func insertRedactionBinding(t *testing.T, store *Store, tx *sql.Tx, owner string) string {
+	t.Helper()
+	ctx := t.Context()
+	binding, err := store.createBinding(ctx, tx, "issue", owner, store.config.Sessions.Router.Workspace, now(), 1)
+	require.NoError(t, err)
+	var token string
+	require.NoError(t, tx.QueryRowContext(ctx, "SELECT token FROM session_bindings WHERE id=?", binding.ID).Scan(&token))
+	return token
+}
+
+func TestBindingRedactionOutputsAfterReopen(t *testing.T) {
+	ctx := t.Context()
+	store := openRedactionStore(t)
+	t.Cleanup(func() {
+		if store != nil {
+			require.NoError(t, store.Close())
+		}
+	})
+	config := store.config
+	const historicalToken = "historical:binding-fixture"
+	_, err := store.db.ExecContext(ctx, `
+INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
+VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}')`, historicalToken)
+	require.NoError(t, err)
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	currentToken := insertRedactionBinding(t, store, tx, "fixture-current")
+	require.NoError(t, tx.Commit())
+	err = store.Close()
+	store = nil
+	require.NoError(t, err)
+	store, err = OpenStore(ctx, config, TelemetryOptions{})
+	require.NoError(t, err)
+
+	const configuredToken = `configured\n"fixture"<`
+	server := &Server{store: store}
+	server.credentials.triggerToken = configuredToken
+	counter := countRedactionQueries(store)
+	text := strings.Join([]string{"kept", historicalToken, currentToken, configuredToken}, " ")
+	value := map[string]string{"text": text}
+	const expected = "kept [redacted] [redacted] [redacted]"
+
+	t.Run("ordinary JSON", func(t *testing.T) {
+		recorder := httptest.NewRecorder()
+		server.write(recorder, http.StatusOK, value)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		require.JSONEq(t, `{"text":"`+expected+`"}`, recorder.Body.String())
+	})
+	t.Run("MCP text and structured content", func(t *testing.T) {
+		result, err := makeMCPToolResult(value, nil)
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		server.write(recorder, http.StatusOK, mcpHTTPResponse{Result: result})
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var response struct {
+			Result struct {
+				Content           []struct{ Text string }
+				StructuredContent map[string]string
+			}
+		}
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &response))
+		require.Equal(t, expected, response.Result.StructuredContent["text"])
+		require.Len(t, response.Result.Content, 1)
+		require.JSONEq(t, `{"text":"`+expected+`"}`, response.Result.Content[0].Text)
+	})
+	t.Run("session frame", func(t *testing.T) {
+		recorder := redactionFrameRecorder{httptest.NewRecorder()}
+		frame := sessionPreviewFrame{Kind: "preview", Event: &sessionPreviewEvent{Text: text}}
+		require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), frame))
+		require.True(t, recorder.Flushed)
+		var got sessionPreviewFrame
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+		require.NotNil(t, got.Event)
+		require.Equal(t, expected, got.Event.Text)
+	})
+	require.EqualValues(t, 1, counter.queries.Load())
+}
+
+func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
+			ctx := t.Context()
+			store := openRedactionStore(t)
+			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			counter := countRedactionQueries(store)
+			server := &Server{store: store}
+			_, err := server.responseJSON(ctx, "warm")
+			require.NoError(t, err)
+
+			tx, err := store.db.BeginTx(ctx, nil)
+			require.NoError(t, err)
+			defer func() { _ = tx.Rollback() }()
+			token := insertRedactionBinding(t, store, tx, "fixture-concurrent")
+			waitCount := store.db.Stats().WaitCount
+			const renderers = 16
+			type result struct {
+				body string
+				err  error
+			}
+			results := make(chan result, renderers)
+			for range renderers {
+				go func() {
+					body, err := server.responseJSON(ctx, token)
+					results <- result{body, err}
+				}()
+			}
+			require.Eventually(t, func() bool { return store.db.Stats().WaitCount > waitCount }, 3*time.Second, time.Millisecond)
+			select {
+			case <-results:
+				t.Fatal("a renderer returned before the binding transaction resolved")
+			default:
+			}
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			body, err := server.responseJSON(canceled, token)
+			require.ErrorIs(t, err, context.Canceled)
+			require.Empty(t, body)
+			expected := token
+			if commit {
+				require.NoError(t, tx.Commit())
+				expected = "[redacted]"
+			} else {
+				require.NoError(t, tx.Rollback())
+			}
+			for range renderers {
+				select {
+				case got := <-results:
+					require.NoError(t, got.err)
+					require.Equal(t, `"`+expected+`"`, got.body)
+				case <-time.After(3 * time.Second):
+					t.Fatal("renderer did not finish after the transaction")
+				}
+			}
+			require.EqualValues(t, 2, counter.queries.Load())
+		})
+	}
+}
+
+func TestBindingRedactionRefreshCannotPublishOldRowsAsCurrent(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	counter := countRedactionQueries(store)
+	server := &Server{store: store}
+	readFinished, publish := make(chan struct{}), make(chan struct{})
+	allowPublish := sync.OnceFunc(func() { close(publish) })
+	defer allowPublish()
+	counter.afterFirstRowsClose = func() {
+		close(readFinished)
+		<-publish
+	}
+	firstRender := make(chan error, 1)
+	go func() {
+		_, err := server.responseJSON(ctx, "old snapshot")
+		firstRender <- err
+	}()
+	select {
+	case <-readFinished:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first render did not read the old snapshot")
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	token := insertRedactionBinding(t, store, tx, "fixture-after-read")
+	require.NoError(t, tx.Commit())
+	allowPublish()
+	select {
+	case err := <-firstRender:
+		require.NoError(t, err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("the first render did not publish")
+	}
+	body, err := server.responseJSON(ctx, token)
+	require.NoError(t, err)
+	require.Equal(t, `"[redacted]"`, body)
+	require.EqualValues(t, 2, counter.queries.Load())
+}
+
+func TestBindingRedactionRefreshFailureDoesNotUseStaleSnapshot(t *testing.T) {
+	ctx := t.Context()
+	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	counter := countRedactionQueries(store)
+	server := &Server{store: store}
+	_, err := server.responseJSON(ctx, "warm")
+	require.NoError(t, err)
+	tx, err := store.db.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	token := insertRedactionBinding(t, store, tx, "fixture-failed-refresh")
+	require.NoError(t, tx.Commit())
+
+	counter.fail.Store(true)
+	jsonResponse := httptest.NewRecorder()
+	server.write(jsonResponse, http.StatusOK, token)
+	require.Equal(t, http.StatusServiceUnavailable, jsonResponse.Code)
+	require.Equal(t, "response encoding failed\n", jsonResponse.Body.String())
+	frame := redactionFrameRecorder{httptest.NewRecorder()}
+	require.False(t, server.writeSessionFrame(ctx, frame, http.NewResponseController(frame), token))
+	require.Empty(t, frame.Body.String())
+	require.False(t, frame.Flushed)
+
+	counter.fail.Store(false)
+	body, err := server.responseJSON(ctx, token)
+	require.NoError(t, err)
+	require.Equal(t, `"[redacted]"`, body)
+	require.EqualValues(t, 4, counter.queries.Load())
+}
+
+func BenchmarkBindingRedaction(b *testing.B) {
+	for _, history := range []int{0, 10000} {
+		for _, parallel := range []bool{false, true} {
+			name := fmt.Sprintf("history-%d/json", history)
+			if parallel {
+				name = fmt.Sprintf("history-%d/parallel-session-frame", history)
+			}
+			b.Run(name, func(b *testing.B) {
+				store := openRedactionStore(b)
+				b.Cleanup(func() { require.NoError(b, store.Close()) })
+				ctx := b.Context()
+				_, err := store.db.ExecContext(ctx, `
+WITH RECURSIVE seed(value) AS (SELECT 0 UNION ALL SELECT value+1 FROM seed WHERE value<?)
+INSERT INTO session_bindings(id,role,owner_id,state,body,generation,created_at,token,spec)
+SELECT 'fixture-'||value,'ticket','fixture-'||value,'revoked','{}',1,
+       '2026-01-01',printf('cap_%032xkey_%032x',value,value),'{}'
+FROM seed WHERE value>0`, history)
+				require.NoError(b, err)
+				var bindings int
+				require.NoError(b, store.db.QueryRowContext(ctx, "SELECT count(*) FROM session_bindings").Scan(&bindings))
+				counter := countRedactionQueries(store)
+				server := &Server{store: store}
+				frame := sessionPreviewFrame{Kind: "preview", Event: &sessionPreviewEvent{
+					ID: "fixture-event", Text: strings.Repeat("ordinary content without credentials ", 16),
+				}}
+				b.ReportAllocs()
+				b.ResetTimer()
+				if parallel {
+					b.RunParallel(func(worker *testing.PB) {
+						for worker.Next() {
+							recorder := redactionFrameRecorder{httptest.NewRecorder()}
+							if !server.writeSessionFrame(ctx, recorder, http.NewResponseController(recorder), frame) {
+								b.Error("could not write session frame")
+								return
+							}
+						}
+					})
+				} else {
+					for range b.N {
+						_, err := server.responseJSON(ctx, frame)
+						if err != nil {
+							b.Fatal(err)
+						}
+					}
+				}
+				b.StopTimer()
+				queries := float64(counter.queries.Load()) / float64(b.N)
+				b.ReportMetric(queries, "queries/op")
+				b.ReportMetric(queries*float64(bindings), "rows/op")
+			})
+		}
+	}
+}
