@@ -1,0 +1,48 @@
+massd/pkg/client/websocket_subscription.go
+  h_23989114018fcb 58-66,111-115
+massd/pkg/events/broadcast.go
+  h_23989114018fcb 55-58,166-173,175,212-214
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 294-319
+massd/pkg/runtime/agentrelay/relay_test.go
+  h_23989114018fcb 12,20-60
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 525-535
+massd/pkg/runtime/codex/driver.go
+  h_23989114018fcb 489-499
+massd/pkg/service/chat_subscription_test.go
+  h_23989114018fcb 1-187
+massd/pkg/service/service.go
+  h_23989114018fcb 83,869-873,876,881,885-889,891-892
+massd/pkg/service/subscription.go
+  h_23989114018fcb 3-9,13-131
+massd/pkg/transport/rpc.go
+  h_23989114018fcb 326,336
+massd/pkg/transport/rpc_session_work_test.go
+  h_23989114018fcb 27-28,31,53,57,61-70,202
+massd/pkg/transport/rpc_subscriptions.go
+  h_23989114018fcb 23-40,66,157,165-174,256-266,272,293,300-321
+massd/pkg/transport/rpc_subscriptions_test.go
+  h_23989114018fcb 18,20,344-424
+superagent/internal/corefixture/routing_process.go
+  h_23989114018fcb 18,50,115,118-142,144,147-181
+superagent/pkg/core/session_chat.go
+  h_23989114018fcb 156-157,243,284-290
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  h_23989114018fcb 5,23,110-215
+superagent/tests/system/browserfixture/observer_browser_test.go
+  h_23989114018fcb 162,165-196
+superagent/web/tests/session-chat.spec.ts
+  h_23989114018fcb 2,87-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70a8a239e4a7aad83bfcf87d80082b4d0e27d639",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
