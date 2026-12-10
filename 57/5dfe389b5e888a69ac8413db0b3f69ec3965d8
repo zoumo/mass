@@ -1,0 +1,22 @@
+massd/pkg/service/observation_test.go
+  h_23989114018fcb 56,58,72-94
+massd/pkg/service/service.go
+  h_23989114018fcb 1547-1549,1566
+massd/pkg/service/state_handler.go
+  h_23989114018fcb 12,20,22,25,32-46,50-52,55-58,66,72,76,78-79,89-90,96,103,107,110,113-114,116,126-137
+massd/pkg/service/state_projection_test.go
+  h_23989114018fcb 1-59
+massd/tests/componentintegration/service/state_handler_test.go
+  h_23989114018fcb 31-50,122,171,184,187,190,192,199,201,214,226,230-231,238,245,247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "575dfe389b5e888a69ac8413db0b3f69ec3965d8",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
