@@ -81,7 +81,7 @@ tasks remain available for focused reruns.
 
 For the same browser revision as GitHub Actions, install Chromium from the
 locked Playwright version. Local runs default to installed Google Chrome.
-GitHub Actions uses Ubuntu 24.04 and adds `--with-deps` to install Chromium's
+GitHub Actions uses Ubuntu 26.04 and adds `--with-deps` to install Chromium's
 system dependencies during preparation.
 
 ```sh
