@@ -127,3 +127,39 @@ func TestBoundSessionReportsUnexpectedEOF(t *testing.T) {
 	require.Equal(t, "outcome_unknown", operation.Code)
 	require.Equal(t, "session_observation_eof", operation.Reason)
 }
+
+type exitedCore struct {
+	lifecycleProvider
+	exited     bool
+	releaseErr error
+}
+
+func (p *exitedCore) LocalProcess() (agent.LocalProcess, bool) { return p, true }
+func (p *exitedCore) WaitExit(ctx context.Context) (agent.ProcessExit, error) {
+	if p.exited {
+		return agent.ProcessExit{}, nil
+	}
+	<-ctx.Done()
+	return agent.ProcessExit{}, ctx.Err()
+}
+func (p *exitedCore) WaitRelease(context.Context) error { return p.releaseErr }
+
+func TestSharedProcessReleaseSettlesPreviouslyFailedClose(t *testing.T) {
+	core := &exitedCore{releaseErr: errors.New("release unconfirmed")}
+	driver := newDriver(recovery.Vault{}, options{}, core, nil)
+	driver.life = t.Context()
+	native := &eofSession{&closeResultSession{err: errors.New("native close failed")}}
+	session, err := driver.bindSession(native, runtime.Address{Namespace: "one", SessionName: "test"}, events.NewSource(), nil)
+	require.NoError(t, err)
+	<-session.relay.Done()
+	require.Error(t, driver.CloseSession(t.Context(), native.ID()))
+	require.Equal(t, 1, native.closes)
+	core.exited = true
+	require.ErrorIs(t, driver.CloseSession(t.Context(), native.ID()), core.releaseErr)
+	require.Error(t, driver.Stop(t.Context()))
+	core.releaseErr = nil
+	require.NoError(t, driver.CloseSession(t.Context(), native.ID()))
+	require.NoError(t, driver.Stop(t.Context()))
+	require.Equal(t, 1, native.closes)
+	require.Equal(t, 1, core.stops)
+}

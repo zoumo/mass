@@ -89,6 +89,7 @@ type session struct {
 	nativeReleased  bool
 	drainedCloseErr error // terminal Close result after event drain, guarded by Driver.mu
 	native          agent.Session
+	process         agent.LocalProcess
 	relay           *agentrelay.Relay
 	address         runtime.Address
 	source          events.Source
@@ -306,6 +307,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 
 	s := &session{
 		native:  native,
+		process: sessionLocalProcess(native),
 		address: address,
 		source:  events.NewSource(),
 	}
@@ -328,6 +330,11 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		d.mu.Unlock()
 	}
 	fail := func(cause error) (runtime.DriverSession, error) {
+		if resume != "" && initial != nil && s.process != nil && runtime.ProcessExitedUnexpectedly(ctx, s.process) {
+			// The Service still owns the failed resume and its accepted facts.
+			// Keep its original source available for process-exit settlement.
+			return runtime.DriverSession{SessionID: id, Source: s.source}, cause
+		}
 		if cleanup := s.arcClose(ctx); cleanup != nil {
 			return runtime.DriverSession{SessionID: id, Source: s.source}, errors.Join(cause, cleanup)
 		}
@@ -540,25 +547,7 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	if !s.nativeReleased {
 		return closeErr
 	}
-	if s.relay != nil {
-		finish = closetrace.Start(ctx, "claude_relay")
-		select {
-		case <-s.relay.Done():
-			relayErr := s.relay.Err()
-			result := "no_error_reported"
-			if relayErr != nil {
-				result = "error_reported"
-			}
-			finish(relayErr, released, attribute.String("relay_result", result))
-		case <-ctx.Done():
-			finish(ctx.Err(), released, attribute.String("relay_result", "unknown"))
-			return cmp.Or(closeErr, ctx.Err())
-		}
-	}
-	finish = closetrace.Start(ctx, "driver_route_ack")
-	err := d.pipe.Flush(ctx)
-	finish(err, released)
-	if err != nil {
+	if err := d.drainSession(ctx, s, false); err != nil {
 		return cmp.Or(closeErr, err)
 	}
 	d.mu.Lock()
@@ -574,6 +563,39 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		delete(d.sessions, id)
 	}
 	return nil
+}
+
+func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery bool) error {
+	released := attribute.Bool("native_released", true)
+	d.mu.Lock()
+	relay := s.relay
+	d.mu.Unlock()
+	if relay != nil {
+		finish := closetrace.Start(ctx, "claude_relay")
+		select {
+		case <-relay.Done():
+			relayErr := relay.Err()
+			result := "no_error_reported"
+			if relayErr != nil {
+				result = "error_reported"
+			}
+			finish(relayErr, released, attribute.String("relay_result", result))
+		case <-ctx.Done():
+			finish(ctx.Err(), released, attribute.String("relay_result", "unknown"))
+			return ctx.Err()
+		}
+		if requireDelivery {
+			if err := relay.DeliveryErr(); err != nil {
+				return err
+			}
+		} else if err := relay.ReplayDeliveryErr(); err != nil {
+			return err
+		}
+	}
+	finish := closetrace.Start(ctx, "driver_route_ack")
+	err := d.pipe.Flush(ctx)
+	finish(err, released)
+	return err
 }
 
 func (d *Driver) Stop(ctx context.Context) error {

@@ -298,6 +298,109 @@ func TestRelayUnexpectedEOFIsTerminal(t *testing.T) {
 	require.ErrorAs(t, relay.Err(), &operation)
 	require.Equal(t, "outcome_unknown", operation.Code)
 	require.Equal(t, "session_observation_eof", operation.Reason)
+	require.NoError(t, relay.DeliveryErr())
+}
+
+func TestRelaySettlesReplayHandoff(t *testing.T) {
+	completeErr := errors.New("resumed binding became unsettled")
+	for _, tc := range []struct {
+		name             string
+		cancelBeforeRead bool
+		cancelAtMarker   bool
+		cancelInComplete bool
+		completeErr      error
+		wantErr          error
+		wantDeliveryErr  error
+		wantOrder        []string
+	}{
+		{
+			name: "cancel before marker", cancelBeforeRead: true,
+			wantErr: context.Canceled, wantOrder: []string{"history"},
+		},
+		{
+			name: "cancel as marker arrives", cancelAtMarker: true,
+			wantErr: context.Canceled, wantDeliveryErr: context.Canceled, wantOrder: []string{"history"},
+		},
+		{
+			name: "complete rejected", completeErr: completeErr,
+			wantErr: completeErr, wantDeliveryErr: completeErr, wantOrder: []string{"history", "complete"},
+		},
+		{
+			name: "cancel during complete", cancelInComplete: true, completeErr: context.Canceled,
+			wantErr: context.Canceled, wantDeliveryErr: context.Canceled, wantOrder: []string{"history", "complete"},
+		},
+		{
+			name: "complete before observing cancellation", cancelInComplete: true,
+			wantOrder: []string{"history", "complete", "live"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			load, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			history := testEvent(t)
+			history.Replay = &agent.ReplaySource{NativeRecordID: "record", Native: json.RawMessage(`{}`)}
+			marker := testEvent(t)
+			marker.ItemID = ""
+			marker.Payload = agent.ReplayCompletedPayload{Verification: "test boundary"}
+			live := testEvent(t)
+			live.EventID = "11234567-89ab-4cde-8fab-0123456789ab"
+			stream := &fakeStream{events: []agent.Event{history, marker, live}}
+			next := eventStreamFunc(func(ctx context.Context) (agent.Event, error) {
+				if err := ctx.Err(); err != nil {
+					return agent.Event{}, err
+				}
+				event, err := stream.Next(ctx)
+				if tc.cancelAtMarker && err == nil && event.Type() == agent.EventReplayCompleted {
+					cancel()
+				}
+				return event, err
+			})
+			var order []string
+			relay, err := Start(t.Context(), Config{
+				Session: &fakeSession{stream: next},
+				Address: runtime.Address{Namespace: "one", SessionName: "demo"},
+				Source:  events.NewSource(),
+				Sink: func(ctx context.Context, event events.SessionEvent) error {
+					if event.Replay != nil {
+						order = append(order, "history")
+						if tc.cancelBeforeRead {
+							cancel()
+						}
+						return nil
+					}
+					order = append(order, "live")
+					return ctx.Err()
+				},
+				Replay: &ReplayConfig{
+					Context: load, LoadID: "load",
+					Complete: func(context.Context) error {
+						order = append(order, "complete")
+						if tc.cancelInComplete {
+							cancel()
+						}
+						return tc.completeErr
+					},
+				},
+			})
+			require.NoError(t, err)
+			select {
+			case <-relay.Done():
+			case <-time.After(time.Second):
+				t.Fatal("relay did not settle")
+			}
+			require.ErrorIs(t, relay.WaitReplay(), tc.wantErr)
+			require.ErrorIs(t, relay.Err(), tc.wantErr)
+			require.ErrorIs(t, relay.DeliveryErr(), tc.wantDeliveryErr)
+			require.ErrorIs(t, relay.ReplayDeliveryErr(), tc.wantDeliveryErr)
+			require.Equal(t, tc.wantOrder, order)
+		})
+	}
+}
+
+type eventStreamFunc func(context.Context) (agent.Event, error)
+
+func (next eventStreamFunc) Next(ctx context.Context) (agent.Event, error) {
+	return next(ctx)
 }
 
 func TestRelayCloseUnblocksSinkWithRelayContext(t *testing.T) {
@@ -537,4 +640,5 @@ func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 		t.Fatal("relay did not reject mismatched identity")
 	}
 	require.ErrorIs(t, relay.Err(), runtime.ErrFailedPrecondition)
+	require.ErrorIs(t, relay.DeliveryErr(), runtime.ErrFailedPrecondition)
 }

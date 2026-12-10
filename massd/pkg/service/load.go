@@ -26,8 +26,8 @@ type historyLoad struct {
 	id                string
 	status            resource.HistoryLoadStatus
 	complete          atomic.Bool
-	bound             bool // guarded by Service.mu; only the first legal marker binds the run
-	nativeTerminal    bool // guarded by historyLoad.mu
+	source            events.Source // guarded by Service.mu; only the first legal marker binds the run
+	nativeTerminal    bool          // guarded by historyLoad.mu
 	cleanupStarted    bool
 	cancel            context.CancelFunc
 	done              chan struct{}
@@ -36,7 +36,6 @@ type historyLoad struct {
 	cleanupStatusErr  error
 	capabilities      agent.Capabilities
 	effectiveTools    agent.EffectiveTools
-	deliveryFailed    chan struct{}
 	completionSettled chan struct{}
 }
 
@@ -111,7 +110,6 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 		id:                uuid.NewString(),
 		done:              make(chan struct{}),
 		cleanupDone:       make(chan struct{}),
-		deliveryFailed:    make(chan struct{}),
 		completionSettled: make(chan struct{}),
 	}
 	load.status = resource.HistoryLoadStatus{LoadID: load.id, Phase: "accepted"}
@@ -133,7 +131,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	load.span.SetAttributes(providerAttribute(run.provider))
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
-	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), retry: make(chan chan error), done: make(chan struct{})}
+	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[input.SessionID] = l
 	delete(run.pending, key)
@@ -184,6 +182,12 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 	if h == nil {
 		return
 	}
+	s.mu.Lock()
+	loadOwnsBinding := h.source == l.source
+	s.mu.Unlock()
+	if !loadOwnsBinding {
+		return
+	}
 	h.mu.Lock()
 	if h.complete.Load() {
 		h.mu.Unlock()
@@ -204,17 +208,17 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 			// The producer must finish registration before cancellation targets it.
 			// This also covers cancellation immediately after durable acceptance.
 			<-h.done
-			err := run.driver.CancelHistoryLoad(cleanupCtx, l.session.Status.SessionID, h.id)
+			err := s.cancelBoundHistoryLoad(cleanupCtx, run, l)
 			var deliveryErr error
 			if err == nil {
 				deliveryErr = s.drainLane(cleanupCtx, l)
 			}
 			h.mu.Lock()
-			defer h.mu.Unlock()
 			s.mu.Lock()
 			settled := l.commitErr == nil
 			s.mu.Unlock()
-			if err == nil && settled && deliveryErr == nil {
+			cleanupCompleted := err == nil && settled && deliveryErr == nil
+			if cleanupCompleted {
 				h.status.CleanupCompleted = true
 			}
 			h.cleanupErr = err
@@ -224,8 +228,48 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 				outcome = "outcome_unknown"
 			}
 			s.telemetry.finishLoad(h, run.provider, h.status.Error, outcome)
+			h.mu.Unlock()
 			close(h.cleanupDone)
+
+			if cleanupCompleted {
+				s.mu.Lock()
+				exited, source := l.processExited, h.source
+				s.mu.Unlock()
+				if exited {
+					// Cleanup may have removed the native binding before the
+					// watcher could find it. Reuse the guarded exit close.
+					s.releaseExitedSession(cleanupCtx, run, l, l.session.Status.SessionID, source)
+				}
+			}
 		}()
+	}
+}
+
+func (s *Service) cancelBoundHistoryLoad(ctx context.Context, run *runBinding, l *lane) error {
+	id, h := l.session.Status.SessionID, l.load
+	if driver, ok := run.driver.(runtime.HistoryLoadProcessLifecycle); ok {
+		exited, err := driver.CancelHistoryLoadWithExit(ctx, id, h.id)
+		if exited {
+			s.recordLoadExit(run, l)
+		}
+		return err
+	}
+	if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
+		s.mu.Lock()
+		source := h.source
+		s.mu.Unlock()
+		if source.SameRun(source) && sessionExitKnown(ctx, observer, runtime.DriverSession{SessionID: id, Source: source}) {
+			s.recordLoadExit(run, l)
+		}
+	}
+	return run.driver.CancelHistoryLoad(ctx, id, h.id)
+}
+
+func (s *Service) recordLoadExit(run *runBinding, l *lane) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run.lanes[l.session.Status.SessionID] == l && l.source == l.load.source {
+		l.processExited = true
 	}
 }
 
@@ -243,8 +287,9 @@ func (s *Service) CancelHistoryLoad(ctx context.Context, ref resource.SessionRef
 	if run != nil {
 		l = run.lanes[r.Status.SessionID]
 	}
+	current := l != nil && l.load != nil && l.load.source == l.source
 	s.mu.Unlock()
-	if id == "" || l == nil || l.load == nil || l.load.id != id {
+	if id == "" || !current || l.load.id != id {
 		return resource.HistoryLoadStatus{}, runtime.FailedPrecondition("original load unavailable")
 	}
 	h := l.load
@@ -301,7 +346,7 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			h.status.NativeCompleted = true
 			if h.status.Error == nil {
 				s.mu.Lock()
-				healthy := run.admissionError() == nil && l.err == nil && !l.closing && !run.stopping
+				healthy := run.admissionError() == nil && l.err == nil && !l.closing && !l.releasing && !run.stopping
 				s.mu.Unlock()
 				if !healthy {
 					err = runtime.FailedPrecondition("recovered binding unhealthy")

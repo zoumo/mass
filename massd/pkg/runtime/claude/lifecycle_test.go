@@ -22,6 +22,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
+	"github.com/zoumo/mass/massd/pkg/runtime/internal/recovery"
 )
 
 type lifecycleProvider struct {
@@ -72,6 +73,110 @@ type closeResultSession struct {
 }
 
 func (s *closeResultSession) Close(context.Context) error { s.closes++; return s.err }
+
+type exitedProcess struct{ released chan struct{} }
+
+func (p exitedProcess) WaitExit(context.Context) (agent.ProcessExit, error) {
+	return agent.ProcessExit{}, nil
+}
+
+func (p exitedProcess) WaitRelease(ctx context.Context) error {
+	select {
+	case <-p.released:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestReleaseExitedSessionWaitsForProofWithoutNativeClose(t *testing.T) {
+	process := exitedProcess{released: make(chan struct{})}
+	native := &closeResultSession{}
+	source := events.NewSource()
+	driver := &Driver{pipe: events.NewEventPipe(1), sessions: map[string]*session{
+		"native": {native: native, source: source, process: process},
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, runtime.CloseBoundSession(ctx, driver, "native", source))
+	require.Contains(t, driver.sessions, "native")
+	close(process.released)
+	require.NoError(t, runtime.CloseBoundSession(t.Context(), driver, "native", source))
+	require.NotContains(t, driver.sessions, "native")
+	require.Zero(t, native.closes)
+}
+
+type failedResumeProvider struct {
+	agent.Core
+	native agent.Session
+}
+
+func (p failedResumeProvider) Resume(context.Context, agent.ResumeOptions) (agent.Session, error) {
+	return p.native, nil
+}
+
+type exitedResumeSession struct {
+	closeResultSession
+	process exitedProcess
+}
+
+func (*exitedResumeSession) ID() string { return "native" }
+
+func (s *exitedResumeSession) LocalProcess() (agent.LocalProcess, bool) { return s.process, true }
+
+func (*exitedResumeSession) StartOrSteer(context.Context, agent.Input) (agent.InputReceipt, error) {
+	return agent.InputReceipt{}, &agent.Error{Code: agent.ErrorOutcomeUnknown, Reason: "input_failed"}
+}
+
+func TestClaudeFailedInputResumeRetainsExitedNativeSource(t *testing.T) {
+	native := &exitedResumeSession{process: exitedProcess{released: make(chan struct{})}}
+	close(native.process.released)
+	address := runtime.Address{Namespace: "one", SessionName: "original"}
+	spec := runtime.SessionSpec{Cwd: t.TempDir()}
+	vault := recovery.Vault{Dir: t.TempDir(), Kind: "claude", Owner: "agent", Executable: "peer"}
+	require.NoError(t, vault.Save(native.ID(), address, spec, map[string]string{"id": native.ID(), "cwd": spec.Cwd}))
+	driver := &Driver{
+		provider: failedResumeProvider{native: native}, life: t.Context(), pipe: events.NewEventPipe(1),
+		sessions: map[string]*session{}, vault: vault, started: true,
+	}
+	resumed, err := driver.ResumeSessionWithInput(t.Context(), native.ID(), address, spec, runtime.Input{Content: []events.ContentBlock{events.Text("new input")}})
+	var public *runtime.OperationError
+	require.ErrorAs(t, err, &public)
+	require.Equal(t, "outcome_unknown", public.Code)
+	require.Equal(t, native.ID(), resumed.SessionID)
+	require.Nil(t, resumed.InitialInputReceipt)
+	exited, err := driver.WaitSessionExit(t.Context(), resumed.SessionID, resumed.Source)
+	require.NoError(t, err)
+	require.True(t, exited)
+	require.NoError(t, runtime.CloseBoundSession(t.Context(), driver, resumed.SessionID, resumed.Source))
+	require.Zero(t, native.closes)
+	require.NotContains(t, driver.sessions, resumed.SessionID)
+}
+
+func TestClaudeExitedReplaySeparatesReadFailureFromReleaseProof(t *testing.T) {
+	native := &closeResultSession{}
+	source := events.NewSource()
+	release := make(chan struct{})
+	close(release)
+	driver := &Driver{life: t.Context(), pipe: events.NewEventPipe(1), sessions: map[string]*session{
+		"native": {
+			native: native, source: source, process: exitedProcess{released: release},
+			address: runtime.Address{Namespace: "one", SessionName: "original"},
+		},
+	}}
+	target := driver.sessions["native"]
+	require.NoError(t, driver.startRelay(target, &agentrelay.ReplayConfig{
+		Context: t.Context(), LoadID: "load", Complete: func(context.Context) error {
+			t.Error("the interrupted replay must never report completion")
+			return nil
+		},
+	}))
+	require.Error(t, target.relay.WaitReplay())
+	require.NoError(t, target.relay.DeliveryErr())
+	require.NoError(t, runtime.CloseBoundSession(t.Context(), driver, "native", source))
+	require.Zero(t, native.closes)
+	require.NotContains(t, driver.sessions, "native")
+}
 
 func TestConcurrentCloseCachesSDKFailure(t *testing.T) {
 	native := &closeResultSession{err: &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_failed"}}

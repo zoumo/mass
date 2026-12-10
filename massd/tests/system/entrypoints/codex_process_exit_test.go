@@ -1,0 +1,95 @@
+package entrypoints_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+)
+
+func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
+	for _, test := range []struct{ operation, method string }{
+		{"open", "thread/start"},
+		{"open-input", "turn/start"},
+		{"resume", "thread/resume"},
+		{"resume-input", "turn/start"},
+		{"load", "thread/read"},
+	} {
+		t.Run(test.operation, func(t *testing.T) {
+			daemon := ticket08Daemon(t)
+			client := fixture.NewRPCClient(t, daemon.url, "")
+			ctx := fixture.Context(t)
+			pidPath := filepath.Join(t.TempDir(), "pid")
+			cwd, err := filepath.EvalSymlinks(t.TempDir())
+			require.NoError(t, err)
+			require.NoError(t, client.CreateRuntime(ctx, resource.Runtime{
+				Metadata: resource.Metadata{Name: "exit"},
+				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+					"executable": fixtureBinary(t, "lifecycle-peer"),
+					"env": testpeer.RuntimeEnv(map[string]string{
+						"PEER_PID": pidPath, "PEER_CONTROL": "exit-on-" + test.method,
+					}),
+				}},
+			}, nil))
+			require.NoError(t, client.StartRuntime(ctx, "exit", nil))
+			session := resource.Session{
+				Metadata: resource.Metadata{Namespace: "demo", Name: "original"},
+				Spec:     resource.SessionSpec{RuntimeRef: "exit", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
+			}
+			input := runtime.Input{Content: []events.ContentBlock{events.Text("only once")}}
+			var accepted resource.SessionLoadAccepted
+			var original resource.Session
+			switch test.operation {
+			case "open", "open-input":
+				err := client.CreateSessionWithInput(ctx, resource.SessionCreateInput{Metadata: session.Metadata, Spec: session.Spec, InitialInput: &input}, nil)
+				require.Error(t, err)
+			case "resume", "resume-input":
+				require.NoError(t, client.CreateSession(ctx, session, &original))
+				ref := resource.SessionRef{SessionID: original.Status.SessionID}
+				require.NoError(t, client.CloseSession(ctx, ref, nil))
+				require.Error(t, client.ResumeSessionWithInput(ctx, ref, input, nil))
+			case "load":
+				require.NoError(t, client.LoadSession(ctx, resource.SessionLoad{
+					RuntimeRef: "exit", Cwd: cwd,
+					Metadata: session.Metadata, SessionID: "imported",
+				}, &accepted))
+			}
+			var current resource.Runtime
+			require.Eventually(t, func() bool {
+				return client.GetRuntime(ctx, "exit", &current) == nil && current.Status.State == "stopped"
+			}, 5*time.Second, 10*time.Millisecond, "last state %v", &current)
+			var page resource.SessionPage
+			require.NoError(t, client.ListSessions(ctx, resource.SessionQuery{RuntimeRef: "exit"}, &page))
+			switch test.operation {
+			case "open", "open-input":
+				require.Empty(t, page.Items)
+			case "resume", "resume-input":
+				require.Len(t, page.Items, 1)
+				require.Equal(t, original.Status.SessionID, page.Items[0].Status.SessionID)
+				require.Equal(t, events.SessionState("offline"), page.Items[0].Status.State)
+				require.Equal(t, resource.SessionReasonOwnerReleased, page.Items[0].Status.Reason)
+			case "load":
+				require.Len(t, page.Items, 1)
+				status := page.Items[0].Status
+				require.Equal(t, "imported", status.SessionID)
+				require.Equal(t, events.SessionState("offline"), status.State)
+				require.Equal(t, accepted.LoadID, status.HistoryLoad.LoadID)
+				require.Equal(t, "failed", status.HistoryLoad.Phase)
+				require.True(t, status.HistoryLoad.CleanupCompleted)
+			}
+			require.NoError(t, client.StartRuntime(ctx, "exit", nil))
+			require.NoError(t, client.StopRuntime(ctx, "exit", nil))
+			exits, err := os.ReadFile(pidPath + ".exits")
+			require.NoError(t, err)
+			require.Equal(t, test.method+"\n", string(exits))
+		})
+	}
+}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,6 +70,119 @@ type pendingCloseFactory struct{ driver *pendingCloseDriver }
 func (f pendingCloseFactory) Validate(runtime.Config) error { return nil }
 func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Driver, error) {
 	return f.driver, nil
+}
+
+func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
+	t.Run("concurrent callers", func(t *testing.T) { testPublicCloseContinuesExpiredOverloadDrain(t, false) })
+	t.Run("caller abandons wait", func(t *testing.T) { testPublicCloseContinuesExpiredOverloadDrain(t, true) })
+}
+
+func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
+	t.Helper()
+	driver := &sharedProcessDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		exit:               make(chan struct{}), release: make(chan struct{}),
+	}
+	svc, ctx := newProcessService(t, driver, nil)
+	original, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "slow"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: original.Status.SessionID}
+	svc.mu.Lock()
+	run := svc.runs["agent"]
+	l := run.lanes[ref.SessionID]
+	l.overloaded = true
+	source := l.source
+	svc.mu.Unlock()
+	fact := acceptedExitFact(t, ref.SessionID, "slow", source)
+	gate, entered := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	require.NoError(t, broadcast.AddHandler(&firstFactGate{first: fact.EventID, wait: gate, entered: entered}))
+	require.NoError(t, driver.pipe.Send(ctx, fact))
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("required publication did not reach the handler")
+	}
+
+	autoCtx, expire := context.WithCancel(ctx)
+	defer expire()
+	auto := make(chan error, 1)
+	go func() {
+		_, err := svc.closeOverloadedSession(autoCtx, ref, run, source)
+		auto <- err
+	}()
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return l.nativeClosed && l.closeAttempt != nil
+	}, time.Second, time.Millisecond)
+	type result struct {
+		session resource.Session
+		err     error
+	}
+	requestClose := func(wait context.Context) <-chan result {
+		explicit := make(chan result, 1)
+		go func() {
+			closed, err := svc.CloseSession(wait, ref)
+			explicit <- result{closed, err}
+		}()
+		return explicit
+	}
+	wait, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+	explicit := requestClose(wait)
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return run.historyChanged != nil
+	}, time.Second, time.Millisecond, "public Close must join the in-flight overload drain")
+	var waiters []<-chan result
+	if abandon {
+		stopWaiting()
+		select {
+		case closed := <-explicit:
+			require.ErrorContains(t, closed.err, "lifecycle_wait_abandoned")
+		case <-ctx.Done():
+			t.Fatal("public Close did not return after its caller canceled")
+		}
+	} else {
+		waiters = append(waiters, explicit, requestClose(ctx))
+	}
+	expire()
+	select {
+	case err := <-auto:
+		require.ErrorContains(t, err, sessionCloseFailed)
+	case <-ctx.Done():
+		t.Fatal("overload drain did not relinquish its ownership")
+	}
+	current, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.SessionState("closing"), current.Status.State)
+	release()
+	for _, waiter := range waiters {
+		select {
+		case closed := <-waiter:
+			require.NoError(t, closed.err)
+			require.Equal(t, original.Metadata.UID, closed.session.Metadata.UID)
+			require.Equal(t, events.SessionState("offline"), closed.session.Status.State)
+		case <-ctx.Done():
+			t.Fatal("public Close did not finish draining the original binding")
+		}
+	}
+	require.Eventually(t, func() bool {
+		current, err = svc.GetSession(ref)
+		return err == nil && current.Status.State == "offline"
+	}, time.Second, time.Millisecond, "the accepted Close must finish without another request")
+	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
+	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
+	require.EqualValues(t, 1, driver.closes.Load())
+	assertFailedResumeHistory(t, svc, ref, fact)
 }
 
 type failOfflineOnce struct {

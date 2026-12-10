@@ -29,6 +29,23 @@ func main() {
 		panic(err)
 	}
 	enc := json.NewEncoder(os.Stdout)
+	var audit *json.Encoder
+	if os.Getenv("PEER_CONTROL") == "external-resume" {
+		file, err := os.OpenFile(pidPath+".calls", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			panic(err)
+		}
+		defer file.Close()
+		audit = json.NewEncoder(file)
+	}
+	record := func(method string, params any) {
+		if audit != nil {
+			if err := audit.Encode(map[string]any{"method": method, "params": params, "pid": os.Getpid()}); err != nil {
+				panic(err)
+			}
+		}
+	}
+	record("process/start", map[string]int{"ppid": os.Getppid()})
 	send := func(v any) {
 		if err := enc.Encode(v); err != nil {
 			panic(err)
@@ -40,7 +57,9 @@ func main() {
 		return
 	}
 	threads, interrupts := 0, 0
+	turns := 0
 	threadCwds := map[string]any{}
+	latestTurns := map[string]map[string]any{}
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
 		var v struct {
@@ -54,7 +73,23 @@ func main() {
 		// The SDK owns answers to server requests. A response has no method and
 		// must not be mistaken for an unexpected native request.
 		if v.Method == "" {
+			if v.ID == "old-approval" {
+				record("approval/answer", nil)
+			}
 			continue
+		}
+		if os.Getenv("PEER_CONTROL") == "exit-on-"+v.Method {
+			file, err := os.OpenFile(pidPath+".exits", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				panic(err)
+			}
+			if _, err := fmt.Fprintln(file, v.Method); err != nil {
+				panic(err)
+			}
+			if err := file.Close(); err != nil {
+				panic(err)
+			}
+			return
 		}
 		respond := func(result any) { send(map[string]any{"id": v.ID, "result": result}) }
 		switch v.Method {
@@ -63,21 +98,38 @@ func main() {
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
-		case "thread/start":
+		case "thread/name/set":
+			respond(map[string]any{})
+		case "thread/inject_items":
+			for _, item := range v.Params["items"].([]any) {
+				record(v.Method, map[string]any{"threadId": v.Params["threadId"], "role": item.(map[string]any)["role"]})
+			}
+			respond(map[string]any{})
+		case "thread/start", "thread/resume":
 			threads++
 			id := "healthy"
 			if threads == 2 {
 				id = "damaged"
 			}
+			if v.Method == "thread/resume" {
+				id = v.Params["threadId"].(string)
+			}
+			record(v.Method, map[string]string{"threadId": id})
 			threadCwds[id] = v.Params["cwd"]
 			respond(map[string]any{"thread": map[string]any{"id": id, "sessionId": id, "turns": []any{}, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 1, "cwd": v.Params["cwd"], "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}}, "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": v.Params["cwd"], "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			notify("thread/status/changed", map[string]any{"threadId": id, "status": map[string]any{"type": "idle"}})
 		case "thread/read":
 			id := v.Params["threadId"].(string)
 			respond(map[string]any{"thread": map[string]any{"id": id, "sessionId": id, "turns": []any{}, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 1, "cwd": threadCwds[id], "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}}})
+		case "thread/turns/list":
+			data := []any{}
+			if latest := latestTurns[v.Params["threadId"].(string)]; latest != nil {
+				data = append(data, latest)
+			}
+			respond(map[string]any{"data": data, "nextCursor": nil})
 		case "thread/unsubscribe":
 			status := "unsubscribed"
-			if v.Params["threadId"] == "damaged" && os.Getenv("PEER_CONTROL") != "overload" {
+			if v.Params["threadId"] == "damaged" && os.Getenv("PEER_CONTROL") != "overload" && audit == nil {
 				status = "unverified-release"
 			}
 			respond(map[string]any{"status": status})
@@ -87,9 +139,18 @@ func main() {
 		case "turn/start":
 			id := v.Params["threadId"].(string)
 			turnID := "native-turn-" + id
+			if audit != nil {
+				turns++
+				turnID = fmt.Sprintf("%d-%d", os.Getpid(), turns)
+			}
 			turn := map[string]any{"id": turnID, "status": "inProgress", "items": []any{}}
 			respond(map[string]any{"turn": turn})
 			notify("turn/started", map[string]any{"threadId": id, "turn": turn})
+			if audit != nil {
+				latestTurns[id] = turn
+				externalResumeTurn(send, notify, record, id, turn, threadCwds[id], v.Params["input"])
+				continue
+			}
 			if os.Getenv("PEER_CONTROL") == "write-failure" {
 				closedInput(func() {
 					notify("item/completed", map[string]any{"threadId": id, "turnId": turnID, "completedAtMs": 1, "item": map[string]any{"id": "write-fault-ready", "type": "agentMessage", "text": "native input pipe closed"}})
@@ -129,9 +190,40 @@ func main() {
 				respond(map[string]any{})
 			}
 		default:
+			record("unexpected/"+v.Method, nil)
 			panic("unexpected method: " + v.Method)
 		}
 	}
+}
+
+func externalResumeTurn(send func(any), notify, record func(string, any), id string, turn map[string]any, cwd, input any) {
+	turnID := turn["id"].(string)
+	var text string
+	for _, entry := range input.([]any) {
+		if block := entry.(map[string]any); block["type"] == "text" {
+			text, _ = block["text"].(string)
+			break
+		}
+	}
+	record("turn/start", map[string]string{"threadId": id, "text": text})
+	if text == "hold after tool" {
+		record("tool/executed", map[string]string{"threadId": id})
+		notify("item/completed", map[string]any{
+			"threadId": id, "turnId": turnID, "completedAtMs": 1,
+			"item": map[string]any{"id": "old-tool", "type": "commandExecution", "command": "synthetic tool", "cwd": cwd, "status": "completed", "aggregatedOutput": "fixture effect", "exitCode": 0, "commandActions": []any{}},
+		})
+		send(map[string]any{
+			"id": "old-approval", "method": "item/commandExecution/requestApproval",
+			"params": map[string]any{"threadId": id, "turnId": turnID, "itemId": "pending-tool", "startedAtMs": 2},
+		})
+		return
+	}
+	notify("item/completed", map[string]any{
+		"threadId": id, "turnId": turnID, "completedAtMs": 1,
+		"item": map[string]any{"id": turnID + "-reply", "type": "agentMessage", "text": "reply: " + text},
+	})
+	turn["status"] = "completed"
+	notify("turn/completed", map[string]any{"threadId": id, "turn": turn})
 }
 
 func claude(send func(any)) {
