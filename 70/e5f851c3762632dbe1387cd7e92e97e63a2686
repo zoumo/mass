@@ -1,0 +1,18 @@
+.github/workflows/offline.yml
+  h_23989114018fcb 18,21,24,81,84,87,130,140,143
+.github/workflows/performance.yml
+  h_23989114018fcb 18,21,24
+docs/development.md
+  h_23989114018fcb 84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70e5f851c3762632dbe1387cd7e92e97e63a2686",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
