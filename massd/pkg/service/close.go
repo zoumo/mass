@@ -436,7 +436,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		if fresh {
 			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 		}
-		if len(facts) > cap(l.queue)-len(l.queue) {
+		if len(facts) > cap(l.queue)-l.queuedDelivery() {
 			// Keep the reader buffering while the old queue makes room.
 			pending.buffering = true
 			s.mu.Unlock()
