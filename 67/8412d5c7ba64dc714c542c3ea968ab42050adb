@@ -1,0 +1,18 @@
+go.mod
+  h_23989114018fcb 24,37-38,92-94
+go.sum
+  h_23989114018fcb 156-157,197-198,201-202,207-208,215-216,221-222
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "678412d5c7ba64dc714c542c3ea968ab42050adb",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
