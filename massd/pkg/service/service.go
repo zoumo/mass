@@ -171,6 +171,7 @@ type lane struct {
 	releasing          bool
 	processExited      bool
 	nativeClosed       bool
+	nativeCloseErr     error // Explicit Close result when native release is proven.
 	observedState      events.SessionState
 	stateObserved      bool
 	session            resource.Session

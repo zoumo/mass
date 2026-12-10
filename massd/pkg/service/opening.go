@@ -32,36 +32,34 @@ func (s *Service) ReconcileOpening(ctx context.Context, name string, address run
 	if op == nil {
 		return errors.New("no original opening responsibility")
 	}
-	return s.reconcileOpening(ctx, run, op)
+	_, err := s.reconcileOpening(ctx, run, op)
+	return err
 }
 
-func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *opening) error {
+func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *opening) (resource.Session, error) {
 	address := op.address
 	key := addressKey(address)
 	select {
 	case <-op.done:
 	case <-ctx.Done():
-		return ctx.Err()
+		return resource.Session{}, ctx.Err()
 	}
 	s.mu.Lock()
 	if run.pending[key] != op {
 		s.mu.Unlock()
-		return errors.New("original opening responsibility changed")
+		return resource.Session{}, errors.New("original opening responsibility changed")
 	}
 	native, released := op.native, op.released
 	s.mu.Unlock()
 	if native.SessionID == "" {
 		if op.restoring && released {
-			if _, err := s.sessionStatus(resource.SessionRef{SessionID: op.requested.Status.SessionID}, func(r *resource.Session) { r.Status = op.requested.Status }); err != nil {
-				return err
-			}
-			return s.settleFailedRestore(ctx, run, op, key)
+			return s.restoreReleasedOpening(ctx, run, op, key)
 		}
-		return unknownOutcome("native_identity_unknown", "Native identity remains unknown; inspect state before further action")
+		return resource.Session{}, unknownOutcome("native_identity_unknown", "Native identity remains unknown; inspect state before further action")
 	}
 	if !released {
 		if err := run.driver.CloseSession(ctx, native.SessionID); err != nil {
-			return err
+			return resource.Session{}, err
 		}
 		s.mu.Lock()
 		op.released = true
@@ -72,58 +70,49 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	// an existing persistent Session (on restore) remains untouched.
 	if resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.SessionID {
 		if op.restoring {
-			if _, err := s.sessionStatus(resource.SessionRef{SessionID: op.requested.Status.SessionID}, func(r *resource.Session) { r.Status = op.requested.Status }); err != nil {
-				return err
-			}
-		}
-		if op.restoring {
-			return s.settleFailedRestore(ctx, run, op, key)
+			return s.restoreReleasedOpening(ctx, run, op, key)
 		}
 		s.mu.Lock()
 		delete(run.pending, key)
 		s.mu.Unlock()
-		return nil
+		return resource.Session{}, nil
 	}
 	r, err := s.meta.GetSession(resource.SessionRef{Namespace: address.Namespace, Name: address.SessionName})
 	if errors.Is(err, store.ErrNotFound) {
 		s.mu.Lock()
 		delete(run.pending, key)
 		s.mu.Unlock()
-		return nil
+		return resource.Session{}, nil
 	}
 	if err != nil {
-		return err
+		return resource.Session{}, err
 	}
-	if r.Status.SessionID != native.SessionID {
-		return errors.New("identity write conflicts with original native owner")
+	if r.Status.SessionID != native.SessionID || op.restoring && r.Metadata.UID != op.requested.Metadata.UID {
+		return resource.Session{}, errors.New("identity write conflicts with original native owner")
 	}
 	a, err := json.Marshal(r.Spec)
 	if err != nil {
-		return err
+		return resource.Session{}, err
 	}
 	b, err := json.Marshal(op.requested.Spec)
 	if err != nil {
-		return err
+		return resource.Session{}, err
 	}
 	if !bytes.Equal(a, b) {
-		return errors.New("identity spec differs from original create")
+		return resource.Session{}, errors.New("identity spec differs from original create")
 	}
 	s.mu.Lock()
 	l := run.lanes[native.SessionID]
 	if l == nil {
 		op.buffering = true
-		for _, previous := range run.retired {
-			if previous.session.Status.SessionID == native.SessionID {
-				l = previous
-				break
-			}
-		}
+		l = run.retiredSessionLane(r)
 		fresh := l == nil
 		if fresh {
 			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 		}
 		l.source = native.Source
 		l.nativeClosed = false
+		l.nativeCloseErr = nil
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)
@@ -131,16 +120,16 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		if fresh {
 			go s.process(context.WithoutCancel(ctx), run, l)
 		}
-	} else if !l.source.SameRun(native.Source) {
+	} else if l.session.Metadata.UID != r.Metadata.UID || !l.source.SameRun(native.Source) {
 		s.mu.Unlock()
-		return errors.New("original lane replaced")
+		return resource.Session{}, errors.New("original lane replaced")
 	}
 	s.mu.Unlock()
 	if err := s.flushOpening(ctx, run, l, op); err != nil {
-		return err
+		return resource.Session{}, err
 	}
 	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
-		return err
+		return resource.Session{}, err
 	}
 	reason := ""
 	if runtime.ExitedRuntimeProcess(ctx, run.driver) != nil {
@@ -148,33 +137,52 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	} else if op.restoring && op.requested.Status.State == "offline" {
 		reason = op.requested.Status.Reason
 	}
-	_, err = s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
+	return s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
 		reason:             reason,
 		requirePublication: true,
 		retirePendingLocked: func() {
 			delete(run.pending, key)
 		},
 	})
-	return err
 }
 
-func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *opening) error {
+func (s *Service) restoreReleasedOpening(ctx context.Context, run *runBinding, op *opening, key string) (resource.Session, error) {
+	r, err := s.updateSession(resource.SessionRef{SessionID: op.requested.Status.SessionID}, func(r *resource.Session) bool {
+		if r.Metadata.UID != op.requested.Metadata.UID {
+			return false
+		}
+		r.Status = op.requested.Status
+		return true
+	})
+	if err != nil {
+		return resource.Session{}, err
+	}
+	if r.Metadata.UID != op.requested.Metadata.UID {
+		return resource.Session{}, errors.New("original restore identity changed")
+	}
+	if err := s.settleFailedRestore(ctx, run, op, key); err != nil {
+		return resource.Session{}, err
+	}
+	return r, nil
+}
+
+func (s *Service) settleExitedOpening(ctx context.Context, run *runBinding, op *opening) (resource.Session, error) {
 	key := addressKey(op.address)
 	s.mu.Lock()
 	current := run.pending[key] == op
 	s.mu.Unlock()
 	if !current {
-		return nil
+		return resource.Session{}, nil
 	}
 	if err := s.closePendingTarget(ctx, run, op); err != nil {
-		return err
+		return resource.Session{}, err
 	}
 	s.mu.Lock()
 	op.released = true
 	if !op.restoring && op.requested.Status.SessionID == "" {
 		delete(run.pending, key)
 		s.mu.Unlock()
-		return nil
+		return resource.Session{}, nil
 	}
 	s.mu.Unlock()
 	return s.reconcileOpening(ctx, run, op)

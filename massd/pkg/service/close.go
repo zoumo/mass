@@ -131,7 +131,21 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	defer s.traceRetainedCloseDelivery(ctx, run)
 	finish = closetrace.Start(ctx, "runtime_admission")
 	run.admission.RLock()
-	defer run.admission.RUnlock()
+	nativeReleaseFailed := false
+	defer func() {
+		if !nativeReleaseFailed {
+			run.admission.RUnlock()
+			return
+		}
+		// A Stop already waiting for this admission gets the Close result.
+		// A later Stop may explicitly retry the unresolved release.
+		s.mu.Lock()
+		if run.stopInProgressLocked() && !run.stop.ownsSessions && run.stop.closeReleaseErr == nil {
+			run.stop.closeReleaseErr = resultErr
+		}
+		run.admission.RUnlock()
+		s.mu.Unlock()
+	}()
 	finish(nil)
 
 	r, err = s.GetSession(ref)
@@ -141,16 +155,28 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	address := runtime.Address{Namespace: r.Metadata.Namespace, SessionName: r.Metadata.Name}
 	key := addressKey(address)
 	s.mu.Lock()
-	if run.stopInProgressLocked() && run.stop.ownsSessions {
+	l := run.lanes[id]
+	pending := run.pending[key]
+	if attempt := run.stop; attempt != nil && attempt.ownsSessions && (run.stopInProgressLocked() || run.drained) {
+		sameOwner := (l == nil || l.session.Metadata.UID == r.Metadata.UID) &&
+			(pending == nil || !pending.restoring || pending.requested.Metadata.UID == r.Metadata.UID)
+		// Reconciliation can retire an opening after the Session read above.
+		hasOwner := l != nil || pending != nil || r.Status.State != "offline" && run.retiredSessionLane(r) != nil
 		s.mu.Unlock()
+		if guard == nil && sameOwner {
+			if hasOwner {
+				return s.awaitStoppedSession(ctx, run, attempt, r)
+			}
+			if r.Status.State == "offline" {
+				return r, nil
+			}
+		}
 		return r, runtime.FailedPrecondition("Runtime stop owns Session settlement")
 	}
 	if s.runs[r.Spec.RuntimeRef] != run {
 		s.mu.Unlock()
 		return r, runtime.FailedPrecondition("runtime ownership changed during close")
 	}
-	l := run.lanes[id]
-	pending := run.pending[key]
 	if l != nil {
 		l.closing = true
 		l.releasing = true
@@ -204,6 +230,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}
 		if l == nil {
 			if err := s.closePendingTarget(ctx, run, pending); err != nil {
+				nativeReleaseFailed = true
 				return r, s.failClose(ctx, ref, err)
 			}
 			s.mu.Lock()
@@ -275,6 +302,9 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	}
 	loadClosed, err := s.closeHistoryLoad(ctx, run, l, true)
 	if err != nil {
+		l.load.mu.Lock()
+		nativeReleaseFailed = l.load.cleanupErr != nil
+		l.load.mu.Unlock()
 		return r, s.failClose(ctx, ref, err)
 	}
 	if loadClosed {
@@ -283,21 +313,27 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
-	nativeClosed := l.nativeClosed
+	nativeClosed, nativeCloseErr := l.nativeClosed, l.nativeCloseErr
 	s.mu.Unlock()
 	if !nativeClosed {
 		finish = closetrace.Start(ctx, "driver_close")
-		exited, err := runtime.CloseBoundSessionWithExit(ctx, run.driver, r.Status.SessionID, l.source)
-		finish(err)
+		exited, closeErr := runtime.CloseBoundSessionWithExit(ctx, run.driver, r.Status.SessionID, l.source)
+		finish(closeErr)
+		nativeCloseErr = closeErr
+		nativeClosed = closeErr == nil || errors.Is(closeErr, runtime.ErrResourcesReleased)
 		s.mu.Lock()
 		l.processExited = l.processExited || exited
-		l.nativeClosed = err == nil
-		s.mu.Unlock()
-		if err != nil {
-			return r, s.failClose(ctx, ref, err)
+		l.nativeClosed = nativeClosed
+		if nativeClosed {
+			l.nativeCloseErr = closeErr
 		}
+		s.mu.Unlock()
 	}
-	closetrace.NativeReleased(ctx, true)
+	closetrace.NativeReleased(ctx, nativeClosed)
+	if nativeCloseErr != nil {
+		nativeReleaseFailed = !nativeClosed
+		return r, s.failClose(ctx, ref, nativeCloseErr)
+	}
 	closed, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
 		reason:             resource.SessionReasonOwnerReleased,
 		requirePublication: true,
@@ -314,6 +350,27 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		return r, s.failClose(ctx, ref, err)
 	}
 	return closed, nil
+}
+
+// Close can help the original Stop recover its history while waiting. A Session
+// with a committed release keeps its result even if another part of Stop fails.
+func (s *Service) awaitStoppedSession(ctx context.Context, run *runBinding, attempt *runtimeStop, r resource.Session) (resource.Session, error) {
+	retryErr := s.retryStoppingHistory(ctx, run, attempt)
+	id := r.Status.SessionID
+	s.mu.Lock()
+	closed, settled := attempt.sessions[id]
+	s.mu.Unlock()
+	if settled && closed.Metadata.UID == r.Metadata.UID {
+		return closed, nil
+	}
+	if retryErr == nil && attempt.err == nil {
+		// Stop can settle an opening before collecting the active lanes.
+		closed, err := s.GetSession(resource.SessionRef{SessionID: id})
+		if err == nil && closed.Metadata.UID == r.Metadata.UID && closed.Status.State == "offline" {
+			return closed, nil
+		}
+	}
+	return r, closeOperationError()
 }
 
 // A pending owner can outlive its reservation with a verified native target but
@@ -396,6 +453,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		l.releasing = true
 		l.processExited = pending.processExited
 		l.nativeClosed = pending.released
+		l.nativeCloseErr = nil
 		l.err = errors.Join(l.err, pending.err)
 		for _, e := range facts {
 			l.queue <- delivery{item: e}
