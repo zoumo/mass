@@ -292,7 +292,7 @@ func MapEvent(address runtime.Address, source events.Source, event agent.Event) 
 }
 
 func PendingInteractions(native agent.Session, address runtime.Address, source events.Source) ([]events.SessionEvent, bool, error) {
-	reader, ok := native.(interface{ PendingInteractions() ([]agent.Event, error) })
+	reader, ok := native.(agent.PendingInteractionReader)
 	if !ok {
 		return nil, false, nil
 	}
