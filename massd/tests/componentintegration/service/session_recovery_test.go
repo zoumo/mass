@@ -299,7 +299,7 @@ func (s *RecoverySuite) TestResumeValidatesEveryHistoryPage() {
 						s.Require().Less(query.Limit, limits[len(limits)-1])
 					}
 					limits = append(limits, query.Limit)
-					if test.pageError != nil && !(test.fitsAtOne && query.Limit == 1) {
+					if test.pageError != nil && (!test.fitsAtOne || query.Limit != 1) {
 						return store.HistoryPage{}, test.pageError
 					}
 					return store.HistoryPage{Events: []events.SessionEvent{middle}, Next: "tail"}, nil
@@ -320,7 +320,7 @@ func (s *RecoverySuite) TestResumeValidatesEveryHistoryPage() {
 				s.Require().True(tailRead)
 				s.Equal(!test.corruptTail, resumed)
 				if test.corruptTail {
-					s.EqualError(err, "invalid committed history identity")
+					s.Require().EqualError(err, "invalid committed history identity")
 				} else {
 					s.Require().NoError(err)
 					s.Equal(original.Metadata.UID, got.Metadata.UID)
@@ -331,7 +331,7 @@ func (s *RecoverySuite) TestResumeValidatesEveryHistoryPage() {
 			s.False(resumed)
 			s.False(tailRead)
 			s.Require().NotEmpty(limits)
-			if test.pageError == capacity {
+			if errors.Is(test.pageError, capacity) {
 				s.Equal(1, limits[len(limits)-1])
 			} else {
 				s.Len(limits, 1)
