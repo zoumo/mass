@@ -1,0 +1,16 @@
+massd/pkg/service/runtime_start_test.go
+  h_23989114018fcb 1-94
+massd/pkg/service/service.go
+  h_23989114018fcb 358-368,416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e468ae930aa3f3eefde747d29cdf73ed3c3dd97",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
