@@ -116,7 +116,7 @@ func (s *Store) load(write bool) error {
 				return errors.New("invalid created Session identity")
 			}
 		}
-		if err := s.materialize(intent.Next); err != nil {
+		if err := s.materialize(intent.Next, nil); err != nil {
 			return err
 		}
 		// Re-sync directories even for unchanged files: a previous rename or
@@ -248,12 +248,15 @@ func (s *Store) walkSessions(visit func(path, namespace, name string) error) err
 	return nil
 }
 
-func (s *Store) materialize(next snapshot) error {
+func (s *Store) materialize(next snapshot, previousSessions map[string]resource.Session) error {
 	root := filepath.Join(s.dir, "sessions")
 	if err := fileio.EnsureDirectory(root); err != nil {
 		return err
 	}
-	for _, r := range next.Sessions {
+	for sessionKey, r := range next.Sessions {
+		if previous, exists := previousSessions[sessionKey]; exists && previous.Metadata.ResourceVersion == r.Metadata.ResourceVersion {
+			continue
+		}
 		ns := filepath.Join(root, r.Metadata.Namespace)
 		if err := fileio.EnsureDirectory(ns); err != nil {
 			return err
@@ -331,7 +334,7 @@ func (s *Store) install(next snapshot) error {
 	if err := fileio.AtomicFile(pending, metadataIntent{Format: 1, Next: next, Created: created}); err != nil {
 		return err
 	}
-	if err := s.materialize(next); err != nil {
+	if err := s.materialize(next, s.data.Sessions); err != nil {
 		return err
 	}
 	return nil
