@@ -438,7 +438,7 @@ func (s *Store) scheduleTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, s
 		return WorkReceipt{}, err
 	}
 	at := now()
-	b, err := createTicketBinding(ctx, tx, s.config, ticket, previous, at)
+	b, err := s.createTicketBinding(ctx, tx, ticket, previous, at)
 	if err != nil {
 		return WorkReceipt{}, err
 	}

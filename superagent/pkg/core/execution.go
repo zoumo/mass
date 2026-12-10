@@ -229,7 +229,8 @@ func (s *Store) resetReadyBindings(ctx context.Context) error {
 	return nil
 }
 
-func initializeRouter(ctx context.Context, tx *sql.Tx, c Config) error {
+func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
+	c := s.config
 	bindings := entClientForTx(tx).SessionBinding
 	b, err := readBinding(ctx, bindings, sessionbinding.RoleEQ("router"), sessionbinding.StateNEQ("revoked"))
 	if err == nil {
@@ -261,38 +262,39 @@ func initializeRouter(ctx context.Context, tx *sql.Tx, c Config) error {
 	if !errors.As(err, &e) || e.Code != "not_found" {
 		return err
 	}
-	_, err = createBinding(ctx, tx, c, "router", "", c.Sessions.Router.Workspace, now(), 1)
+	_, err = s.createBinding(ctx, tx, "router", "", c.Sessions.Router.Workspace, now(), 1)
 	return err
 }
 
-func createBinding(ctx context.Context, tx *sql.Tx, c Config, role, owner, workspace, at string, generation int) (SessionBinding, error) {
-	return createRoleBinding(ctx, tx, c, role, owner, workspace, at, generation, SessionBinding{})
+func (s *Store) createBinding(ctx context.Context, tx *sql.Tx, role, owner, workspace, at string, generation int) (SessionBinding, error) {
+	return s.createRoleBinding(ctx, tx, role, owner, workspace, at, generation, SessionBinding{})
 }
 
-func createRoleBinding(ctx context.Context, tx *sql.Tx, c Config, role, owner, workspace, at string, generation int, previous SessionBinding) (SessionBinding, error) {
+func (s *Store) createRoleBinding(ctx context.Context, tx *sql.Tx, role, owner, workspace, at string, generation int, previous SessionBinding) (SessionBinding, error) {
+	c := s.config
 	b := SessionBinding{ID: newID("session-binding"), Role: role, OwnerID: owner, Generation: generation, Workspace: workspace, Namespace: c.Sessions.Namespace + "-router", ExecutionProfile: c.Sessions.Router.ExecutionProfile, State: "pending", CreatedAt: at}
 	if role == "issue" {
 		b.ExecutionProfile = c.Sessions.Issue
 		b.Namespace = issueNamespace(c, owner)
 	}
 	b.Name = role + "-g" + strconv.Itoa(b.Generation)
-	return insertBinding(ctx, tx, c, b, previous)
+	return s.insertBinding(ctx, tx, b, previous)
 }
 
 func issueNamespace(c Config, issueID string) string {
 	return c.Sessions.Namespace + "-" + strings.ReplaceAll(creationKey("issue", issueID, ""), "_", "-")
 }
 
-func createTicketBinding(ctx context.Context, tx *sql.Tx, c Config, ticket Ticket, previous SessionBinding, at string) (SessionBinding, error) {
+func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Ticket, previous SessionBinding, at string) (SessionBinding, error) {
 	generation := previous.Generation + 1
 	b := SessionBinding{
 		ID: newID("session-binding"), Role: "ticket", OwnerID: ticket.ID, IssueID: ticket.IssueID, TicketID: ticket.ID,
 		Generation: generation, CreatedAt: at, Workspace: ticket.Workspace, ExecutionProfile: ticket.ExecutionProfile,
-		State: "pending", Namespace: issueNamespace(c, ticket.IssueID),
+		State: "pending", Namespace: issueNamespace(s.config, ticket.IssueID),
 		Name:         "ticket-" + ticket.ID + "-g" + strconv.Itoa(generation),
 		StartEventID: newID("evt"), StartGoalRevision: ticket.RequirementsRevision,
 	}
-	return insertBinding(ctx, tx, c, b, previous)
+	return s.insertBinding(ctx, tx, b, previous)
 }
 
 func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
@@ -322,7 +324,8 @@ func (b SessionBinding) capabilityFileID() string {
 
 const roleTokenPrefix = "cap"
 
-func insertBinding(ctx context.Context, tx *sql.Tx, c Config, b, previous SessionBinding) (SessionBinding, error) {
+func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous SessionBinding) (SessionBinding, error) {
+	c := s.config
 	fresh, err := makeSpec(c, b)
 	if err != nil {
 		return SessionBinding{}, err
@@ -343,6 +346,7 @@ func insertBinding(ctx context.Context, tx *sql.Tx, c Config, b, previous Sessio
 	if err != nil {
 		return SessionBinding{}, storageError()
 	}
+	s.bindingRedaction.revision.Add(1)
 	if err := entClientForTx(tx).SessionBinding.Create().SetBusinessID(b.ID).SetRole(b.Role).
 		SetOwnerID(b.OwnerID).SetGeneration(b.Generation).SetCreatedAt(b.CreatedAt).SetToken(token).
 		SetSpec(spec).SetState(b.State).SetBody(body).Exec(ctx); err != nil {
@@ -439,7 +443,7 @@ func (s *Store) newIssue(ctx context.Context, tx *sql.Tx, key, digest string, n 
 		return "", storageError()
 	}
 	t.ID = stored.BusinessID
-	b, err := createBinding(ctx, tx, s.config, "issue", t.ID, t.Workspace, at, 1)
+	b, err := s.createBinding(ctx, tx, "issue", t.ID, t.Workspace, at, 1)
 	if err != nil {
 		return "", err
 	}
