@@ -94,9 +94,11 @@ func TestJSONLIndexRebuildAndStatusUpdates(t *testing.T) {
 
 func TestInterruptedMultiFileCommitRequiresRecovery(t *testing.T) {
 	st, dir := openLayout(t)
+	_, err := st.CreateSession(session("default", "existing", "native-existing"))
+	require.NoError(t, err)
 	path := filepath.Join(dir, "sessions", "default", "demo")
 	require.NoError(t, os.MkdirAll(filepath.Join(path, "state.json"), 0o700))
-	_, err := st.CreateSession(session("default", "demo", "native"))
+	_, err = st.CreateSession(session("default", "demo", "native"))
 	require.ErrorContains(t, err, "outcome_unknown")
 	_, err = st.ListSessions(resource.SessionQuery{})
 	require.ErrorContains(t, err, "outcome_unknown")
@@ -105,14 +107,49 @@ func TestInterruptedMultiFileCommitRequiresRecovery(t *testing.T) {
 	require.NoError(t, st.Close())
 	require.FileExists(t, filepath.Join(dir, ".pending.json"))
 	require.NoError(t, os.Remove(filepath.Join(path, "state.json")))
+	require.NoError(t, os.Remove(filepath.Join(dir, "sessions", "default", "existing", "state.json")))
 	reopened, err := backend.Open(dir, metastore.Config{Backend: "file"}, false)
 	require.NoError(t, err)
 	defer reopened.Close()
 	r, err := reopened.GetSession(resource.SessionRef{Namespace: "default", Name: "demo"})
 	require.NoError(t, err)
 	require.Equal(t, "native", r.Status.SessionID)
+	existing, err := reopened.GetSession(resource.SessionRef{Namespace: "default", Name: "existing"})
+	require.NoError(t, err)
+	require.Equal(t, "native-existing", existing.Status.SessionID)
 	_, err = os.Stat(filepath.Join(dir, ".pending.json"))
 	require.True(t, os.IsNotExist(err))
+}
+
+func TestSessionUpdateDoesNotAccessUnchangedStateFile(t *testing.T) {
+	st, dir := openLayout(t)
+	updated, err := st.CreateSession(session("default", "updated", "native-updated"))
+	require.NoError(t, err)
+	unchanged, err := st.CreateSession(session("default", "unchanged", "native-unchanged"))
+	require.NoError(t, err)
+
+	statePath := filepath.Join(dir, "sessions", "default", "unchanged", "state.json")
+	backupPath := filepath.Join(dir, "unchanged-state.backup")
+	require.NoError(t, os.Rename(statePath, backupPath))
+	require.NoError(t, os.Mkdir(statePath, 0o700))
+
+	updated.Status.State = events.SessionState("offline")
+	_, err = st.UpdateSession(updated)
+	require.NoError(t, err)
+	require.DirExists(t, statePath)
+	require.NoError(t, os.Remove(statePath))
+	require.NoError(t, os.Rename(backupPath, statePath))
+	require.NoError(t, st.Close())
+
+	reader, err := backend.Open(dir, metastore.Config{Backend: "file"}, true)
+	require.NoError(t, err)
+	defer reader.Close()
+	current, err := reader.GetSession(resource.SessionRef{Namespace: "default", Name: "updated"})
+	require.NoError(t, err)
+	require.Equal(t, updated.Status.State, current.Status.State)
+	current, err = reader.GetSession(resource.SessionRef{Namespace: "default", Name: "unchanged"})
+	require.NoError(t, err)
+	require.Equal(t, unchanged, current)
 }
 
 func TestRejectUnsafePathsAndDirectoryIdentityMismatch(t *testing.T) {
