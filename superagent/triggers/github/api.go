@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/shurcooL/githubv4"
+	"golang.org/x/net/publicsuffix"
 )
 
 const githubAPIOrigin = "https://api.github.com"
@@ -35,9 +38,23 @@ func (e githubHTTPError) Error() string { return fmt.Sprintf("github_http_%d", e
 
 func newGitHubAPI(origin, token string, timeout time.Duration) *githubAPI {
 	api := &githubAPI{origin: origin}
-	client := resty.New().SetTimeout(timeout).GetClient()
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	client.Transport = &githubTransport{base: client.Transport, token: token, api: api}
+	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Jar:           jar,
+		Timeout:       timeout,
+		Transport: &githubTransport{token: token, api: api, base: &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           dialer.DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          100,
+			MaxIdleConnsPerHost:   runtime.GOMAXPROCS(0) + 1,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+		}},
+	}
 	api.http = client
 	api.client = githubv4.NewEnterpriseClient(origin+"/graphql", client)
 	var protocols http.Protocols
