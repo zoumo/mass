@@ -1,0 +1,32 @@
+superagent/triggers/github/api.go
+  h_23989114018fcb 252-276,278-280,284-285,291
+superagent/triggers/github/discussion.go
+  h_23989114018fcb 68-69,72-76,79,83,85-88,90-91,94-100,102-121,123-130,206-208,213-215
+superagent/triggers/github/discussion_scan.go
+  h_23989114018fcb 1-222
+superagent/triggers/github/discussion_test.go
+  h_23989114018fcb 4-13,15,17,19-21,24-462
+superagent/triggers/github/objects.go
+  h_23989114018fcb 194-196,207,210-211,220,234,255,273
+superagent/triggers/github/reviews.go
+  h_23989114018fcb 30-36,38-42
+superagent/triggers/github/run.go
+  h_23989114018fcb 29,119-121,127-189,193,201-204,210-220,225-239,242-243
+superagent/triggers/github/store.go
+  h_23989114018fcb 249-260
+superagent/triggers/tests/componentintegration/github/process_test.go
+  h_23989114018fcb 239-240
+superagent/triggers/tests/componentintegration/github/reply_target_process_test.go
+  h_23989114018fcb 93-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aea1e3e0c9f2eaa10ee6d7e376e510a731392ee5",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
