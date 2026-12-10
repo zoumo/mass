@@ -1,0 +1,14 @@
+massd/pkg/eventstore/file/group_commit_benchmark_test.go
+  h_23989114018fcb 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1593ee8e43634a0ecef0bb7966d22e6fcbade834",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
