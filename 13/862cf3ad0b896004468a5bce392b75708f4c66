@@ -1,0 +1,16 @@
+massd/pkg/metastore/backend/file_layout_test.go
+  h_23989114018fcb 97-98,101,110,117-119,124-154
+massd/pkg/metastore/internal/metadata/layout.go
+  h_23989114018fcb 119,251,256-259,337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "13862cf3ad0b896004468a5bce392b75708f4c66",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
