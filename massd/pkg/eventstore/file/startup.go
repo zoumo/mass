@@ -178,7 +178,8 @@ func verifyStartupPrefix(q sqlQueryer, f *os.File, id identity, end int64, claim
 			if err != nil {
 				return err
 			}
-			return actual.add(event, line)
+			actual.advance(event.EventID, line)
+			return nil
 		}
 		if !rows.Next() {
 			if err := rows.Err(); err != nil {
