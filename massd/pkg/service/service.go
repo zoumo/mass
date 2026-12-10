@@ -350,12 +350,22 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 	if err != nil {
 		return r, err
 	}
-	span.SetAttributes(providerAttribute(r.Spec.Type))
 	s.mu.Lock()
 	if s.closing {
 		s.mu.Unlock()
 		return r, errors.Join(runtime.ErrResumeUnavailable, errors.New("service closing"))
 	}
+	current, err := s.meta.GetRuntime(name)
+	if err != nil {
+		s.mu.Unlock()
+		return current, err
+	}
+	if current.Metadata.UID != r.Metadata.UID {
+		s.mu.Unlock()
+		return resource.Runtime{}, store.ErrNotFound
+	}
+	r = current
+	span.SetAttributes(providerAttribute(r.Spec.Type))
 	if existing := s.runs[name]; existing != nil {
 		if existing.stopping {
 			s.mu.Unlock()
@@ -399,19 +409,11 @@ func (s *Service) StartRuntime(ctx context.Context, name string) (_ resource.Run
 	s.runs[name] = run
 	s.mu.Unlock()
 	defer run.op.Unlock()
-	r, err = s.meta.GetRuntime(name)
-	if err != nil {
-		close(run.done)
-		s.mu.Lock()
-		run.err = err
-		s.mu.Unlock()
-		return r, err
-	}
 	d, err := s.registry.Create(r.Spec.Type, name, r.Spec.Config)
 	if err != nil {
 		s.mu.Lock()
 		run.err = err
-		if errors.Is(err, runtime.ErrResourcesReleased) && !run.stopping {
+		if errors.Is(err, runtime.ErrResourcesReleased) && !run.stopping && s.runs[name] == run {
 			delete(s.runs, name)
 		}
 		s.mu.Unlock()
