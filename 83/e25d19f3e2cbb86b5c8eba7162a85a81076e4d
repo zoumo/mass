@@ -1,0 +1,16 @@
+massd/pkg/service/close_delivery_test.go
+  h_23989114018fcb 115-119,123,161,177-181
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 1412
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "83e25d19f3e2cbb86b5c8eba7162a85a81076e4d",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
