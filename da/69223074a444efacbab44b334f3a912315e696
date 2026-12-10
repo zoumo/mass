@@ -1,0 +1,14 @@
+massd/tests/componentintegration/service/session_recovery_test.go
+  h_23989114018fcb 302,323,334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da69223074a444efacbab44b334f3a912315e696",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
