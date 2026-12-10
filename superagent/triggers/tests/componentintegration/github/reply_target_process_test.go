@@ -87,15 +87,12 @@ func TestGitHubThreadReplyTargetsAndEchoGateAtAdmission(t *testing.T) {
 			case "":
 				githubFixtureObject(w, q, githubFixturePull(pullRepo, 42, fresh))
 			case "comments":
-				if q.Variables.ID == "inline-thread" {
-					inline := githubFixtureComment(901, pullURL+"#discussion_r901", "inline review", "User", fresh)
-					githubFixtureRespond(w, map[string]any{"node": map[string]any{"comments": githubFixturePage([]any{inline}, "")}})
-					return
-				}
 				comment := githubFixtureComment(900, pullURL+"#issuecomment-900", "PR main discussion", "User", fresh)
 				githubFixtureObject(w, q, map[string]any{"comments": githubFixturePage([]any{comment}, "")})
 			case "reviewThreads":
-				githubFixtureObject(w, q, map[string]any{"reviewThreads": githubFixturePage([]any{map[string]string{"id": "inline-thread"}}, "")})
+				inline := githubFixtureComment(901, pullURL+"#discussion_r901", "inline review", "User", fresh)
+				thread := map[string]any{"id": "inline-thread", "comments": githubFixturePage([]any{inline}, "")}
+				githubFixtureObject(w, q, map[string]any{"reviewThreads": githubFixturePage([]any{thread}, "")})
 			default:
 				githubFixtureEmpty(w, q)
 			}
