@@ -563,7 +563,7 @@ func TestRoutingRestartWithPendingEvents(t *testing.T) {
 	require.Len(t, corefixture.RoutingEvents(t, p, m.MessageID), 1)
 }
 
-func TestRoutedMessageAgentPromptView(t *testing.T) {
+func TestRoutedMessagePromptProjection(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)

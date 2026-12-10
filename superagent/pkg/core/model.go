@@ -60,8 +60,6 @@ type scheduledTaskActivation struct {
 	revision                              int
 }
 
-var _ AgentPromptView = Message{}
-
 func (m Message) MarshalAgentPromptJSON() ([]byte, error) {
 	return json.Marshal(map[string]any{"id": m.ID, "source": m.Source, "threadId": m.ThreadID, "content": m.Content})
 }

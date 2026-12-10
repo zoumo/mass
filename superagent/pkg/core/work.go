@@ -52,8 +52,6 @@ type Ticket struct {
 	promptEventKind           string           // Set only on the copy used for dispatch.
 }
 
-var _ AgentPromptView = Ticket{}
-
 func (i Ticket) MarshalAgentPromptJSON() ([]byte, error) {
 	view := map[string]any{"id": i.ID, "status": i.Status}
 	switch i.promptEventKind {
