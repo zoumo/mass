@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T10:58:58+08:00"
+  at: "2026-12-09T23:37:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -55,6 +55,14 @@ RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意�
 
 Claude 和 Codex 的 `config.executable` 省略时，构造 Driver 按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。解析出的绝对路径用于本次运行及现有恢复身份校验。
 
+启动 Claude 或 Codex Runtime 时，MASS 将 `env` 和 `envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
+
+旧 Claude 和 Codex 记录中的 `envPolicy` 在读取时忽略。公开响应和该 Runtime 后续的正常保存不包含旧键。没有批量迁移，其他配置键仍由所属 Driver 校验。
+
+Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和历史加载只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Driver 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
+
+Codex 的 `CODEX_HOME` 属于共享 app-server 的进程环境，不属于单个 Session 的 shell 环境。加载和恢复通过该进程的原生 RPC 定位会话，不扫描宿主目录。
+
 Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快照。Service 按 [Runtime Session 默认配置](session-defaults.md) 解析后传给 Driver。
 
 Driver 内部持久保存和读取恢复材料，不能仅依赖内存。恢复验证原会话、账号及数据归属，不以相同 URL、名称或 ID 格式替代验证；失败不能新建会话代替恢复。closeSession 结束本次 MASS 会话运行绑定但保留后续恢复所需材料，不关闭共享事件流，也不停止 Runtime。
@@ -79,9 +87,13 @@ Driver.start 取得本实例拥有的进程或连接，重复启动不创建第�
 
 Service 模块先封闭接纳并排空会话，再调用 Driver.stop。Driver 若仍有未结算执行必须拒绝停止；释放未知时保留清理责任。远端资源释放遵守[远端安全要求](#远端安全要求)。
 
-closeSession 只作用于一个 Session。Service 可从任意 Session 状态调用；即使 Session 为 active 或 sending，Driver 也必须把 close 交给底层 SDK Session close，不能先以工作未结算拒绝。SDK close 成功是唯一成功条件；Driver 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
+closeSession 只作用于一个 Session。Service 可从任意 Session 状态调用。即使 Session 仍在工作或发送输入，Driver 也将关闭请求交给 SDK。对已确认意外退出的本地进程，Driver 可用 SDK 释放证据结算。Driver 在确认释放并排空已接纳的输出后报告成功。该方法须并发安全、重复调用安全且结果可重复读取。失败或无法确认由 Service 保持 `closing` 并公开脱敏原因，Runtime 与其他 Session 不受影响。
+
+Claude Driver 采用 [SDK 本地子进程生命周期证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#本地子进程生命周期)。进程 Wait 结果归属于原 Session 绑定，可在退出后读取。Driver 独立确认 SDK 释放、原 Session 事件消费结束和已接纳输出完成路由，随后释放绑定。流 EOF 单独出现时沿用观察丢失流程。Driver 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康，也不自动重试。
 
 命令接纳时固定当前会话运行及工作；旧操作或事件不能在恢复后改绑。返回接受证据不表示工作完成；取消确认不表示前台终止。未知副作用返回 outcome_unknown，不能自动重发。单会话失败不应停止健康共享运行。
+
+Codex Driver 在 start 取得共享 Core 的本地进程证据，退出结果可由 Service 晚订阅读取。单个 Session 关闭只释放其绑定。确认共享进程意外退出后，Driver 等待 SDK 释放证据，排空各 Session 已接纳的输出，并完成共享流的交付。Service 按[停止 Runtime 的协调职责](../service/design.md#停止-runtime-的协调职责)结算整次运行。
 
 Runtime 交付身份和名称完整的 [SessionEvent](session-events.tsp)。Service 按会话绑定核对归属并提交历史。公共事实沿用原事件身份，暂不做原生事件去重。
 
@@ -92,6 +104,8 @@ Service 在启动 Driver 前取得唯一的事件流，持续接收直至停止�
 ## 验收与待决
 
 类型查找与配置校验不启动 Agent；构造 Driver 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Driver 构造或 start，只有 open/resume/load 接收已合并的 DriverSessionSpec。验收还须覆盖 工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Driver 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Driver 实现中验证。closeSession 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证重复取流拒绝、多个 Session 顺序与公平性、慢会话隔离、有界背压、关闭单会话不关闭共享流、停止排空和异常终止。
+
+使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，加载和恢复都须失败。Claude 还须验证 `replace` 不继承 daemon 设置，省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 加载和恢复。
 
 远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。协议握手成功不能代替账号与数据归属验证。
 

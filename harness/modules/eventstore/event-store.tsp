@@ -18,8 +18,9 @@ interface EventStore {
     | HistorySyncProgress
     | OperationError;
 
-  /** 按持久追加顺序读取快照，以不透明游标分页；空页不表示已追平实时数据。
-   * syncedEventId 与本次读取视图一致，不是排序键或分页位置。
+  /** 按 query.order 读取持久追加顺序的正向或倒序页，以不透明游标分页。
+   * syncedEventId 和 resumeAfter 与事件页来自同一快照。
+   * syncedEventId 不是排序键或分页位置，空页不表示已追平实时数据。
    * 按 query.types 过滤 SessionEvent.type，不改变全会话同步进度。
    * 查询副本落后时不得静默漏项；等待同步或返回副本未就绪错误。 */
   list(sessionId: string, query?: HistoryQuery): HistoryPage | OperationError;

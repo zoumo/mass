@@ -145,10 +145,19 @@ func TestOpenWithoutInputObservesNativeExit(t *testing.T) {
 			}
 			require.Error(t, opened.Observation.Err(), "unexpected native exit must not be reported as normal completion")
 			requireProcessReaped(t, dir)
+			unexpected, err := driver.WaitSessionExit(ctx, opened.SessionID, opened.Source)
+			require.NoError(t, err)
+			require.True(t, unexpected)
+			unexpected, err = driver.WaitSessionExit(ctx, opened.SessionID, events.NewSource())
+			require.NoError(t, err)
+			require.False(t, unexpected)
 			closeErr := driver.CloseSession(ctx, opened.SessionID)
 			require.ErrorIs(t, closeErr, runtime.ErrResourcesReleased)
 			var terminal *nativeclaude.Error
 			require.ErrorAs(t, closeErr, &terminal, "preserve the terminal failure after release")
+			released, err := driver.ReleaseExitedSession(ctx, opened.SessionID, opened.Source)
+			require.NoError(t, err)
+			require.True(t, released)
 			require.NoError(t, driver.Stop(ctx))
 		})
 	}
@@ -162,7 +171,6 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 	require.NoError(t, os.WriteFile(launcher, fmt.Appendf(nil, "#!/bin/sh\nexec %q -test.run=^TestFailedCreateCleanupPeer$ -- \"$@\"\n", binary), 0o700))
 	driver, err := (Factory{RecoveryDir: filepath.Join(dir, "recovery")}).New("agent", runtime.Config{
 		"executable": launcher,
-		"envPolicy":  "replace",
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_FAILED_CREATE_CLEANUP_PEER":    dir,
 			"MASS_FAILED_CREATE_CLEANUP_WAIT":    wait,

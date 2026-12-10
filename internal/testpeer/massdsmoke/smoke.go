@@ -158,7 +158,7 @@ func Run(parent context.Context, opts Options, controlled bool) (result Report) 
 		Metadata: resource.Metadata{Name: runtimeName},
 		Spec: resource.RuntimeSpec{
 			Type:             opts.Provider,
-			Config:           runtime.Config{"executable": layout.launcher, "envPolicy": "inherit"},
+			Config:           runtime.Config{"executable": layout.launcher},
 			MCPServers:       new([]runtime.MCPServer{}),
 			PermissionPreset: agent.PermissionPresetManualReview,
 		},

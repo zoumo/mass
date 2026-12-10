@@ -154,6 +154,8 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	create.OperationID, create.Title = "observer-canceled", "Canceled sample validation"
 	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	corefixture.WaitWorkEvent(t, p, canceled.SessionBinding.StartEventID, "sent")
+	archived := corefixture.WaitBinding(t, p, "ticket", canceled.SessionBinding.ID, "ready")
+	storeObserverMessage(t, p, boundary.Driver, archived, "Stored before the Ticket was archived")
 	cancel := corefixture.TicketLifecycle("observer-cancel", canceled.Ticket)
 	cancel.Reason = "The sample build was withdrawn"
 	stopped := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_cancel", cancel)
@@ -168,7 +170,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	}))
 	t.Cleanup(channel.Close)
 	seedObserverOutbox(t, p, f, token, channel.URL)
-	auditEndpoint := serveObserverBrowserAudit(t, audit, boundary, f, p, issue, issueToken, telemetryEndpoints)
+	auditEndpoint := serveObserverBrowserAudit(t, audit, boundary, f, p, issue, router, issueToken, telemetryEndpoints)
 	t.Logf("routing browser fixture ready endpoint=%s audit=%s issue=%s pid=%d elapsed=%s",
 		p.Endpoint, auditEndpoint, issue.OwnerID, os.Getpid(), time.Since(started))
 	<-signals

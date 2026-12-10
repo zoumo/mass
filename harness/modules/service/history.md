@@ -5,7 +5,7 @@ description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-10-19T18:19:17+08:00
+  at: 2026-12-09T02:39:53+08:00
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -52,11 +52,22 @@ Service 在共享读取循环之外按 Session 串行协调：
 
 ## 统一历史查询
 
-SessionService.listHistoryEvents 与 EventStore.list 共用 [HistoryQuery、HistoryPage](../../shared/history-models.tsp)。Service 按名称或 ID 解析同一 sessionId 后传递查询，返回 events、next、syncedEventId，不再使用资源列表的 Page<T>/PageCursor。
+`SessionService.listHistoryEvents` 与 `EventStore.list` 共用 [HistoryQuery 和 HistoryPage](../../shared/history-models.tsp)。Service 按名称或 ID 解析同一个 Session，再传递查询。
 
-query.types 为 OR 精确匹配，省略表示全部类型，空数组非法；实时类型没有持久记录可返回。先过滤再按持久追加顺序分页，after 是排他的 HistoryCursor，绑定 Session 与规范化过滤条件（类型集合忽略重复和次序），不绑定 limit。默认 limit=100，不设合同级最大值，实现容量不足时明确报错；next 仅在该页读取视图内存在后续匹配事件时返回。syncedEventId 来自同一读取视图的全会话同步进度，不因过滤改变。
+`types` 精确匹配任一给定类型。省略表示全部类型，空数组无效。实时类型没有持久记录。查询先过滤，再按持久追加顺序分页，不按时间或 `eventId` 排序。`limit` 默认 100。实现容量不足时明确报错。
 
-每次调用读取自己的快照，不承诺跨页快照隔离；后续追加可在下一次读取出现。游标不能比较大小、与 eventId 互换或依赖易变的数据库行号；无效、过期或 Session/过滤条件不符时返回明确错误，不静默从头开始。游标编码与保留期限由 Store 实现定义；有效游标应在可重建索引重建后继续有效。
+`after` 是沿所选方向的排他边界。`next` 仅在本次快照中沿同方向还有匹配项时返回。`syncedEventId` 来自同一快照，表示全 Session 的同步进度，不受过滤影响。
+
+| 查询 | `events` 顺序 | `resumeAfter` |
+| --- | --- | --- |
+| 省略 `order` | 从旧到新 | 省略，保留原响应形状 |
+| `desc` 首屏 | 从最新记录开始往旧读 | 同一快照的已提交末尾 |
+| `desc` 续页 | 从 `after` 之前继续往旧读 | 省略 |
+| 显式 `asc` | 从旧到新 | 有 `next` 时定位到本页最后一条，否则定位到同一快照的已提交末尾 |
+
+`resumeAfter` 是正向游标，可用于 `asc` 补读。快照无记录时，游标定位到第一条之前。显式 `asc` 即使没有返回事件，也提供可继续使用的 `resumeAfter`。
+
+每次调用读取独立快照。后续追加可在下一次读取出现。游标不透明，绑定 Session、方向和规范化过滤条件，不绑定 `limit`。类型集合忽略重复和次序。已有正向游标仍可用于正向查询。无效或不匹配的游标明确报错，不会从头读取。有效游标在查询索引重建后继续可用。
 
 ## 同步进度与实时状态
 

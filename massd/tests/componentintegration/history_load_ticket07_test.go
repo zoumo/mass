@@ -91,7 +91,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(setup.env)}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -112,7 +112,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 }
 
 func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
-	_, url, cwd, evidence := ticket07HTTP(t, "", fixture.ClaudeLoadRows())
+	_, url, cwd, evidence := ticket07HTTP(t, "no-startup-idle", fixture.ClaudeLoadRows())
 	c := fixture.NewRPCClient(t, url, "")
 	ref := resource.SessionRef{SessionID: fixture.ClaudeLoadID}
 	var accepted resource.SessionLoadAccepted

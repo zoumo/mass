@@ -51,7 +51,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 			// The executable is still strictly synthetic. Only launch configuration
 			// uses the real-runtime shape: scenario is not a required config field.
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
-				"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{strings.ToUpper(kind) + "_MOCK_SCENARIO": path}),
+				"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{strings.ToUpper(kind) + "_MOCK_SCENARIO": path}),
 				"contextSampling": runtime.ContextSamplingDisabled,
 			}}})
 			require.NoError(t, err)
@@ -367,9 +367,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 		},
 	)
 	t.Cleanup(func() {
-		if shutdownErr := missing.Shutdown(fixture.Context(t)); shutdownErr != nil {
-			assert.ErrorContains(t, shutdownErr, "close_failed")
-		}
+		assert.NoError(t, missing.Shutdown(fixture.Context(t)))
 		assert.NoError(t, missingStore.Close())
 	})
 	_, err = missing.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "missing"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
@@ -380,7 +378,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 	require.NoError(t, err)
 	_, err = uuid.Parse(opened.Status.SessionID)
 	require.NoError(t, err)
-	requireObservationLost(t, missing, resource.SessionRef{SessionID: opened.Status.SessionID})
+	requireReleasedAfterExit(t, missing, resource.SessionRef{SessionID: opened.Status.SessionID}, "missing", "running")
 	// Unsupported SDK options reject without starting a replacement process.
 	_, err = svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "bad"}, Spec: resource.SessionSpec{RuntimeRef: "healthy", SessionSpec: runtime.SessionSpec{Cwd: work, AdditionalDirs: []string{"/extra"}}}})
 	var rejected *runtime.OperationError

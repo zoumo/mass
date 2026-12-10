@@ -1,0 +1,222 @@
+package core_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+)
+
+func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
+	peer := corefixture.BuildNativeLifecyclePeer(t)
+	coreBinary := corefixture.BuildCoreWithGates(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	instance, err := massd.Start(ctx, massd.Options{
+		DataDir: t.TempDir(), Transport: transport.Options{WriteTimeout: time.Second},
+	})
+	require.NoError(t, err)
+	server := httptest.NewServer(instance.Handler())
+	t.Cleanup(func() {
+		shutdown, cancel := context.WithTimeout(context.Background(), massd.ShutdownTimeout)
+		defer cancel()
+		defer server.Close()
+		require.NoError(t, instance.Shutdown(shutdown))
+	})
+	rpc := fixture.NewRPCClient(t, server.URL, "")
+	pidPath := filepath.Join(t.TempDir(), "codex")
+	require.NoError(t, rpc.CreateRuntime(ctx, resource.Runtime{
+		Metadata: resource.Metadata{Name: "agent"},
+		Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+			"executable": peer,
+			"env":        testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidPath, "PEER_CONTROL": "external-resume"}),
+		}},
+	}, nil))
+	f, _ := corefixture.EventFixture(t, fixture.RPCEndpoint(server.URL))
+	f.Executable = coreBinary
+	process := f.Start()
+	router := corefixture.WaitBinding(t, process, "router", "", "ready")
+	message := corefixture.SubmitTriggerInput(t, process, f, corefixture.ConversationInput("exit-chat", "exit-chat"))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("exit-chat", []string{message.MessageID}, f.Dir))
+	issue := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
+	require.Eventually(t, func() bool {
+		for _, event := range corefixture.WorkEvents(t, process, "routed_message") {
+			if event.Status == "sent" {
+				return true
+			}
+		}
+		return false
+	}, 5*time.Second, 10*time.Millisecond)
+	selected := resource.SessionRef{SessionID: issue.SessionID}
+	unselected := resource.SessionRef{SessionID: router.SessionID}
+	require.NotEqual(t, selected, unselected)
+
+	getSession := func(ref resource.SessionRef) resource.Session {
+		t.Helper()
+		var current resource.Session
+		require.NoError(t, rpc.GetSession(ctx, ref, &current))
+		return current
+	}
+	getRuntime := func() resource.Runtime {
+		t.Helper()
+		var current resource.Runtime
+		require.NoError(t, rpc.GetRuntime(ctx, "agent", &current))
+		return current
+	}
+	waitIdle := func(ref resource.SessionRef) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			var current resource.Session
+			return rpc.GetSession(ctx, ref, &current) == nil && current.Status.State == events.Idle
+		}, 5*time.Second, 10*time.Millisecond)
+	}
+	path := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
+	chatHistory := func() []events.SessionEvent {
+		t.Helper()
+		status, data := corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/history?order=asc", "", nil)
+		require.Equal(t, http.StatusOK, status, string(data))
+		var page store.HistoryPage
+		require.NoError(t, json.Unmarshal(data, &page))
+		require.Empty(t, page.Next)
+		return page.Events
+	}
+	input := func(text string) runtime.Input {
+		return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
+	}
+	audit := func() []fixture.NativeCall {
+		t.Helper()
+		return fixture.ReadNativeCalls(t, pidPath+".calls")
+	}
+	waitIdle(selected)
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("before exit"), nil))
+	waitIdle(selected)
+	subscription, err := rpc.Subscribe(ctx, selected)
+	require.NoError(t, err)
+	var interrupted runtime.InputReceipt
+	require.NoError(t, rpc.SendPrompt(ctx, selected, input("hold after tool"), &interrupted))
+	require.Equal(t, runtime.Bool(true), interrupted.Acceptance.Sent)
+	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelApproval()
+	approval := ""
+	for approval == "" {
+		event, err := subscription.Next(approvalCtx)
+		if err != nil {
+			t.Fatalf("waiting for approval: %v; peer calls: %v", err, audit())
+		}
+		if request, ok := event.Payload().(events.InteractionRequested); ok {
+			approval = string(request.Interaction)
+		}
+	}
+	require.NoError(t, subscription.Close())
+	before := chatHistory()
+	require.GreaterOrEqual(t, len(before), 2)
+	for _, event := range before {
+		require.NotEmpty(t, event.EventID)
+	}
+	calls := audit()
+	require.Equal(t, "process/start", calls[0].Method)
+	require.EqualValues(t, os.Getpid(), calls[0].Params["ppid"])
+	require.Positive(t, calls[0].PID)
+	var interruptedActions []string
+	var starts int
+	for _, call := range calls {
+		if call.Method == "process/start" {
+			starts++
+		}
+		if call.Method == "tool/executed" || call.Method == "approval/answer" ||
+			call.Method == "turn/start" && call.Params["text"] == "hold after tool" {
+			require.Equal(t, calls[0].PID, call.PID)
+			interruptedActions = append(interruptedActions, call.Method)
+		}
+	}
+	require.Equal(t, 1, starts)
+	require.Equal(t, []string{"turn/start", "tool/executed"}, interruptedActions)
+	require.NoError(t, syscall.Kill(calls[0].PID, syscall.SIGKILL))
+
+	require.Eventually(t, func() bool {
+		var current resource.Runtime
+		return rpc.GetRuntime(ctx, "agent", &current) == nil && current.Status.State == "stopped"
+	}, 5*time.Second, 10*time.Millisecond)
+	for _, ref := range []resource.SessionRef{selected, unselected} {
+		state := getSession(ref).Status
+		require.Equal(t, ref.SessionID, state.SessionID)
+		require.Equal(t, events.SessionState("offline"), state.State)
+		require.Equal(t, resource.SessionReasonOwnerReleased, state.Reason)
+	}
+	var public *runtime.OperationError
+	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send"), nil), &public)
+	require.Equal(t, "session_resume_required", public.Reason)
+	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
+	require.Equal(t, before, chatHistory())
+
+	require.NoError(t, rpc.StartRuntime(ctx, "agent", nil))
+	require.Equal(t, "running", getRuntime().Status.State)
+	require.Equal(t, events.SessionState("offline"), getSession(selected).Status.State)
+	notResumed := getSession(unselected)
+	require.Equal(t, events.SessionState("offline"), notResumed.Status.State)
+	afterStart := audit()
+	require.Len(t, afterStart, len(calls)+1, "runtime start does not open or resume any Session")
+	require.Equal(t, "process/start", afterStart[len(calls)].Method)
+	require.NoError(t, rpc.StopRuntime(ctx, "agent", nil))
+	require.Equal(t, "stopped", getRuntime().Status.State)
+
+	status, data := corefixture.Request(t, http.MethodPost, process.Endpoint, path, "", map[string]string{"action": "prompt", "text": "new chat prompt"})
+	require.Equal(t, http.StatusOK, status, string(data))
+	var receipt runtime.InputReceipt
+	require.NoError(t, json.Unmarshal(data, &receipt))
+	require.Equal(t, "applied_new_work", string(receipt.Result))
+	waitIdle(selected)
+	resumed := getSession(selected)
+	require.Equal(t, issue.SessionID, resumed.Status.SessionID)
+	require.Equal(t, issue.SessionUID, resumed.Metadata.UID)
+	require.Equal(t, "running", getRuntime().Status.State)
+	require.Equal(t, notResumed, getSession(unselected))
+	after := chatHistory()
+	require.Len(t, after, len(before)+1)
+	require.Equal(t, before, after[:len(before)])
+	reply, ok := after[len(before)].Payload().(events.AgentMessage)
+	require.True(t, ok)
+	require.Equal(t, []events.ContentBlock{events.Text("reply: new chat prompt")}, reply.Content)
+
+	require.ErrorAs(t, rpc.Answer(ctx, selected, approval, map[string]any{"outcome": string(agent.PermissionCancelled)}, nil), &public)
+	require.Equal(t, "operation_rejected", public.Reason)
+	finalCalls := audit()
+	require.GreaterOrEqual(t, len(finalCalls), len(afterStart))
+	require.Equal(t, afterStart, finalCalls[:len(afterStart)])
+	var recovery []fixture.NativeCall
+	for _, call := range finalCalls[len(afterStart):] {
+		if call.Method == "thread/inject_items" {
+			require.Equal(t, "developer", call.Params["role"], "resume must not inject old user input")
+			require.Equal(t, issue.SessionID, call.Params["threadId"])
+			continue
+		}
+		recovery = append(recovery, call)
+	}
+	require.Len(t, recovery, 3, "chat only starts the Runtime, resumes the selected Session, and sends one prompt")
+	require.Equal(t, "process/start", recovery[0].Method)
+	require.Equal(t, "thread/resume", recovery[1].Method)
+	require.Equal(t, recovery[0].PID, recovery[1].PID)
+	require.Equal(t, issue.SessionID, recovery[1].Params["threadId"])
+	require.Equal(t, "turn/start", recovery[2].Method)
+	require.Equal(t, recovery[0].PID, recovery[2].PID)
+	require.Equal(t, issue.SessionID, recovery[2].Params["threadId"])
+	require.Equal(t, "new chat prompt", recovery[2].Params["text"])
+}

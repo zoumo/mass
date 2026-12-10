@@ -224,6 +224,18 @@ routes. Check `/readyz` and `massctl runtime list` through the configured client
 address. To run two versions simultaneously, give each its own endpoint and data
 directory.
 
+### Remove `envPolicy` from Runtime config files
+
+Remove `envPolicy` from config files and automation that create or update
+Codex or Claude Runtimes. Existing records can stay in place. MASS ignores the
+old key on read and omits it from the next normal save of that Runtime.
+
+On the next Runtime start, the SDK inherits the daemon environment even if
+the old record used `replace`. MASS no longer filters `OTEL_*` variables.
+Before restarting, review which variables are available to the daemon. If a
+variable must not reach the Agent, remove it from the daemon environment
+before starting the daemon. Use `env` and `envFrom` for Runtime overrides.
+
 ### Convert Runtime `env` object to array format
 
 Runtime configuration requires `env` to be an array of `{name, value | valueFrom}`

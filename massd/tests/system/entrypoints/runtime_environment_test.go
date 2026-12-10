@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -16,14 +18,26 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func (s *entrypointSuite) TestCodexRuntimeFileEnvironment() {
-	scenario, work := fixture.NativeScenario(s.T(), "codex", "lifecycle-create")
-	s.runtimeFileEnvironment("codex", mock, scenario, work)
-}
-
-func (s *entrypointSuite) TestClaudeRuntimeFileEnvironment() {
-	scenario, work := fixture.NativeScenario(s.T(), "claude", "question")
-	s.runtimeFileEnvironment("claude", claudeMock, scenario, work)
+func TestRuntimeFileEnvironment(t *testing.T) {
+	for _, peer := range []struct {
+		kind, executable, scenario string
+	}{
+		{"codex", mock, "lifecycle-create"},
+		{"claude", claudeMock, "question"},
+	} {
+		for _, mode := range []string{"sqlite", "file"} {
+			t.Run(peer.kind+"/"+mode, func(t *testing.T) {
+				scenario, work := fixture.NativeScenario(t, peer.kind, peer.scenario)
+				s := &entrypointSuite{backend: mode}
+				s.SetT(t)
+				s.prepareDaemon("listen: 127.0.0.1:0\nmetaStore:\n  backend: "+mode+"\n", 40*time.Second)
+				s.startDaemon("", "HOME="+t.TempDir(), "CODEX_HOME="+t.TempDir(),
+					"MASS_HOST_ONLY=host", "MASS_IMPORTED=host", "MASS_OVERRIDE=host",
+					"OTEL_MASS_FIXTURE=inherited-otel", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
+				s.runtimeFileEnvironment(peer.kind, peer.executable, scenario, work)
+			})
+		}
+	}
 }
 
 func (s *entrypointSuite) runtimeFileEnvironment(kind, peer, scenario, work string) {
@@ -47,6 +61,8 @@ expected=${expected%\'}
 [ "$MASS_IMPORTED_MARKER" = "$expected" ] || exit 72
 [ "$MASS_IMPORTED" = second ] || exit 73
 [ "${MASS_OVERRIDE-unset}" = '' ] || exit 74
+[ "$MASS_HOST_ONLY" = host ] || exit 76
+[ "$OTEL_MASS_FIXTURE" = inherited-otel ] || exit 77
 printf 'verified\n' > "$MASS_EVIDENCE" || exit 75
 exec "$MASS_AGENT" "$@"
 `), 0o700))
@@ -55,7 +71,7 @@ exec "$MASS_AGENT" "$@"
 	r := resource.Runtime{
 		Metadata: resource.Metadata{Name: name},
 		Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
-			"executable": launcher, "envPolicy": "replace", "scenario": scenario, "contextSampling": runtime.ContextSamplingDisabled,
+			"executable": launcher, "scenario": scenario, "contextSampling": runtime.ContextSamplingDisabled,
 			"env": []any{
 				map[string]any{"name": "MASS_SOURCE", "value": source},
 				map[string]any{"name": "MASS_EVIDENCE", "value": evidence},
@@ -76,10 +92,13 @@ exec "$MASS_AGENT" "$@"
 
 	ref := json.RawMessage(`{"runtimeRef":"file-env"}`)
 	for _, content := range []string{
+		"",
 		"OTHER_KEY='" + string(marker) + "'\n",
 		"SOURCE_TOKEN=\"" + string(marker) + "\"\n",
 	} {
-		s.Require().NoError(os.WriteFile(source, []byte(content), 0o600))
+		if content != "" {
+			s.Require().NoError(os.WriteFile(source, []byte(content), 0o600))
+		}
 		response := fixture.CallRawRPC(s.T(), s.url, "", "runtime.start", ref)
 		s.Require().NotNil(response.Error)
 		s.Require().Empty(response.Result)

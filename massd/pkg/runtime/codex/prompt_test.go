@@ -159,7 +159,7 @@ func TestAdditionalSystemPromptOpenResumeAndLoad(t *testing.T) {
 	cwd := t.TempDir()
 	trace := filepath.Join(t.TempDir(), "peer.jsonl")
 	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
-		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$"}, "envPolicy": "replace",
+		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$"},
 		"env": testpeer.RuntimeEnv(map[string]string{"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_CWD": cwd, "CODEX_HOME": t.TempDir(), "HOME": t.TempDir()}),
 	})
 	require.NoError(t, err)

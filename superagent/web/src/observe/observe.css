@@ -44,7 +44,7 @@ button:disabled { cursor: default }
 .tabs { background: #07101b; border-bottom: 1px solid var(--line) }
 .tab-inner { gap: 28px; height: 47px }
 .tab-inner a { position: relative; gap: 8px; height: 100%; font-size: 14px; font-weight: 550; color: var(--muted) }
-[data-view=message], [data-view=diagnostics] { --object: var(--teal) }
+[data-view=message], [data-view=sessions], [data-view=diagnostics] { --object: var(--teal) }
 [data-view=router] { --object: #c4a8ff }
 [data-view=issue] { --object: #88dfa7 }
 [data-view=ticket] { --object: #a7bfdf }
@@ -92,15 +92,11 @@ button:disabled { cursor: default }
 .source-line { gap: 10px; margin-bottom: 14px; font-size: 12px }
 .source-tag { padding: 2px 8px; color: #81e4d7; background: #10332f; border: 1px solid #20574d; border-radius: 5px; font-weight: 650 }
 .acceptance { color: var(--muted); gap: 4px }
-.detail-body h2 { font-size: clamp(19px, 2vw, 27px); line-height: 1.45; letter-spacing: -.025em; font-weight: 630 }
+.detail-body > h2 { font-size: clamp(19px, 2vw, 27px); line-height: 1.45; letter-spacing: -.025em; font-weight: 630 }
 .message-meta { gap: 16px; flex-wrap: wrap; margin-block: 11px 22px; color: var(--muted); font-size: 12px }
 .message-meta span { gap: 6px }
 .message-meta svg { width: 14px; height: 14px }
-.original-text { border-top: 1px solid var(--line); padding-top: 14px }
-.original-text summary { display: flex; align-items: center; gap: 8px; width: fit-content; font-weight: 550; color: #c7d8e8; list-style: none }
 summary::-webkit-details-marker { display: none }
-.original-text[open] summary svg:last-child { transform: rotate(180deg) }
-.original-text pre { margin-top: 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); max-height: 320px; overflow: auto; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.75 }
 .empty { color: var(--muted) }
 .empty { padding: 24px 16px; font-size: 14px }
 .read-error { border: 1px solid #67354b; border-radius: 7px; padding: 10px 14px; color: #fda4af; display: flex; align-items: center; gap: 8px; margin-bottom: 12px }

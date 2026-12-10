@@ -53,7 +53,7 @@ func (s *Store) updateRuntimeSQL(r resource.Runtime) (resource.Runtime, error) {
 	}
 	version := r.Metadata.ResourceVersion
 	changed := !fileio.Equal(old, r)
-	r.Metadata, err = updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), changed)
+	r.Metadata, err = updated(old.Metadata, r.Metadata, !fileio.Equal(withoutRetiredProcessConfig(old).Spec, r.Spec), changed)
 	if err != nil {
 		return r, err
 	}

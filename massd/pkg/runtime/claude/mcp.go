@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/zoumo/agent-sdk-go/mcp"
+	"github.com/zoumo/agent-sdk-go/processenv"
 
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -16,7 +17,7 @@ type claudeMCPConfig struct {
 	processEnv map[string]string
 }
 
-func claudeMCPServers(configured *[]runtime.MCPServer, options runtime.ProcessConfig) (claudeMCPConfig, error) {
+func claudeMCPServers(configured *[]runtime.MCPServer, environment processenv.Snapshot) (claudeMCPConfig, error) {
 	if configured == nil {
 		return claudeMCPConfig{}, nil
 	}
@@ -38,17 +39,17 @@ func claudeMCPServers(configured *[]runtime.MCPServer, options runtime.ProcessCo
 	config := claudeMCPConfig{servers: servers}
 	for i, server := range servers {
 		original := (*configured)[i]
-		if err := config.prepareValues(i, "env", server.Env, original.Env, options); err != nil {
+		if err := config.prepareValues(i, "env", server.Env, original.Env, environment); err != nil {
 			return claudeMCPConfig{}, err
 		}
-		if err := config.prepareValues(i, "header", server.Headers, original.Headers, options); err != nil {
+		if err := config.prepareValues(i, "header", server.Headers, original.Headers, environment); err != nil {
 			return claudeMCPConfig{}, err
 		}
 	}
 	return config, nil
 }
 
-func (c *claudeMCPConfig) prepareValues(index int, field string, resolved, original []mcp.NamedValue, options runtime.ProcessConfig) error {
+func (c *claudeMCPConfig) prepareValues(index int, field string, resolved, original []mcp.NamedValue, environment processenv.Snapshot) error {
 	direct := runtime.MCPDirectValues(original)
 	for i, entry := range resolved {
 		value := *entry.Value
@@ -73,7 +74,7 @@ func (c *claudeMCPConfig) prepareValues(index int, field string, resolved, origi
 		if field == "env" && !runtime.IsSensitiveMCPName(entry.Name) {
 			continue
 		}
-		value, err := runtime.ResolveMCPEnvironmentReferences(value, options.LookupEnv)
+		value, err := runtime.ResolveMCPEnvironmentReferences(value, environment.LookupEnv)
 		if err != nil {
 			return errors.Join(runtime.ErrInvalidArgument, fmt.Errorf("mcp server %d: %s %q: %w", index, field, entry.Name, err))
 		}

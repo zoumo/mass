@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T10:58:58+08:00"
+  at: "2026-12-09T23:37:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -157,6 +157,10 @@ barrier、排空证明或其他协调手段可作为 Service 的 internal seam�
 同实例并发停止共享原责任。排空、停止或释放未知时保留接纳关闭及操作所有权；不能静默重开。取消、关闭、已接纳事实交付和只读查询仍可推进。停止期间持续读原 Driver 流，在最终事件交付后结算 Service 自己的历史追加和 publish 调用；不调用 Broadcast.close。停止后保留资源目录、历史、Session Broadcast、健康 Handler 和订阅，显式恢复沿用原关系；应用 shutdown 才关闭 Broadcast 和消费者；显式启动按最新配置重新建立运行。
 
 单 Session 异常不能通过停止健康共享运行掩盖；其他 Runtime 独立。远程 Driver.stop 只释放本实例拥有的连接与任务，不能宣称停止了远端共享服务。
+
+Codex 共享 app-server 意外退出时，Service 核对通知所属的 Driver 和当前运行，随即启动上述停止流程。零个 Session 时也能观察退出。在途创建、恢复与加载由原操作结算；已有回执与已提交事件保留，未确认身份的创建不会产生 Session。已绑定 Session 完成释放后写入 `offline/session_owner_released`，原先离线的 Session 保留原记录。部分写入失败时，该运行保持 `stopping`，后续显式停止沿用原责任继续清理。
+
+全部释放后，单独 start 只启动 Runtime。显式恢复按原身份和恢复材料重建指定 Session；多个 Session 并发恢复时共享同一次 Runtime 启动。旧输入与交互均不会自动重放。
 
 ## Session、事件与历史
 

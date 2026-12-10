@@ -23,18 +23,9 @@ import (
 // The real daemon, CLI, Service, Drivers and pinned SDK use an owned native
 // protocol peer. No model or external channel is called.
 func injectDaemon(t *testing.T, kind string, version ...string) (*client.Client, string, *fixture.ConfigNativePeer, resource.SessionRef) {
-	return injectDaemonWithShutdown(t, kind, "", version...)
-}
-
-func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version ...string) (*client.Client, string, *fixture.ConfigNativePeer, resource.SessionRef) {
 	t.Helper()
 	peer := fixture.NewConfigNativePeer(t, fixtureBinary(t, "live-config-peer"), kind, version...)
-	var daemon *entrypointSuite
-	if shutdownReason == "" {
-		daemon = ticket08Daemon(t)
-	} else {
-		daemon = ticket08Daemon(t, shutdownReason)
-	}
+	daemon := ticket08Daemon(t)
 	c := fixture.NewRPCClient(t, daemon.url, "")
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	ref := openConfigDaemonSession(t, c, peer)
@@ -43,7 +34,7 @@ func injectDaemonWithShutdown(t *testing.T, kind, shutdownReason string, version
 
 func openConfigDaemonSession(t *testing.T, c *client.Client, peer *fixture.ConfigNativePeer) resource.SessionRef {
 	t.Helper()
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.Kind, Config: runtime.Config{"executable": peer.Executable, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: peer.Kind, Config: runtime.Config{"executable": peer.Executable, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir()})}}}
 	require.NoError(t, c.CreateRuntime(fixture.Context(t), r, nil))
 	var created resource.Session
 	require.NoError(t, c.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "context"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: peer.CWD}}}, &created))
@@ -311,7 +302,7 @@ func TestInjectNativeDaemonConcurrencyAndClosing(t *testing.T) {
 }
 
 func TestInjectNativeDaemonUnknown(t *testing.T) {
-	c, _, peer, ref := injectDaemonWithShutdown(t, "codex", "session_observation_eof")
+	c, _, peer, ref := injectDaemon(t, "codex")
 	first := injectAsync(t, c, ref)
 	peer.Next(t).Disconnect()
 	result := injectResultOf(t, first)

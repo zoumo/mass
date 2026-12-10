@@ -279,10 +279,11 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, ticketBinding.SessionID, start.session)
 	materials, err := json.Marshal(create.Materials)
 	require.NoError(t, err)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"ticket_session_started","ticket":{"id":%q,"goal":%q,"goalRevision":%d,"revision":%d,"status":"active","materials":%s},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, x.StartEventID, started.Ticket.ID, create.Goal, started.Ticket.RequirementsRevision, started.Ticket.Revision, materials, source.MessageID), start.text)
-	require.Equal(t, []nativeSubmitBlock{{Type: "text", Text: start.text}, {Type: "text", Text: "Original input work-main"}}, start.blocks)
-	var receivedTicket core.Ticket
-	require.NoError(t, json.Unmarshal(decodeInternalBatch(t, start, x.StartEventID)[0].Ticket, &receivedTicket))
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"ticket_session_started","inline":true,"inlineMaterials":[1]}],"ticket":{"id":%q,"goal":%q,"goalRevision":%d,"revision":%d,"status":"active","materials":%s}}`, x.StartEventID, started.Ticket.ID, create.Goal, started.Ticket.RequirementsRevision, started.Ticket.Revision, materials), internalBatchJSON(t, start.text))
+	require.Equal(t, []nativeSubmitBlock{{Type: "text", Text: start.text}}, start.blocks)
+	require.Contains(t, start.text, "\n## 消息 1\n\n### 材料 1\n\n> 来源 · dws\n>\n> Original input work-main\n")
+	decodeInternalBatch(t, start, x.StartEventID)
+	receivedTicket := readTicketBatchSnapshot(t, start.text)
 	start.accept()
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
 	var session resource.Session
@@ -290,6 +291,8 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Contains(t, session.Spec.SystemPrompt, "Verify the result against the goal you used.")
 	require.Contains(t, session.Spec.SystemPrompt, "deduplicate by event_id")
 	require.Contains(t, session.Spec.SystemPrompt, "submit_report records a result against the goalRevision you worked on.")
+	require.Contains(t, session.Spec.SystemPrompt, "header's ticket.materials")
+	require.NotContains(t, session.Spec.SystemPrompt, "messageContent")
 	require.NotNil(t, session.Spec.MCPServers)
 	require.Equal(t, []runtime.MCPServer{{
 		Name: "superagent", Type: runtime.MCPTransportHTTP, URL: p.Endpoint + "/apis/mcp/core_tools",

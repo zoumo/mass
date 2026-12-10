@@ -284,13 +284,14 @@ func (f *githubOutboxFixture) waitForEchoPhase(phase int32, accepted uint64) {
 	require.Len(f.t, triggertest.ReadMessages(f.t, f.core.Endpoint), int(accepted))
 }
 
-func TestGitHubOutboxIssueAndPullDiscussionRoundTrip(t *testing.T) {
+func TestGitHubThreadDiscussionReplyRoundTrip(t *testing.T) {
 	for _, kind := range []string{"Issue", "PullRequest"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 			f := newGitHubOutboxFixture(t, "demo/"+strings.ToLower(kind), kind)
 			f.start()
 			message := f.origin()
+			require.Equal(t, f.objectURL, message["threadId"])
 			issueID := githubCreateIssue(t, f.core, message)
 			token := f.core.WaitRoleToken("issue", issueID)
 			if kind == "Issue" {
@@ -320,9 +321,16 @@ func TestGitHubOutboxIssueAndPullDiscussionRoundTrip(t *testing.T) {
 			f.waitForEchoPhase(4, 2)
 			human := githubMessage(t, f.core, f.repo, "comment_created", "816")
 			require.Contains(t, githubFixtureMessageText(t, human), "real human reply")
+			require.Equal(t, message["threadId"], human["threadId"])
+			if kind == "Issue" {
+				githubAssertMessageLinks(t, human, f.commentURL(816))
+			} else {
+				githubAssertMessageLinks(t, human, f.objectURL, f.commentURL(816))
+			}
 			require.Nil(t, githubMessage(t, f.core, f.repo, "comment_created", "815"))
 			require.Nil(t, githubMessage(t, f.core, f.repo, "notification_received", f.parentID))
 			require.EqualValues(t, 1, f.posts.Load())
+			t.Logf("Core readback shares thread %s for object and comment; sent reply confirmed at %s", human["threadId"], nativeURL)
 		})
 	}
 }

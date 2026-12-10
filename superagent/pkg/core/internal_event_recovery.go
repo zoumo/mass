@@ -513,10 +513,7 @@ func (s *Store) replaceUnrecoverableBinding(ctx context.Context, b SessionBindin
 		// Router events are addressed to the role across generations. The
 		// ordinary dispatcher may retry dispatching events for the same owner.
 		// Transferring those to a fresh Session requires explicit reconciliation.
-		var outstanding bool
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events
- WHERE `+eventRecipientKind+`='router' AND `+eventRecipientOwner+`=? AND status='dispatching')`,
-			current.eventRecipientID()).Scan(&outstanding)
+		outstanding, err := hasUnsettledBindingInput(ctx, tx, current)
 		if err != nil {
 			return storageError()
 		}

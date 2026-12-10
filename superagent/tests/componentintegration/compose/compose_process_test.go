@@ -3,6 +3,7 @@ package compose_test
 import (
 	"bufio"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -900,6 +901,50 @@ func TestComposeProcessCombinations(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestComposeProcessWaitsForCoreIndexMigration(t *testing.T) {
+	t.Parallel()
+	binary := os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
+	dir := t.TempDir()
+	config := composeFixtureConfig("127.0.0.1:0", false, false)
+	first := startComposeProcess(t, binary, dir, config, "PATH="+dir)
+	first.startup(t)
+	require.NoError(t, first.cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, first.wait(t), readComposeFile(t, first.logs))
+
+	db, err := sql.Open("sqlite", filepath.Join(dir, "core-state", "core.sqlite"))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), "DROP INDEX outbox_delivery_pending")
+	require.NoError(t, err)
+
+	const stage = "query_indexes_before_commit"
+	gate := t.TempDir()
+	release := filepath.Join(gate, "release")
+	migrating := startComposeProcess(t, binary, dir, config, "PATH="+dir,
+		"SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
+	t.Cleanup(func() { require.NoError(t, os.WriteFile(release, nil, 0o600)) })
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(gate, stage))
+		return err == nil
+	}, 12*time.Second, 20*time.Millisecond, "Core did not reach the index commit gate")
+	time.Sleep(31 * time.Second)
+	require.Empty(t, readComposeFile(t, migrating.stdout), "Compose must not publish readiness before Core commits")
+	require.NoError(t, os.WriteFile(release, nil, 0o600))
+	startup := migrating.startup(t)
+	require.JSONEq(t, `{"status":"ready"}`, composeHTTPBody(t, startup.Endpoint+"/readyz"))
+	var installed int
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM sqlite_schema WHERE type='index' AND name='outbox_delivery_pending'").Scan(&installed))
+	require.Equal(t, 1, installed)
+	require.NoError(t, migrating.cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, migrating.wait(t), readComposeFile(t, migrating.logs))
+
+	restarted := startComposeProcess(t, binary, dir, config, "PATH="+dir)
+	restarted.startup(t)
+	require.NoError(t, restarted.cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, restarted.wait(t), readComposeFile(t, restarted.logs))
 }
 
 func TestComposeProcessPreflight(t *testing.T) {

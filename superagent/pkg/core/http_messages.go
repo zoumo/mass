@@ -116,6 +116,12 @@ func (s *Server) readTriggerMessages(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	includeDirect := q["includeDirect"]
+	if q.Has("includeDirect") && (len(includeDirect) != 1 || (includeDirect[0] != "true" && includeDirect[0] != "false") ||
+		q.Get("view") != "router" || len(q["messageId"]) != 1 || strings.TrimSpace(q.Get("messageId")) == "" || q.Has("cursor")) {
+		s.fail(w, problem("invalid_argument", "includeDirect requires one messageId in the Router view without a cursor"))
+		return
+	}
 	switch q.Get("view") {
 	case "":
 		s.listMessageRecords(w, r, "messages", q)
@@ -199,7 +205,7 @@ func (s *Server) listMessageRecords(w http.ResponseWriter, r *http.Request, kind
 			s.fail(w, problem("invalid_argument", "Router view uses newest order"))
 			return
 		}
-		page, err = s.store.observerRouterMessages(r.Context(), query)
+		page, err = s.store.observerRouterMessages(r.Context(), query, q.Get("includeDirect") == "true")
 	} else {
 		page, err = s.store.listScoped(r.Context(), query, nil, nil)
 	}

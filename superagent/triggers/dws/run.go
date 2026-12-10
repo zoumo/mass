@@ -189,6 +189,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 	var retry <-chan time.Time
 	backoff := time.Duration(c.RetryMillis) * time.Millisecond
 	rootDone := ctx.Done()
+	egressExited := egressDone
 	stop := func(reason string) {
 		if stopping {
 			return
@@ -291,7 +292,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			}
 			return errors.New(fatalReason)
 		}
-		if (backlog == 0 || allDeferred) && startupTimer == nil && !stopping && ctx.Err() == nil {
+		if backlog < c.Capacity && (backlog == 0 || allDeferred) && startupTimer == nil && !stopping && ctx.Err() == nil {
 			startConsumers()
 		}
 		select {
@@ -303,6 +304,13 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			rootDone = nil
 			stop("shutdown")
 			deadline = time.After(5 * time.Second)
+		case <-egressExited:
+			egressExited = nil
+			if !stopping && ctx.Err() == nil {
+				const reason = "outbox_poll_failed"
+				stop(reason)
+				return errors.New(reason)
+			}
 		case <-deadline:
 			emit("shutdown_pending", "database_queue_retained")
 			return errors.New("shutdown deadline; pending SQLite submissions retained")
@@ -326,6 +334,10 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			case "exit", "disconnected":
 				stop(in.reason)
 			case "message":
+				if backlog >= c.Capacity {
+					stop("buffer_full")
+					continue
+				}
 				observedAt := time.Now().UTC()
 				st.update(func(s *statusSnapshot) { s.LastReceivedAt = observedAt.Format(time.RFC3339Nano) })
 				if !ready[in.consumer] {
@@ -376,7 +388,7 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 						return err
 					}
 				}
-				if backlog == c.Capacity {
+				if backlog >= c.Capacity {
 					stop("buffer_full")
 				}
 			}
@@ -440,6 +452,13 @@ func run(ctx context.Context, c dwsConfig, core *coreclient.Client, log io.Write
 			} else {
 				st.update(func(s *statusSnapshot) { s.Admission = "failed"; s.LastError = result.Code; s.LastErrorAt = stamp() })
 				emit("core_admission_failed", result.Code)
+				if result.Code == "unauthorized" {
+					// A credential failure applies to every queued request. Leave
+					// the prepared input pending for a restart with valid credentials.
+					const reason = "core_unauthorized"
+					stop(reason)
+					return errors.New(reason)
+				}
 				if result.Retry {
 					retry = time.After(backoff)
 					backoff *= 2

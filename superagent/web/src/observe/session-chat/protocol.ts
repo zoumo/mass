@@ -25,6 +25,15 @@ export type Binding = {
   previousSessionBindingId?: string
 }
 
+export type SessionWorkspaceEntry = Binding & {
+  role: 'router' | 'issue' | 'ticket'
+  ownerTitle: string
+  issueId: string
+  issueTitle: string
+  current: boolean
+  activityAt: string
+}
+
 export const eventLabels: Record<string, string> = {
   'user.message': '用户',
   'agent.message': 'Agent',
@@ -57,13 +66,17 @@ export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
   return [...new Map([...history, ...live].map(event => [event.eventId, event])).values()]
 }
 
+export function conversationEventKey(event: SessionEvent) {
+  const family = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
+  const item = family === 'tool' ? text(event.payload.id) : event.itemId || text(event.payload.messageId)
+  return item ? JSON.stringify([family, item]) : event.eventId
+}
+
 export function conversationRows(events: SessionEvent[]) {
   const rows: SessionEvent[][] = []
   const groups = new Map<string, SessionEvent[]>()
   for (const event of events) {
-    const family = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
-    const item = family === 'tool' ? text(event.payload.id) : event.itemId || text(event.payload.messageId)
-    const key = item ? JSON.stringify([family, item]) : event.eventId
+    const key = conversationEventKey(event)
     const group = groups.get(key)
     if (group) group.push(event)
     else {
@@ -76,6 +89,18 @@ export function conversationRows(events: SessionEvent[]) {
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
+type PreviewItem = { id: string; at: string; type: string; itemId?: string; text?: string; truncated?: boolean }
+type PreviewFrame = { kind: 'connected' | 'heartbeat' | 'history_changed' } | { kind: 'preview'; event: PreviewItem }
+type HistoryOrder = 'asc' | 'desc'
+type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }
+
+export class SessionIdentityError extends Error {}
+
+function historyQuery(order: HistoryOrder, cursor?: string) {
+  const query = new URLSearchParams({ order })
+  if (cursor) query.set('cursor', cursor)
+  return query
+}
 
 const rawJSON = (JSON as typeof JSON & { rawJSON?: (source: string) => object }).rawJSON
 
@@ -89,7 +114,7 @@ function readFrame(data: string): Frame {
   return frame
 }
 
-async function* readFrames(body: NonNullable<Response['body']>) {
+async function* readFrames<T>(body: NonNullable<Response['body']>, parse: (line: string) => T) {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader()
   try {
     let partial = ''
@@ -98,7 +123,7 @@ async function* readFrames(body: NonNullable<Response['body']>) {
       if (done) return
       const lines = (partial + value).split('\n')
       partial = lines.pop() || ''
-      for (const line of lines) if (line) yield readFrame(line)
+      for (const line of lines) if (line) yield parse(line)
     }
   } finally {
     await reader.cancel().catch(() => undefined)
@@ -118,7 +143,9 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     })
     if (!response.ok) {
       const error = await response.json().catch(() => ({}))
-      throw new Error(error.error?.message || `Session 请求失败（HTTP ${response.status}）`)
+      const message = error.error?.message || `Session 请求失败（HTTP ${response.status}）`
+      if (!command && [403, 404, 409].includes(response.status)) throw new SessionIdentityError(message)
+      throw new Error(message)
     }
     return response
   }
@@ -144,7 +171,7 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
     async connect() {
       const response = await request('/live')
       if (!response.body) throw new Error('实时事件流不可用')
-      const frames = readFrames(response.body)
+      const frames = readFrames(response.body, readFrame)
       const first = (await frames.next()).value
       if (!first || first.kind !== 'connected') {
         await frames.return(undefined)
@@ -153,15 +180,78 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
       void observe(frames)
       return first.state
     },
-    async history(after?: string) {
-      const response = await request('/history' + (after ? '?' + new URLSearchParams({ cursor: after }) : ''))
-      const page = await response.json() as { events: SessionEvent[]; next?: string }
+    async history(order: HistoryOrder, cursor?: string): Promise<HistoryPage> {
+      const response = await request('/history?' + historyQuery(order, cursor))
+      const page = await response.json() as HistoryPage
       if (!page.events.every(matches)) throw new Error('历史包含其他 Session 的事件')
       return page
     },
     prompt: (value: string) => control({ action: 'prompt', text: value }),
     cancel: () => control({ action: 'cancel' }),
     answer: (interaction: string, answer: unknown) => control({ action: 'answer', interaction, answer }),
+    close: () => controller.abort(),
+  }
+}
+
+export function readOnlySession(binding: Binding, live: boolean, onEvent: (event: SessionEvent) => void,
+  onEnd: (reason: string) => void, onHistoryChanged: () => void) {
+  const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id)
+  const controller = new AbortController()
+  const { signal } = controller
+  const project = (item: PreviewItem): SessionEvent => ({
+    eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
+    namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
+    payload: item.type === 'session.state_update' ? { state: item.text }
+      : item.type === 'agent.tool_call' ? { toolName: item.text }
+      : { content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
+  })
+  async function request(view: 'history' | 'live', history?: URLSearchParams) {
+    const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
+    history?.forEach((value, key) => query.set(key, value))
+    const response = await fetch(`${path}/${view}?${query}`, { signal, credentials: 'omit', mode: 'same-origin', redirect: 'error' })
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}))
+      const message = '无法确认此绑定的 Session 历史。'
+      if ([403, 404, 409].includes(response.status) || (response.status === 503 && error.error?.retryable === false)) {
+        throw new SessionIdentityError(message)
+      }
+      throw new Error(message)
+    }
+    return response
+  }
+  async function observe(frames: AsyncGenerator<PreviewFrame>) {
+    let reason = '实时观测已断开'
+    try {
+      for await (const frame of frames) {
+        if (signal.aborted) return
+        if (frame.kind === 'preview') onEvent(project(frame.event))
+        if (frame.kind === 'history_changed') onHistoryChanged()
+      }
+    } catch (error) {
+      if (error instanceof Error) reason = error.message
+    } finally {
+      if (!signal.aborted) onEnd(reason)
+    }
+  }
+  return {
+    async connect() {
+      if (!live) return ''
+      const response = await request('live')
+      if (!response.body) throw new Error('实时观测不可用')
+      const frames = readFrames<PreviewFrame>(response.body, JSON.parse)
+      const first = (await frames.next()).value
+      if (!first || first.kind !== 'connected') {
+        await frames.return(undefined)
+        throw new Error('未收到 Session 订阅确认')
+      }
+      void observe(frames)
+      return ''
+    },
+    async history(order: HistoryOrder, cursor?: string): Promise<HistoryPage> {
+      const response = await request('history', historyQuery(order, cursor))
+      const page = await response.json() as { events: PreviewItem[]; nextCursor?: string; resumeAfter?: string }
+      return { events: page.events.map(project), next: page.nextCursor || undefined, resumeAfter: page.resumeAfter }
+    },
     close: () => controller.abort(),
   }
 }

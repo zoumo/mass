@@ -67,22 +67,34 @@ func claudeBehaviorHistoryFile(phase string) string {
 	return "claude-history.jsonl"
 }
 
-func matchesBehaviorCaptureSDK(provider, revision, version string) bool {
-	if revision == replayRevision && version == ReplayVersion {
-		return true
-	}
-	// Match each provider's historical capture to its exact SDK revision and module version.
-	switch provider {
-	case "claude":
-		return (revision == originalBehaviorCaptureSHA && version == originalBehaviorCaptureModule) ||
-			(revision == claudeRecaptureSHA && version == claudeRecaptureModule)
-	case "codex":
-		return (revision == originalBehaviorCaptureSHA && version == originalBehaviorCaptureModule) ||
-			(revision == codexCancelCaptureSHA && version == codexCancelCaptureModule) ||
-			(revision == codexApprovalHistoryCaptureSHA && version == codexApprovalHistoryCaptureModule)
+func behaviorCaptureRevision(provider, version, pin string) string {
+	switch version {
+	case originalBehaviorCaptureModule:
+		if provider == "claude" || provider == "codex" {
+			return originalBehaviorCaptureSHA
+		}
+	case claudeRecaptureModule:
+		if provider == "claude" {
+			return claudeRecaptureSHA
+		}
+	case codexCancelCaptureModule:
+		if provider == "codex" {
+			return codexCancelCaptureSHA
+		}
+	case codexApprovalHistoryCaptureModule:
+		if provider == "codex" {
+			return codexApprovalHistoryCaptureSHA
+		}
 	default:
-		return false
+		if version == pin {
+			return currentSDKRevision(pin)
+		}
 	}
+	return ""
+}
+
+func matchesBehaviorCaptureSDK(provider, revision, version, pin string) bool {
+	return revision != "" && revision == behaviorCaptureRevision(provider, version, pin)
 }
 
 func RunRecordBehavior(t *testing.T) {
@@ -186,7 +198,7 @@ func RunRecordBehavior(t *testing.T) {
 	materials := make(map[string]string)
 	for _, phase := range behaviorPhases(plan) {
 		session := recordings[phase]
-		verifyRecordingSession(t, session, diagnosis.Version)
+		h.verifyRecordingSession(session, diagnosis.Version)
 		material := filepath.Join(stage, phase)
 		h.export(session, material)
 		fixture, err := replay.Open(session)
@@ -211,7 +223,7 @@ func RunRecordBehavior(t *testing.T) {
 		copyBehaviorFile(t, filepath.Join(scratch, "mass-behavior-write.txt"), filepath.Join(stage, "mass-behavior-write.txt"))
 	}
 	index := behaviorExport{
-		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
+		Plan: plan, SDK: behaviorCaptureRevision(plan.Provider, h.sdkVersion, h.sdkVersion), SDKVersion: h.sdkVersion, MASSSource: h.command("git", "rev-parse", "HEAD"),
 		RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), NativeVersion: diagnosis.Version, Materials: materials,
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": diagnosis.SHA256},
 		Facts:      observed, CommandMarkerAbsent: plan.Case == cancelCommandKey,
@@ -398,7 +410,7 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	readJSON(t, filepath.Join(root, "index.json"), &index)
 	require.True(t, replay.MatchesRecordedBehavior(selection, index.Plan.BehaviorIdentity), "recorded behavior or variant does not match")
 	validateBehaviorMCP(t, index.Plan)
-	require.True(t, matchesBehaviorCaptureSDK(selection.Provider, index.SDK, index.SDKVersion),
+	require.True(t, matchesBehaviorCaptureSDK(selection.Provider, index.SDK, index.SDKVersion, h.sdkVersion),
 		"unverified capture SDK %s @ %s for %s", index.SDKVersion, index.SDK, selection.Provider)
 	require.Equal(t, index.Plan.Case == cancelCommandKey, index.CommandMarkerAbsent)
 	require.NotEmpty(t, index.NativeVersion)

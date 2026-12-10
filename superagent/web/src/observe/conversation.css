@@ -63,7 +63,7 @@
 .conversation-footer button { color: var(--teal) }
 .conversation-section { padding: 12px 15px; border-bottom: 1px solid var(--line) }
 .conversation-section:last-child { border-bottom: 0 }
-.conversation-section h3, .conversation-section dt { color: var(--muted); font-size: 11px; margin-bottom: 4px }
+.conversation-section > h3, .conversation-section dt { color: var(--muted); font-size: 11px; margin-bottom: 4px }
 .conversation-section dd { font-size: 12px; margin-bottom: 9px }
 .conversation-section a { color: var(--teal); font-size: 12px }
 .conversation-section .conversation-thread { color: #b7d3fb }

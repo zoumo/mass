@@ -88,7 +88,8 @@ func checkReminderCall(t *testing.T, peer *nativeSubmitPeer, b core.SessionBindi
 	require.Equal(t, b.SessionID, call.session)
 	ev := decodeInternalBatch(t, call, observed.ReminderEventID)[0]
 	require.Equal(t, reportReminder, ev.Kind)
-	require.JSONEq(t, `{"events":[{"event_id":"`+observed.ReminderEventID+`","kind":"report_reminder"}]}`, call.text)
+	require.JSONEq(t, `{"events":[{"event_id":"`+observed.ReminderEventID+`","kind":"report_reminder"}]}`, internalBatchJSON(t, call.text))
+	require.Equal(t, []nativeSubmitBlock{{Type: "text", Text: call.text}}, call.blocks)
 	require.Empty(t, ev.Body)
 	require.Empty(t, ev.Refs)
 	return call

@@ -458,9 +458,9 @@ func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 	_, err = s.svc.SendPrompt(context.Background(), s.ref, runtime.Input{Content: []events.ContentBlock{events.Text("sealed")}})
 	s.Require().Error(err, "storage failure must not reopen input admission")
 	fault.unavailable.Store(false)
-	s.Require().Eventually(func() bool { return s.svc.ReconcileHistory(context.Background(), s.ref) == nil }, 3*time.Second, time.Millisecond)
-	_, err = s.svc.CloseSession(context.Background(), s.ref)
-	s.Require().NoError(err, "explicit storage settlement must not repeat native release")
+	closedSession, err := s.svc.CloseSession(context.Background(), s.ref)
+	s.Require().NoError(err, "explicit close must settle storage without repeating native release")
+	s.EqualValues("offline", closedSession.Status.State)
 	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
 	s.Require().NoError(err)
 	s.Require().Len(page.Events, 1)
@@ -527,6 +527,10 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	// Caller timeout alone does not prove the reader filled the lane queue.
 	s.Require().ErrorContains(err, "runtime_delivery_unsettled")
 	release()
+	if recovered {
+		_, err = s.svc.CloseSession(c, s.ref)
+		s.Require().ErrorContains(err, "session_close_failed", "the current run cannot take a retired source's retained event")
+	}
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().Error(err)
 	r, err := s.svc.GetRuntime("agent")

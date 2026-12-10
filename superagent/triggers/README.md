@@ -222,13 +222,17 @@ WHERE rejection_code <> '' ORDER BY repository, sequence;
 The row retains the original payload. The backlog counts messages still awaiting
 delivery. Authentication failures and unknown outcomes retry the same payload.
 
-The GitHub Trigger uses `https://github.com/{owner}/{repo}/pull/{number}` as
-its PR Thread ID. It lowercases the owner and repository. In `pullRequests.add`,
-submit that same URL without a query, fragment, or trailing slash. A PR message
+The GitHub Trigger uses the parent URL as the Thread ID for new messages.
+Issue objects and comments use `https://github.com/{owner}/{repo}/issues/{number}`.
+PR messages use `https://github.com/{owner}/{repo}/pull/{number}`.
+Both URLs use lowercase owner and repository names, with no query, fragment,
+or trailing slash. The Trigger does not migrate existing Issue Thread IDs or
+their subscriptions.
+
+In `pullRequests.add`, submit the canonical PR URL. A PR message
 starts with a text block for the body and source facts. It then includes the PR
 URL and any distinct observation URL, such as a comment permalink or Actions
-run page, in that order as `resource_link` blocks with no `mimeType`. GitHub
-Issue messages retain their existing `github:` IDs.
+run page, in that order as `resource_link` blocks with no `mimeType`.
 
 A qualifying notification for
 an open PR starts Actions tracking. The first Actions read establishes a

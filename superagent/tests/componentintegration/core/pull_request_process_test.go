@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
@@ -15,6 +16,9 @@ import (
 func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	t.Parallel()
 	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.Mu.Lock()
+	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
+	boundary.Driver.Mu.Unlock()
 	f := corefixture.New(t)
 	f.ConfigureExecution(boundary.URL)
 	p := f.Start()
@@ -217,7 +221,9 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	mcpWorkError(t, ticket, "update_ticket", "stale_binding", ticketRequest)
 	mcpWorkError(t, ticket, "update_ticket", "stale_binding", corefixture.PRUpdate("retired-write", linked.Ticket.Revision, corefixture.InternalPR))
 	report.OperationID = "historical"
-	require.True(t, mcpWork[core.Report](t, ticket, "submit_report", report).Historical)
+	historical := mcpWork[core.Report](t, ticket, "submit_report", report)
+	require.True(t, historical.Historical)
+	require.Equal(t, "context_supplement", corefixture.WaitRouteStatus(t, p, historical.EventID, "sent").Kind)
 	assertNoTicketPullRequests(p)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	// The AntCode Trigger strips the query and fragment from its native PR web_url.

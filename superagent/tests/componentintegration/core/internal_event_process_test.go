@@ -61,17 +61,48 @@ func waitInternalEvent(t *testing.T, f *corefixture.Fixture, id, status string) 
 	return row
 }
 
+func internalBatchJSON(t *testing.T, text string) string {
+	t.Helper()
+	if strings.HasPrefix(text, "{") {
+		return text
+	}
+	title, fenced, ok := strings.Cut(text, "\n\n```json\n")
+	require.True(t, ok, "missing fenced JSON in %q", text)
+	require.Regexp(t, `^# (Router|Issue|Ticket) Session 输入$`, title)
+	header, sections, ok := strings.Cut(fenced, "\n```\n")
+	require.True(t, ok, "missing closing JSON fence in %q", text)
+	require.NotContains(t, sections, "\n```json\n")
+	return header
+}
+
+func readTicketBatchSnapshot(t *testing.T, text string) *core.Ticket {
+	t.Helper()
+	var batch struct {
+		Ticket *core.Ticket `json:"ticket"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, text)), &batch))
+	return batch.Ticket
+}
+
 func decodeInternalBatch(t *testing.T, call nativeSubmitCall, ids ...string) []corefixture.InternalEvent {
 	t.Helper()
 	var batch struct {
 		Events []corefixture.InternalEvent `json:"events"`
 	}
 	require.LessOrEqual(t, len(call.text), 64*1024)
-	require.NoError(t, json.Unmarshal([]byte(call.text), &batch))
-	var wire map[string][]map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(call.text), &wire))
-	require.Len(t, wire, 1)
-	for _, event := range wire["events"] {
+	header := internalBatchJSON(t, call.text)
+	require.NoError(t, json.Unmarshal([]byte(header), &batch))
+	var wire map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(header), &wire))
+	require.NotContains(t, wire, "sender")
+	require.NotContains(t, wire, "recipient")
+	if len(wire) > 1 {
+		require.Len(t, wire, 2)
+		require.True(t, wire["issue"] != nil || wire["ticket"] != nil)
+	}
+	var events []map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire["events"], &events))
+	for _, event := range events {
 		require.NotContains(t, event, "sender")
 		require.NotContains(t, event, "recipient")
 	}
@@ -127,6 +158,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	}
 	corefixture.QueueInternal(t, p, large...)
 	offset := 0
+	var lastCall nativeSubmitCall
 	for range 2 {
 		call := peer.next(t, "thread/inject_items")
 		events := decodeInternalBatch(t, call)
@@ -136,18 +168,23 @@ func TestInternalEventBatchProcess(t *testing.T) {
 			require.False(t, e.Truncated)
 			offset++
 		}
-		call.accept()
+		if offset < len(large) {
+			call.accept()
+		} else {
+			lastCall = call
+		}
 	}
 	require.Len(t, large, offset)
-	waitInternalEvent(t, f, large[offset-1].ID, "sent")
 
 	long := contextEvent("long-context")
 	content := corefixture.MarkdownReply(strings.Repeat("界", 3000))
 	long.Content = &content
-	action := corefixture.NewInternalEvent("action", "route_request", recipient)
-	corefixture.QueueInternal(t, p, long, action)
+	corefixture.QueueInternal(t, p, long)
+	action := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("batched-route"))
+	lastCall.accept()
+	waitInternalEvent(t, f, large[offset-1].ID, "sent")
 	mixed := peer.next(t, "turn/start")
-	events := decodeInternalBatch(t, mixed, long.ID, action.ID)
+	events := decodeInternalBatch(t, mixed, long.ID, action.EventID)
 	require.Equal(t, "context_supplement", events[0].Kind)
 	require.Equal(t, "route_request", events[1].Kind)
 	require.True(t, events[0].Truncated)
@@ -156,7 +193,7 @@ func TestInternalEventBatchProcess(t *testing.T) {
 	full := mcpWork[corefixture.InternalEvent](t, role, "get_internal_event", map[string]string{"event_id": long.ID})
 	require.Equal(t, long.Content, full.Content)
 	mixed.accept()
-	waitInternalEvent(t, f, action.ID, "sent")
+	waitInternalEvent(t, f, action.EventID, "sent")
 	peer.quiet(t, 250*time.Millisecond)
 	t.Log("Serialized count- and byte-limited batches through Inject and submitted mixed items with StartOrSteer. Full UTF-8 content remained available through MCP.")
 }

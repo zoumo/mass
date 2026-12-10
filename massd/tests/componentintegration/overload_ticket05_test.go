@@ -70,7 +70,9 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			expectProcesses := false
 			t.Cleanup(func() {
 				release()
-				cleanup, cancelCleanup := context.WithTimeout(context.Background(), 10*time.Second)
+				// After a fatal assertion, shutdown must still drain the same
+				// 160 durable appends as the successful observation path.
+				cleanup, cancelCleanup := context.WithTimeout(context.Background(), 30*time.Second)
 				defer cancelCleanup()
 				assert.NoError(t, svc.Shutdown(cleanup), "owned shutdown must be confirmed even after a failed assertion")
 				owned, globErr := filepath.Glob(pidFile + ".*")
@@ -95,7 +97,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 					}
 				}
 			})
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)

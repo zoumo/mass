@@ -1,0 +1,475 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+)
+
+// Driver Close uses the real EventPipe routing watermark, including when a
+// failed Resume has not yet handed the opening's buffered events to a lane.
+type resumeOpeningBurstDriver struct {
+	*sharedProcessDriver
+	native             runtime.DriverSession
+	resumeErr          error
+	initial, onClose   []events.SessionEvent
+	sent, returnNative chan struct{}
+	closeEntered       chan struct{}
+	continueClose      chan struct{}
+	holdClose          bool
+	closeAttempts      atomic.Int32
+}
+
+func (*resumeOpeningBurstDriver) ValidateInitialInput(runtime.Input) error { return nil }
+
+func (d *resumeOpeningBurstDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+	for _, e := range d.initial {
+		if err := d.pipe.Send(ctx, e); err != nil {
+			return d.native, err
+		}
+	}
+	close(d.sent)
+	<-d.returnNative
+	return d.native, d.resumeErr
+}
+
+func (d *resumeOpeningBurstDriver) CloseSession(ctx context.Context, id string) error {
+	if d.closeAttempts.Add(1) == 1 && (d.holdClose || len(d.onClose) > 0) {
+		close(d.closeEntered)
+		<-d.continueClose
+		for _, e := range d.onClose {
+			if err := d.pipe.Send(ctx, e); err != nil {
+				return err
+			}
+		}
+	}
+	if err := d.pipe.Flush(ctx); err != nil {
+		return err
+	}
+	return d.pendingCloseDriver.CloseSession(ctx, id)
+}
+
+type resumeOpeningBurstMeta struct {
+	metastore.MetaStore
+	allowClosing <-chan struct{}
+}
+
+func (s resumeOpeningBurstMeta) UpdateSession(r resource.Session) (resource.Session, error) {
+	if r.Status.State == "closing" {
+		<-s.allowClosing
+	}
+	return s.MetaStore.UpdateSession(r)
+}
+
+type resumeDeliveryIDs struct{ ids []string }
+
+func (h *resumeDeliveryIDs) Handle(e events.SessionEvent) error {
+	h.ids = append(h.ids, e.EventID)
+	return nil
+}
+
+func (*resumeDeliveryIDs) Close() error { return nil }
+
+func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		bindingFails  bool
+		inputFails    bool
+		pauseOnClose  bool
+		faultsHistory bool
+		closeFirst    bool
+		events        int
+	}{
+		{name: "successful resume", events: queueCapacity + 1},
+		{name: "paused binding write failure and temporary history fault", bindingFails: true, faultsHistory: true, events: queueCapacity + 4},
+		{name: "paused input failure resolved by Close", inputFails: true, closeFirst: true, events: queueCapacity + 1},
+		{name: "pause during cleanup after binding write failure", bindingFails: true, pauseOnClose: true, events: queueCapacity + 1},
+		{name: "pause during cleanup after input failure", inputFails: true, pauseOnClose: true, events: queueCapacity + 1},
+		{name: "released binding still has undelivered facts", inputFails: true, events: queueCapacity},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const id = "thread-original"
+			d := &resumeOpeningBurstDriver{
+				sharedProcessDriver: &sharedProcessDriver{
+					pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512)},
+					exit:               make(chan struct{}), release: make(chan struct{}),
+				},
+				native: runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+				sent:   make(chan struct{}), returnNative: make(chan struct{}),
+				closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
+			}
+			if test.inputFails {
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+			}
+			first := acceptedExitFact(t, id, "original", d.native.Source)
+			last := acceptedExitFact(t, id, "original", d.native.Source)
+			facts := []events.SessionEvent{first}
+			for range test.events - 2 {
+				facts = append(facts, failedResumeStateFact(t, id, d.native.Source))
+			}
+			facts = append(facts, last)
+			if test.pauseOnClose {
+				d.onClose = facts
+			} else {
+				d.initial = facts
+			}
+			historyErr := errors.New("injected opening history fault")
+			bindingErr := errors.New("injected resume binding write failure")
+			var fault atomic.Bool
+			fault.Store(test.faultsHistory)
+			allowClosing := make(chan struct{})
+			unblockClosing := sync.OnceFunc(func() { close(allowClosing) })
+			svc, _ := newProcessServiceWithMeta(t, d, func(history EventStore) EventStore {
+				return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+					if fault.Load() && batch[0].EventID == first.EventID {
+						return nil, historyErr
+					}
+					return history.Append(id, batch)
+				}}
+			}, func(meta metastore.MetaStore) metastore.MetaStore {
+				if test.bindingFails {
+					meta = failResumeBindingStore{MetaStore: meta, err: bindingErr}
+				}
+				if test.faultsHistory {
+					meta = resumeOpeningBurstMeta{MetaStore: meta, allowClosing: allowClosing}
+				}
+				return meta
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			exit := sync.OnceFunc(func() { close(d.exit) })
+			allowNative := sync.OnceFunc(func() { close(d.returnNative) })
+			allowClose := sync.OnceFunc(func() { close(d.continueClose) })
+			ref := resource.SessionRef{SessionID: id}
+			t.Cleanup(func() {
+				allowNative()
+				allowClose()
+				unblockClosing()
+				fault.Store(false)
+				exit()
+			})
+			close(d.release)
+			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			require.NoError(t, err)
+			broadcast, err := svc.EventBroadcast(ref)
+			require.NoError(t, err)
+			delivered := &resumeDeliveryIDs{}
+			require.NoError(t, broadcast.AddHandler(delivered))
+			result := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				result <- err
+			}()
+			select {
+			case <-d.sent:
+			case <-ctx.Done():
+				t.Fatal("native resume did not emit its initial facts")
+			}
+			if len(d.initial) > queueCapacity {
+				require.Eventually(t, func() bool {
+					svc.mu.Lock()
+					defer svc.mu.Unlock()
+					retained := svc.runs["agent"].blocked
+					return retained != nil && retained.opening != nil && retained.entry.item.Event.EventID == facts[queueCapacity].EventID
+				}, time.Second, time.Millisecond)
+			}
+			allowNative()
+			if test.pauseOnClose {
+				select {
+				case <-d.closeEntered:
+				case <-ctx.Done():
+					t.Fatal("native cleanup did not reach Close")
+				}
+				exit()
+				allowClose()
+			}
+			select {
+			case err = <-result:
+			case <-ctx.Done():
+				t.Fatal("resume never relinquished ownership of the buffered opening")
+			}
+			if test.inputFails || test.bindingFails {
+				require.ErrorContains(t, err, "outcome_unknown")
+				if test.bindingFails {
+					require.ErrorIs(t, err, bindingErr)
+				}
+				if !test.pauseOnClose {
+					unsettled, err := svc.GetSession(ref)
+					require.NoError(t, err)
+					require.Contains(t, []events.SessionState{"opening", events.Unknown}, unsettled.Status.State)
+					assertFailedResumeHistory(t, svc, ref)
+					if len(d.initial) > queueCapacity {
+						require.Zero(t, d.closeAttempts.Load(), "a paused opening must hand off before Close")
+					}
+				}
+			} else {
+				require.NoError(t, err)
+			}
+			if test.closeFirst || !test.inputFails && !test.bindingFails {
+				closed, err := svc.CloseSession(ctx, ref)
+				require.NoError(t, err)
+				require.Equal(t, events.SessionState("offline"), closed.Status.State)
+				assertFailedResumeHistory(t, svc, ref, first, last)
+			}
+			exit()
+			if test.faultsHistory {
+				var attempt *runtimeStop
+				require.Eventually(t, func() bool {
+					svc.mu.Lock()
+					defer svc.mu.Unlock()
+					run := svc.runs["agent"]
+					lane := run.lanes[id]
+					if lane == nil || lane.historyRetry == nil || run.blocked == nil || run.blocked.owner != lane {
+						return false
+					}
+					attempt = run.stop
+					return true
+				}, time.Second, time.Millisecond)
+				unblockClosing()
+				select {
+				case <-attempt.done:
+					require.ErrorIs(t, attempt.err, historyErr)
+				case <-ctx.Done():
+					t.Fatal("exit settlement did not report the history fault")
+				}
+				unsettled, err := svc.GetRuntime("agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopping", unsettled.Status.State)
+				assertFailedResumeHistory(t, svc, ref)
+				require.Zero(t, d.closes.Load())
+				fault.Store(false)
+			}
+			for range 2 {
+				stopped, err := svc.StopRuntime(ctx, "agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopped", stopped.Status.State)
+			}
+			closed, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, original.Metadata.UID, closed.Metadata.UID)
+			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
+			require.EqualValues(t, 1, d.closes.Load())
+			assertFailedResumeHistory(t, svc, ref, first, last)
+			require.Len(t, delivered.ids, len(facts))
+			for i, fact := range facts {
+				require.Equal(t, fact.EventID, delivered.ids[i])
+			}
+		})
+	}
+}
+
+type resumeWithPeerDriver struct {
+	*resumeOpeningBurstDriver
+	peer runtime.DriverSession
+}
+
+func (d *resumeWithPeerDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+	return d.peer, nil
+}
+
+func (d *resumeWithPeerDriver) CloseSession(ctx context.Context, id string) error {
+	if id != d.peer.SessionID {
+		return d.resumeOpeningBurstDriver.CloseSession(ctx, id)
+	}
+	select {
+	case <-d.exit:
+	default:
+		return errors.New("peer release is not yet confirmed")
+	}
+	if err := d.pipe.Flush(ctx); err != nil {
+		return err
+	}
+	return d.pendingCloseDriver.CloseSession(ctx, id)
+}
+
+func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
+	for _, test := range []struct {
+		name          string
+		bindingFails  bool
+		pauseOnClose  bool
+		faultsHistory bool
+	}{
+		{name: "input failure after peer pause"},
+		{name: "binding write failure after peer pause", bindingFails: true, faultsHistory: true},
+		{name: "peer pauses during input failure cleanup", pauseOnClose: true},
+		{name: "peer pauses during binding write failure cleanup", bindingFails: true, pauseOnClose: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const id, peer = "thread-original", "peer"
+			d := &resumeWithPeerDriver{
+				resumeOpeningBurstDriver: &resumeOpeningBurstDriver{
+					sharedProcessDriver: &sharedProcessDriver{
+						pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(1024)},
+						exit:               make(chan struct{}), release: make(chan struct{}),
+					},
+					native: runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+					sent:   make(chan struct{}), returnNative: make(chan struct{}),
+					closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
+					holdClose: test.pauseOnClose,
+				},
+				peer: runtime.DriverSession{SessionID: peer, Source: events.NewSource()},
+			}
+			if !test.bindingFails {
+				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
+			}
+			resumeFirst := acceptedExitFact(t, id, "original", d.native.Source)
+			resumeLast := acceptedExitFact(t, id, "original", d.native.Source)
+			d.initial = []events.SessionEvent{resumeFirst}
+			peerFirst := acceptedExitFact(t, peer, peer, d.peer.Source)
+			peerSecond := acceptedExitFact(t, peer, peer, d.peer.Source)
+			peerLast := acceptedExitFact(t, peer, peer, d.peer.Source)
+			burst := []events.SessionEvent{peerFirst, peerSecond}
+			for range laneRetentionCapacity {
+				idle := events.Idle
+				e, err := events.NewEvent(events.EventBase{
+					EventID: uuid.NewString(), SessionID: peer, Namespace: "one", SessionName: peer, Time: time.Now(),
+				}, events.StateUpdate{State: &idle}, d.peer.Source)
+				require.NoError(t, err)
+				burst = append(burst, e)
+			}
+			burst = append(burst, peerLast, resumeLast)
+			bindingErr := errors.New("injected resume binding write failure")
+			historyErr := errors.New("injected peer history fault")
+			var historyFault atomic.Bool
+			historyFault.Store(test.faultsHistory)
+			svc, _ := newProcessServiceWithMeta(t, d, func(history EventStore) EventStore {
+				return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+					if historyFault.Load() && batch[0].EventID == peerSecond.EventID {
+						return nil, historyErr
+					}
+					return history.Append(id, batch)
+				}}
+			}, func(meta metastore.MetaStore) metastore.MetaStore {
+				if test.bindingFails {
+					return failResumeBindingStore{MetaStore: meta, err: bindingErr}
+				}
+				return meta
+			})
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			allowNative := sync.OnceFunc(func() { close(d.returnNative) })
+			allowClose := sync.OnceFunc(func() { close(d.continueClose) })
+			exit := sync.OnceFunc(func() { close(d.exit) })
+			unblockPeer := make(chan struct{})
+			releasePeer := sync.OnceFunc(func() { close(unblockPeer) })
+			t.Cleanup(func() {
+				historyFault.Store(false)
+				allowNative()
+				allowClose()
+				releasePeer()
+				exit()
+			})
+			close(d.release)
+			peerRef := resource.SessionRef{SessionID: peer}
+			peerSession, err := svc.CreateSession(ctx, resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: peer},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+			})
+			require.NoError(t, err)
+			original, err := svc.meta.CreateSession(failedResumeSession(t, id))
+			require.NoError(t, err)
+			broadcast, err := svc.EventBroadcast(peerRef)
+			require.NoError(t, err)
+			entered := make(chan struct{})
+			require.NoError(t, broadcast.AddHandler(&firstFactGate{first: peerFirst.EventID, wait: unblockPeer, entered: entered}))
+			ref := resource.SessionRef{SessionID: id}
+			resumed := make(chan error, 1)
+			go func() {
+				_, err := svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
+				resumed <- err
+			}()
+			awaitPeerResumeStep(t, ctx, d.sent, "native resume did not start")
+			if test.pauseOnClose {
+				allowNative()
+				awaitPeerResumeStep(t, ctx, d.closeEntered, "resume cleanup did not enter Driver Close")
+			}
+			for _, event := range burst {
+				require.NoError(t, d.pipe.Send(ctx, event))
+			}
+			allowClose()
+			awaitPeerResumeStep(t, ctx, entered, "peer delivery did not reach its handler")
+			require.Eventually(t, func() bool {
+				svc.mu.Lock()
+				defer svc.mu.Unlock()
+				run := svc.runs["agent"]
+				return run.blocked != nil && run.blocked.ownedBy(run, run.lanes[peer])
+			}, time.Second, time.Millisecond)
+			require.Eventually(t, func() bool {
+				current, err := svc.GetSession(peerRef)
+				return err == nil && current.Status.Reason == sessionCloseFailed
+			}, time.Second, time.Millisecond)
+			allowNative()
+			select {
+			case err := <-resumed:
+				require.ErrorContains(t, err, "outcome_unknown")
+				if test.bindingFails {
+					require.ErrorIs(t, err, bindingErr)
+				}
+			case <-ctx.Done():
+				t.Fatal("the peer pause kept Resume holding runtime admission")
+			}
+			if test.pauseOnClose {
+				require.EqualValues(t, 1, d.closeAttempts.Load())
+			} else {
+				require.Zero(t, d.closeAttempts.Load())
+			}
+			require.Zero(t, d.closes.Load())
+			releasePeer()
+			if test.faultsHistory {
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.ErrorContains(t, err, "runtime_stop_unsettled")
+				require.Eventually(t, func() bool {
+					svc.mu.Lock()
+					defer svc.mu.Unlock()
+					return svc.runs["agent"].lanes[peer].historyRetry != nil
+				}, time.Second, time.Millisecond)
+			}
+			exit()
+			if test.faultsHistory {
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.ErrorIs(t, err, historyErr)
+				current, err := svc.GetRuntime("agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopping", current.Status.State)
+				require.Zero(t, d.closes.Load())
+				historyFault.Store(false)
+			}
+			for range 2 {
+				stopped, err := svc.StopRuntime(ctx, "agent")
+				require.NoError(t, err)
+				require.Equal(t, "stopped", stopped.Status.State)
+			}
+			for _, before := range []resource.Session{original, peerSession} {
+				current, err := svc.GetSession(resource.SessionRef{SessionID: before.Status.SessionID})
+				require.NoError(t, err)
+				require.Equal(t, before.Metadata.UID, current.Metadata.UID)
+				require.Equal(t, events.SessionState("offline"), current.Status.State)
+				require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
+			}
+			require.EqualValues(t, 2, d.closes.Load())
+			assertFailedResumeHistory(t, svc, ref, resumeFirst, resumeLast)
+			assertFailedResumeHistory(t, svc, peerRef, peerFirst, peerSecond, peerLast)
+		})
+	}
+}
+
+func awaitPeerResumeStep(t *testing.T, ctx context.Context, ready <-chan struct{}, message string) {
+	t.Helper()
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(message)
+	}
+}

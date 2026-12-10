@@ -72,6 +72,7 @@ func TestIssueOwnerRebuildEligibility(t *testing.T) {
 		{name: "runtime unavailable", result: failed("conflict", runtime.ResumeReasonRuntimeUnavailable)},
 		{name: "owner conflict", result: failed("conflict", runtime.ResumeReasonOwnerConflict)},
 		{name: "native open failed", result: failed("conflict", "native_open_failed")},
+		{name: "native resume rejected", result: failed("native_rejected", "resume_native_rejected")},
 		{name: "unknown reason", result: failed("conflict", "future_reason")},
 		{name: "wrong error code", result: failed("internal", resource.SessionReasonRecoveryMissing)},
 		{name: "accepted", result: issueOwnerRetryResult{Outcome: issueOwnerRetryAccepted}},

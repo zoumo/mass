@@ -26,7 +26,7 @@ func (s *Store) ListRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, error
 	items := []resource.Runtime{}
 	for _, r := range s.data.Runtimes {
 		if (q.Type == "" || q.Type == r.Spec.Type) && (q.State == "" || q.State == r.Status.State) {
-			items = append(items, r)
+			items = append(items, withoutRetiredProcessConfig(r))
 		}
 	}
 	slices.SortFunc(items, func(a, b resource.Runtime) int { return cmp.Compare(a.Metadata.Name, b.Metadata.Name) })

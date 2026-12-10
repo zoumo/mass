@@ -30,7 +30,8 @@ import (
 )
 
 const (
-	componentStartupTimeout    = 30 * time.Second
+	composeCoreStartupTimeout  = 3 * time.Minute
+	triggerStartupTimeout      = 30 * time.Second
 	composeCoreShutdownTimeout = coreShutdownTimeout + massd.ShutdownTimeout + otlpexport.ShutdownTimeout + 5*time.Second
 )
 
@@ -125,7 +126,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	parseCoreEndpoint := func(line []byte) (*url.URL, error) {
 		return coreStartupEndpoint(line, coreConfig.Listen)
 	}
-	coreEndpoint, err := awaitStartup(ctx, server, parseCoreEndpoint, "/readyz")
+	coreEndpoint, err := awaitStartup(ctx, composeCoreStartupTimeout, server, parseCoreEndpoint, "/readyz")
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -190,7 +191,7 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 		child.diagnostics = diagnostics
 		statusServer.register(trigger.kind, "", child)
 		triggerChildren = append(triggerChildren, child)
-		endpoint, err := awaitStartup(ctx, child, func(line []byte) (*url.URL, error) {
+		endpoint, err := awaitStartup(ctx, triggerStartupTimeout, child, func(line []byte) (*url.URL, error) {
 			endpoint, err := triggerStartupEndpoint(line, trigger.binding.StatusListen)
 			if err == nil {
 				statusServer.register(trigger.kind, endpoint.String(), child)
@@ -378,8 +379,8 @@ func (d *childProcess) stopProcess(grace time.Duration) error {
 	}
 }
 
-func awaitStartup(ctx context.Context, child *childProcess, parse func([]byte) (*url.URL, error), healthPath string, dependencies ...*childProcess) (string, error) {
-	startup, cancel := context.WithTimeout(ctx, componentStartupTimeout)
+func awaitStartup(ctx context.Context, timeout time.Duration, child *childProcess, parse func([]byte) (*url.URL, error), healthPath string, dependencies ...*childProcess) (string, error) {
+	startup, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return child.waitReady(startup, parse, healthPath, dependencies...)
 }

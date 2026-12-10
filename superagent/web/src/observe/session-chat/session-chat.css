@@ -10,7 +10,7 @@
 .sc-chat-header { position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; padding-block: 18px 14px; border-bottom: 1px solid #233146 }
 .sc-avatar { display: grid; flex: none; place-items: center; width: 36px; height: 36px; background: #162c34; border: 1px solid #24454d; border-radius: 10px; color: #8ddbd1 }
 .sc-chat-title { flex: 1; min-width: 0 }
-.sc-chat-title h1 { font-size: 17px; font-weight: 650; line-height: 1.35 }
+.sc-chat-title :is(h1, h2) { font-size: 17px; font-weight: 650; line-height: 1.35 }
 .sc-chat-title p, .sc-subtle, .sc-stream-title span, .sc-popover { color: var(--muted); font-size: 12px }
 .sc-header-actions, .sc-actions { display: flex; align-items: center; gap: 7px }
 .sc-header-actions { flex: none; color: var(--muted); gap: 3px }
@@ -27,7 +27,7 @@
 .sc-scenarios { display: flex; flex-wrap: wrap; gap: 7px }
 .sc-scenarios button:first-child { width: 100% }
 .sc-scenarios small { color: var(--muted) }
-.sc-viewport { min-height: 0; overflow: auto; scrollbar-color: #33445c transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges }
+.sc-viewport { min-height: 0; overflow: auto; scrollbar-color: #33445c transparent; scrollbar-width: thin; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; overflow-anchor: none }
 .sc-viewport:focus-visible { outline-offset: -2px }
 .sc-scroll-body { min-height: 100%; padding-block: 28px 22px }
 .sc-stream-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 15px }
@@ -35,7 +35,7 @@
 .sc-empty { min-height: 150px; display: grid; align-content: center; justify-items: center; gap: 8px; color: var(--muted); text-align: center }
 .sc-empty strong { font-size: 16px; color: var(--text) }
 .sc-empty svg { color: #8ddbd1 }
-.sc-history-more { display: flex; justify-content: center; margin-block-start: 14px }
+.sc-history-more { display: flex; justify-content: center; margin-block-end: 14px }
 .sc-transcript, .sc-turn { display: grid; gap: 22px; min-width: 0 }
 .sc-transcript { gap: 36px }
 .sc-prompt { justify-self: end; width: fit-content; max-width: 85%; padding: 11px 16px; border-radius: 17px 17px 5px 17px; background: #1e3543; color: #f1f9fd; font-size: 15px }
@@ -43,15 +43,6 @@
 .sc-speaker { display: flex; align-items: center; gap: 8px; color: #c0cedd; font-size: 12px; font-weight: 630 }
 .sc-speaker > span { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 7px; background: #132a31; color: #8ddbd1 }
 .sc-response { font-size: 15px; line-height: 1.8; color: #e8eff9 }
-.sc-markdown > * + *, .sc-markdown + .sc-markdown { margin-block-start: .8em }
-.sc-markdown :is(h1, h2, h3, h4, h5, h6) { font-weight: 650; line-height: 1.35 }
-.sc-markdown :is(h1, h2) { font-size: 1.18em }
-.sc-markdown ul, .sc-markdown ol { padding-inline-start: 1.6em }
-.sc-markdown ul { list-style: disc }
-.sc-markdown ol { list-style: decimal }
-.sc-markdown li + li { margin-block-start: .3em }
-.sc-markdown :not(pre) > code { background: #192638; color: #c1e8e2; border-radius: 4px; padding: .13em .35em; font-size: .86em }
-.sc-markdown blockquote { border-inline-start: 2px solid #34465e; padding-inline-start: 12px; color: var(--muted) }
 .sc-activity { width: fit-content; max-width: 100%; color: var(--muted); font-size: 12px }
 .sc-activity[open] { width: 100% }
 .sc-activity > summary, .sc-step > summary { display: flex; align-items: center; gap: 7px; list-style: none; width: fit-content; max-width: 100%; color: inherit; min-height: 28px; border-radius: 6px }

@@ -82,7 +82,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, a runtime.Address, 
 	if len(spec.AdditionalDirs) > 0 {
 		return runtime.UnsupportedOption("additional_dirs_unsupported", "Additional directories are not supported by this Codex runtime")
 	}
-	mcpServers, err := codexMCPServers(spec.MCPServers, d.options)
+	mcpServers, err := codexMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return err
 	}
@@ -193,6 +193,15 @@ func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error
 	s := h.s
 	native := h.native
 	d.mu.Unlock()
+	if process := runtime.ExitedRuntimeProcess(ctx, d); process != nil {
+		if err := process.WaitRelease(ctx); err != nil {
+			return err
+		}
+		if s != nil {
+			return d.CloseSession(ctx, id)
+		}
+		return d.pipe.Flush(ctx)
+	}
 	if unknown {
 		return errors.New("native resume outcome unknown; original ownership retained")
 	}

@@ -22,16 +22,12 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func ticket08Daemon(t *testing.T, expectedShutdown ...string) *entrypointSuite {
+func ticket08Daemon(t *testing.T) *entrypointSuite {
 	t.Helper()
 	s := new(entrypointSuite)
 	s.SetT(t)
 	s.prepareDaemon("listen: 127.0.0.1:0\n", 40*time.Second)
-	var shutdownError string
-	if len(expectedShutdown) != 0 {
-		shutdownError = expectedShutdown[0]
-	}
-	s.startDaemon(shutdownError)
+	s.startDaemon("")
 	return s
 }
 
@@ -74,7 +70,7 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 		}
 		s.Require().NoError(f.Close())
 	}
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(env)}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	cmd := exec.CommandContext(fixture.Context(s.T()), ctl, "--url", s.url, "-o", "json", "session", "load", "imported", "-n", "demo", "--runtime", "agent", "--cwd", cwd, "--session-id", id)

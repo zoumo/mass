@@ -1,6 +1,11 @@
 package file
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,6 +16,185 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
+
+func TestHistoryDescendingSnapshotAndCatchUp(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+
+	facts := make([]events.SessionEvent, 9)
+	for i, id := range []int{80, 10, 60, 20, 90, 30, 70, 50, 40} {
+		facts[i] = historyFact(t, "ordered", id, historyMessage())
+	}
+	_, err = st.Append("ordered", facts[:4])
+	require.NoError(t, err)
+
+	snapshot, err := st.readHistory("ordered", store.HistoryQuery{Order: store.HistoryOrderDesc, Limit: 2}, maxHistoryRows, maxHistoryBytes)
+	require.NoError(t, err)
+	_, err = st.Append("ordered", facts[4:])
+	require.NoError(t, err)
+	first, err := snapshot.decode()
+	require.NoError(t, err)
+	requireHistoryIDs(t, first, facts[3], facts[2])
+	require.Equal(t, &facts[3].EventID, first.SyncedEventID)
+	require.NotEmpty(t, first.Next)
+	require.NotEmpty(t, first.ResumeAfter)
+
+	legacy := readHistoryPage(t, st, "ordered", store.HistoryQuery{Limit: 1})
+	requireHistoryIDs(t, legacy, facts[0])
+	require.Empty(t, legacy.ResumeAfter)
+	raw, err := base64.RawURLEncoding.DecodeString(legacy.Next)
+	require.NoError(t, err)
+	require.Greater(t, len(raw), sha256.Size)
+	require.JSONEq(t, `{"session":"ordered","types":null,"position":1}`, string(raw[sha256.Size:]))
+
+	require.NoError(t, st.Close())
+	require.NoError(t, os.Remove(filepath.Join(dir, "history.sqlite")))
+	rebuilt, err := Open(dir, false)
+	require.NoError(t, err)
+	st = rebuilt
+
+	older := readHistoryPage(t, st, "ordered", store.HistoryQuery{Order: store.HistoryOrderDesc, After: first.Next, Limit: 2})
+	requireHistoryIDs(t, older, facts[1], facts[0])
+	require.Equal(t, &facts[8].EventID, older.SyncedEventID)
+	require.Empty(t, older.Next)
+	require.Empty(t, older.ResumeAfter)
+	legacyNext := readHistoryPage(t, st, "ordered", store.HistoryQuery{Order: store.HistoryOrderAsc, After: legacy.Next, Limit: 1})
+	requireHistoryIDs(t, legacyNext, facts[1])
+	require.NotEmpty(t, legacyNext.ResumeAfter)
+
+	after := first.ResumeAfter
+	for _, want := range [][]events.SessionEvent{facts[4:6], facts[6:8], facts[8:]} {
+		page := readHistoryPage(t, st, "ordered", store.HistoryQuery{Order: store.HistoryOrderAsc, After: after, Limit: 2})
+		requireHistoryIDs(t, page, want...)
+		require.Equal(t, &facts[8].EventID, page.SyncedEventID)
+		if len(want) == 2 {
+			require.NotEmpty(t, page.Next)
+		} else {
+			require.Empty(t, page.Next)
+		}
+		require.NotEmpty(t, page.ResumeAfter)
+		after = page.ResumeAfter
+	}
+	tail := readHistoryPage(t, st, "ordered", store.HistoryQuery{Order: store.HistoryOrderAsc, After: after})
+	requireHistoryIDs(t, tail)
+	require.Empty(t, tail.Next)
+	require.Equal(t, after, tail.ResumeAfter)
+
+	for _, tc := range []struct {
+		name    string
+		session string
+		query   store.HistoryQuery
+	}{
+		{"invalid order", "ordered", store.HistoryQuery{Order: "newest"}},
+		{"invalid cursor", "ordered", store.HistoryQuery{After: "not-a-cursor"}},
+		{"desc cursor with explicit asc", "ordered", store.HistoryQuery{Order: store.HistoryOrderAsc, After: first.Next}},
+		{"desc cursor with omitted order", "ordered", store.HistoryQuery{After: first.Next}},
+		{"asc resume with desc", "ordered", store.HistoryQuery{Order: store.HistoryOrderDesc, After: first.ResumeAfter}},
+		{"other session", "other", store.HistoryQuery{Order: store.HistoryOrderAsc, After: first.ResumeAfter}},
+		{"other filter", "ordered", store.HistoryQuery{Order: store.HistoryOrderAsc, After: first.ResumeAfter, Types: []string{"agent.message"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := st.ListHistory(tc.session, tc.query)
+			require.ErrorIs(t, err, runtime.ErrInvalidArgument)
+			require.Zero(t, page)
+		})
+	}
+}
+
+func TestHistoryResumeFromEmptyAndFilteredTail(t *testing.T) {
+	st, err := Open(t.TempDir(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	const session = "filtered"
+
+	filter := []string{"agent.message", "agent.message"}
+	first := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderDesc, Types: filter})
+	requireHistoryIDs(t, first)
+	require.Nil(t, first.SyncedEventID)
+	require.Empty(t, first.Next)
+	require.NotEmpty(t, first.ResumeAfter)
+
+	filter = []string{"agent.message"}
+	empty := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderAsc, Types: filter, After: first.ResumeAfter})
+	requireHistoryIDs(t, empty)
+	require.Equal(t, first.ResumeAfter, empty.ResumeAfter)
+
+	message := historyFact(t, session, 1, historyMessage())
+	nonmatching := historyFact(t, session, 2, events.UserMessage{MessageID: "user", Content: []events.ContentBlock{events.Text("user")}})
+	_, err = st.Append(session, []events.SessionEvent{message, nonmatching})
+	require.NoError(t, err)
+	page := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderAsc, Types: filter, After: empty.ResumeAfter, Limit: 1})
+	requireHistoryIDs(t, page, message)
+	require.Equal(t, &nonmatching.EventID, page.SyncedEventID)
+	require.Empty(t, page.Next)
+	latest := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderDesc, Types: filter})
+	requireHistoryIDs(t, latest, message)
+	require.NotEmpty(t, latest.ResumeAfter)
+	require.Equal(t, latest.ResumeAfter, page.ResumeAfter)
+
+	moreNonmatching := historyFact(t, session, 3, nonmatching.Payload())
+	_, err = st.Append(session, []events.SessionEvent{moreNonmatching})
+	require.NoError(t, err)
+	skipped := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderAsc, Types: filter, After: page.ResumeAfter})
+	requireHistoryIDs(t, skipped)
+	require.Equal(t, &moreNonmatching.EventID, skipped.SyncedEventID)
+	require.Empty(t, skipped.Next)
+	require.NotEmpty(t, skipped.ResumeAfter)
+	require.NotEqual(t, page.ResumeAfter, skipped.ResumeAfter)
+
+	last := historyFact(t, session, 4, historyMessage())
+	_, err = st.Append(session, []events.SessionEvent{last})
+	require.NoError(t, err)
+	tail := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderAsc, Types: filter, After: skipped.ResumeAfter})
+	requireHistoryIDs(t, tail, last)
+	require.Empty(t, tail.Next)
+	require.NotEmpty(t, tail.ResumeAfter)
+
+	mixed := readHistoryPage(t, st, session, store.HistoryQuery{
+		Order: store.HistoryOrderDesc, Types: []string{"agent.message", "user.message", "agent.message"}, Limit: 1,
+	})
+	requireHistoryIDs(t, mixed, last)
+	require.NotEmpty(t, mixed.Next)
+	older := readHistoryPage(t, st, session, store.HistoryQuery{
+		Order: store.HistoryOrderDesc, Types: []string{"user.message", "agent.message"}, After: mixed.Next,
+	})
+	requireHistoryIDs(t, older, moreNonmatching, nonmatching, message)
+}
+
+func readHistoryPage(t *testing.T, st *Store, session string, query store.HistoryQuery) store.HistoryPage {
+	t.Helper()
+	page, err := st.ListHistory(session, query)
+	require.NoError(t, err)
+	return page
+}
+
+func requireHistoryIDs(t *testing.T, page store.HistoryPage, want ...events.SessionEvent) {
+	t.Helper()
+	ids := func(facts []events.SessionEvent) []string {
+		out := make([]string, 0, len(facts))
+		for _, fact := range facts {
+			out = append(out, fact.EventID)
+		}
+		return out
+	}
+	require.Equal(t, ids(want), ids(page.Events))
+}
+
+func historyFact(t *testing.T, session string, id int, payload events.Payload) events.SessionEvent {
+	t.Helper()
+	fact, err := events.NewEvent(events.EventBase{
+		EventID: fmt.Sprintf("00000000-0000-4000-8000-%012d", id), Namespace: "default", SessionName: session,
+		SessionID: session, Time: time.Unix(100, 0).UTC(), ItemID: "history",
+	}, payload, events.NewSource())
+	require.NoError(t, err)
+	return fact
+}
+
+func historyMessage() events.AgentMessage {
+	return events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("history")}}
+}
 
 func TestHistorySnapshotCapacityAndAppend(t *testing.T) {
 	st, err := Open(t.TempDir(), false)
@@ -61,13 +245,17 @@ func TestHistorySnapshotCapacityAndAppend(t *testing.T) {
 		{"byte capacity", 2, pageBytes - 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rejected, err := st.readHistory("export", q, tc.rows, tc.bytes)
-			var op *runtime.OperationError
-			require.ErrorAs(t, err, &op)
-			require.Equal(t, "resource_exhausted", op.Code)
-			require.Equal(t, "history_page_capacity", op.Reason)
-			require.Empty(t, rejected.payloads)
-			require.Empty(t, rejected.next)
+			for _, order := range []string{"", store.HistoryOrderAsc, store.HistoryOrderDesc} {
+				query := store.HistoryQuery{Order: order, Limit: 2}
+				rejected, err := st.readHistory("export", query, tc.rows, tc.bytes)
+				var op *runtime.OperationError
+				require.ErrorAs(t, err, &op)
+				require.Equal(t, "resource_exhausted", op.Code)
+				require.Equal(t, "history_page_capacity", op.Reason)
+				require.Empty(t, rejected.payloads)
+				require.Empty(t, rejected.next)
+				require.Empty(t, rejected.resumeAfter)
+			}
 		})
 	}
 

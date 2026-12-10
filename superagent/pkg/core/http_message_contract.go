@@ -78,8 +78,10 @@ func (routingStatus) Schema(huma.Registry) *huma.Schema {
 		Type: huma.TypeObject, Nullable: true, AdditionalProperties: false,
 		Required: []string{"round", "state"},
 		Properties: map[string]*huma.Schema{
-			"round": {Type: huma.TypeInteger},
-			"state": {Type: huma.TypeString},
+			"round":         {Type: huma.TypeInteger},
+			"state":         {Type: huma.TypeString},
+			"origin":        {Type: huma.TypeString, Enum: []any{"core", "router"}, Description: "Sender of the effective routed event, when known."},
+			"requestStatus": {Type: huma.TypeString, Description: "Internal Event delivery status for the pending round's route request, not the routing result."},
 		},
 	}
 }
@@ -89,9 +91,11 @@ type routerMessageRecord struct {
 	Text               string                `json:"text"`
 	Source             string                `json:"source"`
 	State              *string               `json:"state"`
+	Routing            *routingStatus        `json:"routing" nullable:"true"`
 	ActivityAt         string                `json:"activityAt"`
 	ActivityID         string                `json:"activityId"`
 	ActivityKind       string                `json:"activityKind"`
+	ActivitySender     string                `json:"activitySender"`
 	ActivityReason     *string               `json:"activityReason"`
 	ReturnedEventID    *string               `json:"returnedEventId"`
 	ActivityIssueID    *string               `json:"activityIssueId"`
@@ -102,6 +106,8 @@ type routerMessageRecord struct {
 type routerMessageTarget struct {
 	ID      string  `json:"id"`
 	IssueID string  `json:"issueId"`
+	Sender  string  `json:"sender"`
+	Status  string  `json:"status"`
 	Title   *string `json:"title"`
 	Reason  *string `json:"reason"`
 }
@@ -175,6 +181,7 @@ func (s *Server) registerMessageResources(api *httpAPI) {
 		messageQueryParam("sourceMessageId", "Return the receipt in the declared Source and Account. Supply this query parameter alone", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the default view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("messageId", "Exact Trigger Message ID in the Router view", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("includeDirect", "Include Core direct routing for an exact messageId in the Router view. Do not supply a cursor", &huma.Schema{Type: huma.TypeBoolean}),
 		messageQueryParam("source", "Exact Source in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("scheduledTaskId", "Exact scheduled task ID in the default view. Requires Operator access", &huma.Schema{Type: huma.TypeString}),
 	)

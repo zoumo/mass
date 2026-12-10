@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -40,6 +39,14 @@ const (
 )
 
 type route = replay.Route
+
+func recordingEnvironment(values map[string]string) []string {
+	env := make([]string, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		env = append(env, name+"="+values[name])
+	}
+	return env
+}
 
 type factEvent struct {
 	Kind       string `json:"kind"`
@@ -104,6 +111,7 @@ type harness struct {
 	t                  *testing.T
 	ctx                context.Context
 	root, peer, daemon string
+	sdkVersion         string
 	diagnostic         *diagnostic
 	phase              string
 }
@@ -134,39 +142,32 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	dir := t.TempDir()
-	h := &harness{t: t, ctx: ctx, root: massdRoot(t), peer: filepath.Join(dir, "mass-replay-peer"), daemon: filepath.Join(dir, "massd")}
+	root, err := massRoot()
+	require.NoError(t, err)
+	h := &harness{
+		t: t, ctx: ctx, root: filepath.Join(root, "massd"), sdkVersion: requiredSDKVersion(t, root),
+		peer: filepath.Join(dir, "mass-replay-peer"), daemon: filepath.Join(dir, "massd"),
+	}
 	t.Cleanup(cancel)
 	h.buildFixture(h.peer, "mass-replay-peer", "../internal/recordingtest/cmd/replaypeer")
-	requirePinnedSDK(t, h.peer)
+	h.requirePinnedSDK(h.peer)
 	h.buildFixture(h.daemon, "mass-integration/massd", "../cmd/massd")
-	requirePinnedSDK(t, h.daemon)
+	h.requirePinnedSDK(h.daemon)
 	return h
 }
 
 func massdRoot(t *testing.T) string {
 	t.Helper()
-	_, source, _, ok := goruntime.Caller(0)
-	require.True(t, ok)
-	return filepath.Join(filepath.Dir(source), "..", "..", "massd")
+	root, err := massRoot()
+	require.NoError(t, err)
+	return filepath.Join(root, "massd")
 }
 
-func requirePinnedSDK(t *testing.T, executable string) {
-	t.Helper()
+func (h *harness) requirePinnedSDK(executable string) {
+	h.t.Helper()
 	info, err := buildinfo.ReadFile(executable)
-	require.NoError(t, err)
-	const sdkModule = "github.com/zoumo/agent-sdk-go"
-	module := &info.Main
-	if module.Path != sdkModule {
-		for _, dependency := range info.Deps {
-			if dependency.Path == sdkModule {
-				module = dependency
-				break
-			}
-		}
-	}
-	require.Equal(t, sdkModule, module.Path, "%s build info must include the Agent SDK", filepath.Base(executable))
-	require.Nil(t, module.Replace, "%s requires an unreplaced SDK module", filepath.Base(executable))
-	require.Equal(t, RuntimeSDKVersion, module.Version, "%s SDK version", filepath.Base(executable))
+	require.NoError(h.t, err)
+	require.NoError(h.t, checkLinkedSDK(info, h.sdkVersion), "%s SDK pin", filepath.Base(executable))
 }
 
 func (h *harness) buildFixture(path, fixture, pkg string) {
@@ -255,7 +256,7 @@ func (h *harness) reserveDiagnostic(provider, scratch string) {
 	if output == "" {
 		output = filepath.Join(scratch, "diagnosis")
 	}
-	diagnostic, err := newDiagnostic(output, provider)
+	diagnostic, err := newDiagnostic(output, provider, h.sdkVersion)
 	require.NoError(h.t, err)
 	diagnostic.report.Model, diagnostic.report.ModelSource = explicitRecordingModel("")
 	diagnostic.report.Boundaries["native_open"] = "not_executed"
@@ -290,7 +291,7 @@ func (h *harness) prepare(options replay.PrepareOptions, mode, expectedProject s
 	fixture, err := replay.Prepare(options)
 	require.NoError(h.t, err)
 	require.Equal(h.t, replay.ToolSourceEmbedded, fixture.Tool.Source)
-	require.Equal(h.t, ReplayVersion, fixture.Tool.Version)
+	require.Equal(h.t, h.sdkVersion, fixture.Tool.Version)
 	require.NotEmpty(h.t, fixture.FixtureID)
 	selected, ok := fixture.Routes[mode]
 	require.True(h.t, ok)
@@ -375,7 +376,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 15 * time.Second
 	cmd.Dir = route.Workspace
-	cmd.Env = (&runtime.ProcessConfig{EnvPolicy: "replace", Env: route.Env}).Environment(provider)
+	cmd.Env = recordingEnvironment(route.Env)
 	cmd.Stderr = log
 	stdout, err := cmd.StdoutPipe()
 	require.NoError(t, err)
@@ -492,7 +493,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			_ = h.diagnostic.save()
 		}
 	}()
-	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "envPolicy": "replace", "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
+	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
 	require.NoError(t, api.StartRuntime(h.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
 	if h.diagnostic != nil {
@@ -1081,7 +1082,8 @@ func requireWithin(root, filePath string) error {
 	return nil
 }
 
-func verifyRecordingSession(t *testing.T, session, expectedVersion string) {
+func (h *harness) verifyRecordingSession(session, expectedVersion string) {
+	t := h.t
 	t.Helper()
 	canonicalSession, err := filepath.EvalSymlinks(session)
 	require.NoError(t, err)
@@ -1092,7 +1094,7 @@ func verifyRecordingSession(t *testing.T, session, expectedVersion string) {
 	require.Equal(t, "consumer", fixture.Source.Provenance)
 	require.Equal(t, "consumer", fixture.Source.DriverProfile)
 	require.Equal(t, replay.ToolSourceEmbedded, fixture.Tool.Source)
-	require.Equal(t, ReplayVersion, fixture.Tool.Version)
+	require.Equal(t, h.sdkVersion, fixture.Tool.Version)
 	fixtureHash := hashFile(t, filepath.Join(session, "fixture.json"))
 	var index struct {
 		SchemaVersion int    `json:"schemaVersion"`
@@ -1318,7 +1320,7 @@ func verifyRecordingSession(t *testing.T, session, expectedVersion string) {
 	require.Equal(t, "complete", manifest.CaptureStatus)
 	require.Equal(t, "pass", manifest.CredentialScan)
 	require.Equal(t, "consumer", manifest.Provenance)
-	require.Equal(t, ReplayVersion, manifest.ProxyVersion)
+	require.Equal(t, h.sdkVersion, manifest.ProxyVersion)
 	require.Equal(t, result.PlanSHA256, manifest.PlanSHA256)
 	require.Equal(t, manifest.RunSHA256, materialFiles["raw/transport.json"])
 	require.Equal(t, expectedVersion, manifest.Native.Version)
@@ -1582,14 +1584,14 @@ func RunRecordCodexBasic(t *testing.T) {
 	material := filepath.Join(stage, "material")
 	require.NoError(t, os.MkdirAll(stage, 0o700))
 	h.export(session, material)
-	verifyRecordingSession(t, session, version)
+	h.verifyRecordingSession(session, version)
 	require.NoError(t, auditCodexCapture(material, selectedModel, observed.SessionID))
 	h.replay(material, observed, flowCase{name: "basic", prompt: prompt, project: recordProject})
 	h.replay(material, observed, flowCase{name: "basic", prompt: prompt, project: recordProject})
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["testify_export_strict_replay"] = "completed"
 	}
-	index := caseIndex{Provider: "codex", Case: "basic", Provenance: "consumer", RecordedAt: time.Now().UTC().Format(time.RFC3339), SourceSession: filepath.Join(filepath.Base(scratch), "session"), ExportPath: "tests/testdata/simulation/recordings/codex/basic/material", Hashes: map[string]string{}, Versions: map[string]string{"sdk": RuntimeSDKVersion, "testify": ReplayVersion, "codex": version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")}, ToolHashes: map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "codex": hashFile(t, codex)}, CodexPath: filepath.Base(codex), Prompt: prompt, Project: recordProject, Facts: observed}
+	index := caseIndex{Provider: "codex", Case: "basic", Provenance: "consumer", RecordedAt: time.Now().UTC().Format(time.RFC3339), SourceSession: filepath.Join(filepath.Base(scratch), "session"), ExportPath: "tests/testdata/simulation/recordings/codex/basic/material", Hashes: map[string]string{}, Versions: map[string]string{"sdk": h.sdkVersion, "testify": h.sdkVersion, "codex": version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")}, ToolHashes: map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "codex": hashFile(t, codex)}, CodexPath: filepath.Base(codex), Prompt: prompt, Project: recordProject, Facts: observed}
 	exportRelative, err := filepath.Rel(h.root, filepath.Join(export, "material"))
 	require.NoError(t, err)
 	index.ExportPath = filepath.ToSlash(exportRelative)
@@ -1664,14 +1666,14 @@ func RunRecordCodexPermission(t *testing.T) {
 	material := filepath.Join(stage, "material")
 	require.NoError(t, os.MkdirAll(stage, 0o700))
 	h.export(session, material)
-	verifyRecordingSession(t, session, version)
+	h.verifyRecordingSession(session, version)
 	require.NoError(t, auditCodexCapture(material, selectedModel, observed.SessionID))
 	h.replay(material, observed, c)
 	h.replay(material, observed, c)
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["testify_export_strict_replay"] = "completed"
 	}
-	index := caseIndex{Provider: "codex", Case: "permission", Provenance: "consumer", RecordedAt: time.Now().UTC().Format(time.RFC3339), SourceSession: filepath.Join(filepath.Base(scratch), "session"), ExportPath: "tests/testdata/simulation/recordings/codex/permission/material", Hashes: map[string]string{}, Versions: map[string]string{"sdk": RuntimeSDKVersion, "testify": ReplayVersion, "codex": version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")}, ToolHashes: map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "codex": hashFile(t, codex)}, CodexPath: filepath.Base(codex), Prompt: recordPrompt, Project: recordProject, Facts: observed}
+	index := caseIndex{Provider: "codex", Case: "permission", Provenance: "consumer", RecordedAt: time.Now().UTC().Format(time.RFC3339), SourceSession: filepath.Join(filepath.Base(scratch), "session"), ExportPath: "tests/testdata/simulation/recordings/codex/permission/material", Hashes: map[string]string{}, Versions: map[string]string{"sdk": h.sdkVersion, "testify": h.sdkVersion, "codex": version, "mass": h.command("git", "rev-parse", "HEAD"), "massWorktree": h.command("git", "status", "--porcelain")}, ToolHashes: map[string]string{"massd": hashFile(t, h.daemon), "testify": hashFile(t, h.peer), "codex": hashFile(t, codex)}, CodexPath: filepath.Base(codex), Prompt: recordPrompt, Project: recordProject, Facts: observed}
 	exportRelative, err := filepath.Rel(h.root, filepath.Join(export, "material"))
 	require.NoError(t, err)
 	index.ExportPath = filepath.ToSlash(exportRelative)

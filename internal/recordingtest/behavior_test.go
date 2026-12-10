@@ -104,28 +104,37 @@ func TestMassBehaviorSelection(t *testing.T) {
 }
 
 func TestBehaviorCaptureSDKProvenance(t *testing.T) {
-	require.True(t, matchesBehaviorCaptureSDK("claude", replayRevision, ReplayVersion))
-	require.True(t, matchesBehaviorCaptureSDK("codex", replayRevision, ReplayVersion))
-	require.True(t, matchesBehaviorCaptureSDK("claude", originalBehaviorCaptureSHA, originalBehaviorCaptureModule))
-	require.True(t, matchesBehaviorCaptureSDK("codex", originalBehaviorCaptureSHA, originalBehaviorCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", originalBehaviorCaptureSHA, codexCancelCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, originalBehaviorCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("claude", originalBehaviorCaptureSHA, ReplayVersion))
-	require.False(t, matchesBehaviorCaptureSDK("claude", replayRevision, originalBehaviorCaptureModule))
-	require.True(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, claudeRecaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", claudeRecaptureSHA, claudeRecaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("claude", claudeRecaptureSHA, originalBehaviorCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("claude", originalBehaviorCaptureSHA, claudeRecaptureModule))
-	require.True(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, codexCancelCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("claude", codexCancelCaptureSHA, codexCancelCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, ReplayVersion))
-	require.False(t, matchesBehaviorCaptureSDK("codex", replayRevision, codexCancelCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", codexCancelCaptureSHA, "v0.2.1-0.20260101000000-534bce3b24ca"))
-	require.True(t, matchesBehaviorCaptureSDK("codex", codexApprovalHistoryCaptureSHA, codexApprovalHistoryCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("claude", codexApprovalHistoryCaptureSHA, codexApprovalHistoryCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", codexApprovalHistoryCaptureSHA, ReplayVersion))
-	require.False(t, matchesBehaviorCaptureSDK("codex", replayRevision, codexApprovalHistoryCaptureModule))
-	require.False(t, matchesBehaviorCaptureSDK("codex", codexApprovalHistoryCaptureSHA, "v0.2.1-0.20260101000000-c26456290978"))
+	const pin = "v0.2.1-0.20261209000000-123456789abc"
+	const revision = "123456789abc"
+	matches := func(provider, revision, version string) bool {
+		return matchesBehaviorCaptureSDK(provider, revision, version, pin)
+	}
+	require.True(t, matches("claude", revision, pin))
+	require.True(t, matches("codex", revision, pin))
+	require.False(t, matches("codex", "123456789abd", pin))
+	require.False(t, matches("codex", revision, "v0.2.1-0.20261208000000-123456789abc"))
+	require.True(t, matchesBehaviorCaptureSDK("codex", "v0.2.1", "v0.2.1", "v0.2.1"))
+	require.True(t, matches("claude", originalBehaviorCaptureSHA, originalBehaviorCaptureModule))
+	require.True(t, matches("codex", originalBehaviorCaptureSHA, originalBehaviorCaptureModule))
+	require.False(t, matches("codex", originalBehaviorCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matches("codex", codexCancelCaptureSHA, originalBehaviorCaptureModule))
+	require.False(t, matches("claude", originalBehaviorCaptureSHA, pin))
+	require.False(t, matches("claude", revision, originalBehaviorCaptureModule))
+	require.True(t, matches("claude", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matches("codex", claudeRecaptureSHA, claudeRecaptureModule))
+	require.False(t, matches("claude", claudeRecaptureSHA, originalBehaviorCaptureModule))
+	require.False(t, matches("claude", originalBehaviorCaptureSHA, claudeRecaptureModule))
+	require.True(t, matches("codex", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matches("claude", codexCancelCaptureSHA, codexCancelCaptureModule))
+	require.False(t, matches("codex", codexCancelCaptureSHA, pin))
+	require.False(t, matches("codex", revision, codexCancelCaptureModule))
+	require.False(t, matches("codex", codexCancelCaptureSHA, "v0.2.1-0.20260101000000-534bce3b24ca"))
+	require.False(t, matchesBehaviorCaptureSDK("codex", currentSDKRevision(codexCancelCaptureModule), codexCancelCaptureModule, codexCancelCaptureModule))
+	require.True(t, matches("codex", codexApprovalHistoryCaptureSHA, codexApprovalHistoryCaptureModule))
+	require.False(t, matches("claude", codexApprovalHistoryCaptureSHA, codexApprovalHistoryCaptureModule))
+	require.False(t, matches("codex", codexApprovalHistoryCaptureSHA, pin))
+	require.False(t, matches("codex", revision, codexApprovalHistoryCaptureModule))
+	require.False(t, matches("codex", codexApprovalHistoryCaptureSHA, "v0.2.1-0.20260101000000-c26456290978"))
 }
 
 // The local peer exercises both native app-server attachments without running
@@ -206,7 +215,7 @@ func TestBehaviorCaptureAndReplayWithControlledPeer(t *testing.T) {
 	hashes, err := hashTree(export, "index.json")
 	require.NoError(t, err)
 	writeJSON(t, filepath.Join(export, "index.json"), behaviorExport{
-		Plan: plan, SDK: replayRevision, SDKVersion: ReplayVersion,
+		Plan: plan, SDK: behaviorCaptureRevision(plan.Provider, h.sdkVersion, h.sdkVersion), SDKVersion: h.sdkVersion,
 		MASSSource: h.command("git", "rev-parse", "HEAD"), NativeVersion: "synthetic",
 		ToolSHA256: map[string]string{"massd": hashFile(t, h.daemon), "replayPeer": hashFile(t, h.peer), "native": hashFile(t, bin)},
 		Files:      hashes, Materials: map[string]string{"open": tool.Current.ID}, Facts: facts,

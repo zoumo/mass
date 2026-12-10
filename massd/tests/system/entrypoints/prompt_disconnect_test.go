@@ -21,7 +21,7 @@ import (
 // workflow refers to this ordinary input operation as session.input.
 func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 	t.Run("codex_reply_lost", func(t *testing.T) {
-		c, peer, ref := promptDisconnectDaemon(t, "codex", "session_observation_eof")
+		c, peer, ref := promptDisconnectDaemon(t, "codex")
 		healthy := openHealthyDaemonSession(t, c)
 		input := runtime.Input{Content: []events.ContentBlock{events.Text("uncertain input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
@@ -47,12 +47,12 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		require.Equal(t, runtime.InputReceipt{}, r.receipt)
 		t.Logf("PASS Codex public prompt returned %s/%s without a receipt", problem.Code, problem.Reason)
 
-		assertPromptDisconnected(t, c, ref, input)
+		assertPromptDisconnected(t, c, ref, input, "stopped")
 		assertHealthyDaemonPrompt(t, c, healthy)
 	})
 
 	t.Run("claude_write_only", func(t *testing.T) {
-		c, peer, ref := promptDisconnectDaemon(t, "claude", "")
+		c, peer, ref := promptDisconnectDaemon(t, "claude")
 		healthy := openHealthyDaemonSession(t, c)
 		input := runtime.Input{Content: []events.ContentBlock{events.Text("write-only input")}}
 		response := sendDaemonPrompt(t, c, ref, input)
@@ -76,7 +76,7 @@ func TestPublicPromptAfterNativeDisconnect(t *testing.T) {
 		t.Logf("PASS Claude public prompt returned %s with write evidence only", r.receipt.Result)
 		call.Disconnect()
 
-		assertPromptDisconnected(t, c, ref, input)
+		assertPromptDisconnected(t, c, ref, input, "running")
 		var stopped resource.Runtime
 		require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", &stopped))
 		require.Equal(t, "stopped", stopped.Status.State)
@@ -112,7 +112,7 @@ func awaitDaemonPrompt(t *testing.T, done <-chan daemonPromptResult) daemonPromp
 	}
 }
 
-func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.Client, *fixture.ConfigNativePeer, resource.SessionRef) {
+func promptDisconnectDaemon(t *testing.T, kind string) (*client.Client, *fixture.ConfigNativePeer, resource.SessionRef) {
 	t.Helper()
 	var peer *fixture.ConfigNativePeer
 	// Read the native trace after the daemon and peer listener are closed so
@@ -135,17 +135,21 @@ func promptDisconnectDaemon(t *testing.T, kind, shutdownReason string) (*client.
 		t.Logf("PASS faulted %s peer received %d input; peer listener released", kind, count)
 	})
 	peer = fixture.NewConfigNativePeer(t, fixtureBinary(t, "live-config-peer"), kind)
-	daemon := ticket08Daemon(t, shutdownReason)
+	daemon := ticket08Daemon(t)
 	c := fixture.NewRPCClient(t, daemon.url, "")
 	return c, peer, openConfigDaemonSession(t, c, peer)
 }
 
-func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input) {
+func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.SessionRef, input runtime.Input, runtimeState string) {
 	t.Helper()
 	request := fixture.Context(t)
 	require.Eventually(t, func() bool {
 		var session resource.Session
-		return c.GetSession(request, ref, &session) == nil && session.Status.State == events.Unknown && session.Status.Reason == "session_observation_lost"
+		if c.GetSession(request, ref, &session) != nil || session.Status.State != "offline" || session.Status.Reason != resource.SessionReasonOwnerReleased {
+			return false
+		}
+		var instance resource.Runtime
+		return c.GetRuntime(request, "agent", &instance) == nil && instance.Status.State == runtimeState
 	}, 3*time.Second, 10*time.Millisecond)
 	err := c.SendPrompt(request, ref, input, nil)
 	var problem *runtime.OperationError
@@ -155,7 +159,7 @@ func assertPromptDisconnected(t *testing.T, c *client.Client, ref resource.Sessi
 	var page store.HistoryPage
 	require.NoError(t, c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page))
 	require.Empty(t, page.Events, "the disconnected peer never reported an answer")
-	t.Logf("PASS public observation became unknown, the next prompt returned %s/%s, and no answer was recorded", problem.Code, problem.Reason)
+	t.Logf("PASS original Session was released, the next prompt returned %s/%s, and no answer was recorded", problem.Code, problem.Reason)
 }
 
 const healthyRuntimeName = "healthy"
@@ -166,7 +170,7 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	// Runtime has its own peer and tests isolation across that fault boundary.
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
 	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
-		"executable": mock, "scenario": path, "envPolicy": "replace", "env": testpeer.RuntimeEnv(nil),
+		"executable": mock, "scenario": path, "env": testpeer.RuntimeEnv(nil),
 	}}}
 	request := fixture.Context(t)
 	require.NoError(t, c.CreateRuntime(request, r, nil))

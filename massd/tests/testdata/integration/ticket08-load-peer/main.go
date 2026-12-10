@@ -4,8 +4,10 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/tests/testdata/integration/clipeer"
@@ -31,7 +33,13 @@ func main() {
 			panic(err)
 		}
 	}
-	record("opened", map[string]any{})
+	const threadID = "native-thread"
+	home, savedAnswer := "/synthetic", "saved answer"
+	scoped := os.Getenv("LOAD_SCOPED") == "1"
+	if scoped {
+		home = os.Getenv("CODEX_HOME")
+	}
+	record("opened", map[string]any{"home": home})
 	defer record("released", map[string]any{})
 	enc := json.NewEncoder(os.Stdout)
 	send := func(v any) {
@@ -55,24 +63,49 @@ func main() {
 			panic(err)
 		}
 		respond := func(r any) { send(map[string]any{"id": v.ID, "result": r}) }
+		readSaved := func() bool {
+			if !scoped {
+				return true
+			}
+			if v.Params["threadId"] != threadID {
+				panic("unexpected thread identity")
+			}
+			content, err := os.ReadFile(filepath.Join(home, threadID))
+			if errors.Is(err, os.ErrNotExist) {
+				record("missing", map[string]any{"home": home, "method": v.Method, "id": threadID})
+				send(map[string]any{"id": v.ID, "error": map[string]any{"code": -32600, "message": "thread not found"}})
+				return false
+			}
+			if err != nil {
+				panic(err)
+			}
+			savedAnswer = string(content)
+			return true
+		}
 		notify := func(method string, p map[string]any) {
 			p["threadId"] = "native-thread"
 			send(map[string]any{"method": method, "params": p})
 		}
 		switch v.Method {
 		case "initialize":
-			respond(map[string]any{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
+			respond(map[string]any{"userAgent": "synthetic", "codexHome": home, "platformFamily": "unix", "platformOs": "linux"})
 		case "initialized":
 		case "config/read":
 			respond(testpeer.CodexConfigReadResult())
 		case "thread/read":
+			if !readSaved() {
+				continue
+			}
 			respond(map[string]any{"thread": thread()})
 		case "thread/resume":
+			if !readSaved() {
+				continue
+			}
 			resumes++
 			if resumes != 1 {
 				panic("second resume")
 			}
-			record("resumed", map[string]any{"id": v.Params["threadId"]})
+			record("resumed", map[string]any{"id": v.Params["threadId"], "home": home})
 			respond(map[string]any{"thread": thread(), "approvalPolicy": "never", "approvalsReviewer": "user", "cwd": os.Getenv("LOAD_CWD"), "model": "synthetic", "modelProvider": "synthetic", "sandbox": map[string]any{"type": "dangerFullAccess"}})
 			notify("thread/status/changed", map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "idle"}})
 		case "thread/turns/list":
@@ -80,7 +113,7 @@ func main() {
 		case "thread/items/list":
 			respond(map[string]any{"data": []any{
 				map[string]any{"turnId": "saved", "item": map[string]any{"id": "first", "type": "userMessage", "content": []any{map[string]any{"type": "text", "text": "saved input", "text_elements": []any{}}}}},
-				map[string]any{"turnId": "saved", "item": map[string]any{"id": "last", "type": "agentMessage", "text": "saved answer"}},
+				map[string]any{"turnId": "saved", "item": map[string]any{"id": "last", "type": "agentMessage", "text": savedAnswer}},
 			}, "nextCursor": nil})
 		case "turn/start":
 			if resumes != 1 || v.Params["threadId"] != "native-thread" {

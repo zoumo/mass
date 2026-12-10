@@ -95,7 +95,7 @@ func (d *behaviorDriver) startDaemon(name string) {
 	t.Helper()
 	target := filepath.Join(d.root, name)
 	require.NoError(t, makePrivateDir(target))
-	env := (&runtime.ProcessConfig{EnvPolicy: "replace", Env: d.env}).Environment(d.plan.Provider)
+	env := recordingEnvironment(d.env)
 	server, err := daemon.Start(d.ctx, d.h.daemon, target, env, nil)
 	require.NoError(t, err, "start isolated massd")
 	api, err := client.New(server.URL, "", client.Options{WriteTimeout: 10 * time.Second, SubscriptionQueueCapacity: 512})
@@ -130,7 +130,7 @@ func (d *behaviorDriver) startDaemon(name string) {
 	require.NoError(t, api.CreateRuntime(d.ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "recording"},
 		Spec: resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{
-			"executable": d.launcher, "envPolicy": "replace", "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
+			"executable": d.launcher, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
 		}},
 	}, &rt))
 	require.NoError(t, api.StartRuntime(d.ctx, "recording", &rt))

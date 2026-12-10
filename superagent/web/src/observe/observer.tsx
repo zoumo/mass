@@ -3,7 +3,7 @@ import type { Context } from '@opentelemetry/api'
 import type { WorkbenchRow, Page } from '../workbench'
 import { measureView, observerRequest } from './telemetry'
 
-export const perspectives = ['issue-conversation', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
+export const perspectives = ['issue-conversation', 'sessions', 'message', 'router', 'issue', 'ticket', 'trace', 'metrics', 'watchdog'] as const
 export type Perspective = typeof perspectives[number]
 const defaultPerspective = 'issue-conversation'
 export const observerHome = import.meta.env.BASE_URL
@@ -17,6 +17,7 @@ export type MessageRecord = WorkbenchRow & {
 
 export const sessionChatDemoHref = observerHome + '?prototype=session-chat'
 export const sessionChatHref = (role: 'issue' | 'ticket', id: string) => observerHome + '?' + new URLSearchParams({ chat: role, id })
+export const sessionWorkspaceHref = (bindingId: string) => viewHref('sessions', bindingId)
 
 export function perspectiveFromPath(path: string): Perspective | undefined {
   return perspectives.find(view => path === observerHome + view)
@@ -75,9 +76,15 @@ export const RefreshContext = createContext<{ revision: number; online: boolean;
 })
 export const useRefresh = () => useContext(RefreshContext)
 
+class ObserverReadError extends Error {
+  constructor(readonly status: number) {
+    super(status === 404 ? '记录缺失（404）' : `读取失败（HTTP ${status}）`)
+  }
+}
+
 export async function readObserver<T>(path: string, signal: AbortSignal, parent?: Context): Promise<T> {
   return observerRequest(path, signal, response => {
-    if (!response.ok) throw new Error(response.status === 404 ? '记录缺失（404）' : `读取失败（HTTP ${response.status}）`)
+    if (!response.ok) throw new ObserverReadError(response.status)
     return response.json() as Promise<T>
   }, parent)
 }
@@ -100,7 +107,7 @@ function useReadScope(path: string, online: boolean) {
 }
 
 type ReadState<T> = { path: string, data?: T, loading: boolean, error?: string }
-export function useRecord<T>(path: string) {
+export function useRecord<T>(path: string, keepDataOnError?: (status?: number) => boolean) {
   const { revision, online, view } = useRefresh()
   const [state, set] = useState<ReadState<T>>({ path, loading: true })
   const scope = useReadScope(path, online)
@@ -112,9 +119,11 @@ export function useRecord<T>(path: string) {
     measureView(view, request.signal, parent => readObserver<T>(path, request.signal, parent)).then(data => {
       if (!request.signal.aborted) set({ path, data, loading: false })
     }).catch(reason => {
-      if (!request.signal.aborted) set(old => ({ ...old, loading: false, error: errorText(reason) }))
+      if (request.signal.aborted) return
+      const keepData = !keepDataOnError || keepDataOnError(reason instanceof ObserverReadError ? reason.status : undefined)
+      set(old => ({ path, data: keepData && old.path === path ? old.data : undefined, loading: false, error: errorText(reason) }))
     }).finally(() => { request.busy = false })
-  }, [path, revision, online, scope, view])
+  }, [path, revision, online, scope, view, keepDataOnError])
   return state.path === path ? state : { path, loading: true, data: undefined, error: undefined }
 }
 

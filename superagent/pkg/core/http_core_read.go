@@ -53,6 +53,7 @@ type coreListInput struct {
 	MessageID          string `query:"messageId" hidden:"true"`
 	View               string `query:"view" hidden:"true"`
 	Search             string `query:"search" hidden:"true"`
+	Role               string `query:"role" hidden:"true"`
 	UpdatedSince       string `query:"updatedSince" hidden:"true"`
 	IssueCreatedAtFrom string `query:"issueCreatedAtFrom" hidden:"true"`
 }
@@ -85,6 +86,7 @@ type internalEventReadInput struct {
 
 type bindingReadInput struct {
 	Trace string `query:"trace" hidden:"true"`
+	View  string `query:"view" hidden:"true"`
 	ID    string `path:"bindingId"`
 }
 
@@ -131,6 +133,7 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 	report := api.projectionSchema(reflect.TypeFor[reportReadProjection]())
 	event := api.projectionSchema(reflect.TypeFor[internalEventReadProjection]())
 	binding := api.projectionSchema(reflect.TypeFor[bindingReadProjection]())
+	sessionEntry := api.schema(reflect.TypeFor[sessionWorkspaceEntry]())
 	issueSummary := api.schema(reflect.TypeFor[issueConversationSummary]())
 
 	s.registerCoreList(api, "threads", "Threads", pageSchema(thread), nil)
@@ -148,7 +151,12 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		queryString("ticketId", "Filter Internal Events referencing this Ticket"),
 		queryString("messageId", "Filter routing events referencing this Trigger Message, including Issue titles in previews"),
 	})
-	s.registerCoreList(api, "session-bindings", "SessionBindings", pageSchema(binding), []*huma.Param{queryString("ticketId", "Filter Session Bindings owned by a Ticket")})
+	s.registerCoreList(api, "session-bindings", "SessionBindings", &huma.Schema{AnyOf: []*huma.Schema{pageSchema(binding), pageSchema(sessionEntry)}}, []*huma.Param{
+		queryString("ticketId", "Filter Session Bindings owned by a Ticket in the default view"),
+		queryString("view", "Use workspace for activity-ordered Session summaries"),
+		queryString("role", "Filter the workspace view by router, issue, or ticket"),
+		queryString("search", "Search Session or owner names and IDs in the workspace view"),
+	})
 
 	registerCoreRecord(s, api, "threads/{threadId}", "Thread", thread, func(in *threadReadInput) (string, string) { return in.ID, "" })
 	registerCoreRecord(s, api, "issues/{issueId}", "Issue", issue, func(in *issueReadInput) (string, string) { return in.ID, "" })
@@ -175,7 +183,20 @@ func (s *Server) registerCoreReadResources(api *httpAPI) {
 		return s.store.getTicketReport(ctx, in.TicketID, in.ID, nil, in.Trace == "true")
 	})
 	registerCoreRecord(s, api, "internal-events/{eventId}", "InternalEvent", event, func(in *internalEventReadInput) (string, string) { return in.ID, in.Trace })
-	registerCoreRecord(s, api, "session-bindings/{bindingId}", "SessionBinding", binding, func(in *bindingReadInput) (string, string) { return in.ID, in.Trace })
+	registerJSONRead(s, api, huma.Operation{
+		Path: sessionBindingPath, OperationID: "getSessionBinding", Summary: "Read SessionBinding",
+		Tags: []string{"Core"}, Parameters: []*huma.Param{traceQuery(), queryString("view", "Use workspace for Session ownership and activity")},
+		Responses: api.readResponses(&huma.Schema{AnyOf: []*huma.Schema{binding, sessionEntry}}, true),
+	}, func(ctx context.Context, in *bindingReadInput, head bool) (json.RawMessage, error) {
+		switch in.View {
+		case "":
+			return s.coreRecord(ctx, "session-bindings", in.ID, in.Trace == "true", !head)
+		case "workspace":
+			return s.store.getSessionWorkspaceEntry(ctx, in.ID)
+		default:
+			return nil, problem("invalid_argument", "unknown Session Binding view")
+		}
+	})
 
 	activityResponse := pageSchema(api.projectionSchema(reflect.TypeFor[issueActivityProjection]()))
 	registerJSONRead(s, api, huma.Operation{
@@ -225,6 +246,13 @@ func (s *Server) registerCoreList(api *httpAPI, kind, name string, schema *huma.
 		limit, err := coreListLimit(in.Limit, 50)
 		if err != nil {
 			return Page{}, err
+		}
+		if kind == "session-bindings" && in.View != "" {
+			if in.View != "workspace" || in.TicketID != "" || in.IssueID != "" || in.ThreadID != "" || in.MessageID != "" ||
+				in.UpdatedSince != "" || in.IssueCreatedAtFrom != "" || (in.Order != "" && in.Order != "newest") {
+				return Page{}, problem("invalid_argument", "invalid Session workspace view or filters")
+			}
+			return s.store.listSessionWorkspace(ctx, limit, in.Role, in.Search, in.Cursor)
 		}
 		return s.store.listScoped(ctx, QueryRequest{
 			Collection: kind, ThreadID: in.ThreadID, IssueID: in.IssueID, TicketID: in.TicketID, MessageID: in.MessageID,

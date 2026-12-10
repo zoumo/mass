@@ -452,7 +452,7 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	endpoint, c, _ = corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
 		Type:  "claude",
 		Tools: &runtime.ToolOptions{Elicitation: new(true)},
-		Config: runtime.Config{"executable": launcher, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{
+		Config: runtime.Config{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
 			"PEER_KIND": "claude", "PEER_DIR": native, "WORK_DIR": workspace, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project,
 			"CLAUDE_WIRE_PEER": peer, "PEER_CLAUDE_FULL_ACCESS": "1",
 		})},
@@ -462,25 +462,27 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 
 func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 	endpoint, c, native, _, workspace, project := startClaudeBindingPeer(t)
-	f, _ := corefixture.EventFixture(t, endpoint)
-	raw, err := os.ReadFile(f.Config)
-	require.NoError(t, err)
-	fixtureWorkspace, err := filepath.EvalSymlinks(f.Dir)
-	require.NoError(t, err)
-	corefixture.WriteFile(t, f.Config, strings.Replace(string(raw), fmt.Sprintf("workspace: %q", fixtureWorkspace), fmt.Sprintf("workspace: %q", workspace), 1))
-
+	f, _ := routerClaudeFixture(t, endpoint, workspace)
 	p := f.Start()
 	original := corefixture.WaitBinding(t, p, "router", "", "ready")
-	require.NoFileExists(t, filepath.Join(project, original.SessionID+".jsonl"))
+	handled := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-already-handled"))
+	sent := corefixture.WaitRouteStatus(t, p, handled.EventID, "sent")
+	request := core.RouteRequest{
+		OperationID: "claude-router-already-handled", Kind: "ignore", Reason: "Already handled",
+		MessageIDs: []string{handled.MessageID}, Rounds: map[string]int{handled.MessageID: 1},
+	}
+	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, original), request)
+	require.NotEmpty(t, decision.ID)
+	handledRecord := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+handled.MessageID)
+	require.Equal(t, "ignored", handledRecord["routing"].(map[string]any)["state"])
+	originalTranscript := filepath.Join(project, original.SessionID+".jsonl")
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(originalTranscript)
+		return err == nil
+	}, 5*time.Second, 25*time.Millisecond)
+	stopRouterRuntime(t, c, original)
+	require.NoError(t, os.Remove(originalTranscript))
 	ref := resource.SessionRef{SessionID: original.SessionID}
-	var stopped resource.Runtime
-	require.NoError(t, c.StopRuntime(t.Context(), original.RuntimeRef, &stopped))
-	require.Equal(t, "stopped", stopped.Status.State)
-	var oldSession resource.Session
-	require.NoError(t, c.GetSession(t.Context(), ref, &oldSession))
-	require.Equal(t, "offline", string(oldSession.Status.State))
-	require.Equal(t, resource.SessionReasonOwnerReleased, oldSession.Status.Reason)
-	require.NoDirExists(t, filepath.Dir(project))
 
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("claude-router-recovery"))
 	require.Eventually(t, func() bool {
@@ -491,6 +493,7 @@ func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 	require.Equal(t, original.ID, replacement.PreviousSessionBindingID)
 	require.NotEqual(t, original.SessionID, replacement.SessionID)
 	require.NotEqual(t, original.SessionUID, replacement.SessionUID)
+	var oldSession resource.Session
 	require.NoError(t, c.GetSession(t.Context(), ref, &oldSession))
 	require.Equal(t, "offline", string(oldSession.Status.State))
 	require.Equal(t, resource.SessionReasonRecoveryMissing, oldSession.Status.Reason)
@@ -500,30 +503,24 @@ func TestClaudeRouterReplacesMissingProjectAfterOwnerRelease(t *testing.T) {
 	require.Equal(t, resource.SessionReasonRecoveryMissing, retired.Close.Method)
 	require.False(t, retired.Close.Reusable)
 
-	corefixture.WaitRouteStatus(t, p, message.EventID, "sent")
-	var delivered int
-	require.Eventually(t, func() bool {
-		raw, _ := os.ReadFile(filepath.Join(native, "wire.jsonl"))
-		delivered = 0
-		for line := range strings.SplitSeq(string(raw), "\n") {
-			var row struct {
-				Method string
-				Params struct {
-					SessionID string
-					Text      string
-				}
-			}
-			if json.Unmarshal([]byte(line), &row) == nil && row.Method == "input" && strings.Contains(row.Params.Text, message.EventID) {
-				delivered++
-				if row.Params.SessionID != replacement.SessionID {
-					return false
-				}
-			}
-		}
-		_, err := os.Stat(filepath.Join(project, replacement.SessionID+".jsonl"))
-		return delivered == 1 && err == nil
-	}, 5*time.Second, 25*time.Millisecond)
+	continued := corefixture.WaitRouteStatus(t, p, message.EventID, "sent")
+	waitingRecord := corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+message.MessageID)
+	require.Equal(t, "pending", waitingRecord["routing"].(map[string]any)["state"])
+	p.Stop(t, false)
+	p = f.Start()
+	reopened := corefixture.WaitBinding(t, p, "router", "", "ready")
+	require.Equal(t, replacement.ID, reopened.ID)
+	require.Equal(t, replacement.Generation, reopened.Generation)
+	require.Equal(t, replacement.SessionID, reopened.SessionID)
+	require.Equal(t, replacement.SessionUID, reopened.SessionUID)
 	require.Len(t, corefixture.Bindings(t, p), 2)
+	require.Equal(t, "revoked", corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+original.ID).State)
+	require.Equal(t, handledRecord, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+handled.MessageID))
+	require.Equal(t, waitingRecord, corefixture.ReadRecord[map[string]any](t, p, "trigger-messages/"+message.MessageID))
+	require.Equal(t, sent, corefixture.WaitRouteStatus(t, p, handled.EventID, "sent"))
+	require.Equal(t, continued, corefixture.WaitRouteStatus(t, p, message.EventID, "sent"))
+	require.Equal(t, []string{original.SessionID}, routerEventSessions(t, native, handled.EventID))
+	require.Equal(t, []string{replacement.SessionID}, routerEventSessions(t, native, message.EventID))
 }
 
 func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {

@@ -50,7 +50,7 @@ func (t *composeTrigger) command(ctx context.Context, executable, action, path, 
 func (t *composeTrigger) check(ctx context.Context, executable, path, coreEndpoint string, environment []string) error {
 	// Use the CLI's Component.Check with the same environment as the collector,
 	// including for any DWS CLI commands started by preflight.
-	ctx, cancel := context.WithTimeout(ctx, componentStartupTimeout)
+	ctx, cancel := context.WithTimeout(ctx, triggerStartupTimeout)
 	defer cancel()
 	cmd := t.command(ctx, executable, "check", path, coreEndpoint, environment)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }

@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
@@ -16,24 +17,44 @@ import (
 // responsibility; lifecycle writes remain synchronous Service operations.
 type stateHandler struct {
 	meta         metastore.MetaStore
+	current      func(resource.Session, events.Source) bool
 	uid          string
+	ref          resource.SessionRef
 	capacity     int
 	mu           sync.Mutex
-	queue        []events.SessionEvent
+	queue        []stateObservation
 	stop         chan struct{}
 	done         chan struct{}
 	closed       bool
 	closeTimeout time.Duration
 }
 
-func newStateHandler(meta metastore.MetaStore, session resource.Session, capacity int, closeTimeout time.Duration) *stateHandler {
-	return &stateHandler{meta: meta, uid: session.Metadata.UID, capacity: capacity, stop: make(chan struct{}), closeTimeout: closeTimeout}
+type stateObservation struct {
+	source events.Source
+	state  events.SessionState
 }
 
-func (*stateHandler) Required() bool { return false }
+func (s *Service) newStateHandler(session resource.Session, capacity int, closeTimeout time.Duration) *stateHandler {
+	return &stateHandler{
+		meta:         s.meta,
+		current:      s.currentStateSource,
+		uid:          session.Metadata.UID,
+		ref:          resource.SessionRef{SessionID: session.Status.SessionID, Namespace: session.Metadata.Namespace, Name: session.Metadata.Name},
+		capacity:     capacity,
+		stop:         make(chan struct{}),
+		closeTimeout: closeTimeout,
+	}
+}
+
 func (h *stateHandler) Handle(e events.SessionEvent) error {
-	if _, ok := e.Payload().(events.StateUpdate); !ok {
+	update, ok := e.Payload().(events.StateUpdate)
+	source := e.Source()
+	if !ok || e.Replay != nil || !source.SameRun(source) {
 		return nil
+	}
+	observation := stateObservation{source: source.WithWork(""), state: events.Unknown}
+	if update.State != nil {
+		observation.state = *update.State
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -42,20 +63,20 @@ func (h *stateHandler) Handle(e events.SessionEvent) error {
 	}
 	if h.done == nil {
 		h.done = make(chan struct{})
-		go h.run(e)
+		go h.run(observation)
 		return nil
 	}
 	if len(h.queue) >= h.capacity {
 		return errors.New("state observation queue full")
 	}
-	h.queue = append(h.queue, e)
+	h.queue = append(h.queue, observation)
 	return nil
 }
 
-func (h *stateHandler) run(e events.SessionEvent) {
+func (h *stateHandler) run(observation stateObservation) {
 	for {
-		if err := h.update(e); err != nil {
-			slog.Warn("state observation failed", "error", err, "session_id", e.SessionID)
+		if err := h.update(observation); err != nil {
+			slog.Warn("state observation failed", "error", err, "session_id", h.ref.SessionID)
 		}
 		h.mu.Lock()
 		if h.closed || len(h.queue) == 0 {
@@ -65,35 +86,34 @@ func (h *stateHandler) run(e events.SessionEvent) {
 			h.mu.Unlock()
 			return
 		}
-		e = h.queue[0]
-		h.queue[0] = events.SessionEvent{}
+		observation = h.queue[0]
+		h.queue[0] = stateObservation{}
 		h.queue = h.queue[1:]
 		h.mu.Unlock()
 	}
 }
 
-func (h *stateHandler) update(e events.SessionEvent) error {
-	state := e.Payload().(events.StateUpdate)
+func (h *stateHandler) update(observation stateObservation) error {
 	for {
 		select {
 		case <-h.stop:
 			return nil
 		default:
 		}
-		r, err := h.meta.GetSession(resource.SessionRef{SessionID: e.SessionID})
+		r, err := h.meta.GetSession(resource.SessionRef{SessionID: h.ref.SessionID})
 		if err != nil {
 			return err
 		}
-		if r.Metadata.UID != h.uid || r.Metadata.Namespace != e.Namespace || r.Metadata.Name != e.SessionName || r.Status.SessionID != e.SessionID {
+		if r.Metadata.UID != h.uid || r.Metadata.Namespace != h.ref.Namespace || r.Metadata.Name != h.ref.Name || r.Status.SessionID != h.ref.SessionID {
 			return errors.New("state observation session mismatch")
 		}
-		if r.Status.State == "closing" || r.Status.State == "offline" || r.Status.AppliedGeneration == 0 || r.Status.Reason == sessionObservationLost {
+		if r.Status.State == "closing" || r.Status.State == "offline" || r.Status.State == "opening" || r.Status.AppliedGeneration == 0 || r.Status.Reason == sessionObservationLost {
 			return nil
 		}
-		r.Status.State = events.Unknown
-		if state.State != nil {
-			r.Status.State = *state.State
+		if !h.current(r, observation.source) {
+			return nil
 		}
+		r.Status.State = observation.state
 		_, err = h.meta.UpdateSession(r)
 		// Only a known rejected conditional write is safe to retry. An unknown
 		// outcome is diagnosed once and is never treated as an unwritten event.
@@ -101,6 +121,18 @@ func (h *stateHandler) update(e events.SessionEvent) error {
 			return err
 		}
 	}
+}
+
+func (s *Service) currentStateSource(session resource.Session, source events.Source) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[session.Spec.RuntimeRef]
+	if run == nil {
+		return false
+	}
+	lane := run.lanes[session.Status.SessionID]
+	return lane != nil && lane.session.Metadata.UID == session.Metadata.UID &&
+		s.observationCurrentLocked(run, lane, runtime.DriverSession{SessionID: session.Status.SessionID, Source: source})
 }
 
 func (h *stateHandler) idle() bool {

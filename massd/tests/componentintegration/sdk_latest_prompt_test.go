@@ -29,7 +29,7 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	config := t.TempDir()
 	evidence := filepath.Join(t.TempDir(), "argv.jsonl")
 	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
-		"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "LOAD_EVIDENCE": evidence}),
+		"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "LOAD_EVIDENCE": evidence}),
 	})
 	require.NoError(t, err)
 	stream, err := driver.Events()

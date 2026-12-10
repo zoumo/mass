@@ -25,6 +25,7 @@ type nativeSubmitCall struct {
 	method, session, text string
 	answer                chan nativeSubmitAnswer
 	blocks                []nativeSubmitBlock
+	inputBytes            int
 	notify                func(string, any)
 }
 
@@ -48,12 +49,16 @@ type nativeSubmitPeer struct {
 	threadIDs      atomic.Int64
 	workspaces     sync.Map
 	initialConfigs sync.Map
+	initialPrompts sync.Map
 	resumeConfigs  sync.Map
 	resumePrompts  sync.Map
 	nativeConfigs  sync.Map
 	resumeGates    sync.Map
 	resumeIdle     sync.Map
+	rejectResume   sync.Map
 	nextStartGate  atomic.Pointer[nativeOpenGate]
+
+	autoCompleteInputs atomic.Bool
 }
 
 type nativeOpenGate struct {
@@ -109,8 +114,10 @@ func newNativeSubmitPeer(t *testing.T) *nativeSubmitPeer {
 }
 
 type nativeSubmitBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	URL      string `json:"url"`
+	ImageURL string `json:"image_url,omitempty"`
 }
 
 type nativeSubmitConfig struct {
@@ -131,17 +138,17 @@ type nativeSubmitRequest struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Params struct {
-		ThreadID              string              `json:"threadId"`
-		TurnID                string              `json:"turnId"`
-		Cwd                   string              `json:"cwd"`
-		Model                 string              `json:"model"`
-		DeveloperInstructions string              `json:"developerInstructions"`
-		ApprovalPolicy        string              `json:"approvalPolicy"`
-		ApprovalsReviewer     string              `json:"approvalsReviewer"`
-		Sandbox               string              `json:"sandbox"`
-		Config                nativeSubmitConfig  `json:"config"`
-		Input                 []nativeSubmitBlock `json:"input"`
-		Items                 []nativeSubmitItem  `json:"items"`
+		ThreadID              string             `json:"threadId"`
+		TurnID                string             `json:"turnId"`
+		Cwd                   string             `json:"cwd"`
+		Model                 string             `json:"model"`
+		DeveloperInstructions string             `json:"developerInstructions"`
+		ApprovalPolicy        string             `json:"approvalPolicy"`
+		ApprovalsReviewer     string             `json:"approvalsReviewer"`
+		Sandbox               string             `json:"sandbox"`
+		Config                nativeSubmitConfig `json:"config"`
+		Input                 json.RawMessage    `json:"input"`
+		Items                 []nativeSubmitItem `json:"items"`
 	} `json:"params"`
 }
 
@@ -191,6 +198,12 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 		case "initialize":
 			respond(map[string]string{"userAgent": "synthetic", "codexHome": "/synthetic", "platformFamily": "unix", "platformOs": "linux"})
 		case "thread/start", "thread/resume":
+			if req.Method == "thread/resume" {
+				if _, rejected := p.rejectResume.Load(session); rejected {
+					reject(-32603, "synthetic native resume rejection")
+					continue
+				}
+			}
 			config := runtime.InitialSessionConfig{Model: req.Params.Model, Effort: req.Params.Config.Effort}
 			reviewer := req.Params.ApprovalsReviewer
 			var sandbox string
@@ -212,6 +225,7 @@ func (p *nativeSubmitPeer) serve(conn net.Conn) {
 				session = "native-event-dispatch-" + strconv.FormatInt(p.threadIDs.Add(1), 10)
 				p.workspaces.Store(session, req.Params.Cwd)
 				p.initialConfigs.Store(session, config)
+				p.initialPrompts.Store(session, req.Params.DeveloperInstructions)
 			} else {
 				p.resumeConfigs.Store(session, config)
 				if req.Params.DeveloperInstructions != "" {
@@ -296,7 +310,11 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 	case req.Method == "thread/inject_items" && len(req.Params.Items) == 1:
 		call.blocks = req.Params.Items[0].Content
 	default:
-		call.blocks = req.Params.Input
+		call.inputBytes = len(req.Params.Input)
+		if err := json.Unmarshal(req.Params.Input, &call.blocks); err != nil {
+			send(map[string]any{"id": req.ID, "error": map[string]any{"code": -32602, "message": "expected a native input array"}})
+			return
+		}
 	}
 	if len(call.blocks) != 0 {
 		call.text = call.blocks[0].Text
@@ -306,11 +324,13 @@ func (p *nativeSubmitPeer) input(req nativeSubmitRequest, respond, send func(any
 	case <-p.done:
 		return
 	}
-	var result nativeSubmitAnswer
-	select {
-	case result = <-call.answer:
-	case <-p.done:
-		return
+	result := nativeSubmitAnswer{complete: p.autoCompleteInputs.Load()}
+	if !result.complete {
+		select {
+		case result = <-call.answer:
+		case <-p.done:
+			return
+		}
 	}
 	switch {
 	case result.code != 0:
@@ -399,7 +419,7 @@ func startEventTestMassdWithData(t *testing.T, peer *nativeSubmitPeer) (string, 
 func nativeSubmitRuntimeSpec(relay, addr string) resource.RuntimeSpec {
 	return resource.RuntimeSpec{
 		Type:   "codex",
-		Config: runtime.Config{"executable": relay, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr})},
+		Config: runtime.Config{"executable": relay, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr})},
 		Tools:  &runtime.ToolOptions{Elicitation: new(true)},
 	}
 }

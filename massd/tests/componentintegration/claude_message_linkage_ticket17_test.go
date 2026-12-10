@@ -44,12 +44,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			t.Cleanup(func() {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				err := svc.Shutdown(cleanup)
-				if mode == "foreign-start" && err != nil {
-					assert.ErrorContains(t, err, "session_identity_mismatch")
-				} else {
-					assert.NoError(t, err)
-				}
+				assert.NoError(t, svc.Shutdown(cleanup))
 			})
 			h, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
 			require.NoError(t, err)
@@ -59,7 +54,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			c := fixture.NewRPCClient(t, server.URL, "")
 			evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
 			config := t.TempDir()
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "envPolicy": "replace", "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -153,7 +148,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				require.NoError(t, err)
 				_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("linkage-" + mode)}})
 				require.NoError(t, err)
-				requireObservationLost(t, svc, ref)
+				requireReleasedAfterExit(t, svc, ref, "agent", "running")
 				after, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 				require.NoError(t, err)
 				require.Equal(t, before, after)

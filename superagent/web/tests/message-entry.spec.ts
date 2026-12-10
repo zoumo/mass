@@ -1,8 +1,9 @@
 import { test, expect, type APIRequestContext } from '@playwright/test'
 import { fixtureTriggerHeaders } from './endpoints.mjs'
+import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
 const subject = '发布前检查：请确认本次发布涉及的配置变更。'
-const body = subject + '\n' + '服务配置已更新，请核对本次发布的配置项和回归结果。'.repeat(120) + '\n<script>window.injected = true</script>'
+const body = subject + '\n\n' + markdownFixture + '\n' + '服务配置已更新，请核对本次发布的配置项和回归结果。'.repeat(120)
 async function seed(request: APIRequestContext) {
   const response = await request.post('/apis/core/v1/trigger-messages', {
     headers: fixtureTriggerHeaders,
@@ -18,6 +19,7 @@ async function seed(request: APIRequestContext) {
 
 test('Message entry reads the selected record, its full text and Core receipt', async ({ page, request, context }, testInfo) => {
   const record = await seed(request)
+  const imageRequests = await trackMarkdownImages(page)
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const methods: string[] = []
   page.on('request', req => {
@@ -39,10 +41,15 @@ test('Message entry reads the selected record, its full text and Core receipt', 
   await expect(page).toHaveURL(new RegExp(record.id))
   const article = page.getByRole('article', { name: '当前消息' })
   await expect(article.getByRole('heading', { name: /发布前检查/ })).toBeVisible()
+  const rendered = article.locator('.markdown-text')
+  await expectMarkdown(rendered)
   await page.screenshot({ path: testInfo.outputPath('message-desktop.png'), animations: 'disabled' })
   await article.getByText('查看全文', { exact: true }).click()
-  await expect(article.getByTestId('message-body')).toHaveText(body)
+  await expect(rendered).toBeHidden()
+  await expect(article.getByTestId('message-body')).toBeVisible()
+  await expect(article.getByTestId('message-body')).toHaveJSProperty('textContent', body)
   expect(await page.evaluate(() => 'injected' in window)).toBe(false)
+  expect(imageRequests).toEqual([])
   await article.getByText('Core 接收记录', { exact: true }).click()
   await expect(article.getByText(record.id, { exact: true })).toBeVisible()
   await expect(article.getByText(record.receivedAt, { exact: true })).toBeVisible()

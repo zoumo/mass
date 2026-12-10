@@ -15,6 +15,7 @@ import (
 	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 	sdk "github.com/zoumo/agent-sdk-go/client/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
+	"github.com/zoumo/agent-sdk-go/processenv"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -54,7 +55,8 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := o.ResolveEnvironment(); err != nil {
+	environment, err := o.ResolveEnvironment()
+	if err != nil {
 		return nil, err
 	}
 	args := o.Args
@@ -67,11 +69,11 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 		Stdio: sdk.StdioOptions{
 			Executable: o.Executable,
 			Args:       args,
-			Env:        o.Environment("codex"),
+			Env:        o.LaunchEnvironment(environment, "codex"),
 			Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass", Version: "2"}},
 		},
 	})
-	return newDriver(
+	driver := newDriver(
 		recovery.Vault{Dir: f.RecoveryDir, Kind: "codex", Owner: name, Executable: o.Executable},
 		o,
 		provider,
@@ -82,7 +84,9 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 			}
 			return client, nil
 		},
-	), nil
+	)
+	driver.environment = environment
+	return driver, nil
 }
 
 func newDriver(vault recovery.Vault, options options, provider agent.Core, nativeClient func() (codexReadClient, error)) *Driver {
@@ -139,6 +143,7 @@ type Driver struct {
 	mu            sync.Mutex
 	op            sync.Mutex
 	options       options
+	environment   processenv.Snapshot
 	pipe          *events.EventPipe
 	taken         bool
 	provider      agent.Core
@@ -161,6 +166,14 @@ func (d *Driver) Events() (events.Stream, error) {
 	}
 	d.taken = true
 	return d.pipe, nil
+}
+
+func (d *Driver) LocalProcess() (agent.LocalProcess, bool) {
+	owner, ok := d.provider.(agent.LocalProcessOwner)
+	if !ok {
+		return nil, false
+	}
+	return owner.LocalProcess()
 }
 
 func (d *Driver) Start(ctx context.Context) (agent.Capabilities, error) {
@@ -293,7 +306,7 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 	if len(spec.AdditionalDirs) > 0 {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, runtime.UnsupportedOption("additional_dirs_unsupported", "Additional directories are not supported by this Codex runtime"))
 	}
-	mcpServers, err := codexMCPServers(spec.MCPServers, d.options)
+	mcpServers, err := codexMCPServers(spec.MCPServers, d.environment)
 	if err != nil {
 		return runtime.DriverSession{}, errors.Join(runtime.ErrResourcesReleased, err)
 	}
@@ -327,7 +340,13 @@ func (d *Driver) open(ctx context.Context, resume string, address runtime.Addres
 		native, err = provider.Open(dispatchCtx, openOptions)
 	}
 	if err != nil {
-		return runtime.DriverSession{}, agentrelay.MapError(err)
+		mapped := agentrelay.MapError(err)
+		if resume != "" {
+			if _, released := errors.AsType[*sdk.ResumeReleasedError](err); released {
+				mapped = errors.Join(mapped, runtime.ErrResourcesReleased)
+			}
+		}
+		return runtime.DriverSession{}, mapped
 	}
 	if native == nil {
 		return runtime.DriverSession{}, outcomeUnknown("native_identity_unverified", "Provider returned no native session", nil)
@@ -603,20 +622,37 @@ func (s *session) clearCancelLocked() {
 }
 
 func (d *Driver) CloseSession(ctx context.Context, id string) error {
+	_, err := d.CloseSessionWithDelivery(ctx, id)
+	return err
+}
+
+// CloseSessionWithDelivery reports a source after a clean relay end and routing flush.
+func (d *Driver) CloseSessionWithDelivery(ctx context.Context, id string) (events.Source, error) {
 	d.mu.Lock()
 	s := d.sessions[id]
 	if s == nil {
 		d.mu.Unlock()
-		return nil
+		return events.Source{}, nil
 	}
 	s.closing.Store(true)
 	d.mu.Unlock()
 
 	s.closeMu.Lock()
 	defer s.closeMu.Unlock()
-	s.closeOnce.Do(func() { s.closeErr = agentrelay.MapError(s.native.Close(context.WithoutCancel(ctx))) })
-	if s.closeErr != nil {
-		return s.closeErr
+	process := runtime.ExitedRuntimeProcess(ctx, d)
+	if process == nil {
+		s.closeOnce.Do(func() { s.closeErr = agentrelay.MapError(s.native.Close(context.WithoutCancel(ctx))) })
+		if s.closeErr != nil {
+			process = runtime.ExitedRuntimeProcess(ctx, d)
+			if process == nil {
+				return events.Source{}, s.closeErr
+			}
+		}
+	}
+	if process != nil {
+		if err := process.WaitRelease(ctx); err != nil {
+			return events.Source{}, err
+		}
 	}
 	select {
 	case <-s.relay.Done():
@@ -624,18 +660,28 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		select {
 		case <-s.relay.Done():
 		case <-ctx.Done():
-			return ctx.Err()
+			return events.Source{}, ctx.Err()
 		}
 	}
 	if err := d.pipe.Flush(ctx); err != nil {
-		return err
+		return events.Source{}, err
+	}
+	if process != nil {
+		if err := s.relay.DeliveryErr(); err != nil {
+			return events.Source{}, err
+		}
+	} else if err := s.relay.ReplayDeliveryErr(); err != nil {
+		return events.Source{}, err
 	}
 	d.mu.Lock()
 	if d.sessions[id] == s {
 		delete(d.sessions, id)
 	}
 	d.mu.Unlock()
-	return nil
+	if process == nil && s.relay.Err() == nil && s.relay.DeliveryErr() == nil {
+		return s.source, nil
+	}
+	return events.Source{}, nil
 }
 
 func (d *Driver) Stop(ctx context.Context) error {

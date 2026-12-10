@@ -41,6 +41,9 @@ func (d *database) listRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, er
 	}
 	query += " ORDER BY name"
 	items, _, err := querySQLResources[resource.Runtime](d.conn, 0, query, args...)
+	for index, r := range items {
+		items[index] = withoutRetiredProcessConfig(r)
+	}
 	return items, err
 }
 

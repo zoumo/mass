@@ -135,8 +135,8 @@ func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, vers
 	ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
 	ctx, span := s.telemetry.start(ctx, "mass.session.idle_close")
 	span.SetAttributes(providerAttribute(run.provider))
-	_, err := s.closeSessionWithGuard(ctx, ref, nil, func(current resource.Session) bool {
-		return current.Status.State == events.Idle && s.idleCurrentLocked(run, l, version)
+	_, err := s.closeSessionWithGuard(ctx, ref, func(current resource.Session, queued bool) bool {
+		return !queued && current.Status.State == events.Idle && s.idleCurrentLocked(run, l, version)
 	})
 	finishOperation(span, err, "")
 }
@@ -150,7 +150,7 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane, version uint64) bo
 	if s.runs[l.session.Spec.RuntimeRef] != run || run.lanes[id] != l || run.pending[key] != nil {
 		return false
 	}
-	if run.stopping || run.err != nil || !run.started || l.idleVersion != version {
+	if run.stopping || run.admissionError() != nil || !run.started || l.idleVersion != version {
 		return false
 	}
 	if l.closing || l.releasing || l.overloaded || !l.stateObserved || l.observedState != events.Idle {
