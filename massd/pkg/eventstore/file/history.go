@@ -37,11 +37,6 @@ func (h *historyIndex) progress() *string {
 	return &id
 }
 
-func (h *historyIndex) add(e events.SessionEvent, line []byte) error {
-	h.advance(e.EventID, line)
-	return nil
-}
-
 func (h *historyIndex) advance(eventID string, line []byte) {
 	h.Count++
 	h.Last = eventID
@@ -112,7 +107,10 @@ func eachEvent(reader io.Reader, r identity, visit func(events.SessionEvent, []b
 
 func scanHistory(reader io.Reader, r identity) (*historyIndex, error) {
 	index := emptyHistory()
-	if err := eachEvent(reader, r, index.add); err != nil {
+	if err := eachEvent(reader, r, func(event events.SessionEvent, line []byte) error {
+		index.advance(event.EventID, line)
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	return index, nil
@@ -318,7 +316,8 @@ func indexIntent(r identity, intent appendIntent, prefix *historyIndex, q sqlQue
 				return err
 			}
 		}
-		return updated.add(e, line)
+		updated.advance(e.EventID, line)
+		return nil
 	})
 	return &updated, err
 }

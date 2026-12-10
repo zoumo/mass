@@ -138,9 +138,7 @@ func (r *replicas) syncHistory(f io.Reader, id identity, index *historyIndex, be
 				return err
 			}
 		}
-		if err := index.add(e, line); err != nil {
-			return err
-		}
+		index.advance(e.EventID, line)
 		if err := insertEvent(tx, id.SessionID, index.Count, e, line); err != nil {
 			return fmt.Errorf("invalid history identity: %w", err)
 		}
@@ -169,9 +167,7 @@ func (s *Store) syncAppend(tx *sql.Tx, r identity, intent appendIntent, old *his
 func (s *Store) writeHistoryBatch(tx *sql.Tx, r identity, source io.Reader, old *historyIndex) error {
 	updated := *old
 	if err := eachEvent(source, r, func(e events.SessionEvent, line []byte) error {
-		if err := updated.add(e, line); err != nil {
-			return err
-		}
+		updated.advance(e.EventID, line)
 		return insertEvent(tx, r.SessionID, updated.Count, e, line)
 	}); err != nil {
 		return err
@@ -472,9 +468,7 @@ func (s *Store) verifyRows(tx *sql.Tx) error {
 		if position != index.Count+1 || eventID != e.EventID || kind != e.Type() {
 			return fmt.Errorf("%w: event SQL identity or order differs from file", errProjectionMismatch)
 		}
-		if err := index.add(e, line); err != nil {
-			return err
-		}
+		index.advance(e.EventID, line)
 	}
 	if err := rows.Err(); err != nil {
 		return err

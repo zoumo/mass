@@ -300,7 +300,10 @@ func (s *Store) catchUpPrefix(tx *sql.Tx, f *os.File, p *pendingAppend, position
 	}
 	tail := io.NewSectionReader(f, position.End, p.prefix.End-position.End)
 	actual := *position
-	if err := eachEvent(tail, r, actual.add); err != nil {
+	if err := eachEvent(tail, r, func(event events.SessionEvent, line []byte) error {
+		actual.advance(event.EventID, line)
+		return nil
+	}); err != nil {
 		return err
 	}
 	if actual != *p.prefix {
