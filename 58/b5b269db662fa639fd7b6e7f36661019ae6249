@@ -1,0 +1,14 @@
+superagent/tests/componentintegration/core/routing_process_test.go
+  h_23989114018fcb 566
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "58b5b269db662fa639fd7b6e7f36661019ae6249",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
