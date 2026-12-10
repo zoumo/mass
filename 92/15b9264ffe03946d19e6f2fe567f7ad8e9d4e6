@@ -1,0 +1,14 @@
+superagent/triggers/github/api.go
+  h_23989114018fcb 10,12,14,20,41-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9215b9264ffe03946d19e6f2fe567f7ad8e9d4e6",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
