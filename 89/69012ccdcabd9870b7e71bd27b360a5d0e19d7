@@ -1,0 +1,30 @@
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 526-531,536,542,544,555,558,567,572-575
+massd/pkg/runtime/claude/lifecycle_test.go
+  h_23989114018fcb 307,335,347,349,400-406
+massd/pkg/runtime/codex/driver.go
+  h_23989114018fcb 625-630,635,648,654,663,667,671,674,681-684
+massd/pkg/runtime/codex/lifecycle_test.go
+  h_23989114018fcb 129-167
+massd/pkg/runtime/runtime.go
+  h_23989114018fcb 84-91,95,98-106,109,112-115
+massd/pkg/service/close.go
+  h_23989114018fcb 320,327-329
+massd/pkg/service/close_delivery_test.go
+  h_23989114018fcb 1-109
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 204,207-209,938,1403-1405,1407,1411-1420,1425
+massd/pkg/service/service.go
+  h_23989114018fcb 191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8969012ccdcabd9870b7e71bd27b360a5d0e19d7",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
