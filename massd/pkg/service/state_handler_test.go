@@ -1,0 +1,72 @@
+package service
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+type stateConflictStore struct {
+	metastore.MetaStore
+	read   func(resource.SessionRef) (resource.Session, error)
+	update func(resource.Session) (resource.Session, error)
+}
+
+func (s *stateConflictStore) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	return s.read(ref)
+}
+
+func (s *stateConflictStore) UpdateSession(session resource.Session) (resource.Session, error) {
+	return s.update(session)
+}
+
+func TestStateObservationConflictRechecksSourceBeforeRetry(t *testing.T) {
+	ref := resource.SessionRef{Namespace: "one", Name: "demo", SessionID: "native-1"}
+	snapshot := resource.Session{
+		Metadata: resource.Metadata{Namespace: ref.Namespace, Name: ref.Name, UID: "uid-1", ResourceVersion: "first"},
+		Status:   resource.SessionStatus{SessionID: ref.SessionID, State: events.Unknown, AppliedGeneration: 1},
+	}
+	originalSource := events.NewSource()
+	currentSource := originalSource
+	var readVersions, checkedVersions []string
+	var writes []resource.Session
+	meta := &stateConflictStore{
+		read: func(request resource.SessionRef) (resource.Session, error) {
+			require.Equal(t, resource.SessionRef{SessionID: ref.SessionID}, request)
+			readVersions = append(readVersions, snapshot.Metadata.ResourceVersion)
+			return snapshot, nil
+		},
+		update: func(session resource.Session) (resource.Session, error) {
+			writes = append(writes, session)
+			if len(writes) > 1 {
+				return session, nil
+			}
+			snapshot.Metadata.ResourceVersion = "second"
+			currentSource = events.NewSource()
+			return resource.Session{}, store.ErrConflict
+		},
+	}
+	handler := &stateHandler{
+		meta: meta,
+		uid:  snapshot.Metadata.UID,
+		ref:  ref,
+		stop: make(chan struct{}),
+		current: func(session resource.Session, source events.Source) bool {
+			require.Equal(t, originalSource, source)
+			checkedVersions = append(checkedVersions, session.Metadata.ResourceVersion)
+			return currentSource.SameRun(source)
+		},
+	}
+
+	require.NoError(t, handler.update(stateObservation{source: originalSource, state: events.Running}))
+	require.Equal(t, []string{"first", "second"}, readVersions)
+	require.Equal(t, readVersions, checkedVersions)
+	require.Len(t, writes, 1)
+	require.Equal(t, "first", writes[0].Metadata.ResourceVersion)
+	require.Equal(t, events.Running, writes[0].Status.State)
+}
