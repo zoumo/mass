@@ -126,6 +126,45 @@ func TestBoundSessionReportsUnexpectedEOF(t *testing.T) {
 	require.ErrorAs(t, s.observationError(), &operation)
 	require.Equal(t, "outcome_unknown", operation.Code)
 	require.Equal(t, "session_observation_eof", operation.Reason)
+	delivery, err := driver.CloseSessionWithDelivery(t.Context(), s.native.ID())
+	require.NoError(t, err)
+	require.Zero(t, delivery)
+}
+
+type eofOnCloseSession struct {
+	eofSession
+	closed chan struct{}
+}
+
+func (s *eofOnCloseSession) Events() (agent.EventStream, error) { return s, nil }
+
+func (s *eofOnCloseSession) Close(context.Context) error {
+	close(s.closed)
+	return nil
+}
+
+func (s *eofOnCloseSession) Next(ctx context.Context) (agent.Event, error) {
+	select {
+	case <-s.closed:
+		return agent.Event{}, io.EOF
+	case <-ctx.Done():
+		return agent.Event{}, ctx.Err()
+	}
+}
+
+func TestCloseReportsOnlyTheBoundDeliverySource(t *testing.T) {
+	driver := newDriver(recovery.Vault{}, options{}, &lifecycleProvider{}, nil)
+	driver.life = t.Context()
+	native := &eofOnCloseSession{eofSession{&closeResultSession{}}, make(chan struct{})}
+	source := events.NewSource()
+	_, err := driver.bindSession(native, runtime.Address{Namespace: "one", SessionName: "ended"}, source, nil)
+	require.NoError(t, err)
+	delivery, err := driver.CloseSessionWithDelivery(t.Context(), native.ID())
+	require.NoError(t, err)
+	require.Equal(t, source, delivery)
+	delivery, err = driver.CloseSessionWithDelivery(t.Context(), native.ID())
+	require.NoError(t, err)
+	require.Zero(t, delivery)
 }
 
 type exitedCore struct {

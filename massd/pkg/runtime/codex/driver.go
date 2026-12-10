@@ -622,11 +622,17 @@ func (s *session) clearCancelLocked() {
 }
 
 func (d *Driver) CloseSession(ctx context.Context, id string) error {
+	_, err := d.CloseSessionWithDelivery(ctx, id)
+	return err
+}
+
+// CloseSessionWithDelivery reports a source after a clean relay end and routing flush.
+func (d *Driver) CloseSessionWithDelivery(ctx context.Context, id string) (events.Source, error) {
 	d.mu.Lock()
 	s := d.sessions[id]
 	if s == nil {
 		d.mu.Unlock()
-		return nil
+		return events.Source{}, nil
 	}
 	s.closing.Store(true)
 	d.mu.Unlock()
@@ -639,13 +645,13 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		if s.closeErr != nil {
 			process = runtime.ExitedRuntimeProcess(ctx, d)
 			if process == nil {
-				return s.closeErr
+				return events.Source{}, s.closeErr
 			}
 		}
 	}
 	if process != nil {
 		if err := process.WaitRelease(ctx); err != nil {
-			return err
+			return events.Source{}, err
 		}
 	}
 	select {
@@ -654,25 +660,28 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		select {
 		case <-s.relay.Done():
 		case <-ctx.Done():
-			return ctx.Err()
+			return events.Source{}, ctx.Err()
 		}
 	}
 	if err := d.pipe.Flush(ctx); err != nil {
-		return err
+		return events.Source{}, err
 	}
 	if process != nil {
 		if err := s.relay.DeliveryErr(); err != nil {
-			return err
+			return events.Source{}, err
 		}
 	} else if err := s.relay.ReplayDeliveryErr(); err != nil {
-		return err
+		return events.Source{}, err
 	}
 	d.mu.Lock()
 	if d.sessions[id] == s {
 		delete(d.sessions, id)
 	}
 	d.mu.Unlock()
-	return nil
+	if process == nil && s.relay.Err() == nil && s.relay.DeliveryErr() == nil {
+		return s.source, nil
+	}
+	return events.Source{}, nil
 }
 
 func (d *Driver) Stop(ctx context.Context) error {

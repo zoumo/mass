@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -162,6 +161,15 @@ type historyCommitRetry struct {
 	recovered chan struct{}
 }
 
+// A reconciled history write still fences work on the original binding.
+type historyCommitFailure struct{ cause error }
+
+func (failure *historyCommitFailure) Error() string {
+	return "history commit failed: " + failure.cause.Error()
+}
+
+func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
+
 type lane struct {
 	inputInFlight      bool          // protected by Service.mu
 	unknownInputSource events.Source // protected by Service.mu; fences this native run
@@ -188,6 +196,7 @@ type lane struct {
 	commitErr          error
 	deliveryFailed     chan struct{}
 	publicationErr     error
+	deliveryClosed     events.Source
 	idleTimer          Timer
 	idleVersion        uint64
 	idleAfterAdmission bool // a pending rearm waits for the final admission reader
@@ -1085,9 +1094,11 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		if e.Persistent() {
 			if err := s.commitHistory(e); err != nil {
 				s.telemetry.recordEventFailure(ctx, "history_commit")
-				s.fail(l, fmt.Errorf("history commit failed: %w", err))
 				retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
 				s.mu.Lock()
+				if l.err == nil {
+					l.err = &historyCommitFailure{cause: err}
+				}
 				l.commitErr = err
 				l.historyRetry = retry
 				run.signalHistoryChangedLocked()

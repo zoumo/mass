@@ -304,6 +304,7 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 			native := &closeStageReceiver{receiving: make(chan struct{}), release: make(chan struct{})}
 			driver := &Driver{pipe: pipe, sessions: map[string]*session{"native": {native: native}}}
 			target := driver.sessions["native"]
+			target.source = events.NewSource()
 			if tc.name == "native_release" {
 				native.err = &runtime.OperationError{Code: "unavailable", Reason: secret, Message: secret}
 			} else {
@@ -331,7 +332,7 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 				}
 				if tc.name == "driver_route_ack" {
 					require.NoError(t, pipe.SendLoadControl(t.Context(), events.LoadControl{
-						Namespace: "one", SessionName: "target", SessionID: "native", Source: events.NewSource(),
+						Namespace: "one", SessionName: "target", SessionID: "native", Source: target.source,
 						LoadID: secret, Phase: "failed",
 					}))
 					_, err = pipe.Next(t.Context())
@@ -343,8 +344,9 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 			defer cancel()
 			ctx, span := traces.Tracer("test").Start(budget, "mass.session.close")
 			ctx = closetrace.Bind(ctx, "native", "claude")
-			err := driver.CloseSession(ctx, "native")
+			delivery, err := driver.CloseSessionWithDelivery(ctx, "native")
 			span.End()
+			require.Zero(t, delivery)
 			switch tc.name {
 			case "native_release":
 				require.ErrorIs(t, err, native.err)
@@ -395,7 +397,13 @@ func TestClaudeCloseStageTelemetry(t *testing.T) {
 				require.ErrorIs(t, err, context.Canceled)
 			}
 			if tc.name != "native_release" {
-				require.NoError(t, driver.CloseSession(t.Context(), "native"))
+				delivery, err := driver.CloseSessionWithDelivery(t.Context(), "native")
+				require.NoError(t, err)
+				if tc.name == "relay_error" {
+					require.Zero(t, delivery)
+				} else {
+					require.Equal(t, target.source, delivery)
+				}
 				require.Equal(t, 1, native.closes, "a later close reuses native release evidence")
 			}
 		})
