@@ -223,7 +223,8 @@ type runtimeStop struct {
 	done             chan struct{}
 	value            resource.Runtime
 	err              error
-	sessions         map[string]resource.Session // Committed results, read by Close after done.
+	sessions         map[string]resource.Session // Committed results, under Service.mu.
+	closeReleaseErr  error                       // An overlapping Close's unresolved release, under Service.mu.
 	ownsSessions     bool
 	draining         bool
 	settlingDelivery bool
@@ -285,20 +286,20 @@ func (s *Service) startStopLocked(ctx context.Context, run *runBinding) *runtime
 	if run.stopInProgressLocked() {
 		return run.stop
 	}
-	attempt := &runtimeStop{done: make(chan struct{})}
+	attempt := &runtimeStop{done: make(chan struct{}), sessions: make(map[string]resource.Session)}
 	run.stop = attempt
 	run.stopping = true
 	go func() {
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), "mass.runtime.stop")
 		span.SetAttributes(providerAttribute(run.provider), attribute.String("runtime.run_id", run.id))
-		attempt.value, attempt.err = s.stopRuntime(owner, run)
+		attempt.value, attempt.err = s.stopRuntime(owner, run, attempt)
 		finishOperation(span, attempt.err, "")
 		close(attempt.done)
 	}()
 	return attempt
 }
 
-func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Runtime, error) {
+func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *runtimeStop) (resource.Runtime, error) {
 	name := run.runtimeName
 	r, err := s.meta.GetRuntime(name)
 	if err != nil {
@@ -373,9 +374,11 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 			return r, err
 		}
 		if !adopted && process != nil {
-			if err := s.settleExitedOpening(ctx, run, op); err != nil {
+			closed, err := s.settleExitedOpening(ctx, run, op)
+			if err != nil {
 				return r, err
 			}
+			s.recordStoppedSession(run, attempt, closed)
 		}
 	}
 	s.mu.Lock()
@@ -414,7 +417,6 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		retired = append(retired, l)
 		s.clearContextBindingLocked(l)
 	}
-	attempt := run.stop
 	s.mu.Unlock()
 	// Any Driver Close can Flush the shared reader. Give each original owner a
 	// chance to recover its history before starting native cleanup on any lane.
@@ -518,7 +520,6 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 	if err := s.stopPublicationError(run, lanes, retired, process != nil); err != nil {
 		return r, err
 	}
-	attempt.sessions = make(map[string]resource.Session, len(lanes))
 	for id := range lanes {
 		closed, err := s.updateSession(resource.SessionRef{SessionID: id}, func(r *resource.Session) bool {
 			if r.Status.State == "offline" {
@@ -531,7 +532,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		if err != nil {
 			return r, err
 		}
-		attempt.sessions[id] = closed
+		s.recordStoppedSession(run, attempt, closed)
 	}
 	s.mu.Lock()
 	r, err = s.runtimeStatus(name, func(status *resource.RuntimeStatus) { *status = resource.RuntimeStatus{State: "stopped"} })
@@ -550,6 +551,15 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding) (resource.Ru
 		<-l.done
 	}
 	return r, nil
+}
+
+func (s *Service) recordStoppedSession(run *runBinding, attempt *runtimeStop, closed resource.Session) {
+	if closed.Status.State != "offline" || closed.Spec.RuntimeRef != run.runtimeName {
+		return
+	}
+	s.mu.Lock()
+	attempt.sessions[closed.Status.SessionID] = closed
+	s.mu.Unlock()
 }
 
 func sessionRecoveryMissing() error {
@@ -1276,8 +1286,10 @@ func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error 
 		claimed := run.admission.TryLock()
 		s.mu.Lock()
 		s.resumeStopOpeningDeliveryLocked(ctx, run)
+		var closeErr error
 		if claimed {
 			run.stop.ownsSessions = true
+			closeErr = run.stop.closeReleaseErr
 			retained := run.blocked
 			settlesRestore := false
 			if retained != nil {
@@ -1289,7 +1301,7 @@ func (s *Service) claimStopSessions(ctx context.Context, run *runBinding) error 
 		s.mu.Unlock()
 		if claimed {
 			run.admission.Unlock()
-			return nil
+			return closeErr
 		}
 		select {
 		case <-ctx.Done():

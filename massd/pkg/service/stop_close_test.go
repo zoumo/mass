@@ -4,14 +4,19 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestCloseSharesOwnedStopSessionResult(t *testing.T) {
@@ -120,4 +125,231 @@ func TestCloseSharesOwnedStopSessionResult(t *testing.T) {
 			}
 		})
 	}
+}
+
+type stopCloseDriver struct {
+	*sharedProcessDriver
+	exposeExit atomic.Bool
+	open       func(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error)
+	close      func(context.Context, string) error
+}
+
+func (d *stopCloseDriver) LocalProcess() (agent.LocalProcess, bool) {
+	return d.sharedProcessDriver, d.exposeExit.Load()
+}
+
+func (d *stopCloseDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+	if d.open != nil {
+		return d.open(ctx, address, spec)
+	}
+	return d.sharedProcessDriver.OpenSession(ctx, address, spec)
+}
+
+func (*stopCloseDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
+	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
+}
+
+func (d *stopCloseDriver) CloseSession(ctx context.Context, id string) error {
+	return d.close(ctx, id)
+}
+
+func stopCloseSession(t *testing.T, name string) resource.Session {
+	t.Helper()
+	return resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: name},
+		Spec: resource.SessionSpec{
+			RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()},
+		},
+	}
+}
+
+func TestStopSharesInFlightCloseRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "released"},
+		{name: "unconfirmed", err: errors.New("native release result unconfirmed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &stopCloseDriver{sharedProcessDriver: &sharedProcessDriver{
+				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+			}}
+			svc, ctx := newProcessService(t, d, nil)
+			entered, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(unblock)
+			var targetCalls, siblingCalls atomic.Int32
+			var fact events.SessionEvent
+			d.close = func(ctx context.Context, id string) error {
+				if id != "target" {
+					siblingCalls.Add(1)
+					return nil
+				}
+				if targetCalls.Add(1) != 1 {
+					return nil
+				}
+				if err := d.pipe.Send(ctx, fact); err != nil {
+					return err
+				}
+				if err := d.pipe.Flush(ctx); err != nil {
+					return err
+				}
+				close(entered)
+				<-release
+				return tc.err
+			}
+			_, err := svc.CreateSession(ctx, stopCloseSession(t, "target"))
+			require.NoError(t, err)
+			_, err = svc.CreateSession(ctx, stopCloseSession(t, "sibling"))
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: "target"}
+			svc.mu.Lock()
+			run := svc.runs["agent"]
+			source := run.lanes[ref.SessionID].source
+			svc.mu.Unlock()
+			fact = acceptedExitFact(t, ref.SessionID, "target", source)
+
+			closeDone, stopDone := make(chan error, 1), make(chan error, 1)
+			go func() { _, err := svc.CloseSession(ctx, ref); closeDone <- err }()
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("Close did not start native release")
+			}
+			go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
+			require.Eventually(t, func() bool {
+				r, err := svc.GetRuntime("agent")
+				return err == nil && r.Status.State == "stopping"
+			}, time.Second, time.Millisecond)
+			unblock()
+
+			closeErr, stopErr := <-closeDone, <-stopDone
+			require.EqualValues(t, 1, targetCalls.Load(), "the overlapping Stop must use the first native release")
+			if tc.err == nil {
+				require.NoError(t, closeErr)
+				require.NoError(t, stopErr)
+			} else {
+				require.ErrorContains(t, closeErr, sessionCloseFailed)
+				require.Equal(t, closeErr, stopErr)
+				require.Zero(t, siblingCalls.Load())
+				_, err = svc.StopRuntime(ctx, "agent")
+				require.NoError(t, err, "a later Stop may retry the original release")
+				require.EqualValues(t, 2, targetCalls.Load())
+			}
+			require.EqualValues(t, 1, siblingCalls.Load())
+			for _, id := range []string{"target", "sibling"} {
+				r, err := svc.GetSession(resource.SessionRef{SessionID: id})
+				require.NoError(t, err)
+				require.EqualValues(t, "offline", r.Status.State)
+			}
+			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, page.Events, 1)
+			require.Equal(t, fact.EventID, page.Events[0].EventID)
+		})
+	}
+}
+
+type uncertainOpeningStore struct {
+	metastore.MetaStore
+	err error
+}
+
+func (m uncertainOpeningStore) CreateSession(r resource.Session) (resource.Session, error) {
+	saved, err := m.MetaStore.CreateSession(r)
+	if err == nil && r.Metadata.Name == "target" {
+		return resource.Session{}, m.err
+	}
+	return saved, err
+}
+
+func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
+	commitErr := errors.New("opening write acknowledgement unavailable")
+	siblingErr := errors.New("sibling release result unconfirmed")
+	d := &stopCloseDriver{sharedProcessDriver: &sharedProcessDriver{
+		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		exit:               make(chan struct{}), release: make(chan struct{}),
+	}}
+	fact := acceptedExitFact(t, "target", "target", events.NewSource())
+	d.open = func(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+		if address.SessionName != "target" {
+			return d.sharedProcessDriver.OpenSession(ctx, address, spec)
+		}
+		if err := d.pipe.Send(ctx, fact); err != nil {
+			return runtime.DriverSession{}, err
+		}
+		return runtime.DriverSession{SessionID: "target", Source: fact.Source()}, d.pipe.Flush(ctx)
+	}
+	var targetCalls, siblingCalls atomic.Int32
+	d.close = func(_ context.Context, id string) error {
+		if id == "target" {
+			targetCalls.Add(1)
+		} else if siblingCalls.Add(1) == 1 {
+			return siblingErr
+		}
+		return nil
+	}
+	svc, ctx := newProcessServiceWithMeta(t, d, nil, func(meta metastore.MetaStore) metastore.MetaStore {
+		return uncertainOpeningStore{MetaStore: meta, err: commitErr}
+	})
+	release := sync.OnceFunc(func() { close(d.release) })
+	t.Cleanup(release)
+	_, err := svc.CreateSession(ctx, stopCloseSession(t, "sibling"))
+	require.NoError(t, err)
+	_, err = svc.CreateSession(ctx, stopCloseSession(t, "target"))
+	require.ErrorIs(t, err, commitErr)
+	ref := resource.SessionRef{SessionID: "target"}
+	original, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, targetCalls.Load())
+	svc.mu.Lock()
+	run := svc.runs["agent"]
+	svc.mu.Unlock()
+
+	// Expose the retained exit to public Stop after starting the fixture.
+	close(d.exit)
+	d.exposeExit.Store(true)
+	stopDone := make(chan error, 1)
+	go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return run.stopInProgressLocked() && run.stop.ownsSessions
+	}, time.Second, time.Millisecond)
+
+	type result struct {
+		session resource.Session
+		err     error
+	}
+	closeDone := make(chan result, 1)
+	go func() { r, err := svc.CloseSession(ctx, ref); closeDone <- result{r, err} }()
+	require.Eventually(t, func() bool {
+		svc.mu.Lock()
+		defer svc.mu.Unlock()
+		return run.historyChanged != nil
+	}, time.Second, time.Millisecond, "Close must be waiting before opening settlement")
+	release()
+	require.ErrorIs(t, <-stopDone, siblingErr)
+	closed := <-closeDone
+	require.NoError(t, closed.err)
+	saved, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, original.Metadata.UID, saved.Metadata.UID)
+	require.Equal(t, saved, closed.session)
+	require.EqualValues(t, "offline", saved.Status.State)
+	require.EqualValues(t, 1, targetCalls.Load())
+	require.EqualValues(t, 1, siblingCalls.Load())
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, fact.EventID, page.Events[0].EventID)
+
+	_, err = svc.StopRuntime(ctx, "agent")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, targetCalls.Load())
+	require.EqualValues(t, 2, siblingCalls.Load())
+	sibling, err := svc.GetSession(resource.SessionRef{SessionID: "sibling"})
+	require.NoError(t, err)
+	require.EqualValues(t, "offline", sibling.Status.State)
 }
