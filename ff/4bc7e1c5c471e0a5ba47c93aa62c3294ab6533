@@ -1,0 +1,20 @@
+massd/pkg/service/close.go
+  h_23989114018fcb 134-148,161-164,166-167,233,305-307,327,353,355-358,361
+massd/pkg/service/lifecycle.go
+  h_23989114018fcb 226-227,289,295,302,377-378,381,535,556-564,1289,1292,1304
+massd/pkg/service/opening.go
+  h_23989114018fcb 35-36,39,45,50,56,58,62,73,78,85,88,90-91,95,99,102,108,122,124,128,131,139,148-168,174,177,184
+massd/pkg/service/stop_close_test.go
+  h_23989114018fcb 7,12,15-16,19,129-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff4bc7e1c5c471e0a5ba47c93aa62c3294ab6533",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
