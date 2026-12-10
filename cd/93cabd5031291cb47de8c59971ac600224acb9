@@ -1,0 +1,18 @@
+cmd/superagent/subcommand/compose.go
+  h_23989114018fcb 33-34,119,184,372-373
+cmd/superagent/subcommand/compose_triggers.go
+  h_23989114018fcb 51
+superagent/tests/componentintegration/compose/compose_process_test.go
+  h_23989114018fcb 6,844-887
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd93cabd5031291cb47de8c59971ac600224acb9",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
