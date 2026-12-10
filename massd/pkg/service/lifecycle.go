@@ -926,6 +926,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	l.source = native.Source
 	l.nativeClosed = false
+	l.nativeCloseErr = nil
 	l.overloaded = false
 	l.closing = false
 	l.closingRestore = false

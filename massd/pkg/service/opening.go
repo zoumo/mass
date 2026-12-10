@@ -112,6 +112,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 		}
 		l.source = native.Source
 		l.nativeClosed = false
+		l.nativeCloseErr = nil
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)

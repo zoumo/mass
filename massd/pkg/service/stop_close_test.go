@@ -164,12 +164,17 @@ func stopCloseSession(t *testing.T, name string) resource.Session {
 }
 
 func TestStopSharesInFlightCloseRelease(t *testing.T) {
+	businessErr := errors.New("native operation failed after release")
 	for _, tc := range []struct {
-		name string
-		err  error
+		name        string
+		err         error
+		stopRetry   bool
+		repeatClose bool
 	}{
 		{name: "released"},
-		{name: "unconfirmed", err: errors.New("native release result unconfirmed")},
+		{name: "released_with_error", err: errors.Join(businessErr, runtime.ErrResourcesReleased)},
+		{name: "released_with_error_before_stop", err: errors.Join(businessErr, runtime.ErrResourcesReleased), repeatClose: true},
+		{name: "unconfirmed", err: errors.New("native release result unconfirmed"), stopRetry: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &stopCloseDriver{sharedProcessDriver: &sharedProcessDriver{
@@ -217,26 +222,42 @@ func TestStopSharesInFlightCloseRelease(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("Close did not start native release")
 			}
-			go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
-			require.Eventually(t, func() bool {
-				r, err := svc.GetRuntime("agent")
-				return err == nil && r.Status.State == "stopping"
-			}, time.Second, time.Millisecond)
+			if !tc.repeatClose {
+				go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
+				require.Eventually(t, func() bool {
+					r, err := svc.GetRuntime("agent")
+					return err == nil && r.Status.State == "stopping"
+				}, time.Second, time.Millisecond)
+			}
 			unblock()
 
-			closeErr, stopErr := <-closeDone, <-stopDone
-			require.EqualValues(t, 1, targetCalls.Load(), "the overlapping Stop must use the first native release")
+			closeErr := <-closeDone
 			if tc.err == nil {
 				require.NoError(t, closeErr)
-				require.NoError(t, stopErr)
 			} else {
-				require.ErrorContains(t, closeErr, sessionCloseFailed)
+				require.Equal(t, closeOperationError(), closeErr)
+			}
+			if tc.repeatClose {
+				_, err := svc.CloseSession(ctx, ref)
+				require.Equal(t, closeErr, err)
+				require.EqualValues(t, 1, targetCalls.Load())
+				go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
+			}
+
+			stopErr := <-stopDone
+			require.EqualValues(t, 1, targetCalls.Load(), "Stop must use the first native release result")
+			if tc.stopRetry {
 				require.Equal(t, closeErr, stopErr)
 				require.Zero(t, siblingCalls.Load())
 				_, err = svc.StopRuntime(ctx, "agent")
 				require.NoError(t, err, "a later Stop may retry the original release")
 				require.EqualValues(t, 2, targetCalls.Load())
+			} else {
+				require.NoError(t, stopErr)
 			}
+			stopped, err := svc.GetRuntime("agent")
+			require.NoError(t, err)
+			require.Equal(t, "stopped", stopped.Status.State)
 			require.EqualValues(t, 1, siblingCalls.Load())
 			for _, id := range []string{"target", "sibling"} {
 				r, err := svc.GetSession(resource.SessionRef{SessionID: id})

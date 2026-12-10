@@ -313,22 +313,27 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		s.mu.Unlock()
 	}
 	s.mu.Lock()
-	nativeClosed := l.nativeClosed
+	nativeClosed, nativeCloseErr := l.nativeClosed, l.nativeCloseErr
 	s.mu.Unlock()
 	if !nativeClosed {
 		finish = closetrace.Start(ctx, "driver_close")
-		exited, err := runtime.CloseBoundSessionWithExit(ctx, run.driver, r.Status.SessionID, l.source)
-		finish(err)
+		exited, closeErr := runtime.CloseBoundSessionWithExit(ctx, run.driver, r.Status.SessionID, l.source)
+		finish(closeErr)
+		nativeCloseErr = closeErr
+		nativeClosed = closeErr == nil || errors.Is(closeErr, runtime.ErrResourcesReleased)
 		s.mu.Lock()
 		l.processExited = l.processExited || exited
-		l.nativeClosed = err == nil
-		s.mu.Unlock()
-		if err != nil {
-			nativeReleaseFailed = true
-			return r, s.failClose(ctx, ref, err)
+		l.nativeClosed = nativeClosed
+		if nativeClosed {
+			l.nativeCloseErr = closeErr
 		}
+		s.mu.Unlock()
 	}
-	closetrace.NativeReleased(ctx, true)
+	closetrace.NativeReleased(ctx, nativeClosed)
+	if nativeCloseErr != nil {
+		nativeReleaseFailed = !nativeClosed
+		return r, s.failClose(ctx, ref, nativeCloseErr)
+	}
 	closed, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
 		reason:             resource.SessionReasonOwnerReleased,
 		requirePublication: true,
@@ -448,6 +453,7 @@ func (s *Service) settlePendingEvents(ctx context.Context, run *runBinding, pend
 		l.releasing = true
 		l.processExited = pending.processExited
 		l.nativeClosed = pending.released
+		l.nativeCloseErr = nil
 		l.err = errors.Join(l.err, pending.err)
 		for _, e := range facts {
 			l.queue <- delivery{item: e}
