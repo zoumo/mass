@@ -55,8 +55,6 @@ func reportIsCurrent(report Report, ticket Ticket) bool {
 	return !report.Historical && ticket.CurrentSessionBindingID == report.SessionBindingID && ticket.RequirementsRevision == report.Revision
 }
 
-var _ AgentPromptView = Report{}
-
 func (r Report) MarshalAgentPromptJSON() ([]byte, error) {
 	view := map[string]any{
 		"id": r.ID, "ticketId": r.TicketID, "kind": r.Kind, "summary": r.Summary,

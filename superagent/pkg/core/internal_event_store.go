@@ -79,13 +79,6 @@ type messageContentReference struct {
 	BlockCount int    `json:"blockCount"`
 }
 
-// AgentPromptView encodes the fields an agent needs to act on the source record.
-type AgentPromptView interface {
-	MarshalAgentPromptJSON() ([]byte, error)
-}
-
-var _ AgentPromptView = (*internalEvent)(nil)
-
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
 	event, err := d.agentPromptFields()
 	if err != nil {
