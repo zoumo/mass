@@ -52,7 +52,10 @@ var ErrObserverCapacity = errors.New("observation ownership capacity exhausted")
 // ErrSlowSubscriber indicates that a subscription exceeded its bounded queue.
 var ErrSlowSubscriber = errors.New("slow_subscriber")
 
-type queueHandler struct{ sub *Subscription }
+type queueHandler struct {
+	sub          *Subscription
+	retainSource bool
+}
 
 func (h *queueHandler) Handle(e SessionEvent) error {
 	s := h.sub
@@ -160,8 +163,16 @@ func (b *EventBroadcast) add(h EventHandler, required bool) error {
 }
 
 func (b *EventBroadcast) Subscribe() (*Subscription, error) {
+	return b.subscribe(false)
+}
+
+func (b *EventBroadcast) SubscribeWithSource() (*Subscription, error) {
+	return b.subscribe(true)
+}
+
+func (b *EventBroadcast) subscribe(retainSource bool) (*Subscription, error) {
 	s := &Subscription{queue: make(chan SessionEvent, b.capacity)}
-	h := &queueHandler{sub: s}
+	h := &queueHandler{sub: s, retainSource: retainSource}
 	s.remove = func() {
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -198,6 +209,9 @@ func (b *EventBroadcast) Publish(e SessionEvent) error {
 	for _, entry := range handlers {
 		detached, err := original.Clone()
 		if err == nil {
+			if observer, ok := entry.handler.(*queueHandler); ok && observer.retainSource {
+				detached.source = e.source
+			}
 			err = handleEvent(entry.handler, detached)
 		}
 		if err != nil {

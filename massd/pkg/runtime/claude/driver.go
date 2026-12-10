@@ -522,6 +522,17 @@ func (d *Driver) AnswerInteraction(ctx context.Context, id, ref string, answer a
 	return s.interactions.Answer(ctx, s.native, agent.InteractionRef(ref), answer, mapClaudeError)
 }
 
+func (d *Driver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {
+	s, err := d.get(id)
+	if err != nil {
+		return nil, true, err
+	}
+	if !source.SameRun(s.source) {
+		return nil, true, nil
+	}
+	return agentrelay.PendingInteractions(s.native, s.address, source)
+}
+
 func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	_, err := d.CloseSessionWithDelivery(ctx, id)
 	return err

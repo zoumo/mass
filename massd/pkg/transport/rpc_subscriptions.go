@@ -20,6 +20,24 @@ type subscribedRPC struct {
 	SubscriptionID string `json:"subscriptionId"`
 }
 
+type subscribeRPCParams struct {
+	Session             json.RawMessage `json:"session"`
+	PendingInteractions json.RawMessage `json:"pendingInteractions"`
+}
+
+func decodeSubscribeParams(raw *json.RawMessage) (resource.SessionRef, bool, error) {
+	var params subscribeRPCParams
+	if decodeRPCParams(raw, &params) != nil {
+		return resource.SessionRef{}, false, errInvalidRPCParams
+	}
+	ref, err := decodeSessionRef(params.Session)
+	if err != nil {
+		return resource.SessionRef{}, false, err
+	}
+	pending, err := decodeOptionalValue[bool](params.PendingInteractions)
+	return ref, pending != nil && *pending, err
+}
+
 type sessionEventRPC struct {
 	SubscriptionID string              `json:"subscriptionId"`
 	Event          events.SessionEvent `json:"event"`
@@ -45,6 +63,7 @@ type rpcSubscription struct {
 
 	mu       sync.Mutex
 	sub      *service.Subscription
+	chat     *service.ChatSubscription
 	aborted  bool
 	shutdown error
 	counted  bool
@@ -135,6 +154,7 @@ func (c *rpcConnection) dispatchSubscribe(
 	conn *rpc2.Conn,
 	req *rpc2.Request,
 	ref resource.SessionRef,
+	pending bool,
 	s *rpcSubscription,
 ) {
 	if c.api == nil {
@@ -142,7 +162,16 @@ func (c *rpcConnection) dispatchSubscribe(
 		replyInternalError(ctx, conn, req.ID)
 		return
 	}
-	sub, err := c.api.SubscribeEvents(ref)
+	var sub *service.Subscription
+	var err error
+	if pending {
+		s.chat, err = c.api.SubscribeChatEvents(ref)
+		if err == nil {
+			sub = s.chat.Subscription
+		}
+	} else {
+		sub, err = c.api.SubscribeEvents(ref)
+	}
 	if err != nil {
 		c.failSubscription(ctx, s)
 		replyServiceError(ctx, conn, req.ID, err)
@@ -224,17 +253,23 @@ func (s *rpcSubscription) forward(ctx context.Context) {
 	}()
 	defer s.abort()
 
+	if s.chat != nil {
+		for _, event := range s.chat.TakeInitial() {
+			if err := sub.Err(); err != nil {
+				s.sendClosed(ctx, err)
+				return
+			}
+			if !s.forwardEvent(ctx, event) {
+				return
+			}
+		}
+	}
 	for {
 		select {
 		case request := <-s.stop:
 			s.abort()
 			for event := range sub.Events() {
-				if err := s.notifyEvent(ctx, event); err != nil {
-					if errors.Is(err, rpcwire.ErrLossyJSON) {
-						s.sendClosed(ctx, err)
-					} else {
-						_ = s.conn.Close()
-					}
+				if !s.forwardEvent(ctx, event) {
 					close(request.ack)
 					return
 				}
@@ -255,16 +290,33 @@ func (s *rpcSubscription) forward(ctx context.Context) {
 				s.sendClosed(ctx, cause)
 				return
 			}
-			if err := s.notifyEvent(ctx, event); err != nil {
-				if errors.Is(err, rpcwire.ErrLossyJSON) {
-					s.sendClosed(ctx, err)
-					return
-				}
-				_ = s.conn.Close()
+			if !s.forwardEvent(ctx, event) {
 				return
 			}
 		}
 	}
+}
+
+func (s *rpcSubscription) forwardEvent(ctx context.Context, event events.SessionEvent) bool {
+	if s.chat != nil {
+		deliver, err := s.chat.Deliver(event)
+		if err != nil {
+			s.sendClosed(ctx, err)
+			return false
+		}
+		if !deliver {
+			return true
+		}
+	}
+	if err := s.notifyEvent(ctx, event); err != nil {
+		if errors.Is(err, rpcwire.ErrLossyJSON) {
+			s.sendClosed(ctx, err)
+		} else {
+			_ = s.conn.Close()
+		}
+		return false
+	}
+	return true
 }
 
 func (s *rpcSubscription) markShutdown(cause error) {

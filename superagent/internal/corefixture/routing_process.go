@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -46,6 +47,7 @@ type RouteDriver struct {
 	injectErr     error
 	InjectReceipt runtime.InjectReceipt
 	Answer        func(string, any) (runtime.Acceptance, error)
+	pending       map[string][]events.SessionEvent
 }
 
 func (d *RouteDriver) Events() (events.Stream, error) { return d.Pipe, nil }
@@ -110,12 +112,73 @@ func (*RouteDriver) Cancel(context.Context, string) (runtime.CancelReceipt, erro
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
 
-func (d *RouteDriver) AnswerInteraction(_ context.Context, _, ref string, answer any) (runtime.Acceptance, error) {
+func (d *RouteDriver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
+	var pending []events.SessionEvent
+	for _, event := range d.pending[id] {
+		if source.SameRun(event.Source()) {
+			detached, err := event.Clone()
+			if err != nil {
+				return nil, true, err
+			}
+			pending = append(pending, detached)
+		}
+	}
+	return pending, d.pending != nil, nil
+}
+
+func (d *RouteDriver) RequestInteraction(ctx context.Context, event events.SessionEvent) error {
+	d.Mu.Lock()
+	if d.pending == nil {
+		d.pending = make(map[string][]events.SessionEvent)
+	}
+	d.pending[event.SessionID] = append(d.pending[event.SessionID], event)
+	d.Mu.Unlock()
+	return d.Pipe.Send(ctx, event)
+}
+
+func (d *RouteDriver) AnswerInteraction(ctx context.Context, id, ref string, answer any) (runtime.Acceptance, error) {
+	d.Mu.Lock()
 	if d.Answer != nil {
+		defer d.Mu.Unlock()
 		return d.Answer(ref, answer)
 	}
+	for index, event := range d.pending[id] {
+		request := event.Payload().(events.InteractionRequested)
+		if string(request.Interaction) != ref || !d.Sources[id].SameRun(event.Source()) {
+			continue
+		}
+		value, _ := answer.(map[string]any)
+		switch request.Request.Kind {
+		case events.InteractionPermission:
+			if value["outcome"] != "selected" || value["optionId"] != "allow" {
+				d.Mu.Unlock()
+				return runtime.Acceptance{}, errors.New("unexpected permission answer")
+			}
+		case events.InteractionForm:
+			content, _ := value["content"].(map[string]any)
+			if value["action"] != "accept" || content["answer"] != "yes" {
+				d.Mu.Unlock()
+				return runtime.Acceptance{}, errors.New("unexpected form answer")
+			}
+		}
+		d.pending[id] = append(d.pending[id][:index], d.pending[id][index+1:]...)
+		d.Mu.Unlock()
+		base := event.EventBase
+		base.EventID, base.Time = uuid.NewString(), time.Now().UTC()
+		closed, err := events.NewEvent(base, events.InteractionClosed{
+			Interaction: request.Interaction, Outcome: events.InteractionAnswered,
+		}, event.Source())
+		if err != nil {
+			return runtime.Acceptance{}, err
+		}
+		if err := d.Pipe.Send(ctx, closed); err != nil {
+			return runtime.Acceptance{}, err
+		}
+		return runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, nil
+	}
+	d.Mu.Unlock()
 	return runtime.Acceptance{}, errors.New("unexpected answer")
 }
 
