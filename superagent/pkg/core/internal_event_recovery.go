@@ -459,7 +459,7 @@ func (s *Store) replaceBinding(ctx context.Context, tx *sql.Tx, b SessionBinding
 		return err
 	}
 	at := now()
-	next, err := createRoleBinding(ctx, tx, s.config, b.Role, b.OwnerID, b.Workspace, at, b.Generation+1, b)
+	next, err := s.createRoleBinding(ctx, tx, b.Role, b.OwnerID, b.Workspace, at, b.Generation+1, b)
 	if err != nil {
 		return err
 	}
