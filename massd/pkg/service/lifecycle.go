@@ -1409,7 +1409,9 @@ func (s *Service) retireLane(run *runBinding, l *lane) bool {
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
 	delete(run.lanes, l.session.Status.SessionID)
-	if l.source.SameRun(l.deliveryClosed) && l.load == nil && l.err == nil && !l.overloaded {
+	_, historyFailureOnly := l.err.(*historyCommitFailure)
+	if l.source.SameRun(l.deliveryClosed) && l.load == nil && !l.overloaded &&
+		l.commitErr == nil && (l.err == nil || historyFailureOnly) {
 		for _, previous := range run.retired {
 			if previous == l {
 				return false

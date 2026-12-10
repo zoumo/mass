@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -103,6 +105,106 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 					default:
 					}
 				}
+			}
+		})
+	}
+}
+
+func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		proven     bool
+		otherFault error
+		reclaim    bool
+	}{
+		{name: "recovered write", proven: true, reclaim: true},
+		{name: "other fault remains", proven: true, otherFault: errors.New("observation lost")},
+		{name: "no delivery proof"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			driver := &closeDeliveryDriver{
+				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+				receipt: func(source events.Source) events.Source {
+					if test.proven {
+						return source
+					}
+					return events.Source{}
+				},
+			}
+			writeErr := errors.New("history write unavailable")
+			var writeFailing atomic.Bool
+			writeFailing.Store(true)
+			svc, ctx := newProcessService(t, driver, func(history EventStore) EventStore {
+				return retryHistory{EventStore: history, append: func(id string, batch []events.SessionEvent) (*string, error) {
+					if writeFailing.Load() {
+						return nil, writeErr
+					}
+					return history.Append(id, batch)
+				}}
+			})
+			t.Cleanup(func() { writeFailing.Store(false) })
+			session, err := svc.CreateSession(ctx, resource.Session{
+				Metadata: resource.Metadata{Namespace: "one", Name: "target"},
+				Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+			})
+			require.NoError(t, err)
+			ref := resource.SessionRef{SessionID: session.Status.SessionID}
+			sub, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sub.Close()) })
+			svc.mu.Lock()
+			run := svc.runs["agent"]
+			owner := run.lanes[ref.SessionID]
+			svc.mu.Unlock()
+			if test.otherFault != nil {
+				svc.fail(owner, test.otherFault)
+			}
+			driver.tail = acceptedExitFact(t, ref.SessionID, "target", owner.source)
+
+			_, err = svc.CloseSession(ctx, ref)
+			require.Error(t, err)
+			closing, err := svc.GetSession(ref)
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("closing"), closing.Status.State)
+			svc.mu.Lock()
+			active, commitErr := run.lanes[ref.SessionID], owner.commitErr
+			svc.mu.Unlock()
+			require.Same(t, owner, active)
+			require.ErrorIs(t, commitErr, writeErr)
+
+			writeFailing.Store(false)
+			closed, err := svc.CloseSession(ctx, ref)
+			require.NoError(t, err)
+			require.Equal(t, events.SessionState("offline"), closed.Status.State)
+			history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+			require.NoError(t, err)
+			require.Len(t, history.Events, 1)
+			require.Equal(t, driver.tail.EventID, history.Events[0].EventID)
+			select {
+			case event := <-sub.Events():
+				require.Equal(t, driver.tail.EventID, event.EventID)
+			default:
+				t.Fatal("close completed before tail publication")
+			}
+
+			svc.mu.Lock()
+			current := svc.runs["agent"]
+			retained, laneErr := run.retired[owner.source.WithWork("")], owner.err
+			svc.mu.Unlock()
+			require.Same(t, run, current)
+			if test.reclaim {
+				require.Nil(t, retained)
+			} else {
+				require.Same(t, owner, retained)
+			}
+			select {
+			case <-owner.done:
+				require.True(t, test.reclaim, "delivery worker released without settled delivery")
+			default:
+				require.False(t, test.reclaim, "delivery worker still running")
+			}
+			if test.otherFault != nil {
+				require.ErrorIs(t, laneErr, test.otherFault)
 			}
 		})
 	}
