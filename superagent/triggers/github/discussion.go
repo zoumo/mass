@@ -65,102 +65,69 @@ type githubInlineComment struct {
 }
 
 type githubReviewThread struct {
-	ID string
+	ID       string
+	Comments githubConnection[githubInlineComment] `graphql:"comments(first:1)"`
 }
 
-func readGitHubMainComments(ctx context.Context, api *githubAPI, repo string, number int, isIssue bool) ([]githubComment, error) {
-	variables := githubRepositoryVariables(repo)
-	variables["number"] = githubv4.Int(number)
-	nodes, err := githubReadConnection(func(cursor *githubv4.String) (githubConnection[githubDiscussionComment], error) {
-		variables["cursor"] = cursor
-		type parent struct {
-			Comments githubConnection[githubDiscussionComment] `graphql:"comments(first:100,after:$cursor)"`
-		}
-		if isIssue {
-			var q struct {
-				Repository struct {
-					Issue parent `graphql:"issue(number:$number)"`
-				} `graphql:"repository(owner:$owner,name:$name)"`
-			}
-			err := api.query(ctx, &q, variables)
-			return q.Repository.Issue.Comments, err
-		}
+func readGitHubMainCommentPage(ctx context.Context, api *githubAPI, variables map[string]any, isIssue bool) (githubConnection[githubDiscussionComment], error) {
+	type parent struct {
+		Comments githubConnection[githubDiscussionComment] `graphql:"comments(first:100,after:$cursor)"`
+	}
+	if isIssue {
 		var q struct {
 			Repository struct {
-				PullRequest parent `graphql:"pullRequest(number:$number)"`
+				Issue parent `graphql:"issue(number:$number)"`
 			} `graphql:"repository(owner:$owner,name:$name)"`
 		}
 		err := api.query(ctx, &q, variables)
-		return q.Repository.PullRequest.Comments, err
-	})
-	if err != nil {
-		return nil, err
+		return q.Repository.Issue.Comments, err
 	}
-	var comments []githubComment
-	for _, node := range nodes {
-		comments = append(comments, node.comment())
+	var q struct {
+		Repository struct {
+			PullRequest parent `graphql:"pullRequest(number:$number)"`
+		} `graphql:"repository(owner:$owner,name:$name)"`
 	}
-	return comments, nil
+	err := api.query(ctx, &q, variables)
+	return q.Repository.PullRequest.Comments, err
 }
 
-func readGitHubInlineComments(ctx context.Context, api *githubAPI, repo string, number int) ([]githubComment, error) {
-	variables := githubRepositoryVariables(repo)
-	variables["number"] = githubv4.Int(number)
-	threads, err := githubReadConnection(func(cursor *githubv4.String) (githubConnection[githubReviewThread], error) {
-		variables["cursor"] = cursor
-		var q struct {
-			Repository struct {
-				PullRequest struct {
-					ReviewThreads githubConnection[githubReviewThread] `graphql:"reviewThreads(first:100,after:$cursor)"`
-				} `graphql:"pullRequest(number:$number)"`
-			} `graphql:"repository(owner:$owner,name:$name)"`
-		}
-		err := api.query(ctx, &q, variables)
-		return q.Repository.PullRequest.ReviewThreads, err
-	})
-	if err != nil {
-		return nil, err
+func readGitHubReviewThreadPage(ctx context.Context, api *githubAPI, variables map[string]any) (githubConnection[githubReviewThread], error) {
+	var q struct {
+		Repository struct {
+			PullRequest struct {
+				ReviewThreads githubConnection[githubReviewThread] `graphql:"reviewThreads(first:50,after:$cursor)"`
+			} `graphql:"pullRequest(number:$number)"`
+		} `graphql:"repository(owner:$owner,name:$name)"`
 	}
-	var comments []githubComment
-	seen := make(map[string]bool)
-	for _, thread := range threads {
-		if thread.ID == "" {
-			return nil, errors.New("github_invalid_review_thread")
-		}
-		if seen[thread.ID] {
-			continue
-		}
-		seen[thread.ID] = true
-		nodes, err := githubReadConnection(func(cursor *githubv4.String) (githubConnection[githubInlineComment], error) {
-			var q struct {
-				Node struct {
-					Thread struct {
-						Comments githubConnection[githubInlineComment] `graphql:"comments(first:100,after:$cursor)"`
-					} `graphql:"... on PullRequestReviewThread"`
-				} `graphql:"node(id:$id)"`
-			}
-			err := api.query(ctx, &q, map[string]any{"id": thread.ID, "cursor": cursor})
-			return q.Node.Thread.Comments, err
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, node := range nodes {
-			comment := node.comment()
-			if node.ReplyTo != nil {
-				comment.ReplyTo = int64(node.ReplyTo.FullDatabaseID)
-			}
-			if node.PullRequestReview != nil {
-				comment.ReviewID = int64(node.PullRequestReview.FullDatabaseID)
-			}
-			if node.Commit != nil {
-				comment.CommitID = node.Commit.OID
-			}
-			comment.Path, comment.Line = node.Path, node.Line
-			comments = append(comments, comment)
-		}
+	err := api.query(ctx, &q, variables)
+	return q.Repository.PullRequest.ReviewThreads, err
+}
+
+func readGitHubInlineCommentPage(ctx context.Context, api *githubAPI, threadID string, cursor *githubv4.String) (githubConnection[githubInlineComment], error) {
+	var q struct {
+		Node struct {
+			Thread struct {
+				Comments githubConnection[githubInlineComment] `graphql:"comments(first:100,after:$cursor)"`
+			} `graphql:"... on PullRequestReviewThread"`
+		} `graphql:"node(id:$id)"`
 	}
-	return comments, nil
+	err := api.query(ctx, &q, map[string]any{"id": threadID, "cursor": cursor})
+	return q.Node.Thread.Comments, err
+}
+
+func (c githubInlineComment) comment() githubComment {
+	comment := c.githubDiscussionComment.comment()
+	if c.ReplyTo != nil {
+		comment.ReplyTo = int64(c.ReplyTo.FullDatabaseID)
+	}
+	if c.PullRequestReview != nil {
+		comment.ReviewID = int64(c.PullRequestReview.FullDatabaseID)
+	}
+	if c.Commit != nil {
+		comment.CommitID = c.Commit.OID
+	}
+	comment.Path, comment.Line = c.Path, c.Line
+	return comment
 }
 
 func githubCommentObservations(repo string, expectedNumber int, scope *githubStreamState, objectType string, comments []githubComment, suppress func(*githubComment) (bool, error)) ([]githubObservation, error) {
@@ -236,14 +203,16 @@ func githubCommentObservations(repo string, expectedNumber int, scope *githubStr
 	return observations, nil
 }
 
-func suppressGitHubMainComment(ctx context.Context, api *githubAPI, repo, accountID string, comment *githubComment) (bool, error) {
+var errGitHubCommentAuthorUnconfirmed = errors.New("github_comment_author_unconfirmed")
+
+func suppressGitHubMainComment(accountID string, comment *githubComment, lookupAuthorID func(int64) (int64, error)) (bool, error) {
 	if comment.User == nil {
 		return false, nil
 	}
 	if comment.User.Type == "User" && comment.User.User.DatabaseID <= 0 {
-		authorID := api.issueCommentAuthorID(ctx, repo, comment.ID)
-		if authorID == 0 {
-			return false, errors.New("github_comment_author_unconfirmed")
+		authorID, err := lookupAuthorID(comment.ID)
+		if err != nil {
+			return false, err
 		}
 		author := *comment.User
 		author.User.DatabaseID = authorID

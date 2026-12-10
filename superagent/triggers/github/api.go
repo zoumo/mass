@@ -249,30 +249,46 @@ type githubConnection[T any] struct {
 	PageInfo githubPageInfo
 }
 
+type githubPagination struct {
+	cursor *githubv4.String
+	seen   map[githubv4.String]bool
+	done   bool
+}
+
+func (p *githubPagination) advance(info githubPageInfo, hasNodes bool) error {
+	if !hasNodes || info.HasNextPage == nil {
+		return errors.New("github_invalid_collection")
+	}
+	if !*info.HasNextPage {
+		p.done = true
+		return nil
+	}
+	if info.EndCursor == nil || *info.EndCursor == "" || p.seen[*info.EndCursor] {
+		return errors.New("github_invalid_pagination_cursor")
+	}
+	p.cursor = info.EndCursor
+	if p.seen == nil {
+		p.seen = make(map[githubv4.String]bool)
+	}
+	p.seen[*p.cursor] = true
+	return nil
+}
+
 func githubPages[T any](read func(*githubv4.String) (githubConnection[T], error), consume func([]T) error) error {
-	var cursor *githubv4.String
-	seen := make(map[githubv4.String]bool)
-	for {
-		page, err := read(cursor)
+	var pagination githubPagination
+	for !pagination.done {
+		page, err := read(pagination.cursor)
 		if err != nil {
 			return err
 		}
-		info := page.PageInfo
-		if page.Nodes == nil || info.HasNextPage == nil {
-			return errors.New("github_invalid_collection")
-		}
-		if *info.HasNextPage && (info.EndCursor == nil || *info.EndCursor == "" || seen[*info.EndCursor]) {
-			return errors.New("github_invalid_pagination_cursor")
+		if err := pagination.advance(page.PageInfo, page.Nodes != nil); err != nil {
+			return err
 		}
 		if err := consume(page.Nodes); err != nil {
 			return err
 		}
-		if !*info.HasNextPage {
-			return nil
-		}
-		cursor = info.EndCursor
-		seen[*cursor] = true
 	}
+	return nil
 }
 
 func githubReadConnection[T any](read func(*githubv4.String) (githubConnection[T], error)) ([]T, error) {

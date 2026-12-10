@@ -219,11 +219,6 @@ func TestGitHubThreadPullDiscussion(t *testing.T) {
 		case "":
 			githubFixtureObject(w, q, githubFixturePull(repo, 42, old))
 		case "comments":
-			if q.Variables.ID != "" {
-				comments := []map[string]any{githubFixtureComment(603, prURL+"#discussion_r603", "inline review comment", "User", fresh())}
-				githubFixtureRespond(w, map[string]any{"node": map[string]any{"comments": githubFixturePage(comments, "")}})
-				return
-			}
 			comments := []map[string]any{githubFixtureComment(601, prURL+"#issuecomment-601", "old PR discussion", "User", old)}
 			if phase.Load() > 1 {
 				comments = append(comments, githubFixtureComment(602, prURL+"#issuecomment-602", "new comment", "User", fresh()))
@@ -241,7 +236,8 @@ func TestGitHubThreadPullDiscussion(t *testing.T) {
 		case "reviewThreads":
 			var threads []map[string]any
 			if phase.Load() > 1 {
-				threads = []map[string]any{{"id": "inline-thread"}}
+				inline := githubFixtureComment(603, prURL+"#discussion_r603", "inline review comment", "User", fresh())
+				threads = []map[string]any{{"id": "inline-thread", "comments": githubFixturePage([]any{inline}, "")}}
 			}
 			githubFixtureObject(w, q, map[string]any{"reviewThreads": githubFixturePage(threads, "")})
 		default:

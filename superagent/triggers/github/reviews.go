@@ -9,8 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"time"
-
-	"github.com/shurcooL/githubv4"
 )
 
 type githubReview struct {
@@ -29,24 +27,19 @@ type githubReviewRecord struct {
 	BodySHA json.RawMessage `json:"bodySHA"`
 }
 
-func pollGitHubReviews(ctx context.Context, api *githubAPI, repo string, number int, scope *githubStreamState) ([]githubObservation, error) {
-	variables := githubRepositoryVariables(repo)
-	variables["number"] = githubv4.Int(number)
-	reviews, err := githubReadConnection(func(cursor *githubv4.String) (githubConnection[githubReview], error) {
-		var q struct {
-			Repository struct {
-				PullRequest struct {
-					Reviews githubConnection[githubReview] `graphql:"reviews(first:100,after:$cursor)"`
-				} `graphql:"pullRequest(number:$number)"`
-			} `graphql:"repository(owner:$owner,name:$name)"`
-		}
-		variables["cursor"] = cursor
-		err := api.query(ctx, &q, variables)
-		return q.Repository.PullRequest.Reviews, err
-	})
-	if err != nil {
-		return nil, err
+func readGitHubReviewPage(ctx context.Context, api *githubAPI, variables map[string]any) (githubConnection[githubReview], error) {
+	var q struct {
+		Repository struct {
+			PullRequest struct {
+				Reviews githubConnection[githubReview] `graphql:"reviews(first:100,after:$cursor)"`
+			} `graphql:"pullRequest(number:$number)"`
+		} `graphql:"repository(owner:$owner,name:$name)"`
 	}
+	err := api.query(ctx, &q, variables)
+	return q.Repository.PullRequest.Reviews, err
+}
+
+func githubReviewObservations(repo string, number int, scope *githubStreamState, reviews []githubReview) ([]githubObservation, error) {
 	byID := make(map[githubDatabaseID]githubReview, len(reviews))
 	for _, review := range reviews {
 		if review.State == "PENDING" {
