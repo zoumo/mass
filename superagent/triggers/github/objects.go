@@ -191,15 +191,9 @@ func githubSortObservations(items []githubObservation) {
 
 const githubObjectKey = "object"
 
-func readGitHubNotification(ctx context.Context, api *githubAPI, repo githubRepository, notice githubNotice, stream *githubStreamState, echoAccountID string) ([]githubObservation, *githubPullRecord, error) {
-	object, pull, err := readGitHubNotifiedObject(ctx, api, repo, notice, stream)
-	if err != nil {
-		return nil, nil, err
-	}
-	discussion, err := readGitHubNotifiedDiscussion(ctx, api, repo.Repository, notice, stream, object.ReplyTarget, echoAccountID)
-	if err != nil {
-		return nil, nil, err
-	}
+func githubNotificationObservations(object githubObservation, discussion []githubObservation, notice githubNotice,
+	stream *githubStreamState, fallbackEnabled bool,
+) []githubObservation {
 	observations := append([]githubObservation{object}, discussion...)
 	githubSortObservations(observations)
 	for i := range observations {
@@ -210,11 +204,11 @@ func readGitHubNotification(ctx context.Context, api *githubAPI, repo githubRepo
 			if _, seen := stream.Items[githubObjectKey]; !seen {
 				observations[i].Body += githubHistoricalDiscussion(discussion)
 			}
-			return observations, pull, nil
+			return observations
 		}
 	}
-	if echoAccountID != "" {
-		return observations, pull, nil
+	if !fallbackEnabled {
+		return observations
 	}
 	fallback := object
 	fallback.ReplyTarget = nil
@@ -223,7 +217,7 @@ func readGitHubNotification(ctx context.Context, api *githubAPI, repo githubRepo
 	fallback.Kind = "notification_received"
 	fallback.Title = fmt.Sprintf("%s\nGitHub notification reason: %s", object.Title, notice.Reason)
 	fallback.Body += githubHistoricalDiscussion(discussion)
-	return append(observations, fallback), pull, nil
+	return append(observations, fallback)
 }
 
 func (o githubObservation) withNoticeContext(notice githubNotice) githubObservation {
@@ -237,9 +231,8 @@ func (o githubObservation) withNoticeContext(notice githubNotice) githubObservat
 	return o
 }
 
-func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository githubRepository, notice githubNotice, stream *githubStreamState) (githubObservation, *githubPullRecord, error) {
+func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository githubRepository, notice githubNotice, enabledAt time.Time, previous githubRecord) (githubObservation, *githubPullRecord, error) {
 	repo := repository.Repository
-	previous := stream.Items[githubObjectKey]
 	object := githubObservation{Key: githubObjectKey}
 	var record any
 	var pull *githubPullRecord
@@ -259,7 +252,7 @@ func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository gi
 		}
 		current := p.record(old)
 		pull, record, base = &current, current, current.githubObjectRecord
-		changes = githubPullChanges(stream.EnabledAt, p.CreatedAt, old, current)
+		changes = githubPullChanges(enabledAt, p.CreatedAt, old, current)
 		object.Body, object.UpdatedAt, title, label, objectType = p.Body, p.UpdatedAt, p.Title, "PR", "pull_request"
 	} else {
 		object.URL = githubObjectURL(repo, "issues", notice.Number)
@@ -277,7 +270,7 @@ func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository gi
 			return object, nil, errors.New("github_issue_identity_changed")
 		}
 		record = base
-		changes = githubObjectChanges(stream.EnabledAt, p.CreatedAt, old, base)
+		changes = githubObjectChanges(enabledAt, p.CreatedAt, old, base)
 		object.Body, object.UpdatedAt, title, label, objectType = p.Body, p.UpdatedAt, p.Title, "Issue", "issue"
 	}
 	if object.UpdatedAt.Before(previous.UpdatedAt) {
@@ -301,45 +294,6 @@ func readGitHubNotifiedObject(ctx context.Context, api *githubAPI, repository gi
 	var err error
 	object.Data, err = json.Marshal(record)
 	return object, pull, err
-}
-
-func readGitHubNotifiedDiscussion(ctx context.Context, api *githubAPI, repo string, notice githubNotice, stream *githubStreamState, target *githubReplyTarget, echoAccountID string) ([]githubObservation, error) {
-	comments, err := readGitHubMainComments(ctx, api, repo, notice.Number, !notice.Pull)
-	if err != nil {
-		return nil, err
-	}
-	var reviews, inlineItems []githubObservation
-	if notice.Pull {
-		reviews, err = pollGitHubReviews(ctx, api, repo, notice.Number, stream)
-		if err != nil {
-			return nil, err
-		}
-		inline, err := readGitHubInlineComments(ctx, api, repo, notice.Number)
-		if err != nil {
-			return nil, err
-		}
-		inlineItems, err = githubCommentObservations(repo, notice.Number, stream, "review_comment", inline, nil)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	var suppress func(*githubComment) (bool, error)
-	if echoAccountID != "" {
-		suppress = func(comment *githubComment) (bool, error) {
-			return suppressGitHubMainComment(ctx, api, repo, echoAccountID, comment)
-		}
-	}
-	items, err := githubCommentObservations(repo, notice.Number, stream, "issue_comment", comments, suppress)
-	if err != nil {
-		return nil, err
-	}
-	for i := range items {
-		if items[i].Kind != "" {
-			items[i].ReplyTarget = target
-		}
-	}
-	return slices.Concat(items, reviews, inlineItems), nil
 }
 
 func githubHistoricalDiscussion(discussion []githubObservation) string {
