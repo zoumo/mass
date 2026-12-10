@@ -188,6 +188,7 @@ type lane struct {
 	commitErr          error
 	deliveryFailed     chan struct{}
 	publicationErr     error
+	deliveryClosed     events.Source
 	idleTimer          Timer
 	idleVersion        uint64
 	idleAfterAdmission bool // a pending rearm waits for the final admission reader

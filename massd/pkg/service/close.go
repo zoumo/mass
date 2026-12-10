@@ -317,13 +317,16 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	s.mu.Unlock()
 	if !nativeClosed {
 		finish = closetrace.Start(ctx, "driver_close")
-		exited, closeErr := runtime.CloseBoundSessionWithExit(ctx, run.driver, r.Status.SessionID, l.source)
+		exited, delivery, closeErr := runtime.CloseBoundSessionWithDelivery(ctx, run.driver, r.Status.SessionID, l.source)
 		finish(closeErr)
 		nativeCloseErr = closeErr
 		nativeClosed = closeErr == nil || errors.Is(closeErr, runtime.ErrResourcesReleased)
 		s.mu.Lock()
 		l.processExited = l.processExited || exited
 		l.nativeClosed = nativeClosed
+		if pending == nil {
+			l.deliveryClosed = delivery
+		}
 		if nativeClosed {
 			l.nativeCloseErr = closeErr
 		}

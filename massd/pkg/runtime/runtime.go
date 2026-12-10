@@ -81,19 +81,38 @@ func CloseBoundSession(ctx context.Context, driver Driver, id string, source eve
 
 // CloseBoundSessionWithExit reports unexpected exit evidence even when release fails.
 func CloseBoundSessionWithExit(ctx context.Context, driver Driver, id string, source events.Source) (exited bool, err error) {
+	exited, _, err = CloseBoundSessionWithDelivery(ctx, driver, id, source)
+	return exited, err
+}
+
+// CloseBoundSessionWithDelivery can return the closed connection's source when
+// its accepted tail has been routed, not necessarily persisted or published.
+// An empty source leaves the original delivery owner in place.
+func CloseBoundSessionWithDelivery(ctx context.Context, driver Driver, id string, source events.Source) (bool, events.Source, error) {
 	process, supported := driver.(SessionProcessLifecycle)
 	if supported {
 		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
-			return true, err
+			return true, events.Source{}, err
 		}
 	}
-	closeErr := driver.CloseSession(ctx, id)
+	var delivery events.Source
+	var closeErr error
+	if closer, ok := driver.(interface {
+		CloseSessionWithDelivery(context.Context, string) (events.Source, error)
+	}); ok {
+		delivery, closeErr = closer.CloseSessionWithDelivery(ctx, id)
+	} else {
+		closeErr = driver.CloseSession(ctx, id)
+	}
 	if closeErr != nil && supported {
 		if exited, err := process.ReleaseExitedSession(ctx, id, source); exited {
-			return true, err
+			return true, events.Source{}, err
 		}
 	}
-	return false, closeErr
+	if closeErr != nil || !source.SameRun(delivery) {
+		delivery = events.Source{}
+	}
+	return false, delivery, closeErr
 }
 
 // TurnReconciler optionally reads native terminal evidence for the work

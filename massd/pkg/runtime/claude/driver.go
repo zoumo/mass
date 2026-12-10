@@ -523,18 +523,25 @@ func (d *Driver) AnswerInteraction(ctx context.Context, id, ref string, answer a
 }
 
 func (d *Driver) CloseSession(ctx context.Context, id string) error {
+	_, err := d.CloseSessionWithDelivery(ctx, id)
+	return err
+}
+
+// CloseSessionWithDelivery reports a source after a clean relay end and routing flush.
+func (d *Driver) CloseSessionWithDelivery(ctx context.Context, id string) (events.Source, error) {
 	d.mu.Lock()
 	s := d.sessions[id]
 	if s == nil {
 		d.mu.Unlock()
-		return nil
+		return events.Source{}, nil
 	}
 	if s.drainedCloseErr != nil {
 		err := s.drainedCloseErr
 		d.mu.Unlock()
 		closetrace.NativeReleased(ctx, true)
-		return err
+		return events.Source{}, err
 	}
+	relay := s.relay
 	d.mu.Unlock()
 	s.mu.Lock()
 	s.closing = true
@@ -545,10 +552,10 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 	closetrace.NativeReleased(ctx, s.nativeReleased)
 	finish(closeErr, released)
 	if !s.nativeReleased {
-		return closeErr
+		return events.Source{}, closeErr
 	}
 	if err := d.drainSession(ctx, s, false); err != nil {
-		return cmp.Or(closeErr, err)
+		return events.Source{}, cmp.Or(closeErr, err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -557,12 +564,15 @@ func (d *Driver) CloseSession(ctx context.Context, id string) error {
 		if s.drainedCloseErr == nil {
 			s.drainedCloseErr = errors.Join(closeErr, runtime.ErrResourcesReleased)
 		}
-		return s.drainedCloseErr
+		return events.Source{}, s.drainedCloseErr
 	}
 	if d.sessions[id] == s {
 		delete(d.sessions, id)
 	}
-	return nil
+	if relay != nil && relay.Err() == nil && relay.DeliveryErr() == nil {
+		return s.source, nil
+	}
+	return events.Source{}, nil
 }
 
 func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery bool) error {

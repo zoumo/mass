@@ -201,9 +201,12 @@ func (s *Service) settleReleasedLane(ctx context.Context, run *runBinding, l *la
 		return resource.Session{}, err
 	}
 	s.mu.Lock()
-	s.retireLane(run, l)
+	reclaimed := s.retireLane(run, l)
 	settlement.retirePendingLocked()
 	s.mu.Unlock()
+	if reclaimed {
+		<-l.done
+	}
 	return closed, nil
 }
 
@@ -932,6 +935,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	l.source = native.Source
 	l.nativeClosed = false
 	l.nativeCloseErr = nil
+	l.deliveryClosed = events.Source{}
 	l.overloaded = false
 	l.closing = false
 	l.closingRestore = false
@@ -1396,16 +1400,27 @@ func stopWaitAbandoned() error {
 	return &runtime.OperationError{Code: "outcome_unknown", Reason: "runtime_stop_wait_abandoned", Message: "Stop remains owned by the original Runtime; inspect state before further action"}
 }
 
-// Keep the original delivery owner until its Driver stream ends. Close confirms
-// native release, but facts already in the shared stream may still arrive here.
+// Without a connection delivery fence, keep the original queue until the
+// shared stream ends. A reused queue can still own an older unfenced source,
+// and history loads can have a separate reconciliation drain.
 // Caller holds s.mu; state projection is sealed by l.closing.
-func (s *Service) retireLane(run *runBinding, l *lane) {
+func (s *Service) retireLane(run *runBinding, l *lane) bool {
 	l.closingRestore = false
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
+	delete(run.lanes, l.session.Status.SessionID)
+	if l.source.SameRun(l.deliveryClosed) && l.load == nil && l.err == nil && !l.overloaded {
+		for _, previous := range run.retired {
+			if previous == l {
+				return false
+			}
+		}
+		close(l.queue)
+		return true
+	}
 	if run.retired == nil {
 		run.retired = map[events.Source]*lane{}
 	}
 	run.retired[l.source.WithWork("")] = l
-	delete(run.lanes, l.session.Status.SessionID)
+	return false
 }
