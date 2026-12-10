@@ -1,0 +1,14 @@
+massd/pkg/service/state_handler_test.go
+  h_23989114018fcb 1-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89395bb96f856b4144a55017c2cd0ab4e8ae17b5",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
