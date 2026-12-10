@@ -53,14 +53,9 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 		current, readErr := s.GetSession(resource.SessionRef{SessionID: "failed"})
 		return readErr == nil && current.Status.State == events.Unknown && current.Status.Reason == sessionObservationLost
 	}, time.Second, time.Millisecond)
-	handler := newStateHandler(st.Meta, saved, 8, time.Second)
+	handler := s.newStateHandler(saved, 8, time.Second)
 	defer func() { require.NoError(t, handler.Close()) }()
-	idle, err := events.NewEvent(events.EventBase{
-		EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "failed",
-		SessionID: "failed", Time: time.Now(),
-	}, events.StateUpdate{State: new(events.Idle)}, source)
-	require.NoError(t, err)
-	require.NoError(t, handler.update(idle))
+	require.NoError(t, handler.update(stateObservation{source: source, state: events.Idle}))
 	current, err := s.GetSession(resource.SessionRef{SessionID: "failed"})
 	require.NoError(t, err)
 	require.Equal(t, events.Unknown, current.Status.State)
@@ -72,6 +67,29 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 	require.Equal(t, "session_observation_eof", operation.Reason)
 	require.NoError(t, run.err)
 	require.NoError(t, sibling.err)
+}
+
+func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
+	svc, _, lane, native := turnReconciliationFixture(t, &turnReconciliationDriver{})
+	handler := svc.newStateHandler(lane.session, 1, time.Second)
+	t.Cleanup(func() { require.NoError(t, handler.Close()) })
+	ref := resource.SessionRef{SessionID: native.SessionID}
+	prior, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	previous := stateObservation{source: native.Source, state: events.Idle}
+	replacement := events.NewSource()
+	svc.mu.Lock()
+	lane.source = replacement
+	svc.mu.Unlock()
+
+	require.NoError(t, handler.update(previous))
+	saved, err := svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, prior, saved)
+	require.NoError(t, handler.update(stateObservation{source: replacement, state: events.Idle}))
+	saved, err = svc.GetSession(ref)
+	require.NoError(t, err)
+	require.Equal(t, events.Idle, saved.Status.State)
 }
 
 func TestObservationLossCannotOverwriteCloseOrReplacement(t *testing.T) {

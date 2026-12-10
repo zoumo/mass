@@ -1544,6 +1544,9 @@ func (s *Service) publish(r resource.Session, e events.SessionEvent) error {
 	}
 	owned.publishers++
 	s.mu.Unlock()
+	if err := owned.projection.Handle(e); err != nil {
+		slog.Warn("state observation rejected", "error", err, "session_id", e.SessionID)
+	}
 	err = owned.broadcast.Publish(e)
 	s.mu.Lock()
 	owned.publishers--
@@ -1560,7 +1563,7 @@ func (s *Service) sessionBroadcastLocked(r resource.Session) (*sessionBroadcast,
 	if len(s.broadcasts) >= s.nextBroadcastSweep {
 		s.sweepBroadcastsLocked()
 	}
-	h := newStateHandler(s.meta, r, queueCapacity, stateHandlerCloseTimeout)
+	h := s.newStateHandler(r, queueCapacity, stateHandlerCloseTimeout)
 	b, err := events.NewBroadcastWithObservers(r.Metadata.Namespace, r.Metadata.Name, r.Status.SessionID, queueCapacity, h, s.observerSlots)
 	if err != nil {
 		return nil, errors.Join(err, h.Close())

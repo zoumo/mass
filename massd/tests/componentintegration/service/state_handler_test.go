@@ -28,6 +28,26 @@ type gatedStateMeta struct {
 	reads   chan resource.Session
 }
 
+func openStateSession(t *testing.T, meta metastore.MetaStore, history service.EventStore) (*service.Service, *fixture.WorkDriver, resource.Session) {
+	t.Helper()
+	driver := &fixture.WorkDriver{Pipe: events.NewEventPipe(16)}
+	svc := service.NewWithOptions(
+		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": fixture.WorkFactory{Driver: driver}}),
+		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
+	)
+	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
+	require.NoError(t, err)
+	_, err = svc.StartRuntime(context.Background(), "agent")
+	require.NoError(t, err)
+	session, err := svc.CreateSession(context.Background(), resource.Session{
+		Metadata: resource.Metadata{Namespace: "one", Name: "demo"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}},
+	})
+	require.NoError(t, err)
+	return svc, driver, session
+}
+
 func (m *gatedStateMeta) GetSession(ref resource.SessionRef) (resource.Session, error) {
 	r, err := m.MetaStore.GetSession(ref)
 	if err == nil && m.reads != nil {
@@ -99,7 +119,7 @@ func TestStateWritesDoNotBlockRealtimeOrOverwriteLifecycle(t *testing.T) {
 			// Saturating both independent bounded queues cannot block a healthy
 			// observer. State overflow is diagnostic, not a delivery barrier.
 			for range 140 {
-				require.NoError(t, b.Publish(e))
+				require.NoError(t, driver.Pipe.Send(ctx, e))
 				_, err := nextSubscription(sub, ctx)
 				require.NoError(t, err)
 			}
@@ -148,7 +168,7 @@ func (m *failingStateMeta) UpdateSession(r resource.Session) (resource.Session, 
 		return saved, errors.New("outcome_unknown: injected after real commit")
 	}
 	saved, err := m.MetaStore.UpdateSession(r)
-	if err == nil {
+	if err == nil && r.Status.State == events.Idle {
 		m.completed <- r.Status.State
 	}
 	return saved, err
@@ -161,30 +181,24 @@ func TestFailedStateObservationContinuesWithoutReplayOrControl(t *testing.T) {
 				dir := t.TempDir()
 				meta, err := backend.Open(dir, metastore.Config{Backend: kind}, false)
 				require.NoError(t, err)
-				defer meta.Close()
-				r, err := meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Status: resource.SessionStatus{SessionID: "original", State: events.Unknown, AppliedGeneration: 1}})
-				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, meta.Close()) })
 				ro, err := backend.Open(dir, metastore.Config{Backend: kind}, true)
 				require.NoError(t, err)
-				defer ro.Close()
+				t.Cleanup(func() { require.NoError(t, ro.Close()) })
 				history, err := eventfile.Open(t.TempDir(), false)
 				require.NoError(t, err)
-				defer history.Close()
+				t.Cleanup(func() { require.NoError(t, history.Close()) })
 				observed := &failingStateMeta{MetaStore: meta, readonly: ro, uncertain: uncertain, completed: make(chan events.SessionState, 4)}
-				svc := service.NewWithOptions(
-					observed, history, runtime.NewRegistry(nil),
-					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
-				)
-				defer func() { require.NoError(t, svc.Shutdown(context.Background())) }()
+				svc, driver, r := openStateSession(t, observed, history)
 				ref := resource.SessionRef{SessionID: r.Status.SessionID}
 				b, err := svc.EventBroadcast(ref)
 				require.NoError(t, err)
 				sub, err := b.Subscribe()
 				require.NoError(t, err)
 				for _, state := range []events.SessionState{events.Running, events.Idle} {
-					e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, events.Source{})
+					e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, driver.Source)
 					require.NoError(t, err)
-					require.NoError(t, b.Publish(e))
+					require.NoError(t, driver.Pipe.Send(t.Context(), e))
 					require.Equal(t, state, *(<-sub.Events()).Payload().(events.StateUpdate).State)
 				}
 				select {
@@ -197,8 +211,7 @@ func TestFailedStateObservationContinuesWithoutReplayOrControl(t *testing.T) {
 				current, err := svc.GetSession(ref)
 				require.NoError(t, err)
 				require.Equal(t, events.Idle, current.Status.State)
-				_, err = svc.SendPrompt(context.Background(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("no runtime control")}})
-				require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+				require.Zero(t, driver.Calls.Load(), "state projection must not submit input")
 			})
 		}
 	}
@@ -210,33 +223,28 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 			t.Run(kind+"/"+change, func(t *testing.T) {
 				meta, err := backend.Open(t.TempDir(), metastore.Config{Backend: kind}, false)
 				require.NoError(t, err)
-				defer meta.Close()
-				r, err := meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Status: resource.SessionStatus{SessionID: "original", State: events.Unknown, AppliedGeneration: 1}})
-				require.NoError(t, err)
+				t.Cleanup(func() { require.NoError(t, meta.Close()) })
 				gate := &gatedStateMeta{MetaStore: meta, entered: make(chan struct{}), release: make(chan struct{}), reads: make(chan resource.Session, 16)}
 				history, err := eventfile.Open(t.TempDir(), false)
 				require.NoError(t, err)
-				defer history.Close()
-				svc := service.NewWithOptions(
-					gate, history, runtime.NewRegistry(nil),
-					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
-				)
+				t.Cleanup(func() { require.NoError(t, history.Close()) })
+				svc, driver, r := openStateSession(t, gate, history)
 				var released atomic.Bool
 				release := func() {
 					if released.CompareAndSwap(false, true) {
 						close(gate.release)
 					}
 				}
-				defer func() { release(); require.NoError(t, svc.Shutdown(context.Background())) }()
+				defer release()
 				ref := resource.SessionRef{SessionID: r.Status.SessionID}
 				b, err := svc.EventBroadcast(ref)
 				require.NoError(t, err)
 				<-gate.reads // Broadcast identity resolution.
 				gate.armed.Store(true)
 				state := events.Running
-				e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, events.Source{})
+				e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, driver.Source)
 				require.NoError(t, err)
-				require.NoError(t, b.Publish(e))
+				require.NoError(t, driver.Pipe.Send(t.Context(), e))
 				select {
 				case <-gate.entered:
 				case <-time.After(time.Second):
