@@ -32,6 +32,8 @@ type composeTrigger struct {
 	upstreamToken string
 }
 
+var composeSQLiteSuffixes = [...]string{"", ".lock", "-wal", "-shm", "-journal"}
+
 func (t *composeTrigger) name() string { return "triggers." + t.kind }
 
 func (t *composeTrigger) command(ctx context.Context, executable, action, path, coreEndpoint string, environment []string) *exec.Cmd {
@@ -110,6 +112,24 @@ func prepareComposeTriggers(path string, sections map[string][]byte, config core
 		}
 		configured = append(configured, t)
 	}
+	for _, trigger := range configured {
+		resourcePaths := make(map[string]string)
+		if err := trigger.reserveState(resourcePaths); err != nil {
+			return nil, err
+		}
+		if _, err := checkComposePath(resourcePaths, config.Sessions.Router.Workspace, routerField); err != nil {
+			return nil, err
+		}
+		if trigger.kind == triggers.GitHub {
+			for _, item := range composeCredentialPaths(config, configured) {
+				if item.file != "" {
+					if _, err := checkComposePath(resourcePaths, item.file, item.owner); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+	}
 	return configured, nil
 }
 
@@ -126,7 +146,7 @@ func (t *composeTrigger) resolveUpstreamToken(ctx context.Context, config core.C
 }
 
 func (t *composeTrigger) reserveState(paths map[string]string) error {
-	for _, suffix := range []string{"", ".lock", "-wal", "-shm", "-journal"} {
+	for _, suffix := range composeSQLiteSuffixes {
 		if err := reserveComposePath(paths, t.binding.DatabasePath+suffix, t.name()+" state database"); err != nil {
 			return err
 		}
@@ -172,12 +192,16 @@ func checkComposePath(paths map[string]string, path, field string) (string, erro
 
 // Resolve existing symlinks even when the configured state does not yet exist.
 func resolveComposePath(path string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(path)
-	parent := filepath.Dir(path)
-	if !errors.Is(err, os.ErrNotExist) || parent == path {
-		return resolved, err
+	if _, err := os.Lstat(path); err == nil {
+		return filepath.EvalSymlinks(path)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
 	}
-	resolved, err = resolveComposePath(parent)
+	parent := filepath.Dir(path)
+	if parent == path {
+		return "", os.ErrNotExist
+	}
+	resolved, err := resolveComposePath(parent)
 	return filepath.Join(resolved, filepath.Base(path)), err
 }
 

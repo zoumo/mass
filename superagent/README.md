@@ -268,7 +268,6 @@ with an empty snapshot after a restart.
 1. Copy [the Compose example](compose.example.yaml) to a private run directory.
    Keep `core` and the Trigger sections you want to run. Each DWS subscription
    needs a match rule.
-   Keep `core.dataDir` separate from the adjacent `trigger-state/` directory.
 2. For GitHub, set one token source under `triggers.github.auth`. For DWS, put
    `dws` on `PATH` and log in. See the [Trigger guide](triggers/README.md).
    Compose waits for Core readiness and reads
@@ -293,6 +292,34 @@ Press Ctrl-C to stop the Triggers before Core and embedded MASS. After startup,
 Compose logs a Trigger exit and keeps the other processes running. If Core
 exits unexpectedly, Compose stops its dependents and returns an error.
 
+### Choose Compose state paths
+
+For a new Core-only deployment, the entire Compose YAML can be `core: {}`.
+The optional top-level `rootDir` defaults to `~/.mass/superagent`. Use a
+different `rootDir` for each deployment under the same OS user.
+
+| Field | Default under `rootDir` |
+| --- | --- |
+| `core.dataDir` | `data` |
+| `core.sessions.router.workspace` | `router-workspace` |
+| `triggers.github.stateFile` | `trigger-state/github.sqlite` |
+| `exporter.stateFile` | `exporter-state/state.sqlite` |
+
+Each explicit path overrides only its own default. For example, set
+`core.dataDir: /mnt/core` to move Core state without changing the Router
+workspace. Relative paths use the directory of the Compose YAML path supplied
+to `--config`, even when that path is a symlink. These paths accept `~` or
+`~/…` for the current user's home. Default paths must stay inside `rootDir`
+after symlink resolution. Explicit paths may point outside the root.
+
+Before starting Core, Compose checks the configured paths and creates missing
+directories with mode `0700`. It prepares GitHub and exporter paths only when
+their sections are present. DWS still stores state beside its YAML, and
+standalone commands keep their existing defaults.
+
+If you use an older deployment's state, follow the
+[Compose upgrade and rollback steps](../docs/upgrading.md#preserve-compose-state-when-upgrading).
+
 ### Export from Compose
 
 Omit `exporter` to run the stack without Multica access or exporter state.
@@ -310,9 +337,9 @@ A dynamic port works for the current run. If the endpoint changes on restart,
 the exporter refuses to rebind the existing queue. Restore the original
 endpoint to resume that queue.
 
-The default state file is `./exporter-state/state.sqlite`, relative to the
-Compose YAML file. Keep the state file and its SQLite sidecars separate from
-Core and Trigger storage and credentials. An explicit relative
+The default state file is `<rootDir>/exporter-state/state.sqlite`. Keep the state
+file and its SQLite sidecars separate from Core and Trigger storage and
+credentials. An explicit relative
 `multica.binary` path such as `./bin/multica` is relative to the YAML file.
 A bare command name uses `PATH`.
 

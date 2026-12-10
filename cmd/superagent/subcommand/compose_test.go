@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -115,6 +116,199 @@ func TestComposeRejectsUnknownCoreFields(t *testing.T) {
 		err := command.Execute()
 		require.ErrorContains(t, err, "core configuration: invalid_argument: configuration contains unknown or invalid fields")
 		require.NotContains(t, err.Error(), "PRIVATE-FIXTURE-CONFIG-VALUE")
+	}
+}
+
+func TestComposePathResolution(t *testing.T) {
+	dir := t.TempDir()
+	home := filepath.Join(dir, "home")
+	t.Setenv("HOME", home)
+	configDir := filepath.Join(dir, "config")
+	require.NoError(t, os.Mkdir(configDir, 0o700))
+	configFile := filepath.Join(configDir, "stack.yaml")
+	options := "triggers: {github: {auth: {tokenEnv: GH_TOKEN}}}\nexporter: {" + exporterTestTarget + "}\n"
+	for _, test := range []struct {
+		name, input, root string
+		override          map[string]string
+	}{
+		{"home default", "core: {}\n" + options, filepath.Join(home, ".mass", "superagent"), nil},
+		{"relative root", "rootDir: ./isolated/../state\ncore: {}\n" + options, filepath.Join(configDir, "state"), nil},
+		{"absolute root", "rootDir: " + dir + "/absolute\ncore: {}\n" + options, filepath.Join(dir, "absolute"), nil},
+		{
+			"core only override", "rootDir: ~/state\ncore: {dataDir: ../alternate}\n" + options, filepath.Join(home, "state"),
+			map[string]string{coreDataField: filepath.Join(dir, "alternate")},
+		},
+		{
+			"all overrides", `rootDir: ~/state
+core:
+  dataDir: ./alternate
+  sessions: {router: {workspace: ../work}}
+triggers: {github: {StateFile: ./custom/github.db, auth: {tokenEnv: GH_TOKEN}}}
+exporter: {stateFile: ~/exporter.db, ` + exporterTestTarget + "}\n", filepath.Join(home, "state"),
+			map[string]string{
+				coreDataField:      filepath.Join(configDir, "alternate"),
+				routerField:        filepath.Join(dir, "work"),
+				githubStateField:   filepath.Join(configDir, "custom", "github.db"),
+				exporterStateField: filepath.Join(home, "exporter.db"),
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			require.NoError(t, os.WriteFile(configFile, []byte(test.input), 0o600))
+			config, err := loadComposeConfig(configFile)
+			require.NoError(t, err)
+			paths, err := config.resolvePaths(configFile)
+			require.NoError(t, err)
+			require.Equal(t, test.root, paths.root)
+			expected := map[string]string{
+				coreDataField:      filepath.Join(test.root, "data"),
+				routerField:        filepath.Join(test.root, "router-workspace"),
+				githubStateField:   filepath.Join(test.root, "trigger-state", "github.sqlite"),
+				exporterStateField: filepath.Join(test.root, "exporter-state", "state.sqlite"),
+			}
+			maps.Copy(expected, test.override)
+			require.Len(t, paths.outputs, len(expected))
+			for _, output := range paths.outputs {
+				require.Equal(t, expected[output.field], output.path)
+				require.NoDirExists(t, output.directory())
+			}
+			operator, err := loadOperatorCoreConfig(configFile)
+			require.NoError(t, err)
+			require.Equal(t, expected[coreDataField], operator.DataDir)
+			require.Equal(t, expected[routerField], operator.Sessions.Router.Workspace)
+			children, err := prepareComposeTriggers(configFile, config.triggers, operator)
+			require.NoError(t, err)
+			require.Len(t, children, 1)
+			require.Equal(t, expected[githubStateField], children[0].binding.DatabasePath)
+			require.Equal(t, expected[exporterStateField], config.exporter.StateFile)
+			require.NoDirExists(t, operator.DataDir)
+		})
+	}
+}
+
+func TestComposeInvalidPaths(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "stack.yaml")
+	for _, test := range []struct{ field, format string }{
+		{"rootDir", "core: {}\nrootDir: %s\n"},
+		{coreDataField, "core: {dataDir: %s}\n"},
+		{routerField, "core: {sessions: {router: {workspace: %s}}}\n"},
+		{githubStateField, "core: {}\ntriggers: {github: {stateFile: %s}}\n"},
+		{exporterStateField, "core: {}\nexporter: {stateFile: %s, " + exporterTestTarget + "}\n"},
+	} {
+		t.Run(test.field, func(t *testing.T) {
+			for _, value := range []string{`""`, `"  "`, "~user/state", "null", "false", "123", "[]", "{}", `"path\0name"`} {
+				config, err := decodeComposeConfig(strings.NewReader(fmt.Sprintf(test.format, value)))
+				if err == nil {
+					_, err = config.resolvePaths(path)
+				}
+				require.ErrorContains(t, err, test.field, "value: %s", value)
+			}
+		})
+	}
+	t.Setenv("HOME", "")
+	config, err := decodeComposeConfig(strings.NewReader("core: {}\n"))
+	require.NoError(t, err)
+	_, err = config.resolvePaths(path)
+	require.ErrorContains(t, err, "rootDir: cannot resolve an absolute home directory")
+}
+
+func TestComposePreparePaths(t *testing.T) {
+	for _, test := range []struct {
+		name, legacy, field string
+	}{
+		{"core database", "superagent-core-data/core.sqlite", coreDataField},
+		{"router workspace", "separate/router-workspace/", routerField},
+		{"github WAL", "trigger-state/github.sqlite-wal", githubStateField},
+		{"exporter lock", "exporter-state/state.sqlite.lock", exporterStateField},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "stack.yaml")
+			old := filepath.Join(dir, test.legacy)
+			if strings.HasSuffix(test.legacy, "/") {
+				require.NoError(t, os.MkdirAll(old, 0o700))
+				old = filepath.Join(old, "session")
+			}
+			require.NoError(t, os.MkdirAll(filepath.Dir(old), 0o700))
+			require.NoError(t, os.WriteFile(old, []byte("legacy state"), 0o600))
+			core := "core: {}\n"
+			if test.field == routerField {
+				core = "core: {dataDir: ./separate}\n"
+			}
+			raw := "rootDir: ./new\n" + core + "triggers: {github: {}}\nexporter: {" + exporterTestTarget + "}\n"
+			config, err := decodeComposeConfig(strings.NewReader(raw))
+			require.NoError(t, err)
+			paths, err := config.resolvePaths(path)
+			require.NoError(t, err)
+			require.ErrorContains(t, paths.prepare(path), test.field+": previous default contains state")
+			require.NoDirExists(t, paths.root)
+			preserved, err := os.ReadFile(old)
+			require.NoError(t, err)
+			require.Equal(t, "legacy state", string(preserved))
+		})
+	}
+
+	t.Run("physically equivalent and idempotent", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "stack.yaml")
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "trigger-state"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "trigger-state", "github.sqlite"), nil, 0o600))
+		require.NoError(t, os.Symlink(dir, filepath.Join(dir, "root-alias")))
+		config, err := decodeComposeConfig(strings.NewReader(`rootDir: ./root-alias
+core: {dataDir: ./separate}
+triggers: {github: {}}
+`))
+		require.NoError(t, err)
+		paths, err := config.resolvePaths(path)
+		require.NoError(t, err)
+		for range 2 {
+			require.NoError(t, paths.prepare(path))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "separate", "core.sqlite"), nil, 0o600))
+		}
+		for _, name := range []string{"separate", "router-workspace"} {
+			info, err := os.Stat(filepath.Join(dir, name))
+			require.NoError(t, err)
+			require.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+		}
+		require.NoDirExists(t, filepath.Join(dir, "exporter-state"))
+	})
+
+	t.Run("do not change existing directory modes", func(t *testing.T) {
+		dir := t.TempDir()
+		root := filepath.Join(dir, "root")
+		workspace := filepath.Join(root, "router-workspace")
+		require.NoError(t, os.MkdirAll(workspace, 0o700))
+		require.NoError(t, os.Chmod(workspace, 0o755))
+		config, err := decodeComposeConfig(strings.NewReader("rootDir: ./root\ncore: {}\n"))
+		require.NoError(t, err)
+		path := filepath.Join(dir, "stack.yaml")
+		paths, err := config.resolvePaths(path)
+		require.NoError(t, err)
+		require.NoError(t, paths.prepare(path))
+		info, err := os.Stat(workspace)
+		require.NoError(t, err)
+		require.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	})
+
+	for _, test := range []struct{ name, target, failure string }{
+		{"escape", "..", "derived path escapes rootDir"},
+		{"alias root", ".", "derived path escapes rootDir"},
+		{"dangling", "missing", "cannot resolve path"},
+		{"loop", "router-workspace", "cannot resolve path"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			root := filepath.Join(dir, "root")
+			require.NoError(t, os.Mkdir(root, 0o700))
+			require.NoError(t, os.Symlink(test.target, filepath.Join(root, "router-workspace")))
+			config, err := decodeComposeConfig(strings.NewReader("rootDir: ./root\ncore: {}\n"))
+			require.NoError(t, err)
+			path := filepath.Join(dir, "stack.yaml")
+			paths, err := config.resolvePaths(path)
+			require.NoError(t, err)
+			require.ErrorContains(t, paths.prepare(path), routerField+": "+test.failure)
+			require.NoDirExists(t, filepath.Join(root, "data"))
+		})
 	}
 }
 

@@ -9,7 +9,11 @@ subscriptions.
 ## Configure and run
 
 For continuous sync with the Core in the same stack, see
-[Export from Compose](../README.md#export-from-compose).
+[Export from Compose](../README.md#export-from-compose). Compose defaults to
+`<rootDir>/exporter-state/state.sqlite`. To keep an existing Compose queue,
+follow the
+[Compose upgrade steps](../../docs/upgrading.md#preserve-compose-state-when-upgrading).
+The standalone exporter still uses the path in its JSON configuration.
 
 ### Run standalone
 

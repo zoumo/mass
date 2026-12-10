@@ -1,6 +1,9 @@
 # Log in to DWS and put dws on PATH.
+# Omit rootDir to use ~/.mass/superagent. Set a different root per deployment.
+# rootDir: ./superagent-state
 core:
-  dataDir: ./superagent-core-data
+  # Override only this path. The default is <rootDir>/data.
+  # dataDir: /absolute/core-data
   # Use an IP address or hostname with a port. Use :24370 for a wildcard.
   listen: 127.0.0.1:24370
   # Core creates credentials/admin.token and credentials/triggers.token in dataDir.
@@ -25,7 +28,7 @@ core:
   # An optional private credential file holds the username and password on separate lines.
   # Relative paths are resolved from this YAML file.
   # Omit sessions to use Claude for Router and Codex for Issue and the default Ticket template.
-  # The Router workspace defaults to <dataDir>/router-workspace. Core creates it on startup.
+  # The Router workspace defaults to <rootDir>/router-workspace, even when you set dataDir.
   # Omitted model and effort use Agent defaults. A custom template list supplies the complete set.
   # Uncomment the fields you want to override.
   # sessions:
@@ -62,6 +65,8 @@ core:
 
 triggers:
   github:
+    # The default is <rootDir>/trigger-state/github.sqlite.
+    # stateFile: /absolute/github-state/github.sqlite
     auth:
       # Specify exactly one token source.
       tokenFile: ./secrets/github.token
@@ -75,6 +80,7 @@ triggers:
         # Set replyEnabled: false to disable replies for this repository.
         prompt: Focus on changes that affect callers.
   dws:
+    # DWS still uses trigger-state/dws.sqlite next to this YAML.
     # profile: "CORP_ID:USER_ID"  # Defaults to the current DWS profile.
     direct:
       match:
@@ -90,7 +96,8 @@ triggers:
 
 # Optional continuous export to a workspace in the signed-in Multica CLI profile.
 # exporter:
-#   stateFile: ./exporter-state/state.sqlite
+#   # The default is <rootDir>/exporter-state/state.sqlite.
+#   # stateFile: /absolute/exporter-state/state.sqlite
 #   interval: 1m
 #   pageSize: 50
 #   # issueCreatedAtFrom: "2026-01-01T00:00:00Z"

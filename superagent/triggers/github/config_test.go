@@ -38,6 +38,16 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 	_, accepted = loaded.repository("other/repo")
 	require.False(t, accepted)
 
+	state := filepath.Join(dir, "alternate", "github.sqlite")
+	stateField := "stateFile: " + state + "\n"
+	loaded, err = loadGitHubConfig(path, strings.NewReader(auth+stateField), composed)
+	require.NoError(t, err)
+	require.Equal(t, state, loaded.DatabasePath)
+	triggertest.Write(t, path, []byte(auth+stateField))
+	_, err = loadGitHubConfig(path, nil, "")
+	require.Error(t, err, "standalone must not accept Compose-only stateFile")
+	triggertest.Write(t, path, []byte(auth))
+
 	for _, config := range []string{
 		full + "  - repo: example/DEMO\n",
 		"repos: [{repo: example/demo, prompt: " + strings.Repeat("界", 1366) + "}]\n",
@@ -48,6 +58,7 @@ func TestGitHubConfigAndOptionalContext(t *testing.T) {
 		"repos: [{repository: example/demo}]\n",
 		"githubEndpoint: http://127.0.0.1:1\n",
 		"databasePath: /unused/path\n",
+		"stateFile: ./relative.sqlite\n",
 	} {
 		_, err := loadGitHubConfig(path, strings.NewReader(auth+config), composed)
 		require.Error(t, err)
