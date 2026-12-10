@@ -24,9 +24,11 @@ import (
 )
 
 type sessionWorkRPCDriver struct {
-	pipe *events.EventPipe
+	pipe   *events.EventPipe
+	source events.Source
 
 	mu             sync.Mutex
+	pending        func() ([]events.SessionEvent, bool, error)
 	promptCalls    int
 	answerCalls    int
 	cancelCalls    int
@@ -48,12 +50,22 @@ func (*sessionWorkRPCDriver) Start(context.Context) (agent.Capabilities, error) 
 	return agent.Capabilities{}, nil
 }
 
-func (*sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
 	return runtime.DriverSession{
 		SessionID:    "work/session ?#",
 		Capabilities: agent.Capabilities{},
-		Source:       events.NewSource(),
+		Source:       d.source,
 	}, nil
+}
+
+func (d *sessionWorkRPCDriver) PendingInteractions(_ string, source events.Source) ([]events.SessionEvent, bool, error) {
+	d.mu.Lock()
+	pending := d.pending
+	d.mu.Unlock()
+	if pending == nil || !source.SameRun(d.source) {
+		return nil, false, nil
+	}
+	return pending()
 }
 
 func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
@@ -187,6 +199,7 @@ func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
 	require.NoError(t, err)
 	driver := &sessionWorkRPCDriver{
 		pipe:          events.NewEventPipe(32),
+		source:        events.NewSource(),
 		cancelReceipt: runtime.CancelReceipt{Result: "noActiveWork"},
 	}
 	svc := service.NewWithOptions(

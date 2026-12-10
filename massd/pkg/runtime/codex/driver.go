@@ -486,6 +486,17 @@ func (d *Driver) AnswerInteraction(ctx context.Context, id, ref string, answer a
 	return s.interactions.Answer(ctx, s.native, agent.InteractionRef(ref), answer, agentrelay.MapError)
 }
 
+func (d *Driver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {
+	s, err := d.ordinarySession(id)
+	if err != nil {
+		return nil, true, err
+	}
+	if !source.SameRun(s.source) {
+		return nil, true, nil
+	}
+	return agentrelay.PendingInteractions(s.native, s.address, source)
+}
+
 func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, error) {
 	d.mu.Lock()
 	s := d.sessions[id]

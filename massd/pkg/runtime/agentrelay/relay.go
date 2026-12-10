@@ -291,6 +291,32 @@ func MapEvent(address runtime.Address, source events.Source, event agent.Event) 
 	return mapEvent(address, source, event, nil)
 }
 
+func PendingInteractions(native agent.Session, address runtime.Address, source events.Source) ([]events.SessionEvent, bool, error) {
+	reader, ok := native.(interface{ PendingInteractions() ([]agent.Event, error) })
+	if !ok {
+		return nil, false, nil
+	}
+	pending, err := reader.PendingInteractions()
+	if err != nil {
+		if nativeErr, ok := errors.AsType[*agent.Error](err); ok && nativeErr.Code == agent.ErrorUnsupported {
+			return nil, false, nil
+		}
+		return nil, true, MapError(err)
+	}
+	result := make([]events.SessionEvent, 0, len(pending))
+	for _, event := range pending {
+		if event.Type() != agent.EventInteractionRequested {
+			return nil, true, runtime.FailedPrecondition("pending interaction query returned a non-request event")
+		}
+		mapped, err := MapEvent(address, source, event)
+		if err != nil {
+			return nil, true, err
+		}
+		result = append(result, mapped)
+	}
+	return result, true, nil
+}
+
 func mapEvent(address runtime.Address, source events.Source, event agent.Event, replay *ReplayConfig) (events.SessionEvent, error) {
 	if err := event.Validate(); err != nil {
 		return events.SessionEvent{}, MapError(err)

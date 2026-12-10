@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -103,6 +105,112 @@ func TestCurrentSessionChatBoundary(t *testing.T) {
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
 	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, path(worker), "", answer)
 	errorCode(t, status, data, http.StatusNotFound, "not_found")
+}
+
+func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	fixture, _ := corefixture.EventFixture(t, boundary.URL)
+	process := fixture.Start()
+	router := corefixture.WaitBinding(t, process, "router", "", "ready")
+	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-reissue", "chat-reissue"))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-reissue", []string{message.MessageID}, fixture.Dir))
+	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
+	path := "/apis/core/v1/session-bindings/" + binding.ID
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[binding.SessionID]
+	boundary.Driver.Mu.Unlock()
+	base := events.EventBase{
+		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "original-approval-item",
+		Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
+	}
+	request, err := events.NewEvent(base, events.InteractionRequested{
+		Interaction: "original-approval", Request: events.InteractionRequest{
+			Kind: events.InteractionPermission,
+			Options: []events.PermissionOption{{
+				OptionID: "allow", Name: "Allow", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce,
+			}},
+		},
+	}, source)
+	require.NoError(t, err)
+	ordinary, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+	require.NoError(t, err)
+	defer ordinary.Close()
+	observer, err := ordinary.Subscribe(t.Context(), resource.SessionRef{SessionID: binding.SessionID})
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), request))
+	wait, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	observed, err := observer.Next(wait)
+	cancel()
+	require.NoError(t, err)
+	require.Equal(t, request.EventID, observed.EventID)
+	require.NoError(t, observer.Close())
+
+	type frame struct {
+		Kind  string
+		Event json.RawMessage
+	}
+	read := func(stream *json.Decoder) frame {
+		t.Helper()
+		var next frame
+		require.NoError(t, stream.Decode(&next))
+		return next
+	}
+	open := func(suffix string) (*json.Decoder, func()) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		t.Cleanup(cancel)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, process.Endpoint+path+suffix, http.NoBody)
+		require.NoError(t, err)
+		response, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = response.Body.Close() })
+		require.Equal(t, http.StatusOK, response.StatusCode)
+		stream := json.NewDecoder(response.Body)
+		require.Equal(t, "connected", read(stream).Kind)
+		return stream, func() {
+			require.NoError(t, response.Body.Close())
+			cancel()
+		}
+	}
+	readRequest := func(stream *json.Decoder) {
+		t.Helper()
+		next := read(stream)
+		require.Equal(t, "event", next.Kind)
+		var event events.SessionEvent
+		require.NoError(t, json.Unmarshal(next.Event, &event))
+		require.Equal(t, request.EventID, event.EventID)
+		require.Equal(t, request.ItemID, event.ItemID)
+		require.Equal(t, request.Payload(), event.Payload())
+	}
+	stream, closeStream := open("/chat/live")
+	readRequest(stream)
+	closeStream()
+	preview, closePreview := open("/live")
+	stream, closeStream = open("/chat/live")
+	readRequest(stream)
+
+	code, body := corefixture.Request(t, http.MethodPost, process.Endpoint, path+"/chat", "", map[string]any{
+		"action": "answer", "interaction": "original-approval",
+		"answer": map[string]any{"outcome": "selected", "optionId": "allow"},
+	})
+	require.Equal(t, http.StatusOK, code, string(body))
+	closed := read(stream)
+	require.Contains(t, string(closed.Event), `"type":"session.interaction_closed"`)
+	require.Contains(t, string(closed.Event), `"interaction":"original-approval"`)
+	require.Contains(t, string(read(preview).Event), `"type":"session.interaction_closed"`)
+	closeStream()
+
+	stream, closeStream = open("/chat/live")
+	defer closeStream()
+	base.EventID = uuid.NewString()
+	marker, err := events.NewEvent(base, events.MessageChunk{
+		MessageID: "marker", Content: []events.ContentBlock{events.Text("after settlement")},
+	}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), marker))
+	require.Contains(t, string(read(stream).Event), marker.EventID)
+	require.Contains(t, string(read(preview).Event), marker.EventID)
+	closePreview()
 }
 
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {

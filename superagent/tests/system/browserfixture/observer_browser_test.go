@@ -159,8 +159,40 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"rpc": methods, "polls": audit.polls.Load(), "sentOffers": audit.offers.Load(), "pendingOffers": audit.pending.Load(),
-			"channelSends": audit.sends.Load(), "sentId": sentID, "sessionBindingId": binding.ID,
+			"channelSends": audit.sends.Load(), "sentId": sentID, "sessionBindingId": binding.ID, "issueId": binding.OwnerID,
 		})
+	})
+	mux.HandleFunc("POST /chat-interaction/{kind}", func(w http.ResponseWriter, r *http.Request) {
+		kind := events.InteractionKind(r.PathValue("kind"))
+		request := events.InteractionRequest{Kind: kind}
+		switch kind {
+		case events.InteractionPermission:
+			request.Title = "Fixture late approval"
+			request.Options = []events.PermissionOption{{
+				OptionID: "allow", Name: "Approve fixture once", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce,
+			}}
+		case events.InteractionForm:
+			request.Message = "Fixture live question"
+			request.RequestedSchema = map[string]any{"type": "object"}
+		default:
+			http.Error(w, "unknown test interaction", http.StatusBadRequest)
+			return
+		}
+		boundary.Driver.Mu.Lock()
+		source := boundary.Driver.Sources[binding.SessionID]
+		boundary.Driver.Mu.Unlock()
+		event, err := events.NewEvent(events.EventBase{
+			EventID: uuid.NewString(), Time: time.Now().UTC(),
+			SessionID: binding.SessionID, Namespace: binding.Namespace, SessionName: binding.Name,
+		}, events.InteractionRequested{Interaction: "fixture-" + events.InteractionRef(kind), Request: request}, source)
+		if err == nil {
+			err = boundary.Driver.RequestInteraction(r.Context(), event)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /web-telemetry", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

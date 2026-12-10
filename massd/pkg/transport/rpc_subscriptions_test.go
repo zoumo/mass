@@ -15,7 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -337,6 +339,87 @@ func TestRPCSubscribeReadyBeforeEventsAndUnsubscribeOrdering(t *testing.T) {
 	_, _, err := conn.ReadMessage()
 	require.Error(t, err)
 	require.Zero(t, fixture.api.cancelCount())
+}
+
+func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T) {
+	fixture := newSessionWorkRPCFixture(t)
+	broadcast, err := fixture.svc.EventBroadcast(fixture.ref)
+	require.NoError(t, err)
+	base := events.EventBase{
+		Namespace: "demo", SessionName: "work", SessionID: fixture.ref.SessionID,
+		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "approval-item",
+		Meta: map[string]any{"fixture": "original metadata"},
+	}
+	pending, err := events.NewEvent(base, events.InteractionRequested{
+		Interaction: "original-approval", Request: agent.InteractionRequest{
+			Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
+		},
+	}, fixture.driver.source)
+	require.NoError(t, err)
+	base.EventID = uuid.NewString()
+	base.ItemID = ""
+	marker, err := events.NewEvent(base, events.StateUpdate{PreviousState: events.Unknown}, fixture.driver.source)
+	require.NoError(t, err)
+	var once sync.Once
+	var publishErr error
+	fixture.driver.mu.Lock()
+	fixture.driver.pending = func() ([]events.SessionEvent, bool, error) {
+		once.Do(func() {
+			publishErr = broadcast.Publish(pending)
+			if publishErr == nil {
+				publishErr = broadcast.Publish(marker)
+			}
+		})
+		return []events.SessionEvent{pending}, true, publishErr
+	}
+	fixture.driver.mu.Unlock()
+	conn := sessionWorkRPCConn(t, fixture)
+	sendCall(t, conn, "chat", "session.subscribe", fmt.Sprintf(`{"session":%s,"pendingInteractions":true}`, sessionWorkRefJSON(t, fixture.ref)))
+	response := readSubscriptionFrame(t, conn)
+	require.Equal(t, `"chat"`, string(response.ID))
+	require.Nil(t, response.Error)
+	var ready struct {
+		SubscriptionID string `json:"subscriptionId"`
+	}
+	require.NoError(t, json.Unmarshal(response.Result, &ready))
+	require.NotEmpty(t, ready.SubscriptionID)
+	for _, want := range []events.SessionEvent{pending, marker} {
+		id, got := readSessionEventFrame(t, readSubscriptionFrame(t, conn))
+		require.Equal(t, ready.SubscriptionID, id)
+		require.Equal(t, want.EventID, got.EventID)
+		require.Equal(t, want.ItemID, got.ItemID)
+		require.Equal(t, want.Meta, got.Meta)
+		require.True(t, got.Time.Equal(want.Time))
+		require.Equal(t, want.Payload(), got.Payload())
+	}
+
+	endpoint := "ws" + strings.TrimPrefix(fixture.server.URL, "http") + "/jsonrpc"
+	wsClient, err := client.New(endpoint, "test-token", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 8})
+	require.NoError(t, err)
+	defer wsClient.Close()
+	chat, err := wsClient.SubscribeChat(t.Context(), fixture.ref)
+	require.NoError(t, err)
+	defer chat.Close()
+	wait, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	got, err := chat.Next(wait)
+	require.NoError(t, err)
+	require.Equal(t, pending.EventID, got.EventID)
+	ordinary, err := wsClient.Subscribe(t.Context(), fixture.ref)
+	require.NoError(t, err)
+	defer ordinary.Close()
+	require.NoError(t, broadcast.Publish(marker))
+	got, err = ordinary.Next(wait)
+	require.NoError(t, err)
+	require.Equal(t, marker.EventID, got.EventID)
+
+	fixture.driver.mu.Lock()
+	fixture.driver.pending = func() ([]events.SessionEvent, bool, error) {
+		return nil, true, runtime.Unavailable("fixture_pending_query_failed")
+	}
+	fixture.driver.mu.Unlock()
+	_, err = wsClient.SubscribeChat(t.Context(), fixture.ref)
+	require.ErrorContains(t, err, "fixture_pending_query_failed")
 }
 
 func TestRPCSubscriptionNaturalTermination(t *testing.T) {

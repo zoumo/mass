@@ -323,7 +323,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 		return
 	}
 	if req.Method == "session.subscribe" {
-		ref, err := decodeSessionRefParams(req.Params)
+		ref, pending, err := decodeSubscribeParams(req.Params)
 		if err != nil {
 			reply(rpcErrorResponse(req.ID, rpc2.CodeInvalidParams, "Invalid params", ""), false)
 			return
@@ -333,7 +333,7 @@ func (c *rpcConnection) handle(ctx context.Context, conn *rpc2.Conn, req *rpc2.R
 			reply(serviceErrorResponse(ctx, req.ID, subscriptionAlreadyActive()), false)
 			return
 		}
-		dispatch(func() { c.dispatchSubscribe(ctx, conn, req, ref, subscription) })
+		dispatch(func() { c.dispatchSubscribe(ctx, conn, req, ref, pending, subscription) })
 		return
 	}
 	if req.Method == "session.unsubscribe" {
