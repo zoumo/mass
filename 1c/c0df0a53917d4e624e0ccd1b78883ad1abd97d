@@ -1,0 +1,34 @@
+harness/bindings/go-events.md
+  h_23989114018fcb 6-8,42-43
+harness/bindings/jsonrpc.md
+  h_23989114018fcb 14-15,113,176-177,179-180,210,284
+harness/bindings/jsonrpc.tsp
+  h_23989114018fcb 108-113
+harness/log.md
+  h_23989114018fcb 3-6
+harness/modules/events/design.md
+  h_23989114018fcb 6-8,27,33,54,74
+harness/modules/events/pipeline.tsp
+  h_23989114018fcb 20-21
+harness/modules/runtime/interactions.md
+  h_23989114018fcb 7-8,44-46
+harness/modules/runtime/runtime-driver.tsp
+  h_23989114018fcb 136-142
+harness/modules/service/design.md
+  h_23989114018fcb 7-8,54,62
+harness/modules/service/session-service.tsp
+  h_23989114018fcb 121-129
+harness/typespec/README.md
+  h_23989114018fcb 7-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1cc0df0a53917d4e624e0ccd1b78883ad1abd97d",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
