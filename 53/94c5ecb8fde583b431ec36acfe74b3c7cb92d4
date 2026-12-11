@@ -1,0 +1,34 @@
+internal/recordingtest/behavior_artifact.go
+  h_23989114018fcb 497-499
+internal/recordingtest/behavior_native.go
+  h_23989114018fcb 99-101,127-133,136-138,153-159,206-211,297-309
+internal/recordingtest/cmd/replaypeer/native.go
+  h_23989114018fcb 21,25
+internal/recordingtest/codex.go
+  h_23989114018fcb 24,877-879
+internal/recordingtest/diagnosis_test.go
+  h_23989114018fcb 15,76
+massd/pkg/runtime/claude/driver_mcp_test.go
+  h_23989114018fcb 44-46,48-51,87,183,189,191-196,198-199,205,210,215-218
+massd/tests/testdata/integration/clipeer/clipeer.go
+  h_23989114018fcb 73-85
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  h_23989114018fcb 139-141
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  h_23989114018fcb 5,13,185,187,191-199,201-203,214-215,223,234-235,237-240,248
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  h_23989114018fcb 7,20,45,58-62
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  h_23989114018fcb 430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5394c5ecb8fde583b431ec36acfe74b3c7cb92d4",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
