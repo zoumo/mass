@@ -4,6 +4,37 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Preserve Compose state when upgrading
+
+If your deployment used the previous Compose defaults, keep its existing
+paths when you upgrade to a release that supports `rootDir`.
+
+1. Stop Compose and any other writers. Back up the Compose YAML, Core data
+   directory, Router workspace, and the enabled components' state files and
+   adjacent SQLite sidecars.
+2. Set each applicable field to the absolute path already in use. Keep any
+   existing explicit paths. Use the table to find paths that used the
+   previous defaults.
+
+   | Compose field | Previous default location |
+   | --- | --- |
+   | `core.dataDir` | `superagent-core-data/` next to the YAML |
+   | `core.sessions.router.workspace` | `router-workspace/` inside the previous Core data directory |
+   | `triggers.github.stateFile` | `trigger-state/github.sqlite` next to the YAML |
+   | `exporter.stateFile` | `exporter-state/state.sqlite` next to the YAML |
+
+   For the Router, use the original absolute workspace string. A different
+   path to the same directory does not preserve the Router binding.
+3. Restart Compose with the pinned paths. Compose refuses to switch an
+   omitted field to a different default if it finds state at the previous
+   default. Compose does not move or copy state. DWS and standalone defaults
+   do not change.
+
+To roll back, stop the new process. Use the previous release and the saved
+Compose YAML with the original state locations. Older releases do not accept
+`rootDir` or `triggers.github.stateFile`. Retain any state written to new
+locations before returning to the previous layout.
+
 ## Cut over to Issues
 
 Core schemas 32 (from the Issue/Ticket release) and 33 route Messages to Issues

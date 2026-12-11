@@ -262,7 +262,7 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback() })
-	_, err = insertBinding(t.Context(), tx, config, previous, SessionBinding{})
+	_, err = store.insertBinding(t.Context(), tx, previous, SessionBinding{})
 	require.NoError(t, err)
 	remote := &RemoteComputerConfig{}
 	for _, tc := range []struct {

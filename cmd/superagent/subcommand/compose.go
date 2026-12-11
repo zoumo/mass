@@ -61,6 +61,10 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 	if err != nil {
 		return err
 	}
+	paths, err := config.resolvePaths(path)
+	if err != nil {
+		return err
+	}
 	coreConfig, err := core.LoadComposeConfig(path, bytes.NewReader(config.core))
 	if err != nil {
 		return errors.New("core configuration: " + err.Error())
@@ -90,6 +94,12 @@ func runCompose(cmd *cobra.Command, path string) (result error) {
 
 	if config.watchdogInterval > 0 && coreConfig.Massd != nil {
 		return errors.New("watchdog requires Core embedded MASS")
+	}
+	if err := coreConfig.CheckComposeDependencies(); err != nil {
+		return err
+	}
+	if err := paths.prepare(path); err != nil {
+		return err
 	}
 	statusServer, err := startComposeStatus(ctx, triggers)
 	if err != nil {

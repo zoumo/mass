@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -141,8 +142,42 @@ func (s *Store) bindingCredentials(ctx context.Context, id string) (SessionBindi
 	return binding, spec, row.Token, nil
 }
 
+type bindingRedactionCache struct {
+	revision atomic.Uint64
+	closed   atomic.Bool
+	readGate chan struct{}
+	snapshot *bindingRedactionSnapshot
+}
+
+type bindingRedactionSnapshot struct {
+	revision uint64
+	tokens   []string
+}
+
 func (s *Store) bindingTokens(ctx context.Context) ([]string, error) {
-	return s.entities.SessionBinding.Query().Select(sessionbinding.FieldToken).Strings(ctx)
+	cache := &s.bindingRedaction
+	select {
+	case cache.readGate <- struct{}{}:
+		defer func() { <-cache.readGate }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if cache.closed.Load() {
+		return nil, storageError()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	revision := cache.revision.Load()
+	if cache.snapshot != nil && cache.snapshot.revision == revision {
+		return cache.snapshot.tokens, nil
+	}
+	tokens, err := s.entities.SessionBinding.Query().Select(sessionbinding.FieldToken).Strings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cache.snapshot = &bindingRedactionSnapshot{revision: revision, tokens: tokens}
+	return tokens, nil
 }
 
 func saveBinding(ctx context.Context, tx *sql.Tx, b SessionBinding) error {

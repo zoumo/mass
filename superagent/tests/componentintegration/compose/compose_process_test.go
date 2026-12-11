@@ -341,6 +341,14 @@ func startComposeProcess(t *testing.T, binary, dir, yaml string, environment ...
 
 func startSuperagentProcess(t *testing.T, binary, mode, dir, yaml string, environment ...string) *composeProcess {
 	t.Helper()
+	if mode == "compose" {
+		yaml = "rootDir: .\n" + yaml
+	}
+	return startSuperagentProcessFrom(t, binary, mode, dir, "", yaml, environment...)
+}
+
+func startSuperagentProcessFrom(t *testing.T, binary, mode, dir, cwd, yaml string, environment ...string) *composeProcess {
+	t.Helper()
 	stack := filepath.Join(dir, "stack.yaml")
 	require.NoError(t, os.WriteFile(stack, []byte(yaml), 0o600))
 	stdout, err := os.CreateTemp(dir, "stdout-")
@@ -349,7 +357,13 @@ func startSuperagentProcess(t *testing.T, binary, mode, dir, yaml string, enviro
 	stderr, err := os.CreateTemp(dir, "stderr-")
 	require.NoError(t, err)
 	defer stderr.Close()
-	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, mode, "--config", stack)
+	configArg := stack
+	if cwd != "" {
+		configArg, err = filepath.Rel(cwd, stack)
+		require.NoError(t, err)
+	}
+	cmd := exec.CommandContext(context.WithoutCancel(t.Context()), binary, mode, "--config", configArg)
+	cmd.Dir = cwd
 	cmd.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "OTEL_TRACES_EXPORTER=none", "OTEL_METRICS_EXPORTER=none")
 	cmd.Env = append(cmd.Env, environment...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -494,22 +508,7 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
 	self, err := os.Executable()
 	require.NoError(t, err)
-	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Header.Get("Authorization") != "Bearer "+composeGitHubToken || r.Method != http.MethodGet {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		switch r.URL.Path {
-		case "/user":
-			fmt.Fprintln(w, `{"id":12345}`)
-		case "/notifications":
-			fmt.Fprintln(w, `[]`)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	t.Cleanup(github.Close)
+	github := composeGitHubHTTPFixture(t)
 	for _, tc := range []struct {
 		name   string
 		config string
@@ -563,6 +562,69 @@ func TestComposeStartsMinimalAndFullTriggerConfigurations(t *testing.T) {
 	}
 }
 
+func composeGitHubHTTPFixture(t *testing.T) *httptest.Server {
+	t.Helper()
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Header.Get("Authorization") != "Bearer "+composeGitHubToken || r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/user":
+			fmt.Fprintln(w, `{"id":12345}`)
+		case "/notifications":
+			fmt.Fprintln(w, `[]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(github.Close)
+	return github
+}
+
+func TestComposeRejectsLegacyLayoutBeforeStartingCore(t *testing.T) {
+	binary := composeCoreExecutable(t)
+	dir := t.TempDir()
+	const oldLayout = `rootDir: ./new-state
+core:
+  listen: 127.0.0.1:0
+  externalURL: http://127.0.0.1:24370
+  dataDir: ./superagent-core-data
+  sessions: {router: {workspace: ./superagent-core-data/router-workspace}}
+`
+	start := func(stack string) *composeProcess {
+		return startSuperagentProcessFrom(t, binary, "compose", dir, "", stack)
+	}
+	stop := func(process *composeProcess) {
+		process.startup(t)
+		require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
+		require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
+	}
+	stop(start(oldLayout))
+	dataDir := filepath.Join(dir, "superagent-core-data")
+	database := filepath.Join(dataDir, "core.sqlite")
+	workspace := filepath.Join(dataDir, "router-workspace")
+	original, err := os.ReadFile(database)
+	require.NoError(t, err)
+	require.DirExists(t, workspace)
+	for _, test := range []struct{ stack, field string }{
+		{strings.Split(oldLayout, "  dataDir:")[0], "core.dataDir"},
+		{strings.Split(oldLayout, "  sessions:")[0], "core.sessions.router.workspace"},
+	} {
+		process := start(test.stack)
+		require.Error(t, process.wait(t))
+		require.Empty(t, readComposeFile(t, process.stdout))
+		require.Contains(t, readComposeFile(t, process.logs), test.field+": previous default contains state")
+		require.NoDirExists(t, filepath.Join(dir, "new-state"))
+		unchanged, err := os.ReadFile(database)
+		require.NoError(t, err)
+		require.Equal(t, original, unchanged)
+	}
+	stop(start(oldLayout))
+	require.NoDirExists(t, filepath.Join(dir, "new-state"))
+}
+
 func composeCoreExecutable(t *testing.T) string {
 	t.Helper()
 	binary := os.Getenv("SUPERAGENT_CORE")
@@ -601,7 +663,7 @@ func TestComposeEmbeddedMASSProcess(t *testing.T) {
 		require.DirExists(t, filepath.Join(dir, "core-state", "massd"))
 		require.Equal(t, "ws"+strings.TrimPrefix(startup.Endpoint, "http")+"/apis/massd/jsonrpc", startup.MassdEndpoint)
 		require.DirExists(t, filepath.Join(dir, "core-state", "mcp-files"))
-		require.DirExists(t, filepath.Join(dir, "core-state", "router-workspace"))
+		require.DirExists(t, filepath.Join(dir, "router-workspace"))
 		checkStackStatus(t, startup.Endpoint, "ready", "ready", "disabled", "disabled")
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, startup.Endpoint+"/apis/massd/readyz", http.NoBody)
 		require.NoError(t, err)
@@ -897,6 +959,10 @@ func TestComposeProcessPreflight(t *testing.T) {
 		{"removed DWS feedback override", "  dws:", "  dws:\n    feedback: false", "triggers.dws configuration", nil},
 		{"credential shared across scopes", "", "", "triggers.github preflight: native service credentials must be distinct", []string{composeGitHubEnv + "=" + composeTriggerToken}},
 		{"state under Core", "./core-state", "./trigger-state", "triggers.github state database conflicts with core dataDir", nil},
+		{"state under Router workspace", composeGitHubConfig, composeGitHubConfig + "    stateFile: ./router-workspace/state.sqlite\n", "core.sessions.router.workspace conflicts with triggers.github state database", nil},
+		{"state overlaps GitHub credential", composeGitHubConfig, "  github:\n    auth: {tokenFile: ./github.token}\n    stateFile: ./github.token\n", "triggers.github.auth.tokenFile conflicts with triggers.github state database", nil},
+		{"state overlaps DWS sidecar", composeGitHubConfig, composeGitHubConfig + "    stateFile: ./trigger-state/dws.sqlite.dws-sends\n", "triggers.dws send evidence conflicts with triggers.github state database", nil},
+		{"workspace overlaps Core journal", "  dataDir: ./core-state\n", "  dataDir: ./core-state\n  sessions: {router: {workspace: ./core-state/core.sqlite-journal}}\n", "core.sessions.router.workspace: overlaps a reserved core.dataDir path", nil},
 		{"removed status override", "  dws:", "  dws:\n    statusListen: 127.0.0.1:24371", "triggers.dws configuration", nil},
 		{"invalid Core address", "127.0.0.1:0", "'bad/name:0'", "listen must use host:port with a numeric port", nil},
 		{"DWS CLI local contract", "", "", "triggers.dws preflight: DWS executable/version check failed", []string{"TEST_COMPOSE_DWS_BAD_CLI=1"}},

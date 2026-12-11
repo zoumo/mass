@@ -227,6 +227,25 @@ func takeSessionsConfig(fields map[string]any) (SessionsConfig, error) {
 
 func (c Config) String() string { return "superagent configuration" }
 
+// CheckComposeDependencies checks inputs that must be valid before Compose creates state directories.
+func (c Config) CheckComposeDependencies() error {
+	metrics, err := openMetricsQuery(c.MetricsQuery)
+	if err != nil {
+		return err
+	}
+	metrics.Close()
+	traces, err := openTraceQuery(c.TraceQuery)
+	if err != nil {
+		return err
+	}
+	traces.Close()
+	if c.Massd != nil {
+		external := *c.Massd
+		return external.loadToken()
+	}
+	return nil
+}
+
 const mcpCredentialsDir = "mcp-files"
 
 func (c Config) prepareMCPFiles() error {

@@ -21,7 +21,7 @@ func TestComposeExporterConfig(t *testing.T) {
 
 	enabled, err := decodeComposeConfig(strings.NewReader(coreSection + "exporter: {" + exporterTestTarget + "}\n"))
 	require.NoError(t, err)
-	require.Equal(t, composeExporterState, enabled.exporter.StateFile)
+	require.Empty(t, enabled.exporter.StateFile)
 	require.Equal(t, "multica", enabled.exporter.Multica.Binary)
 	require.Equal(t, "1m", enabled.exporter.Interval)
 	require.Equal(t, 50, enabled.exporter.PageSize)
@@ -104,6 +104,7 @@ exporter:
 	require.NoError(t, os.Symlink("secret", filepath.Join(dir, "link.lock")))
 	require.NoError(t, os.Link(filepath.Join(dir, "secret"), filepath.Join(dir, "hard-link")))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "public"), nil, 0o644))
+	require.NoError(t, os.Chmod(filepath.Join(dir, "public"), 0o644))
 	for _, tc := range []struct{ path, owner string }{
 		{"stack.yaml", "Compose configuration"},
 		{"core-state/credentials/admin.token", "core dataDir"},

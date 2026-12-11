@@ -26,6 +26,7 @@ type githubTrigger struct {
 	outboxNext   time.Time
 	outboxCursor string
 	outboxScans  map[string]githubOutboxScan
+	discussions  map[githubDiscussionKey]*githubDiscussionScan
 }
 
 func runGitHub(ctx context.Context, c githubConfig, api *githubAPI, core *coreclient.Client, output io.Writer) error {
@@ -115,34 +116,15 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 	if err != nil {
 		return errors.New("cannot read GitHub readback state")
 	}
+	if strings.HasPrefix(scope, githubNoticePrefix) {
+		return t.readBackDiscussion(ctx, repo, scope, stream)
+	}
 	stream.Items, err = t.store.scopeItems(repo.Repository, scope)
 	if err != nil {
 		return errors.New("cannot read GitHub readback snapshots")
 	}
 	started := time.Now().UTC()
-	var items []githubObservation
-	var pull *githubPullRecord
-	notification := strings.HasPrefix(scope, githubNoticePrefix)
-	if notification {
-		var notice githubNotice
-		if json.Unmarshal(stream.Items[githubNoticeKey].Data, &notice) != nil || notice.ID == "" || notice.Number <= 0 {
-			return errors.New("invalid saved GitHub notification")
-		}
-		protect := repo.repliesEnabled()
-		if !protect {
-			protect, err = t.store.outboxDiscussion(repo.Repository, notice)
-			if err != nil {
-				return errors.New("cannot read GitHub Outbox discussion evidence")
-			}
-		}
-		echoAccountID := ""
-		if protect {
-			echoAccountID = t.config.AccountID
-		}
-		items, pull, err = readGitHubNotification(ctx, t.api, repo, notice, &stream, echoAccountID)
-	} else {
-		items, pull, err = readGitHubTrackedPR(ctx, t.api, repo.Repository, &stream)
-	}
+	items, pull, err := readGitHubTrackedPR(ctx, t.api, repo.Repository, &stream)
 	if ctx.Err() != nil {
 		if t.api.pauseUntil.After(started) {
 			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, ctx.Err())
@@ -152,13 +134,113 @@ func (t *githubTrigger) readBack(ctx context.Context, repo githubRepository, sco
 	if err != nil {
 		return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
 	}
+	var next time.Time
+	if pull.State == "open" {
+		next = time.Now().UTC().Add(t.interval)
+	}
+	return t.commitReadback(repo, scope, stream, started, next, items, pull)
+}
+
+func (t *githubTrigger) readBackDiscussion(ctx context.Context, repo githubRepository, scope string, stream githubStreamState) error {
+	started := time.Now().UTC()
+	stored, err := t.store.scopeItem(repo.Repository, scope, githubNoticeKey)
+	if err != nil {
+		return errors.New("cannot read GitHub readback snapshots")
+	}
+	var notice githubNotice
+	if json.Unmarshal(stored.Data, &notice) != nil || notice.ID == "" || notice.Number <= 0 {
+		return errors.New("invalid saved GitHub notification")
+	}
+	key := githubDiscussionKey{repository: repo.Repository, scope: scope}
+	scan := t.discussions[key]
+	if scan == nil || scan.notice.Number != notice.Number || scan.notice.Pull != notice.Pull {
+		scan = &githubDiscussionScan{notice: notice}
+		if t.discussions == nil {
+			t.discussions = make(map[githubDiscussionKey]*githubDiscussionScan)
+		}
+		t.discussions[key] = scan
+	}
+	newerNotice := notice.UpdatedAt.After(scan.notice.UpdatedAt)
+	budget := githubDiscussionBudget(githubDiscussionRequestsPerRound)
+	if scan.object.Key == "" {
+		previous, loadErr := t.store.scopeItem(repo.Repository, scope, githubObjectKey)
+		if loadErr != nil {
+			return errors.New("cannot read GitHub readback snapshots")
+		}
+		if err = budget.take(ctx); err == nil {
+			object, pull, readErr := readGitHubNotifiedObject(ctx, t.api, repo, scan.notice, stream.EnabledAt, previous)
+			if readErr == nil {
+				scan.object, scan.pull = object, pull
+			} else {
+				delete(t.discussions, key)
+				err = readErr
+			}
+		}
+	}
+
+	var discussion []githubObservation
+	echoAccountID := ""
+	if err == nil {
+		err = scan.readPages(ctx, &budget, t.api, repo.Repository)
+	}
+	if err == nil && ctx.Err() == nil {
+		stream.Items, err = t.store.scopeItems(repo.Repository, scope)
+		if err != nil {
+			return errors.New("cannot read GitHub readback snapshots")
+		}
+		protect := repo.repliesEnabled()
+		if !protect {
+			protect, err = t.store.outboxDiscussion(repo.Repository, scan.notice)
+			if err != nil {
+				return errors.New("cannot read GitHub Outbox discussion evidence")
+			}
+		}
+		if protect {
+			echoAccountID = t.config.AccountID
+		}
+		discussion, err = scan.discussion(ctx, &budget, t.api, repo.Repository, &stream, echoAccountID)
+		if err != nil && !errors.Is(err, errGitHubDiscussionYield) && !errors.Is(err, errGitHubCommentAuthorUnconfirmed) {
+			delete(t.discussions, key)
+		}
+	}
+	if ctx.Err() != nil {
+		if t.api.pauseUntil.After(started) {
+			return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, ctx.Err())
+		}
+		return nil
+	}
+	if errors.Is(err, errGitHubDiscussionYield) {
+		stream.NextAttemptAt = time.Now().UTC()
+		if t.api.pauseUntil.After(stream.NextAttemptAt) {
+			stream.NextAttemptAt = t.api.pauseUntil
+		}
+		if err := t.store.savePoll(repo.Repository, scope, stream, t.api.pauseUntil); err != nil {
+			return errors.New("cannot persist GitHub poll state")
+		}
+		return nil
+	}
+	if err != nil {
+		return t.finishPoll(ctx, repo.Repository, scope, stream, started, t.interval, err)
+	}
+	var next time.Time
+	if newerNotice {
+		next = time.Now().UTC()
+	}
+	items := githubNotificationObservations(scan.object, discussion, scan.notice, &stream, echoAccountID == "")
+	if err := t.commitReadback(repo, scope, stream, started, next, items, scan.pull); err != nil {
+		return err
+	}
+	delete(t.discussions, key)
+	return nil
+}
+
+func (t *githubTrigger) commitReadback(repo githubRepository, scope string, stream githubStreamState, started, next time.Time,
+	items []githubObservation, pull *githubPullRecord,
+) error {
 	stream.LastSuccessAt = started
 	stream.LastError, stream.Failures = "", 0
-	stream.Active = !notification && pull.State == "open"
-	stream.NextAttemptAt = time.Time{}
-	if stream.Active {
-		stream.NextAttemptAt = time.Now().UTC().Add(t.interval)
-	}
+	stream.Active = !next.IsZero()
+	stream.NextAttemptAt = next
 	queued, err := t.store.commitReadback(repo, scope, stream, items, t.api.pauseUntil, pull)
 	if err != nil {
 		return errors.New("cannot commit GitHub readback")

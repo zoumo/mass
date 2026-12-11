@@ -15,6 +15,7 @@ import (
 )
 
 type composeConfig struct {
+	rootDir          string
 	core             []byte
 	triggers         map[string][]byte
 	watchdogInterval time.Duration
@@ -50,6 +51,12 @@ func decodeComposeConfig(input io.Reader) (composeConfig, error) {
 	for i := 0; i < len(document.Content); i += 2 {
 		key, value := document.Content[i], document.Content[i+1]
 		switch key.Value {
+		case "rootDir":
+			var err error
+			config.rootDir, err = composePathValue(value, "rootDir")
+			if err != nil {
+				return config, err
+			}
 		case "core":
 			var err error
 			config.core, err = encodeComposeSection(value, "core configuration")

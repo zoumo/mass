@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -74,6 +75,81 @@ func composeExporterEnv(dir string) []string {
 		"TEST_COMPOSE_EXPORT_DIR=" + dir,
 		"MULTICA_FIXTURE_OVERRIDE=must-not-inherit",
 		"PATH=" + filepath.Join(dir, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
+	}
+}
+
+func TestComposeRootDirAcrossWorkingDirectories(t *testing.T) {
+	binary := os.Getenv("SUPERAGENT_CORE_CLOCK")
+	require.NotEmpty(t, binary, "use the offline Superagent test entry point")
+	self, err := os.Executable()
+	require.NoError(t, err)
+	github := composeGitHubHTTPFixture(t)
+	for _, overrides := range []bool{false, true} {
+		name := "home defaults"
+		if overrides {
+			name = "explicit overrides"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			home := filepath.Join(dir, "home")
+			require.NoError(t, os.Mkdir(home, 0o700))
+			composeExportCLI(t, dir)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "allow"), nil, 0o600))
+			listener, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			listen := listener.Addr().String()
+			require.NoError(t, listener.Close())
+			raw := fmt.Sprintf(`core:
+  listen: %q
+triggers:
+%s  dws:
+    selfChat:
+      match: [{prefix: "admit "}]
+%s`, listen, composeGitHubConfig, composeExportSection)
+			root := filepath.Join(home, ".mass", "superagent")
+			data, router := filepath.Join(root, "data"), filepath.Join(root, "router-workspace")
+			githubState := filepath.Join(root, "trigger-state", "github.sqlite")
+			exporterState := filepath.Join(root, "exporter-state", "state.sqlite")
+			if overrides {
+				raw = "rootDir: ./unused\n" + strings.NewReplacer(
+					"core:\n", "core:\n  dataDir: ./core-files\n  sessions: {router: {workspace: ~/router}}\n",
+					"  github:\n", "  github:\n    stateFile: ./github-store/checkpoints.sqlite\n",
+					"exporter:\n", "exporter:\n  stateFile: ~/exporter.sqlite\n",
+				).Replace(raw)
+				data, router = filepath.Join(dir, "core-files"), filepath.Join(home, "router")
+				githubState = filepath.Join(dir, "github-store", "checkpoints.sqlite")
+				exporterState = filepath.Join(home, "exporter.sqlite")
+			}
+			env := append(composeExporterEnv(dir), composeFixtureEnvironment(t, self, dir)...)
+			env = append(env, "TEST_GITHUB_ENDPOINT="+github.URL, "HOME="+home)
+			for range 2 {
+				cwd := t.TempDir()
+				process := startSuperagentProcessFrom(t, binary, "compose", dir, cwd, raw, env...)
+				startup := process.awaitStartup(t, 30*time.Second)
+				require.Equal(t, "http://"+listen, startup.Endpoint)
+				require.Len(t, startup.TriggerEndpoints, 2)
+				awaitExportLog(t, process, "export round complete")
+				require.FileExists(t, filepath.Join(data, "core.sqlite"))
+				require.DirExists(t, router)
+				require.FileExists(t, githubState)
+				require.FileExists(t, exporterState)
+				require.FileExists(t, filepath.Join(dir, "trigger-state", "dws.sqlite"))
+				require.NoFileExists(t, filepath.Join(dir, "trigger-state", "github.sqlite"))
+				require.NoDirExists(t, filepath.Join(cwd, "trigger-state"))
+				require.NoDirExists(t, filepath.Join(dir, "unused"))
+
+				stack, err := filepath.Rel(cwd, filepath.Join(dir, "stack.yaml"))
+				require.NoError(t, err)
+				operator := exec.CommandContext(t.Context(), binary, "scheduled-tasks", "list", "--config", stack)
+				operator.Dir = cwd
+				operator.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "HOME="+home)
+				output, err := operator.CombinedOutput()
+				require.NoError(t, err, "%s", output)
+				require.Contains(t, string(output), `"items"`)
+				require.NoError(t, process.cmd.Process.Signal(syscall.SIGTERM))
+				require.NoError(t, process.wait(t), readComposeFile(t, process.logs))
+			}
+		})
 	}
 }
 
@@ -204,7 +280,7 @@ func TestComposeExporterShutdown(t *testing.T) {
 				require.Empty(t, readComposeFile(t, p.stdout))
 				require.Contains(t, readComposeFile(t, p.logs), "triggers.dws")
 				require.NoFileExists(t, filepath.Join(dir, "calls"))
-				require.NoDirExists(t, filepath.Join(dir, "exporter-state"))
+				require.NoFileExists(t, filepath.Join(dir, "exporter-state", "state.sqlite"))
 				return
 			}
 			p := startComposeFixture(t, dir, stack+composeExportSection, env...)
@@ -227,7 +303,7 @@ func TestComposeExporterShutdown(t *testing.T) {
 				require.NoError(t, p.wait(t), readComposeFile(t, p.logs))
 			}
 			require.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
-			require.NoDirExists(t, filepath.Join(dir, "exporter-state"))
+			require.NoFileExists(t, filepath.Join(dir, "exporter-state", "state.sqlite"))
 		})
 	}
 }

@@ -246,6 +246,18 @@ func writeGitHubStream(ctx context.Context, tx *sql.Tx, repository, scope string
 	return err
 }
 
+func (s githubStore) scopeItem(repository, scope, key string) (githubRecord, error) {
+	var item githubRecord
+	var updated int64
+	err := s.db.QueryRowContext(s.ctx, `SELECT version, updated_at, data FROM github_snapshots
+		WHERE repository = ? AND scope = ? AND object_key = ?`, repository, scope, key).Scan(&item.Version, &updated, &item.Data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return githubRecord{}, nil
+	}
+	item.UpdatedAt = githubTimeFromValue(updated)
+	return item, err
+}
+
 func (s githubStore) scopeItems(repository, scope string) (map[string]githubRecord, error) {
 	rows, err := s.db.QueryContext(s.ctx, `SELECT object_key, version, updated_at, data FROM github_snapshots
 		WHERE repository = ? AND scope = ?`, repository, scope)
