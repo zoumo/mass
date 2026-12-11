@@ -1,0 +1,42 @@
+go.mod
+  h_23989114018fcb 24
+go.sum
+  h_23989114018fcb 154-155
+massd/pkg/runtime/agentrelay/interactions.go
+  h_23989114018fcb 24-25,32-44,77-103,165-171
+massd/pkg/runtime/agentrelay/interactions_test.go
+  h_23989114018fcb 70-160
+massd/pkg/runtime/agentrelay/relay.go
+  h_23989114018fcb 301-302,304-305
+massd/pkg/runtime/claude/driver.go
+  h_23989114018fcb 33-34,473,535-543
+massd/pkg/runtime/claude/pending_interactions_test.go
+  h_23989114018fcb 1-93
+massd/pkg/runtime/codex/driver.go
+  h_23989114018fcb 30-31,135,748
+massd/pkg/runtime/codex/pending_interactions_test.go
+  h_23989114018fcb 1-88
+massd/pkg/runtime/errors.go
+  h_23989114018fcb 10-11
+massd/pkg/runtime/runtime.go
+  h_23989114018fcb 193-198
+massd/pkg/service/chat_subscription_test.go
+  h_23989114018fcb 5,17,163-170,194,199-417
+massd/pkg/service/subscription.go
+  h_23989114018fcb 4,7-8,17-18,49-50,57,63,66-72,96-97,99,103,110-111,113-116,122-130,133-134,138-149
+massd/pkg/transport/rpc_subscriptions_test.go
+  h_23989114018fcb 344-355
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  h_23989114018fcb 10,215-247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "40a6d91c589e4e5d319c0d422f12ed6c6b1d16dd",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
