@@ -36,6 +36,7 @@ type ClientInfo struct {
 type Options struct {
 	WriteTimeout              time.Duration
 	SubscriptionQueueCapacity int
+	ChatSubscriptionQueueWait time.Duration
 }
 
 // StreamConnector opens a new in-process stream for each independent RPC connection.
@@ -49,6 +50,7 @@ type Client struct {
 	connect                   StreamConnector
 	writeTimeout              time.Duration
 	subscriptionQueueCapacity int
+	chatSubscriptionQueueWait time.Duration
 
 	initMu sync.Mutex
 
@@ -108,9 +110,13 @@ func newClient(opts Options) (*Client, error) {
 	if opts.SubscriptionQueueCapacity <= 0 {
 		return nil, errors.New("client subscription queue capacity must be positive")
 	}
+	if opts.ChatSubscriptionQueueWait < 0 {
+		return nil, errors.New("client chat subscription queue wait cannot be negative")
+	}
 	return &Client{
 		writeTimeout:              opts.WriteTimeout,
 		subscriptionQueueCapacity: opts.SubscriptionQueueCapacity,
+		chatSubscriptionQueueWait: opts.ChatSubscriptionQueueWait,
 		observations:              map[*Subscription]struct{}{},
 	}, nil
 }

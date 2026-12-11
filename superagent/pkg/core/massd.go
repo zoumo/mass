@@ -89,7 +89,11 @@ func startEmbeddedMassd(ctx context.Context, dataDir string, options TelemetryOp
 }
 
 func (s *Server) massClient() (*client.Client, error) {
-	options := client.Options{WriteTimeout: 5 * time.Second, SubscriptionQueueCapacity: 32}
+	options := client.Options{
+		WriteTimeout:              5 * time.Second,
+		SubscriptionQueueCapacity: 32,
+		ChatSubscriptionQueueWait: 5 * time.Second,
+	}
 	if s.embeddedMassd != nil {
 		return client.NewInProcess(s.embeddedMassd.Handler().Connect, options)
 	}

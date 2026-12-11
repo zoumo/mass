@@ -25,6 +25,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/service"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
@@ -245,6 +246,255 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), lateRequest))
 	var frameAfterChange frame
 	require.ErrorIs(t, stream.Decode(&frameAfterChange), io.EOF, "the changed binding must close before forwarding the request")
+}
+
+func TestCurrentSessionChatReissuesPendingBurstDuringStartup(t *testing.T) {
+	checkSessionChatStartup(t, sessionChatStartupScenario{pending: true})
+}
+
+func TestCurrentSessionChatDeliversRealtimeBurstDuringStartup(t *testing.T) {
+	checkSessionChatStartup(t, sessionChatStartupScenario{})
+}
+
+func TestCurrentSessionChatRejectsBindingChangedDuringStartup(t *testing.T) {
+	checkSessionChatStartup(t, sessionChatStartupScenario{changeBinding: true})
+}
+
+type sessionChatStartupScenario struct {
+	pending       bool
+	changeBinding bool
+}
+
+func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) {
+	t.Helper()
+	boundary := corefixture.NewRouteBoundary(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	gate := &sessionChatStartupGate{
+		API: boundary.Svc, entered: make(chan struct{}), release: make(chan struct{}), done: ctx.Done(),
+	}
+	transportServer, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "chat-startup-boundary"})
+	require.NoError(t, err)
+	server := httptest.NewServer(transportServer)
+	t.Cleanup(func() {
+		transportServer.Shutdown()
+		server.Close()
+	})
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc"
+	lastEventID := uuid.NewString()
+	lastDelivered := make(chan struct{}, 1)
+	proxy := corefixture.ObserveRPCNotifications(t, endpoint, func(method string, params json.RawMessage) {
+		if method != "session.event" {
+			return
+		}
+		var notification struct {
+			Event struct{ EventID string }
+		}
+		if json.Unmarshal(params, &notification) == nil && notification.Event.EventID == lastEventID {
+			select {
+			case lastDelivered <- struct{}{}:
+			default:
+			}
+		}
+	})
+	fixture, _ := corefixture.EventFixture(t, proxy)
+	process := fixture.Start()
+	router := corefixture.WaitBinding(t, process, "router", "", "ready")
+	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-startup", "chat-startup"))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-startup", []string{message.MessageID}, fixture.Dir))
+	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
+	gate.target.Store(&binding.SessionID)
+
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[binding.SessionID]
+	boundary.Driver.Mu.Unlock()
+	const burst = 33
+	wait, finish := context.WithTimeout(ctx, 5*time.Second)
+	defer finish()
+	want := make([]events.SessionEvent, 0, burst)
+	for index := range burst {
+		id := fmt.Sprintf("startup-event-%d", index)
+		eventID := uuid.NewString()
+		if index == burst-1 {
+			eventID = lastEventID
+		}
+		var payload events.Payload = events.MessageChunk{
+			MessageID: id, Content: []events.ContentBlock{events.Text("during startup")},
+		}
+		if scenario.pending {
+			payload = events.InteractionRequested{
+				Interaction: events.InteractionRef(id), Request: events.InteractionRequest{
+					Kind: events.InteractionPermission,
+					Options: []events.PermissionOption{{
+						OptionID: "allow", Name: "Allow", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce,
+					}},
+				},
+			}
+		}
+		event, err := events.NewEvent(events.EventBase{
+			EventID: eventID, ItemID: id, Time: time.Now().UTC(),
+			Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
+		}, payload, source)
+		require.NoError(t, err)
+		want = append(want, event)
+	}
+	if scenario.pending {
+		ordinary, err := client.New(endpoint, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: burst})
+		require.NoError(t, err)
+		defer ordinary.Close()
+		observer, err := ordinary.Subscribe(wait, resource.SessionRef{SessionID: binding.SessionID})
+		require.NoError(t, err)
+		for _, event := range want {
+			require.NoError(t, boundary.Driver.RequestInteraction(wait, event))
+			seen, err := observer.Next(wait)
+			require.NoError(t, err)
+			require.Equal(t, event.EventID, seen.EventID)
+		}
+		require.NoError(t, observer.Close())
+	}
+
+	path := "/apis/core/v1/session-bindings/" + binding.ID + "/chat/live"
+	request, err := http.NewRequestWithContext(wait, http.MethodGet, process.Endpoint+path, http.NoBody)
+	require.NoError(t, err)
+	type chatResponse struct {
+		response *http.Response
+		err      error
+	}
+	httpResult := make(chan chatResponse)
+	requestDone := make(chan struct{})
+	go func() {
+		defer close(requestDone)
+		response, err := http.DefaultClient.Do(request)
+		select {
+		case httpResult <- chatResponse{response: response, err: err}:
+		case <-wait.Done():
+			if response != nil {
+				_ = response.Body.Close()
+			}
+		}
+	}()
+	defer func() {
+		finish()
+		<-requestDone
+	}()
+	select {
+	case <-gate.entered:
+	case <-wait.Done():
+		t.Fatal("Core did not reach the post-subscribe state check")
+	}
+	if !scenario.pending {
+		for _, event := range want {
+			require.NoError(t, boundary.Driver.Pipe.Send(wait, event))
+		}
+	}
+	select {
+	case <-lastDelivered:
+	case <-wait.Done():
+		t.Fatal("peer did not forward the full burst before the state check was released")
+	}
+	if scenario.changeBinding {
+		db, err := sql.Open("sqlite", filepath.Join(fixture.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
+		require.NoError(t, err)
+		defer db.Close()
+		update, err := db.ExecContext(wait, `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','replacement-uid') WHERE id=?`, binding.ID)
+		require.NoError(t, err)
+		rows, err := update.RowsAffected()
+		require.NoError(t, err)
+		require.EqualValues(t, 1, rows)
+	}
+	timer := time.NewTimer(100 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		close(gate.release)
+	case <-wait.Done():
+		t.Fatal("state check exceeded the test deadline")
+	}
+	var result chatResponse
+	select {
+	case result = <-httpResult:
+	case <-wait.Done():
+		t.Fatal("Core did not finish the chat startup")
+	}
+	require.NoError(t, result.err)
+	response := result.response
+	defer response.Body.Close()
+	if scenario.changeBinding {
+		body, err := io.ReadAll(response.Body)
+		require.NoError(t, err)
+		errorCode(t, response.StatusCode, body, http.StatusConflict, "conflict")
+		require.NotContains(t, response.Header.Get("Content-Type"), "application/x-ndjson")
+		require.NotContains(t, string(body), want[0].EventID)
+		require.NotContains(t, string(body), `"kind":"connected"`)
+		sub := gate.subscription.Load()
+		require.NotNil(t, sub)
+		select {
+		case _, open := <-sub.Events():
+			require.False(t, open, "Core must release the subscription for the changed binding")
+		case <-wait.Done():
+			t.Fatal("Core did not release the rejected chat subscription")
+		}
+		require.NoError(t, sub.Err())
+		return
+	}
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	stream := json.NewDecoder(response.Body)
+	type frame struct {
+		Kind  string
+		Event events.SessionEvent
+	}
+	var first frame
+	require.NoError(t, stream.Decode(&first))
+	require.Equal(t, "connected", first.Kind)
+	for index, expected := range want {
+		var next frame
+		require.NoError(t, stream.Decode(&next), "startup event %d of %d", index+1, len(want))
+		require.Equal(t, "event", next.Kind)
+		require.Equal(t, expected.EventID, next.Event.EventID)
+		require.Equal(t, expected.Payload(), next.Event.Payload())
+	}
+	markerBase := want[0].EventBase
+	markerBase.EventID = uuid.NewString()
+	marker, err := events.NewEvent(markerBase, events.MessageChunk{
+		MessageID: "marker", Content: []events.ContentBlock{events.Text("after startup")},
+	}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(wait, marker))
+	var next frame
+	require.NoError(t, stream.Decode(&next))
+	require.Equal(t, "event", next.Kind)
+	require.Equal(t, marker.EventID, next.Event.EventID)
+}
+
+type sessionChatStartupGate struct {
+	transport.API
+	target       atomic.Pointer[string]
+	subscription atomic.Pointer[service.ChatSubscription]
+	armed        atomic.Bool
+	entered      chan struct{}
+	release      chan struct{}
+	done         <-chan struct{}
+}
+
+func (gate *sessionChatStartupGate) SubscribeChatEvents(ref resource.SessionRef) (*service.ChatSubscription, error) {
+	sub, err := gate.API.SubscribeChatEvents(ref)
+	if target := gate.target.Load(); err == nil && target != nil && ref.SessionID == *target {
+		gate.subscription.Store(sub)
+		gate.armed.Store(true)
+	}
+	return sub, err
+}
+
+func (gate *sessionChatStartupGate) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if target := gate.target.Load(); target != nil && ref.SessionID == *target && gate.armed.CompareAndSwap(true, false) {
+		close(gate.entered)
+		select {
+		case <-gate.release:
+		case <-gate.done:
+		}
+	}
+	return gate.API.GetSession(ref)
 }
 
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {

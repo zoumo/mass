@@ -390,6 +390,16 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 // runs exactly once per forwarded call and may block.
 func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string)) string {
 	t.Helper()
+	return controlRPC(t, upstream, fail, before, nil)
+}
+
+func ObserveRPCNotifications(t *testing.T, upstream string, observed func(string, json.RawMessage)) string {
+	t.Helper()
+	return controlRPC(t, upstream, nil, nil, observed)
+}
+
+func controlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string), observed func(string, json.RawMessage)) string {
+	t.Helper()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
 		if p := r.Header.Get("Sec-WebSocket-Protocol"); p != "" {
@@ -477,6 +487,15 @@ func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string
 			}
 			if writeDown(kind, data) != nil {
 				break
+			}
+			if observed != nil {
+				var notification struct {
+					Method string
+					Params json.RawMessage
+				}
+				if json.Unmarshal(data, &notification) == nil && notification.Method != "" {
+					observed(notification.Method, notification.Params)
+				}
 			}
 		}
 		_ = down.Close()
