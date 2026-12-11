@@ -1,0 +1,18 @@
+massd/pkg/client/websocket_session_test.go
+  h_23989114018fcb 147-159,181
+massd/pkg/client/websocket_subscription_test.go
+  h_23989114018fcb 439-497
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  h_23989114018fcb 252-269,316,321-333,337,341-354,356-364,366-367,369,371-373,378,381-388,390-440,452,472-477,483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67fed31e07e24a9b81a312c349d275bdd0485bd7",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
