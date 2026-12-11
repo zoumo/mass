@@ -1,0 +1,43 @@
+go.mod
+  s_14d47b71493288::t_a1859b766de7a9 24
+go.sum
+  s_14d47b71493288::t_ad9e0c6b2940ab 154-155
+internal/recordingtest/behavior_artifact.go
+  s_14d47b71493288::t_8c08d7ce0870af 497-499
+internal/recordingtest/behavior_native.go
+  s_14d47b71493288::t_a26c7a10564e52 99-101,127-133,136-138,153-159,206-211,297-309
+internal/recordingtest/cmd/replaypeer/native.go
+  s_14d47b71493288::t_06408bf466c0da 21,25
+internal/recordingtest/codex.go
+  s_14d47b71493288::t_0bd5e01cbbd4ba 24,877-879
+internal/recordingtest/diagnosis_test.go
+  s_14d47b71493288::t_b182aa600d6df5 15,76
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_14d47b71493288::t_6e7f5042ed302d 44-46,48-51,87,183,189,191-196,198-199,205,210,215-218
+massd/tests/testdata/integration/clipeer/clipeer.go
+  s_14d47b71493288::t_26d9c367170cfc 73-85
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_14d47b71493288::t_2ff4c84fc60397 139-141
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_14d47b71493288::t_f8a6c348ae4d61 5,13,185,187,191-199,201-203,214-215,223,234-235,237-240,248
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_14d47b71493288::t_c75b40519cb448 7,20,45,58-62
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_14d47b71493288::t_1491e2472dd659 430
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9d086fe65906db5ed3a4507e28f2aabc6222b5b0",
+  "prompts": {},
+  "sessions": {
+    "s_14d47b71493288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26418-0d27-79a0-9cbf-208ed5c75c29",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
