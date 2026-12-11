@@ -96,6 +96,9 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 	claudeInterrupted := false
 	claudeInitRequests := 0
 	var claudeSnapshot any
+	var claudeMCPRequestID string
+	var claudeMCPConfig map[string]any
+	claudeMCPApplied := false
 	var starts, resumes []map[string]any
 	threadRequests := make(map[string]string)
 	threadReplies := make(map[string]map[string]any)
@@ -121,8 +124,18 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 				SessionID string `json:"session_id"`
 				Model     string `json:"model"`
 				Cwd       string `json:"cwd"`
+				Response  struct {
+					RequestID string `json:"request_id"`
+					Subtype   string `json:"subtype"`
+					Result    struct {
+						MCPServersApplied bool `json:"mcp_servers_applied"`
+					} `json:"response"`
+				} `json:"response"`
 			}
 			require.NoError(t, json.Unmarshal(raw, &event))
+			if claudeMCPRequestID != "" && event.Type == "control_response" && event.Response.RequestID == claudeMCPRequestID {
+				claudeMCPApplied = event.Response.Subtype == "success" && event.Response.Result.MCPServersApplied
+			}
 			if event.Type == "result" {
 				claudeResults++
 			}
@@ -137,12 +150,13 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			return
 		}
 		var wire struct {
-			ID      any            `json:"id"`
-			Type    string         `json:"type"`
-			Method  string         `json:"method"`
-			Params  map[string]any `json:"params"`
-			Request map[string]any `json:"request"`
-			Result  map[string]any `json:"result"`
+			ID        any            `json:"id"`
+			Type      string         `json:"type"`
+			Method    string         `json:"method"`
+			Params    map[string]any `json:"params"`
+			RequestID string         `json:"request_id"`
+			Request   map[string]any `json:"request"`
+			Result    map[string]any `json:"result"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &wire))
 		if direction == "s2c" && plan.Provider == "codex" {
@@ -189,6 +203,12 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 		if plan.Provider == "claude" && wire.Request["subtype"] == "initialize" {
 			claudeInitRequests++
 			claudeSnapshot = wire.Request["systemPromptSnapshot"]
+			if plan.MCP != nil {
+				claudeMCPConfig = object(object(wire.Request, "mcpServers"), plan.MCP.Name)
+				if claudeMCPConfig != nil {
+					claudeMCPRequestID = wire.RequestID
+				}
+			}
 		}
 		switch wire.Method {
 		case "thread/start":
@@ -274,9 +294,19 @@ func verifyBehaviorNative(t *testing.T, material, startupPath string, index beha
 			}
 		}
 		if plan.MCP != nil {
-			require.Equal(t, string(plan.MCP.Type), startup["mcp.type"])
-			require.Equal(t, plan.MCP.URL, startup["mcp.url"])
-			require.Equal(t, plan.MCP.Command, startup["mcp.command"])
+			if claudeMCPConfig == nil {
+				// Historical captures recorded MCP declarations in the launcher evidence.
+				require.Equal(t, string(plan.MCP.Type), startup["mcp.type"])
+				require.Equal(t, plan.MCP.URL, startup["mcp.url"])
+				require.Equal(t, plan.MCP.Command, startup["mcp.command"])
+			} else {
+				require.True(t, claudeMCPApplied, "Claude initialize must acknowledge external MCP")
+				require.Equal(t, string(plan.MCP.Type), claudeMCPConfig["type"])
+				url, _ := claudeMCPConfig["url"].(string)
+				command, _ := claudeMCPConfig["command"].(string)
+				require.Equal(t, plan.MCP.URL, url)
+				require.Equal(t, plan.MCP.Command, command)
+			}
 		}
 		return
 	}

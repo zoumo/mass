@@ -136,6 +136,9 @@ func main() {
 				}
 				subtype := r["subtype"].(string)
 				reply := clipeer.StartupReply(subtype, v["request_id"])
+				if subtype == "initialize" && os.Getenv("CLAUDE_WIRE_PEER") != "" {
+					reply = clipeer.MCPInitializeReply(v["request_id"])
+				}
 				send(reply)
 				if r["subtype"] == "initialize" && !(resumed && mode == "hold-init") {
 					init()
