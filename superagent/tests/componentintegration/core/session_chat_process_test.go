@@ -25,6 +25,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/service"
 	massstore "github.com/zoumo/mass/massd/pkg/store"
 	"github.com/zoumo/mass/massd/pkg/transport"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
@@ -245,6 +246,178 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), lateRequest))
 	var frameAfterChange frame
 	require.ErrorIs(t, stream.Decode(&frameAfterChange), io.EOF, "the changed binding must close before forwarding the request")
+}
+
+func TestCurrentSessionChatReissuesPendingBurstDuringStartup(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	gate := &sessionChatStartupGate{
+		API: boundary.Svc, entered: make(chan struct{}), release: make(chan struct{}), done: ctx.Done(),
+	}
+	transportServer, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "chat-startup-boundary"})
+	require.NoError(t, err)
+	server := httptest.NewServer(transportServer)
+	t.Cleanup(func() {
+		transportServer.Shutdown()
+		server.Close()
+	})
+	endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc"
+	lastEventID := uuid.NewString()
+	lastDelivered := make(chan struct{}, 1)
+	proxy := corefixture.ObserveRPCNotifications(t, endpoint, func(method string, params json.RawMessage) {
+		if method != "session.event" {
+			return
+		}
+		var notification struct {
+			Event struct{ EventID string }
+		}
+		if json.Unmarshal(params, &notification) == nil && notification.Event.EventID == lastEventID {
+			select {
+			case lastDelivered <- struct{}{}:
+			default:
+			}
+		}
+	})
+	fixture, _ := corefixture.EventFixture(t, proxy)
+	process := fixture.Start()
+	router := corefixture.WaitBinding(t, process, "router", "", "ready")
+	message := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.ConversationInput("chat-startup", "chat-startup"))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, fixture, router), corefixture.NewRoute("chat-startup", []string{message.MessageID}, fixture.Dir))
+	binding := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
+	gate.target.Store(&binding.SessionID)
+
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[binding.SessionID]
+	boundary.Driver.Mu.Unlock()
+	const burst = 33
+	ordinary, err := client.New(endpoint, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: burst})
+	require.NoError(t, err)
+	defer ordinary.Close()
+	observer, err := ordinary.Subscribe(ctx, resource.SessionRef{SessionID: binding.SessionID})
+	require.NoError(t, err)
+
+	wait, finish := context.WithTimeout(ctx, 5*time.Second)
+	defer finish()
+	want := make([]events.SessionEvent, 0, burst)
+	for index := range burst {
+		id := fmt.Sprintf("initial-approval-%d", index)
+		eventID := uuid.NewString()
+		if index == burst-1 {
+			eventID = lastEventID
+		}
+		event, err := events.NewEvent(events.EventBase{
+			EventID: eventID, ItemID: id, Time: time.Now().UTC(),
+			Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
+		}, events.InteractionRequested{
+			Interaction: events.InteractionRef(id), Request: events.InteractionRequest{
+				Kind: events.InteractionPermission,
+				Options: []events.PermissionOption{{
+					OptionID: "allow", Name: "Allow", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce,
+				}},
+			},
+		}, source)
+		require.NoError(t, err)
+		require.NoError(t, boundary.Driver.RequestInteraction(wait, event))
+		seen, err := observer.Next(wait)
+		require.NoError(t, err)
+		require.Equal(t, event.EventID, seen.EventID)
+		want = append(want, event)
+	}
+	require.NoError(t, observer.Close())
+
+	gateReleased := make(chan struct{})
+	go func() {
+		defer close(gateReleased)
+		select {
+		case <-gate.entered:
+		case <-wait.Done():
+			return
+		}
+		select {
+		case <-lastDelivered:
+		case <-wait.Done():
+			return
+		}
+		timer := time.NewTimer(100 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			close(gate.release)
+		case <-wait.Done():
+		}
+	}()
+	defer func() {
+		finish()
+		<-gateReleased
+	}()
+	path := "/apis/core/v1/session-bindings/" + binding.ID + "/chat/live"
+	request, err := http.NewRequestWithContext(wait, http.MethodGet, process.Endpoint+path, http.NoBody)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	select {
+	case <-gate.release:
+	default:
+		t.Fatal("chat started before the post-subscribe state read was released")
+	}
+
+	stream := json.NewDecoder(response.Body)
+	type frame struct {
+		Kind  string
+		Event events.SessionEvent
+	}
+	var first frame
+	require.NoError(t, stream.Decode(&first))
+	require.Equal(t, "connected", first.Kind)
+	for index, expected := range want {
+		var next frame
+		require.NoError(t, stream.Decode(&next), "pending event %d of %d", index+1, len(want))
+		require.Equal(t, "event", next.Kind)
+		require.Equal(t, expected.EventID, next.Event.EventID)
+		require.Equal(t, expected.Payload(), next.Event.Payload())
+	}
+	markerBase := want[0].EventBase
+	markerBase.EventID = uuid.NewString()
+	marker, err := events.NewEvent(markerBase, events.MessageChunk{
+		MessageID: "marker", Content: []events.ContentBlock{events.Text("after startup")},
+	}, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.Pipe.Send(wait, marker))
+	var next frame
+	require.NoError(t, stream.Decode(&next))
+	require.Equal(t, "event", next.Kind)
+	require.Equal(t, marker.EventID, next.Event.EventID)
+}
+
+type sessionChatStartupGate struct {
+	transport.API
+	target  atomic.Pointer[string]
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+	done    <-chan struct{}
+}
+
+func (gate *sessionChatStartupGate) SubscribeChatEvents(ref resource.SessionRef) (*service.ChatSubscription, error) {
+	sub, err := gate.API.SubscribeChatEvents(ref)
+	if target := gate.target.Load(); err == nil && target != nil && ref.SessionID == *target {
+		gate.armed.Store(true)
+	}
+	return sub, err
+}
+
+func (gate *sessionChatStartupGate) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	if target := gate.target.Load(); target != nil && ref.SessionID == *target && gate.armed.CompareAndSwap(true, false) {
+		close(gate.entered)
+		select {
+		case <-gate.release:
+		case <-gate.done:
+		}
+	}
+	return gate.API.GetSession(ref)
 }
 
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {

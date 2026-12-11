@@ -128,20 +128,28 @@ func nextClientSubscription(t *testing.T, subscription *client.Subscription) eve
 
 func TestClientChatSubscriptionCompatibility(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		firstCode int64
-		retry     bool
-		lastCode  int64
+		name       string
+		firstCode  int64
+		retry      bool
+		lastCode   int64
+		closeEarly bool
 	}{
 		{name: "current server"},
 		{name: "legacy server", firstCode: rpc2.CodeInvalidParams, retry: true},
 		{name: "retry rejected", firstCode: rpc2.CodeInvalidParams, retry: true, lastCode: rpc2.CodeInvalidParams},
 		{name: "other RPC error", firstCode: rpc2.CodeMethodNotFound, lastCode: rpc2.CodeMethodNotFound},
+		{name: "close before consuming", closeEarly: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			live := clientSubscriptionEvent(t, "live event")
-			eventJSON, err := json.Marshal(live)
-			require.NoError(t, err)
+			live := []events.SessionEvent{clientSubscriptionEvent(t, "first event"), clientSubscriptionEvent(t, "second event")}
+			notifications := make([][]byte, 0, len(live))
+			for _, event := range live {
+				eventJSON, err := json.Marshal(event)
+				require.NoError(t, err)
+				notifications = append(notifications, fmt.Appendf(nil,
+					`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
+			}
+			sent := make(chan struct{})
 			requests := make(chan []rpc2.Request, 1)
 			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
@@ -172,23 +180,47 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 					return
 				}
 				if tc.lastCode == 0 {
-					_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
-						`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
+					for _, notification := range notifications {
+						if conn.WriteMessage(websocket.TextMessage, notification) != nil {
+							return
+						}
+					}
+					close(sent)
 				}
 				// Keep the connection alive and record any unexpected attempt before close.
 				reply(subscribed)
 			})
-			c := newTestClient(t, websocketURL(server), "")
+			c, err := client.New(websocketURL(server), "", client.Options{
+				WriteTimeout: time.Second, SubscriptionQueueCapacity: 1, ChatSubscriptionQueueWait: time.Minute,
+			})
+			require.NoError(t, err)
 			defer func() { require.NoError(t, c.Close()) }()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			sub, err := c.SubscribeChat(ctx, resource.SessionRef{SessionID: "observed"})
 			if tc.lastCode == 0 {
 				require.NoError(t, err)
-				observed, err := sub.Next(ctx)
-				require.NoError(t, err)
-				require.Equal(t, live.EventID, observed.EventID)
-				require.NoError(t, sub.Close())
+				select {
+				case <-sent:
+				case <-ctx.Done():
+					t.Fatal("WebSocket peer did not send both events")
+				}
+				if !tc.closeEarly {
+					for _, expected := range live {
+						observed, err := sub.Next(ctx)
+						require.NoError(t, err)
+						require.Equal(t, expected.EventID, observed.EventID)
+					}
+				}
+				closed := make(chan error, 1)
+				go func() { closed <- sub.Close() }()
+				select {
+				case err := <-closed:
+					require.NoError(t, err)
+				case <-ctx.Done():
+					t.Fatal("closing the subscription waited for the queue")
+				}
+				require.ErrorIs(t, sub.Err(), io.EOF)
 			} else {
 				var rpcErr *rpcwire.RPCError
 				require.ErrorAs(t, err, &rpcErr)
