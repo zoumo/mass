@@ -1,0 +1,16 @@
+massd/pkg/client/websocket_subscription.go
+  h_23989114018fcb 115-121
+massd/pkg/client/websocket_subscription_test.go
+  h_23989114018fcb 17,22,129-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f57a67b0596e84fb8702c8ed62b3ada72c77a98",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
