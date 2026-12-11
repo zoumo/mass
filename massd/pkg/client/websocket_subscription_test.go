@@ -436,3 +436,62 @@ func TestInProcessSlowSubscriptionDoesNotCloseOtherConnections(t *testing.T) {
 	require.NoError(t, fast.Close())
 	require.NoError(t, c.GetSession(t.Context(), ref, &found))
 }
+
+func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *testing.T) {
+	svc, _, _ := newTypedSessionService(t)
+	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
+	require.NoError(t, err)
+	t.Cleanup(endpoint.Shutdown)
+	const queueWait = 500 * time.Millisecond
+	c, err := client.NewInProcess(endpoint.Connect, client.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: 1, ChatSubscriptionQueueWait: queueWait,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var session resource.Session
+	require.NoError(t, c.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "observed"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	}, &session))
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	slow, err := c.SubscribeChat(ctx, ref)
+	require.NoError(t, err)
+	fast, err := c.SubscribeChat(ctx, ref)
+	require.NoError(t, err)
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	publish := func(text string) string {
+		t.Helper()
+		id := uuid.NewString()
+		event, err := events.NewEvent(events.EventBase{
+			EventID: id, ItemID: id, Time: time.Now().UTC(),
+			Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: ref.SessionID,
+		}, events.MessageChunk{MessageID: id, Content: []events.ContentBlock{events.Text(text)}}, events.Source{})
+		require.NoError(t, err)
+		require.NoError(t, broadcast.Publish(event))
+		return id
+	}
+	first := publish("first event fills the slow queue")
+	require.Equal(t, first, nextClientSubscription(t, fast).EventID)
+	filled := time.Now()
+	second := publish("second event waits for space")
+	require.Equal(t, second, nextClientSubscription(t, fast).EventID)
+	var found resource.Session
+	require.NoError(t, c.GetSession(ctx, ref, &found))
+	require.Equal(t, ref.SessionID, found.Status.SessionID)
+
+	require.Eventually(t, func() bool { return slow.Err() != nil }, 5*time.Second, 5*time.Millisecond)
+	require.GreaterOrEqual(t, time.Since(filled), queueWait)
+	require.Equal(t, first, nextClientSubscription(t, slow).EventID)
+	_, err = slow.Next(ctx)
+	var operation *runtime.OperationError
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "resource_exhausted", operation.Code)
+	require.Equal(t, "slow_subscriber", operation.Reason)
+	third := publish("healthy observer continues after timeout")
+	require.Equal(t, third, nextClientSubscription(t, fast).EventID)
+	require.NoError(t, c.GetSession(ctx, ref, &found))
+	require.Equal(t, session.Status.State, found.Status.State)
+}
