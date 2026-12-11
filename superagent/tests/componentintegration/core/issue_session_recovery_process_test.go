@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
@@ -542,15 +543,29 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 
 			recovery := peer.next(t, "turn/start")
 			require.Equal(t, ready.SessionID, recovery.session)
-			events := decodeInternalBatch(t, recovery)
-			require.Len(t, events, 1)
-			require.Equal(t, "binding_recovered", events[0].Kind)
+			batch := decodeInternalBatch(t, recovery)
+			require.Len(t, batch, 1)
+			require.Equal(t, "binding_recovered", batch[0].Kind)
 			require.NotContains(t, recovery.text, oldInput)
-			recovery.accept()
-			require.NotEmpty(t, waitInternalEvent(t, f, events[0].ID, "sent").SentAt)
+			const recoveryWorkID = "binding-recovered"
+			recovery.answer <- nativeSubmitAnswer{workID: recoveryWorkID}
+			require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
 			recorded := corefixture.WorkEvents(t, p, "binding_recovered")
 			require.Len(t, recorded, 1)
 			require.Contains(t, string(recorded[0].Body), original.ID)
+
+			newRef := resource.SessionRef{SessionID: ready.SessionID}
+			waitNewSessionState := func(state events.SessionState) {
+				t.Helper()
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					var session resource.Session
+					assert.NoError(collect, mass.GetSession(t.Context(), newRef, &session))
+					assert.Equal(collect, state, session.Status.State)
+				}, 5*time.Second, 25*time.Millisecond)
+			}
+			waitNewSessionState(events.Running)
+			recovery.end(recoveryWorkID)
+			waitNewSessionState(events.Idle)
 
 			status, history := corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/session-bindings/"+ready.ID+"/chat/history", "", nil)
 			require.Equal(t, http.StatusOK, status, string(history))
@@ -563,7 +578,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			require.Empty(t, oldSession.Status.Reason, "a conditional close proves settlement, not an owner release")
 			require.Equal(t, original.SessionUID, oldSession.Metadata.UID)
 			require.Equal(t, oldSession.Metadata.ResourceVersion, old.Close.ResourceVersion)
-			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: ready.SessionID}, &newSession))
+			require.NoError(t, mass.GetSession(t.Context(), newRef, &newSession))
 			require.Equal(t, "idle", string(newSession.Status.State))
 			require.NotEqual(t, oldSession.Metadata.UID, newSession.Metadata.UID)
 
