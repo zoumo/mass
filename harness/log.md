@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-11
+
+- **v0.3.22** [Session 交互事件](modules/runtime/interactions.md#状态与交付)、[Service 模块设计](modules/service/design.md#查询与订阅)、[JSON-RPC 业务协议](bindings/jsonrpc.md#建立)与 [Events 模块设计](modules/events/design.md#语言无关的接口表达)同步当前附着的待答交互补发合同：新增可选 `PendingInteractionDriver` 与 `SessionService.subscribeChatEvents`（仅接受 `sessionId`），为 `session.subscribe` 增加可选 `pendingInteractions` 布尔参数，先返回订阅成功响应再补发当前运行仍可回答的原 `session.interaction_requested` 并按运行与交互 ID 去重；进程内控制订阅可在同一单队列 Broadcast 上保留不透明内部来源令牌。
+
 ## 2026-12-09
 
 - [Codex 共享进程退出](modules/service/design.md#停止-runtime-的协调职责)封闭该次 Runtime 的准入，结算原操作与事件。释放完成后 Runtime 为 `stopped`，原有 Session 可按需恢复。

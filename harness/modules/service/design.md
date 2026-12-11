@@ -4,8 +4,8 @@ title: Service 模块设计
 description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨运行操作编排。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-09T23:37:00+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-11T13:30:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -51,7 +51,7 @@ Driver 的私有恢复材料仍由 Runtime 内部管理，不变成 Service 与 
 
 RuntimeService 返回 Runtime 资源快照。getRuntime 和 listRuntimes 不启动 Agent。listRuntimes 按 type 和 state 取交集，按名称升序返回全部匹配资源。Session 列表和历史查询分别分页。
 
-按名称或 ID 解析目标属于 Service 模块。SessionRef 支持互斥的 {namespace, name} 与 {sessionId}；两者解析到同一持久身份和通道。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
+按名称或 ID 解析目标属于 Service 模块。普通操作与 subscribeEvents 的 SessionRef 支持互斥的 {namespace, name} 与 {sessionId}；两者解析到同一持久身份和通道。面向控制聊天补发的 subscribeChatEvents 仅接受 {sessionId}，避免同名不同 Session 误领待答交互。停止实例不删除会话，断线也不删除目录。目录读取失败必须明确失败，不能把部分列表当作全量结果。
 
 ## 查询与订阅
 
@@ -59,7 +59,7 @@ Session 列表默认跨全部 namespace 和 Runtime 返回未归档记录，包�
 
 Session 列表使用 PageRequest.after/limit 和 Page<Session>.items/next。limit 为正整数，默认 100。合同不设最大值，超出实现容量时明确报错。先筛选，再按 namespace、name 的字符串字典序升序分页。游标是排他位置，绑定有效筛选条件，允许调整 limit。翻页使用各页读取时的目录，因此归档或运行状态变化可能影响后续页。无效、条件不符或旧格式游标返回参数错误，调用者可从第一页重新查询。Session 列表和历史使用各自的游标。`archived` 作为 state 筛选值时，在查询前返回参数错误。
 
-Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 核实身份和准入后，将两种 SessionRef 解析到同一 Broadcast，调用其 subscribe。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
+Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 核实身份和准入后，将两种 SessionRef 解析到同一 Broadcast，调用其 subscribe。subscribeChatEvents 仅接受 sessionId，先在同一 Broadcast 上登记保留不透明来源令牌的实时订阅，再通过可选 `PendingInteractionDriver` 读取当前在线运行（含已完成 `loadSession` 的活跃运行）的待答请求，按当前运行与 `InteractionRef` 去重并核对资格后交付；运行在查询期间退出或替换时丢弃旧运行候选而保持订阅存活，Session 身份或 UID 改变时终止该订阅，离线或不支持查询时保留正常实时流。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
 
 ## 统一资源结构
 

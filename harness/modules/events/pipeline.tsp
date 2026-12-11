@@ -17,7 +17,8 @@ interface EventBroadcast {
 
   /** 内部创建 required=false 的队列 Handler，按加入顺序登记后才返回异步流。
    * 只有一个有界队列；Subscription 取消时通过内部句柄解除自己的登记。
-   * 不补历史，不要求 Service 组装 Handler 或队列。 */
+   * 不补历史，不要求 Service 组装 Handler 或队列。
+   * 进程内控制聊天订阅可在同一队列上选择保留不透明的内部来源令牌供 Service 去重，Broadcast 不校验该令牌。 */
   subscribe(): EventSubscription | OperationError;
 
   /** 幂等停止新发布/登记/订阅并关闭全部自有 Handler。

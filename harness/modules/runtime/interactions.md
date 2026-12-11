@@ -4,8 +4,8 @@ title: Session 交互事件
 description: 权限、结构化信息与外部流程的请求、回答和失效语义。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-01T22:58:39+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-11T13:30:00+08:00"
 sources:
 - id: permission
   resource: https://agentclientprotocol.com/protocol/v1/tool-calls
@@ -41,4 +41,6 @@ adapter 在回答已被原生端接受、请求被取消/失效或外部流程�
 
 blocking=true 的请求阻塞当前工作，Service 维护当前交互事实与准入，异步状态 handler 将可用运行观察投影为 requires_action；元数据投影失败不阻塞该通知。可以同时存在多个待决交互，Service 只维护交互标识、原运行关联及必要控制信息，不缓存消息 delta。一个交互关闭不说明其他交互关闭，也不证明工作已重新开始或结束；需依据后续工作事实进入 running/idle。
 
-两种交互事件均为实时控制通知，当前不写入 EventStore，也不携带答案内容或秘密。subscribeEvents 不补历史，晚订阅可能错过既有请求；当前未提供待决交互列表查询，不能宣称支持断线后自动恢复交互界面。未来若需要，可单独增加只读当前交互查询，不从历史重放权限动作。
+两种交互事件均为实时控制通知，当前不写入 EventStore，也不携带答案内容或秘密。普通 `subscribeEvents`、只读预览与历史查询不补发待决请求，也不从历史重放权限动作。
+
+支持只读查询的 Driver（首批为 Codex 与 Claude）实现可选 `PendingInteractionDriver`，调用 [SDK 待答交互查询](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#查询待答交互)读取当前附着内仍可回答的原 `session.interaction_requested` 事件，供显式请求补发的控制聊天订阅在建立连接时单独补发。补发不进入共享 Broadcast 或 EventStore。当用户对刚补发的请求作答而 Relay 尚未消费到同一原实时事件时，Driver 可基于 SDK 实时查询完成类型校验而不破坏重复引用的冲突检测，最终回答资格仍由当前运行与 SDK 校验。进程重启后的交互恢复仍不属于本合同范围。

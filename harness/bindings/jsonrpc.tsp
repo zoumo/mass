@@ -105,7 +105,12 @@ interface Methods {
   @parameterVisibility(Lifecycle.Create)
   `session.load`(input: SessionLoad): SessionLoadAccepted;
   `session.cancelLoad`(session: SessionRef, loadId: string): HistoryLoadStatus;
-  `session.subscribe`(session: SessionRef): Subscribed;
+  /** pendingInteractions 为 true 时仅接受 sessionId 形式的 SessionRef，
+   * 先返回订阅成功响应，再按序发送当前运行的待答交互补发事件与实时事件。 */
+  `session.subscribe`(
+    session: SessionRef,
+    pendingInteractions?: boolean,
+  ): Subscribed;
   `session.unsubscribe`(subscriptionId: string): null;
 }
 
