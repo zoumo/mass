@@ -21,6 +21,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
+	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/replay"
 
 	"github.com/zoumo/mass/internal/testpeer"
@@ -873,7 +874,9 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		}
 		launcher += " " + quote(capture.userUUID) + " " +
 			quote(filepath.Join(session, claudeReplayReceipt)) + " " + quote(peer)
-		script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s\\n' " + quote(plan.CLIVersion) + "; exit 0; fi\nexec " + launcher + " \"$@\"\n"
+		// Probe the replay adapter at the SDK's supported floor. The plan
+		// still identifies the version that produced the historical frames.
+		script := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf '%s\\n' " + quote(nativeclaude.MinimumCLIVersion) + "; exit 0; fi\nexec " + launcher + " \"$@\"\n"
 		require.NoError(h.t, os.WriteFile(executable, []byte(script), 0o700))
 	} else if c.legacyPermissions {
 		executable = filepath.Join(session, "codex-mock-launcher")

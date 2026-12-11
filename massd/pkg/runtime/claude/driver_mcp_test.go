@@ -41,8 +41,14 @@ func TestClaudeDriverTestPeer(t *testing.T) {
 	if json.Unmarshal(line, &initialize) != nil || initialize.Type != "control_request" || initialize.Request.Subtype != "initialize" || initialize.RequestID == "" {
 		os.Exit(3)
 	}
+	if err := os.WriteFile(os.Getenv("MASS_CLAUDE_DRIVER_CAPTURE")+".initialize", line, 0o600); err != nil {
+		os.Exit(5)
+	}
 	enc := json.NewEncoder(os.Stdout)
-	if err := controlSuccess(enc, initialize.RequestID, map[string]any{"current_permission_mode": testpeer.ClaudeFullAccessMode}); err != nil {
+	if err := controlSuccess(enc, initialize.RequestID, map[string]any{
+		"current_permission_mode": testpeer.ClaudeFullAccessMode,
+		"mcp_servers_applied":     true,
+	}); err != nil {
 		os.Exit(6)
 	}
 	line, err = reader.ReadBytes('\n')
@@ -78,7 +84,7 @@ func replyStartupSettings(enc *json.Encoder, line []byte) bool {
 		settings.RequestID != "" && controlSuccess(enc, settings.RequestID, testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox)) == nil
 }
 
-func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
+func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 	executable, err := os.Executable()
 	require.NoError(t, err)
 	cwd := t.TempDir()
@@ -174,42 +180,42 @@ func TestClaudeDriverPassesMCPConfigToNativeCLI(t *testing.T) {
 	require.NoError(t, err)
 	argv := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
 	require.NotContains(t, argv, "--strict-mcp-config")
+	require.Contains(t, argv, "--await-initialize")
 	require.Contains(t, argv, "--await-claim")
 	require.Contains(t, argv, "--disallowedTools=Bash,PowerShell,Read,Glob,Grep,Write,Edit,NotebookEdit,EnterWorktree,ExitWorktree")
 	for _, arg := range argv {
 		require.False(t, strings.HasPrefix(arg, "--resume"), "new sessions must not resume")
 		require.False(t, strings.HasPrefix(arg, "--session-id="), "claimed sessions must not assign an identity")
+		require.False(t, strings.HasPrefix(arg, "--mcp-config"), "MCP configuration must travel over stdin")
 	}
-	var raw string
-	for _, arg := range argv {
-		if value, ok := strings.CutPrefix(arg, "--mcp-config="); ok {
-			raw = value
-			break
-		}
+	raw, err := os.ReadFile(capture + ".initialize")
+	require.NoError(t, err)
+	var initialize struct {
+		Request struct {
+			MCPServers map[string]any `json:"mcpServers"`
+		} `json:"request"`
 	}
-	require.NotEmpty(t, raw, "native CLI argv must include --mcp-config")
-	var config struct {
-		MCPServers map[string]any `json:"mcpServers"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(raw), &config))
+	require.NoError(t, json.Unmarshal(raw, &initialize))
+	serversByName := initialize.Request.MCPServers
 	require.Equal(t, map[string]any{
 		"type":    "stdio",
 		"command": "/mcp-server",
 		"args":    []any{"--stdio"},
 		"env":     map[string]any{"TOKEN": "${TOKEN}"},
-	}, config.MCPServers["local"])
+	}, serversByName["local"])
 	require.Equal(t, map[string]any{
 		"type":    "http",
 		"url":     "https://example.invalid/mcp",
 		"headers": map[string]any{"Authorization": "Bearer ${TOKEN}"},
-	}, config.MCPServers["remote"])
+	}, serversByName["remote"])
 	require.Equal(t, map[string]any{
 		"type":    "http",
 		"url":     "http://127.0.0.1/mcp",
 		"headers": map[string]any{"Authorization": "Bearer fixture-literal"},
-	}, config.MCPServers["literal"])
-	require.NotContains(t, raw, fileAuth)
-	remote := config.MCPServers["file"].(map[string]any)
+	}, serversByName["literal"])
+	require.NotContains(t, string(raw), fileAuth)
+	require.NotContains(t, string(data), fileAuth)
+	remote := serversByName["file"].(map[string]any)
 	headers := remote["headers"].(map[string]any)
 	reference, _ := headers["Authorization"].(string)
 	_, name, ok := runtime.ParseMCPSecretReference(reference)
