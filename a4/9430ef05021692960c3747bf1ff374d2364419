@@ -1,0 +1,16 @@
+go.mod
+  h_23989114018fcb 14
+go.sum
+  h_23989114018fcb 90-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a49430ef05021692960c3747bf1ff374d2364419",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
