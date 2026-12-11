@@ -14,10 +14,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -122,6 +124,95 @@ func nextClientSubscription(t *testing.T, subscription *client.Subscription) eve
 	event, err := subscription.Next(ctx)
 	require.NoError(t, err)
 	return event
+}
+
+func TestClientChatSubscriptionCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		firstCode int64
+		retry     bool
+		lastCode  int64
+	}{
+		{name: "current server"},
+		{name: "legacy server", firstCode: rpc2.CodeInvalidParams, retry: true},
+		{name: "retry rejected", firstCode: rpc2.CodeInvalidParams, retry: true, lastCode: rpc2.CodeInvalidParams},
+		{name: "other RPC error", firstCode: rpc2.CodeMethodNotFound, lastCode: rpc2.CodeMethodNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := clientSubscriptionEvent(t, "live event")
+			eventJSON, err := json.Marshal(live)
+			require.NoError(t, err)
+			requests := make(chan []rpc2.Request, 1)
+			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				var received []rpc2.Request
+				defer func() { requests <- received }()
+				reply := func(body string) bool {
+					var req rpc2.Request
+					if err := conn.ReadJSON(&req); err != nil {
+						return false
+					}
+					received = append(received, req)
+					return conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%s,%s}`, req.ID, body)) == nil
+				}
+				if !reply(`"result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"test"}}`) {
+					return
+				}
+				subscribed := `"result":{"subscriptionId":"1"}`
+				result := func(code int64) string {
+					if code == 0 {
+						return subscribed
+					}
+					return fmt.Sprintf(`"error":{"code":%d,"message":"Rejected"}`, code)
+				}
+				if !reply(result(tc.firstCode)) {
+					return
+				}
+				if tc.retry && !reply(result(tc.lastCode)) {
+					return
+				}
+				if tc.lastCode == 0 {
+					_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
+						`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
+				}
+				// Keep the connection alive and record any unexpected attempt before close.
+				reply(subscribed)
+			})
+			c := newTestClient(t, websocketURL(server), "")
+			defer func() { require.NoError(t, c.Close()) }()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			sub, err := c.SubscribeChat(ctx, resource.SessionRef{SessionID: "observed"})
+			if tc.lastCode == 0 {
+				require.NoError(t, err)
+				observed, err := sub.Next(ctx)
+				require.NoError(t, err)
+				require.Equal(t, live.EventID, observed.EventID)
+				require.NoError(t, sub.Close())
+			} else {
+				var rpcErr *rpcwire.RPCError
+				require.ErrorAs(t, err, &rpcErr)
+				require.Equal(t, tc.lastCode, rpcErr.Code)
+			}
+			var received []rpc2.Request
+			select {
+			case received = <-requests:
+			case <-ctx.Done():
+				t.Fatal("WebSocket peer did not finish")
+			}
+			expected := []string{`{"session":{"sessionId":"observed"},"pendingInteractions":true}`}
+			if tc.retry {
+				expected = append(expected, `{"session":{"sessionId":"observed"}}`)
+			}
+			require.Len(t, received, 1+len(expected))
+			require.Equal(t, "initialize", received[0].Method)
+			for i, params := range expected {
+				require.Equal(t, "session.subscribe", received[i+1].Method)
+				require.NotNil(t, received[i+1].Params)
+				require.JSONEq(t, params, string(*received[i+1].Params))
+			}
+		})
+	}
 }
 
 func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
