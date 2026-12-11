@@ -112,7 +112,13 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, pending
 		Session             resource.SessionRef `json:"session"`
 		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
 	}{Session: ref, PendingInteractions: pending}
-	if err := conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...); err != nil {
+	err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	if rpcErr, ok := errors.AsType[*rpc2.Error](err); pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
+		// Older v1 servers reject the extra field before reserving a subscription.
+		params.PendingInteractions = false
+		err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	}
+	if err != nil {
 		err = c.callError(ctx, stream, err)
 		subscription.failSetup(err)
 		return nil, err
