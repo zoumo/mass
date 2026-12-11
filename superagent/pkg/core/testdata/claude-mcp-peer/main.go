@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -180,20 +182,28 @@ func main() {
 		return
 	}
 	native := exec.CommandContext(context.Background(), os.Getenv("CLAUDE_WIRE_PEER"), args...)
-	native.Stdin, native.Stdout, native.Stderr = os.Stdin, os.Stdout, os.Stderr
+	native.Stdout, native.Stderr = os.Stdout, os.Stderr
 	if slices.Contains(args, "--version") {
+		native.Stdin = os.Stdin
 		check(native.Run())
 		return
 	}
-	var config struct {
-		Servers map[string]mcpServer `json:"mcpServers"`
+	reader := bufio.NewReader(os.Stdin)
+	first, err := reader.ReadBytes('\n')
+	check(err)
+	var initialize struct {
+		Type    string `json:"type"`
+		Request struct {
+			Subtype string               `json:"subtype"`
+			Servers map[string]mcpServer `json:"mcpServers"`
+		} `json:"request"`
 	}
+	check(json.Unmarshal(first, &initialize))
+	expect(initialize.Type == "control_request" && initialize.Request.Subtype == "initialize", "expected Claude initialize request")
+	input := io.MultiReader(bytes.NewReader(first), reader)
 	questionsDisabled := false
 	resumed := false
 	for _, arg := range args {
-		if raw, ok := strings.CutPrefix(arg, "--mcp-config="); ok {
-			check(json.Unmarshal([]byte(raw), &config))
-		}
 		if tools, ok := strings.CutPrefix(arg, "--disallowedTools="); ok {
 			questionsDisabled = slices.Contains(strings.Split(tools, ","), "AskUserQuestion")
 		}
@@ -201,7 +211,8 @@ func main() {
 			resumed = true
 		}
 	}
-	server := config.Servers["superagent"]
+	servers := initialize.Request.Servers
+	server := servers["superagent"]
 	if server.Type != "http" || server.Headers["Authorization"] == "" {
 		check(errors.New("native HTTP MCP configuration missing"))
 	}
@@ -209,7 +220,7 @@ func main() {
 	check(err)
 	mcp := &roleMCP{server: server, client: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}}}
 	if systemDir != "" {
-		runSystemPeer(mcp, systemDir)
+		runSystemPeer(input, mcp, systemDir)
 		return
 	}
 	binding := mcp.discover()
@@ -220,7 +231,13 @@ func main() {
 	toolResult[json.RawMessage](mcp, tool, map[string]any{})
 	record, err := os.OpenFile(filepath.Join(os.Getenv("PEER_DIR"), "mcp.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	check(err)
+	stdin, err := native.StdinPipe()
+	check(err)
 	check(native.Start())
+	go func() {
+		defer stdin.Close()
+		_, _ = io.Copy(stdin, input)
+	}()
 	log := json.NewEncoder(record)
 	check(log.Encode(map[string]any{
 		"method": "opened", "nativePid": native.Process.Pid, "binding": binding,
@@ -228,7 +245,7 @@ func main() {
 		"protocolVersion": roleMCPVersion, "resumed": resumed,
 		"credentialSha256": credentialFingerprint(server.Headers),
 	}))
-	if cua, ok := config.Servers["cua-mcp"]; ok {
+	if cua, ok := servers["cua-mcp"]; ok {
 		evidence := (&roleMCP{
 			server: cua, client: &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{}},
 		}).cuaEvidence()

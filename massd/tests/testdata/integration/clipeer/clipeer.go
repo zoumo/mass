@@ -70,6 +70,19 @@ func StartupReply(subtype string, id any) map[string]any {
 	case "get_settings":
 		body = testpeer.ClaudeSettings(testpeer.ClaudeFullAccessSandbox)
 	}
+	return startupSuccess(id, body)
+}
+
+// MCPInitializeReply acknowledges initialization after the peer has adopted
+// the supplied MCP configuration.
+func MCPInitializeReply(id any) map[string]any {
+	return startupSuccess(id, map[string]any{
+		"current_permission_mode": testpeer.ClaudeFullAccessMode,
+		"mcp_servers_applied":     true,
+	})
+}
+
+func startupSuccess(id any, body map[string]any) map[string]any {
 	return map[string]any{
 		"type":     "control_response",
 		"response": map[string]any{"subtype": "success", "request_id": id, "response": body},

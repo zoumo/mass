@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 
 // The system peer receives ordinary Claude user frames and acts only on the
 // event batch handed to it by the Driver. Its trace contains no credentials.
-func runSystemPeer(mcp *roleMCP, dir string) {
+func runSystemPeer(input io.Reader, mcp *roleMCP, dir string) {
 	sessionID := uuid.NewString()
 	for _, arg := range os.Args[1:] {
 		if id, ok := strings.CutPrefix(arg, "--session-id="); ok {
@@ -41,7 +42,7 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 	state := func(value string) {
 		check(send.Encode(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": value}))
 	}
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64*1024), 512*1024)
 	script := systemScript{mcp: mcp, cwd: cwd}
 	for scanner.Scan() {
@@ -54,7 +55,11 @@ func runSystemPeer(mcp *roleMCP, dir string) {
 			}
 			subtype, _ := frame["request"].(map[string]any)["subtype"].(string)
 			if !handled {
-				reply = clipeer.StartupReply(subtype, frame["request_id"])
+				if subtype == "initialize" {
+					reply = clipeer.MCPInitializeReply(frame["request_id"])
+				} else {
+					reply = clipeer.StartupReply(subtype, frame["request_id"])
+				}
 			}
 			check(send.Encode(reply))
 			if subtype == "initialize" {
