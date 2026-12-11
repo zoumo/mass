@@ -1,0 +1,19 @@
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_6be9b293a3b48e::t_48f465bba77680 672-674,676
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c3dd3264748a0b89d747a011f05ecf13ae2d2d53",
+  "prompts": {},
+  "sessions": {
+    "s_6be9b293a3b48e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26509-30c4-7ef3-a224-cf8dbdc5094c",
+        "model": "auto/gpt-6.2-astra"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
