@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_14d47b71493288::t_7c1cb91f3ac2c5 21,546-548,550-552,557-569,581
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ada75be69e25e77d8192478167471a7f428924c",
+  "prompts": {},
+  "sessions": {
+    "s_14d47b71493288": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26418-0d27-79a0-9cbf-208ed5c75c29",
+        "model": "group/mass-issuer"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7c1cb91f3ac2c5": 3
+  }
+}
