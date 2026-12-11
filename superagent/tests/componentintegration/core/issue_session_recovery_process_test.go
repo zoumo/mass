@@ -669,11 +669,11 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	requireBindingHistory(t, p, original.ID, history)
 	recovery := peer.next(t, "turn/start")
 	require.Equal(t, ready.SessionID, recovery.session)
-	events := decodeInternalBatch(t, recovery)
-	require.Len(t, events, 1)
-	require.Equal(t, "binding_recovered", events[0].Kind)
+	batch := decodeInternalBatch(t, recovery)
+	require.Len(t, batch, 1)
+	require.Equal(t, "binding_recovered", batch[0].Kind)
 	recovery.answer <- nativeSubmitAnswer{complete: true}
-	require.NotEmpty(t, waitInternalEvent(t, f, events[0].ID, "sent").SentAt)
+	require.NotEmpty(t, waitInternalEvent(t, f, batch[0].ID, "sent").SentAt)
 	peer.quiet(t, 300*time.Millisecond)
 }
 
