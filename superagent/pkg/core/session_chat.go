@@ -153,7 +153,8 @@ func (chat chatSession) requireCurrent(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID {
+	if current.SessionID != chat.binding.SessionID || current.SessionUID != chat.binding.SessionUID ||
+		current.Namespace != chat.binding.Namespace || current.Name != chat.binding.Name {
 		return problem("conflict", "Session binding identity changed")
 	}
 	return nil
@@ -239,7 +240,7 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 		s.failSessionChat(w, err)
 		return
 	}
-	sub, err := chat.client.Subscribe(setup, chat.ref)
+	sub, err := chat.client.SubscribeChat(setup, chat.ref)
 	if err != nil {
 		s.failSessionChat(w, err)
 		return
@@ -280,8 +281,13 @@ func (s *Server) streamSessionChat(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		if err != nil || !previewEventMatches(event, chat.binding) ||
-			!s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: &event}) {
+		if err != nil || !previewEventMatches(event, chat.binding) {
+			return
+		}
+		if _, request := event.Payload().(events.InteractionRequested); request && chat.requireCurrent(ctx) != nil {
+			return
+		}
+		if !s.writeSessionFrame(ctx, w, controller, sessionChatFrame{Kind: "event", Event: &event}) {
 			return
 		}
 	}

@@ -80,6 +80,7 @@ type SessionService interface {
 	AnswerInteraction(context.Context, resource.SessionRef, string, any) (runtime.InteractionReceipt, error)
 	ListHistoryEvents(resource.SessionRef, store.HistoryQuery) (store.HistoryPage, error)
 	SubscribeEvents(resource.SessionRef) (*Subscription, error)
+	SubscribeChatEvents(resource.SessionRef) (*ChatSubscription, error)
 }
 type runBinding struct {
 	id            string
@@ -865,20 +866,30 @@ func (s *Service) EventBroadcast(ref resource.SessionRef) (*events.EventBroadcas
 }
 
 func (s *Service) SubscribeEvents(ref resource.SessionRef) (*Subscription, error) {
+	_, sub, err := s.subscribeEvents(ref, false)
+	return sub, err
+}
+
+func (s *Service) subscribeEvents(ref resource.SessionRef, chat bool) (resource.Session, *Subscription, error) {
 	r, err := s.GetSession(ref)
 	if err != nil {
-		return nil, err
+		return r, nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
-		return nil, runtime.Unavailable("service_closing")
+		return r, nil, runtime.Unavailable("service_closing")
 	}
 	owned, err := s.sessionBroadcastLocked(r)
 	if err != nil {
-		return nil, err
+		return r, nil, err
 	}
-	return owned.broadcast.Subscribe()
+	if chat {
+		sub, err := owned.broadcast.SubscribeWithSource()
+		return r, sub, err
+	}
+	sub, err := owned.broadcast.Subscribe()
+	return r, sub, err
 }
 
 func (s *Service) consume(ctx context.Context, run *runBinding, stream events.Stream, readerDone chan struct{}) {

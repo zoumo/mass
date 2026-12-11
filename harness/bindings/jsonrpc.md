@@ -11,8 +11,8 @@ sources:
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-09T02:39:53+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-11T13:30:00+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -110,7 +110,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session.history` | `{session: SessionRef, query?: HistoryQuery}` | HistoryPage |
 | `session.load` | `{input: SessionLoad}` | SessionLoadAccepted |
 | `session.cancelLoad` | `{session: SessionRef, loadId: string}` | HistoryLoadStatus |
-| `session.subscribe` | `{session: SessionRef}` | `{subscriptionId: string}` |
+| `session.subscribe` | `{session: SessionRef, pendingInteractions?: boolean}` | `{subscriptionId: string}` |
 | `session.unsubscribe` | `{subscriptionId: string}` | null |
 
 `SessionRef` 直接使用已有互斥联合：
@@ -173,11 +173,11 @@ close 仍等待现有合同规定的结算，成功返回 offline；失败或未
 
 ### 建立
 
-1. 校验连接状态并解析 SessionRef，固定持久 Session 身份。
-2. 调用同一个 Service.subscribeEvents，取得已有的有界 Subscription。
+1. 校验连接状态并解析 SessionRef，固定持久 Session 身份。`pendingInteractions` 省略或为 `false` 时走普通订阅；显式为 `true` 时走待答交互补发订阅，仅接受 `{sessionId}` 形式的 SessionRef，非布尔或 `null` 值返回协议参数错误。
+2. 普通订阅调用 `Service.subscribeEvents`；`pendingInteractions: true` 调用 `Service.subscribeChatEvents`，先登记实时订阅队列，再读取当前在线运行的待答请求候选。
 3. 分配连接内唯一且不复用的 subscriptionId，登记路由。
-4. 将 subscribe 成功响应排入该连接的唯一发送序列，确保该消息先于本订阅通知写出。
-5. 然后才允许转发该订阅的事件。
+4. 将 subscribe 成功响应排入该连接的唯一发送序列，确保该消息先于本订阅的任何补发或实时通知写出。
+5. 然后才允许按序转发该订阅的补发事件与实时事件；补发订阅在每条事件发出前经 `Deliver` 核对身份、运行与交互资格并去重。
 
 步骤 2 至 5 之间的事件保留在已有订阅队列，不增加无界准备队列。步骤 4 失败或连接已关闭时释放本次订阅，不遗留 Handler。订阅在步骤 2 后即可能终止：响应成功排队后，再发送已经发生的终止事实，不能伪造持续健康状态。
 
@@ -207,7 +207,7 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 新连接重新 initialize，再按需建立新订阅。协议不自动恢复订阅，不补发断线通知，不缓存或重发输入。历史查询只返回已提交事实，仍不保证历史分页与实时流无缝衔接。
 
-交互继续采用既有 SessionEvent 加 session.answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service/Driver 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。待决交互补查及跨客户端接管不在本轮新增范围。
+交互继续采用既有 SessionEvent 加 session.answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service/Driver 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。当控制聊天显式传入 `pendingInteractions: true` 时，服务端仅针对该订阅在成功响应后补发当前附着内仍可回答的原 `session.interaction_requested`，并按原运行和 `InteractionRef` 与实时流去重；离线会话、不支持查询的 Driver、普通订阅、只读预览和历史查询均不受影响。进程重启后的交互恢复、持久历史回放权限动作及跨客户端接管仍不在本版范围。
 
 创建时带 initialInput、以及异步 load，均可能在客户端拿到 Session 身份并建立订阅前产生事件；这些早期实时通知不能保证收到。需要先观察再发送的客户端使用无输入创建、subscribe、prompt；已提交事实可查历史。
 
@@ -281,7 +281,7 @@ Service 的业务输入输出和 SessionEvent 不依赖 JSON-RPC 或 WebSocket�
 
 订阅验证响应先于首事件、跨连接事件与输入回执不承诺先后、取消后无新事件、异常终止保留原因、close/Runtime 停止不误销毁健康观察、历史与实时不伪装连续。传输隔离、认证和代理链路场景见 WebSocket 绑定。
 
-公开 Operation 查询、通用幂等键、可靠续传、待决交互补查与控制者选举均不属于本版能力。需交互的调用方须持续观察并接受断线期间可能丢失非持久通知的边界。
+公开 Operation 查询、通用幂等键、可靠续传、进程重启后的交互恢复与控制者选举均不属于本版能力。普通订阅不补发既有非持久交互通知；需要恢复当前附着待答交互的控制聊天订阅须显式使用 `{session: {sessionId}, pendingInteractions: true}` 并核对身份边界。
 
 [^direction]: 本次要求先更新设计；不表示运行实现或验收已完成。
 [^jsonrpc]: JSON-RPC 规定信封、请求关联、通知和错误；本页另行明确 MASS 业务 profile，不将库的限制表述为标准要求。

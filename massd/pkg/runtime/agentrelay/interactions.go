@@ -21,12 +21,27 @@ type Interactions struct {
 
 type interaction struct {
 	kind      agent.InteractionKind
+	eventID   string
+	observed  bool
 	answering bool
 }
 
 func (p *Interactions) Answer(ctx context.Context, session agent.Session, ref agent.InteractionRef, value any, mapNativeError func(error) error) (runtime.Acceptance, error) {
 	p.mu.Lock()
 	entry := p.pending[ref]
+	if entry == nil {
+		var err error
+		entry, err = pendingInteraction(session, ref)
+		if err != nil {
+			p.mu.Unlock()
+			return runtime.Acceptance{}, mapNativeError(err)
+		}
+		if entry != nil {
+			// Hold the relay lock across the snapshot and insert so a close
+			// cannot be observed between them and leave a stale entry behind.
+			p.remember(ref, entry)
+		}
+	}
 	if entry == nil || entry.answering {
 		p.mu.Unlock()
 		return runtime.Acceptance{}, runtime.FailedPrecondition("interaction is no longer answerable")
@@ -57,6 +72,33 @@ func (p *Interactions) Answer(ctx context.Context, session agent.Session, ref ag
 		p.mu.Unlock()
 	}
 	return MapAcceptance(receipt.Acceptance), mapNativeError(err)
+}
+
+func pendingInteraction(session agent.Session, ref agent.InteractionRef) (*interaction, error) {
+	reader, ok := session.(agent.PendingInteractionReader)
+	if !ok {
+		return nil, nil
+	}
+	pending, err := reader.PendingInteractions()
+	if agent.CodeOf(err) == agent.ErrorUnsupported {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, event := range pending {
+		if request, ok := event.Payload.(agent.InteractionRequestedPayload); ok && request.Interaction == ref {
+			return &interaction{kind: request.Request.Kind, eventID: event.EventID}, nil
+		}
+	}
+	return nil, nil
+}
+
+func (p *Interactions) remember(ref agent.InteractionRef, entry *interaction) {
+	if p.pending == nil {
+		p.pending = make(map[agent.InteractionRef]*interaction)
+	}
+	p.pending[ref] = entry
 }
 
 func parseAnswer(kind agent.InteractionKind, value any) (agent.Answer, error) {
@@ -120,13 +162,14 @@ func (p *Interactions) observe(event events.SessionEvent) error {
 	defer p.mu.Unlock()
 	switch payload := event.Payload().(type) {
 	case events.InteractionRequested:
-		if p.pending == nil {
-			p.pending = make(map[agent.InteractionRef]*interaction)
+		if entry := p.pending[payload.Interaction]; entry != nil {
+			if entry.observed || entry.eventID != event.EventID || entry.kind != payload.Request.Kind {
+				return errors.New("SDK reused a live interaction reference")
+			}
+			entry.observed = true
+		} else {
+			p.remember(payload.Interaction, &interaction{kind: payload.Request.Kind, observed: true})
 		}
-		if _, exists := p.pending[payload.Interaction]; exists {
-			return errors.New("SDK reused a live interaction reference")
-		}
-		p.pending[payload.Interaction] = &interaction{kind: payload.Request.Kind}
 	case events.InteractionClosed:
 		delete(p.pending, payload.Interaction)
 	}

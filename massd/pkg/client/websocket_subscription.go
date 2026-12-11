@@ -55,7 +55,15 @@ type Subscription struct {
 
 // Subscribe opens a new authenticated, initialized WebSocket and waits for the
 // subscribe response before returning the observation.
-func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (_ *Subscription, resultErr error) {
+func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
+	return c.subscribe(ctx, ref, false)
+}
+
+func (c *Client) SubscribeChat(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
+	return c.subscribe(ctx, ref, true)
+}
+
+func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, pending bool) (_ *Subscription, resultErr error) {
 	if err := validateSessionRef(ref); err != nil {
 		return nil, err
 	}
@@ -100,7 +108,17 @@ func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (_ *Sub
 	}
 
 	var raw json.RawMessage
-	if err := conn.Call(ctx, "session.subscribe", sessionRefParams{Session: ref}, &raw, stream.callOptions(ctx)...); err != nil {
+	params := struct {
+		Session             resource.SessionRef `json:"session"`
+		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
+	}{Session: ref, PendingInteractions: pending}
+	err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	if rpcErr, ok := errors.AsType[*rpc2.Error](err); pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
+		// Older v1 servers reject the extra field before reserving a subscription.
+		params.PendingInteractions = false
+		err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	}
+	if err != nil {
 		err = c.callError(ctx, stream, err)
 		subscription.failSetup(err)
 		return nil, err

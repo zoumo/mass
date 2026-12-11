@@ -18,29 +18,11 @@ func launchNative(args []string) error {
 	for i, arg := range args[2:] {
 		name, value, assigned := strings.Cut(arg, "=")
 		switch name {
-		case "--model", "--effort", "--append-system-prompt", "--system-prompt-snapshot", "--resume", "--mcp-config":
+		case "--model", "--effort", "--append-system-prompt", "--system-prompt-snapshot", "--resume":
 			if !assigned && i+3 < len(args) {
 				value = args[i+3]
 			}
-			if name != "--mcp-config" {
-				evidence[name] = value
-				continue
-			}
-			var config struct {
-				Servers map[string]struct {
-					Type    string `json:"type"`
-					URL     string `json:"url"`
-					Command string `json:"command"`
-				} `json:"mcpServers"`
-			}
-			if err := json.Unmarshal([]byte(value), &config); err != nil {
-				return errors.New("invalid native MCP configuration")
-			}
-			if server, ok := config.Servers["mass-admission"]; ok {
-				evidence["mcp.type"] = server.Type
-				evidence["mcp.url"] = server.URL
-				evidence["mcp.command"] = server.Command
-			}
+			evidence[name] = value
 		}
 	}
 	file, err := os.OpenFile(args[0], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

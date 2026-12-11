@@ -3,6 +3,9 @@ type: Module Design
 title: Events 模块设计
 description: 每个 Session 一个实时 Broadcast，只接收统一 SessionEvent，统一管理 Handler 与队列订阅。
 status: stable
+generated:
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-11T13:30:00+08:00"
 sources:
   - id: realtime-direction
     resource: 项目负责人在 2026-10-21 要求移除 EventDelivery 和运行关联，按 Session 身份寻址，Broadcast 只管实时流并简化接口
@@ -21,13 +24,13 @@ Events 只负责实时事件分发。Service 为每个 Session 管理一个 Even
 - EventHandler：只读属性 required（默认 false），以及 handle(event)、close()。TypeSpec 用 required() 表达属性读取，语言可以用字段或访问方法。
 - EventSubscription：可取消的异步 SessionEvent 流，具有按序接收、流结束、终止原因查询和主动取消四种能力。TypeSpec 的 receive/error/close 是能力表达，不强制 next() 或任何特定语言的流类型。
 
-publish 与 handle 都直接接收 SessionEvent，不增加事件包装、context、committed 标记、来源泛型或 Runtime/Driver/run/work 关联。Handler 无 name 或 order；不提供公开 removeHandler、工厂、优先级、处理阶段恢复或自动重试。语言映射集中见 [Go 实时订阅映射](../../bindings/go-events.md)，模块正文不规定具体容器、并发原语或执行器。
+publish 与 handle 都直接接收 SessionEvent，不增加事件包装、context、committed 标记、来源泛型或对 Runtime/Driver/work 的主动关联。Handler 无 name 或 order；不提供公开 removeHandler、工厂、优先级、处理阶段恢复或自动重试。普通 subscribe() 剥离事件内部运行来源令牌；仅限进程内 Service 控制聊天订阅可在同一单队列订阅上选择保留不透明的内部来源令牌，以供 Service 自行按运行去重。语言映射集中见 [Go 实时订阅映射](../../bindings/go-events.md)，模块正文不规定具体容器、并发原语或执行器。
 
 ## Session 身份与职责
 
 Service 按全局 sessionId 或 namespace/name 解析 Session，两种引用定位同一个 Broadcast；不是两套独立 key 空间，也不把 Runtime 名称拼入 key。名称复用时先解析当前持久 Session 身份，不把新 Session 接到旧对象上。Broadcast 的事件必须与其所属 Session 的身份及名称相符。
 
-Broadcast 不查询资源目录，不定位 Driver，不验证运行来源，不调用 Runtime，也不负责运行控制。Service 在调用 publish 之前完成业务准入和上游事件路由校验；这些内部业务信息不传给 Broadcast 或 Handler。Handler 只得到 SessionEvent，不能据此取得某个原运行的控制权限。
+Broadcast 不查询资源目录，不定位 Driver，不验证运行来源，不调用 Runtime，也不负责运行控制。Service 在调用 publish 之前完成业务准入和上游事件路由校验。Handler 只得到 SessionEvent，不能据此取得某个原运行的控制权限；即使控制订阅保留了不透明内部来源令牌，Broadcast 本身仍不解释或校验该令牌。
 
 持久事件进入 Broadcast 之前由 Service 按[会话历史](../service/history.md#提交与发布)结算。Broadcast 只看传入的实时事件，没有持久化 Handler 或持久重试队列。历史查询、SQL 重建和恢复均不触发实时分发。
 
@@ -48,7 +51,7 @@ Broadcast 不自动重试或暂停后续事件，也不维护恢复游标。publ
 
 ## Subscription 的异步流合同
 
-Service 解析 Session 后只调用其 Broadcast.subscribe。Broadcast 内部创建共享一个有界队列的队列 Handler 和 Subscription，队列 Handler 为 required=false；原子加入成功后才返回流，构造失败清理本次资源。Service 不负责构造 Handler、队列或解除登记回调，也不提供第二条订阅分发路径。
+Service 解析 Session 后只调用其 Broadcast 的订阅入口（普通订阅或保留不透明来源令牌的进程内控制订阅）。Broadcast 内部创建共享一个有界队列的队列 Handler 和 Subscription，队列 Handler 为 required=false；原子加入成功后才返回流，构造失败清理本次资源。Service 不负责构造 Handler、队列或解除登记回调，也不提供第二条订阅分发路径。
 
 该流按序交付登记之后收到的 SessionEvent，不补历史、不自动重连。每个订阅只有一个消费端和一个队列；外部稍晚开始接收，期间已接纳的事件仍可按序读取。
 
@@ -68,7 +71,7 @@ Session close、断线或 Runtime 停止不销毁 Broadcast、健康 Handler 和
 
 通过公共 EventBroadcast 接口验证统一 SessionEvent、两种 Session 寻址复用对象、Handler 加入顺序、required 中止和普通错误继续、不可变事件及关闭。订阅验证单队列、原子登记后才返回、首次读取前的事件保留、取消竞争、等待接收唤醒和慢消费者异常终止。Service 集成验证文件→SQL 提交后才发布、无订阅仍持久化、历史查询不触发实时分发、状态更新允许失败及落后、历史不受实时 required 失败回滚、停 Runtime A 不影响 B。
 
-队列容量、语言级取消和清理期限由组装配置明确给出，不另加未经确认的默认值。可靠重放、恰好一次、失败阶段恢复、运行来源上下文和 Handler 自动控制 Agent 均不属于实时 Broadcast 合同。
+队列容量、语言级取消和清理期限由组装配置明确给出，不另加未经确认的默认值。可靠重放、恰好一次、失败阶段恢复、由 Broadcast 校验运行来源和 Handler 自动控制 Agent 均不属于实时 Broadcast 合同。
 
 [^realtime-direction]: 负责人明确采用统一事件、Session key 与纯实时分发。
 

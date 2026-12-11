@@ -427,7 +427,7 @@ func readClaudeCUACalls(t *testing.T, dir string) []claudeCUACall {
 	return calls
 }
 
-// The controlled Claude peer reads the real --mcp-config produced by MASS,
+// The controlled Claude peer reads the MCP configuration sent to initialize,
 // then calls the injected CUA URL with the injected Authorization value on
 // both a fresh Session and its resumed generation.
 func TestClaudeRemoteComputerInjectsCUAMCPForOpenAndResume(t *testing.T) {
