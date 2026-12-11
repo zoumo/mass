@@ -30,6 +30,8 @@ import (
 
 type options = runtime.ProcessConfig
 
+var _ runtime.PendingInteractionDriver = (*Driver)(nil)
+
 func parse(c runtime.Config) (options, error) {
 	o, err := runtime.ParseProcessConfig(c)
 	if err != nil {
@@ -468,7 +470,7 @@ func (d *Driver) get(id string) (*session, error) {
 	defer d.mu.Unlock()
 	s := d.sessions[id]
 	if s == nil || d.stopped || d.stopping {
-		return nil, runtime.FailedPrecondition("session unavailable")
+		return nil, runtime.ErrSessionUnavailable
 	}
 	return s, nil
 }
@@ -529,6 +531,15 @@ func (d *Driver) PendingInteractions(id string, source events.Source) ([]events.
 	}
 	if !source.SameRun(s.source) {
 		return nil, true, nil
+	}
+	s.mu.Lock()
+	closing, failed := s.closing, s.err != nil
+	s.mu.Unlock()
+	if closing {
+		return nil, true, runtime.ErrSessionUnavailable
+	}
+	if failed {
+		return nil, true, cmp.Or(s.relay.Err(), runtime.ErrSessionUnavailable)
 	}
 	return agentrelay.PendingInteractions(s.native, s.address, source)
 }

@@ -298,8 +298,11 @@ func PendingInteractions(native agent.Session, address runtime.Address, source e
 	}
 	pending, err := reader.PendingInteractions()
 	if err != nil {
-		if nativeErr, ok := errors.AsType[*agent.Error](err); ok && nativeErr.Code == agent.ErrorUnsupported {
+		switch agent.CodeOf(err) {
+		case agent.ErrorUnsupported:
 			return nil, false, nil
+		case agent.ErrorClosed:
+			return nil, true, runtime.ErrSessionUnavailable
 		}
 		return nil, true, MapError(err)
 	}

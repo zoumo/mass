@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -211,6 +212,39 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	require.Contains(t, string(read(stream).Event), marker.EventID)
 	require.Contains(t, string(read(preview).Event), marker.EventID)
 	closePreview()
+
+	historyBase := base
+	historyBase.EventID = uuid.NewString()
+	persisted, err := events.NewEvent(historyBase, events.AgentMessage(events.MessagePayload{
+		MessageID: "stored-message", Content: []events.ContentBlock{events.Text("stored history")},
+	}), events.Source{})
+	require.NoError(t, err)
+	boundary.AppendHistory(t, binding.SessionID, []events.SessionEvent{persisted})
+	code, body = corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/chat/history", "", nil)
+	require.Equal(t, http.StatusOK, code, string(body))
+	var history massstore.HistoryPage
+	require.NoError(t, json.Unmarshal(body, &history))
+	require.True(t, slices.ContainsFunc(history.Events, func(event events.SessionEvent) bool {
+		return event.EventID == persisted.EventID
+	}), "history must still contain persisted events")
+	for _, event := range history.Events {
+		require.NotEqual(t, request.EventID, event.EventID)
+		require.NotEqual(t, request.Type(), event.Type())
+	}
+
+	db, err := sql.Open("sqlite", filepath.Join(fixture.Data, "core.sqlite")+"?_pragma=busy_timeout(1000)")
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','replacement-uid') WHERE id=?`, binding.ID)
+	require.NoError(t, err)
+	base.EventID = uuid.NewString()
+	next := request.Payload().(events.InteractionRequested)
+	next.Interaction = "after-binding-change"
+	lateRequest, err := events.NewEvent(base, next, source)
+	require.NoError(t, err)
+	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), lateRequest))
+	var frameAfterChange frame
+	require.ErrorIs(t, stream.Decode(&frameAfterChange), io.EOF, "the changed binding must close before forwarding the request")
 }
 
 func TestSessionHistoryOrderThroughMASS(t *testing.T) {

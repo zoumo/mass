@@ -190,6 +190,12 @@ type SessionConfigDriver interface {
 	SetSessionConfig(context.Context, string, ConfigChange) (ConfigReceipt, error)
 }
 
+// PendingInteractionDriver optionally reads the live requests for one run.
+// The bool reports capability, and a replaced run has no candidates.
+type PendingInteractionDriver interface {
+	PendingInteractions(sessionID string, source events.Source) ([]events.SessionEvent, bool, error)
+}
+
 // Acceptance is the MASS JSON contract for native acceptance evidence.
 type Acceptance struct {
 	Sent           *bool `json:"sent,omitempty"`

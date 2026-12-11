@@ -27,6 +27,8 @@ import (
 
 type options = runtime.ProcessConfig
 
+var _ runtime.PendingInteractionDriver = (*Driver)(nil)
+
 func parse(c runtime.Config) (options, error) {
 	return runtime.ParseProcessConfig(c)
 }
@@ -130,7 +132,7 @@ func (s *session) observationError() error {
 	}
 	select {
 	case <-s.relay.Done():
-		return runtime.FailedPrecondition("session observation ended")
+		return fmt.Errorf("%w: observation ended", runtime.ErrSessionUnavailable)
 	default:
 		return nil
 	}
@@ -743,7 +745,7 @@ func (d *Driver) ordinarySession(id string) (*session, error) {
 	unavailable := d.stopped || d.stopping || s == nil || s.closing.Load()
 	d.mu.Unlock()
 	if unavailable {
-		return nil, runtime.FailedPrecondition("session unavailable")
+		return nil, runtime.ErrSessionUnavailable
 	}
 	if err := s.observationError(); err != nil {
 		return nil, err

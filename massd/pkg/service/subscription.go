@@ -1,7 +1,10 @@
 package service
 
 import (
+	"errors"
 	"slices"
+
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -11,10 +14,8 @@ import (
 // Subscription observes future events only; cancellation has no Agent side effect.
 type Subscription = events.Subscription
 
-type pendingInteractionDriver interface {
-	PendingInteractions(string, events.Source) ([]events.SessionEvent, bool, error)
-}
-
+// ChatSubscription filters interaction requests against the current Session run.
+// A single consumer goroutine calls TakeInitial and Deliver.
 type ChatSubscription struct {
 	*Subscription
 	service   *Service
@@ -45,30 +46,30 @@ func (s *Service) SubscribeChatEvents(ref resource.SessionRef) (*ChatSubscriptio
 	return sub, nil
 }
 
+// TakeInitial drains the candidates found at subscription time. Pass each to
+// Deliver before sending it, just like events from the live queue.
 func (sub *ChatSubscription) TakeInitial() []events.SessionEvent {
 	initial := sub.initial
 	sub.initial = nil
 	return initial
 }
 
+// Deliver decides whether to forward an event. An error ends the subscription.
 func (sub *ChatSubscription) Deliver(event events.SessionEvent) (bool, error) {
-	request, isRequest := event.Payload().(events.InteractionRequested)
-	if !isRequest {
-		return true, nil
-	}
 	if event.SessionID != sub.session.Status.SessionID ||
 		event.Namespace != sub.session.Metadata.Namespace || event.SessionName != sub.session.Metadata.Name {
 		return false, runtime.FailedPrecondition("chat event Session identity changed")
 	}
+	request, isRequest := event.Payload().(events.InteractionRequested)
 	source := event.Source()
-	if !source.SameRun(source) {
-		return false, nil
-	}
 	id := string(request.Interaction)
-	if sub.source.SameRun(source) {
-		if _, ok := sub.delivered[id]; ok {
-			return false, nil
-		}
+	_, seen := sub.delivered[id]
+	duplicate := sub.source.SameRun(source) && seen
+	if !isRequest || !source.SameRun(source) || duplicate {
+		sub.service.mu.Lock()
+		_, err := sub.activeLaneLocked()
+		sub.service.mu.Unlock()
+		return !isRequest && err == nil, err
 	}
 	pending, current, supported, err := sub.pending(source)
 	if err != nil || !current {
@@ -92,40 +93,58 @@ func (sub *ChatSubscription) Deliver(event events.SessionEvent) (bool, error) {
 func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEvent, bool, bool, error) {
 	service := sub.service
 	service.mu.Lock()
-	active := sub.activeLaneLocked()
-	if active == nil || (expected.SameRun(expected) && !expected.SameRun(active.source)) {
+	active, err := sub.activeLaneLocked()
+	if err != nil || active == nil || (expected.SameRun(expected) && !expected.SameRun(active.source)) {
 		service.mu.Unlock()
-		return nil, false, false, nil
+		return nil, false, false, err
 	}
 	source := active.source
 	id := sub.session.Status.SessionID
-	driver, supported := service.runs[sub.session.Spec.RuntimeRef].driver.(pendingInteractionDriver)
+	driver, supported := service.runs[sub.session.Spec.RuntimeRef].driver.(runtime.PendingInteractionDriver)
 	service.mu.Unlock()
 	if !supported {
 		return nil, true, false, nil
 	}
 	pending, supported, err := driver.PendingInteractions(id, source)
 	service.mu.Lock()
-	current := sub.activeLaneLocked() == active && active.source.SameRun(source)
+	current, identityErr := sub.activeLaneLocked()
+	sameRun := current == active && active.source.SameRun(source)
 	service.mu.Unlock()
-	if !current {
+	if identityErr != nil {
+		return nil, false, supported, identityErr
+	}
+	if !sameRun || pendingInteractionRunGone(err) {
 		return nil, false, supported, nil
 	}
 	return pending, true, supported, err
 }
 
-func (sub *ChatSubscription) activeLaneLocked() *lane {
+func pendingInteractionRunGone(err error) bool {
+	if errors.Is(err, runtime.ErrSessionUnavailable) {
+		return true
+	}
+	native, ok := errors.AsType[*runtime.OperationError](err)
+	return ok && native.Code == "conflict" && native.Reason == agent.ErrorReasonSessionClosed
+}
+
+func (sub *ChatSubscription) activeLaneLocked() (*lane, error) {
 	service := sub.service
 	run := service.runs[sub.session.Spec.RuntimeRef]
-	if run == nil || run.stopping || run.processExited {
-		return nil
+	if run == nil {
+		return nil, nil
 	}
 	id := sub.session.Status.SessionID
 	active := run.lanes[id]
-	if active == nil || active.closing || active.releasing || active.processExited || active.nativeClosed ||
-		active.err != nil || active.load != nil || service.sessionCloseAcceptedLocked(id) ||
-		!sameSessionIdentity(sub.session.Metadata, active.session) {
-		return nil
+	if active != nil && (active.session.Status.SessionID != id || !sameSessionIdentity(sub.session.Metadata, active.session)) {
+		return nil, runtime.FailedPrecondition("chat event Session identity changed")
 	}
-	return active
+	// A failed lane is offline for this subscription, not a query failure.
+	failed := active != nil && active.err != nil
+	if active == nil || run.stopping || run.processExited ||
+		active.closing || active.releasing || active.processExited || active.nativeClosed || failed ||
+		(active.load != nil && !active.load.complete.Load()) ||
+		service.sessionCloseAcceptedLocked(id) {
+		return nil, nil
+	}
+	return active, nil
 }

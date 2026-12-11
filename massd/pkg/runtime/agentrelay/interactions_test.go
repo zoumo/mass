@@ -67,6 +67,97 @@ func urlRequest() events.InteractionRequested {
 	}
 }
 
+type earlyAnswerSession struct {
+	*fakeSession
+	*interactionAnswerer
+	request agent.Event
+}
+
+func (s *earlyAnswerSession) PendingInteractions() ([]agent.Event, error) {
+	return []agent.Event{s.request}, nil
+}
+
+func (s *earlyAnswerSession) Answer(ctx context.Context, ref agent.InteractionRef, answer agent.Answer) (agent.InteractionReceipt, error) {
+	return s.interactionAnswerer.Answer(ctx, ref, answer)
+}
+
+func TestRelayAcceptsAnswerBeforeObservingRequest(t *testing.T) {
+	for _, name := range []string{"settlement", "duplicate live reference"} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			blocker, request, closed := testEvent(t), testEvent(t), testEvent(t)
+			request.EventID, request.Payload = uuid.NewString(), urlRequest()
+			closed.EventID, closed.Payload = uuid.NewString(), events.InteractionClosed{
+				Interaction: urlRequest().Interaction, Outcome: agent.InteractionCompleted,
+			}
+			tail := closed
+			if name == "duplicate live reference" {
+				tail.Payload = request.Payload
+			}
+			native := &earlyAnswerSession{
+				fakeSession: &fakeSession{stream: &fakeStream{events: []agent.Event{blocker, request, tail}}},
+				interactionAnswerer: &interactionAnswerer{reply: func() (agent.Acceptance, error) {
+					return agent.Acceptance{Sent: new(true)}, nil
+				}},
+				request: request,
+			}
+			var pending Interactions
+			blocked, release := make(chan struct{}), make(chan struct{})
+			delivered := make(chan string, 2)
+			relay, err := Start(ctx, Config{
+				Session: native, Address: runtime.Address{Namespace: "one", SessionName: "chat"},
+				Interactions: &pending, Source: events.NewSource(),
+				Sink: func(ctx context.Context, event events.SessionEvent) error {
+					if event.EventID == blocker.EventID {
+						close(blocked)
+						select {
+						case <-release:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					} else {
+						delivered <- event.EventID
+					}
+					return nil
+				},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { relay.Close(); <-relay.Done() })
+			select {
+			case <-blocked:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			ref := urlRequest().Interaction
+			accept := map[string]any{"action": "accept"}
+			receipt, err := pending.Answer(ctx, native, ref, accept, MapError)
+			require.NoError(t, err)
+			require.Equal(t, new(true), receipt.Sent)
+			_, err = pending.Answer(ctx, native, ref, accept, MapError)
+			require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
+			require.Equal(t, []agent.Answer{agent.URLAnswer{Outcome: agent.URLAccept}}, native.answers)
+			close(release)
+			select {
+			case <-relay.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if name == "duplicate live reference" {
+				require.EqualError(t, relay.Err(), "SDK reused a live interaction reference")
+				require.Len(t, delivered, 1)
+				require.Equal(t, request.EventID, <-delivered)
+			} else {
+				require.NoError(t, relay.Err())
+				require.Len(t, delivered, 2)
+				require.Equal(t, request.EventID, <-delivered)
+				require.Equal(t, closed.EventID, <-delivered)
+				require.Empty(t, pending.pending)
+			}
+		})
+	}
+}
+
 func TestURLAnswerAuthorityFollowsSDKClosure(t *testing.T) {
 	pending := Interactions{}
 	source := events.NewSource()
