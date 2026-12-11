@@ -1,0 +1,94 @@
+cmd/superagent/subcommand/compose.go
+  h_23989114018fcb 64-67,98-103
+cmd/superagent/subcommand/compose_config.go
+  h_23989114018fcb 18,54-59
+cmd/superagent/subcommand/compose_exporter.go
+  h_23989114018fcb 30-33,68,93,117,122-135,137,140,143,147-149,152,154
+cmd/superagent/subcommand/compose_exporter_test.go
+  h_23989114018fcb 24,107
+cmd/superagent/subcommand/compose_paths.go
+  h_23989114018fcb 1-396
+cmd/superagent/subcommand/compose_test.go
+  h_23989114018fcb 7,122-314
+cmd/superagent/subcommand/compose_triggers.go
+  h_23989114018fcb 35-36,115-132,149,195-199,201-202,204
+cmd/superagent/subcommand/recovery.go
+  h_23989114018fcb 124-126
+docs/upgrading.md
+  h_23989114018fcb 7-37
+go.mod
+  h_23989114018fcb 24
+go.sum
+  h_23989114018fcb 154-155
+superagent/README.md
+  h_23989114018fcb 295-322,340-342
+superagent/compose.example.yaml
+  h_23989114018fcb 2-3,5-6,31,68-69,83,99-100
+superagent/exporter/README.md
+  h_23989114018fcb 12-16
+superagent/pkg/core/config.go
+  h_23989114018fcb 230-248
+superagent/pkg/core/ent_store.go
+  h_23989114018fcb 8,145-156,158-180
+superagent/pkg/core/execution.go
+  h_23989114018fcb 232-233,265,269-270,273-274,281,288,293,297,327-328,349,446
+superagent/pkg/core/execution_test.go
+  h_23989114018fcb 265
+superagent/pkg/core/http_core_read_test.go
+  h_23989114018fcb 29
+superagent/pkg/core/internal_event_recovery.go
+  h_23989114018fcb 462
+superagent/pkg/core/redaction_test.go
+  h_23989114018fcb 1-339
+superagent/pkg/core/store.go
+  h_23989114018fcb 48,113-116,207,359
+superagent/pkg/core/work.go
+  h_23989114018fcb 439
+superagent/tests/componentintegration/compose/compose_exporter_process_test.go
+  h_23989114018fcb 11,81-155,283,306
+superagent/tests/componentintegration/compose/compose_process_test.go
+  h_23989114018fcb 343-350,360-366,511,565-627,666,962-965
+superagent/tests/componentintegration/compose/telemetry_query_process_test.go
+  h_23989114018fcb 167-169
+superagent/tests/componentintegration/core/sessions_defaults_process_test.go
+  h_23989114018fcb 32,34-35
+superagent/tests/componentintegration/watchdog/compose_process_test.go
+  h_23989114018fcb 83-84,88-89
+superagent/triggers/README.md
+  h_23989114018fcb 11-18,215,247-251,260
+superagent/triggers/github/api.go
+  h_23989114018fcb 269-293,295-297,301-302,308
+superagent/triggers/github/config.go
+  h_23989114018fcb 44-60,66-69
+superagent/triggers/github/config_test.go
+  h_23989114018fcb 41-50,61
+superagent/triggers/github/discussion.go
+  h_23989114018fcb 68-69,72-76,79,83,85-88,90-91,94-100,102-121,123-130,206-208,213-215
+superagent/triggers/github/discussion_scan.go
+  h_23989114018fcb 1-222
+superagent/triggers/github/discussion_test.go
+  h_23989114018fcb 4-13,15,17,19-21,24-462
+superagent/triggers/github/objects.go
+  h_23989114018fcb 194-196,207,210-211,220,234,255,273
+superagent/triggers/github/reviews.go
+  h_23989114018fcb 30-36,38-42
+superagent/triggers/github/run.go
+  h_23989114018fcb 29,119-121,127-189,193,201-204,210-220,225-239,242-243
+superagent/triggers/github/store.go
+  h_23989114018fcb 249-260
+superagent/triggers/tests/componentintegration/github/process_test.go
+  h_23989114018fcb 239-240
+superagent/triggers/tests/componentintegration/github/reply_target_process_test.go
+  h_23989114018fcb 93-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd719af9b99fd1325c1dbf61474b3a23f5c9cf1f",
+  "prompts": {},
+  "humans": {
+    "h_23989114018fcb": {
+      "author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
