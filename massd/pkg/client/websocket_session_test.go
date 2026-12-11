@@ -145,6 +145,19 @@ func (f typedSessionFactory) New(string, runtime.Config) (runtime.Driver, error)
 
 func newTypedSessionServer(t *testing.T) (*httptest.Server, *typedSessionDriver, *massdtest.FileStores) {
 	t.Helper()
+	svc, driver, st := newTypedSessionService(t)
+	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "test-token"}))
+	require.NoError(t, err)
+	httpServer := httptest.NewServer(endpoint)
+	t.Cleanup(func() {
+		endpoint.Shutdown()
+		httpServer.Close()
+	})
+	return httpServer, driver, st
+}
+
+func newTypedSessionService(t *testing.T) (*service.Service, *typedSessionDriver, *massdtest.FileStores) {
+	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	driver := &typedSessionDriver{pipe: events.NewEventPipe(32)}
@@ -159,18 +172,13 @@ func newTypedSessionServer(t *testing.T) (*httptest.Server, *typedSessionDriver,
 		Spec:     resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}},
 	})
 	require.NoError(t, err)
-	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "test-token"}))
-	require.NoError(t, err)
-	httpServer := httptest.NewServer(endpoint)
 	t.Cleanup(func() {
-		endpoint.Shutdown()
-		httpServer.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		require.NoError(t, svc.Shutdown(ctx))
 		require.NoError(t, st.Close())
 	})
-	return httpServer, driver, st
+	return svc, driver, st
 }
 
 func TestClientSessionAnnotations(t *testing.T) {
