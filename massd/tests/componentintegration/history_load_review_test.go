@@ -32,8 +32,7 @@ func TestClaudeRetainedToolsRejectReuseAfterCompletion(t *testing.T) {
 				return c.GetSession(fixture.Context(t), ref, &status) == nil && status.Status.HistoryLoad.CleanupCompleted
 			}, 5*time.Second, time.Millisecond)
 			require.False(t, status.Status.HistoryLoad.DeliveryCompleted)
-			var page store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+			page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
 			require.Len(t, page.Events, 3, "only the first call and its first result may be committed")
 			require.IsType(t, events.ToolCall{}, page.Events[1].Payload())
 			got := page.Events[2].Payload().(events.ToolResult)

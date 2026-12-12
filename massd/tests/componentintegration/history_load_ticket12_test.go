@@ -46,8 +46,8 @@ func ticket12ColdLoadHTTP(t *testing.T, mode string) {
 	require.True(t, loaded.Status.HistoryLoad.NativeCompleted)
 	require.True(t, loaded.Status.HistoryLoad.DeliveryCompleted)
 	require.False(t, loaded.Status.HistoryLoad.CleanupCompleted, "successful load retains the connection")
-	var first, last store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 2}, &first))
+	first := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 2}, loaded.Status.HistoryLoad.LastCommittedEventID)
+	var last store.HistoryPage
 	require.Len(t, first.Events, 2)
 	require.NotEmpty(t, first.Next)
 	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: first.Next}, &last))
@@ -142,8 +142,6 @@ func TestTicket12CodexColdLoadRejectsUnsettledOrDriftingSource(t *testing.T) {
 			require.False(t, loaded.Status.HistoryLoad.DeliveryCompleted)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
 			retained, resumes := 0, 1
 			if strings.Contains(mode, ":pre:") {
 				resumes = 0
@@ -152,6 +150,13 @@ func TestTicket12CodexColdLoadRejectsUnsettledOrDriftingSource(t *testing.T) {
 				retained = 3
 				require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.True(t, loaded.Status.HistoryLoad.NativeResumed)
+			}
+			var page store.HistoryPage
+			if retained > 0 {
+				page = awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
+			} else {
+				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				require.NoError(t, err)
 			}
 			require.Len(t, page.Events, retained, "retain only facts accepted before failure")
 			_, err = svc.StopRuntime(fixture.Context(t), "agent")

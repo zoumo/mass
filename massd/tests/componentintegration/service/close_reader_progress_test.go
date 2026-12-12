@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	massfixture "github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -415,8 +416,12 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 
 func (fixture readerProgressFixture) checkHistory(t *testing.T) {
 	t.Helper()
-	page, err := fixture.service.ListHistoryEvents(resource.SessionRef{SessionID: "slow"}, store.HistoryQuery{Limit: 400})
-	require.NoError(t, err)
+	last := fixture.driver.sent[fixture.driver.count-1]
+	page := massfixture.AwaitHistory(t, last.EventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = fixture.service.ListHistoryEvents(resource.SessionRef{SessionID: "slow"}, store.HistoryQuery{Limit: 400})
+		return err
+	})
 	require.Len(t, page.Events, fixture.driver.count)
 	for index, fact := range page.Events {
 		require.Equal(t, fixture.driver.sent[index].EventID, fact.EventID)

@@ -80,9 +80,13 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 				require.Nil(t, receipt.Acceptance.NativeRecorded)
 			}
 			claudeRunning := false
+			var finalID string
 			for {
 				e, err := nextSubscription(sub, fixture.Context(t))
 				require.NoError(t, err)
+				if e.Persistent() {
+					finalID = e.EventID
+				}
 				if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil {
 					if kind == "claude" && *state.State == events.Running {
 						claudeRunning = true
@@ -105,8 +109,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 					break
 				}
 			}
-			history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			history := awaitServiceHistory(t, svc, ref, finalID)
 			require.NotEmpty(t, history.Events)
 			_, err = svc.CloseSession(fixture.Context(t), ref)
 			require.NoError(t, err)

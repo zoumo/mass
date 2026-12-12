@@ -64,13 +64,18 @@ func TestTicket15CodexColdLoadMetadataBoundaries(t *testing.T) {
 			require.NotNil(t, loaded.Status.HistoryLoad.Error)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
 			retained := 0
 			if strings.Contains(mode, ":after:") {
 				retained = 3
 				require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.True(t, loaded.Status.HistoryLoad.NativeResumed)
+			}
+			var page store.HistoryPage
+			if retained > 0 {
+				page = awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
+			} else {
+				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				require.NoError(t, err)
 			}
 			require.Len(t, page.Events, retained)
 			_, err = svc.StopRuntime(fixture.Context(t), "agent")

@@ -124,8 +124,7 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	var r resource.Session
 	require.NoError(t, c.GetSession(fixture.Context(t), ref, &r))
 	require.Equal(t, events.Unknown, r.Status.State, "saved history is not current idle evidence")
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 1}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 1)
 	require.Equal(t, "first:0", page.Events[0].ItemID)
 	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
@@ -201,12 +200,11 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	ref := resource.SessionRef{SessionID: fixture.ClaudeLoadID}
 	var accepted resource.SessionLoadAccepted
 	require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: fixture.ClaudeLoadID}, &accepted))
+	var r resource.Session
 	require.Eventually(t, func() bool {
-		var r resource.Session
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed"
 	}, 5*time.Second, time.Millisecond)
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 13)
 	require.Equal(t, "2026-10-01T01:02:03Z", page.Events[0].Time.Format(time.RFC3339))
 	require.Equal(t, "native_record", page.Events[0].Meta["timeSource"])
@@ -237,10 +235,9 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 func ticket07History(t *testing.T, url, cwd string) store.HistoryPage {
 	t.Helper()
 	_, ref := ticket07Load(t, url, cwd)
-	ticket07Status(t, url, ref, "completed")
+	r := ticket07Status(t, url, ref, "completed")
 	c := fixture.NewRPCClient(t, url, "")
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	return page
 }
 
@@ -540,11 +537,12 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.NotNil(t, r.Status.HistoryLoad.Error)
 			var page store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
 			if kind == "unsupported" || kind == "orphan-tool" {
+				page = awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 				require.Len(t, page.Events, 1)
 				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 			} else {
+				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
 				require.Empty(t, page.Events)
 			}
 			var input runtime.InputReceipt
@@ -586,10 +584,9 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	_, url, cwd, _ := ticket07HTTP(t, "", rows, func(s *ticket07Setup) { s.fileStoreDir = data })
 	_, ref := ticket07Load(t, url, cwd)
 	// Scenario-local observation budget for 105 durable records, not a product SLA.
-	ticket07StatusWithin(t, url, ref, "completed", 30*time.Second)
+	r := ticket07StatusWithin(t, url, ref, "completed", 30*time.Second)
 	c := fixture.NewRPCClient(t, url, "")
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 1000}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 105)
 	require.Equal(t, "row-000", page.Events[0].Replay.NativeRecordID)
 	require.Equal(t, "hidden", page.Events[0].Replay.NativeParentID)
@@ -750,8 +747,7 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 				}
 			}, 10*time.Second, time.Millisecond)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
-			var p store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 1000}, &p))
+			p := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 			require.NotEmpty(t, p.Events)
 			require.Equal(t, "row-000", p.Events[0].Replay.NativeRecordID)
 			require.Equal(t, events.Text("retained-000"), p.Events[0].Payload().(events.AgentMessage).Content[0], "committed facts are not reread or repaired")
@@ -805,8 +801,7 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 	require.Eventually(t, func() bool {
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
 	}, 5*time.Second, time.Millisecond)
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 2)
 	require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 }
@@ -880,8 +875,7 @@ func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
 	}, 20*time.Second, 10*time.Millisecond, "original overload responsibility must settle after releasing the public sink")
 	require.Equal(t, "session_delivery_overloaded", r.Status.HistoryLoad.Error.Reason)
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 1000}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 1000}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.NotEmpty(t, page.Events)
 	require.LessOrEqual(t, len(page.Events), 205)
 	t.Logf("cleanup confirmed after release in %s; retained facts=%d/205; overload remains explicit failure", time.Since(drainStarted), len(page.Events))

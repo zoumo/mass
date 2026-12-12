@@ -290,8 +290,17 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 			case <-fixture.Context(t).Done():
 				t.Fatal("close failed to drain")
 			}
-			var page store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+			seen := map[string]bool{}
+			var queuedID string
+			for queuedID == "" {
+				e, nextErr := observer.Next(fixture.Context(t))
+				require.NoError(t, nextErr)
+				seen[e.EventID] = true
+				if message, ok := e.Payload().(events.AgentMessage); ok && message.MessageID == fixture.MessageItemID(kind, "queued-last") {
+					queuedID = e.EventID
+				}
+			}
+			page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, queuedID)
 			facts := map[string]string{}
 			expectedFacts := []string{"before-close", "queued-last", "cancel-final"}
 			for _, e := range page.Events {
@@ -309,12 +318,7 @@ func TestTicket08CloseRevokesQueuedAuthorityAndDrains(t *testing.T) {
 				require.NotEmpty(t, facts[id], "lost complete fact %s", id)
 			}
 			require.Empty(t, facts["cancel-final"], "close must not inject a native cancellation")
-			seen := map[string]bool{}
-			for !seen[facts["queued-last"]] {
-				e, nextErr := observer.Next(fixture.Context(t))
-				require.NoError(t, nextErr)
-				seen[e.EventID] = true
-			}
+			require.Equal(t, queuedID, facts["queued-last"])
 			for _, id := range []string{"before-close", "queued-last"} {
 				require.True(t, seen[facts[id]], "fact must be published before retiring binding")
 			}
