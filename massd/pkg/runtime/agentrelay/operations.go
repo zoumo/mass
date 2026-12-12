@@ -36,36 +36,33 @@ func (session *Session) checkRelay() error {
 	}
 }
 
-func (session *Session) reset(work string) {
+func (session *Session) setWork(work string) {
+	if work != "" && session.work == work {
+		return
+	}
 	session.epoch++
 	session.work = work
+	session.inactive = work == ""
+	session.submitting = false
+	if work != "" && session.cached != nil && session.cached.Target == work {
+		return
+	}
 	session.cached = nil
 	session.cancelErr = nil
 }
 
 func (session *Session) send(ctx context.Context, event events.SessionEvent) error {
-	if event.Replay == nil {
-		if identify := session.core.options.EventSource; identify != nil {
-			source := identify(event)
-			var err error
-			event, err = events.NewEvent(event.EventBase, event.Payload(), source)
-			if err != nil {
-				return err
+	if work := event.Work; work != nil && !work.Child {
+		session.mu.Lock()
+		switch work.Status {
+		case agent.WorkActive:
+			session.setWork(work.ID)
+		case agent.WorkInactive, agent.WorkTerminal:
+			if work.ID == "" || session.work == "" || work.ID == session.work {
+				session.setWork("")
 			}
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
-			session.mu.Lock()
-			work := event.Source().Work()
-			if event.Source().WorkTerminal() || session.core.options.EventSource == nil && *state.State == events.Idle {
-				session.finished = work
-				if session.work == work || work == "" {
-					session.reset("")
-				}
-			} else if *state.State == events.Running && work != "" && work != session.work {
-				session.reset(work)
-			}
-			session.mu.Unlock()
-		}
+		session.mu.Unlock()
 	}
 	return session.pipe.Send(ctx, event)
 }
@@ -86,22 +83,22 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 	if err := session.checkRelay(); err != nil {
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
 	}
-	native, err := session.native.StartOrSteer(ctx, input)
-	receipt := MapInputReceipt(native)
-	if err != nil {
-		return receipt, MapError(err)
-	}
 	session.mu.Lock()
-	defer session.mu.Unlock()
-	if session.core.options.EventSource != nil && (native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedCurrentWork) {
-		receipt.Work = native.Submission
-		if receipt.Work != session.work && receipt.Work != session.finished {
-			session.reset(receipt.Work)
+	epoch := session.epoch
+	session.submitting = true
+	session.mu.Unlock()
+	native, err := session.native.StartOrSteer(ctx, input)
+	session.mu.Lock()
+	session.submitting = false
+	if err == nil && session.epoch == epoch {
+		if native.WorkID != "" {
+			session.setWork(native.WorkID)
+		} else if native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedBestEffort {
+			session.inactive = false
 		}
-	} else if native.Result == agent.InputAppliedNewWork {
-		session.reset("")
 	}
-	return receipt, nil
+	session.mu.Unlock()
+	return MapInputReceipt(native), MapError(err)
 }
 
 func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, error) {
@@ -115,7 +112,7 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
 	}
 	session.mu.Lock()
-	if epoch != session.epoch || session.core.options.EventSource != nil && session.work == "" && session.epoch > 0 {
+	if epoch != session.epoch || session.inactive && !session.submitting {
 		session.mu.Unlock()
 		unsent.Result = "noActiveWork"
 		return unsent, nil
@@ -133,8 +130,8 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 	receipt := MapCancelReceipt(native)
 	if native.Result == agent.InterruptNoActiveWork && err == nil {
 		session.mu.Lock()
-		if epoch == session.epoch {
-			session.reset("")
+		if epoch == session.epoch && !session.submitting {
+			session.setWork("")
 		}
 		session.mu.Unlock()
 	}

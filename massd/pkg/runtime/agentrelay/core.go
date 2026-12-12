@@ -16,7 +16,6 @@ type Options struct {
 	Validate         func(runtime.Input) error
 	Prepare          func(runtime.SessionSpec, *agent.OpenOptions) error
 	Override         func(context.Context, agent.ResumeOptions) (agent.Session, error)
-	EventSource      func(events.SessionEvent) events.Source
 	KeepNativeRaw    bool
 }
 

@@ -160,7 +160,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	err = c.SendPrompt(ctx, ref, input, &receipt)
 	a = classifyAttempt(a, receipt.Acceptance, string(receipt.Result), true, err)
 	if watch != nil {
-		watch.recordReceipt(a, receipt.Result, receipt.Submission)
+		watch.recordReceipt(a, receipt.Result, receipt.WorkID)
 	}
 	return a, watch
 }

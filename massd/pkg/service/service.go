@@ -809,8 +809,8 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 				l.idleSettledWork, l.idleSettledVersion = previousSettledWork, previousSettledVersion
 			}
 			l.idleAfterAdmission = true
-		} else if receipt.Work != "" {
-			l.idlePrompt.work = receipt.Work
+		} else if receipt.WorkID != "" {
+			l.idlePrompt.work = receipt.WorkID
 		}
 		s.mu.Unlock()
 		return receipt, err

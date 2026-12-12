@@ -1042,6 +1042,9 @@
           },
           "submission": {
             "type": "string"
+          },
+          "workId": {
+            "type": "string"
           }
         },
         "required": [
@@ -4064,6 +4067,9 @@
           },
           "type": {
             "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkEvidence"
           }
         },
         "required": [
@@ -5624,6 +5630,21 @@
           "at",
           "reason"
         ],
+        "type": "object"
+      },
+      "WorkEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "WorkObservation": {

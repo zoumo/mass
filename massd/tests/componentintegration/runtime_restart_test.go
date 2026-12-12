@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,19 +15,22 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/service"
 )
 
 type restartPeer struct {
-	work      string
-	mu        sync.Mutex
-	requests  map[string][]string
-	answers   chan string
-	holdStart bool
+	work             string
+	mu               sync.Mutex
+	requests         map[string][]string
+	answers          chan string
+	holdStart        bool
+	releaseAfterIdle chan struct{}
 }
 
 func (peer *restartPeer) record(method, id string) {
@@ -140,6 +144,14 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			}
 		case "turn/interrupt":
 			if pendingStart != nil {
+				if peer.releaseAfterIdle != nil {
+					notify("thread/status/changed", object{"status": object{"type": "idle"}})
+					select {
+					case <-peer.releaseAfterIdle:
+					case <-time.After(6 * time.Second):
+						return
+					}
+				}
 				if !assert.NoError(t, conn.SetReadDeadline(time.Time{})) || !assert.NoError(t, conn.WriteJSON(pendingStart)) {
 					return
 				}
@@ -167,10 +179,8 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 	}
 }
 
-func TestCancelBeforeStartReply(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, holdStart: true}
+func openControlledSession(t *testing.T, ctx context.Context, peer *restartPeer) (*service.Service, resource.SessionRef) {
+	t.Helper()
 	address, _ := peer.listen(t, "tcp", "127.0.0.1:0", false)
 	svc, _ := setup(t, nil)
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{
@@ -186,7 +196,48 @@ func TestCancelBeforeStartReply(t *testing.T) {
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
 	})
 	require.NoError(t, err)
-	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	return svc, resource.SessionRef{SessionID: session.Status.SessionID}
+}
+
+func TestPromptFrameLimitBeforeWrite(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}}
+	svc, ref := openControlledSession(t, ctx, peer)
+	input := runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", 8<<20))}}
+	receipt, err := svc.SendPrompt(ctx, ref, input)
+	var problem *runtime.OperationError
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "unavailable", problem.Code)
+	require.Equal(t, agent.InputNotApplied, receipt.Result)
+	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, receipt.Acceptance)
+	_, err = svc.CloseSession(ctx, ref)
+	require.NoError(t, err)
+	_, err = svc.ResumeSessionWithInput(ctx, ref, input)
+	require.ErrorAs(t, err, &problem)
+	require.Equal(t, "unavailable", problem.Code)
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	require.Equal(t, []string{"held"}, peer.requests["thread/resume"])
+	require.Empty(t, peer.requests["turn/start"])
+}
+
+func TestCancelBeforeStartReply(t *testing.T) {
+	for _, scenario := range []string{"active", "inactive"} {
+		t.Run(scenario, func(t *testing.T) {
+			testCancelBeforeStartReply(t, scenario == "inactive")
+		})
+	}
+}
+
+func testCancelBeforeStartReply(t *testing.T, inactive bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, holdStart: true}
+	if inactive {
+		peer.releaseAfterIdle = make(chan struct{})
+	}
+	svc, ref := openControlledSession(t, ctx, peer)
 	sub, err := svc.SubscribeChatEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sub.Close()) })
@@ -203,14 +254,37 @@ func TestCancelBeforeStartReply(t *testing.T) {
 			break
 		}
 	}
-	first, err := svc.Cancel(ctx, ref)
+	type outcome struct {
+		receipt runtime.CancelReceipt
+		err     error
+	}
+	canceled := make(chan outcome, 1)
+	go func() {
+		first, err := svc.Cancel(ctx, ref)
+		canceled <- outcome{first, err}
+	}()
+	if inactive {
+		release := sync.OnceFunc(func() { close(peer.releaseAfterIdle) })
+		defer release()
+		idle, err := nextSubscription(sub.Subscription, ctx)
+		require.NoError(t, err)
+		require.Equal(t, &agent.WorkEvidence{ID: "turn-held", Status: agent.WorkInactive}, idle.Work)
+		require.False(t, idle.Source().WorkTerminal())
+		release()
+	}
+	result := <-canceled
+	first, err := result.receipt, result.err
 	require.NoError(t, err)
 	require.Equal(t, "turn-held", first.Target)
 	require.Equal(t, "controlAcknowledged", first.Result)
 	require.NoError(t, <-done)
 	again, err := svc.Cancel(ctx, ref)
 	require.NoError(t, err)
-	require.Equal(t, first, again)
+	if inactive {
+		require.Equal(t, runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, again)
+	} else {
+		require.Equal(t, first, again)
+	}
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	require.Equal(t, []string{"held"}, peer.requests["turn/interrupt"])
