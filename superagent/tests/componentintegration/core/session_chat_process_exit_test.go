@@ -199,7 +199,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	var after []events.SessionEvent
 	require.Eventually(t, func() bool {
 		after = chatHistory().Events
-		return len(after) >= len(before)+1
+		return len(after) > len(before)
 	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, after, len(before)+1)
 	require.Equal(t, before, after[:len(before)])
