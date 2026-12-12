@@ -1,0 +1,29 @@
+massd/pkg/eventstore/file/scheduling_test.go
+  s_75599c14dada35::t_4b66f97db3ddad 247-248,256,266-269,320-322
+  s_75599c14dada35::t_69898081805f79 5,232,240,245-246,249,260-265,270-307
+massd/pkg/eventstore/file/live_projection.go
+  s_75599c14dada35::t_26d14b1c932ec2 79
+  s_75599c14dada35::t_5786f9f3920867 8,31-44,86,89,92-96,108-109,131,141-142,157,174,179-188,196-197,205-206,208,227-239,241,248
+massd/pkg/eventstore/file/cold_rebuild_test.go
+  s_75599c14dada35::t_fe91c270b04c39 5,61,69,71-127
+  s_75599c14dada35::t_f0ea8a2ca13311 130-187
+  s_75599c14dada35::t_5c7c676c0a8159 1-4,6-60,62-68,70,128-129,188-199
+massd/pkg/eventstore/file/open.go
+  s_75599c14dada35::t_052dd004260681 22-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11a43d984378b0b730e1021b86deb8aaab33aeee",
+  "prompts": {},
+  "sessions": {
+    "s_75599c14dada35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693d-f501-7511-b138-2bfb72b31804",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
