@@ -5,7 +5,7 @@ description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-12-13T04:12:00+08:00
+  at: "2026-12-12T21:08:03+00:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -87,7 +87,7 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 
 完整持久事实在有界资源内等待或明确失败，不能静默丢失；预览允许按策略丢弃。持续压力可能传回共享运行连接，容量限制不等于整个进程内存上限。
 
-停止区分已接纳事实和仍在上游的观察。Session close 或 Runtime 停止时 Service 继续消费原 Driver，结算自己的历史追加和已接纳的实时 publish 调用；保留 Broadcast、健康 Handler 与订阅，恢复继续使用。仅应用 shutdown 才关闭 Broadcast，关闭 Handler 并如实报告未完成的清理（不保证异步动作全部消费），订阅随队列 Handler 结束；超时或未结算不宣告干净关闭。永久阻塞存储时不能同时承诺有限时间完成与全部成功提交。
+停止区分已接纳事实和仍在上游的观察。Session close 或 Runtime 停止时 Service 继续独立消费原 Session 流，排空尾部并等待 WAL 落盘屏障与必要的实时发布，失败时保留原绑定；保留 Broadcast、健康 Handler 与订阅，恢复继续使用。仅应用 shutdown 才关闭 Broadcast，关闭 Handler 并如实报告未完成的清理（不保证异步动作全部消费），订阅随队列 Handler 结束；超时或未结算不宣告干净关闭。永久阻塞存储时不能同时承诺有限时间完成与全部成功提交。
 
 ## 验收场景
 

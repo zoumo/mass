@@ -5,7 +5,7 @@ description: 导入已知原生会话，沿既有校验、提交和分发链异�
 status: draft
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T02:55:08+08:00"
+  at: "2026-12-12T21:09:55+00:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -20,13 +20,13 @@ loadSession 给定 Runtime、绝对 cwd、已知原生 sessionId 和新的 names
 load 不新建替代会话，不发送隐藏 prompt，不重跑历史工具。
 
 SessionLoad 还可在顶层携带可选的 `tools` 与 `mcpServers`，作为本次 load 对当前
-Runtime Session 默认值的显式覆盖。Service 在调用 Driver 前读取当前 Runtime spec，
+Runtime Session 默认值的显式覆盖。Service 在调用 Runtime 前读取当前 Runtime spec，
 按 [Runtime Session 默认配置](../runtime/session-defaults.md)合并。显式输入作为新
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
 进 Session spec 或恢复材料。
 
-Codex 和 Claude Driver 调用 SDK 的可选历史恢复能力。SDK 按[所选 Runtime 的进程环境](../runtime/design.md#配置与恢复)校验来源并返回同一原生会话。Claude 不要求显式 `CLAUDE_CONFIG_DIR`。
-Driver 从返回时负责关闭该会话。Driver 核对 SDK 返回的会话 ID、cwd 和主历史范围，不另行解析来源目录。Driver 保存私有恢复材料，
+Codex 和 Claude Runtime 调用 SDK 的可选历史恢复能力。SDK 按[所选 Runtime 的进程环境](../runtime/design.md#配置与恢复)校验来源并返回同一原生会话。Claude 不要求显式 `CLAUDE_CONFIG_DIR`。
+Runtime 从返回时负责关闭该会话。Runtime 核对 SDK 返回的会话 ID、cwd 和主历史范围，不另行解析来源目录。RuntimeSession 保留当前附着，
 再使用该会话唯一的 Events 流。SessionLoad.config 的输入与恢复身份验证见初始配置合同。
 [SDK 历史恢复](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史) ·
 [初始配置合同](../runtime/session-config.md#初始配置与恢复)
@@ -38,10 +38,10 @@ Runtime 指向同一数据源也不得重复导入同一 ID。名称、ID 与原
 [Session](session.md)。Runtime 须已启动并支持同一会话恢复与完整保留历史回放；
 不隐式启动已停止实例。
 
-Service 在调用 Driver 前固定原 Driver、Runtime 类型配置快照、loadId、名称和预期
-原生 ID，读取当前 Runtime Session 默认值并与本次显式覆盖合并为 DriverSessionSpec，
-建立有界接收绑定，确保唯一 Driver 流的接收循环已运行。SDK 校验原生身份、cwd 和数据
-来源，并恢复该 ID。Driver 核对返回的身份及历史范围，然后才交付历史。不存在、不支持、
+Service 在调用 Runtime 前固定原 Core 和 Session、Runtime 类型配置快照、loadId、名称和预期
+原生 ID，读取当前 Runtime Session 默认值并与本次显式覆盖合并为 RuntimeSessionSpec，
+建立有界接收绑定，确保本次 Session 流的接收循环已运行。SDK 校验原生身份、cwd 和数据
+来源，并恢复该 ID。Runtime 核对返回的身份及历史范围，然后才交付历史。不存在、不支持、
 身份不符或恢复失败明确失败，不以新建或更换原生 ID 替代。原生只报告请求 ID 而未
 报告实际观察 ID 时，必须保留证据区别，不能把请求值伪造为原生观察。
 
@@ -54,10 +54,10 @@ Service 在调用 Driver 前固定原 Driver、Runtime 类型配置快照、load
 
 SDK 在同一条 Events 流中先交付历史内容，再交付 `session.replay_completed`，最后交付实时事件。
 SDK 有界暂存提前到达的实时事件。SDK 读取失败时，流以错误结束，并保留已交付的历史前缀。
-Driver 保留历史的 SDK eventId、条目 ID、时间、时间来源及原生证据，并补齐 MASS 事件寻址和
+Runtime 保留历史的 SDK eventId、条目 ID、时间、时间来源及原生证据，并补齐 MASS 事件寻址和
 `replay.loadId`。历史来源不授予当前执行或旧交互控制能力。
 
-Driver 使用唯一的 `RuntimeDriver.events()` 交付历史内容、内部加载信号和实时事件。Service
+Runtime 使用唯一的 `RuntimeSession.events()` 交付历史内容、内部加载信号和实时事件。Service
 在同一 Session 的队列内按序校验 load 绑定。历史先追加到 EventStore，再发布到该 Session 的
 Broadcast。Service 在队列内结算开始与终止信号。公共订阅只收到历史内容和实时事件。
 
@@ -75,9 +75,9 @@ Broadcast。Service 在队列内结算开始与终止信号。公共订阅只收
 
 ## 接纳、原生结束与可继续输入
 
-Driver 在来源校验及同一原生会话恢复成功后发送 `started`，然后依次交付历史。
-收到 SDK 的完成事件后，Driver 在交付实时事件前发送内部 `native_completed`。Driver 在
-会话绑定已登记且仍健康时才能发送该标记。读取失败或取消时，Driver 发送 `failed` 或
+Runtime 在来源校验及同一原生会话恢复成功后发送 `started`，然后依次交付历史。
+收到 SDK 的完成事件后，Runtime 在交付实时事件前发送内部 `native_completed`。Runtime 在
+会话绑定已登记且仍健康时才能发送该标记。读取失败或取消时，Runtime 发送 `failed` 或
 `canceled`。终止标记排在全部已接纳历史之后。`started` 确认 `nativeVerified` 和
 `nativeResumed`，早期失败允许直接发送 `failed`。
 
@@ -95,7 +95,7 @@ cleanupCompleted 表示失败/取消时己方资源与待办已清理，成功 l
 状态接纳，建立关闭栅栏并接管已接纳 load 的交付与清理。查询、历史读取、订阅和取消
 加载可用。本地完成后根据真实当前证据更新状态，不能据旧历史宣称 idle；缺少当前状态
 时保持 unknown，但业务准入可使用已验证的当前恢复绑定和无己方未结算工作的证据，不能
-仅凭状态字符串推断。后续普通 sendPrompt 仍由 Driver 核验连接与原操作证据，断线或
+仅凭状态字符串推断。后续普通 sendPrompt 仍由 Runtime 核验连接与原操作证据，断线或
 不确定工作不授权继续输入。
 
 close 接管仍在进行的 load。按 [Session close](session.md#session-close) 结算句柄和内部责任，保留部分历史、原始错误与待办；close 清理不得将失败的导入标记为 completed 或开放输入。
@@ -103,18 +103,18 @@ close 接管仍在进行的 load。按 [Session close](session.md#session-close)
 ## 失败、取消与所有权
 
 任何原生恢复、历史读取、转换、校验、追加或 required publish 失败都使 load 失败，
-不能开放输入。Service 保留最初错误，向原 Driver/sessionId/loadId 请求取消加载，
-持续消费共享流并结算已接纳事实、原 UUID 追加与己方恢复资源。失败事实不被后序
+不能开放输入。Service 保留最初错误，向原 RuntimeSession 请求 cancelHistoryLoad，
+持续消费本次 Session 流并结算已接纳事实、原 UUID 追加与己方恢复资源。失败事实不被后序
 发布越过。资源或存储未结算时保留绑定与责任，phase=failed 不等于释放完成。
 
 取消加载须解除慢消费及分页等待，并释放本次恢复的会话连接/子进程；不取消其他
-客户端的工作或关闭健康共享 Driver。Driver 的取消方法只有确认己方原生资源释放才
+客户端的工作或关闭健康共享 Core。Runtime 的取消方法只有确认己方原生资源释放才
 成功；结果未知报错并保留责任。Service 取消入口仍可异步接纳，最终查询 canceled 和
 cleanupCompleted。即使原生回放已结束，只要本地完成尚未结算，取消仍须释放本次
 保留的恢复连接；已存在 native_completed 不再生成第二个读取终止标记。
 
 恢复请求已派发但响应未知时，不能假装从未恢复或干净释放，不能重试 Load/Resume
-或开放输入。仅当具体 Driver 证明原所有权已结算才解除占用；需要关闭原共享连接才
+或开放输入。仅当具体 Runtime 证明原所有权已结算才解除占用；需要关闭原共享连接才
 能确认时，保留 unknown 清理责任，不为单 Session 自动停止其他健康会话。清理成功
 不把原失败改成 completed。失败/取消保留部分历史及唯一预留，首版不支持部分导入
 自动重试或公开清除；普通 resume 不能用来掩盖不完整导入。
@@ -125,7 +125,7 @@ RPC 响应返回或客户端断开只结束请求等待。后台 load 的上下�
 
 Runtime stop 封闭新 load，覆盖尚在验证/落盘的预留和接收绑定；取消在途加载，结算
 已接纳回放及清理；对已成功 load 的会话沿普通 cancel/closeSession 排空运行。确认
-会话及原操作排空后才调用 Driver.stop，并结算停止期间的最终事件。持续消费原流并保留 Broadcast/健康 Handler
+会话及原操作排空后才调用 Core.stop，并结算停止期间的最终事件。持续消费原流并保留 Broadcast/健康 Handler
 与订阅，未知时保留栅栏。应用 shutdown 同样如实结算，见
 [Service 停止协调](design.md#停止-runtime-的协调职责)。跨重启的未结算 load 不自动从头回放或恢复输入。
 

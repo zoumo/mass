@@ -674,7 +674,7 @@ func (d *Driver) CloseSessionWithDelivery(ctx context.Context, id string) (event
 			return events.Source{}, ctx.Err()
 		}
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.pipe.FlushSession(ctx, s.address.Namespace, s.address.SessionName); err != nil {
 		return events.Source{}, err
 	}
 	if process != nil {
@@ -774,6 +774,17 @@ func validateRecoveryMaterial(saved ct.Thread, id, cwd string) error {
 		return noResources("invalid native recovery context")
 	}
 	return nil
+}
+
+func (d *Driver) Wait(ctx context.Context) error { return d.provider.Wait(ctx) }
+func (d *Driver) WaitSession(ctx context.Context, id string, source events.Source) error {
+	d.mu.Lock()
+	bound := d.sessions[id]
+	d.mu.Unlock()
+	if bound == nil || !bound.source.SameRun(source) {
+		return runtime.ErrSessionUnavailable
+	}
+	return bound.native.Wait(ctx)
 }
 
 func validateOpenedThread(thread ct.Thread, id, cwd string) error {

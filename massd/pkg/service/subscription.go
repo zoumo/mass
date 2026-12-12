@@ -99,13 +99,9 @@ func (sub *ChatSubscription) pending(expected events.Source) ([]events.SessionEv
 		return nil, false, false, err
 	}
 	source := active.source
-	id := sub.session.Status.SessionID
-	driver, supported := service.runs[sub.session.Spec.RuntimeRef].driver.(runtime.PendingInteractionDriver)
+	binding := active.binding
 	service.mu.Unlock()
-	if !supported {
-		return nil, true, false, nil
-	}
-	pending, supported, err := driver.PendingInteractions(id, source)
+	pending, supported, err := binding.PendingInteractions()
 	service.mu.Lock()
 	current, identityErr := sub.activeLaneLocked()
 	sameRun := current == active && active.source.SameRun(source)

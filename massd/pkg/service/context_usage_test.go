@@ -368,7 +368,8 @@ func TestContextUsageFreshnessAcrossCloseResumeAndOldSource(t *testing.T) {
 
 			late := contextEvent(t, usagePayload(availableContext(999, secondAt.Add(time.Minute)), nil, nil), firstSource, nil)
 			require.NoError(t, driver.sendEvent(t, late))
-			readUsageEvent(t, sub, late.EventID)
+			require.NoError(t, driver.pipe.Flush(t.Context()))
+			require.Empty(t, sub.Events())
 			current, err := svc.GetSession(ref)
 			require.NoError(t, err)
 			require.Equal(t, resource.ContextUsageFresh, current.Status.ContextUsage.Freshness)

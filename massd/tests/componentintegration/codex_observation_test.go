@@ -68,3 +68,9 @@ func (s observedCodexStream) Next(ctx context.Context) (events.StreamItem, error
 		return events.StreamItem{}, ctx.Err()
 	}
 }
+
+func (s observedCodexStream) BindStream(namespace, name string) events.Stream {
+	s.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &s
+}
+func (s observedCodexStream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

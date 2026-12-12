@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-13T04:36:00+08:00"
+  at: "2026-12-12T21:09:55+00:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -22,39 +22,27 @@ SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 DriverSessionAddress 补充 namespace、sessionName 和 MASS Source。Driver.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。Runtime.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 
 URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受时，Runtime 保持交互待决。原生完成观察能关联到原流程时，Runtime 发布独立的 `session.interaction_closed`，使用新 UUID 和支持该结算的 SDK 观察时间。Runtime 在内部消费已用于结算的 SDK 未映射诊断、URL 接受回复的关闭通知，以及同一已完成交互随后到达的 SDK 关闭通知。原生 Session 确认释放时，仍待完成的流程用独立事件报告 `expired`。其余 SDK 事件按原样交付。详见 [交互结算合同](interactions.md#请求与结束)。
 
-## Driver 事件流
+## Session 事件流
 
-[RuntimeDriver.events()](runtime-driver.tsp) 返回一个 [有序 Driver 流](event-stream.tsp)。每个 Driver 对象只有一条流，其全部 Session 共用；Service 是唯一消费者，按 sessionId 路由，Runtime 不为各 Session 暴露单独事件流，也不为每个外部订阅者创建流。
-
-EventStream.next 是语言无关的异步读取操作：返回下一 SessionEvent 或内部加载信号、正常结束 void 或异常终止 OperationError。同一流不允许并发 next，终止后的读取保持原终止结果；等待取消由语言绑定表达，不等于取消 Agent 工作、关闭 Session 或解除 Service 的消费责任。Driver 级失败没有合法 sessionId 时通过流错误表达，不能伪造会话事件；Session 级错误只影响对应会话，不能无依据终止健康共享流。
+每个在线对象提供独立的 [RuntimeSession.events()](runtime-core.tsp)。Service 在打开对象前启动唯一的[流读取者](event-stream.tsp)，没有订阅者时也持续消费。重复取流不能产生第二个消费者、连接或回放。单次读取等待取消不影响对象和 Agent 工作。
 
 ### 顺序与来源
 
-Runtime 保持同一 Session 内已接纳事件的交付顺序，Service 在路由与后续异步处理时继续保持该顺序；即使预览按过载策略丢弃，也不能重排保留的事件。不同 Session 的事件可以交错，不定义跨 Session 的业务顺序，eventId/time 均不能替代顺序保证。
-
-Service 接收时固定 Driver、Runtime 名称及事件的原运行关联，按 sessionId 查已有会话绑定并核对 adapter 已补齐的名称。不需要每条事件查询 MetaStore；但未知 Session、创建早期事件和旧运行事件必须按[事件路由](../service/session.md#事件路由)处理，不能重新归属到当前同名运行。共享流的内部队列必须保留原来源关联，不能因多路汇聚而丢掉旧运行隔离。
+同一对象按接纳顺序交付事实、加载控制与实时观察。不同对象间没有业务顺序。原生身份确定前由适配器有界暂存，完整事件由 Service 按[原绑定核验](../service/session.md#事件路由)。SDK 自愈期间保留对象和来源，不能重放已提交的命令。
 
 ### 背压与公平性
 
-Runtime 的交付缓冲和 Service 的分会话路由队列都必须有界；不指定未经确认的容量或超时默认值。Runtime 应避免一个高流量 Session 长期独占全部接纳容量；Service 接收并验证后在自己的分会话队列中串行结算历史与实时发布，再把统一 SessionEvent 交给该 Session 的 Broadcast，不能在公共读取循环内等待某个 Session 的慢存储、处理器或外部订阅者。
-
-完整持久事实不能静默丢弃，容量不足时等待接纳或明确失败，保留原操作和未知结果责任；实时预览可按明确的有界策略丢弃。隔离不等于无限接收：所有队列或共享传输持续耗尽时，仍可能形成 Driver 级背压或明确失败，不能同时承诺有界内存、永久不阻塞和完整事实永不失败。外部订阅者的慢消费由 Service 隔离，不直接成为 Driver 的新消费者。
+每个会话独立限流、排队和排空。队列满时，保留原会话已经取出的事实并等待交接，或明确报告失败并保留责任。完整事实不能静默丢弃。预览可按有界策略丢弃。慢会话不得暂停其他对象的读取或关闭。外部订阅由 Broadcast 隔离。
 
 ### 生命周期
 
-1. Service 取得未启动 Driver 后调用一次 events()，建立唯一接收循环，再调用 start；取得流不启动 Agent。重复 events() 返回错误，不建立新连接、不重放或重新分发已消费事件。
-2. Session 创建、恢复和关闭都复用该流。关闭一个 Session 不关闭 Driver 流，也不影响其他 Session；新 Session 无需重新订阅。尚无真实 sessionId 的原生通知由 adapter 有界暂存，补齐后交付；已经完整但目录尚未提交的事件由 Service 按原创建操作有界暂存。
-3. Driver 存活期间，Service 持续接收，即使没有外部订阅者。Service 消费循环故障或停止接收时必须显式协调停止接纳、恢复处理或停止 Driver，不能静默丢流后继续宣称健康；不通过第二次 events() 建立竞争消费者。
-4. 停止时 Service 先封闭新工作并排空会话及已接纳事实；整个排空与 Driver.stop 期间继续消费，不能先撤掉读取循环。Driver 正常停止确认资源释放、已接纳事件完成交付后才正常结束流；Service 仍需完成已接收事实的持久提交与结算。
-5. 意外断流以 OperationError 明确表达，不能当作全部 Session 空闲、工作完成、历史提交成功或资源已释放。已经接纳的完整事实仍须结算，不因流失败而丢弃。终止流不自动重连或补历史；后续显式重建 Driver 使用新流，旧流和旧运行责任不得转移到新流。
-
-事件交付结束只描述流的生命周期；Driver.stop 的成功、EventStore.append 的成功和业务执行成功分别依据自己的证据判断。Service 对外的 subscribeEvents 解析 Session 身份后只委托同一 Session Broadcast.subscribe，由其内部登记队列 Handler 并返回可取消的异步 Subscription；每个订阅者有自己的有界队列与过载处理，不直接读取 Driver.events()。
+关闭期间继续读取至尾部交付完毕。正常结束只表示流已结束。异常终止单独报告，禁止伪造业务事件、推断工作完成或释放对象。流结束后再次读取保持终止结果。Session 与 Core 的终态分别通过各自的 wait 观察，取消等待只影响等待者。原操作仍须完成已接纳事实的持久化和发布，旧流不能向新绑定交付。
 
 ## 事件身份与历史顺序
 
@@ -96,11 +84,11 @@ Runtime 原样转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/bl
 | 原运行失联或原生状态未知 | unknown；不推断为 idle/offline，不解除原操作责任 |
 | Session close 接纳或 Runtime 停止进入关闭 | closing；运行通知不得越过关闭栅栏重开准入，SDK close 成功后为 offline，失败保持 closing |
 
-Service 在交付前完成上游来源与业务路由校验；实时 Broadcast 和 Handler 都只接收 SessionEvent，不携带 Runtime/Driver/run/work 上下文。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入；失败诊断并继续，通知可早于查询状态，不保证最终追上。实时通知不能单独证明当前工作结束、运行释放或授予控制权限。closing 不能由运行通知重开准入；offline 只有显式 resume 接纳才能进入 opening；业务生命周期写入仍由 Service 同步协调。
+Service 在交付前完成上游来源与业务路由校验；实时 Broadcast 和 Handler 都只接收 SessionEvent，不携带 Runtime/Runtime/run/work 上下文。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入；失败诊断并继续，通知可早于查询状态，不保证最终追上。实时通知不能单独证明当前工作结束、运行释放或授予控制权限。closing 不能由运行通知重开准入；offline 只有显式 resume 接纳才能进入 opening；业务生命周期写入仍由 Service 同步协调。
 
 ## 配置与交互
 
-会话更新只提供对应 type 的字段，不通过一个更新清空其他观察值。配置选项按 [ACP 风格模型](session-config.md) 支持 select、分组 select 与 boolean；configOptions 是完整列表快照，空数组表示清空。交互使用[独立请求与关闭事件](interactions.md)，通过原 InteractionRef 回答；不以 requires_action 字符串代替请求内容。事件类型存在不代表具体 Driver 已支持全部原生能力。
+会话更新只提供对应 type 的字段，不通过一个更新清空其他观察值。配置选项按 [ACP 风格模型](session-config.md) 支持 select、分组 select 与 boolean；configOptions 是完整列表快照，空数组表示清空。交互使用[独立请求与关闭事件](interactions.md)，通过原 InteractionRef 回答；不以 requires_action 字符串代替请求内容。事件类型存在不代表具体 Runtime 已支持全部原生能力。
 
 断线后查询待决交互的合同仍待确认。持久格式版本和兼容边界见[存储绑定](../../bindings/storage.md)。
 
@@ -118,6 +106,6 @@ SDK 将原生记录转换为完整内容事件。MASS 沿用 SDK 的 `eventId`�
 `_meta.timeSource`。同一原生记录可以产生多条事实，每条使用独立的 `eventId`。
 MASS 在 `replay.nativeRecordId` 和 `replay.nativeParentId` 中保存原生记录身份，
 在 `_meta.native` 中保存原生记录。Claude 的原始 JSONL 行同时保存在 `_meta.nativeRaw`。
-Driver 将 SDK 回放完成标记转换为内部加载信号。公共 SessionEvent 使用 SDK 的普通事件集合。
+Runtime 将 SDK 回放完成标记转换为内部加载信号。公共 SessionEvent 使用 SDK 的普通事件集合。
 旧事件日志按原格式读取。
 [SDK 历史回放](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史)

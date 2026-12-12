@@ -76,6 +76,7 @@ type endState = streamend.State
 // half (rounded up) of it. Next serves nonempty Sessions round-robin. Producers
 // wait with their caller context, never in another forwarding queue.
 type EventPipe struct {
+	bindings map[[2]string]*EventPipe
 	endState
 	mu                          sync.Mutex
 	queues                      map[string][]streamEntry
@@ -86,6 +87,46 @@ type EventPipe struct {
 	changed                     chan struct{}
 	ended                       bool
 	reading                     atomic.Bool
+}
+
+func (p *EventPipe) BindStream(namespace, name string) Stream {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.bindings == nil {
+		p.bindings = make(map[[2]string]*EventPipe)
+	}
+	for address, stream := range p.bindings {
+		stream.mu.Lock()
+		ended := stream.ended
+		stream.mu.Unlock()
+		if ended {
+			delete(p.bindings, address)
+		}
+	}
+	key := [2]string{namespace, name}
+	if previous := p.bindings[key]; previous != nil {
+		previous.End(nil)
+	}
+	child := NewEventPipe(p.capacity)
+	if p.ended {
+		child.End(streamend.Cause(&p.endState))
+	}
+	p.bindings[key] = child
+	return child
+}
+
+func (p *EventPipe) FlushSession(ctx context.Context, namespace, name string) error {
+	p.mu.Lock()
+	child := p.bindings[[2]string{namespace, name}]
+	scoped := p.bindings != nil
+	p.mu.Unlock()
+	if child != nil {
+		return child.Flush(ctx)
+	}
+	if scoped {
+		return nil
+	}
+	return p.Flush(ctx)
 }
 
 func NewEventPipe(capacity int) *EventPipe {
@@ -134,6 +175,15 @@ func (p *EventPipe) enqueue(ctx context.Context, sessionID string, item StreamIt
 			p.mu.Unlock()
 			return errors.New("event stream ended")
 		}
+		if p.bindings != nil {
+			route := item.Route()
+			child := p.bindings[[2]string{route.Namespace, route.SessionName}]
+			p.mu.Unlock()
+			if child == nil {
+				return errors.New("unbound session")
+			}
+			return child.enqueue(ctx, sessionID, item)
+		}
 		queue := p.queues[sessionID]
 		if p.count < p.capacity && len(queue) < p.perSession {
 			p.sequence++
@@ -162,6 +212,9 @@ func (p *EventPipe) End(err error) {
 	if !p.ended {
 		streamend.End(&p.endState, err)
 		p.ended = true
+		for _, child := range p.bindings {
+			child.End(err)
+		}
 		p.signal()
 	}
 }
@@ -218,6 +271,19 @@ func (p *EventPipe) Next(ctx context.Context) (StreamItem, error) {
 // Later producers cannot postpone this watermark. No barrier queue is added.
 func (p *EventPipe) Flush(ctx context.Context) error {
 	p.mu.Lock()
+	if p.bindings != nil {
+		children := make([]*EventPipe, 0, len(p.bindings))
+		for _, child := range p.bindings {
+			children = append(children, child)
+		}
+		p.mu.Unlock()
+		for _, child := range children {
+			if err := child.Flush(ctx); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	target := p.sequence
 	for {
 		pending := p.inFlight != 0 && p.inFlight <= target

@@ -39,9 +39,8 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 	for _, test := range []struct {
 		name    string
 		receipt func(events.Source) events.Source
-		reclaim bool
 	}{
-		{name: "matching source", receipt: func(source events.Source) events.Source { return source }, reclaim: true},
+		{name: "matching source", receipt: func(source events.Source) events.Source { return source }},
 		{name: "no receipt", receipt: func(events.Source) events.Source { return events.Source{} }},
 		{name: "different source", receipt: func(events.Source) events.Source { return events.NewSource() }},
 	} {
@@ -54,7 +53,7 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 			svc.mu.Lock()
 			run := svc.runs["agent"]
 			svc.mu.Unlock()
-			for index, name := range []string{"first", "second", "third"} {
+			for _, name := range []string{"first", "second", "third"} {
 				session, err := svc.CreateSession(ctx, resource.Session{
 					Metadata: resource.Metadata{Namespace: "one", Name: name},
 					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
@@ -82,24 +81,14 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 
 				svc.mu.Lock()
 				current := svc.runs["agent"]
-				active, retired := len(run.lanes), len(run.retired)
+				active := len(run.lanes)
 				svc.mu.Unlock()
 				require.Same(t, run, current)
 				require.Zero(t, active)
-				if test.reclaim {
-					require.Zero(t, retired)
-					select {
-					case <-owner.done:
-					default:
-						t.Fatal("delivery worker still running")
-					}
-				} else {
-					require.Equal(t, index+1, retired)
-					select {
-					case <-owner.done:
-						t.Fatal("delivery worker released without proof")
-					default:
-					}
+				select {
+				case <-owner.done:
+				default:
+					t.Fatal("reader EOF and publication must precede offline")
 				}
 			}
 		})
@@ -112,9 +101,8 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 		proven          bool
 		otherFault      error
 		faultAfterWrite bool
-		reclaim         bool
 	}{
-		{name: "recovered write", proven: true, reclaim: true},
+		{name: "recovered write", proven: true},
 		{name: "other fault remains", proven: true, otherFault: errors.New("observation lost")},
 		{name: "joined fault remains", proven: true, otherFault: errors.New("observation lost"), faultAfterWrite: true},
 		{name: "no delivery proof"},
@@ -189,19 +177,13 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 
 			svc.mu.Lock()
 			current := svc.runs["agent"]
-			retained, laneErr := run.retired[owner.source.WithWork("")], owner.err
+			laneErr := owner.err
 			svc.mu.Unlock()
 			require.Same(t, run, current)
-			if test.reclaim {
-				require.Nil(t, retained)
-			} else {
-				require.Same(t, owner, retained)
-			}
 			select {
 			case <-owner.done:
-				require.True(t, test.reclaim, "delivery worker released without settled delivery")
 			default:
-				require.False(t, test.reclaim, "delivery worker still running")
+				t.Fatal("delivery worker still running")
 			}
 			if test.otherFault != nil {
 				require.ErrorIs(t, laneErr, test.otherFault)

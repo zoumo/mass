@@ -70,7 +70,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 }
 
 func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
-	svc, _, lane, native := turnReconciliationFixture(t, &turnReconciliationDriver{})
+	svc, _, lane, native := exitFixture(t, &exitFixtureDriver{})
 	handler := svc.newStateHandler(lane.session, 1, time.Second)
 	t.Cleanup(func() { require.NoError(t, handler.Close()) })
 	ref := resource.SessionRef{SessionID: native.SessionID}

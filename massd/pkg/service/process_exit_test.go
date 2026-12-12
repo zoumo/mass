@@ -178,8 +178,8 @@ func TestExitedRuntimeRetainsPartialSettlementAcrossStopAndStart(t *testing.T) {
 }
 
 func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
-	driver := &turnReconciliationDriver{}
-	svc, run, lane, native := turnReconciliationFixture(t, driver)
+	driver := &exitFixtureDriver{}
+	svc, run, lane, native := exitFixture(t, driver)
 	ref := resource.SessionRef{SessionID: native.SessionID}
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
@@ -194,7 +194,7 @@ func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
 	}}
 	fact, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), SessionID: native.SessionID, Namespace: "one", SessionName: "original",
-		ItemID: "accepted", Time: time.Now().UTC(),
+		ItemID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: "accepted", Content: []events.ContentBlock{events.Text("already accepted")}}, native.Source)
 	require.NoError(t, err)
 	lane.queue <- delivery{item: events.StreamItem{Event: fact}}
@@ -258,7 +258,7 @@ func (d *blockingExitCloseDriver) CloseSession(ctx context.Context, _ string) er
 
 func TestExitedSessionSharesManualCloseAndIgnoresLateNotification(t *testing.T) {
 	driver := &blockingExitCloseDriver{called: make(chan struct{}), finish: make(chan struct{})}
-	svc, run, lane, native := turnReconciliationFixture(t, driver)
+	svc, run, lane, native := exitFixture(t, driver)
 	ref := resource.SessionRef{SessionID: native.SessionID}
 	var unblock sync.Once
 	finish := func() { unblock.Do(func() { close(driver.finish) }) }
@@ -324,8 +324,8 @@ func (m *closeReadBarrier) GetSession(ref resource.SessionRef) (resource.Session
 }
 
 func TestStaleCloseLeavesQueuedProcessExitResponsible(t *testing.T) {
-	driver := &turnReconciliationDriver{}
-	svc, run, lane, native := turnReconciliationFixture(t, driver)
+	driver := &exitFixtureDriver{}
+	svc, run, lane, native := exitFixture(t, driver)
 	meta := &closeReadBarrier{MetaStore: svc.meta, entered: make(chan struct{}), resume: make(chan struct{})}
 	svc.meta = meta
 	unblock := sync.OnceFunc(func() { close(meta.resume) })
@@ -435,7 +435,7 @@ func acceptedExitFact(t *testing.T, id, name string, source events.Source) event
 	t.Helper()
 	e, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), SessionID: id, Namespace: "one", SessionName: name,
-		ItemID: "accepted", Time: time.Now().UTC(),
+		ItemID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: "accepted", Content: []events.ContentBlock{events.Text("already accepted")}}, source)
 	require.NoError(t, err)
 	return e
@@ -476,6 +476,8 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 		l.publicationErr = nil
 		svc.mu.Unlock()
 	})
+	fact := acceptedExitFact(t, ref.SessionID, "original", source)
+	require.NoError(t, driver.pipe.Send(ctx, fact))
 	stopped := make(chan error, 1)
 	go func() {
 		_, err := svc.StopRuntime(ctx, "agent")
@@ -487,8 +489,7 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 		t.Fatal("manual stop did not reach Driver release")
 	}
 	exit()
-	fact := acceptedExitFact(t, ref.SessionID, "original", source)
-	require.NoError(t, driver.pipe.Send(ctx, fact))
+	require.Error(t, driver.pipe.Send(ctx, fact))
 	unblock()
 	require.ErrorIs(t, <-stopped, publicationErr)
 	current, err := svc.GetRuntime("agent")
@@ -879,7 +880,8 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 
 	broadcast, err := svc.EventBroadcast(ref)
 	require.NoError(t, err)
-	require.NoError(t, broadcast.AddHandler(&failedExitPublication{err: errors.New("successor handler failed")}))
+	publicationErr := errors.New("successor handler failed")
+	require.NoError(t, broadcast.AddHandler(&failedExitPublication{err: publicationErr}))
 	t.Cleanup(func() {
 		svc.mu.Lock()
 		successor.publicationErr = nil
@@ -887,6 +889,12 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	})
 	fact := acceptedExitFact(t, id, "original", source)
 	require.NoError(t, driver.pipe.Send(ctx, fact))
+	_, err = svc.StopRuntime(ctx, "agent")
+	require.ErrorIs(t, err, publicationErr)
+	svc.mu.Lock()
+	require.False(t, successor.processExited)
+	successor.publicationErr = nil
+	svc.mu.Unlock()
 	stopped, err := svc.StopRuntime(ctx, "agent")
 	require.NoError(t, err)
 	require.Equal(t, "stopped", stopped.Status.State)

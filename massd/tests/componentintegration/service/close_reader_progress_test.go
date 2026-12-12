@@ -105,7 +105,7 @@ func (driver *readerProgressDriver) CloseSession(ctx context.Context, id string)
 			case <-flushCtx.Done():
 			}
 		}()
-		err := driver.pipe.Flush(flushCtx)
+		err := driver.pipe.FlushSession(flushCtx, "one", "opening")
 		select {
 		case <-driver.opening.unblockCleanup:
 			return nil
@@ -207,19 +207,11 @@ func TestCloseReaderProgress(t *testing.T) {
 			recovering := scenario == "pause after handoff"
 			stopping := scenario == "stop before pause" || driver.pauseAtStop
 			peerAccepted := 0
-			waitForPeerPause := func() {
+			checkPeer := func() {
 				t.Helper()
-				var paused error
-				require.Eventually(t, func() bool {
-					_, paused = svc.SendPrompt(ctx, fast, input)
-					if paused == nil {
-						peerAccepted++
-					}
-					return paused != nil
-				}, time.Second, 5*time.Millisecond, "the shared reader cannot deliver this probe yet")
-				var public *runtime.OperationError
-				require.ErrorAs(t, paused, &public)
-				require.Equal(t, "session_resume_required", public.Reason)
+				_, err := svc.SendPrompt(ctx, fast, input)
+				require.NoError(t, err)
+				peerAccepted++
 			}
 			if recovering {
 				driver.unknown.Store(true)
@@ -229,7 +221,7 @@ func TestCloseReaderProgress(t *testing.T) {
 					current, err := svc.GetSession(slow)
 					return err == nil && current.Status.Reason == "session_close_failed"
 				}, time.Second, time.Millisecond)
-				waitForPeerPause()
+				checkPeer()
 				driver.unknown.Store(false)
 			}
 			wait, abandon := context.WithCancel(ctx)
@@ -254,6 +246,12 @@ func TestCloseReaderProgress(t *testing.T) {
 			}
 			if !recovering {
 				_, err := driver.SendPrompt(ctx, "slow", input)
+				if driver.pauseAtStop {
+					require.Error(t, err)
+					fixture.allowClose()
+					require.NoError(t, <-result)
+					return
+				}
 				require.NoError(t, err)
 			}
 			fixture.allowClose()
@@ -277,7 +275,7 @@ func TestCloseReaderProgress(t *testing.T) {
 				}
 			} else {
 				require.ErrorContains(t, <-result, "lifecycle_wait_abandoned")
-				waitForPeerPause()
+				checkPeer()
 			}
 			fixture.openFirst()
 			fixture.openSecond()
@@ -295,7 +293,7 @@ func TestCloseReaderProgress(t *testing.T) {
 				require.Equal(t, "accepted", receipt.Submission)
 				require.Eventually(t, func() bool {
 					page, err := svc.ListHistoryEvents(fast, store.HistoryQuery{Limit: 400})
-					return err == nil && len(page.Events) == peerAccepted+1
+					return err == nil && len(page.Events) == 1 && peerAccepted > 0
 				}, time.Second, time.Millisecond)
 			}
 			fixture.checkHistory(t)
@@ -362,10 +360,9 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 				current, err := svc.GetSession(slow)
 				return err == nil && current.Status.Reason == "session_close_failed"
 			}, time.Second, time.Millisecond)
-			require.Eventually(t, func() bool {
-				_, err := svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
-				return err != nil
-			}, time.Second, time.Millisecond, "the reader must already be paused before Stop")
+			require.Eventually(t, func() bool { return driver.factsRead.Load() >= 257 }, time.Second, time.Millisecond)
+			_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+			require.NoError(t, err)
 			driver.unknown.Store(false)
 			readAtPause := driver.factsRead.Load()
 			require.Less(t, readAtPause, int32(driver.count))
@@ -378,17 +375,13 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			}
 
 			if created == nil {
-				_, err := svc.StopRuntime(ctx, "agent")
-				require.ErrorContains(t, err, "runtime_stop_unsettled")
-				require.Zero(t, driver.stops.Load())
 				fixture.openFirst()
 				fixture.openSecond()
-				_, err = svc.CloseSession(ctx, slow)
+				_, err := svc.StopRuntime(ctx, "agent")
 				require.NoError(t, err)
 				fixture.checkHistory(t)
 				return
 			}
-
 			type stopResult struct {
 				value resource.Runtime
 				err   error
@@ -469,10 +462,9 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("probe")}}
 	_, err := driver.SendPrompt(ctx, "slow", input)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		_, err := svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
-		return err != nil
-	}, time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return driver.factsRead.Load() >= 129 }, time.Second, time.Millisecond)
+	_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+	require.NoError(t, err)
 	driver.unknown.Store(true)
 	fixture.allowClose()
 	require.ErrorContains(t, <-result, "session_close_failed")
@@ -509,3 +501,9 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	require.EqualValues(t, "offline", current.Status.State)
 	fixture.checkHistory(t)
 }
+
+func (stream readerProgressStream) BindStream(namespace, name string) events.Stream {
+	stream.Stream = stream.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &stream
+}
+func (stream readerProgressStream) End(err error) { stream.Stream.(*events.EventPipe).End(err) }

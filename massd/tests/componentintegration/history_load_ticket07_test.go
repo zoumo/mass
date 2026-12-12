@@ -896,3 +896,10 @@ func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.
 		return c.History(fixture.Context(t), href, store.HistoryQuery{}, &p) == nil && len(p.Events) > 0
 	}, 5*time.Second, time.Millisecond)
 }
+
+func (s *ticket07Stream) BindStream(namespace, name string) events.Stream {
+	child := *s
+	child.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &child
+}
+func (s *ticket07Stream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

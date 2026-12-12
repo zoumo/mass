@@ -5,7 +5,7 @@ description: 主 Session 初始配置、在线单项更新与 ACP 配置观察�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T16:00:00+08:00"
+  at: "2026-12-12T21:09:55+00:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -24,7 +24,7 @@ sources:
 
 ## 初始配置与恢复
 
-DriverSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`，SessionLoad 提供同形字段。
+RuntimeSessionSpec 及 SessionSpec 可提供 `config: {model?, effort?, permissionPreset?}`，SessionLoad 提供同形字段。
 仅接受对象和字符串；省略、空对象及字段空字符串按 SDK 省略，null、非字符串、NUL、
 非法 UTF-8 或不能编码的值在任何原生副作用前拒绝。model 和 effort 原样传入
 SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoReview` 和 `fullAccess`，
@@ -33,12 +33,12 @@ SDK Open/Resume 的 Config。非空权限预设仅接受 `manualReview`、`autoR
 
 Session spec 保存初始配置，包括创建时继承的 Runtime 预设。resume 重新请求保存的初始值。
 load 保存和使用本次显式值。可变配置不属于恢复身份；
-ID、cwd、账号、数据归属及原生恢复材料验证仍然必需。旧 spec 省略 config 保持可读，
+由 SDK 按持久 ID 和 cwd 恢复，返回的原生 ID 必须匹配。旧 spec 省略 config 保持可读，
 不迁移个人运行数据。初始配置不是当前生效值快照。
 
 ## 运行时单项更新
 
-SessionService.setSessionConfig 一次只设置一项。ConfigChange 的 id 为 `model`、`effort` 或 `title`。value 必须非空、UTF-8 有效且不含 NUL。保留原生字面值的大小写和空白，`default` 也只是字面值。model 和 effort 通过可选 SessionConfigDriver 交给原 Session 的配置接口，title 通过可选 SessionTitleDriver 写入。
+SessionService.setSessionConfig 一次只设置一项。ConfigChange 的 id 为 `model`、`effort` 或 `title`。value 必须非空、UTF-8 有效且不含 NUL。保留原生字面值的大小写和空白，`default` 也只是字面值。model 和 effort 通过可选 RuntimeSession.setConfig 交给原 Session 的配置接口，title 通过可选 RuntimeSession.setTitle 写入。
 重复值仍派发。未实现接口返回 unsupported；SDK Capabilities map 没有配置项，不虚构能力。
 接口存在不保证每次原生更新可用；Codex experimental API 限制及 Claude effort 处理由 SDK 负责。
 title 能力缺失或明确不支持时静默跳过，不写 annotation；其他失败保持对应错误。
@@ -51,7 +51,7 @@ model 和 effort。成功只表示原生接受和持久结算，不承诺当前 
 ACK 推断生效，不制造配置事件或完整目录。ACP 完整观察仅在 SDK 提供完整原生观察时
 继续转发。
 
-Service 接纳时一次解析持久身份，固定 runBinding、Driver、Session/source，并承担原运行在途责任。
+Service 接纳时一次解析持久身份，固定 runBinding、Runtime、Session/source，并承担原运行在途责任。
 仅当前有效在线运行可派发，准入沿用 prompt（包括首次状态观察前已验证 live 绑定的例外）。
 offline、detached unknown、opening、closing、未完成 load 及 Runtime stop 栅栏拒绝；不隐式 start/resume。
 active/running/requires_action 无需 idle。close/stop 封闭新更新；已接纳更新仍归原运行，
@@ -84,4 +84,4 @@ Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模
 
 ## 原生能力
 
-Driver 把初始 model、effort 和权限预设交给原生打开或恢复操作。在线更新按请求项派发给对应原生能力。各 provider 的映射和限制见 [SDK Session 配置](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/session-options.md)。Claude CLI 版本门槛和恢复时的身份核对由 [SDK Claude 合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)规定。
+Runtime 把初始 model、effort 和权限预设交给原生打开或恢复操作。在线更新按请求项派发给对应原生能力。各 provider 的映射和限制见 [SDK Session 配置](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/session-options.md)。Claude CLI 版本门槛和恢复时的身份核对由 [SDK Claude 合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)规定。
