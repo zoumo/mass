@@ -1,0 +1,21 @@
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_a10428fafa25ef::t_af735036491636 391,395,409-413,415,435,444,473-477,479,555-559,703-707
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_a10428fafa25ef::t_af735036491636 119-120,139-141,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11018d844b5d238f3a974044086b342044f41f0d",
+  "prompts": {},
+  "sessions": {
+    "s_a10428fafa25ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2696d-6aea-7a30-8218-11c3d54ad3b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
