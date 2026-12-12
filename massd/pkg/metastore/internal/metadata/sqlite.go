@@ -11,24 +11,25 @@ import (
 
 	_ "embed"
 
-	"github.com/google/uuid"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	"github.com/zoumo/mass/massd/pkg/internal/cursorkeys"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 const (
 	previousAuthorityFormat = 2
-	authorityFormat         = 3
+	legacyAuthorityFormat   = 3
+	authorityFormat         = 4
 	authorityFile           = "metadata-authority.sqlite"
 	authorityMarker         = ".metadata-sqlite.json"
 )
 
 const sessionRuntimeNameIndexDDL = `CREATE INDEX IF NOT EXISTS session_runtime_name ON session(runtime_ref, namespace, name);`
 
-//go:embed migrations/003_authority.sql
+//go:embed migrations/004_authority.sql
 var authorityDDL string
 
 type authorityIdentity struct {
@@ -44,9 +45,8 @@ func (e *SQLiteFormatError) Error() string { return e.message }
 
 // This database is the resource authority, never a disposable projection.
 type database struct {
-	db        *sql.DB
-	conn      *sql.Conn
-	cursorKey string
+	db   *sql.DB
+	conn *sql.Conn
 }
 
 func (d *database) close() error {
@@ -124,6 +124,9 @@ func (s *Store) openSQL() error {
 		}); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		if err := s.loadCursorKey(); err != nil {
+			return err
+		}
 		if err := fileio.AtomicFile(marker, authorityIdentity{Format: authorityFormat}); err != nil {
 			return err
 		}
@@ -146,10 +149,24 @@ func (s *Store) openSQL() error {
 	if err != nil {
 		return err
 	}
+	if format != authorityFormat {
+		return &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority identity format %d; use a new data directory", format)}
+	}
+	if err := s.loadCursorKey(); err != nil {
+		return err
+	}
 	if err := s.sql.connect(ctx, path, s.readOnly); err != nil {
 		return err
 	}
 	return s.validateSQL(ctx, format, !s.readOnly)
+}
+
+func (s *Store) loadCursorKey() error {
+	keys, err := cursorkeys.Load(s.dir, s.readOnly)
+	if err == nil {
+		s.cursorKey = keys.SessionList
+	}
+	return err
 }
 
 func readAuthorityMarker(path string) (int, error) {
@@ -157,7 +174,7 @@ func readAuthorityMarker(path string) (int, error) {
 	if err := fileio.ReadJSON(path, &identity); err != nil || identity.Format == 0 {
 		return 0, &SQLiteFormatError{"missing or invalid SQLite authority identity; explicit verification required"}
 	}
-	if identity.Format != previousAuthorityFormat && identity.Format != authorityFormat {
+	if identity.Format != previousAuthorityFormat && identity.Format != legacyAuthorityFormat && identity.Format != authorityFormat {
 		return 0, &SQLiteFormatError{fmt.Sprintf("unsupported SQLite authority identity format %d; use a new data directory", identity.Format)}
 	}
 	return identity.Format, nil
@@ -195,7 +212,7 @@ func (s *Store) initializeSQL(ctx context.Context) error {
 	if _, err = tx.ExecContext(ctx, authorityDDL+sessionRuntimeNameIndexDDL); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO authority VALUES(?,?)", authorityFormat, uuid.NewString()); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO authority VALUES(?)", authorityFormat); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -210,8 +227,7 @@ func (s *Store) validateSQL(ctx context.Context, markerFormat int, installRuntim
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	cursorKey, err := validateSQLAuthority(ctx, tx, markerFormat)
-	if err != nil {
+	if err := validateSQLAuthority(ctx, tx, markerFormat); err != nil {
 		return err
 	}
 	if installRuntimeIndex {
@@ -225,7 +241,6 @@ func (s *Store) validateSQL(ctx context.Context, markerFormat int, installRuntim
 		}
 		return err
 	}
-	s.sql.cursorKey = cursorKey
 	return nil
 }
 

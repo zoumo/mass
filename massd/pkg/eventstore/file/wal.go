@@ -203,7 +203,7 @@ func (w *sessionWAL) reopen() (walState, error) {
 		w.log = nil
 	}
 	var onDisk identity
-	if err := fileio.ReadJSON(filepath.Join(filepath.Dir(w.path), "identity.json"), &onDisk); err != nil {
+	if err := fileio.ReadJSON(filepath.Join(w.path, walIdentityFile), &onDisk); err != nil {
 		return walState{}, err
 	}
 	if onDisk != w.id {

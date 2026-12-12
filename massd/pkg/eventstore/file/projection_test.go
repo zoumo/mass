@@ -270,7 +270,7 @@ func TestWritableStartupRejectsCorruptWALReadonlyUsesSQLite(t *testing.T) {
 	require.NoError(t, st.Close())
 	binding, err := walBinding(dir, identity{Namespace: "default", Name: "ordered", SessionID: "ordered"}, false)
 	require.NoError(t, err)
-	path := filepath.Join(binding, walDirName, firstWALSegment)
+	path := filepath.Join(binding, firstWALSegment)
 	saved, err := os.ReadFile(path)
 	require.NoError(t, err)
 	damaged := append(bytes.Clone(saved), 0x80) // incomplete size prefix
