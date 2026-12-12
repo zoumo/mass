@@ -1,0 +1,21 @@
+internal/recordingtest/behavior_driver.go
+  s_80bb91733f3606::t_e18202b5dc1919 485,496-499
+massd/tests/componentintegration/failure_test.go
+  s_80bb91733f3606::t_9a3202e5414f18 98-99,103-105,107,283-291,293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2607339dfc831e622ce322c49e9752c04cae33aa",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
