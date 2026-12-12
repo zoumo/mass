@@ -1,0 +1,22 @@
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_f41c30025e13c3::t_8733bb4d415cf7 137,150,153,425,432,440-442,445-446,471-476,480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "853537a3119cbf41ae56539cf10f975b2fd22680",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8733bb4d415cf7": 30
+  }
+}
