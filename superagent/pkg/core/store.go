@@ -45,6 +45,7 @@ type Store struct {
 	telemetry            *coreTelemetry
 	queueRegistration    metric.Registration
 	hasTraceAssociations bool
+	bindingRedaction     bindingRedactionCache
 }
 
 // OpenStore opens the Core database using the resolved configuration.
@@ -109,7 +110,10 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		_ = f.Close()
 		return nil, problem("conflict", "data directory is already owned by another Core")
 	}
-	s := &Store{lock: f, config: c, telemetry: newCoreTelemetry(options)}
+	s := &Store{
+		lock: f, config: c, telemetry: newCoreTelemetry(options),
+		bindingRedaction: bindingRedactionCache{readGate: make(chan struct{}, 1)},
+	}
 	defer func() {
 		if retErr != nil {
 			_ = s.Close()
@@ -200,7 +204,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='trace_associations')`).Scan(&s.hasTraceAssociations); err != nil {
 		return nil, storageError()
 	}
-	if err := initializeRouter(ctx, tx, c); err != nil {
+	if err := s.initializeRouter(ctx, tx); err != nil {
 		return nil, err
 	}
 	if err := prepareRouterWorkspace(c.DataDir, workspace, relativeWorkspace); err != nil {
@@ -352,6 +356,7 @@ func (s *Store) queueDepth(ctx context.Context) (int64, int64, error) {
 
 func (s *Store) Close() error {
 	var err error
+	s.bindingRedaction.closed.Store(true)
 	if s.queueRegistration != nil {
 		_ = s.queueRegistration.Unregister()
 	}

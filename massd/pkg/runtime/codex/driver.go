@@ -27,6 +27,8 @@ import (
 
 type options = runtime.ProcessConfig
 
+var _ runtime.PendingInteractionDriver = (*Driver)(nil)
+
 func parse(c runtime.Config) (options, error) {
 	return runtime.ParseProcessConfig(c)
 }
@@ -130,7 +132,7 @@ func (s *session) observationError() error {
 	}
 	select {
 	case <-s.relay.Done():
-		return runtime.FailedPrecondition("session observation ended")
+		return fmt.Errorf("%w: observation ended", runtime.ErrSessionUnavailable)
 	default:
 		return nil
 	}
@@ -486,6 +488,17 @@ func (d *Driver) AnswerInteraction(ctx context.Context, id, ref string, answer a
 	return s.interactions.Answer(ctx, s.native, agent.InteractionRef(ref), answer, agentrelay.MapError)
 }
 
+func (d *Driver) PendingInteractions(id string, source events.Source) ([]events.SessionEvent, bool, error) {
+	s, err := d.ordinarySession(id)
+	if err != nil {
+		return nil, true, err
+	}
+	if !source.SameRun(s.source) {
+		return nil, true, nil
+	}
+	return agentrelay.PendingInteractions(s.native, s.address, source)
+}
+
 func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, error) {
 	d.mu.Lock()
 	s := d.sessions[id]
@@ -732,7 +745,7 @@ func (d *Driver) ordinarySession(id string) (*session, error) {
 	unavailable := d.stopped || d.stopping || s == nil || s.closing.Load()
 	d.mu.Unlock()
 	if unavailable {
-		return nil, runtime.FailedPrecondition("session unavailable")
+		return nil, runtime.ErrSessionUnavailable
 	}
 	if err := s.observationError(); err != nil {
 		return nil, err

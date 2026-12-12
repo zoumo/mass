@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 
@@ -43,6 +44,9 @@ type Subscription struct {
 	id       string
 	setupErr error
 
+	queueWait  time.Duration
+	queueSpace chan struct{}
+
 	mu       sync.Mutex
 	queue    chan events.SessionEvent
 	done     chan struct{}
@@ -55,7 +59,15 @@ type Subscription struct {
 
 // Subscribe opens a new authenticated, initialized WebSocket and waits for the
 // subscribe response before returning the observation.
-func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (_ *Subscription, resultErr error) {
+func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
+	return c.subscribe(ctx, ref, false)
+}
+
+func (c *Client) SubscribeChat(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
+	return c.subscribe(ctx, ref, true)
+}
+
+func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, pending bool) (_ *Subscription, resultErr error) {
 	if err := validateSessionRef(ref); err != nil {
 		return nil, err
 	}
@@ -68,6 +80,10 @@ func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (_ *Sub
 		idReady: make(chan struct{}),
 		queue:   make(chan events.SessionEvent, c.subscriptionQueueCapacity),
 		done:    make(chan struct{}),
+	}
+	if pending && c.chatSubscriptionQueueWait > 0 {
+		subscription.queueWait = c.chatSubscriptionQueueWait
+		subscription.queueSpace = make(chan struct{}, 1)
 	}
 	conn, stream, cancel, err := c.dial(ctx, clientHandler{subscription: subscription})
 	if err != nil {
@@ -100,7 +116,17 @@ func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (_ *Sub
 	}
 
 	var raw json.RawMessage
-	if err := conn.Call(ctx, "session.subscribe", sessionRefParams{Session: ref}, &raw, stream.callOptions(ctx)...); err != nil {
+	params := struct {
+		Session             resource.SessionRef `json:"session"`
+		PendingInteractions bool                `json:"pendingInteractions,omitempty"`
+	}{Session: ref, PendingInteractions: pending}
+	err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	if rpcErr, ok := errors.AsType[*rpc2.Error](err); pending && ok && rpcErr.Code == rpc2.CodeInvalidParams && ctx.Err() == nil {
+		// Older v1 servers reject the extra field before reserving a subscription.
+		params.PendingInteractions = false
+		err = conn.Call(ctx, "session.subscribe", params, &raw, stream.callOptions(ctx)...)
+	}
+	if err != nil {
 		err = c.callError(ctx, stream, err)
 		subscription.failSetup(err)
 		return nil, err
@@ -142,23 +168,33 @@ func (s *Subscription) Next(ctx context.Context) (events.SessionEvent, error) {
 	for {
 		select {
 		case event := <-s.queue:
-			return event, nil
+			return s.dequeued(event)
 		default:
 		}
 		select {
 		case event := <-s.queue:
-			return event, nil
+			return s.dequeued(event)
 		case <-ctx.Done():
 			return events.SessionEvent{}, ctx.Err()
 		case <-s.done:
 			select {
 			case event := <-s.queue:
-				return event, nil
+				return s.dequeued(event)
 			default:
 				return events.SessionEvent{}, s.Err()
 			}
 		}
 	}
+}
+
+func (s *Subscription) dequeued(event events.SessionEvent) (events.SessionEvent, error) {
+	if s.queueSpace != nil {
+		select {
+		case s.queueSpace <- struct{}{}:
+		default:
+		}
+	}
+	return event, nil
 }
 
 // Err returns the fixed terminal cause, or nil while the observation is active.
@@ -238,24 +274,47 @@ func (s *Subscription) handle(req *rpc2.Request) {
 }
 
 func (s *Subscription) enqueue(event events.SessionEvent) {
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	s.mu.Lock()
-	if s.finished {
+	for !s.finished {
+		select {
+		case s.queue <- event:
+			s.mu.Unlock()
+			return
+		default:
+		}
+		if s.queueSpace == nil {
+			break
+		}
 		s.mu.Unlock()
-		s.protocolFailure("event received after subscription.closed")
-		return
+		if timer == nil {
+			timer = time.NewTimer(s.queueWait)
+		}
+		select {
+		case <-s.done:
+			return
+		case <-s.queueSpace:
+			s.mu.Lock()
+			continue
+		case <-timer.C:
+			s.mu.Lock()
+		}
+		break
 	}
-	select {
-	case s.queue <- event:
-		s.mu.Unlock()
-	default:
+	if !s.finished {
 		s.setFinishedLocked(&runtime.OperationError{
 			Code:    "resource_exhausted",
 			Reason:  "slow_subscriber",
 			Message: "Client subscription queue capacity exceeded",
 		})
-		s.mu.Unlock()
-		go func() { _ = s.closeTransport() }()
 	}
+	s.mu.Unlock()
+	go func() { _ = s.closeTransport() }()
 }
 
 func (s *Subscription) finish(err error) {

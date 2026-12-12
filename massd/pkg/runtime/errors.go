@@ -7,6 +7,8 @@ import "errors"
 var (
 	ErrInvalidArgument    = errors.New("invalid_argument")
 	ErrFailedPrecondition = errors.New("failed_precondition")
+	// ErrSessionUnavailable identifies a gone or closing native session, not a query failure.
+	ErrSessionUnavailable = FailedPrecondition("session unavailable")
 	ErrResumeCapacity     = errors.New("native resume capacity exhausted before dispatch")
 	ErrResumeUnavailable  = errors.New("native resume temporarily unavailable before dispatch")
 )

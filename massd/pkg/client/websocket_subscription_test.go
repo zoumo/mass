@@ -14,10 +14,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -122,6 +124,127 @@ func nextClientSubscription(t *testing.T, subscription *client.Subscription) eve
 	event, err := subscription.Next(ctx)
 	require.NoError(t, err)
 	return event
+}
+
+func TestClientChatSubscriptionCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		firstCode  int64
+		retry      bool
+		lastCode   int64
+		closeEarly bool
+	}{
+		{name: "current server"},
+		{name: "legacy server", firstCode: rpc2.CodeInvalidParams, retry: true},
+		{name: "retry rejected", firstCode: rpc2.CodeInvalidParams, retry: true, lastCode: rpc2.CodeInvalidParams},
+		{name: "other RPC error", firstCode: rpc2.CodeMethodNotFound, lastCode: rpc2.CodeMethodNotFound},
+		{name: "close before consuming", closeEarly: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			live := []events.SessionEvent{clientSubscriptionEvent(t, "first event"), clientSubscriptionEvent(t, "second event")}
+			notifications := make([][]byte, 0, len(live))
+			for _, event := range live {
+				eventJSON, err := json.Marshal(event)
+				require.NoError(t, err)
+				notifications = append(notifications, fmt.Appendf(nil,
+					`{"jsonrpc":"2.0","method":"session.event","params":{"subscriptionId":"1","event":%s}}`, eventJSON))
+			}
+			sent := make(chan struct{})
+			requests := make(chan []rpc2.Request, 1)
+			server := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+				var received []rpc2.Request
+				defer func() { requests <- received }()
+				reply := func(body string) bool {
+					var req rpc2.Request
+					if err := conn.ReadJSON(&req); err != nil {
+						return false
+					}
+					received = append(received, req)
+					return conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%s,%s}`, req.ID, body)) == nil
+				}
+				if !reply(`"result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"test"}}`) {
+					return
+				}
+				subscribed := `"result":{"subscriptionId":"1"}`
+				result := func(code int64) string {
+					if code == 0 {
+						return subscribed
+					}
+					return fmt.Sprintf(`"error":{"code":%d,"message":"Rejected"}`, code)
+				}
+				if !reply(result(tc.firstCode)) {
+					return
+				}
+				if tc.retry && !reply(result(tc.lastCode)) {
+					return
+				}
+				if tc.lastCode == 0 {
+					for _, notification := range notifications {
+						if conn.WriteMessage(websocket.TextMessage, notification) != nil {
+							return
+						}
+					}
+					close(sent)
+				}
+				// Keep the connection alive and record any unexpected attempt before close.
+				reply(subscribed)
+			})
+			c, err := client.New(websocketURL(server), "", client.Options{
+				WriteTimeout: time.Second, SubscriptionQueueCapacity: 1, ChatSubscriptionQueueWait: time.Minute,
+			})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, c.Close()) }()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			sub, err := c.SubscribeChat(ctx, resource.SessionRef{SessionID: "observed"})
+			if tc.lastCode == 0 {
+				require.NoError(t, err)
+				select {
+				case <-sent:
+				case <-ctx.Done():
+					t.Fatal("WebSocket peer did not send both events")
+				}
+				if !tc.closeEarly {
+					for _, expected := range live {
+						observed, err := sub.Next(ctx)
+						require.NoError(t, err)
+						require.Equal(t, expected.EventID, observed.EventID)
+					}
+				}
+				closed := make(chan error, 1)
+				go func() { closed <- sub.Close() }()
+				select {
+				case err := <-closed:
+					require.NoError(t, err)
+				case <-ctx.Done():
+					t.Fatal("closing the subscription waited for the queue")
+				}
+				require.ErrorIs(t, sub.Err(), io.EOF)
+			} else {
+				var rpcErr *rpcwire.RPCError
+				require.ErrorAs(t, err, &rpcErr)
+				require.Equal(t, tc.lastCode, rpcErr.Code)
+			}
+			var received []rpc2.Request
+			select {
+			case received = <-requests:
+			case <-ctx.Done():
+				t.Fatal("WebSocket peer did not finish")
+			}
+			expected := []string{`{"session":{"sessionId":"observed"},"pendingInteractions":true}`}
+			if tc.retry {
+				expected = append(expected, `{"session":{"sessionId":"observed"}}`)
+			}
+			require.Len(t, received, 1+len(expected))
+			require.Equal(t, "initialize", received[0].Method)
+			for i, params := range expected {
+				require.Equal(t, "session.subscribe", received[i+1].Method)
+				require.NotNil(t, received[i+1].Params)
+				require.JSONEq(t, params, string(*received[i+1].Params))
+			}
+		})
+	}
 }
 
 func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
@@ -312,4 +435,63 @@ func TestInProcessSlowSubscriptionDoesNotCloseOtherConnections(t *testing.T) {
 	require.Equal(t, ref.SessionID, found.Status.SessionID)
 	require.NoError(t, fast.Close())
 	require.NoError(t, c.GetSession(t.Context(), ref, &found))
+}
+
+func TestInProcessSlowChatSubscriptionTimesOutWithoutClosingOtherConnections(t *testing.T) {
+	svc, _, _ := newTypedSessionService(t)
+	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
+	require.NoError(t, err)
+	t.Cleanup(endpoint.Shutdown)
+	const queueWait = 500 * time.Millisecond
+	c, err := client.NewInProcess(endpoint.Connect, client.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: 1, ChatSubscriptionQueueWait: queueWait,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var session resource.Session
+	require.NoError(t, c.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "demo", Name: "observed"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: t.TempDir()}},
+	}, &session))
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	slow, err := c.SubscribeChat(ctx, ref)
+	require.NoError(t, err)
+	fast, err := c.SubscribeChat(ctx, ref)
+	require.NoError(t, err)
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	publish := func(text string) string {
+		t.Helper()
+		id := uuid.NewString()
+		event, err := events.NewEvent(events.EventBase{
+			EventID: id, ItemID: id, Time: time.Now().UTC(),
+			Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: ref.SessionID,
+		}, events.MessageChunk{MessageID: id, Content: []events.ContentBlock{events.Text(text)}}, events.Source{})
+		require.NoError(t, err)
+		require.NoError(t, broadcast.Publish(event))
+		return id
+	}
+	first := publish("first event fills the slow queue")
+	require.Equal(t, first, nextClientSubscription(t, fast).EventID)
+	filled := time.Now()
+	second := publish("second event waits for space")
+	require.Equal(t, second, nextClientSubscription(t, fast).EventID)
+	var found resource.Session
+	require.NoError(t, c.GetSession(ctx, ref, &found))
+	require.Equal(t, ref.SessionID, found.Status.SessionID)
+
+	require.Eventually(t, func() bool { return slow.Err() != nil }, 5*time.Second, 5*time.Millisecond)
+	require.GreaterOrEqual(t, time.Since(filled), queueWait)
+	require.Equal(t, first, nextClientSubscription(t, slow).EventID)
+	_, err = slow.Next(ctx)
+	var operation *runtime.OperationError
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "resource_exhausted", operation.Code)
+	require.Equal(t, "slow_subscriber", operation.Reason)
+	third := publish("healthy observer continues after timeout")
+	require.Equal(t, third, nextClientSubscription(t, fast).EventID)
+	require.NoError(t, c.GetSession(ctx, ref, &found))
+	require.Equal(t, session.Status.State, found.Status.State)
 }

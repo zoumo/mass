@@ -494,7 +494,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	driver := newBehaviorDriver(h, ctx, plan, scratch, env, index.NativeVersion, programs, func(phase string) {
+	// The adapter speaks the current SDK protocol. The recorded CLI version
+	// remains in the verified index and phase plans above.
+	driver := newBehaviorDriver(h, ctx, plan, scratch, env, nativeclaude.MinimumCLIVersion, programs, func(phase string) {
 		if plan.Provider == "claude" && phase != "open" && len(phases) > 1 {
 			installBehaviorClaudeHistory(t, filepath.Join(root, claudeBehaviorHistoryFile(phase)), env["CLAUDE_CONFIG_DIR"], index.Plan.Project, plan.Project, index.Facts.SessionID)
 		}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { audit, routing } from './endpoints.mjs'
 import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown-fixture'
 
 const message = (sessionId: string, number: number) => ({
@@ -82,6 +83,51 @@ async function mockSavedHistory(page: Page, id: string, saved: { eventId: string
     } })
   })
 }
+
+test('Control chat recovers original pending approval and question across reloads', async ({ page, request }) => {
+  const state = await request.get(`${audit}/state`)
+  expect(state.ok()).toBeTruthy()
+  const { issueId } = await state.json()
+  const approval = page.getByRole('button', { name: 'Approve fixture once' })
+  const form = page.getByRole('textbox', { name: '表单 JSON' })
+  const ask = async (kind: string) => {
+    const response = await request.post(`${audit}/chat-interaction/${kind}`)
+    expect(response.status()).toBe(204)
+  }
+  await ask('permission')
+  await page.goto(`${routing}/console/?chat=issue&id=${issueId}`)
+  await expect(approval).toHaveCount(1)
+  await expect(approval).toBeEnabled()
+  await ask('form')
+  await expect(form).toHaveCount(1)
+  await expect(form).toBeEnabled()
+
+  await page.reload()
+  await expect(approval).toHaveCount(1)
+  await expect(approval).toBeEnabled()
+  await expect(form).toHaveCount(1)
+  await expect(form).toBeEnabled()
+  const submit = async (button: ReturnType<Page['getByRole']>, interaction: string, answer: unknown) => {
+    const replied = page.waitForResponse(response => response.url().endsWith('/chat') && response.request().method() === 'POST')
+    await button.click()
+    const response = await replied
+    expect(response.ok()).toBeTruthy()
+    expect(response.request().postDataJSON()).toEqual({ action: 'answer', interaction, answer })
+    await expect(button).toBeDisabled()
+  }
+  await submit(approval, 'fixture-permission', { outcome: 'selected', optionId: 'allow' })
+  await form.fill('{"answer":"yes"}')
+  await submit(page.getByRole('button', { name: '提交', exact: true }), 'fixture-form', { action: 'accept', content: { answer: 'yes' } })
+  await expect(page.locator('.sc-interaction').getByText('已回答', { exact: true })).toHaveCount(2)
+
+  await page.reload()
+  await page.getByRole('textbox', { name: '消息' }).fill('connection probe')
+  await expect(page.getByRole('button', { name: '发送' })).toBeEnabled()
+  expect((await request.post(`${audit}/emit-live`)).status()).toBe(204)
+  await expect(page.getByText(/Live before disconnect/).first()).toBeVisible()
+  await expect(approval).toHaveCount(0)
+  await expect(form).toHaveCount(0)
+})
 
 test('Session chat retries a pending Ticket Session until it becomes ready', async ({ page }) => {
   let bindingReads = 0

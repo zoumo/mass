@@ -118,4 +118,13 @@ interface SessionService {
    * 结束订阅不取消 Session 工作，订阅本身不补历史。
    */
   subscribeEvents(session: SessionRef): EventSubscription | OperationError;
+
+  /**
+   * 面向已绑定控制聊天的实时订阅，仅接受 sessionId 形式的 SessionRef。
+   * 先在唯一 Broadcast 上登记实时订阅，再通过可选 PendingInteractionDriver 读取当前在线运行的待答请求。
+   * 仅向该订阅补发原 session.interaction_requested 事件并按当前运行与交互 ID 去重；
+   * 离线或不支持查询时继续转发实时流；Session 身份或 UID 变化时终止该订阅。
+   * 补发不进入共享 Broadcast 或 EventStore，不影响普通订阅、只读预览与历史。
+   */
+  subscribeChatEvents(session: SessionRef): EventSubscription | OperationError;
 }

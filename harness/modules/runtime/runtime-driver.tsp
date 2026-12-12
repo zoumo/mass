@@ -133,3 +133,10 @@ interface InjectDriver {
    * Preserve actual acceptance, including false/absent evidence and failure receipts. */
   inject(sessionId: string, input: SessionInput): InjectReceipt | InjectFailure;
 }
+
+/** 可选的只读待答交互查询能力；不支持时由调用方保持既有实时流。 */
+interface PendingInteractionDriver {
+  /** 返回当前有效运行在原生 SDK 附着内仍可回答的原 session.interaction_requested 事件副本。
+   * 运行已替换、关闭或不可用时不返回旧运行的候选；原生不支持时回报不支持。 */
+  pendingInteractions(sessionId: string): SessionEvent[] | OperationError;
+}

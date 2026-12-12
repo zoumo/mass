@@ -9,12 +9,54 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
+
+type pendingReaderSession struct {
+	agent.Session
+	pending []agent.Event
+	err     error
+}
+
+func (session pendingReaderSession) PendingInteractions() ([]agent.Event, error) {
+	return session.pending, session.err
+}
+
+func TestPendingInteractionsMapsOriginalSDKEvent(t *testing.T) {
+	address := runtime.Address{Namespace: "one", SessionName: "demo"}
+	source := events.NewSource()
+	original := agent.Event{
+		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "original-item", SessionID: "original-session",
+		Payload: agent.InteractionRequestedPayload{
+			Interaction: "original-ref", Request: agent.InteractionRequest{
+				Kind: agent.InteractionForm, Message: "Original question", RequestedSchema: map[string]any{"type": "object"},
+			},
+		},
+		Meta: map[string]any{"fixture": "original-metadata"},
+	}
+	want, err := MapEvent(address, source, original)
+	require.NoError(t, err)
+	pending, supported, err := PendingInteractions(pendingReaderSession{pending: []agent.Event{original}}, address, source)
+	require.NoError(t, err)
+	require.True(t, supported)
+	require.Equal(t, []events.SessionEvent{want}, pending)
+	for _, unsupported := range []agent.Session{
+		struct{ agent.Session }{}, pendingReaderSession{err: &agent.Error{Code: agent.ErrorUnsupported}},
+	} {
+		pending, supported, err = PendingInteractions(unsupported, address, source)
+		require.NoError(t, err)
+		require.False(t, supported)
+		require.Empty(t, pending)
+	}
+	_, supported, err = PendingInteractions(pendingReaderSession{err: &agent.Error{Code: agent.ErrorClosed}}, address, source)
+	require.Error(t, err)
+	require.True(t, supported)
+}
 
 func TestMapEventPreservesSDKIdentityAndMeta(t *testing.T) {
 	eventID := "01234567-89ab-4cde-8fab-0123456789ab"
