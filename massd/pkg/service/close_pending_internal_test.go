@@ -17,7 +17,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 type pendingCloseDriver struct {
@@ -284,7 +283,7 @@ func TestCloseRetainsPendingWithoutHandleOrReleaseProof(t *testing.T) {
 }
 
 func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
-	svc, st, driver, ref := newPendingCloseFixture(t)
+	svc, _, driver, ref := newPendingCloseFixture(t)
 	source := events.NewSource()
 	event, err := events.NewEvent(events.EventBase{
 		EventID:   "10000000-0000-4000-8000-000000000322",
@@ -307,10 +306,7 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
 	require.EqualValues(t, 1, driver.closes.Load())
-	page, err := st.Events.ListHistory(ref.SessionID, store.HistoryQuery{Limit: 10})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, event.EventID, page.Events[0].EventID)
+	awaitOnlyProjectedFact(t, svc, ref, event.EventID)
 }
 
 func TestCloseWithoutHandleRetainsUnresolvedHistoryLoad(t *testing.T) {

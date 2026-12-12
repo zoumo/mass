@@ -16,7 +16,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestCloseSharesOwnedStopSessionResult(t *testing.T) {
@@ -264,10 +263,7 @@ func TestStopSharesInFlightCloseRelease(t *testing.T) {
 				require.NoError(t, err)
 				require.EqualValues(t, "offline", r.Status.State)
 			}
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
-			require.Len(t, page.Events, 1)
-			require.Equal(t, fact.EventID, page.Events[0].EventID)
+			awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 		})
 	}
 }
@@ -361,10 +357,7 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	require.EqualValues(t, "offline", saved.Status.State)
 	require.EqualValues(t, 1, targetCalls.Load())
 	require.EqualValues(t, 1, siblingCalls.Load())
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 
 	_, err = svc.StopRuntime(ctx, "agent")
 	require.NoError(t, err)

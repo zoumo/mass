@@ -261,8 +261,11 @@ func (s *SessionWorkSuite) TestStopWaitsForAllOriginalDispatchesAndTheirFacts() 
 	close(s.driver.Release)
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().NoError(err)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), e.EventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(e.EventID, page.Events[0].EventID)
 }
