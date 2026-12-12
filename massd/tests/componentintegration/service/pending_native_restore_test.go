@@ -25,6 +25,7 @@ import (
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -601,6 +602,9 @@ func TestPendingRestoreStopLateSuccessAndUnknownRelease(t *testing.T) {
 			ref := resource.SessionRef{SessionID: original.Status.SessionID}
 			_, err = svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
+			sub, err := svc.SubscribeEvents(ref)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, sub.Close()) })
 			resumed := make(chan error, 1)
 			go func() { _, e := svc.ResumeSession(ctx, ref); resumed <- e }()
 			select {
@@ -660,11 +664,24 @@ func TestPendingRestoreStopLateSuccessAndUnknownRelease(t *testing.T) {
 				_, err = svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("no reopened lane")}})
 				require.Error(t, err)
 			}
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
-			require.NoError(t, err)
-			require.Len(t, page.Events, 1, "late accepted fact must drain before Stop success, including explicit cleanup retry")
-			require.Equal(t, "19191919-1919-4191-8191-191919191919", page.Events[0].EventID)
-			require.Equal(t, events.Text("accepted late restore fact"), page.Events[0].Payload().(events.AgentMessage).Content[0])
+			var delivered events.SessionEvent
+			select {
+			case event, ok := <-sub.Events():
+				require.True(t, ok, "Stop must preserve the observer")
+				delivered = event
+			default:
+				t.Fatal("late accepted fact must drain before Stop success, including explicit cleanup retry")
+			}
+			require.Equal(t, "19191919-1919-4191-8191-191919191919", delivered.EventID)
+			message, ok := delivered.Payload().(events.AgentMessage)
+			require.True(t, ok)
+			require.Equal(t, []events.ContentBlock{events.Text("accepted late restore fact")}, message.Content)
+			page := fixture.AwaitHistory(t, delivered.EventID, func(page *store.HistoryPage) error {
+				var err error
+				*page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Types: []string{"agent.message"}})
+				return err
+			})
+			require.Equal(t, []events.SessionEvent{delivered}, page.Events)
 			require.Equal(t, int32(1), d.resumeCalls.Load(), "no replacement native restore")
 			require.Zero(t, d.promptCalls.Load(), "no native input dispatch while stopping or stopped")
 		})

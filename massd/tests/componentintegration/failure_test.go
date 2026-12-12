@@ -372,23 +372,43 @@ func (s *failureSuite) TestBoundedOverloadRetainsDelivery() {
 
 // Each native turn fits in the Service delivery queue. Await its live idle
 // event before starting the next turn so only the unread subscriber overflows.
-func (s *failureSuite) publishSlowSubscriberTurns(ref resource.SessionRef) {
+func (s *failureSuite) publishSlowSubscriberTurns(ref resource.SessionRef) []events.SessionEvent {
 	s.T().Helper()
 	live, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)
 	defer live.Close()
+	ctx := fixture.Context(s.T())
+	var facts []events.SessionEvent
 	for range 2 {
 		s.input(ref)
-		s.until(live, events.Running)
-		s.until(live, events.Idle)
+		running := false
+		for {
+			event, err := nextSubscription(live, ctx)
+			s.Require().NoError(err)
+			if event.Persistent() {
+				facts = append(facts, event)
+			}
+			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
+				running = running || *state.State == events.Running
+				if running && *state.State == events.Idle {
+					break
+				}
+			}
+		}
 	}
+	s.Require().Len(facts, 140)
+	return facts
 }
 
-func (s *failureSuite) requireSlowSubscriberHistory(ref resource.SessionRef) {
+func (s *failureSuite) requireSlowSubscriberHistory(ref resource.SessionRef, facts []events.SessionEvent) {
 	s.T().Helper()
-	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: 1000})
-	s.Require().NoError(err)
-	s.Require().Len(page.Events, 140)
+	page := fixture.AwaitHistory(s.T(), facts[len(facts)-1].EventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = s.svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: 1000})
+		return err
+	})
+	s.Require().Equal(facts, page.Events)
+	s.Require().Empty(page.Next)
 }
 
 func (s *failureSuite) TestSlowSubscriberDoesNotChangeHistory() {
@@ -397,8 +417,8 @@ func (s *failureSuite) TestSlowSubscriberDoesNotChangeHistory() {
 	sub, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)
 	defer sub.Close()
-	s.publishSlowSubscriberTurns(ref)
-	s.requireSlowSubscriberHistory(ref)
+	facts := s.publishSlowSubscriberTurns(ref)
+	s.requireSlowSubscriberHistory(ref, facts)
 
 	for range 128 {
 		_, err = nextSubscription(sub, fixture.Context(s.T()))
@@ -730,8 +750,8 @@ func requireNoError(t *testing.T, err error) {
 func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	s.start("codex", "slow-subscriber", s.st.Events)
 	ref := s.open("demo")
-	s.publishSlowSubscriberTurns(ref)
-	s.requireSlowSubscriberHistory(ref)
+	facts := s.publishSlowSubscriberTurns(ref)
+	s.requireSlowSubscriberHistory(ref, facts)
 
 	session, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
@@ -777,6 +797,6 @@ func (s *failureSuite) TestSubscriptionOverflowIsExplicit() {
 	s.Equal("slow_subscriber", closedParams.Error.Reason)
 	s.Equal("Observation capacity exceeded", closedParams.Error.Message)
 	s.NotContains(closedParams.Error.Message, "slow subscriber")
-	s.requireSlowSubscriberHistory(ref)
+	s.requireSlowSubscriberHistory(ref, facts)
 	s.T().Log("PASS overflowed EventBroadcast maps to one historical event followed by explicit redacted subscription.closed; full 140-fact history preserved")
 }

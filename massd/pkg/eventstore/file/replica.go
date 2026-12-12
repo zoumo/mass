@@ -53,7 +53,13 @@ func (r *replicas) close() error {
 func projectionDB(path, mode string, maxConns int) (*sql.DB, error) {
 	params := make(url.Values)
 	params.Set("mode", mode)
-	params.Add("_pragma", "busy_timeout(25)")
+	if mode == "ro" {
+		// A rollback-journal commit briefly excludes readers. Give its
+		// filesystem sync time to finish without changing writer admission.
+		params.Add("_pragma", "busy_timeout(250)")
+	} else {
+		params.Add("_pragma", "busy_timeout(25)")
+	}
 	params.Add("_pragma", "cache_size(-2048)")
 	if mode != "ro" {
 		params.Add("_pragma", "synchronous(FULL)")
@@ -178,6 +184,14 @@ func invalidProjection(err error) bool {
 	}
 	code := sqliteErr.Code() & 0xff
 	return code == sqlite3.SQLITE_CORRUPT || code == sqlite3.SQLITE_NOTADB
+}
+
+func projectionReadError(err error) error {
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == sqlite3.SQLITE_BUSY {
+		return fmt.Errorf("%w: %w", store.ErrReplicaNotReady, err)
+	}
+	return err
 }
 
 const (
