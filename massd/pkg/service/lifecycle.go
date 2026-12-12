@@ -671,29 +671,8 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	if r.Status.HistoryLoad != nil && r.Status.HistoryLoad.Phase != "completed" {
 		return resource.SessionResumed{Session: r}, runtime.FailedPrecondition("unresolved history load cannot be resumed or reimported")
 	}
-	q := store.HistoryQuery{Limit: 100}
-	for {
-		page, e := s.history.ListHistory(r.Status.SessionID, q)
-		if e != nil {
-			failure, ok := errors.AsType[*runtime.OperationError](e)
-			if ok && failure.Code == "resource_exhausted" && failure.Reason == "history_page_capacity" && q.Limit > 1 {
-				q.Limit /= 2
-				continue
-			}
-			return resource.SessionResumed{Session: r}, e
-		}
-		for _, event := range page.Events {
-			if e := event.Validate(); e != nil {
-				return resource.SessionResumed{Session: r}, e
-			}
-			if event.SessionID != r.Status.SessionID || event.Namespace != r.Metadata.Namespace || event.SessionName != r.Metadata.Name || !event.Persistent() {
-				return resource.SessionResumed{Session: r}, errors.New("invalid committed history identity")
-			}
-		}
-		if page.Next == "" {
-			break
-		}
-		q.After = page.Next
+	if err := s.validateCommittedHistory(ctx, r); err != nil {
+		return resource.SessionResumed{Session: r}, err
 	}
 	if _, err := s.StartRuntime(ctx, r.Spec.RuntimeRef); err != nil {
 		switch {

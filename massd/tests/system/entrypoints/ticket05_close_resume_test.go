@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -79,6 +80,13 @@ func (s *entrypointSuite) ticket05Input(ref resource.SessionRef, text string) {
 	s.Require().Eventually(func() bool {
 		var current resource.Session
 		s.call("session.get", workflowParams{Session: ref}, &current)
-		return current.Status.State == events.Idle && len(s.history(ref).Events) > before
+		if current.Status.State != events.Idle {
+			return false
+		}
+		history := s.history(ref)
+		return len(history.Events) > before && slices.ContainsFunc(history.Events[before:], func(event events.SessionEvent) bool {
+			_, answer := event.Payload().(events.AgentMessage)
+			return answer
+		})
 	}, 5*time.Second, 10*time.Millisecond)
 }

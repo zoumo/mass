@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -35,6 +36,7 @@ type ticket08Gate struct {
 	service.EventStore
 	item             string
 	entered, release chan struct{}
+	targetEventID    string // published via entered
 	once             sync.Once
 }
 
@@ -54,6 +56,7 @@ func (g *ticket08Gate) Append(id string, batch []events.SessionEvent) (*string, 
 				}
 				batch = batch[i:]
 			}
+			g.targetEventID = e.EventID
 			close(g.entered)
 			<-g.release
 		})
@@ -352,7 +355,9 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: ref.SessionID}, &accepted))
 				ticket08Wait(t, gate.entered)
 				var before store.HistoryPage
-				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &before))
+				require.Eventually(t, func() bool {
+					return c.History(fixture.Context(t), ref, store.HistoryQuery{}, &before) == nil && len(before.Events) == 1
+				}, 5*time.Second, 10*time.Millisecond)
 				require.Len(t, before.Events, 1)
 				require.Equal(t, "saved-first", before.Events[0].Replay.NativeRecordID)
 				stopped := make(chan error, 1)
@@ -378,8 +383,12 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 				require.Equal(t, "canceled", status.Phase)
 				require.False(t, status.DeliveryCompleted, "an interrupted import is never complete")
 				require.Equal(t, !unknown, status.CleanupCompleted)
-				var after store.HistoryPage
-				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &after))
+				// An unknown native release can return before the lane drains.
+				// Wait for the exact fact the gate already observed, not the
+				// metadata watermark captured by that earlier response.
+				after := fixture.AwaitHistory(t, gate.targetEventID, func(page *store.HistoryPage) error {
+					return c.History(fixture.Context(t), ref, store.HistoryQuery{}, page)
+				})
 				require.Len(t, after.Events, 2)
 				require.Equal(t, before.Events[0].EventID, after.Events[0].EventID, "committed prefix cannot be replaced on stop")
 				for i, id := range []string{"saved-first", "saved-last"} {

@@ -161,7 +161,8 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 		s.True(answered, "each current request must be answered on the retained connection")
 	}
 	s.NotEqual(receipts[0].Submission, receipts[1].Submission)
-	page := s.history(ref)
+	s.Require().Len(live, 2)
+	page := s.historyAt(ref, live[len(live)-1].EventID)
 	s.Require().Len(page.Events, 4, "two saved and two live facts, no duplicate history import")
 	for i, e := range page.Events[2:] {
 		s.Nil(e.Replay)
@@ -216,7 +217,7 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 		s.call("session.get", workflowParams{Session: ref}, &current)
 		return current.Status.State == events.Running
 	}, 5*time.Second, time.Millisecond, "only the native state observation establishes running")
-	page := s.history(ref)
+	page := s.historyAt(ref, unknown.EventID)
 	s.Require().Len(page.Events, 3)
 	s.Equal(unknown.EventID, page.Events[2].EventID)
 	s.Nil(page.Events[2].Replay)

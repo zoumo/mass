@@ -553,9 +553,10 @@ func (s *failureSuite) TestCancellationDuringIdentityCommitSettlesOriginalOwner(
 	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "default", Name: "demo"})
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("offline"), r.Status.State)
-	p, err := s.st.Events.ListHistory(r.Status.SessionID, store.HistoryQuery{})
-	s.Require().NoError(err)
-	s.Len(p.Events, 3)
+	s.Require().Eventually(func() bool {
+		page, err := s.st.Events.ListHistory(r.Status.SessionID, store.HistoryQuery{})
+		return err == nil && len(page.Events) == 3
+	}, time.Second, 5*time.Millisecond)
 }
 
 func (s *failureSuite) TestLateAnswerCannotControlRecoveredRun() {
@@ -617,9 +618,10 @@ func (s *failureSuite) TestUnknownIdentityCommitReconcilesOriginalFacts() {
 	r, err := s.svc.GetSession(resource.SessionRef{Namespace: "default", Name: "demo"})
 	s.Require().NoError(err)
 	s.Equal(events.SessionState("offline"), r.Status.State)
-	page, err = s.st.Events.ListHistory(r.Status.SessionID, store.HistoryQuery{})
-	s.Require().NoError(err)
-	s.Len(page.Events, 3)
+	s.Require().Eventually(func() bool {
+		page, err := s.st.Events.ListHistory(r.Status.SessionID, store.HistoryQuery{})
+		return err == nil && len(page.Events) == 3
+	}, time.Second, 5*time.Millisecond)
 	s.T().Log("PASS unknown identity commit preserves reservation and early facts until explicit original-owner readback and release")
 }
 

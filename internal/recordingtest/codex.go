@@ -23,6 +23,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 	"github.com/zoumo/agent-sdk-go/replay"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -644,13 +645,15 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["native_completion"] = "not_directly_observed"
 	}
-	var history store.HistoryPage
 	if h.diagnostic != nil {
 		h.diagnostic.phase("history-commit")
 	}
-	require.NoError(t, api.History(h.ctx, ref, store.HistoryQuery{}, &history))
+	require.NotEmpty(t, persistent)
+	history := fixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
+		return api.History(h.ctx, ref, store.HistoryQuery{}, page)
+	})
 	require.Empty(t, history.Next)
-	require.Equal(t, persistent, history.Events, "public history must equal durable subscription events")
+	require.Equal(t, persistent, history.Events, "public history must equal persistent subscription events")
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["history_commit"] = "history_equals_relay"
 	}

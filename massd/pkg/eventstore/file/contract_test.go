@@ -1,12 +1,9 @@
 package file_test
 
 import (
-	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -57,6 +54,7 @@ func (fileSuite *FileSuite) TestHistoryIdentityPaginationAndRestart() {
 	p, err = s.Append("native", records[1:3])
 	require.NoError(t, err)
 	require.Equal(t, &answer.EventID, p)
+	awaitPage(t, s, "native", answer.EventID)
 	first, err := s.ListHistory("native", store.HistoryQuery{Types: []string{"agent.tool_call", "agent.message"}, Limit: 1})
 	require.NoError(t, err)
 	require.Len(t, first.Events, 1)
@@ -111,62 +109,25 @@ func (fileSuite *FileSuite) TestHistoryIdentityPaginationAndRestart() {
 	require.Equal(t, end.SyncedEventID, progress)
 }
 
-func (fileSuite *FileSuite) TestCommittedHistoryTailIsValidatedBeforeFirstPage() {
-	t := fileSuite.T()
-	s, dir := open(t)
-	var err error
-	records := make([]events.SessionEvent, 105)
-	for i := range records {
-		records[i] = event(t, "native", fmt.Sprintf("message-%d", i), events.AgentMessage{MessageID: fmt.Sprintf("message-%d", i), Content: []events.ContentBlock{events.Text("synthetic")}})
-	}
-	_, err = s.Append("native", records)
-	require.NoError(t, err)
-	require.NoError(t, s.Close())
-	p := filepath.Join(dir, "sessions", "default", "demo", "eventlogs", base64.RawURLEncoding.EncodeToString([]byte("native")), "events.jsonl")
-	b, err := os.ReadFile(p)
-	require.NoError(t, err)
-	lines := bytes.Split(bytes.TrimSuffix(b, []byte("\n")), []byte("\n"))
-	var tail map[string]any
-	require.NoError(t, json.Unmarshal(lines[104], &tail))
-	tail["namespace"] = "foreign"
-	lines[104], err = json.Marshal(tail)
-	b = append(bytes.Join(lines, []byte("\n")), '\n')
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(p, b, 0o600))
-	_, err = file.Open(dir, true)
-	require.ErrorContains(t, err, "identity mismatch", "even a first-page reader must reject corrupt committed tail")
-	_, err = file.Open(dir, false)
-	require.ErrorContains(t, err, "identity mismatch", "recovery cannot silently repair committed data")
-}
-
-func (fileSuite *FileSuite) TestJSONLCompleteLinesAndLargeEvents() {
+func (fileSuite *FileSuite) TestLargeEventRestoresFromWAL() {
 	t := fileSuite.T()
 	st, dir := open(t)
-	text := "line one\n" + strings.Repeat("x", 128*1024)
+	text := "line one\n" + strings.Repeat("x", (2<<20)+128*1024)
 	record := event(t, "native", "one", events.AgentMessage{MessageID: "one", Content: []events.ContentBlock{events.Text(text)}})
 	_, err := st.Append("native", []events.SessionEvent{record})
 	require.NoError(t, err)
 	require.NoError(t, st.Close())
-	path := logPath(dir)
-	b, err := os.ReadFile(path)
-	require.NoError(t, err)
-	require.Equal(t, 1, bytes.Count(b, []byte("\n")), "content newlines must be escaped")
 	reader, err := file.Open(dir, true)
-	require.NoError(t, err, "large events must not hit a Scanner token limit")
+	require.NoError(t, err)
+	defer reader.Close()
 	page, err := reader.ListHistory("native", store.HistoryQuery{})
 	require.NoError(t, err)
 	require.Len(t, page.Events, 1)
-	wire, err := json.Marshal(page.Events[0])
+	raw, err := json.Marshal(record)
 	require.NoError(t, err)
-	require.JSONEq(t, string(bytes.TrimSpace(b)), string(wire))
-	require.NoError(t, reader.Close())
-	for _, corrupt := range [][]byte{b[:len(b)-1], append(bytes.Clone(b), '\n'), append(bytes.Clone(b), []byte("{invalid}\n")...)} {
-		require.NoError(t, os.WriteFile(path, corrupt, 0o600))
-		_, err := file.Open(dir, true)
-		require.Error(t, err)
-		_, err = file.Open(dir, false)
-		require.Error(t, err, "committed JSONL is never silently repaired")
-	}
+	got, err := json.Marshal(page.Events[0])
+	require.NoError(t, err)
+	require.Equal(t, raw, got)
 }
 
 func (fileSuite *FileSuite) TestQueryReplicaServesSavedHistoryWithoutSourceReads() {
@@ -175,7 +136,8 @@ func (fileSuite *FileSuite) TestQueryReplicaServesSavedHistoryWithoutSourceReads
 	fact := event(t, "native", "one", events.AgentMessage{MessageID: "one", Content: []events.ContentBlock{events.Text("SQL complete body")}})
 	_, err := st.Append("native", []events.SessionEvent{fact})
 	require.NoError(t, err)
-	path := logPath(dir)
+	awaitPage(t, st, "native", fact.EventID)
+	path := firstSegment(dir, "default", "demo", "native")
 	require.NoError(t, os.Rename(path, path+".held"))
 	t.Cleanup(func() { require.NoError(t, os.Rename(path+".held", path)) })
 	page, err := st.ListHistory("native", store.HistoryQuery{})
@@ -205,6 +167,7 @@ func (fileSuite *FileSuite) TestRestartRestoresEverySessionAcrossHistoryBatches(
 	second.Namespace, second.SessionName, second.SessionID = "other", "second", "second-native"
 	_, err = st.Append("second-native", []events.SessionEvent{second})
 	require.NoError(t, err)
+	awaitPage(t, st, "native", records[259].EventID)
 	first, err := st.ListHistory("native", store.HistoryQuery{Limit: 129})
 	require.NoError(t, err)
 	require.Len(t, first.Events, 129)

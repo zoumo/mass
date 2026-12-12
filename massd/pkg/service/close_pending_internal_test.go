@@ -182,7 +182,7 @@ func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
 	require.Equal(t, original.Metadata.UID, current.Metadata.UID)
 	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 1, driver.closes.Load())
-	assertFailedResumeHistory(t, svc, ref, fact)
+	awaitServiceHistory(t, svc, ref, fact)
 }
 
 type failOfflineOnce struct {

@@ -99,11 +99,14 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 		}
 		s.mu.Unlock()
 	}()
-	page, err := s.history.ListHistory(input.SessionID, store.HistoryQuery{Limit: 1})
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	if err := s.flushHistory(input.SessionID); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
-	if len(page.Events) != 0 || page.Next != "" {
+	_, end, err := s.history.CommittedBounds(input.SessionID, "")
+	if err != nil {
+		return resource.SessionLoadAccepted{}, err
+	}
+	if end != 0 {
 		return resource.SessionLoadAccepted{}, store.ErrConflict
 	}
 	load := &historyLoad{
@@ -350,6 +353,9 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 				s.mu.Unlock()
 				if !healthy {
 					err = runtime.FailedPrecondition("recovered binding unhealthy")
+					break
+				}
+				if err = s.flushHistory(p.SessionID); err != nil {
 					break
 				}
 				observation, err = loadSessionObservation(run.driver, p.SessionID)

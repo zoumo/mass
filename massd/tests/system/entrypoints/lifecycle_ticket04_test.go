@@ -45,27 +45,20 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 		s.call("session.get", workflowParams{Session: ref}, &session)
 		s.EqualValues("offline", session.Status.State)
 	}
-	// A successful lifecycle return must already include the final append and
-	// required publication. Match the same fact through the subscription and public history.
-	page := s.history(ref)
-	finalID := ""
+	// Match the final delivery through the subscription and the projected history.
+	var finalFact events.SessionEvent
 	finalItem := fixture.MessageItemID(kind, expectedFact)
-	for _, e := range page.Events {
-		if p, ok := e.Payload().(events.AgentMessage); ok && p.MessageID == finalItem {
-			finalID = e.EventID
-		}
-	}
-	s.Require().NotEmpty(finalID)
-	published := false
 	for scan.Scan() {
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if e.EventID == finalID {
-			published = true
+		if p, ok := e.Payload().(events.AgentMessage); ok && p.MessageID == finalItem {
+			finalFact = e
 			break
 		}
 	}
-	s.Require().True(published, "the committed final fact must reach the required subscription observer")
+	s.Require().NotEmpty(finalFact.EventID, "the final fact must reach the required subscription observer")
+	page := s.historyAt(ref, finalFact.EventID)
+	s.Equal(finalFact, page.Events[len(page.Events)-1])
 	if !stop {
 		s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	}

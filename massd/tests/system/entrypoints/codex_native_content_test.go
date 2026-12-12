@@ -12,7 +12,7 @@ func (s *entrypointSuite) TestCodexNativeUserContent() {
 	_, scan := s.observer(ref)
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	var user events.SessionEvent
-	completed := false
+	var answerID string
 	for scan.Scan() {
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
@@ -25,10 +25,10 @@ func (s *entrypointSuite) TestCodexNativeUserContent() {
 			user = e
 		case events.AgentMessage:
 			s.Equal([]events.ContentBlock{events.Text("complete answer")}, p.Content)
-			completed = true
+			answerID = e.EventID
 		case events.StateUpdate:
 			if p.State != nil && *p.State == events.Idle {
-				s.Require().True(completed, "observation must reach native output and completion")
+				s.Require().NotEmpty(answerID, "observation must reach native output and completion")
 				goto settled
 			}
 		}
@@ -43,7 +43,7 @@ settled:
 	s.Require().NoError(err)
 	s.Contains(string(native), `"text_elements":[{"byteRange":{"end":5,"start":0},"placeholder":"hello"}]`)
 	s.Contains(string(native), `"futureNative":{"big":9007199254740993,"nullable":null}`)
-	history := s.history(ref)
+	history := s.historyAt(ref, answerID)
 	found := false
 	for _, e := range history.Events {
 		if e.EventID == user.EventID {

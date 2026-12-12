@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-12
+
+- **v0.3.22** [EventStore](modules/eventstore/design.md#文件提交与-sql-投影)区分 WAL 写入、后台落盘和 SQLite 投影。[会话实时发布](modules/service/history.md#提交与发布)在整批写入成功后按序进行，历史查询与持久恢复使用已落盘的前缀。
+
 ## 2026-12-09
 
 - [Codex 共享进程退出](modules/service/design.md#停止-runtime-的协调职责)封闭该次 Runtime 的准入，结算原操作与事件。释放完成后 Runtime 为 `stopped`，原有 Session 可按需恢复。

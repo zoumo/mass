@@ -393,6 +393,10 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	}
 	_, err = fixture.store.Events.Append("history", facts)
 	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		progress, err := fixture.store.Events.GetSyncProgress("history")
+		return err == nil && progress != nil && *progress == facts[1].EventID
+	}, 3*time.Second, 10*time.Millisecond)
 
 	asc := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, empty.ResumeAfter))
 	require.Len(t, asc.Events, 2)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -355,7 +356,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	}
 	require.EqualValues(t, len(driver.burst), handler.handled.Load())
 	require.EqualValues(t, 1, driver.releases.Load())
-	assertFailedResumeHistory(t, svc, ref, late)
+	awaitServiceHistory(t, svc, ref, late)
 }
 
 func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
@@ -397,7 +398,7 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 				require.NoError(t, settleFailedResume(ctx, svc, ref, stop))
 			}
 			require.EqualValues(t, 1, driver.releases.Load())
-			assertFailedResumeHistory(t, svc, ref, first, retained, after)
+			awaitServiceHistory(t, svc, ref, first, retained, after)
 		})
 	}
 }
@@ -458,7 +459,9 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop, burstOnStop b
 		run := svc.runs["agent"]
 		return run != nil && run.blocked != nil && run.lanes[id] != nil && run.lanes[id].historyRetry != nil
 	}, time.Second, time.Millisecond)
-	assertFailedResumeHistory(t, svc, ref)
+	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Empty(t, page.Events)
 	keptFault := settleFailedResume(ctx, svc, ref, stop)
 	if stop {
 		require.ErrorIs(t, keptFault, appendErr)
@@ -469,7 +472,7 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop, burstOnStop b
 	require.NoError(t, settleFailedResume(ctx, svc, ref, stop))
 	require.NoError(t, <-original)
 	require.EqualValues(t, 1, driver.releases.Load())
-	assertFailedResumeHistory(t, svc, ref, first, last)
+	awaitServiceHistory(t, svc, ref, first, last)
 }
 
 func settleFailedResume(ctx context.Context, svc *Service, ref resource.SessionRef, stop bool) error {
@@ -500,12 +503,14 @@ func failedResumeStateFact(t *testing.T, id string, source events.Source) events
 	return e
 }
 
-func assertFailedResumeHistory(t *testing.T, svc *Service, ref resource.SessionRef, want ...events.SessionEvent) {
+func awaitServiceHistory(t *testing.T, svc *Service, ref resource.SessionRef, want ...events.SessionEvent) {
 	t.Helper()
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, len(want))
-	for i, fact := range want {
-		require.Equal(t, fact.EventID, page.Events[i].EventID)
-	}
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		require.NoError(c, err)
+		require.Len(c, page.Events, len(want))
+		for i, fact := range want {
+			require.Equal(c, fact.EventID, page.Events[i].EventID)
+		}
+	}, time.Second, time.Millisecond)
 }

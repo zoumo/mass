@@ -3,6 +3,7 @@ package massdsmoke
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	goruntime "runtime"
@@ -299,6 +300,8 @@ func isMarker(payload events.AgentMessage) bool {
 
 func readHistory(ctx context.Context, api *client.Client, ref resource.SessionRef, expectedID string) error {
 	query := store.HistoryQuery{Types: []string{string(agent.EventAgentMessage)}}
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for {
 		var page store.HistoryPage
 		if err := api.History(ctx, ref, query, &page); err != nil {
@@ -309,10 +312,18 @@ func readHistory(ctx context.Context, api *client.Client, ref resource.SessionRe
 				return nil
 			}
 		}
-		if page.Next == "" || page.Next == query.After {
-			return errors.New("assistant marker was not found in durable history")
+		if page.Next != "" {
+			if page.Next == query.After {
+				return errors.New("history pagination did not advance")
+			}
+			query.After = page.Next
+			continue
 		}
-		query.After = page.Next
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("assistant marker was not found in durable history: %w", ctx.Err())
+		case <-tick.C:
+		}
 	}
 }
 
