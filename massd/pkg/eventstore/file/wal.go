@@ -301,6 +301,9 @@ func (w *sessionWAL) read(index uint64) (events.SessionEvent, []byte, error) {
 	if index == 0 || index > w.state.end {
 		return events.SessionEvent{}, nil, wal.ErrNotFound
 	}
+	if w.log == nil {
+		return events.SessionEvent{}, nil, unknownWAL(errors.New("WAL handle unavailable after failed reopen"))
+	}
 	data, err := w.log.Read(index)
 	if err == nil {
 		var e events.SessionEvent
