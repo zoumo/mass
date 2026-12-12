@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -25,6 +26,20 @@ type projectionRow struct {
 	id       string
 	kind     string
 	payload  []byte
+}
+
+// Only the projection loop tracks slots. A slot covers both an in-flight
+// open and the retained WAL used to catch up across multiple SQL batches.
+type projectionRebuild struct {
+	slots   map[*historySession]*rebuildOpen
+	openWAL func(*historySession) error
+	workers sync.WaitGroup
+}
+
+type rebuildOpen struct {
+	// Both fields are protected by the Session lock.
+	done bool
+	err  error
 }
 
 // ProjectionStatus reports in-process SQLite catch-up without reading WAL
@@ -61,22 +76,24 @@ func (s *Store) ProjectionStatus(id string) (ProjectionStatus, error) {
 	}, nil
 }
 
-func (s *Store) startWorker() {
+func (s *Store) startWorker(openWAL func(*historySession) error) {
 	s.wake = make(chan struct{}, 1)
 	s.stop = make(chan struct{})
 	s.projected = make(chan error, 1)
 	s.flushStop = make(chan struct{})
 	s.flushed = make(chan error, 1)
 	go s.runHistoryFlush()
-	go s.runProjection()
+	go func() { s.projected <- s.runProjection(openWAL) }()
 }
 
-func (s *Store) runProjection() {
+func (s *Store) runProjection(openWAL func(*historySession) error) error {
 	var draining bool
 	var deadline time.Time
-	// Retain a bounded number of inactive WALs across batches so rebuilding
-	// a long history only needs one open and validated scan.
-	rebuild := make(map[*historySession]struct{}, projectRebuildWALs)
+	rebuild := &projectionRebuild{
+		slots: make(map[*historySession]*rebuildOpen, projectRebuildWALs), openWAL: openWAL,
+	}
+	// Close must wait for in-flight opens, including after a drain error.
+	defer rebuild.workers.Wait()
 	for {
 		select {
 		case <-s.stop:
@@ -88,9 +105,8 @@ func (s *Store) runProjection() {
 		}
 		didWork, deferred, err := s.projectRound(rebuild)
 		if draining {
-			if !didWork && !deferred && err == nil || err != nil && time.Now().After(deadline) {
-				s.projected <- err
-				return
+			if !didWork && (!deferred && err == nil || err != nil && time.Now().After(deadline)) {
+				return err
 			}
 			if !didWork {
 				time.Sleep(projectRetry)
@@ -112,7 +128,7 @@ func (s *Store) runProjection() {
 	}
 }
 
-func (s *Store) projectRound(rebuild map[*historySession]struct{}) (progressed, deferred bool, result error) {
+func (s *Store) projectRound(rebuild *projectionRebuild) (progressed, deferred bool, result error) {
 	for _, session := range s.sessionList() {
 		ok, err := s.projectSession(session, rebuild)
 		if errors.Is(err, errProjectionDeferred) {
@@ -122,8 +138,8 @@ func (s *Store) projectRound(rebuild map[*historySession]struct{}) (progressed, 
 		if err != nil {
 			// A failed cold projection must not reserve a slot that the
 			// next Session can use. Its entire WAL is already durable.
-			if _, cold := rebuild[session]; cold && session.mu.TryLock() {
-				err = errors.Join(err, releaseRebuildWAL(session, rebuild))
+			if rebuild.slots[session] != nil && session.mu.TryLock() {
+				err = errors.Join(err, rebuild.release(session))
 				session.mu.Unlock()
 			}
 		}
@@ -138,7 +154,7 @@ func (s *Store) projectRound(rebuild map[*historySession]struct{}) (progressed, 
 	return progressed, deferred, result
 }
 
-func (s *Store) projectSession(session *historySession, rebuild map[*historySession]struct{}) (bool, error) {
+func (s *Store) projectSession(session *historySession, rebuild *projectionRebuild) (bool, error) {
 	start, generation, rows, err := s.readProjectionBatch(session, rebuild)
 	if err != nil || len(rows) == 0 {
 		return false, err
@@ -155,11 +171,21 @@ func (s *Store) projectSession(session *historySession, rebuild map[*historySess
 	return n != 0, err
 }
 
-func (s *Store) readProjectionBatch(session *historySession, rebuild map[*historySession]struct{}) (uint64, uint64, []projectionRow, error) {
+func (s *Store) readProjectionBatch(session *historySession, rebuild *projectionRebuild) (uint64, uint64, []projectionRow, error) {
 	if !session.mu.TryLock() {
 		return 0, 0, nil, errProjectionDeferred
 	}
 	defer session.mu.Unlock()
+	open := rebuild.slots[session]
+	if open != nil {
+		if !open.done {
+			return 0, 0, nil, errProjectionDeferred
+		}
+		if open.err != nil {
+			delete(rebuild.slots, session)
+			return 0, 0, nil, open.err
+		}
+	}
 	if session.frozen {
 		return 0, 0, nil, errors.New("WAL append outcome unresolved")
 	}
@@ -167,8 +193,8 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild map[*histor
 	start := session.projected
 	session.projectionMu.Unlock()
 	end := session.durable.index
-	if _, cold := rebuild[session]; cold && (!session.lastUse.IsZero() || start == end) {
-		if err := releaseRebuildWAL(session, rebuild); err != nil {
+	if open != nil && (!session.lastUse.IsZero() || start == end) {
+		if err := rebuild.release(session); err != nil {
 			return 0, 0, nil, err
 		}
 	}
@@ -176,13 +202,10 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild map[*histor
 		return 0, 0, nil, nil
 	}
 	if session.log == nil {
-		if len(rebuild) == projectRebuildWALs {
-			return 0, 0, nil, errProjectionDeferred
+		if len(rebuild.slots) < projectRebuildWALs {
+			rebuild.start(session, s.notifyProjection)
 		}
-		if err := s.ensureWAL(session); err != nil {
-			return 0, 0, nil, err
-		}
-		rebuild[session] = struct{}{}
+		return 0, 0, nil, errProjectionDeferred
 	}
 
 	var rows []projectionRow
@@ -201,16 +224,28 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild map[*histor
 	return start, session.generation, rows, nil
 }
 
-// releaseRebuildWAL requires the Session lock. A live append or committed
+func (r *projectionRebuild) start(session *historySession, wake func()) {
+	open := &rebuildOpen{}
+	r.slots[session] = open
+	r.workers.Go(func() {
+		session.mu.Lock()
+		open.err = r.openWAL(session)
+		open.done = true
+		session.mu.Unlock()
+		wake()
+	})
+}
+
+// release requires the Session lock. A live append or committed
 // read takes ownership of the shared handle and releases the rebuild slot.
-func releaseRebuildWAL(session *historySession, rebuild map[*historySession]struct{}) error {
+func (r *projectionRebuild) release(session *historySession) error {
 	if session.lastUse.IsZero() {
 		if err := session.log.close(); err != nil {
 			return err
 		}
 		session.log = nil
 	}
-	delete(rebuild, session)
+	delete(r.slots, session)
 	return nil
 }
 

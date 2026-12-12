@@ -19,7 +19,15 @@ func Open(dir string, readOnly bool) (*Store, error) {
 	return openStore(dir, readOnly, defaultProjectionLimits(), (*sql.Tx).Commit)
 }
 
-func openStore(dir string, readOnly bool, limits projectionLimits, commit func(*sql.Tx) error) (_ *Store, result error) {
+func openStore(dir string, readOnly bool, limits projectionLimits, commit func(*sql.Tx) error) (*Store, error) {
+	s, err := prepareStore(dir, readOnly, limits, commit)
+	if err == nil && !readOnly {
+		s.startWorker(s.ensureWAL)
+	}
+	return s, err
+}
+
+func prepareStore(dir string, readOnly bool, limits projectionLimits, commit func(*sql.Tx) error) (_ *Store, result error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("absolute data directory required")
 	}
@@ -85,7 +93,6 @@ func openStore(dir string, readOnly bool, limits projectionLimits, commit func(*
 	if err := s.startProjection(); err != nil {
 		return nil, err
 	}
-	s.startWorker()
 	return s, nil
 }
 

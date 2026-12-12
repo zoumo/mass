@@ -2,6 +2,7 @@ package file
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -228,7 +229,7 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 	writer := storeWithManualFlush(t, dir)
 	const maxRebuildHandles = 8
 	const histories = 2 * maxRebuildHandles
-	last := make(map[string]string, histories)
+	history := make(map[string][]events.SessionEvent, histories)
 	for i := range histories {
 		id := fmt.Sprintf("history-%d", i)
 		facts := make([]events.SessionEvent, projectBatchRecords+1)
@@ -236,39 +237,75 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 			facts[j] = historyFact(t, id, j+1, historyMessage())
 		}
 		appendFacts(t, writer, id, facts...)
-		last[id] = facts[len(facts)-1].EventID
+		history[id] = facts
 	}
 	require.NoError(t, writer.Close())
 	require.NoError(t, os.Remove(filepath.Join(dir, "history.sqlite")))
 
-	ready := make(chan *Store, 1)
-	var peak atomic.Int32
-	var rebuilt *Store
-	st, err := openStore(dir, false, defaultProjectionLimits(), func(tx *sql.Tx) error {
-		if rebuilt == nil {
-			rebuilt = <-ready
-		}
-		var open int32
-		for _, session := range rebuilt.sessionList() {
+	var peak int
+	var st *Store
+	st, err := prepareStore(dir, false, defaultProjectionLimits(), func(tx *sql.Tx) error {
+		var open int
+		for _, session := range st.sessionList() {
 			session.mu.Lock()
 			if session.log != nil {
 				open++
 			}
 			session.mu.Unlock()
 		}
-		if open > peak.Load() {
-			peak.Store(open)
-		}
+		peak = max(peak, open)
 		return tx.Commit()
 	})
 	require.NoError(t, err)
-	ready <- st
-	defer st.Close()
-	for id, end := range last {
-		awaitProjected(t, st, id, end)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+
+	started, unblock := make(chan string, histories), make(chan struct{})
+	release := sync.OnceFunc(func() { close(unblock) })
+	failure := errors.New("injected cold WAL open failure")
+	var repair atomic.Bool
+	t.Cleanup(func() {
+		repair.Store(true)
+		release()
+	})
+	var failingID string // Set while all initial opens are behind the barrier.
+	st.startWorker(func(session *historySession) error {
+		select {
+		case started <- session.identity.SessionID:
+		default:
+		}
+		<-unblock
+		if session.identity.SessionID == failingID && !repair.Load() {
+			return failure
+		}
+		return st.ensureWAL(session)
+	})
+	for range maxRebuildHandles {
+		select {
+		case failingID = <-started:
+		case <-time.After(5 * time.Second):
+			t.Fatal("rebuild did not fill its opening slots")
+		}
 	}
-	t.Logf("rebuilt %d Sessions with a peak of %d retained WAL handles", histories, peak.Load())
-	require.LessOrEqual(t, peak.Load(), int32(maxRebuildHandles), "rebuild retained too many WAL handles")
+	require.Never(t, func() bool { return len(started) != 0 }, 100*time.Millisecond, 5*time.Millisecond,
+		"a ninth open started while all rebuild slots were occupied")
+	t.Logf("%d concurrent cold opens reached the barrier for %d Sessions", maxRebuildHandles, histories)
+	release()
+
+	for id, facts := range history {
+		if id != failingID {
+			awaitProjected(t, st, id, facts[len(facts)-1].EventID)
+		}
+	}
+	status, err := st.ProjectionStatus(failingID)
+	require.NoError(t, err)
+	require.ErrorIs(t, status.LastError, failure)
+	requireHistoryIDs(t, readHistoryPage(t, st, failingID, store.HistoryQuery{}))
+	t.Logf("%d other Sessions fully projected while one cold open kept failing", histories-1)
+	repair.Store(true)
+	for id, facts := range history {
+		awaitProjected(t, st, id, facts[len(facts)-1].EventID)
+		requireEventPayloads(t, facts, readHistoryPage(t, st, id, store.HistoryQuery{}).Events)
+	}
 	require.Eventually(t, func() bool {
 		for _, session := range st.sessionList() {
 			session.mu.Lock()
@@ -280,4 +317,7 @@ func TestRebuildDoesNotAccumulateOpenWALs(t *testing.T) {
 		}
 		return true
 	}, time.Second, 5*time.Millisecond, "rebuild did not release its handles after catch-up")
+	require.NoError(t, st.Close())
+	t.Logf("rebuilt %d Sessions with a peak of %d retained WAL handles at SQLite commit", histories, peak)
+	require.LessOrEqual(t, peak, maxRebuildHandles, "rebuild retained too many WAL handles")
 }
