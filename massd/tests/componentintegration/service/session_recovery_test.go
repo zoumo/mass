@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -695,8 +696,11 @@ func (s *RecoverySuite) TestLateOriginalFactsKeepIdentityWithoutGrantingRunContr
 	s.Equal(current.Status.AppliedGeneration, saved.Status.AppliedGeneration)
 	s.Equal(current.Status.RuntimeGeneration, saved.Status.RuntimeGeneration)
 	s.Equal(current.Status.Capabilities, saved.Status.Capabilities)
-	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(message.EventID, page.Events[0].EventID)
 	s.Equal("fast", page.Events[0].SessionID)
