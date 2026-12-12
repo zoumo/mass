@@ -295,9 +295,11 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         const updated = timeline.current.receive(event)
         if (updated) setHistory(updated)
         requestSync()
+      } else if (readOnly) {
+        setLive(timeline.current.preview(event))
       } else {
-        if (event.type.endsWith('_chunk')) timeline.current.chunk(event)
-        setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+        if (!demo && event.type.endsWith('_chunk')) timeline.current.chunk(event)
+        setLive(previous => [...previous, event])
       }
     }
     const end = (reason: string) => {
@@ -315,7 +317,11 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       if (canSync() && verification.current.verified && !syncing) void syncHistory()
     }
     const current = demo ? demoSession(binding, receive, end)
-      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, requestSync)
+      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, () => {
+        if (client.current !== current) return
+        timeline.current.historyChanged()
+        requestSync()
+      })
       : liveSession(binding, receive, end)
     client.current = current
     if (!readOnly) verification.current.resume = requestSync

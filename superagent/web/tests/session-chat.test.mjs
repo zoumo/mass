@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { queryObjects } from 'node:v8'
 import { conversationRows, mergeEvents, SessionHistory } from '../src/observe/session-chat/protocol.ts'
 
 const original = {
@@ -8,6 +9,61 @@ const original = {
 }
 const revision = { ...original, eventId: 'a2', payload: { messageId: 'reply', content: [] } }
 const following = { ...original, eventId: 'b', itemId: 'other', payload: { messageId: 'other' } }
+
+test('Observe only associates the last 50 previews with incoming history and keeps revisions in place', () => {
+  const history = new SessionHistory()
+  const time = '2026-12-01T12:00:00Z'
+  class PreviewChunk {
+    constructor(index) {
+      Object.assign(this, original, { time, type: 'agent.message_chunk', eventId: `event-${index}`, itemId: `delta-${index}` })
+    }
+  }
+  let visible
+  for (let index = 0; index < 10000; index++) visible = history.preview(new PreviewChunk(index))
+  assert.equal(visible.length, 50)
+  assert.equal(visible[0].eventId, 'event-9950')
+  assert.equal(queryObjects(PreviewChunk), 50)
+  const complete = { ...original, time }
+  history.historyChanged()
+  history.page([complete, following])
+  const updated = history.page([{ ...revision, time }])
+  assert.deepEqual(conversationRows(mergeEvents(updated, visible), history.targets), [[updated[0], ...visible], [following]])
+  assert.equal(updated[0].eventId, revision.eventId)
+  assert.equal(queryObjects(PreviewChunk), 50)
+  history.reconnect()
+  assert.deepEqual(history.preview(following), [following])
+})
+
+test('An in-flight observe page cannot swallow progress after its history notification', () => {
+  const history = new SessionHistory()
+  const time = '2026-12-01T12:00:00Z'
+  const answer = { ...original, time }
+  const progress = { ...answer, type: 'agent.message_chunk', eventId: 'delta', itemId: 'delta' }
+  history.historyChanged()
+  const visible = history.preview(progress)
+  const first = history.page([answer])
+  assert.deepEqual(conversationRows(mergeEvents(first, visible), history.targets), [[answer], [progress]])
+  history.historyChanged()
+  const next = { ...answer, eventId: 'next', itemId: 'next' }
+  const updated = history.page([next])
+  assert.deepEqual(conversationRows(mergeEvents(updated, visible), history.targets), [[answer], [next, progress]])
+})
+
+test('New work is visible before the prompt is projected, even without work IDs', () => {
+  for (const type of ['agent.message', 'agent.thinking']) {
+    const previous = { ...original, type }
+    const delta = { ...previous, type: `${type}_chunk`, eventId: 'delta', itemId: 'delta' }
+    assert.deepEqual(conversationRows([previous, delta]), [[previous], [delta]])
+    const first = { ...delta, work: { id: 'T1' } }
+    const second = { ...delta, eventId: 'second', work: { id: 'T2' } }
+    const final = { ...previous, work: { id: 'T1' } }
+    const history = new SessionHistory()
+    history.chunk(first)
+    history.chunk(second)
+    history.receive(final)
+    assert.deepEqual(conversationRows([...history.page([final]), first, second], history.targets), [[final, first], [second]])
+  }
+})
 
 test('A revision replaces the whole record at its first position, even after an old retry', () => {
   const otherSession = { ...original, eventId: 'c', sessionId: 'another' }
