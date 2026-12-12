@@ -1,0 +1,63 @@
+massd/pkg/eventstore/file/layout_v2_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 1-101
+massd/pkg/eventstore/file/snapshot_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 17
+massd/pkg/eventstore/file/wal_layout.go
+  s_f41c30025e13c3::t_cdd415e4c20256 15,23,29-35,44,85,96,100,106,115,118,122,144,150,155,159,174-181,193-196,258
+massd/pkg/metastore/internal/metadata/sqlite_migrate.go
+  s_f41c30025e13c3::t_cdd415e4c20256 43-48,55,64-76,84,93,99,109,133,136,140
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 95,100-107,109-110,112-114,116-117
+massd/pkg/metastore/internal/metadata/layout.go
+  s_f41c30025e13c3::t_cdd415e4c20256 16-17,20,148,158,296
+massd/pkg/metastore/internal/metadata/directory.go
+  s_f41c30025e13c3::t_cdd415e4c20256 82
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_f41c30025e13c3::t_cdd415e4c20256 19-22,24-25,27-28,31,33-34,37,39
+massd/pkg/internal/cursorkeys/keys.go
+  s_f41c30025e13c3::t_cdd415e4c20256 1-154
+massd/pkg/metastore/internal/metadata/sqlite_runtime_index_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 52,77
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 363,387
+massd/pkg/eventstore/file/wal.go
+  s_f41c30025e13c3::t_cdd415e4c20256 206
+massd/pkg/metastore/internal/metadata/store.go
+  s_f41c30025e13c3::t_cdd415e4c20256 18,26-28,37,68-73,101
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 70-76,80,90,96,133-141
+  s_f41c30025e13c3::t_43da580b381e27 142
+massd/pkg/eventstore/file/wal_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 105-106,272,312
+massd/pkg/eventstore/file/projection_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 273
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_f41c30025e13c3::t_cdd415e4c20256 17,24-25,32,48-49,127-129,152-157,164-171,177,215,230
+massd/pkg/metastore/internal/metadata/migrations/004_authority.sql
+  s_f41c30025e13c3::t_cdd415e4c20256 1-5
+massd/pkg/internal/cursorkeys/keys_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 1-77
+massd/pkg/eventstore/file/independence_test.go
+  s_f41c30025e13c3::t_cdd415e4c20256 78
+massd/pkg/eventstore/file/open.go
+  s_f41c30025e13c3::t_cdd415e4c20256 11,26-30,74,78,123-127,144,154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6bb89f93a12ebe45a0bf10daa1c948fb7d7d8e22",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cdd415e4c20256": 35
+  }
+}
