@@ -80,20 +80,24 @@ export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
   return [...rows.values()]
 }
 
+function liveCorrelations() {
+  return { calls: new Map<string, string>(), chunks: new Map<string, SessionEvent[]>() }
+}
+
 export class SessionHistory {
   private rows = new Map<string, SessionEvent>()
   private pending = new Map<string, SessionEvent>()
-  private deliveries = new Set<string>()
-  private liveCalls = new Map<string, string>()
-  private chunks = new Map<string, SessionEvent[]>()
+  private deliveries = new Map<string, 'page' | 'live'>()
+  private work = liveCorrelations()
+  private turn = liveCorrelations()
   private previews: SessionEvent[] = []
   private pendingPreviews = new WeakMap<SessionEvent, { announced?: boolean; candidate?: string }>()
   readonly targets = new WeakMap<SessionEvent, string>()
 
   reconnect() {
     this.pending.clear()
-    this.liveCalls.clear()
-    this.chunks.clear()
+    this.work = liveCorrelations()
+    this.turn = liveCorrelations()
     this.previews = []
   }
 
@@ -104,13 +108,15 @@ export class SessionHistory {
   }
 
   historyChanged(event?: SessionEvent) {
-    if (event?.type === 'user.message') this.pendingPreviews = new WeakMap()
     const correlation = event && correlationKey(event)
     for (const preview of this.previews) {
       const pending = this.pendingPreviews.get(preview)
       if (!pending) continue
       if (!event) {
         pending.announced = true
+      } else if (event.type === 'user.message' && !preview.work?.id) {
+        this.targets.set(preview, JSON.stringify([event.eventId, correlationKey(preview)]))
+        this.pendingPreviews.delete(preview)
       } else if (correlation && correlationKey(preview) === correlation) {
         this.targets.set(preview, recordKey(event))
         this.pendingPreviews.delete(preview)
@@ -129,30 +135,37 @@ export class SessionHistory {
   chunk(event: SessionEvent) {
     const key = correlationKey(event)
     if (!key) return
-    const call = this.liveCalls.get(key)
+    const scope = event.work?.id ? this.work : this.turn
+    const call = scope.calls.get(key)
     if (call) this.targets.set(event, call)
     else {
-      const chunks = this.chunks.get(key) ?? []
+      const chunks = scope.chunks.get(key) ?? []
       chunks.push(event)
-      this.chunks.set(key, chunks)
+      scope.chunks.set(key, chunks)
     }
   }
 
   receive(event: SessionEvent) {
-    if (this.deliveries.has(event.eventId)) return
-    this.deliveries.add(event.eventId)
+    const delivery = this.deliveries.get(event.eventId)
+    if (delivery === 'live') return
+    this.deliveries.set(event.eventId, 'live')
     const key = recordKey(event)
     if (event.type === 'user.message') {
-      this.liveCalls.clear()
-      this.chunks.clear()
+      for (const [correlation, chunks] of this.turn.chunks) {
+        const target = JSON.stringify([event.eventId, correlation])
+        for (const chunk of chunks) this.targets.set(chunk, target)
+      }
+      this.turn = liveCorrelations()
     }
     const correlation = correlationKey(event)
     if (correlation) {
-      for (const chunk of this.chunks.get(correlation) ?? []) this.targets.set(chunk, key)
-      this.chunks.delete(correlation)
-      if (event.type === 'agent.tool_call') this.liveCalls.set(correlation, key)
-      if (event.type === 'agent.tool_result') this.liveCalls.delete(correlation)
+      const scope = event.work?.id ? this.work : this.turn
+      for (const chunk of scope.chunks.get(correlation) ?? []) this.targets.set(chunk, key)
+      scope.chunks.delete(correlation)
+      if (event.type === 'agent.tool_call') scope.calls.set(correlation, key)
+      if (event.type === 'agent.tool_result') scope.calls.delete(correlation)
     }
+    if (delivery === 'page') return [...this.rows.values()]
     if (!this.rows.has(key)) {
       this.pending.set(key, event)
       return
@@ -174,7 +187,7 @@ export class SessionHistory {
           if (pending && correlation && correlationKey(preview) === correlation) pending.candidate = key
         }
       }
-      this.deliveries.add(selected.eventId)
+      if (!this.deliveries.has(selected.eventId)) this.deliveries.set(selected.eventId, 'page')
       rows.set(key, selected)
       this.pending.delete(key)
     }
@@ -198,10 +211,14 @@ function correlationKey(event: SessionEvent) {
   return id ? JSON.stringify([event.sessionId, kind, id, event.work?.id, !!event.work?.child]) : undefined
 }
 
+function rowCorrelations() {
+  return { groups: new Map<string, SessionEvent[]>(), calls: new Map<string, SessionEvent[]>() }
+}
+
 export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
   const rows: SessionEvent[][] = []
-  const groups = new Map<string, SessionEvent[]>()
-  const calls = new Map<string, SessionEvent[]>()
+  const work = rowCorrelations()
+  let turn = rowCorrelations()
   const records = new Map<string, SessionEvent[]>()
   for (const event of events) {
     const target = targets?.get(event)
@@ -210,11 +227,9 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
       linked.push(event)
       continue
     }
-    if (event.type === 'user.message') {
-      groups.clear()
-      calls.clear()
-    }
-    const key = correlationKey(event)
+    if (event.type === 'user.message') turn = rowCorrelations()
+    const { groups, calls } = event.work?.id ? work : turn
+    const key = target ?? correlationKey(event)
     const callKey = key && event.itemId && JSON.stringify([key, event.itemId])
     const result = event.type === 'agent.tool_result'
     let group = key ? groups.get(key) : undefined

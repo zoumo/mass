@@ -870,10 +870,11 @@ test('A late observe notification replaces only the matching preview after histo
   const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
   await mockSessionStream(page, { observeId: id })
   const answer = { id: 'answer', itemId: 'item', messageId: '42', workId: 'T1', type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
+  const prompt = { id: 'prompt', itemId: 'input', workId: 'T2', childWork: true, type: 'user.message', at: answer.at }
   const chunk = { ...answer, id: 'delta', itemId: 'chunk', type: 'agent.message_chunk', at: '2026-12-13T10:00:00.001Z', text: 'He' }
   let projected = false
   await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
-    events: projected && !route.request().url().includes('cursor=1') ? [{ ...answer, text: 'Hello' }] : [],
+    events: projected && !route.request().url().includes('cursor=1') ? [{ ...prompt, text: 'next' }, { ...answer, text: 'Hello' }] : [],
     resumeAfter: projected ? '1' : '0',
   } }))
   await page.goto(`${routing}/console/sessions?id=${encodeURIComponent(id)}`)
@@ -883,9 +884,32 @@ test('A late observe notification replaces only the matching preview after histo
   const replies = page.locator('.sc-response')
   await expect(replies).toHaveText([/He/, /Other/])
   projected = true
+  await sendFrame(page, { kind: 'history_changed', event: prompt })
+  await expect(page.locator('.sc-prompt')).toContainText('next')
   await expect(replies).toHaveText([/Hello/, /He/, /Other/], { timeout: 15000 })
   await sendFrame(page, { kind: 'history_changed', event: answer })
   await expect(replies).toHaveText([/Hello/, /Other/])
+})
+
+test('A child reply completes across a parent input in interactive chat', async ({ page }) => {
+  const id = 'interleaved-work'
+  const saved = [message(id, 1)]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expectMessageIDs(page, id, 1, 1)
+  const answer = { ...message(id, 4), type: 'agent.message', work: { id: 'T2', child: true } }
+  const prompt = { ...message(id, 3), work: { id: 'T1' } }
+  await send({ ...message(id, 2), type: 'agent.message_chunk', work: answer.work,
+    payload: { ...message(id, 2).payload, messageId: answer.payload.messageId } })
+  const replies = page.locator('.sc-response')
+  await expect(replies).toHaveText([/message 2/])
+  saved.push(prompt, answer)
+  await send(prompt)
+  await expect(replies).toHaveText([/message 4/, /message 2/])
+  await send(answer)
+  await expect(replies).toHaveText([/message 4/])
 })
 
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {

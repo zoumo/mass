@@ -45,6 +45,81 @@ test('Observe links repeated message IDs to the announced items and isolates oth
   }
 })
 
+const root = { id: 'T1' }
+const child = { id: 'T2', child: true }
+for (const [scenario, work, input] of [
+  ['child input', root, child],
+  ['parent input', child, root],
+  ['steering', root, root],
+  ['unidentified input', root, undefined],
+  ['missing work', undefined, root],
+  ['child flag alone', { child: true }, child],
+]) {
+  const prompt = { ...following, type: 'user.message', work: input }
+  for (const type of ['agent.message', 'agent.thinking', 'agent.tool_call']) {
+    const payload = type === 'agent.tool_call' ? { toolCallId: '42' } : { messageId: '42' }
+    const answer = { ...original, type, work, payload, time: '2026-12-13T10:00:00.000Z' }
+    const delta = { ...answer, type: `${type}_chunk`, itemId: 'chunk', eventId: 'delta', time: '2026-12-13T10:00:00.001Z' }
+    test(`${type} groups in stream order across ${scenario}`, () => {
+      assert.deepEqual(conversationRows([delta, prompt, answer]),
+        work?.id ? [[delta, answer], [prompt]] : [[delta], [prompt], [answer]])
+    })
+    for (const mode of ['observe', 'interactive']) {
+      test(`${mode} matches ${type} across ${scenario} in either delivery order`, () => {
+        for (const pageFirst of [false, true]) {
+          const history = new SessionHistory()
+          const notify = event => mode === 'observe' ? history.historyChanged(event) : history.receive(event)
+          if (mode === 'observe') history.preview(delta)
+          else history.chunk(delta)
+          notify(prompt)
+          if (pageFirst) history.page([prompt, answer])
+          const update = notify(answer)
+          const rows = pageFirst && mode === 'interactive' ? update : history.page(pageFirst ? [] : [prompt, answer])
+          assert.deepEqual(conversationRows(mergeEvents(rows, [delta]), history.targets),
+            work?.id ? [[prompt], [answer, delta]] : [[prompt], [answer], [delta]], `pageFirst=${pageFirst}`)
+        }
+      })
+    }
+  }
+}
+
+test('Parent and child with identical IDs finish independently in either order', () => {
+  const parent = { ...original, work: root }
+  const nested = { ...parent, work: { ...root, child: true }, eventId: 'nested', itemId: 'nested' }
+  const first = { ...parent, type: 'agent.message_chunk', eventId: 'first' }
+  const second = { ...nested, type: 'agent.message_chunk', eventId: 'second' }
+  const prompt = { ...following, type: 'user.message', work: nested.work }
+  for (const order of [[parent, nested], [nested, parent]]) {
+    for (const observe of [true, false]) {
+      const history = new SessionHistory()
+      const notify = event => observe ? history.historyChanged(event) : history.receive(event)
+      const chunk = event => observe ? history.preview(event) : history.chunk(event)
+      chunk(first)
+      notify(prompt)
+      chunk(second)
+      order.forEach(notify)
+      const events = history.page([prompt, parent, nested])
+      assert.deepEqual(conversationRows([...events, first, second], history.targets), [[prompt], [parent, first], [nested, second]])
+    }
+  }
+})
+
+test('Overlapping calls retain their own chunks and reverse-order results across input', () => {
+  const history = new SessionHistory()
+  const call = { ...original, type: 'agent.tool_call', work: root, payload: { toolCallId: '42' } }
+  const next = { ...call, itemId: 'next', eventId: 'next' }
+  const prompt = { ...following, type: 'user.message', work: child }
+  const delta = { ...call, type: 'agent.tool_call_chunk', itemId: 'chunk', eventId: 'delta' }
+  const result = { ...call, type: 'agent.tool_result', eventId: 'result' }
+  const last = { ...result, itemId: 'next', eventId: 'last' }
+  history.receive(call)
+  history.receive(prompt)
+  history.chunk(delta)
+  for (const event of [next, last, result]) history.receive(event)
+  const rows = history.page([call, prompt, next, last, result])
+  assert.deepEqual(conversationRows([...rows, delta], history.targets), [[call, result, delta], [prompt], [next, last]])
+})
+
 test('A prompt separates unfinished previews even without work evidence', () => {
   const history = new SessionHistory()
   const delta = { ...original, type: 'agent.message_chunk', eventId: 'old', itemId: 'old' }
@@ -63,7 +138,7 @@ test('Observe only associates the last 50 previews with incoming history and kee
   const time = '2026-12-01T12:00:00Z'
   class PreviewChunk {
     constructor(index) {
-      Object.assign(this, original, { time, type: 'agent.message_chunk', eventId: `event-${index}`, itemId: `delta-${index}` })
+      Object.assign(this, original, { work: root, time, type: 'agent.message_chunk', eventId: `event-${index}`, itemId: `delta-${index}` })
     }
   }
   let visible
@@ -71,10 +146,11 @@ test('Observe only associates the last 50 previews with incoming history and kee
   assert.equal(visible.length, 50)
   assert.equal(visible[0].eventId, 'event-9950')
   assert.equal(queryObjects(PreviewChunk), 50)
-  const complete = { ...original, time }
+  const complete = { ...original, work: root, time }
+  history.historyChanged({ ...following, type: 'user.message', work: child })
   history.historyChanged()
   history.page([complete, following])
-  const updated = history.page([{ ...revision, time }])
+  const updated = history.page([{ ...revision, work: root, time }])
   assert.deepEqual(conversationRows(mergeEvents(updated, visible), history.targets), [[updated[0], ...visible], [following]])
   assert.equal(updated[0].eventId, revision.eventId)
   assert.equal(queryObjects(PreviewChunk), 50)
