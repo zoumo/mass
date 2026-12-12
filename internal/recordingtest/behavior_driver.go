@@ -482,7 +482,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 		}, &accepted))
 		require.NotEmpty(t, accepted.LoadID)
 		require.Equal(t, ref.SessionID, accepted.Session.Status.SessionID)
-		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
+		history = d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
 			load := session.Status.HistoryLoad
 			if load == nil {
 				return false
@@ -493,7 +493,12 @@ func (d *behaviorDriver) run() behaviorFacts {
 			}
 			require.Equal(t, accepted.LoadID, load.LoadID)
 			require.True(t, load.NativeVerified && load.NativeResumed && load.NativeCompleted && load.DeliveryCompleted)
-			return true
+			// Load completion covers the WAL. Its tail must also be in the
+			// projected history we are about to compare.
+			require.NotEmpty(t, load.LastCommittedEventID)
+			return slices.ContainsFunc(history, func(event events.SessionEvent) bool {
+				return event.EventID == load.LastCommittedEventID
+			})
 		})
 		require.Equal(t, 2, d.facts.Inputs)
 		require.Equal(t, []behaviorMessage{

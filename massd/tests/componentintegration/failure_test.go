@@ -95,12 +95,16 @@ func (s *failureSuite) input(ref resource.SessionRef) runtime.InputReceipt {
 	return r
 }
 
-func (s *failureSuite) until(sub *service.Subscription, state events.SessionState) {
+func (s *failureSuite) until(sub *service.Subscription, state events.SessionState) string {
+	var lastPersistentID string
 	for {
 		e, err := nextSubscription(sub, fixture.Context(s.T()))
 		s.Require().NoError(err)
+		if e.Persistent() {
+			lastPersistentID = e.EventID
+		}
 		if p, ok := e.Payload().(events.StateUpdate); ok && ((p.State == nil && state == events.Unknown) || (p.State != nil && *p.State == state)) {
-			return
+			return lastPersistentID
 		}
 	}
 }
@@ -276,13 +280,18 @@ func (s *failureSuite) TestSlowStorageDoesNotBlockOtherSession() {
 	defer sub.Close()
 	s.input(b)
 	s.until(sub, events.Running)
-	s.until(sub, events.Idle)
-	p, err := s.st.Events.ListHistory(b.SessionID, store.HistoryQuery{})
+	finalID := s.until(sub, events.Idle)
+	// B must reach the history API while A's append is still blocked.
+	page := fixture.AwaitHistory(s.T(), finalID, func(page *store.HistoryPage) error {
+		result, err := s.st.Events.ListHistory(b.SessionID, store.HistoryQuery{})
+		*page = result
+		return err
+	})
+	s.Require().Len(page.Events, 4)
+	s.Equal(finalID, page.Events[3].EventID)
+	blocked, err := s.st.Events.ListHistory(a.SessionID, store.HistoryQuery{})
 	s.Require().NoError(err)
-	s.Len(p.Events, 4)
-	p, err = s.st.Events.ListHistory(a.SessionID, store.HistoryQuery{})
-	s.Require().NoError(err)
-	s.Empty(p.Events)
+	s.Require().Empty(blocked.Events)
 	release()
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), a)
 	s.Require().NoError(err)
