@@ -17,6 +17,27 @@ MASS_TEST_EVENTSTORE_SCALE=1 GOWORK=off GOPROXY=off GOSUMDB=off \
 
 ## Component integration testing
 
+### Runtime restart and history
+
+[TestRuntimeRestart](../tests/componentintegration/runtime_restart_test.go) connects Service to a synthetic Codex server over a Unix socket and loopback WebSocket. The server drops the connection after reading an interrupt and before replying. It restarts at the same address and rejects one of four resumes. The test checks the original chat subscriptions, a revised message in live delivery and history, expiration of the old approval, retry of an unsent interrupt, and continued use of the idle session. Native request counts detect duplicate work and control requests. All workspaces and stores are temporary.
+
+Run the focused offline checks from the repository root. Check for both `unix` and `tcp` under `TestRuntimeRestart` and a passing result for each named test. The additional cases cover explicit resume, import, configuration changes, process exit, delivery under load, history reconstruction and the Superagent boundary.
+
+```sh
+mise exec -- go test -race -count=1 -v ./massd/tests/componentintegration \
+  -run '^(TestRuntimeRestart|TestLifecycleSuite|TestTicket06CodexPagedLoadAndSameConnectionInput|TestTicket20ResumeIdentityMismatchFailsBeforeInput)$'
+mise exec -- go test -race -count=1 -v ./massd/tests/system/entrypoints ./massd/tests/componentintegration/service \
+  -run '^(TestClaudeProcessExitSettlesOnlyOriginalSession|TestOverloadIsolatesPeerBeforeStorageRelease)$'
+mise exec -- go test -race -count=1 -v ./massd/pkg/service ./massd/pkg/eventstore/file \
+  -run '^(TestCoreWaitWithoutSessions|TestSessionWaitRetainsUnreleasedOwnerAndDrainsTail|TestSessionLateWaitCannotReleaseReplacement|TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs|TestHistoryRevisionsPreservePositionAndWAL|TestSlowFlushDoesNotBlockHealthyHistory)$'
+mise exec -- go test -race -count=1 -v ./superagent/tests/componentintegration/core \
+  -run '^(TestCurrentSessionChatBoundary|TestCurrentSessionChatReissuesOriginalPendingInteraction|TestSessionHistoryOrderThroughMASS|TestIssueSessionOwnerUnknownRetry|TestOutboxDurableResultAndRetry|TestScheduledTaskIssueMCPAndNativeDelivery)$'
+```
+
+For a local storage sample, run `mise exec -- go test -run '^$' -bench '^BenchmarkGroupCommit$' -benchtime=10x -count=1 ./massd/pkg/eventstore/file`. Each iteration appends eight facts with 8 KiB of text each, in groups of 1, 2, 4 or 8. Record `ns/fact` with the host and load conditions. This measures synchronous append time. The subsequent read-only verification runs outside the timer.
+
+### Publication and continuous input
+
 In [TestSQLReplicaFailureNeverPublishesUncoordinatedFact](../tests/componentintegration/service/replica_publication_test.go), real Service, EventStore, MetaStore, and Events work together with a controlled Driver. A SQLite trigger interrupts the projection transaction after the file append. The test checks that public history reports an error and the pending event stays unpublished while projection is incomplete. After reconciliation, the original event ID appears in the subscription and history. This handoff test runs through `mise run massd:test:package`.
 
 For [TestTicket08ContinuousInputWithApproval](../tests/componentintegration/integrated_continuity_ticket08_test.go), the in-process Service, transport, and production Drivers handle three inputs around an approval from a controlled peer. Run `mise run massd:test:sdk` to select integration cases named `TestTicket08*` with the race detector. The selector spans component integration and system scenarios, including [load through the daemon and CLI](../tests/system/entrypoints/integrated_load_ticket08_test.go). The full integration task already selects these cases. It also runs the [direct SDK protocol probes](../examples/sdkprobe/README.md), which exercise the SDK and authored protocol peers without starting massd.
