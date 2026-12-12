@@ -72,7 +72,7 @@ func (session *Session) send(ctx context.Context, event events.SessionEvent) err
 
 func (session *Session) SendPrompt(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
 	if err := runtime.ValidateInput(input); err != nil {
-		return runtime.InputReceipt{}, err
+		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
 	}
 	if err := session.available(); err != nil {
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
@@ -81,8 +81,8 @@ func (session *Session) SendPrompt(ctx context.Context, input runtime.Input) (ru
 }
 
 func (session *Session) submit(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
-	session.command.Lock()
-	defer session.command.Unlock()
+	session.submitMu.Lock()
+	defer session.submitMu.Unlock()
 	if err := session.checkRelay(); err != nil {
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
 	}
@@ -106,13 +106,16 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 
 func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, error) {
 	unsent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
-	session.command.Lock()
-	defer session.command.Unlock()
+	session.mu.Lock()
+	epoch := session.epoch
+	session.mu.Unlock()
+	session.cancelMu.Lock()
+	defer session.cancelMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
 	}
 	session.mu.Lock()
-	if session.core.options.EventSource != nil && session.work == "" && session.epoch > 0 {
+	if epoch != session.epoch || session.core.options.EventSource != nil && session.work == "" && session.epoch > 0 {
 		session.mu.Unlock()
 		unsent.Result = "noActiveWork"
 		return unsent, nil
@@ -122,7 +125,6 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 		session.mu.Unlock()
 		return receipt, err
 	}
-	epoch := session.epoch
 	session.mu.Unlock()
 	if err := session.available(); err != nil {
 		return unsent, err

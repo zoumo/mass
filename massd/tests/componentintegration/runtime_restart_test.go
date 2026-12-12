@@ -22,10 +22,11 @@ import (
 )
 
 type restartPeer struct {
-	work     string
-	mu       sync.Mutex
-	requests map[string][]string
-	answers  chan string
+	work      string
+	mu        sync.Mutex
+	requests  map[string][]string
+	answers   chan string
+	holdStart bool
 }
 
 func (peer *restartPeer) record(method, id string) {
@@ -59,6 +60,7 @@ func (peer *restartPeer) listen(t *testing.T, network, address string, restarted
 
 func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted bool) {
 	type object = map[string]any
+	var pendingStart object
 	for {
 		var frame struct {
 			ID     json.RawMessage
@@ -129,8 +131,20 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{"type": "agentMessage", "id": "msg", "text": "original"}})
 			}
 			result["turn"] = turn
+			if peer.holdStart {
+				if !assert.NoError(t, conn.SetReadDeadline(time.Now().Add(6*time.Second))) {
+					return
+				}
+				pendingStart = object{"id": frame.ID, "result": result}
+				continue
+			}
 		case "turn/interrupt":
-			if !restarted {
+			if pendingStart != nil {
+				if !assert.NoError(t, conn.SetReadDeadline(time.Time{})) || !assert.NoError(t, conn.WriteJSON(pendingStart)) {
+					return
+				}
+				pendingStart = nil
+			} else if !restarted {
 				return
 			}
 		case "thread/unsubscribe":
@@ -151,6 +165,55 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			return
 		}
 	}
+}
+
+func TestCancelBeforeStartReply(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, holdStart: true}
+	address, _ := peer.listen(t, "tcp", "127.0.0.1:0", false)
+	svc, _ := setup(t, nil)
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{
+		Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": "ws://" + address}},
+	}})
+	require.NoError(t, err)
+	_, err = svc.StartRuntime(ctx, "agent")
+	require.NoError(t, err)
+	cwd := filepath.Join(peer.work, "held")
+	require.NoError(t, os.Mkdir(cwd, 0o700))
+	session, err := svc.CreateSession(ctx, resource.Session{
+		Metadata: resource.Metadata{Namespace: "default", Name: "held"},
+		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
+	})
+	require.NoError(t, err)
+	ref := resource.SessionRef{SessionID: session.Status.SessionID}
+	sub, err := svc.SubscribeChatEvents(ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sub.Close()) })
+	require.Empty(t, sub.TakeInitial())
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
+		done <- err
+	}()
+	for {
+		event, err := nextSubscription(sub.Subscription, ctx)
+		require.NoError(t, err)
+		if event.Type() == "agent.message" {
+			break
+		}
+	}
+	first, err := svc.Cancel(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, "turn-held", first.Target)
+	require.Equal(t, "controlAcknowledged", first.Result)
+	require.NoError(t, <-done)
+	again, err := svc.Cancel(ctx, ref)
+	require.NoError(t, err)
+	require.Equal(t, first, again)
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	require.Equal(t, []string{"held"}, peer.requests["turn/interrupt"])
 }
 
 func TestRuntimeRestart(t *testing.T) {

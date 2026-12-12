@@ -30,7 +30,8 @@ type Session struct {
 	closeMu        sync.Mutex
 	closeOnce      sync.Once
 	closeErr       error
-	command        sync.Mutex
+	submitMu       sync.Mutex
+	cancelMu       sync.Mutex
 	mu             sync.Mutex
 	epoch          uint64
 	work, finished string
