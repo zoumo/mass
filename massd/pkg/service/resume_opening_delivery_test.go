@@ -208,7 +208,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 					unsettled, err := svc.GetSession(ref)
 					require.NoError(t, err)
 					require.Contains(t, []events.SessionState{"opening", events.Unknown}, unsettled.Status.State)
-					assertFailedResumeHistory(t, svc, ref)
+					awaitServiceHistory(t, svc, ref)
 					if len(d.initial) > queueCapacity {
 						require.Zero(t, d.closeAttempts.Load(), "a paused opening must hand off before Close")
 					}
@@ -220,7 +220,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				closed, err := svc.CloseSession(ctx, ref)
 				require.NoError(t, err)
 				require.Equal(t, events.SessionState("offline"), closed.Status.State)
-				assertFailedResumeHistory(t, svc, ref, first, last)
+				awaitServiceHistory(t, svc, ref, first, last)
 			}
 			exit()
 			if test.faultsHistory {
@@ -246,7 +246,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				unsettled, err := svc.GetRuntime("agent")
 				require.NoError(t, err)
 				require.Equal(t, "stopping", unsettled.Status.State)
-				assertFailedResumeHistory(t, svc, ref)
+				awaitServiceHistory(t, svc, ref)
 				require.Zero(t, d.closes.Load())
 				fault.Store(false)
 			}
@@ -261,7 +261,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			require.Equal(t, events.SessionState("offline"), closed.Status.State)
 			require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
 			require.EqualValues(t, 1, d.closes.Load())
-			assertFailedResumeHistory(t, svc, ref, first, last)
+			awaitServiceHistory(t, svc, ref, first, last)
 			require.Len(t, delivered.ids, len(facts))
 			for i, fact := range facts {
 				require.Equal(t, fact.EventID, delivered.ids[i])
@@ -459,8 +459,8 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 			}
 			require.EqualValues(t, 2, d.closes.Load())
-			assertFailedResumeHistory(t, svc, ref, resumeFirst, resumeLast)
-			assertFailedResumeHistory(t, svc, peerRef, peerFirst, peerSecond, peerLast)
+			awaitServiceHistory(t, svc, ref, resumeFirst, resumeLast)
+			awaitServiceHistory(t, svc, peerRef, peerFirst, peerSecond, peerLast)
 		})
 	}
 }

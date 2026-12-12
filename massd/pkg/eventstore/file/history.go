@@ -1,392 +1,314 @@
 package file
 
 import (
-	"bufio"
-	"bytes"
-	"context"
 	"crypto/sha256"
-	"database/sql"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-// A checkpoint is constant size per Session; event identities and bodies live in SQL.
-type historyIndex struct {
-	Count int               `json:"count"`
-	Last  string            `json:"last"`
-	End   int64             `json:"end"`
-	Hash  [sha256.Size]byte `json:"hash"`
+type historySession struct {
+	identity     identity
+	mu           sync.Mutex
+	log          *sessionWAL
+	walErr       error // Permanent corruption observed before releasing a handle.
+	bound        bool
+	end          walPosition
+	durable      walPosition
+	pendingBytes int64
+	syncErr      error
+	frozen       bool
+	generation   uint64 // Writes to frozen and generation also hold projectionMu.
+	lastUse      time.Time
+
+	// Projection settlement must be able to update these fields while a
+	// WAL operation holds mu. If both locks are needed, take mu first.
+	projectionMu  sync.Mutex
+	projected     uint64
+	backlog       int64
+	projectionErr error
 }
 
-func emptyHistory() *historyIndex { return &historyIndex{} }
-func (h *historyIndex) progress() *string {
-	if h.Count == 0 {
-		return nil
-	}
-	id := h.Last
-	return &id
+type projectionLimits struct {
+	records   uint64
+	bytes     int64
+	freeBytes uint64
+	idle      time.Duration
+	flush     time.Duration
 }
 
-func (h *historyIndex) advance(eventID string, line []byte) {
-	h.Count++
-	h.Last = eventID
-	h.End += int64(len(line))
-	digest := sha256.New()
-	digest.Write(h.Hash[:])
-	digest.Write(line)
-	digest.Sum(h.Hash[:0])
+func defaultProjectionLimits() projectionLimits {
+	return projectionLimits{records: 16_384, bytes: 128 << 20, freeBytes: 64 << 20, idle: time.Minute, flush: historyFlushInterval}
 }
 
-func (s *Store) historyPath(r identity) string {
-	return filepath.Join(s.dir, "sessions", r.Namespace, r.Name, "eventlogs", base64.RawURLEncoding.EncodeToString([]byte(r.SessionID)), "events.jsonl")
-}
+var (
+	errHistoryBacklog = errors.New("event history projection backlog limit reached")
+	errHistoryDisk    = errors.New("event history disk reserve reached")
+)
 
-func openHistory(path string, flags int) (*os.File, error) {
-	if err := fileio.CheckPath(path, false); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(path, flags, 0o600)
-}
-
-// The common path borrows the buffered line. Larger records reuse one scratch buffer.
-func eachLine(reader io.Reader, visit func([]byte) error) error {
-	buffer := bufio.NewReaderSize(reader, 64*1024)
-	var scratch []byte
-	for {
-		line, err := buffer.ReadSlice('\n')
-		if errors.Is(err, bufio.ErrBufferFull) {
-			scratch = append(scratch[:0], line...)
-			for errors.Is(err, bufio.ErrBufferFull) {
-				line, err = buffer.ReadSlice('\n')
-				scratch = append(scratch, line...)
-			}
-			line = scratch
-		}
-		if errors.Is(err, io.EOF) && len(line) == 0 {
-			return nil
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return errors.New("incomplete JSONL record")
-			}
-			return err
-		}
-		if err := visit(line); err != nil {
-			return err
-		}
-	}
-}
-
-func decodeHistoryEvent(r identity, line []byte) (events.SessionEvent, error) {
-	var e events.SessionEvent
-	if err := events.DecodeSessionEvent(line, &e); err != nil {
-		return e, fmt.Errorf("invalid history record: %w", err)
-	}
-	return e, validateEvent(r, e)
-}
-
-func eachEvent(reader io.Reader, r identity, visit func(events.SessionEvent, []byte) error) error {
-	return eachLine(reader, func(line []byte) error {
-		e, err := decodeHistoryEvent(r, line)
-		if err != nil {
-			return err
-		}
-		return visit(e, line)
-	})
-}
-
-func scanHistory(reader io.Reader, r identity) (*historyIndex, error) {
-	index := emptyHistory()
-	if err := eachEvent(reader, r, func(event events.SessionEvent, line []byte) error {
-		index.advance(event.EventID, line)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return index, nil
-}
-
-// Data contains only newly accepted JSONL bytes. Offset and PrefixHash protect
-// the already committed prefix; no historical payload is copied into the intent.
-type appendIntent struct {
-	Format     int    `json:"format"`
-	Namespace  string `json:"namespace"`
-	Name       string `json:"name"`
-	SessionID  string `json:"sessionId"`
-	UID        string `json:"uid"`
-	Offset     int64  `json:"offset"`
-	PrefixHash string `json:"prefixHash"`
-	Data       []byte `json:"data"`
-}
-
-// Keep the I/O boundary narrow so real-file write/sync/close failures can be
-// injected without substituting the storage protocol or the filesystem.
-type appendFile interface {
-	io.ReaderAt
-	io.Writer
-	Stat() (os.FileInfo, error)
-	Sync() error
-	Close() error
-}
-
-func (s *Store) intentPath() string {
-	return filepath.Join(s.dir, ".events.append.pending.json")
-}
-
-func (s *Store) noPending() error {
-	if _, err := os.Lstat(s.intentPath()); err == nil {
-		return fmt.Errorf("incomplete file commit: writable reopen required: %w", store.ErrReplicaNotReady)
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	return nil
-}
-
-func (s *Store) Append(id string, records []events.SessionEvent) (*string, error) {
+func (s *Store) session(id string) *historySession {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.usable(true); err != nil {
+	return s.sessions[id]
+}
+
+func (s *Store) sessionList() []*historySession {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]*historySession, 0, len(s.sessions))
+	for _, session := range s.sessions {
+		list = append(list, session)
+	}
+	return list
+}
+
+func (s *Store) appendSession(id string, records []events.SessionEvent) (*historySession, error) {
+	if err := resource.ValidateSessionID(id); err != nil {
 		return nil, err
 	}
 	if len(records) == 0 {
 		return nil, errors.New("empty history batch")
 	}
-	lock, err := s.layoutLock(true)
-	if err != nil {
-		return nil, err
+	r := identity{SessionID: id, Namespace: records[0].Namespace, Name: records[0].SessionName}
+	if !fileio.SafeComponent(r.Namespace) || !fileio.SafeComponent(r.Name) {
+		return nil, errors.New("invalid event log name")
 	}
-	defer lock.Close()
-	if s.pending != nil {
-		if err := s.recoverLiveAppend(); err != nil {
-			return nil, err
-		}
+	session := s.session(id)
+	if session != nil {
+		r = session.identity
 	}
-	if err := s.noPending(); err != nil {
-		return nil, err
-	}
-	r, err := s.bind(id, records)
-	if err != nil {
-		return nil, err
-	}
-	tx, err := s.projectionTx()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	f, err := openHistory(s.historyPath(r), os.O_RDONLY)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	index := s.histories[id]
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if info.Size() != index.End {
-		return nil, errors.New("history size changed: explicit reconciliation required")
-	}
-	var data bytes.Buffer
-	newIDs := map[string][]byte{}
 	for _, e := range records {
 		if err := validateEvent(r, e); err != nil {
 			return nil, err
 		}
-		if stored, exists, err := s.storedEvent(tx, id, e.EventID); err != nil {
-			return nil, err
-		} else if exists {
-			if !fileio.Equal(stored, e) {
-				return nil, errors.New("eventId content conflict")
-			}
-			continue
-		}
-		encoded, err := json.Marshal(e)
+	}
+	if session == nil {
+		// Validate the whole first batch before claiming a Session ID or
+		// creating any authority. A conflicting batch must leave no binding.
+		n, bytes, err := estimateFirstBatch(records)
 		if err != nil {
 			return nil, err
 		}
-		if previous, exists := newIDs[e.EventID]; exists {
-			if !bytes.Equal(previous, encoded) {
-				return nil, errors.New("eventId content conflict")
+		newSession := &historySession{identity: r}
+		if err := s.admitHistory(newSession, n, bytes); err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		session = s.sessions[id]
+		if session == nil {
+			s.sessions[id] = newSession
+			session = newSession
+		}
+		s.mu.Unlock()
+		if session.identity != r {
+			return nil, errors.New("event identity mismatch")
+		}
+	}
+	return session, nil
+}
+
+func (s *Store) ensureWAL(session *historySession) error {
+	if session.walErr != nil {
+		return session.walErr
+	}
+	if session.log != nil {
+		return nil
+	}
+	var log *sessionWAL
+	var err error
+	if session.bound {
+		log, err = openSessionWAL(s.dir, session.identity, 0)
+	} else {
+		log, err = createSessionWAL(s.dir, session.identity, 0)
+	}
+	if err != nil {
+		return err
+	}
+	position, err := log.confirmed()
+	if err != nil || position != session.end {
+		return errors.Join(err, log.close(), fmt.Errorf("%w: confirmed WAL changed for Session %s", errWALCorrupt, session.identity.SessionID))
+	}
+	session.log, session.bound = log, true
+	return nil
+}
+
+// Append returns the durable WAL tail after confirming this batch.
+func (s *Store) Append(id string, records []events.SessionEvent) (*string, error) {
+	position, _, err := s.appendBatch(id, records, true)
+	if err != nil || position.eventID == "" {
+		return nil, err
+	}
+	return &position.eventID, nil
+}
+
+// AppendLive returns the IDs newly written by this batch. The background
+// flusher confirms durability before the SQLite projection can expose them.
+func (s *Store) AppendLive(id string, records []events.SessionEvent) (map[string]struct{}, error) {
+	_, added, err := s.appendBatch(id, records, false)
+	return added, err
+}
+
+func (s *Store) appendBatch(id string, records []events.SessionEvent, durable bool) (walPosition, map[string]struct{}, error) {
+	s.gate.RLock()
+	defer s.gate.RUnlock()
+	if err := s.usable(true); err != nil {
+		return walPosition{}, nil, err
+	}
+	session, err := s.appendSession(id, records)
+	if err != nil {
+		return walPosition{}, nil, err
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if err := s.ensureWAL(session); err != nil {
+		return walPosition{}, nil, err
+	}
+	session.lastUse = time.Now()
+	if session.syncErr != nil {
+		return walPosition{}, nil, session.syncErr
+	}
+	position, added, err := session.log.appendBatch(records, func(prepared []walRecord) error {
+		var bytes int64
+		for _, record := range prepared {
+			bytes += int64(len(record.data))
+		}
+		if err := s.admitHistory(session, uint64(len(prepared)), bytes); err != nil {
+			return err
+		}
+		session.pendingBytes = bytes
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, store.ErrReplicaNotReady) && !session.frozen {
+			session.projectionMu.Lock()
+			session.generation++
+			session.frozen = true
+			session.projectionMu.Unlock()
+			s.notifyProjection()
+		}
+		return walPosition{}, nil, err
+	}
+	resolved := session.frozen
+	session.end = position
+	session.projectionMu.Lock()
+	session.frozen = false
+	session.backlog += session.pendingBytes
+	session.projectionMu.Unlock()
+	session.pendingBytes = 0
+	if resolved {
+		s.notifyProjection()
+	}
+	if durable {
+		return position, nil, s.flushHistoryLocked(session)
+	}
+	ids := make(map[string]struct{}, len(added))
+	for _, record := range added {
+		ids[record.id] = struct{}{}
+	}
+	return position, ids, nil
+}
+
+// estimateFirstBatch checks admission before creating any on-disk binding.
+func estimateFirstBatch(records []events.SessionEvent) (uint64, int64, error) {
+	var size int64
+	seen := make(map[string][sha256.Size]byte, len(records))
+	for _, record := range records {
+		raw, err := json.Marshal(record)
+		if err != nil {
+			return 0, 0, err
+		}
+		hash := sha256.Sum256(raw)
+		if old, ok := seen[record.EventID]; ok {
+			if old != hash {
+				return 0, 0, errors.New("eventId content conflict")
 			}
 			continue
 		}
-		newIDs[e.EventID] = encoded
-		data.Write(encoded)
-		data.WriteByte('\n')
+		seen[record.EventID] = hash
+		size += int64(len(raw))
 	}
-	if data.Len() == 0 {
-		return s.sqlProgress(tx, id)
-	}
-	intent := appendIntent{Format: 1, Namespace: r.Namespace, Name: r.Name, SessionID: id, UID: r.SessionID, Offset: index.End, PrefixHash: hex.EncodeToString(index.Hash[:]), Data: data.Bytes()}
-	pending := &pendingAppend{intent: intent, identity: r, prefix: index}
-	s.pending, s.uncertain = pending, true
-	if err := fileio.AtomicFile(s.intentPath(), intent); err != nil {
-		return nil, fmt.Errorf("outcome_unknown: append intent: %w", err)
-	}
-	if err := s.persistTail(tx, pending); err != nil {
-		return nil, fmt.Errorf("outcome_unknown: history append: %w", err)
-	}
-	if err := s.syncAppend(tx, r, intent, index); err != nil {
-		return nil, appendPendingError(err)
-	}
-	if err := s.settleLiveAppend(pending, false); err != nil {
-		return nil, appendPendingError(err)
-	}
-	return pending.target.progress(), nil
+	return uint64(len(seen)), size, nil
 }
 
-// applyAppend validates the committed prefix and all new records before writing.
-// If a previous attempt wrote only part of Data, that exact prefix is retained
-// and only the missing suffix is appended. Divergent tails are never truncated.
-func (s *Store) applyAppend(q sqlQueryer, r identity, intent appendIntent, known *historyIndex) (_ *historyIndex, _ os.FileInfo, result error) {
-	if err := intent.validateIdentity(r); err != nil {
-		return nil, nil, err
-	}
-	f, err := s.appendOpen(s.historyPath(r))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { result = errors.Join(result, f.Close()) }()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, nil, err
-	}
-	if info.Size() < intent.Offset || info.Size()-intent.Offset > int64(len(intent.Data)) {
-		return nil, nil, errors.New("append file length does not match intent")
-	}
-	if known.End != intent.Offset || hex.EncodeToString(known.Hash[:]) != intent.PrefixHash {
-		return nil, nil, errors.New("committed history prefix does not match intent")
-	}
-	updated, err := indexIntent(r, intent, known, q)
-	if err != nil {
-		return nil, nil, err
-	}
-	present := info.Size() - intent.Offset
-	if err := compareAppendPrefix(f, intent.Offset, intent.Data[:present]); err != nil {
-		return nil, nil, err
-	}
-	if present < int64(len(intent.Data)) {
-		if n, err := f.Write(intent.Data[present:]); err != nil {
-			return nil, nil, err
-		} else if n != len(intent.Data)-int(present) {
-			return nil, nil, io.ErrShortWrite
-		}
-	}
-	if err := f.Sync(); err != nil {
-		return nil, nil, err
-	}
-	info, err = f.Stat()
-	return updated, info, err
-}
-
-func (intent appendIntent) validateIdentity(r identity) error {
-	if intent.Format != 1 || intent.Namespace != r.Namespace || intent.Name != r.Name || intent.SessionID != r.SessionID || intent.UID != r.SessionID || intent.Offset < 0 || len(intent.Data) == 0 {
-		return errors.New("invalid append intent identity")
-	}
-	return nil
-}
-
-// indexIntent validates the batch. With a projection of the verified prefix it
-// can also detect reuse of an already committed identity before touching the log.
-func indexIntent(r identity, intent appendIntent, prefix *historyIndex, q sqlQueryer) (*historyIndex, error) {
-	updated := *prefix
-	batchIDs := map[string]bool{}
-	err := eachEvent(bytes.NewReader(intent.Data), r, func(e events.SessionEvent, line []byte) error {
-		if batchIDs[e.EventID] {
-			return errors.New("duplicate event identity in intent")
-		}
-		batchIDs[e.EventID] = true
-		if q != nil {
-			var position int
-			err := q.QueryRowContext(context.Background(), "SELECT position FROM event WHERE session_id=? AND event_id=? AND position<=?", r.SessionID, e.EventID, prefix.Count).Scan(&position)
-			if err == nil {
-				return errors.New("duplicate event identity in intent")
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-		}
-		updated.advance(e.EventID, line)
-		return nil
-	})
-	return &updated, err
-}
-
-func compareAppendPrefix(f io.ReaderAt, offset int64, expected []byte) error {
-	buffer := make([]byte, 32*1024)
-	for len(expected) != 0 {
-		n := min(len(expected), len(buffer))
-		if _, err := f.ReadAt(buffer[:n], offset); err != nil {
-			return err
-		}
-		if !bytes.Equal(buffer[:n], expected[:n]) {
-			return errors.New("append tail differs from intent")
-		}
-		offset += int64(n)
-		expected = expected[n:]
-	}
-	return nil
-}
-
-// commit.json is a compact durable boundary, independent of disposable SQL.
-// It detects syntactically valid changes and removal of whole committed records.
-func (s *Store) commitPath(r identity) string {
-	return filepath.Join(filepath.Dir(s.historyPath(r)), "commit.json")
-}
-
-func (s *Store) saveCommit(r identity, index *historyIndex) error {
-	return fileio.AtomicFile(s.commitPath(r), index)
-}
-
-func (s *Store) checkCommit(r identity, index *historyIndex) error {
-	var committed historyIndex
-	err := fileio.ReadJSON(s.commitPath(r), &committed)
-	if os.IsNotExist(err) && index.Count == 0 {
+func (s *Store) admitHistory(session *historySession, n uint64, bytes int64) error {
+	if n == 0 {
 		return nil
 	}
-	if err != nil {
+	session.projectionMu.Lock()
+	pending := session.end.index - session.projected
+	backlog := session.backlog
+	session.projectionMu.Unlock()
+	if pending+n > s.limits.records || backlog+bytes > s.limits.bytes && (pending != 0 || n != 1) {
+		return errHistoryBacklog
+	}
+	var disk syscall.Statfs_t
+	if err := syscall.Statfs(s.dir, &disk); err != nil {
 		return err
 	}
-	if committed != *index {
-		return errors.New("committed history checkpoint mismatch")
+	if disk.Bavail*uint64(disk.Bsize) < s.limits.freeBytes+uint64(bytes) {
+		return errHistoryDisk
 	}
 	return nil
 }
 
-// During recovery the durable checkpoint may describe either the old prefix or
-// the completed batch (SQL/response outcome was unknown). Verify either before
-// extending any tail; never rewrite a divergent committed prefix.
-func (s *Store) checkPendingCommit(f *os.File, r identity, intent appendIntent, prefix *historyIndex) error {
-	var committed historyIndex
-	err := fileio.ReadJSON(s.commitPath(r), &committed)
-	if os.IsNotExist(err) && prefix.Count == 0 {
-		return nil
+// closeWAL runs under the Session lock or after the Store has drained
+// its workers. A scratch close error still releases both owned handles.
+func (session *historySession) closeWAL() error {
+	err := session.log.close()
+	if session.log.closed {
+		session.walErr = session.log.bad
+		session.log = nil
 	}
-	if err != nil {
-		return err
+	return err
+}
+
+func (s *Store) notifyProjection() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
 	}
-	if committed.End == intent.Offset {
-		return s.checkCommit(r, prefix)
+}
+
+// Close waits for in-flight appends, drains the confirmed WAL prefix, then
+// releases authority and projection handles even if the database is unavailable.
+func (s *Store) Close() error {
+	s.gate.Lock()
+	if s.closed {
+		s.gate.Unlock()
+		<-s.closeDone
+		return s.closeErr
 	}
-	if committed.End != intent.Offset+int64(len(intent.Data)) {
-		return errors.New("committed checkpoint outside append boundary")
+	s.closed = true
+	s.gate.Unlock()
+	defer close(s.closeDone)
+	var err error
+	if s.flushStop != nil {
+		close(s.flushStop)
+		err = <-s.flushed
 	}
-	actual, err := scanHistory(io.NewSectionReader(f, 0, committed.End), r)
-	if err != nil {
-		return err
+	if s.stop != nil {
+		close(s.stop)
+		err = errors.Join(err, <-s.projected)
 	}
-	if committed != *actual {
-		return errors.New("committed history checkpoint mismatch")
+	for _, session := range s.sessionList() {
+		if session.log != nil {
+			err = errors.Join(err, session.closeWAL())
+		} else {
+			err = errors.Join(err, session.walErr)
+		}
 	}
-	return nil
+	err = errors.Join(err, s.sql.close())
+	if s.lock != nil {
+		err = errors.Join(err, s.lock.Close())
+	}
+	s.closeErr = err
+	return err
 }

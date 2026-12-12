@@ -8,6 +8,7 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func (s *entrypointSuite) TestArchiveWhileRunning() {
@@ -76,9 +77,15 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 		return c.GetSession(ctx, ref, &completed) == nil && completed.Archived && completed.Status.State == events.Idle
 	}, 2*time.Second, 10*time.Millisecond)
 	finalItem := fixture.MessageItemID("codex", messageID)
-	s.True(slices.ContainsFunc(s.history(ref).Events, func(e events.SessionEvent) bool {
-		return e.ItemID == finalItem && e.Type() == "agent.message"
-	}), "the original work delivered its final event while archived")
+	s.Require().Eventually(func() bool {
+		var page store.HistoryPage
+		if err := c.History(ctx, ref, store.HistoryQuery{}, &page); err != nil {
+			return false
+		}
+		return slices.ContainsFunc(page.Events, func(e events.SessionEvent) bool {
+			return e.ItemID == finalItem && e.Type() == "agent.message"
+		})
+	}, 2*time.Second, 10*time.Millisecond, "the original work delivered its final event while archived")
 
 	var closed resource.Session
 	s.call("session.close", workflowParams{Session: ref}, &closed)

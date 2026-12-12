@@ -1,5 +1,11 @@
 # 设计知识包更新记录
 
+## 2026-12-12
+
+- **v0.3.24** [持久化承载](bindings/storage.md)约定按 Session ID 保存扁平 WAL 段，原始身份与段文件同层。MetaStore 列表与 EventStore 历史分页密钥集中到数据根目录，重建查询副本时沿用历史签名密钥。新版存储布局使用全新数据目录，保留旧 SQLite 格式 2 到格式 3 的显式离线升级入口。
+
+- **v0.3.23** [EventStore](modules/eventstore/design.md#文件提交与-sql-投影)区分 WAL 写入、后台落盘和 SQLite 投影。[会话实时发布](modules/service/history.md#提交与发布)在整批写入成功后按序进行，历史查询与持久恢复使用已落盘的前缀。
+
 ## 2026-12-11
 
 - **v0.3.22** [Session 交互事件](modules/runtime/interactions.md#状态与交付)、[Service 模块设计](modules/service/design.md#查询与订阅)、[JSON-RPC 业务协议](bindings/jsonrpc.md#建立)与 [Events 模块设计](modules/events/design.md#语言无关的接口表达)同步当前附着的待答交互补发合同：新增可选 `PendingInteractionDriver` 与 `SessionService.subscribeChatEvents`（仅接受 `sessionId`），为 `session.subscribe` 增加可选 `pendingInteractions` 布尔参数，先返回订阅成功响应再补发当前运行仍可回答的原 `session.interaction_requested` 并按运行与交互 ID 去重；进程内控制订阅可在同一单队列 Broadcast 上保留不透明内部来源令牌。

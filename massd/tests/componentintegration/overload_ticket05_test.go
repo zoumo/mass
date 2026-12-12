@@ -133,23 +133,35 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			}
 			requireOverloadOrResumeRequired(t, c.SendPrompt(observation, refs["damaged"], input, nil))
 			require.NoError(t, c.SendPrompt(observation, refs["healthy"], input, nil))
+			var healthyID string
 			for {
 				e, eErr := watch.Next(fixture.Context(t))
 				require.NoError(t, eErr)
-				if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle {
+				if e.Persistent() {
+					healthyID = e.EventID
+				}
+				if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && healthyID != "" {
 					break
 				}
 			}
-			var healthy, slow store.HistoryPage
-			require.NoError(t, c.History(observation, refs["healthy"], store.HistoryQuery{}, &healthy))
+			healthy := fixture.AwaitHistory(t, healthyID, func(page *store.HistoryPage) error {
+				return c.History(observation, refs["healthy"], store.HistoryQuery{}, page)
+			})
 			require.Len(t, healthy.Events, 1)
+			require.Equal(t, healthyID, healthy.Events[0].EventID)
+			var slow store.HistoryPage
 			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{}, &slow))
 			require.Empty(t, slow.Events, "healthy native turn completed after saturation while slow storage remained gated")
 			release()
 			_, err = svc.CloseSession(observation, refs["damaged"])
 			require.NoError(t, err)
-			require.NoError(t, c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200}, &slow))
+			last, err := st.Events.ReadCommitted(refs["damaged"].SessionID, 160)
+			require.NoError(t, err)
+			slow = fixture.AwaitHistory(t, last.EventID, func(page *store.HistoryPage) error {
+				return c.History(observation, refs["damaged"], store.HistoryQuery{Limit: 200}, page)
+			})
 			require.Len(t, slow.Events, 160)
+			require.Equal(t, last.EventID, slow.Events[159].EventID)
 			for i, e := range slow.Events {
 				message, ok := e.Payload().(events.AgentMessage)
 				require.True(t, ok)

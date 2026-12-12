@@ -101,8 +101,10 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 					}
 				}
 			}
-			var page store.HistoryPage
-			require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+			require.NotEmpty(t, observed)
+			page := fixture.AwaitHistory(t, observed[len(observed)-1].EventID, func(page *store.HistoryPage) error {
+				return c.History(fixture.Context(t), ref, store.HistoryQuery{}, page)
+			})
 			require.Equal(t, observed, page.Events, "complete subscribed facts and public durable history must agree")
 			require.NoError(t, c.CloseSession(fixture.Context(t), ref, nil))
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "agent", nil))

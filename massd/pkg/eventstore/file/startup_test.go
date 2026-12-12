@@ -1,126 +1,204 @@
-package file_test
+package file
 
 import (
-	"bytes"
-	"context"
-	"crypto/sha256"
-	"fmt"
-	"io"
+	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/zoumo/mass/massd/pkg/events"
-	"github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
-// Adapted from the preserved combined-store startup experiment. Only event
-// projection startup is interrupted; no metadata lifecycle is involved.
-func TestInterruptedEventProjectionStartup(t *testing.T) {
-	if dir := os.Getenv("MASS_TEST_EVENTSTORE_STARTUP_DIR"); dir != "" {
-		st, err := file.Open(dir, false)
-		require.NoError(t, err)
-		defer st.Close()
-		require.NoError(t, os.WriteFile(os.Getenv("MASS_TEST_EVENTSTORE_READY"), []byte("ready"), 0o600))
-		return
-	}
-	dir := t.TempDir()
-	st, err := file.Open(dir, false)
-	require.NoError(t, err)
-	owned := st
-	t.Cleanup(func() { require.NoError(t, owned.Close()) })
-	const count = 2048
-	var first, last events.SessionEvent
-	for offset := 0; offset < count; offset += 128 {
-		batch := make([]events.SessionEvent, 0, 128)
-		for i := range 128 {
-			e, err := events.NewEvent(events.EventBase{EventID: fmt.Sprintf("00000000-0000-4000-8000-%012d", offset+i), Namespace: "default", SessionName: "demo", SessionID: "native", ItemID: "startup-item", Time: time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)}, events.AgentMessage{MessageID: strconv.Itoa(offset + i), Content: []events.ContentBlock{events.Text(strings.Repeat("x", 8192))}}, events.NewSource())
+func TestStartupMissingAuthorityPreservesProjection(t *testing.T) {
+	for _, mode := range []struct {
+		name          string
+		readOnly      bool
+		removeSegment bool
+	}{
+		{name: "writer"},
+		{name: "reader", readOnly: true},
+		{name: "reader missing first segment", readOnly: true, removeSegment: true},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			dir := t.TempDir()
+			st, err := Open(dir, false)
 			require.NoError(t, err)
-			batch = append(batch, e)
-		}
-		if offset == 0 {
-			first = batch[0]
-		}
-		last = batch[len(batch)-1]
-		_, err = st.Append("native", batch)
-		require.NoError(t, err)
+			t.Cleanup(func() { _ = st.Close() })
+
+			lost := historyFact(t, "lost", 1, historyMessage())
+			other := historyFact(t, "other", 1, historyMessage())
+			other.SessionName = lost.SessionName
+			appendFacts(t, st, lost.SessionID, lost)
+			appendFacts(t, st, other.SessionID, other)
+			require.NoError(t, st.Close())
+
+			binding, err := walBinding(dir, identity{
+				Namespace: lost.Namespace, Name: lost.SessionName, SessionID: lost.SessionID,
+			}, false)
+			require.NoError(t, err)
+			database := filepath.Join(dir, "history.sqlite")
+			before, err := os.ReadFile(database)
+			require.NoError(t, err)
+			missing := binding
+			if mode.removeSegment {
+				missing = filepath.Join(binding, firstWALSegment)
+			}
+			displaced := filepath.Join(dir, "displaced")
+			require.NoError(t, os.Rename(missing, displaced))
+
+			reopened, err := Open(dir, mode.readOnly)
+			if reopened != nil {
+				t.Cleanup(func() { _ = reopened.Close() })
+				progress, progressErr := reopened.GetSyncProgress(lost.SessionID)
+				require.NoError(t, progressErr)
+				t.Logf("orphan progress visible: %v", progress != nil)
+			}
+			require.ErrorIs(t, err, errWALCorrupt)
+			require.Nil(t, reopened)
+			require.ErrorContains(t, err, lost.SessionID)
+			if mode.readOnly {
+				require.ErrorIs(t, err, store.ErrReplicaNotReady)
+			}
+			after, err := os.ReadFile(database)
+			require.NoError(t, err)
+			require.Equal(t, before, after)
+			_, err = os.Lstat(missing)
+			require.ErrorIs(t, err, os.ErrNotExist)
+
+			require.NoError(t, os.Rename(displaced, missing))
+			recovered, err := Open(dir, mode.readOnly)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = recovered.Close() })
+			for _, fact := range []struct {
+				id      string
+				eventID string
+			}{
+				{lost.SessionID, lost.EventID},
+				{other.SessionID, other.EventID},
+			} {
+				page := readHistoryPage(t, recovered, fact.id, store.HistoryQuery{})
+				require.Len(t, page.Events, 1)
+				require.Equal(t, fact.eventID, page.Events[0].EventID)
+				require.Equal(t, &fact.eventID, page.SyncedEventID)
+			}
+		})
 	}
-	page, err := st.ListHistory("native", store.HistoryQuery{Limit: 1})
-	require.NoError(t, err)
-	cursor := page.Next
-	path := logPath(dir)
-	digest := func() [32]byte {
-		f, err := os.Open(path)
-		require.NoError(t, err)
-		defer f.Close()
-		h := sha256.New()
-		_, err = io.Copy(h, f)
-		require.NoError(t, err)
-		var sum [32]byte
-		copy(sum[:], h.Sum(nil))
-		return sum
+}
+
+func TestStartupRetriesInterruptedIdentityWrite(t *testing.T) {
+	for _, state := range []string{"empty", "partial", "complete"} {
+		t.Run(state, func(t *testing.T) {
+			dir := t.TempDir()
+			initialized, err := Open(dir, false)
+			require.NoError(t, err)
+			require.NoError(t, initialized.Close())
+			fact := historyFact(t, "initial", 1, historyMessage())
+			r := identity{Namespace: fact.Namespace, Name: fact.SessionName, SessionID: fact.SessionID}
+			binding, err := walBinding(dir, r, true)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(filepath.Join(binding, firstWALSegment), nil, 0o600))
+			data, err := json.Marshal(r)
+			require.NoError(t, err)
+			switch state {
+			case "empty":
+				data = nil
+			case "partial":
+				data = data[:len(data)-1]
+			}
+			f, err := os.CreateTemp(binding, ".write-*")
+			require.NoError(t, err)
+			_, err = f.Write(data)
+			require.NoError(t, err)
+			require.NoError(t, f.Close())
+
+			st, err := Open(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = st.Close() })
+			require.FileExists(t, f.Name())
+			require.NoFileExists(t, filepath.Join(binding, walIdentityFile))
+			reader, err := Open(dir, true)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = reader.Close() })
+			requireHistoryIDs(t, readHistoryPage(t, reader, fact.SessionID, store.HistoryQuery{}))
+			appendFacts(t, st, fact.SessionID, fact)
+			require.NoFileExists(t, f.Name())
+			awaitProjected(t, reader, fact.SessionID, fact.EventID)
+			requireHistoryIDs(t, readHistoryPage(t, reader, fact.SessionID, store.HistoryQuery{}), fact)
+			require.NoError(t, st.Close())
+			reopened, err := Open(dir, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = reopened.Close() })
+			requireHistoryIDs(t, readHistoryPage(t, reopened, fact.SessionID, store.HistoryQuery{}), fact)
+		})
 	}
-	before := digest()
-	require.NoError(t, st.Close())
-	require.NoError(t, os.Remove(filepath.Join(dir, "history.sqlite")))
-	ready := filepath.Join(t.TempDir(), "ready")
-	binary, err := os.Executable()
-	require.NoError(t, err)
-	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestInterruptedEventProjectionStartup$")
-	cmd.Env = append(os.Environ(), "MASS_TEST_EVENTSTORE_STARTUP_DIR="+dir, "MASS_TEST_EVENTSTORE_READY="+ready)
-	var output bytes.Buffer
-	cmd.Stdout = &output
-	cmd.Stderr = &output
-	require.NoError(t, cmd.Start())
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		if cmd.ProcessState == nil {
-			_ = cmd.Wait()
-		}
-	})
-	ticker := time.NewTicker(time.Millisecond)
-	defer ticker.Stop()
-	for {
-		info, err := os.Stat(filepath.Join(dir, ".history-rebuild.sqlite"))
-		if err == nil && info.Size() > 1024*1024 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("startup recovery did not reach disk batches")
-		case <-ticker.C:
-		}
+}
+
+func TestStartupUnboundWALPreservesUnknownEntries(t *testing.T) {
+	for _, damage := range []string{"unknown file", "history", "unknown temp content", "temp symlink", "temp directory", "missing first segment"} {
+		t.Run(damage, func(t *testing.T) {
+			dir := t.TempDir()
+			initialized, err := Open(dir, false)
+			require.NoError(t, err)
+			require.NoError(t, initialized.Close())
+			r := identity{Namespace: "default", Name: "demo", SessionID: "native"}
+			binding, err := walBinding(dir, r, true)
+			require.NoError(t, err)
+			segment := filepath.Join(binding, firstWALSegment)
+			temp := filepath.Join(binding, ".write-123")
+			var data []byte
+			if damage == "history" {
+				data = walFrame(t, walFact(t, r, "unbound history"))
+			}
+			if damage != "missing first segment" {
+				require.NoError(t, os.WriteFile(segment, data, 0o600))
+			}
+			switch damage {
+			case "unknown file":
+				require.NoError(t, os.WriteFile(filepath.Join(binding, "unknown"), nil, 0o600))
+			case "unknown temp content":
+				tempData := []byte("other data")
+				require.NoError(t, os.WriteFile(temp, tempData, 0o600))
+			case "temp symlink":
+				require.NoError(t, os.Symlink(segment, temp))
+			case "temp directory":
+				require.NoError(t, os.Mkdir(temp, 0o700))
+			default:
+				require.NoError(t, os.WriteFile(temp, nil, 0o600))
+			}
+
+			st, err := Open(dir, false)
+			if st != nil {
+				t.Cleanup(func() { _ = st.Close() })
+			}
+			require.Error(t, err)
+			require.Nil(t, st)
+			require.NoFileExists(t, filepath.Join(binding, walIdentityFile))
+			if damage != "missing first segment" {
+				got, err := os.ReadFile(segment)
+				require.NoError(t, err)
+				require.Len(t, got, len(data))
+				if len(data) > 0 {
+					require.Equal(t, data, got)
+				}
+			}
+			switch damage {
+			case "unknown file":
+				require.FileExists(t, filepath.Join(binding, "unknown"))
+			case "unknown temp content":
+				got, err := os.ReadFile(temp)
+				require.NoError(t, err)
+				require.Equal(t, []byte("other data"), got)
+			case "temp symlink":
+				target, err := os.Readlink(temp)
+				require.NoError(t, err)
+				require.Equal(t, segment, target)
+			case "temp directory":
+				require.DirExists(t, temp)
+			default:
+				require.FileExists(t, temp)
+			}
+		})
 	}
-	require.NoError(t, cmd.Process.Kill())
-	require.Error(t, cmd.Wait())
-	_, err = os.Stat(ready)
-	require.True(t, os.IsNotExist(err), "partial recovery cannot return a ready Store: %s", output.String())
-	require.Equal(t, before, digest())
-	st, err = file.Open(dir, false)
-	require.NoError(t, err)
-	reopened := st
-	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-	page, err = st.ListHistory("native", store.HistoryQuery{Limit: 1})
-	require.NoError(t, err)
-	require.Equal(t, first.EventID, page.Events[0].EventID)
-	page, err = st.ListHistory("native", store.HistoryQuery{After: cursor, Limit: count})
-	require.NoError(t, err)
-	require.Len(t, page.Events, count-1)
-	require.Equal(t, last.EventID, page.Events[len(page.Events)-1].EventID)
-	require.Equal(t, last.EventID, *page.SyncedEventID)
-	progress, err := st.Append("native", []events.SessionEvent{last})
-	require.NoError(t, err)
-	require.Equal(t, last.EventID, *progress)
-	require.Equal(t, before, digest())
-	_, err = os.Lstat(filepath.Join(dir, ".history-rebuild.sqlite"))
-	require.ErrorIs(t, err, os.ErrNotExist)
 }

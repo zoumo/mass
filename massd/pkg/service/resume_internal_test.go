@@ -11,7 +11,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 type resumeHistoryGate struct {
@@ -19,11 +18,11 @@ type resumeHistoryGate struct {
 	onRead func() error
 }
 
-func (h resumeHistoryGate) ListHistory(id string, query store.HistoryQuery) (store.HistoryPage, error) {
+func (h resumeHistoryGate) CommittedBounds(id, after string) (uint64, uint64, error) {
 	if err := h.onRead(); err != nil {
-		return store.HistoryPage{}, err
+		return 0, 0, err
 	}
-	return h.EventStore.ListHistory(id, query)
+	return h.EventStore.CommittedBounds(id, after)
 }
 
 func TestResumeAdmissionTraceRecordsDecidingCheck(t *testing.T) {

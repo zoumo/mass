@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-07T10:58:58+08:00"
+  at: "2026-12-12T19:18:24+08:00"
 ---
 
 # 持久化承载
@@ -24,21 +24,25 @@ Runtime.spec 的 `tools` 保存 Session 工具默认值。Session.spec 保存显
 
 元数据数据库按权威数据备份和恢复，不能从事件文件重建。file 后端的提交协议须维护与 sqlite 后端相同的[条件写入和失败保证](../modules/metastore/design.md#写入查询与失败)。
 
-SQLite 权威库使用格式 3。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表保留独立的 `archived` 布尔列、用于归档筛选的 `(archived, namespace, name)` 索引和用于全部列表的 `(namespace, name)` 唯一索引。
+SQLite 权威库使用格式 4。`runtime` 和 `session` 表都包含 `NOT NULL` 的 `resource_version` 文本列，值与 payload 中的 `metadata.resourceVersion` 一致。同一次行写入维护版本列、查询列和完整资源 payload。`session` 表保留独立的 `archived` 布尔列、用于归档筛选的 `(archived, namespace, name)` 索引和用于全部列表的 `(namespace, name)` 唯一索引。
 
 文件和 SQLite 后端均将 `metadata.annotations` 保存到现有 Session payload。annotation 条件更新复用 `metadata.resourceVersion`，不增加列、索引或存储格式版本。
 
 两个 MetaStore 后端在打开时都拒绝 `status.state` 为 `archived` 的 Session。布尔字段 `archived` 的两种取值均可读取。其他未识别的持久运行状态由 Service 在开放业务入口前按[启动校正规则](../modules/service/design.md#服务重启与状态校正)处理。
 
-新目录初始化为格式 3。正常打开要求权威标记与数据库均为格式 3，并校验全部资源的版本列、查询列和 payload 一致。
+SQLite 后端正常打开要求权威标记与数据库均为格式 4，并校验全部资源的版本列、查询列和 payload 一致。file 后端使用格式 3 的 `.store.json` 标记。两个标记都只保存格式版本。旧 MetaStore 格式须使用旧版读取。
 
-格式 2 的权威库须在持有数据目录单写者锁时显式离线升级。升级校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，格式 2 下有效的 Session 列表游标可继续使用。
+保留显式的旧 SQLite 格式 2 到格式 3 的离线升级入口。升级在持有数据目录单写者锁时校验现有权威和资源，在一个事务中从完整 payload 回填版本列，再提交数据库并持久更新外部标记。升级保留资源内容、索引和 `cursor_key`，原有 Session 列表游标可在旧格式下继续使用。新版使用全新数据目录。
 
-升级接受数据库与标记均为格式 2、数据库为格式 3 且标记为格式 2，以及数据库与标记均为格式 3。升级重试时先校验格式 3 的权威，再完成标记更新。其他组合明确拒绝。
+旧格式升级接受数据库与标记均为格式 2、数据库为格式 3 且标记为格式 2，以及数据库与标记均为格式 3。升级重试时先校验格式 3 的权威，再完成标记更新。
+
+## 分页签名密钥
+
+数据根目录的 `.cursor-keys.json` 持久保存两把独立随机密钥。`sessionList` 用于 MetaStore 的 Session 列表游标，`eventHistory` 用于 EventStore 的历史游标。全新数据目录由第一个可写入口原子初始化密钥，后续打开复用已保存的值。只读入口只读取密钥。已初始化的目录缺失密钥或密钥文件损坏时，打开失败。密钥文件独立于资源权威库和历史查询副本，重建 `history.sqlite` 后已有的有效历史游标仍然可用。
 
 ## 事件文件与查询副本
 
-事件文件以稳定的 sessionId 区分日志，保存完整 SessionEvent 的 eventId、time、名称、payload 及解释身份、追加顺序与游标所需的材料。`events.jsonl` 只追加本批新事件。恢复意图只保存增量和必要的边界证据，允许包含内部恢复边界。Driver 的私有原生恢复材料独立保存。事件副本仅依赖权威日志及随附材料即可重建。
+每个 Session ID 的权威日志位于 `<data>/sessions/<namespace>/<name>/eventlogs/<Session ID 目录名>/`。标准小写连字符 UUID 原样作为目录名，其他 ID 使用 `id-` 加无填充 Base64URL。目录内的 `identity.json` 保存原始身份，20 位十进制段文件名表示该段的起始序号。两者直接同层。WAL 段只追加完整 SessionEvent，轮转发生在完整记录之后。打开和恢复时校验目录与原始身份，同名但不同 ID 的 Session 分别拥有自己的日志。旧 `events.jsonl` 和嵌套 WAL 布局明确拒绝，保留原文件。Driver 的私有原生恢复材料独立保存。
 
 SQLite 查询副本保存完整事件和已验证的文件消费位置，两者在同一事务中提交。历史游标须能在重建后定位同一有效位置；不可绑定易变的数据库行号。查询视图公开的 syncedEventId 是该 Session 最后一个持久可读的事件身份。追加与增量同步失败、重建和只读打开的保证见 [EventStore](../modules/eventstore/design.md#打开重建与只读)，业务发布见[会话历史](../modules/service/history.md#提交与发布)。
 
@@ -46,6 +50,6 @@ SQLite 查询副本保存完整事件和已验证的文件消费位置，两者�
 
 ## 尚待细化的协议
 
-文件后端与事件日志的具体布局与版本、文件持久屏障与掉电强度、半写恢复、事件等价比较、增量投影校验、游标期限、后端迁移与跨模块删除结算仍待确认。
+文件持久屏障与掉电强度、半写恢复、事件等价比较、增量投影校验、游标期限、后端迁移与跨模块删除结算仍待确认。
 
 [^split-direction]: 元数据采用可选权威后端，事件文件始终权威。

@@ -54,13 +54,6 @@ func compareSessionPosition(a, b sessionPosition) int {
 	return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 }
 
-func (s *Store) sessionCursorKey() string {
-	if s.sql != nil {
-		return s.sql.cursorKey
-	}
-	return s.data.CursorKey
-}
-
 func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, error) {
 	if err := resource.ValidateSessionState(q.State); err != nil {
 		return resource.SessionPage{}, err
@@ -86,7 +79,7 @@ func (s *Store) ListSessions(q resource.SessionQuery) (resource.SessionPage, err
 	}
 	after := q.After
 	q.After, q.Limit = "", 0
-	cursorKey := s.sessionCursorKey()
+	cursorKey := s.cursorKey
 	var position sessionPosition
 	if after != "" {
 		var err error

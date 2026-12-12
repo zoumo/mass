@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -557,8 +558,11 @@ func TestCloseAfterSDKSuccessSettlesAcceptedFactsBeforeOffline(t *testing.T) {
 	closed, err := f.svc.CloseSession(context.Background(), f.ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), closed.Status.State)
-	page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	page := fixture.AwaitHistory(t, event.EventID, func(page *store.HistoryPage) error {
+		result, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	require.Len(t, page.Events, 1)
 	require.Equal(t, event.EventID, page.Events[0].EventID)
 	require.Equal(t, events.SessionState("offline"), mustSession(t, f.svc, f.ref).Status.State)
@@ -642,8 +646,11 @@ func TestCloseRequiredPublicationFailureRemainsClosing(t *testing.T) {
 	require.Equal(t, events.SessionState("closing"), current.Status.State)
 	require.Equal(t, "session_close_failed", current.Status.Reason)
 	require.EqualValues(t, 1, f.driver.closes.Load())
-	page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	page := fixture.AwaitHistory(t, event.EventID, func(page *store.HistoryPage) error {
+		result, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	require.Len(t, page.Events, 1, "the accepted fact remains committed")
 
 	_, err = f.svc.CloseSession(context.Background(), f.ref)

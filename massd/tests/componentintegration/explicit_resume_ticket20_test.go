@@ -480,8 +480,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Equal(t, "completed", state.Status.HistoryLoad.Phase, "%+v", state.Status.HistoryLoad)
 			require.True(t, state.Status.HistoryLoad.DeliveryCompleted)
-			page, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			page := awaitServiceHistory(t, f.svc, f.ref, state.Status.HistoryLoad.LastCommittedEventID)
 			require.Len(t, page.Events, 8)
 			for i, text := range []string{"original input", "new explicit input", "after restart", "second opt-in"} {
 				require.Equal(t, events.Text(text), page.Events[2*i].Payload().(events.UserMessage).Content[0])

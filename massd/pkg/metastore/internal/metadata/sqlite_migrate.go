@@ -40,19 +40,38 @@ func MigrateSQLite(ctx context.Context, dir string) (result error) {
 	if err := s.sql.connect(ctx, path, false); err != nil {
 		return err
 	}
+	if markerFormat == authorityFormat {
+		if err := s.loadCursorKey(); err != nil {
+			return err
+		}
+		return s.validateSQL(ctx, markerFormat, false)
+	}
 	if err := migrateSQL(ctx, s.sql.conn, markerFormat); err != nil {
 		return err
 	}
 	// SQLite commits before the marker changes. A retry validates the new
 	// authority before completing a previously interrupted marker update.
 	if markerFormat == previousAuthorityFormat {
-		if err := fileio.AtomicFile(marker, authorityIdentity{Format: authorityFormat}); err != nil {
+		if err := fileio.AtomicFile(marker, authorityIdentity{Format: legacyAuthorityFormat}); err != nil {
 			return fmt.Errorf("finish SQLite authority marker update by rerunning migration: %w", err)
 		}
 		return nil
 	}
 	// A prior rename might have succeeded before its directory sync failed.
 	return fileio.SyncDirectory(dir)
+}
+
+func readLegacySQLAuthority(ctx context.Context, tx *sql.Tx) (format int, cursorKey string, err error) {
+	var count int
+	err = tx.QueryRowContext(ctx, "SELECT format, cursor_key, (SELECT count(*) FROM authority) FROM authority").
+		Scan(&format, &cursorKey, &count)
+	if err != nil {
+		return 0, "", fmt.Errorf("invalid metadata authority: %w", err)
+	}
+	if count != 1 || cursorKey == "" {
+		return 0, "", errors.New("invalid metadata authority identity record")
+	}
+	return format, cursorKey, nil
 }
 
 func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
@@ -62,7 +81,7 @@ func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	format, cursorKey, err := readSQLAuthority(ctx, tx)
+	format, cursorKey, err := readLegacySQLAuthority(ctx, tx)
 	if err != nil {
 		return err
 	}
@@ -71,13 +90,13 @@ func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
 		if err := upgradeSQL(ctx, tx, cursorKey); err != nil {
 			return err
 		}
-	case format != authorityFormat:
+	case format != legacyAuthorityFormat:
 		return fmt.Errorf("unsupported SQLite authority format combination: marker is %d, database is %d", markerFormat, format)
 	}
 	if err := checkSQLVersionColumns(ctx, tx); err != nil {
 		return err
 	}
-	if _, err := readSQLSnapshot(ctx, tx, cursorKey, true); err != nil {
+	if _, err := readSQLSnapshot(ctx, tx, true); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -87,7 +106,7 @@ func migrateSQL(ctx context.Context, conn *sql.Conn, markerFormat int) error {
 }
 
 func upgradeSQL(ctx context.Context, tx *sql.Tx, cursorKey string) error {
-	data, err := readSQLSnapshot(ctx, tx, cursorKey, false)
+	data, err := readSQLSnapshot(ctx, tx, false)
 	if err != nil {
 		return err
 	}
@@ -111,14 +130,14 @@ func upgradeSQL(ctx context.Context, tx *sql.Tx, cursorKey string) error {
 		ALTER TABLE session ALTER COLUMN resource_version SET NOT NULL;`); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "UPDATE authority SET format = ?", authorityFormat); err != nil {
+	if _, err := tx.ExecContext(ctx, "UPDATE authority SET format = ?", legacyAuthorityFormat); err != nil {
 		return err
 	}
-	format, savedKey, err := readSQLAuthority(ctx, tx)
+	format, savedKey, err := readLegacySQLAuthority(ctx, tx)
 	if err != nil {
 		return err
 	}
-	if format != authorityFormat || savedKey != cursorKey {
+	if format != legacyAuthorityFormat || savedKey != cursorKey {
 		return errors.New("SQLite authority identity changed unexpectedly during migration")
 	}
 	return nil

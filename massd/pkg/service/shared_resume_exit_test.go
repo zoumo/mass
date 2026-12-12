@@ -145,8 +145,5 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 	require.NoError(t, readErr)
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	require.EqualValues(t, 1, d.closes.Load())
-	page, readErr = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, readErr)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, d.fact.EventID, page.Events[0].EventID)
+	awaitOnlyProjectedFact(t, svc, ref, d.fact.EventID)
 }

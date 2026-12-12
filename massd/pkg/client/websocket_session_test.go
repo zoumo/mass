@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -354,12 +355,20 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	_, err = st.Events.Append(created.Status.SessionID, []events.SessionEvent{event})
 	require.NoError(t, err)
 
-	var history store.HistoryPage
-	require.NoError(t, wsClient.History(t.Context(), resource.SessionRef{SessionID: created.Status.SessionID}, store.HistoryQuery{
+	// A successful Append confirms WAL durability, not SQLite visibility.
+	// Wait using the client so the subsequent assertions still cover the
+	// public history result, including its precise snapshot watermark.
+	awaitHistory := func(ref resource.SessionRef, q store.HistoryQuery, lastID string) store.HistoryPage {
+		t.Helper()
+		return fixture.AwaitHistory(t, lastID, func(page *store.HistoryPage) error {
+			return wsClient.History(t.Context(), ref, q, page)
+		})
+	}
+	history := awaitHistory(idRef, store.HistoryQuery{
 		Types: []string{"agent.message"}, Limit: 1,
-	}, &history))
+	}, event.EventID)
 	require.Len(t, history.Events, 1)
-	require.NotNil(t, history.SyncedEventID)
+	require.Equal(t, event.EventID, history.Events[0].EventID)
 	require.Equal(t, json.Number("9007199254740993"), history.Events[0].Meta["large"])
 	require.Empty(t, history.ResumeAfter)
 
@@ -373,10 +382,9 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 	nextEvent.EventID = uuid.NewString()
 	_, err = st.Events.Append(created.Status.SessionID, []events.SessionEvent{nextEvent})
 	require.NoError(t, err)
-	var catchUp store.HistoryPage
-	require.NoError(t, wsClient.History(t.Context(), idRef, store.HistoryQuery{
+	catchUp := awaitHistory(idRef, store.HistoryQuery{
 		Order: store.HistoryOrderAsc, After: latest.ResumeAfter,
-	}, &catchUp))
+	}, nextEvent.EventID)
 	require.Len(t, catchUp.Events, 1)
 	require.Equal(t, nextEvent.EventID, catchUp.Events[0].EventID)
 	require.NotEmpty(t, catchUp.ResumeAfter)

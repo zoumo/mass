@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/internal/cursorkeys"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -22,10 +23,9 @@ import (
 )
 
 type snapshot struct {
-	Format    int                         `json:"format"`
-	CursorKey string                      `json:"cursorKey"`
-	Runtimes  map[string]resource.Runtime `json:"runtimes"`
-	Sessions  map[string]resource.Session `json:"sessions"`
+	Format   int                         `json:"format"`
+	Runtimes map[string]resource.Runtime `json:"runtimes"`
+	Sessions map[string]resource.Session `json:"sessions"`
 }
 type Store struct {
 	mu        sync.Mutex
@@ -34,6 +34,7 @@ type Store struct {
 	readOnly  bool
 	closed    bool
 	uncertain bool
+	cursorKey string
 	data      snapshot
 	sql       *database
 }
@@ -64,7 +65,12 @@ func OpenFile(dir string, readOnly bool) (*Store, error) {
 			return nil, errors.Join(s.Close(), errors.New("SQLite authority exists: explicit migration is required before selecting file"))
 		}
 	}
-	err := s.load(!readOnly)
+	keys, err := cursorkeys.Load(dir, readOnly)
+	if err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	s.cursorKey = keys.SessionList
+	err = s.load(!readOnly)
 	if err == nil && !readOnly {
 		err = s.finishMetadata()
 	}
@@ -92,7 +98,7 @@ func acquireWriter(dir string) (*os.File, error) {
 }
 
 func (d snapshot) validate() error {
-	if d.Format != 2 || d.CursorKey == "" || d.Runtimes == nil || d.Sessions == nil {
+	if d.Format != fileStoreFormat || d.Runtimes == nil || d.Sessions == nil {
 		return errors.New("invalid snapshot format")
 	}
 	ids := map[string]resource.Session{}

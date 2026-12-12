@@ -46,6 +46,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 	s.Equal("resource_exhausted", public.Code, "SDK classifies an oversized frame before dispatch")
 	_, scan := s.observer(ref)
 	var receipts []runtime.InputReceipt
+	var lastPersistedID string
 	for _, text := range []string{"first", "second"} {
 		var receipt runtime.InputReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
@@ -57,13 +58,16 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 			s.Require().True(scan.Scan())
 			var e events.SessionEvent
 			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+			if e.Persistent() {
+				lastPersistedID = e.EventID
+			}
 			if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
 				break
 			}
 		}
 	}
 	s.NotEqual(receipts[0].Submission, receipts[1].Submission)
-	page := s.history(ref)
+	page := s.historyAt(ref, lastPersistedID)
 	s.Require().Len(page.Events, 2)
 	for i, e := range page.Events {
 		s.Equal(ref.SessionID, e.SessionID)
@@ -86,6 +90,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 	ref, _ := s.openClaudeContinuity()
 	_, scan := s.observer(ref)
+	var lastPersistedID string
 	for _, text := range []string{"first", "second", "hold", "fourth"} {
 		var receipt runtime.InputReceipt
 		s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text(text)}}}, &receipt)
@@ -93,6 +98,9 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 			s.Require().True(scan.Scan())
 			var e events.SessionEvent
 			s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+			if e.Persistent() {
+				lastPersistedID = e.EventID
+			}
 			// A native live request retains SDK authority even without submission linkage.
 			if e.ItemID == "unlinked-late:0" {
 				meta := e.Meta["claude"].(map[string]any)
@@ -116,7 +124,7 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 			}
 		}
 	}
-	page := s.history(ref)
+	page := s.historyAt(ref, lastPersistedID)
 	s.Require().Len(page.Events, 5, "unlinked content remains in ordered history")
 	s.Equal("unlinked-late:0", page.Events[2].ItemID)
 	s.call("session.close", workflowParams{Session: ref}, nil)
@@ -200,7 +208,7 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 	ref, _ := s.openClaudeContinuity()
 	_, scan := s.observer(ref)
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("child-provenance")}}}, nil)
-	var child events.SessionEvent
+	var child, root events.SessionEvent
 	for {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
@@ -209,6 +217,7 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 			child = e
 		}
 		if e.ItemID == "message-1:0" {
+			root = e
 			break
 		}
 		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil {
@@ -227,7 +236,7 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 	encoded, err := json.Marshal(raw)
 	s.Require().NoError(err)
 	s.JSONEq(fmt.Sprintf(`{"type":"assistant","session_id":%q,"parent_tool_use_id":"child-tool","message":{"id":"confirmed-child","role":"assistant","content":[{"type":"text","text":"confirmed child fact","apiBlockIndex":0}]}}`, ref.SessionID), string(encoded))
-	page := s.history(ref)
+	page := s.historyAt(ref, root.EventID)
 	s.Require().Len(page.Events, 3)
 	s.Equal(child.EventID, page.Events[1].EventID)
 	s.Equal(child.Meta, page.Events[1].Meta, "history retains the exact provenance delivered by SSE")

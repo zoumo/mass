@@ -10,6 +10,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -104,12 +105,16 @@ func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 		}
 		return e == nil && r.Status.HistoryLoad.Phase == "completed"
 	}, time.Second, time.Millisecond)
-	page, err := svc.ListHistoryEvents(resource.SessionRef{SessionID: "native"}, store.HistoryQuery{})
+	ref := resource.SessionRef{SessionID: "native"}
+	loaded, err := svc.GetSession(ref)
 	require.NoError(t, err)
+	page := fixture.AwaitHistory(t, loaded.Status.HistoryLoad.LastCommittedEventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		return err
+	})
 	require.Len(t, page.Events, 1)
 	require.Equal(t, events.Text("saved input"), page.Events[0].Payload().(events.UserMessage).Content[0])
-	loaded, err := svc.GetSession(resource.SessionRef{SessionID: "native"})
-	require.NoError(t, err)
 	require.Equal(t, &agent.Capabilities{}, loaded.Status.Capabilities)
 	require.Equal(t, &agent.EffectiveTools{}, loaded.Status.EffectiveTools)
 }

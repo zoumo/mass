@@ -27,7 +27,7 @@ func TestHistoryRetryKeepsOriginalFactWithinBudget(t *testing.T) {
 		SessionID: "native", Namespace: "default", SessionName: "demo", EventID: uuid.NewString(), ItemID: "item", Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: "item", Content: []events.ContentBlock{events.Text("original fact")}}, events.NewSource())
 	require.NoError(t, err)
-	for _, fault := range []error{store.ErrAppendPending, errors.New("unconfirmed file write")} {
+	for _, fault := range []error{store.ErrReplicaNotReady, errors.New("unconfirmed file write")} {
 		t.Run(fault.Error(), func(t *testing.T) {
 			attempts := 0
 			history := retryHistory{append: func(id string, batch []events.SessionEvent) (*string, error) {
@@ -39,7 +39,7 @@ func TestHistoryRetryKeepsOriginalFactWithinBudget(t *testing.T) {
 			svc := NewWithOptions(nil, history, nil, Options{})
 			require.ErrorIs(t, svc.commitHistory(event), fault)
 			want := 1
-			if errors.Is(fault, store.ErrAppendPending) {
+			if errors.Is(fault, store.ErrReplicaNotReady) {
 				want += historyRetryAttempts
 			}
 			require.Equal(t, want, attempts)
@@ -51,7 +51,7 @@ func TestHistoryRetryBackoffCancelsAtShutdownDeadline(t *testing.T) {
 	attempted := make(chan struct{}, historyRetryAttempts+1)
 	history := retryHistory{append: func(string, []events.SessionEvent) (*string, error) {
 		attempted <- struct{}{}
-		return nil, store.ErrAppendPending
+		return nil, store.ErrReplicaNotReady
 	}}
 	svc := NewWithOptions(nil, history, nil, Options{})
 	result := make(chan error, 1)
@@ -67,7 +67,7 @@ func TestHistoryRetryBackoffCancelsAtShutdownDeadline(t *testing.T) {
 	require.NoError(t, svc.Shutdown(ctx))
 	select {
 	case err := <-result:
-		require.ErrorIs(t, err, store.ErrAppendPending)
+		require.ErrorIs(t, err, store.ErrReplicaNotReady)
 	case <-time.After(time.Second):
 		t.Fatal("shutdown did not cancel history retry")
 	}

@@ -49,7 +49,7 @@ func TestSQLiteRuntimeIndexInstallRetriesAfterCommitFailure(t *testing.T) {
 	defer func() { _ = tx.Rollback() }()
 	var format int
 	require.NoError(t, tx.QueryRowContext(t.Context(), "SELECT format FROM authority").Scan(&format))
-	require.Equal(t, 3, format)
+	require.Equal(t, authorityFormat, format)
 	failed, err := OpenSQLite(dir, false)
 	if failed != nil {
 		require.NoError(t, failed.Close())
@@ -74,7 +74,7 @@ func TestSQLiteRuntimeIndexInstallRetriesAfterCommitFailure(t *testing.T) {
 		gotPage, err := reopened.ListSessions(query)
 		require.NoError(t, err)
 		require.Equal(t, page, gotPage)
-		requireAuthorityMarker(t, dir, 3)
+		requireAuthorityMarker(t, dir, authorityFormat)
 		require.NoError(t, reopened.Close())
 	}
 }

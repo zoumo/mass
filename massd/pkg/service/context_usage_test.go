@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -295,8 +296,11 @@ func TestContextUsageProjectionAcrossBothBackends(t *testing.T) {
 			message := contextEvent(t, events.UserMessage{MessageID: "message-1", Content: []events.ContentBlock{events.Text("hello")}}, source, nil)
 			require.NoError(t, driver.sendEvent(t, message))
 			readUsageEvent(t, sub, message.EventID)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			page := fixture.AwaitHistory(t, message.EventID, func(page *store.HistoryPage) error {
+				var err error
+				*page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				return err
+			})
 			require.Len(t, page.Events, 1)
 			require.IsType(t, events.UserMessage{}, page.Events[0].Payload())
 			for _, event := range page.Events {

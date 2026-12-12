@@ -67,27 +67,33 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 
 	// Restore the v2 on-disk layout for the seeded directory, retaining the
 	// original resource bytes, v2-compatible cursor, and native materials.
-	db, err := sql.Open("sqlite", filepath.Join(s.data, "metadata-authority.sqlite"))
+	authority := filepath.Join(s.data, "metadata-authority.sqlite")
+	currentAuthority, err := os.ReadFile(authority)
+	require.NoError(t, err)
+	marker := filepath.Join(s.data, ".metadata-sqlite.json")
+	currentMarker, err := os.ReadFile(marker)
+	require.NoError(t, err)
+	db, err := sql.Open("sqlite", authority)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, db.Close()) })
 	_, err = db.ExecContext(t.Context(), `
+		ALTER TABLE authority ADD COLUMN cursor_key TEXT NOT NULL DEFAULT 'legacy-cursor-key';
 		ALTER TABLE runtime DROP COLUMN resource_version;
 		ALTER TABLE session DROP COLUMN resource_version;
 		UPDATE authority SET format = 2;`)
 	require.NoError(t, err)
-	marker := filepath.Join(s.data, ".metadata-sqlite.json")
 	require.NoError(t, os.WriteFile(marker, []byte(`{"format":2}`), 0o600))
 	before := readMigrationContents(t, db)
 
 	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
 	require.Error(t, err)
-	require.Contains(t, string(out), "massd migrate-metastore --data ABSOLUTE_DIR")
+	require.Contains(t, string(out), "unsupported SQLite authority identity format 2")
 
 	// The current daemon and the upgrade must reject a marker ahead of its database.
 	require.NoError(t, os.WriteFile(marker, []byte(`{"format":3}`), 0o600))
 	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
 	require.Error(t, err)
-	require.Contains(t, string(out), "SQLite authority format mismatch")
+	require.Contains(t, string(out), "unsupported SQLite authority identity format 3")
 	out, err = migrate()
 	require.Error(t, err)
 	require.Contains(t, string(out), "unsupported SQLite authority format combination")
@@ -123,6 +129,16 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	out, err = migrate()
 	require.NoError(t, err, string(out))
 	require.Equal(t, before, readMigrationContents(t, db))
+
+	// The historical migration still produces a valid v3 authority. The
+	// current daemon requires the new data-root layout. Restore the v4
+	// backup to check the original daemon resources and event history.
+	out, err = exec.CommandContext(fixture.Context(t), app, "--config", s.config, "--data", s.data).CombinedOutput()
+	require.Error(t, err)
+	require.Contains(t, string(out), "unsupported SQLite authority identity format 3")
+	require.NoError(t, db.Close())
+	require.NoError(t, os.WriteFile(authority, currentAuthority, 0o600))
+	require.NoError(t, os.WriteFile(marker, currentMarker, 0o600))
 
 	s.startDaemon("")
 	var runtimeAfter resource.Runtime

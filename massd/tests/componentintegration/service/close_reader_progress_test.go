@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	massfixture "github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -19,12 +20,13 @@ import (
 
 type readerProgressDriver struct {
 	*overloadDriver
-	closing     chan struct{}
-	release     chan struct{}
-	entered     sync.Once
-	pauseAtStop bool
-	factsRead   atomic.Int32
-	opening     *readerProgressOpening
+	closing            chan struct{}
+	release            chan struct{}
+	entered            sync.Once
+	pauseAtStop        bool
+	factsRead          atomic.Int32
+	opening            *readerProgressOpening
+	firstAppendStarted <-chan struct{}
 }
 
 type readerProgressOpening struct {
@@ -35,15 +37,24 @@ type readerProgressOpening struct {
 
 type readerProgressStore struct {
 	service.EventStore
-	first, second chan struct{}
+	first, second          chan struct{}
+	markFirstAppendStarted func()
 }
 
 type readerProgressStream struct {
 	events.Stream
-	factsRead *atomic.Int32
+	factsRead          *atomic.Int32
+	firstAppendStarted <-chan struct{}
 }
 
 func (stream readerProgressStream) Next(ctx context.Context) (events.StreamItem, error) {
+	if stream.factsRead.Load() == 1 {
+		select {
+		case <-stream.firstAppendStarted:
+		case <-ctx.Done():
+			return events.StreamItem{}, ctx.Err()
+		}
+	}
 	item, err := stream.Stream.Next(ctx)
 	if err == nil && item.Control == nil && item.Event.SessionID == "slow" && item.Event.Persistent() {
 		stream.factsRead.Add(1)
@@ -53,7 +64,7 @@ func (stream readerProgressStream) Next(ctx context.Context) (events.StreamItem,
 
 func (driver *readerProgressDriver) Events() (events.Stream, error) {
 	stream, err := driver.overloadDriver.Events()
-	return readerProgressStream{stream, &driver.factsRead}, err
+	return readerProgressStream{stream, &driver.factsRead, driver.firstAppendStarted}, err
 }
 
 func (history *readerProgressStore) Append(id string, batch []events.SessionEvent) (*string, error) {
@@ -61,6 +72,7 @@ func (history *readerProgressStore) Append(id string, batch []events.SessionEven
 		for _, event := range batch {
 			switch event.ItemID {
 			case "fact-000":
+				history.markFirstAppendStarted()
 				<-history.first
 			case "fact-001":
 				<-history.second
@@ -139,12 +151,16 @@ type readerProgressFixture struct {
 
 func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop bool) readerProgressFixture {
 	t.Helper()
-	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	st, err := massdtest.OpenFileStores(t.TempDir(), false) //nolint:contextcheck // The fixture owns the stores for the lifetime of the test.
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	firstAppendStarted := make(chan struct{})
 	driver := &readerProgressDriver{
-		overloadDriver: &overloadDriver{pipe: events.NewEventPipe(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
-		closing:        make(chan struct{}), release: make(chan struct{}), pauseAtStop: pauseAtStop,
+		overloadDriver:     &overloadDriver{pipe: events.NewEventPipe(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
+		closing:            make(chan struct{}),
+		release:            make(chan struct{}),
+		pauseAtStop:        pauseAtStop,
+		firstAppendStarted: firstAppendStarted,
 	}
 	first, second := make(chan struct{}), make(chan struct{})
 	fixture := readerProgressFixture{
@@ -153,7 +169,10 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 		openSecond: sync.OnceFunc(func() { close(second) }),
 		allowClose: sync.OnceFunc(func() { close(driver.release) }),
 	}
-	history := &readerProgressStore{st.Events, first, second}
+	history := &readerProgressStore{
+		EventStore: st.Events, first: first, second: second,
+		markFirstAppendStarted: sync.OnceFunc(func() { close(firstAppendStarted) }),
+	}
 	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{driver}}), service.Options{})
 	t.Cleanup(func() {
 		fixture.openFirst()
@@ -415,8 +434,12 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 
 func (fixture readerProgressFixture) checkHistory(t *testing.T) {
 	t.Helper()
-	page, err := fixture.service.ListHistoryEvents(resource.SessionRef{SessionID: "slow"}, store.HistoryQuery{Limit: 400})
-	require.NoError(t, err)
+	last := fixture.driver.sent[fixture.driver.count-1]
+	page := massfixture.AwaitHistory(t, last.EventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = fixture.service.ListHistoryEvents(resource.SessionRef{SessionID: "slow"}, store.HistoryQuery{Limit: 400})
+		return err
+	})
 	require.Len(t, page.Events, fixture.driver.count)
 	for index, fact := range page.Events {
 		require.Equal(t, fixture.driver.sent[index].EventID, fact.EventID)

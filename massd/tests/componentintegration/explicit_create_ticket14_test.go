@@ -280,8 +280,12 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	require.NotNil(t, got.InitialInputReceipt)
 	ref := resource.SessionRef{SessionID: got.Status.SessionID}
 	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.State == events.Idle }, 5*time.Second, 10*time.Millisecond)
-	first, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	var first store.HistoryPage
+	require.Eventually(t, func() bool {
+		var err error
+		first, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		return err == nil && len(first.Events) == 1
+	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, first.Events, 1)
 	require.NotEmpty(t, got.InitialInputReceipt.Submission)
 	require.Equal(t, "applied_best_effort", string(got.InitialInputReceipt.Result))
@@ -313,8 +317,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 			break
 		}
 	}
-	history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	history := awaitServiceHistory(t, svc, ref, streamed.EventID)
 	require.Len(t, history.Events, 2)
 	persisted, err := json.Marshal(history.Events[1])
 	require.NoError(t, err)

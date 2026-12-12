@@ -123,6 +123,18 @@ func retainedCloseFixtureWithStream(t *testing.T, delayedEnd *delayedEndStream) 
 	return svc, driver, release
 }
 
+// A drained delivery lane does not wait for SQLite projection.
+func awaitOverloadHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, count int) store.HistoryPage {
+	t.Helper()
+	var page store.HistoryPage
+	require.Eventually(t, func() bool {
+		var err error
+		page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{Limit: count + 1})
+		return err == nil && len(page.Events) == count
+	}, 5*time.Second, 10*time.Millisecond)
+	return page
+}
+
 func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 	svc, driver, release := retainedCloseFixture(t)
 	slow := resource.SessionRef{SessionID: "slow"}
@@ -142,9 +154,7 @@ func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", again.Status.State)
 	require.EqualValues(t, 2, driver.closed.Load(), "one timed-out attempt and one settled close")
-	page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
-	require.NoError(t, err)
-	require.Len(t, page.Events, driver.count)
+	page := awaitOverloadHistory(t, svc, slow, driver.count)
 	for index, fact := range page.Events {
 		require.Equal(t, driver.sent[index].EventID, fact.EventID)
 		require.Equal(t, fmt.Sprintf("fact-%03d", index), fact.ItemID)
@@ -235,9 +245,7 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("only %d of %d events committed after resuming delivery: %v", delivered.Load(), d.count, ctx.Err())
 	}
-	page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
-	require.NoError(t, err)
-	require.Len(t, page.Events, d.count)
+	page := awaitOverloadHistory(t, svc, slow, d.count)
 	for i, e := range page.Events {
 		require.Equal(t, d.sent[i].EventID, e.EventID)
 		require.Equal(t, fmt.Sprintf("fact-%03d", i), e.ItemID)
@@ -385,9 +393,7 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		current, err := svc.GetSession(slow)
 		require.NoError(t, err)
 		require.EqualValues(t, "offline", current.Status.State)
-		page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
-		require.NoError(t, err)
-		require.Len(t, page.Events, driver.count)
+		_ = awaitOverloadHistory(t, svc, slow, driver.count)
 	})
 	t.Run("broken stream remains unsettled", func(t *testing.T) {
 		if os.Getenv("MASS_TEST_UNSETTLED_STREAM_CHILD") != "1" {
@@ -417,9 +423,7 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		require.NoError(t, err)
 		require.EqualValues(t, "closing", current.Status.State)
 		require.Equal(t, "session_close_failed", current.Status.Reason)
-		page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 400})
-		require.NoError(t, err)
-		require.Len(t, page.Events, driver.count)
+		page := awaitOverloadHistory(t, svc, slow, driver.count)
 		for index, fact := range page.Events {
 			require.Equal(t, driver.sent[index].EventID, fact.EventID)
 		}
@@ -565,15 +569,13 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					faultStore.unavailable.Store(false)
 					require.Eventually(t, func() bool { return svc.ReconcileHistory(ctx, slow) == nil }, time.Second, 10*time.Millisecond)
 				}
-				// Publication follows the file history commit for each event.
+				// Publication follows the WAL commit for each event.
 				select {
 				case <-drained:
 				case <-ctx.Done():
 					t.Fatalf("only %d of %d events committed after releasing the gate: %v", delivered.Load(), d.count, ctx.Err())
 				}
-				page, err := svc.ListHistoryEvents(slow, store.HistoryQuery{Limit: 200})
-				require.NoError(t, err)
-				require.Len(t, page.Events, d.count)
+				page := awaitOverloadHistory(t, svc, slow, d.count)
 				for i, e := range page.Events {
 					require.Equal(t, fmt.Sprintf("fact-%03d", i), e.ItemID)
 					require.Equal(t, d.sent[i].EventID, e.EventID)

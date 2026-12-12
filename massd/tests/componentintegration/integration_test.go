@@ -12,6 +12,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -153,22 +154,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		if event.Persistent() {
 			if event.Type() != "agent.tool_call" {
 				require.Equal(t, time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC), event.Time)
-			} // Read through a newly opened file Store immediately on publication.
-			reopened, err := massdtest.OpenFileStores(dir, true)
-			require.NoError(t, err)
-			page, err := reopened.Events.ListHistory(event.SessionID, store.HistoryQuery{})
-			require.NoError(t, err)
-			require.NoError(t, reopened.Close())
-			found := false
-			for _, saved := range page.Events {
-				if saved.EventID == event.EventID {
-					b, err := json.Marshal(saved)
-					require.NoError(t, err)
-					require.JSONEq(t, string(wire), string(b))
-					found = true
-				}
 			}
-			require.True(t, found, "publication must follow durable readable file commit")
 			persisted = append(persisted, event)
 		}
 		if chunk, ok := event.Payload().(events.MessageChunk); ok {
@@ -188,9 +174,11 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	require.Equal(t, []string{"preview ", "only"}, chunks)
 	require.Len(t, persisted, 4)
 	require.Equal(t, events.Text("complete answer"), persisted[3].Payload().(events.AgentMessage).Content[0])
-	page, err := svc.ListHistoryEvents(id, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 4)
+	page := awaitServiceHistory(t, svc, id, persisted[len(persisted)-1].EventID)
+	for _, event := range persisted {
+		requireCommittedFact(t, st.Events, event)
+	}
+	require.Equal(t, persisted, page.Events)
 	for _, event := range page.Events {
 		require.True(t, event.Persistent())
 	}
@@ -226,3 +214,36 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 }
 
 func TestIntegrationSuite(t *testing.T) { suite.Run(t, new(IntegrationSuite)) }
+
+// A live persistent event must already be in the authoritative WAL. Query
+// visibility is asserted separately against a projected history snapshot.
+func requireCommittedFact(t *testing.T, history service.EventStore, live events.SessionEvent) {
+	t.Helper()
+	position, err := history.CommittedPosition(live.SessionID, live.EventID)
+	require.NoError(t, err)
+	require.Positive(t, position)
+	saved, err := history.ReadCommitted(live.SessionID, position)
+	require.NoError(t, err)
+	a, err := json.Marshal(live)
+	require.NoError(t, err)
+	b, err := json.Marshal(saved)
+	require.NoError(t, err)
+	require.JSONEq(t, string(a), string(b))
+}
+
+func awaitServiceHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, eventID string) store.HistoryPage {
+	t.Helper()
+	return fixture.AwaitHistory(t, eventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		return err
+	})
+}
+
+func awaitRPCHistory(t *testing.T, c *client.Client, ref resource.SessionRef, query store.HistoryQuery, eventID string) store.HistoryPage {
+	t.Helper()
+	ctx := fixture.Context(t)
+	return fixture.AwaitHistory(t, eventID, func(page *store.HistoryPage) error {
+		return c.History(ctx, ref, query, page)
+	})
+}

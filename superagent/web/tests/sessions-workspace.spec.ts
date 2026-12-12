@@ -174,7 +174,9 @@ test('Router receives verified history and live updates without control or wakeu
     ['workspace', router.sessionId, router.sessionUid, 'asc', firstPage.resumeAfter],
   ])
   expect((await request.post(`${audit}/emit-router-stored`)).status()).toBe(204)
-  await expect(right.getByText('Router history stored while viewing')).toBeVisible()
+  // The live hint can precede WAL flush and SQLite projection, so the
+  // read-only transcript can catch up on its next history poll.
+  await expect(right.getByText('Router history stored while viewing')).toBeVisible({ timeout: 15_000 })
   await expect(right.getByText('Router Session，仅查看')).toBeVisible()
   await expect(right.getByRole('textbox', { name: '消息' })).toHaveCount(0)
   await expect(right.getByRole('button', { name: /发送|取消工作|回答/ })).toHaveCount(0)

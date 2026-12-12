@@ -360,7 +360,7 @@ func TestSQLiteRejectsOldAuthorityWithoutChangingIt(t *testing.T) {
 	marker := filepath.Join(dir, ".metadata-sqlite.json")
 	for _, metadata := range []struct{ marker, message string }{
 		{`{"format":1}`, "unsupported SQLite authority identity format 1"},
-		{`{"format":2}`, "unsupported metadata authority format 1"},
+		{`{"format":2}`, "unsupported SQLite authority identity format 2"},
 	} {
 		require.NoError(t, os.WriteFile(marker, []byte(metadata.marker), 0o600))
 		for _, readOnly := range []bool{true, false} {
@@ -384,7 +384,7 @@ func TestSessionDirectoryRejectsOldCursor(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, s.Close()) })
 			legacy := []byte(`{"kind":"sessions","query":{},"position":"one\u0000a\u0000uid"}`)
-			mac := hmac.New(sha256.New, []byte(s.sessionCursorKey()))
+			mac := hmac.New(sha256.New, []byte(s.cursorKey))
 			mac.Write(legacy)
 			after := base64.RawURLEncoding.EncodeToString(append(mac.Sum(nil), legacy...))
 			_, err = s.ListSessions(resource.SessionQuery{After: after})

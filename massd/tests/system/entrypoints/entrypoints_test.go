@@ -52,6 +52,12 @@ func (s *entrypointSuite) SetupTest() {
 	if s.backend == "file" {
 		t := s.T()
 		data := s.data
+		// Establish the shared keys before introducing the legacy-path guard.
+		// The daemon still has to initialize the file metadata authority.
+		history, err := file.Open(data, false)
+		s.Require().NoError(err)
+		s.Require().NoError(history.Close())
+		s.Require().NoFileExists(filepath.Join(data, ".store.json"))
 		legacySQLite := filepath.Join(data, "metadata.sqlite")
 		s.Require().NoError(os.Mkdir(legacySQLite, 0o700), "file authority requires no metadata SQL")
 		t.Cleanup(func() {
@@ -248,6 +254,14 @@ func (s *entrypointSuite) history(ref resource.SessionRef) store.HistoryPage {
 	return all
 }
 
+func (s *entrypointSuite) historyAt(ref resource.SessionRef, eventID string) store.HistoryPage {
+	s.T().Helper()
+	return fixture.AwaitHistory(s.T(), eventID, func(page *store.HistoryPage) error {
+		*page = s.history(ref)
+		return nil
+	})
+}
+
 func (s *entrypointSuite) runWork(ref resource.SessionRef, text string, question bool) []events.SessionEvent {
 	_, scan := s.observer(ref)
 	var receipt runtime.InputReceipt
@@ -263,6 +277,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 	s.call("runtime.get", workflowParams{Name: session.Spec.RuntimeRef}, &runtimeResource)
 	isClaude := runtimeResource.Spec.Type == "claude"
 	seen := []events.SessionEvent{}
+	var persistent []events.SessionEvent
 	questions := 0
 	chunks := 0
 	permissions := 0
@@ -271,15 +286,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
 		seen = append(seen, e)
 		if e.Persistent() {
-			page := s.history(ref)
-			found := false
-			for _, stored := range page.Events {
-				if stored.EventID == e.EventID {
-					s.Equal(stored, e, "published fact must equal committed query value")
-					found = true
-				}
-			}
-			s.True(found, "publish after persist")
+			persistent = append(persistent, e)
 		}
 		switch p := e.Payload().(type) {
 		case events.InteractionRequested:
@@ -313,6 +320,18 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 					}
 				}
 				s.Positive(chunks)
+				s.Require().NotEmpty(persistent)
+				page := s.historyAt(ref, persistent[len(persistent)-1].EventID)
+				var observed []events.SessionEvent
+				for _, stored := range page.Events {
+					for _, live := range persistent {
+						if stored.EventID == live.EventID {
+							observed = append(observed, stored)
+							break
+						}
+					}
+				}
+				s.Equal(persistent, observed, "projected facts must match published content and order")
 				return seen
 			}
 		}

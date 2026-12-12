@@ -2,6 +2,7 @@
 package file
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -9,12 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"sort"
 	"sync"
-	"syscall"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
@@ -29,20 +28,25 @@ type identity struct {
 	SessionID string `json:"sessionId"`
 }
 type Store struct {
-	mu         sync.Mutex
-	dir        string
-	lock       *os.File
-	readOnly   bool
-	closed     bool
-	uncertain  bool
-	pending    *pendingAppend
-	cursorKey  string
-	identities map[string]identity
-	sql        *replicas
-	histories  map[string]*historyIndex
+	gate      sync.RWMutex // Protects public operations from Close, not projection transactions.
+	mu        sync.Mutex   // Protects the Session map.
+	dir       string
+	lock      *os.File
+	readOnly  bool
+	closed    bool
+	closeDone chan struct{}
+	closeErr  error
+	cursorKey string
+	sessions  map[string]*historySession
+	sql       *replicas
 
-	appendOpen   func(string) (appendFile, error)
-	appendCommit func(*sql.Tx) error
+	wake          chan struct{}
+	stop          chan struct{}
+	projected     chan error
+	limits        projectionLimits
+	projectCommit func(*sql.Tx) error
+	flushStop     chan struct{}
+	flushed       chan error
 }
 
 func (s *Store) usable(write bool) error {
@@ -52,24 +56,7 @@ func (s *Store) usable(write bool) error {
 	if write && s.readOnly {
 		return store.ErrReadOnly
 	}
-	if s.uncertain && (!write || s.pending == nil) {
-		return fmt.Errorf("outcome_unknown: %w", store.ErrReplicaNotReady)
-	}
 	return nil
-}
-
-func (s *Store) Close() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return nil
-	}
-	s.closed = true
-	err := s.sql.close()
-	if s.lock != nil {
-		err = errors.Join(err, syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN), s.lock.Close())
-	}
-	return err
 }
 
 func validateEvent(r identity, e events.SessionEvent) error {
@@ -88,8 +75,8 @@ func validateEvent(r identity, e events.SessionEvent) error {
 type cursor struct {
 	Session  string   `json:"session"`
 	Types    []string `json:"types"`
-	Position int      `json:"position"`
-	Order    string   `json:"order,omitempty"`
+	Position uint64   `json:"position"`
+	Order    string   `json:"order"`
 }
 
 func (s *Store) encodeCursor(c cursor) (string, error) {
@@ -100,6 +87,13 @@ func (s *Store) encodeCursor(c cursor) (string, error) {
 	mac := hmac.New(sha256.New, []byte(s.cursorKey))
 	mac.Write(b)
 	return base64.RawURLEncoding.EncodeToString(append(mac.Sum(nil), b...)), nil
+}
+
+func effectiveHistoryOrder(order string) string {
+	if order == "" {
+		return store.HistoryOrderAsc
+	}
+	return order
 }
 
 func normalized(types []string) ([]string, error) {
@@ -128,8 +122,8 @@ func (s *Store) ListHistory(id string, q store.HistoryQuery) (store.HistoryPage,
 // Copy the selected payloads and their pagination metadata from one committed
 // view. JSON decoding only needs these owned bytes, not the writer mutex.
 func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxBytes int64) (historySnapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	empty := historySnapshot{}
 	if err := s.usable(false); err != nil {
 		return empty, err
@@ -151,7 +145,7 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 	if q.Limit < 1 {
 		return empty, runtime.InvalidArgument("limit must be positive")
 	}
-	start := 0
+	var start uint64
 	if q.After != "" {
 		b, err := base64.RawURLEncoding.DecodeString(q.After)
 		if err != nil || len(b) <= sha256.Size {
@@ -166,15 +160,7 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 		if fileio.Decode(b[sha256.Size:], &anchor) != nil || anchor.Session != id || !slices.Equal(anchor.Types, q.Types) {
 			return empty, runtime.InvalidArgument("cursor does not match query")
 		}
-		order := q.Order
-		if order == "" {
-			order = store.HistoryOrderAsc
-		}
-		anchorOrder := anchor.Order
-		if anchorOrder == "" {
-			anchorOrder = store.HistoryOrderAsc
-		}
-		if anchorOrder != order || anchor.Position < 0 || anchor.Position == 0 && anchor.Order != store.HistoryOrderAsc {
+		if anchor.Order != effectiveHistoryOrder(q.Order) || anchor.Position == 0 && anchor.Order != store.HistoryOrderAsc {
 			return empty, runtime.InvalidArgument("cursor does not match query")
 		}
 		start = anchor.Position
@@ -184,21 +170,19 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 		return empty, err
 	}
 	defer lock.Close()
-	if err := s.noPending(); err != nil {
-		return empty, err
-	}
-	tx, err := s.projectionTx()
+	tx, err := s.readProjection()
 	if err != nil {
 		return empty, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlHistory(tx, id, q, start, maxRows, maxBytes)
+	snapshot, err := s.sqlHistory(tx, id, q, start, maxRows, maxBytes)
+	return snapshot, projectionReadError(err)
 }
 
 // GetSyncProgress reads the same committed view as history queries.
 func (s *Store) GetSyncProgress(id string) (*string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.gate.RLock()
+	defer s.gate.RUnlock()
 	if err := s.usable(false); err != nil {
 		return nil, err
 	}
@@ -210,55 +194,25 @@ func (s *Store) GetSyncProgress(id string) (*string, error) {
 		return nil, err
 	}
 	defer lock.Close()
-	if err := s.noPending(); err != nil {
-		return nil, err
-	}
-	tx, err := s.projectionTx()
+	tx, err := s.readProjection()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlProgress(tx, id)
+	progress, err := s.sqlProgress(tx, id)
+	return progress, projectionReadError(err)
 }
 
-// Reconcile validates original committed checkpoints before completing an append.
-func (s *Store) Reconcile() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed || s.readOnly {
-		return errors.New("active writer required")
+// readProjection starts an independent SQLite read snapshot. The caller holds
+// the shared layout lock, so a cooperating writer cannot replace the database.
+func (s *Store) readProjection() (*sql.Tx, error) {
+	info, err := os.Lstat(s.sql.path)
+	if err != nil || !os.SameFile(info, s.sql.fileInfo) {
+		return nil, fmt.Errorf("%w: projection replaced or missing", store.ErrReplicaNotReady)
 	}
-	s.uncertain = true
-	lock, err := s.layoutLock(true)
+	tx, err := s.sql.reader.BeginTx(context.Background(), &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("%w: %w", store.ErrReplicaNotReady, err)
 	}
-	defer lock.Close()
-	oldIdentities := s.identities
-	s.identities = map[string]identity{}
-	if err := s.loadIdentities(); err != nil {
-		s.identities = oldIdentities
-		return err
-	}
-	for id, old := range s.histories {
-		r, ok := s.identities[id]
-		if !ok {
-			return errors.New("committed history identity missing")
-		}
-		f, err := openHistory(s.historyPath(r), os.O_RDONLY)
-		if err != nil {
-			return err
-		}
-		prefix, e := scanHistory(io.NewSectionReader(f, 0, old.End), r)
-		e = errors.Join(e, f.Close())
-		if e != nil || prefix.Hash != old.Hash {
-			return errors.New("committed history prefix changed or missing")
-		}
-	}
-	if err := s.startProjection(true); err != nil {
-		return err
-	}
-	s.pending = nil
-	s.uncertain = false
-	return nil
+	return tx, nil
 }

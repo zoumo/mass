@@ -44,9 +44,11 @@ var errDeliveryCapacity = errors.New("session event queue exhausted; stream resp
 
 // EventStore is the persistence interface used by Service to commit and read Session history.
 type EventStore interface {
-	GetSyncProgress(string) (*string, error)
 	Append(string, []events.SessionEvent) (*string, error)
 	ListHistory(string, store.HistoryQuery) (store.HistoryPage, error)
+	CommittedBounds(id, after string) (start, end uint64, err error)
+	CommittedPosition(id, eventID string) (uint64, error)
+	ReadCommitted(id string, position uint64) (events.SessionEvent, error)
 }
 
 // RuntimeService and SessionService share an owner, without transport objects.
@@ -186,6 +188,7 @@ type lane struct {
 	session            resource.Session
 	source             events.Source
 	queue              chan delivery
+	historyLookahead   int // dequeued lookahead still charged to the queue, under Service.mu
 	done               chan struct{}
 	err                error
 	closing            bool
@@ -983,7 +986,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, stream events.St
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
 		// Retired/already-closing owners retain the pre-existing fallback policy.
-		if len(l.queue) >= queueCapacity && !l.overloaded && !l.closing && !oldSource {
+		if l.queuedDelivery() >= queueCapacity && !l.overloaded && !l.closing && !oldSource {
 			l.overloaded = true
 			l.closing = true
 			s.clearContextBindingLocked(l)
@@ -1056,9 +1059,22 @@ func (s *Service) fail(l *lane, err error) {
 }
 
 func (s *Service) commitHistory(event events.SessionEvent) error {
-	batch := []events.SessionEvent{event}
-	_, err := s.history.Append(event.SessionID, batch)
-	for attempt, delay := 0, historyRetryDelay; attempt < historyRetryAttempts && errors.Is(err, store.ErrAppendPending); attempt, delay = attempt+1, delay*2 {
+	return s.commitHistoryBatch([]events.SessionEvent{event})
+}
+
+func (s *Service) commitHistoryBatch(batch []events.SessionEvent) error {
+	id := batch[0].SessionID
+	return s.retryHistoryCommit(func() error {
+		_, err := s.history.Append(id, batch)
+		return err
+	})
+}
+
+func (s *Service) retryHistoryCommit(commit func() error) error {
+	err := commit()
+	// Only unresolved WAL outcomes use this sentinel. SQLite projection
+	// failures do not pass through the append path.
+	for attempt, delay := 0, historyRetryDelay; attempt < historyRetryAttempts && errors.Is(err, store.ErrReplicaNotReady); attempt, delay = attempt+1, delay*2 {
 		timer := time.NewTimer(delay)
 		select {
 		case <-s.stopHistoryRetry:
@@ -1071,7 +1087,7 @@ func (s *Service) commitHistory(event events.SessionEvent) error {
 			return err
 		default:
 		}
-		_, err = s.history.Append(event.SessionID, batch)
+		err = commit()
 	}
 	return err
 }
@@ -1079,7 +1095,26 @@ func (s *Service) commitHistory(event events.SessionEvent) error {
 func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
 	publicationFailed := false
-	for entry := range l.queue {
+	var ready []delivery
+	var publishFacts map[string]struct{}
+	var deferred *delivery
+	for {
+		var entry delivery
+		committed := len(ready) > 0
+		switch {
+		case committed:
+			entry, ready = ready[0], ready[1:]
+			s.releaseHistoryLookahead(l)
+		case deferred != nil:
+			entry, deferred = *deferred, nil
+			s.releaseHistoryLookahead(l)
+		default:
+			var ok bool
+			entry, ok = <-l.queue
+			if !ok {
+				return
+			}
+		}
 		s.resumeDeliveryOnDequeue(ctx, run, l)
 		if entry.barrier != nil {
 			close(entry.barrier)
@@ -1102,8 +1137,48 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			s.failLoad(ctx, run, l, "failed", err)
 			continue
 		}
-		if e.Persistent() {
-			if err := s.commitHistory(e); err != nil {
+		if e.Persistent() && !committed {
+			var batch []events.SessionEvent
+			batch, ready, deferred = s.collectHistory(l, entry)
+			live, _ := s.history.(liveHistoryStore)
+			// Keep the same pre-append boundary across retries. A prefix
+			// retained by an unacknowledged write is still new to this lane.
+			var before uint64
+			captured := false
+			appendBatch := func() error {
+				// History load progress uses a durable ID for every replay
+				// event. Ordinary runtime output can publish on write.
+				if live != nil && e.Replay == nil {
+					var err error
+					publishFacts, err = live.AppendLive(e.SessionID, batch)
+					return err
+				}
+				if !captured {
+					_, tail, err := s.history.CommittedBounds(e.SessionID, "")
+					if err != nil {
+						return err
+					}
+					before, captured = tail, true
+				}
+				if _, err := s.history.Append(e.SessionID, batch); err != nil {
+					return err
+				}
+				publishFacts = make(map[string]struct{}, len(batch))
+				for _, fact := range batch {
+					position, err := s.history.CommittedPosition(e.SessionID, fact.EventID)
+					if err != nil {
+						return err
+					}
+					if position == 0 {
+						return errors.New("committed history event missing a WAL position")
+					}
+					if position > before {
+						publishFacts[fact.EventID] = struct{}{}
+					}
+				}
+				return nil
+			}
+			if err := s.retryHistoryCommit(appendBatch); err != nil {
 				s.telemetry.recordEventFailure(ctx, "history_commit")
 				retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
 				s.mu.Lock()
@@ -1120,7 +1195,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				s.failLoad(ctx, run, l, "failed", err)
 				for {
 					response := <-retry.request
-					err = s.reconcileEvent(e)
+					err = appendBatch()
 					if err == nil {
 						s.mu.Lock()
 						l.commitErr = nil
@@ -1134,6 +1209,23 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 					response <- err
 				}
 			}
+		}
+		duplicate := false
+		if e.Persistent() {
+			_, publish := publishFacts[e.EventID]
+			duplicate = !publish
+			delete(publishFacts, e.EventID)
+		}
+		if duplicate {
+			// A duplicate consumed its queue slot but must not replay state
+			// transitions or Handler effects. Retire only its queue fence.
+			s.mu.Lock()
+			if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
+				l.idleChangeApplied = max(l.idleChangeApplied, entry.idleChangeVersion)
+				s.scheduleIdleLocked(ctx, run, l)
+			}
+			s.mu.Unlock()
+			continue
 		}
 		s.mu.Lock()
 		if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
@@ -1360,44 +1452,6 @@ func (retry *historyCommitRetry) reconcile(ctx context.Context) error {
 	}
 }
 
-func (s *Service) reconcileEvent(e events.SessionEvent) error {
-	// Validate the whole committed prefix before retrying, including partial writes.
-	q := store.HistoryQuery{}
-	for {
-		page, err := s.history.ListHistory(e.SessionID, q)
-		if err != nil {
-			return err
-		}
-		for _, saved := range page.Events {
-			if saved.SessionID != e.SessionID || saved.Namespace != e.Namespace || saved.SessionName != e.SessionName || !saved.Persistent() {
-				return errors.New("committed history identity mismatch")
-			}
-			if err := saved.Validate(); err != nil {
-				return err
-			}
-			if saved.EventID == e.EventID {
-				a, err := json.Marshal(saved)
-				if err != nil {
-					return err
-				}
-				b, err := json.Marshal(e)
-				if err != nil {
-					return err
-				}
-				if !bytes.Equal(a, b) {
-					return errors.New("history UUID content conflict")
-				}
-			}
-		}
-		if page.Next == "" {
-			break
-		}
-		q.After = page.Next
-	}
-	_, err := s.history.Append(e.SessionID, []events.SessionEvent{e})
-	return err
-}
-
 // ReconcileDelivery resumes the original sole consumer after explicit overload
 // settlement.
 func (s *Service) ReconcileDelivery(ctx context.Context, name string) error {
@@ -1477,8 +1531,14 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 	return l
 }
 
+// queuedDelivery is called under Service.mu. The current event is not queued.
+func (l *lane) queuedDelivery() int {
+	return len(l.queue) + l.historyLookahead
+}
+
 func (l *lane) offer(entry delivery) bool {
-	if !l.overloaded && len(l.queue) >= queueCapacity {
+	queued := l.queuedDelivery()
+	if queued >= cap(l.queue) || !l.overloaded && queued >= queueCapacity {
 		return false
 	}
 	select {

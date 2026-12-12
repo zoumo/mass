@@ -207,8 +207,11 @@ func (s *SessionWorkSuite) testRPCWaitCancellationStillPublishesCommittedEvent(i
 	event, err = watch.Next(observed)
 	s.Require().NoError(err)
 	s.Equal("after-disconnect", event.ItemID)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), event.EventID, func(page *store.HistoryPage) error {
+		var err error
+		*page, err = s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		return err
+	})
 	s.Require().Len(page.Events, 1)
 	s.Equal("agent.message", page.Events[0].Type())
 	s.Equal(int32(1), s.driver.Calls.Load())

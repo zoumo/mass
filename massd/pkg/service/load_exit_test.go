@@ -12,7 +12,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 type loadExitDriver struct{ *failedInputResumeDriver }
@@ -117,10 +116,7 @@ func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("closing"), session.Status.State)
 	require.True(t, session.Status.HistoryLoad.CleanupCompleted)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	awaitOnlyProjectedFact(t, svc, ref, fact.EventID)
 }
 
 func TestHistoryLoadExitRecordedByCleanupStillAllowsWatcherSettlement(t *testing.T) {
