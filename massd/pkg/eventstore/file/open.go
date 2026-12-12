@@ -144,8 +144,10 @@ func (s *Store) loadIdentities() error {
 				if err := fileio.ReadJSON(filepath.Join(path, walIdentityFile), &r); os.IsNotExist(err) {
 					// No identity has been committed yet. Only an empty interrupted
 					// creation is safe to leave available for the original append retry.
-					if err := checkUnboundWAL(path); err != nil {
-						return err
+					if !s.readOnly {
+						if _, err := unboundWALTemps(path); err != nil {
+							return err
+						}
 					}
 					continue
 				} else if err != nil {
