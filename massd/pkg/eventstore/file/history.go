@@ -19,6 +19,7 @@ type historySession struct {
 	identity     identity
 	mu           sync.Mutex
 	log          *sessionWAL
+	walErr       error // Permanent corruption observed before releasing a handle.
 	bound        bool
 	end          walPosition
 	durable      walPosition
@@ -115,6 +116,9 @@ func (s *Store) appendSession(id string, records []events.SessionEvent) (*histor
 }
 
 func (s *Store) ensureWAL(session *historySession) error {
+	if session.walErr != nil {
+		return session.walErr
+	}
 	if session.log != nil {
 		return nil
 	}
@@ -255,6 +259,17 @@ func (s *Store) admitHistory(session *historySession, n uint64, bytes int64) err
 	return nil
 }
 
+// closeWAL runs under the Session lock or after the Store has drained
+// its workers. A scratch close error still releases both owned handles.
+func (session *historySession) closeWAL() error {
+	err := session.log.close()
+	if session.log.closed {
+		session.walErr = session.log.bad
+		session.log = nil
+	}
+	return err
+}
+
 func (s *Store) notifyProjection() {
 	select {
 	case s.wake <- struct{}{}:
@@ -285,8 +300,9 @@ func (s *Store) Close() error {
 	}
 	for _, session := range s.sessionList() {
 		if session.log != nil {
-			err = errors.Join(err, session.log.close())
-			session.log = nil
+			err = errors.Join(err, session.closeWAL())
+		} else {
+			err = errors.Join(err, session.walErr)
 		}
 	}
 	err = errors.Join(err, s.sql.close())

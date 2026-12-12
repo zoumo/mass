@@ -239,14 +239,15 @@ func (r *projectionRebuild) start(session *historySession, wake func()) {
 // release requires the Session lock. A live append or committed
 // read takes ownership of the shared handle and releases the rebuild slot.
 func (r *projectionRebuild) release(session *historySession) error {
+	var err error
 	if session.lastUse.IsZero() {
-		if err := session.log.close(); err != nil {
+		err = session.closeWAL()
+		if session.log != nil {
 			return err
 		}
-		session.log = nil
 	}
 	delete(r.slots, session)
-	return nil
+	return err
 }
 
 func (s *Store) commitProjection(session *historySession, generation, start uint64, rows []projectionRow) (int, error) {

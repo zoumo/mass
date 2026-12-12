@@ -99,9 +99,8 @@ running:
 				defer session.mu.Unlock()
 				if flush {
 					_ = s.flushHistoryLocked(session)
-				} else if session.log.close() == nil {
-					// Keep the handle for retry if closing fails.
-					session.log = nil
+				} else if err := session.closeWAL(); err != nil {
+					slog.Warn("idle session WAL close failed", "session_id", session.identity.SessionID, "error", err)
 				}
 			})
 		}

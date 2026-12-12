@@ -220,10 +220,22 @@ func openBoundWAL(binding string, r identity, segmentSize int) (*sessionWAL, err
 	return newSessionWAL(binding, r, opts, log, index, state), nil
 }
 
-func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walState, pending []walEntry) (_ *wal.Log, _ *walIndex, _ walState, result error) {
-	index, err := newWALIndex()
+func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walState, pending []walEntry) (*wal.Log, *walIndex, walState, error) {
+	index, state, err := buildWALIndex(path, r, confirmed, pending)
 	if err != nil {
 		return nil, nil, walState{}, err
+	}
+	log, err := openScannedWAL(path, opts, state.end)
+	if err != nil {
+		return nil, nil, walState{}, errors.Join(err, index.file.Close())
+	}
+	return log, index, state, nil
+}
+
+func buildWALIndex(path string, r identity, confirmed walState, pending []walEntry) (_ *walIndex, _ walState, result error) {
+	index, err := newWALIndex()
+	if err != nil {
+		return nil, walState{}, err
 	}
 	defer func() {
 		if result != nil {
@@ -250,16 +262,12 @@ func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walStat
 	}
 	state, err := scanWAL(path, r, 0, index, verify)
 	if err != nil {
-		return nil, nil, walState{}, err
+		return nil, walState{}, err
 	}
 	if state.end < confirmed.end {
-		return nil, nil, walState{}, fmt.Errorf("%w: recovered end %d precedes confirmed index %d", errWALCorrupt, state.end, confirmed.end)
+		return nil, walState{}, fmt.Errorf("%w: recovered end %d precedes confirmed index %d", errWALCorrupt, state.end, confirmed.end)
 	}
-	log, err := openScannedWAL(path, opts, state.end)
-	if err != nil {
-		return nil, nil, walState{}, err
-	}
-	return log, index, state, nil
+	return index, state, nil
 }
 
 // tidwall's Open may modify the log if it sees truncation markers. Its Read
@@ -347,6 +355,9 @@ func scanWALSegment(path string, r identity, through uint64, state *walState, in
 				}
 			}
 			if err := index.insert(state.end, entry); err != nil {
+				if errors.Is(err, errDuplicateWALID) {
+					return fmt.Errorf("%w: %w", errWALCorrupt, err)
+				}
 				return err
 			}
 		}
