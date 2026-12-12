@@ -1,0 +1,154 @@
+massd/pkg/runtime/claude/driver_mcp_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 44-46,48-51,87,183,189,191-196,198-199,205,210,215-218
+superagent/pkg/core/internal_event_recovery.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 462
+go.mod
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 25,38-39,97-99
+massd/pkg/runtime/claude/pending_interactions_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 1-93
+massd/pkg/transport/rpc_session_work_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 27-28,31,53,57,61-70,202
+massd/pkg/client/websocket_session_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 149-160,182
+  s_f41c30025e13c3::t_50db0a1f0ea1f8 148
+massd/pkg/runtime/runtime.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 193-198
+superagent/pkg/core/execution_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 265
+massd/pkg/transport/rpc.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 326,336
+superagent/pkg/core/redaction_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 1-339
+harness/bindings/jsonrpc.tsp
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 108-113
+internal/recordingtest/diagnosis_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 15,76
+harness/modules/service/design.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 7-8,54,62
+massd/pkg/runtime/agentrelay/relay_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 12,20-59
+  s_f41c30025e13c3::t_0a5341abc0cf6c 60
+harness/bindings/jsonrpc.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 14-15,113,176-177,179-180,210,284
+massd/pkg/service/chat_subscription_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 1-417
+superagent/tests/componentintegration/core/issue_session_recovery_process_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 21,546-548,550-552,557-569,581,672-674,676
+massd/pkg/service/subscription.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 3-12,16-150
+massd/pkg/runtime/codex/pending_interactions_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 1-88
+internal/recordingtest/behavior_artifact.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 497-499
+superagent/tests/componentintegration/core/remote_computer_process_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 430
+massd/pkg/client/websocket_subscription_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 17,22,129-249,439-497
+superagent/web/tests/session-chat.spec.ts
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 2,87-130
+  s_f41c30025e13c3::t_a4240201291eae 131
+superagent/internal/corefixture/routing_process.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 18,50,115,118-142,144,147-181,392-401,491-499
+massd/pkg/transport/rpc_subscriptions.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 23-40,66,157,165-174,256-266,272,293,300-320
+  s_f41c30025e13c3::t_bdee63678b7f70 321
+harness/modules/events/design.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 6-8,27,33,54,74
+superagent/pkg/core/execution.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 232-233,265,269-270,273-274,281,288,293,297,327-328,349,446
+harness/modules/service/session-service.tsp
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 121-129
+superagent/tests/system/browserfixture/observer_browser_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 162,165-195
+  s_f41c30025e13c3::t_83e0404a05b874 196
+superagent/pkg/core/ent_store.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 8,145-156,158-180
+superagent/pkg/core/massd.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 92-96
+harness/modules/events/pipeline.tsp
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 20-21
+massd/pkg/runtime/errors.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 10-11
+massd/pkg/events/broadcast.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 55-58,166-173,175,212-214
+internal/recordingtest/behavior_native.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 99-101,127-133,136-138,153-159,206-211,297-309
+harness/modules/runtime/interactions.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 7-8,44-46
+superagent/pkg/core/testdata/claude-mcp-peer/system.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 7,20,45,58-62
+massd/pkg/transport/rpc_subscriptions_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 18,20,344-435
+  s_f41c30025e13c3::t_4a5f50a9d0d65e 436
+massd/pkg/runtime/codex/driver.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 30-31,135,491-501,748
+harness/log.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 7-9
+  s_f41c30025e13c3::t_80c5ad29637fe3 5
+  s_f41c30025e13c3::t_bdf713c02a8a4a 6
+massd/pkg/service/service.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 85,872-876,879,884,888-892,894-895
+internal/recordingtest/cmd/replaypeer/native.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 21,25
+massd/pkg/runtime/claude/driver.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 33-34,473,527-544
+  s_f41c30025e13c3::t_5310a82a01180c 545-546
+superagent/pkg/core/session_chat.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 156-157,243,284-290
+superagent/pkg/core/testdata/claude-mcp-peer/main.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 5,13,185,187,191-199,201-203,214-215,223,234-235,237-240,248
+massd/pkg/client/client.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 39,53,113-115,119
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 5,10,25,29,113-499
+  s_f41c30025e13c3::t_951ced4c956b1d 500
+internal/recordingtest/codex.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 24,880-882
+massd/tests/testdata/integration/ticket14-recovery-peer/main.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 139-141
+massd/pkg/client/websocket_subscription.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 10,47-49,62-70,84-87,119-129,171,176,182,190-199,277-282,284-293,295-307,309,316-317
+massd/pkg/runtime/agentrelay/relay.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 294-322
+harness/typespec/README.md
+  s_f41c30025e13c3::t_80c5ad29637fe3 8-9
+superagent/pkg/core/work.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 439
+harness/modules/runtime/runtime-driver.tsp
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 136-142
+superagent/pkg/core/store.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 48,113-116,207,359
+harness/bindings/go-events.md
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 6-8,42
+  s_f41c30025e13c3::t_88a7d881779217 43
+massd/tests/testdata/integration/clipeer/clipeer.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 73-85
+superagent/pkg/core/http_core_read_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 29
+massd/pkg/runtime/agentrelay/interactions.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 24-25,32-44,77-103,165-171
+massd/pkg/runtime/agentrelay/interactions_test.go
+  s_f41c30025e13c3::t_c19a0c79b7ffd7 70-160
+go.sum
+  s_f41c30025e13c3::t_343a523556217a 164-165,203-206,209-210,215-216,219-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4104245f9a992bbdf516b8b9e574bc5d69ae4ab3",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_80c5ad29637fe3": 10,
+    "t_c19a0c79b7ffd7": 10
+  }
+}
