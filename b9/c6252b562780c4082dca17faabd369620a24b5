@@ -1,0 +1,75 @@
+massd/pkg/metastore/internal/metadata/sqlite_migrate.go
+  s_f41c30025e13c3::t_56414c5acbaeda 43-48,55,64-76,84,93,99,109,133,136,140
+massd/pkg/metastore/internal/metadata/sqlite_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 363,387
+massd/pkg/eventstore/file/independence_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 78
+massd/pkg/internal/cursorkeys/keys.go
+  s_f41c30025e13c3::t_56414c5acbaeda 18,22,30-37,56
+  s_f41c30025e13c3::t_b6b242bbec0a4b 1-17,19-21,23-29,38-42,44-46,48-55,57-154
+  s_f41c30025e13c3::t_bf014ddb85ee0f 43,47
+massd/pkg/metastore/internal/metadata/directory.go
+  s_f41c30025e13c3::t_56414c5acbaeda 82
+massd/pkg/metastore/internal/metadata/layout.go
+  s_f41c30025e13c3::t_56414c5acbaeda 16-17,20,148,158,296
+massd/pkg/eventstore/file/wal_layout.go
+  s_f41c30025e13c3::t_0206a10c84a249 122
+  s_f41c30025e13c3::t_cb3f93f2b95f7e 15,23,29-35,44,85,96,100,106,115,118,144,150,155,159,174-181,193-196,258
+massd/pkg/eventstore/file/wal.go
+  s_f41c30025e13c3::t_cb3f93f2b95f7e 206
+massd/pkg/eventstore/file/wal_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 105-106,272,312
+massd/pkg/metastore/internal/metadata/sqlite_migrate_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 95,100-107,109-110,112-114,116-117
+massd/pkg/eventstore/file/projection_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 273
+massd/pkg/eventstore/file/layout_v2_test.go
+  s_f41c30025e13c3::t_7a3cf8948cd50e 17-19,33-36,38-40,42-48,57,65-67
+  s_f41c30025e13c3::t_7ea1845cb18032 1-16,20-32,37,41,49-56,58-64,68-101
+massd/pkg/eventstore/file/snapshot_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 17
+massd/tests/system/entrypoints/metastore_migration_test.go
+  s_f41c30025e13c3::t_0bcd58eed9dd55 70-76,80,90,96,133-141
+  s_f41c30025e13c3::t_ddc176bd507053 142
+massd/pkg/metastore/internal/metadata/sqlite_runtime_index_test.go
+  s_f41c30025e13c3::t_7ea1845cb18032 52,77
+massd/pkg/internal/cursorkeys/keys_test.go
+  s_f41c30025e13c3::t_0206a10c84a249 1-77
+massd/pkg/metastore/internal/metadata/sqlite_records.go
+  s_f41c30025e13c3::t_56414c5acbaeda 19-22,24-25,27-28,31,33-34,37,39
+massd/pkg/eventstore/file/open.go
+  s_f41c30025e13c3::t_b6b242bbec0a4b 11,26-30,74,78,123-125
+  s_f41c30025e13c3::t_cb3f93f2b95f7e 144,154
+  s_f41c30025e13c3::t_0bafb7f7586142 126-127
+massd/pkg/metastore/internal/metadata/migrations/004_authority.sql
+  s_f41c30025e13c3::t_56414c5acbaeda 1-5
+massd/pkg/metastore/internal/metadata/sqlite.go
+  s_f41c30025e13c3::t_56414c5acbaeda 17,24-25,32,48-49,127-129,152-157,164-171,177,215,230
+massd/pkg/metastore/internal/metadata/store.go
+  s_f41c30025e13c3::t_56414c5acbaeda 18,26-28,37,68-73,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b9c6252b562780c4082dca17faabd369620a24b5",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0206a10c84a249": 25,
+    "t_0bcd58eed9dd55": 25,
+    "t_56414c5acbaeda": 25,
+    "t_7a3cf8948cd50e": 25,
+    "t_7ea1845cb18032": 25,
+    "t_b6b242bbec0a4b": 25,
+    "t_cb3f93f2b95f7e": 25
+  }
+}
