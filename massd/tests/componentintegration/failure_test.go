@@ -281,7 +281,6 @@ func (s *failureSuite) TestSlowStorageDoesNotBlockOtherSession() {
 	s.input(b)
 	s.until(sub, events.Running)
 	finalID := s.until(sub, events.Idle)
-	// B must reach the history API while A's append is still blocked.
 	page := fixture.AwaitHistory(s.T(), finalID, func(page *store.HistoryPage) error {
 		result, err := s.st.Events.ListHistory(b.SessionID, store.HistoryQuery{})
 		*page = result

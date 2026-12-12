@@ -493,8 +493,6 @@ func (d *behaviorDriver) run() behaviorFacts {
 			}
 			require.Equal(t, accepted.LoadID, load.LoadID)
 			require.True(t, load.NativeVerified && load.NativeResumed && load.NativeCompleted && load.DeliveryCompleted)
-			// Load completion covers the WAL. Its tail must also be in the
-			// projected history we are about to compare.
 			require.NotEmpty(t, load.LastCommittedEventID)
 			return slices.ContainsFunc(history, func(event events.SessionEvent) bool {
 				return event.EventID == load.LastCommittedEventID
