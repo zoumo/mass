@@ -348,6 +348,43 @@ test('History merges the opening snapshot with overlapping notifications and pol
   expect(calls).toEqual([['desc', null], ['asc', 'checkpoint-16'], ['asc', 'checkpoint-17']])
 })
 
+test('Live and snapshot revisions converge in either order and reconnect releases pending older records', async ({ page }) => {
+  const id = 'revision-order'
+  const reply = (number: number, version: string) => ({
+    ...message(id, number), eventId: `${number}-${version}`, type: 'agent.message',
+    payload: { messageId: String(number), content: [{ type: 'text', text: `${number} ${version}` }] },
+  })
+  const release = Promise.withResolvers<void>()
+  let requested = false
+  await mockIssueBinding(page, id)
+  const send = await mockSessionStream(page)
+  await page.route(historyPath(id), async route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    if (order === 'asc') return route.fulfill({ json: { events: [], resumeAfter: 'end' } })
+    if (cursor) return route.fulfill({ json: { events: [reply(1, 'new')] } })
+    requested = true
+    await release.promise
+    return route.fulfill({ json: {
+      events: [reply(3, 'old'), reply(2, 'new')], next: 'older', resumeAfter: 'end',
+    } })
+  })
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expect.poll(() => requested).toBe(true)
+  await send(reply(1, 'old'))
+  await send(reply(2, 'old'))
+  await send(reply(3, 'new'))
+  release.resolve()
+  const replies = page.locator('.sc-response')
+  await expect(replies.last()).toContainText('3 new')
+  await send(reply(2, 'new'))
+  await expect(replies).toHaveText([/2 new/, /3 new/])
+  await disconnectStream(page)
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await expect.poll(() => streamCount(page)).toBe(2)
+  await page.getByRole('button', { name: '加载更早记录' }).click()
+  await expect(replies).toHaveText([/1 new/, /2 new/, /3 new/])
+})
+
 test('Reconnect drains more than two pages in order while an older page preserves the scroll anchor', async ({ page }) => {
   const id = 'reconnect'
   const committed = messages(id, 1, 24)
@@ -793,6 +830,39 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   await expect(chunks.first().locator('.sc-event-json pre')).toContainText('"itemId": "chunk-1"')
   expect(await page.evaluate(() => 'injected' in window)).toBe(false)
   expect(imageRequests).toEqual([])
+})
+
+test('Repeated native IDs preserve each turn, child reply and tool result', async ({ page }) => {
+  const id = 'repeated-ids'
+  const reply = (number: number) => ({
+    ...message(id, number), type: 'agent.message',
+    payload: { ...message(id, number).payload, messageId: '42' },
+  })
+  const tool = (number: number) => {
+    const call = { ...message(id, number), type: 'agent.tool_call', payload: { toolCallId: '42', title: `Read ${number}` } }
+    return [call, { ...call, type: 'agent.tool_result', eventId: `result-${number}`,
+      payload: { toolCallId: '42', content: [{ type: 'text', text: `Output ${number}` }] } }]
+  }
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, [
+    message(id, 1), ...tool(2), reply(3), message(id, 4), ...tool(5), ...tool(6), reply(7), reply(8),
+  ])
+  await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  const turns = page.locator('.sc-turn')
+  await expect(turns.first().locator('.sc-response')).toHaveText([/message 3/])
+  await expect(turns.last().locator('.sc-response')).toHaveText([/message 7/, /message 8/])
+  for (const [index, numbers] of [[2], [5, 6]].entries()) {
+    const activity = turns.nth(index).locator('.sc-activity')
+    await activity.locator(':scope > summary').click()
+    await expect(activity.locator('.sc-step')).toHaveCount(numbers.length)
+    for (const number of numbers) {
+      const step = activity.locator('.sc-step').filter({ hasText: `Read ${number}` })
+      await step.locator('summary').click()
+      await expect(step.getByText(`Output ${number}`)).toBeVisible()
+      await expect(step.getByText('42', { exact: true })).toBeVisible()
+    }
+  }
 })
 
 test('Live tool revisions keep the original step open and approval answers use the interaction', async ({ page }) => {

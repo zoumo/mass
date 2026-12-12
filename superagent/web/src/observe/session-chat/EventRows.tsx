@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { MarkdownBody, MarkdownText } from '../StructuredContent'
-import { conversationEventKey, conversationRows, eventLabels, list, record, text, workLabels, type SessionEvent } from './protocol'
+import { conversationRows, eventLabels, list, record, recordKey, text, workLabels, type SessionEvent } from './protocol'
 
 const clock = new Intl.DateTimeFormat('zh-CN', { timeStyle: 'medium', hourCycle: 'h23' })
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif']
@@ -345,13 +345,13 @@ type TranscriptPart =
   | { kind: 'message' | 'interaction' | 'notice'; group: SessionEvent[] }
 type Turn = { key: string; prompt?: SessionEvent; parts: TranscriptPart[] }
 
-function transcript(events: SessionEvent[]) {
+function transcript(events: SessionEvent[], targets: WeakMap<SessionEvent, string>) {
   const turns: Turn[] = []
-  for (const group of conversationRows(events)) {
+  for (const group of conversationRows(events, targets)) {
     const first = group[0]
     const { type, payload } = first
     if (type === 'user.message') {
-      turns.push({ key: conversationEventKey(first), prompt: first, parts: [] })
+      turns.push({ key: recordKey(first), prompt: first, parts: [] })
       continue
     }
     let part: TranscriptPart
@@ -390,7 +390,7 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
     <div className="sc-steps">
       {groups.map(group => {
         const first = group[0]
-        const key = conversationEventKey(first)
+        const key = recordKey(first)
         if (first.type.startsWith('agent.thinking')) return <details key={key} className="sc-step">
           <summary data-event-id={first.eventId} data-event-ids={group.map(event => event.eventId).join(' ')}>
             <ChevronRight size={13} className="sc-chevron"/><Brain size={15}/>思考过程
@@ -414,8 +414,10 @@ function ActivitySteps({ groups }: { groups: SessionEvent[][] }) {
   </details>
 }
 
-export function Conversation({ events, running, ...reply }: ReplyProps & { events: SessionEvent[]; running: boolean }) {
-  const turns = transcript(events)
+export function Conversation({ events, targets, running, ...reply }: ReplyProps & {
+  events: SessionEvent[]; targets: WeakMap<SessionEvent, string>; running: boolean
+}) {
+  const turns = transcript(events, targets)
   return <>
     <ol className="sc-transcript">
       {turns.map(turn => <li className="sc-turn" key={turn.key}>
@@ -426,9 +428,9 @@ export function Conversation({ events, running, ...reply }: ReplyProps & { event
         {turn.parts.length > 0 && <div className="sc-reply">
           <div className="sc-speaker"><span><Bot size={15}/></span> Agent</div>
           {turn.parts.map(part => {
-            if (part.kind === 'activity') return <ActivitySteps key={conversationEventKey(part.groups[0][0])} groups={part.groups}/>
+            if (part.kind === 'activity') return <ActivitySteps key={recordKey(part.groups[0][0])} groups={part.groups}/>
             const event = part.group[0]
-            if (part.kind === 'message') return <div className="sc-response" key={conversationEventKey(event)}
+            if (part.kind === 'message') return <div className="sc-response" key={recordKey(part.group.find(item => item.type === 'agent.message_chunk') ?? event)}
               data-event-id={event.eventId} data-event-ids={part.group.map(event => event.eventId).join(' ')}>
               <MessageContent group={part.group}/>
             </div>
