@@ -1,0 +1,25 @@
+massd/pkg/eventstore/file/cold_rebuild_test.go
+  s_80bb91733f3606::t_48d46d0885d4eb 1-199
+massd/pkg/eventstore/file/live_projection.go
+  s_80bb91733f3606::t_6f8554b949ddc7 8,31-44,79,86,89,92-96,108-109,131,141-142,157,174,179-188,196-197,205-206,208,227-239,241,248
+massd/pkg/eventstore/file/open.go
+  s_80bb91733f3606::t_9475cc13a10c1b 22-30
+massd/pkg/eventstore/file/scheduling_test.go
+  s_80bb91733f3606::t_bfb4d593ea46b2 5,232,240,245-249,256,260-307,320-322
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "059e01360419468882ea850dd6900a92fd27efee",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
