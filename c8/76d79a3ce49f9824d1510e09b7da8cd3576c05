@@ -1,0 +1,23 @@
+massd/pkg/eventstore/file/flush_test.go
+  s_841d0930a7dcce::t_bc6d4d758eca68 110-145,154-173,224-225
+  s_841d0930a7dcce::t_b7436c1a7ef844 174-223
+  s_841d0930a7dcce::t_da2c7dcbfa31fa 146-153
+massd/pkg/eventstore/file/wal.go
+  s_841d0930a7dcce::t_b7436c1a7ef844 304-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c876d79a3ce49f9824d1510e09b7da8cd3576c05",
+  "prompts": {},
+  "sessions": {
+    "s_841d0930a7dcce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268ef-384d-7b40-a82a-6b75f2ee92bb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
