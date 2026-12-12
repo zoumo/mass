@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync/atomic"
 
 	"github.com/zoumo/mass/internal/recordingtest/replaybridge"
@@ -15,12 +16,17 @@ import (
 )
 
 func main() {
-	if len(os.Args) < 3 {
+	args := os.Args[1:]
+	var startup legacyExchange
+	if len(args) >= 2 && args[0] == "--behavior" {
+		startup.behaviorThread = args[1]
+		args = args[2:]
+	}
+	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "expected receipt path and Replay peer launcher")
 		os.Exit(1)
 	}
-	var startup permissionExchange
-	err := replaybridge.Relay(os.Args[2:], os.Args[1], os.Stderr,
+	err := replaybridge.Relay(args[1:], args[0], os.Stderr,
 		func(destination io.Writer) error { return startup.forwardInput(os.Stdin, destination) },
 		func(source io.Reader) error { return startup.forwardOutput(source, os.Stdout) },
 	)
@@ -32,30 +38,37 @@ func main() {
 
 const readID = "mass-legacy-thread-read"
 
-type permissionExchange struct {
-	requestID atomic.Pointer[rawjson.Value]
+type legacyExchange struct {
+	requestID      atomic.Pointer[rawjson.Value]
+	behaviorThread string
+	reads          atomic.Int64
 }
 
-func (b *permissionExchange) forwardInput(source io.Reader, destination io.Writer) error {
+func (b *legacyExchange) forwardInput(source io.Reader, destination io.Writer) error {
+	pending := false
 	return forwardLines(source, destination, func(frame rawjson.Value) ([]byte, error) {
 		method := memberString(frame, "method")
-		if memberString(frame, "id") == readID {
+		if strings.HasPrefix(memberString(frame, "id"), readID) {
 			return nil, errors.New("reserved Codex replay request ID")
 		}
-		if method == "turn/start" {
+		if method == "thread/start" || method == "thread/resume" {
+			pending = true
+		}
+		if pending && (method == "turn/start" || method == "thread/settings/update") {
 			params, _ := frame.Member("params")
 			threadID := memberString(params, "threadId")
-			if threadID == "" {
-				return nil, errors.New("missing Codex turn/start threadId")
+			if threadID == "" || (b.behaviorThread != "" && threadID != b.behaviorThread) {
+				return nil, errors.New("invalid Codex replay threadId")
 			}
+			pending = false
 			if err := json.NewEncoder(destination).Encode(map[string]any{
-				"id": readID, "method": "thread/read",
+				"id": fmt.Sprint(readID, b.reads.Add(1)), "method": "thread/read",
 				"params": map[string]any{"threadId": threadID, "includeTurns": false},
 			}); err != nil {
 				return nil, err
 			}
 		}
-		if method != "thread/start" {
+		if b.behaviorThread != "" || method != "thread/start" {
 			return frame.Raw(), nil
 		}
 		id, hasID := frame.Member("id")
@@ -79,21 +92,22 @@ func (b *permissionExchange) forwardInput(source io.Reader, destination io.Write
 	})
 }
 
-func (b *permissionExchange) forwardOutput(source io.Reader, destination io.Writer) error {
-	var threadID string
-	readConfirmed := false
+func (b *legacyExchange) forwardOutput(source io.Reader, destination io.Writer) error {
+	threadID := b.behaviorThread
+	var confirmed int64
 	err := forwardLines(source, destination, func(frame rawjson.Value) ([]byte, error) {
 		if _, isRequest := frame.Member("method"); isRequest {
 			return frame.Raw(), nil
 		}
 		result, _ := frame.Member("result")
 		thread, _ := result.Member("thread")
-		if memberString(frame, "id") == readID {
+		if responseID := memberString(frame, "id"); strings.HasPrefix(responseID, readID) {
 			status, _ := thread.Member("status")
-			if readConfirmed || threadID == "" || memberString(thread, "id") != threadID || memberString(status, "type") != "idle" {
-				return nil, errors.New("expected one recorded idle Codex thread/read for the opened thread")
+			if confirmed >= b.reads.Load() || responseID != fmt.Sprint(readID, confirmed+1) ||
+				threadID == "" || memberString(thread, "id") != threadID || memberString(status, "type") != "idle" {
+				return nil, errors.New("expected recorded idle Codex thread/read for the opened thread")
 			}
-			readConfirmed = true
+			confirmed++
 			return nil, nil
 		}
 		id, hasID := frame.Member("id")
@@ -120,7 +134,7 @@ func (b *permissionExchange) forwardOutput(source io.Reader, destination io.Writ
 	if err == nil && threadID == "" {
 		return errors.New("missing Codex thread/start permission response")
 	}
-	if err == nil && !readConfirmed {
+	if err == nil && (confirmed == 0 || confirmed != b.reads.Load()) {
 		return errors.New("missing Codex thread/read response")
 	}
 	return err
