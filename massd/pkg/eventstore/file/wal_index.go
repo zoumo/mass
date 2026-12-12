@@ -174,6 +174,6 @@ func (x *walIndex) insert(position uint64, entry walEntry) error {
 	if _, err := x.file.WriteAt(raw[:indexBranchSize], indexOffset(-parent.ref)+indexLeafSize); err != nil {
 		return fmt.Errorf("write WAL index parent: %w", err)
 	}
-	x.cache[(-parent.ref)%indexCacheSize] = cachedBranch{parent.ref, parent.node}
+	x.cache[(-parent.ref)%indexCacheSize] = cachedBranch(parent)
 	return nil
 }
