@@ -2,15 +2,18 @@ package file
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/tidwall/wal"
@@ -89,8 +92,14 @@ func createSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, er
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
-	if err := checkUnboundWAL(binding); err != nil {
+	temps, err := unboundWALTemps(binding)
+	if err != nil {
 		return nil, err
+	}
+	for _, path := range temps {
+		if err := os.Remove(path); err != nil {
+			return nil, err
+		}
 	}
 	opts := walOptions(segmentSize)
 	log, err := wal.Open(binding, &opts)
@@ -106,27 +115,79 @@ func createSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, er
 	return newSessionWAL(binding, r, opts, log, walState{ids: make(map[string]walRef)}), nil
 }
 
-// Startup may ignore an unfinished binding only when it contains no history.
-func checkUnboundWAL(binding string) error {
+// unboundWALTemps identifies files left by an interrupted identity write.
+// The empty first segment must already exist when AtomicFile runs.
+func unboundWALTemps(binding string) ([]string, error) {
 	entries, err := os.ReadDir(binding)
-	if err != nil || len(entries) == 0 {
-		return err
-	}
-	if len(entries) != 1 || entries[0].Name() != firstWALSegment {
-		return errors.New("unbound WAL contains unknown data")
-	}
-	segment := filepath.Join(binding, firstWALSegment)
-	if err := fileio.CheckPath(segment, false); err != nil {
-		return err
-	}
-	info, err := entries[0].Info()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if info.Size() != 0 {
-		return errors.New("unbound WAL contains history")
+	var first bool
+	var temps []os.FileInfo
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("unexpected storage entry: %s", filepath.Join(binding, entry.Name()))
+		}
+		switch {
+		case entry.Name() == firstWALSegment:
+			if info.Size() != 0 {
+				return nil, errors.New("unbound WAL contains history")
+			}
+			first = true
+		case strings.HasPrefix(entry.Name(), ".write-") && entry.Name() != ".write-":
+			temps = append(temps, info)
+		default:
+			return nil, fmt.Errorf("unbound WAL contains unknown data: %s", entry.Name())
+		}
 	}
-	return nil
+	if len(temps) == 0 {
+		return nil, nil
+	}
+	if !first {
+		return nil, errors.New("unbound WAL has identity temporaries without a first segment")
+	}
+
+	dirName := filepath.Base(binding)
+	id := dirName
+	if encoded, ok := strings.CutPrefix(dirName, "id-"); ok {
+		decoded, err := base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("invalid unbound WAL directory %q: %w", dirName, err)
+		}
+		id = string(decoded)
+	}
+	if resource.ValidateSessionID(id) != nil || sessionWALDirName(id) != dirName {
+		return nil, fmt.Errorf("invalid unbound WAL directory %q", dirName)
+	}
+	sessionDir := filepath.Dir(filepath.Dir(binding))
+	expected, err := json.Marshal(identity{
+		Namespace: filepath.Base(filepath.Dir(sessionDir)),
+		Name:      filepath.Base(sessionDir),
+		SessionID: id,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, temp := range temps {
+		path := filepath.Join(binding, temp.Name())
+		if temp.Size() > int64(len(expected)) {
+			return nil, fmt.Errorf("unbound WAL contains unknown data: %s", path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		if !bytes.HasPrefix(expected, data) {
+			return nil, fmt.Errorf("unbound WAL contains unknown data: %s", path)
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
 }
 
 // openSessionWAL only opens an existing bound WAL. The Store's process-wide
