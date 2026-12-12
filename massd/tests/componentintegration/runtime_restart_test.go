@@ -93,7 +93,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			continue
 		case "config/read":
 			result = testpeer.CodexConfigReadResult()
-		case "thread/start", "thread/resume", "thread/read":
+		case "thread/start", "thread/resume":
 			if restarted && id == "failed" {
 				if err := conn.WriteJSON(object{"id": frame.ID, "error": object{"code": -32602, "message": "unknown thread"}}); err != nil {
 					t.Errorf("reject resume: %v", err)
