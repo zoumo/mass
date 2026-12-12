@@ -224,7 +224,7 @@ func requireAuthorityRejection(t *testing.T, st *Store, err error, id string, wa
 		page := readHistoryPage(t, st, id, store.HistoryQuery{})
 		t.Logf("open unexpectedly succeeded, history count=%d", len(page.Events))
 	}
-	require.False(t, st != nil, "open must reject unsupported history")
+	require.Nil(t, st, "open must reject unsupported history")
 	require.ErrorIs(t, err, wantErr)
 	require.ErrorContains(t, err, id)
 }
