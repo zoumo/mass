@@ -1,0 +1,21 @@
+massd/pkg/eventstore/file/flush_test.go
+  s_80bb91733f3606::t_47ba1c8c1d2065 110-225
+massd/pkg/eventstore/file/wal.go
+  s_80bb91733f3606::t_2df72f3d8c4ac2 304-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "68ad73eedfeda7dcd577d1559d079e0e66b3139a",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
