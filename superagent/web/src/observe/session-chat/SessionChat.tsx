@@ -317,9 +317,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       if (canSync() && verification.current.verified && !syncing) void syncHistory()
     }
     const current = demo ? demoSession(binding, receive, end)
-      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, () => {
+      : readOnly ? readOnlySession(binding, access === 'observe', receive, end, event => {
         if (client.current !== current) return
-        timeline.current.historyChanged()
+        setLive(timeline.current.historyChanged(event))
         requestSync()
       })
       : liveSession(binding, receive, end)
@@ -351,7 +351,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             const page = await current.history('asc', checkpoint)
             if (!canSync()) return
             if (!page.resumeAfter || (page.next && page.resumeAfter === checkpoint)) throw new Error('补读没有有效的游标')
-            if (page.events.length) setHistory(timeline.current.page(page.events))
+            if (page.events.length || timeline.current.hasPendingPreviewMatch()) setHistory(timeline.current.page(page.events))
             historyProgress.current = { resumeAfter: page.resumeAfter }
             setHistoryError('')
             more = page.next

@@ -10,6 +10,54 @@ const original = {
 const revision = { ...original, eventId: 'a2', payload: { messageId: 'reply', content: [] } }
 const following = { ...original, eventId: 'b', itemId: 'other', payload: { messageId: 'other' } }
 
+for (const mode of ['usual', 'page-first', 'clock-skew']) {
+  test(`Observe converges when the answer and notification race (${mode})`, () => {
+    for (const work of [undefined, { id: 'T1' }]) {
+      const history = new SessionHistory()
+      const answer = { ...original, work, time: '2026-12-13T10:00:00.000Z' }
+      const delta = { ...answer, type: 'agent.message_chunk', itemId: 'chunk', eventId: 'delta',
+        time: mode === 'clock-skew' ? '2026-12-13T10:00:00.001Z' : answer.time }
+      const visible = history.preview(delta)
+      if (mode === 'page-first') history.page([answer])
+      history.historyChanged()
+      const rows = history.page(mode === 'page-first' ? [] : [answer])
+      assert.deepEqual(conversationRows(mergeEvents(rows, visible), history.targets), [[answer, delta]])
+    }
+  })
+}
+
+test('Observe links repeated message IDs to the announced items and isolates other work', () => {
+  for (const work of [undefined, { id: 'T1' }]) {
+    const history = new SessionHistory()
+    const answer = { ...original, work }
+    const next = { ...answer, itemId: 'next', eventId: 'next' }
+    const first = { ...answer, type: 'agent.message_chunk', eventId: 'first', itemId: 'first' }
+    const second = { ...first, eventId: 'second', itemId: 'second' }
+    const other = { ...first, eventId: 'other', itemId: 'other', work: { id: 'T2' } }
+    history.preview(first)
+    history.preview(other)
+    history.historyChanged(answer)
+    const visible = history.preview(second)
+    const rows = history.page([answer, next])
+    assert.deepEqual(conversationRows(mergeEvents(rows, visible), history.targets), [[answer, first], [next], [other], [second]])
+    history.historyChanged(next)
+    assert.deepEqual(conversationRows(mergeEvents(rows, visible), history.targets), [[answer, first], [next, second], [other]])
+  }
+})
+
+test('A prompt separates unfinished previews even without work evidence', () => {
+  const history = new SessionHistory()
+  const delta = { ...original, type: 'agent.message_chunk', eventId: 'old', itemId: 'old' }
+  const prompt = { ...original, type: 'user.message', eventId: 'prompt', itemId: 'prompt' }
+  history.preview(delta)
+  history.historyChanged(prompt)
+  const current = { ...delta, eventId: 'new', itemId: 'new' }
+  const visible = history.preview(current)
+  history.historyChanged(original)
+  const rows = history.page([prompt, original])
+  assert.deepEqual(conversationRows(mergeEvents(rows, visible), history.targets), [[prompt], [original, current], [delta]])
+})
+
 test('Observe only associates the last 50 previews with incoming history and keeps revisions in place', () => {
   const history = new SessionHistory()
   const time = '2026-12-01T12:00:00Z'

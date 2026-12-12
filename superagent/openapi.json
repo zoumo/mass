@@ -4108,6 +4108,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "childWork": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -4130,6 +4133,9 @@
             "type": "boolean"
           },
           "type": {
+            "type": "string"
+          },
+          "workId": {
             "type": "string"
           }
         },
