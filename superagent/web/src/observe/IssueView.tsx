@@ -6,7 +6,7 @@ import { formatTime, eventStatusLabel, messageBody, sourceLabel, stateLabel, typ
 import ObjectWorkspace from './ObjectWorkspace'
 import { ObjectAvatar } from './ConversationCard'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
-import { observerHome, reportPath, reportHref, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
+import { observerHome, reportPath, reportHref, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
 import StructuredContent, { type StructuredBody } from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './issue.css'
@@ -49,6 +49,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 function MessageFacts({ row }: { row: Event }) {
   const internalEvent = useRecord<Detail>('internal-events/' + encodeURIComponent(row.eventId!))
   const message = useRecord<Detail>(row.messageId ? 'messages/' + encodeURIComponent(row.messageId) : '')
+  const { online } = useRefresh()
   const reason = internalEvent.data?.body
   return <>
     {internalEvent.error && <ReadError message={internalEvent.error} stale={!!internalEvent.data}/>}
@@ -63,7 +64,8 @@ function MessageFacts({ row }: { row: Event }) {
     </dl>
     {(internalEvent.loading && !internalEvent.data || row.messageId && message.loading && !message.data) && <p>正在读取详情…</p>}
     <div className="issue-links">
-      {row.messageId && <a href={viewHref('message',row.messageId, {threadId: message.data?.threadId || ''})}>查看此消息 →</a>}
+      {row.messageId && (message.data || !message.loading || !online) &&
+        <a href={viewHref('message', row.messageId, { threadId: message.data?.threadId || '' })}>查看此消息 →</a>}
       {row.returnedEventId && <a href={recordHref('internal-events',{ id: row.returnedEventId })}>查看原事件 →</a>}
       <a href={recordHref('internal-events',{ id: row.eventId! })}>事件记录 →</a>
     </div>

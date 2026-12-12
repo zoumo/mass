@@ -25,10 +25,25 @@ test('Issue, Ticket and Trigger workspaces preserve cross-view links and explici
   await expect(nav.getByRole('link', { name: 'Issue', exact: true })).toHaveAttribute('aria-current', 'page')
   await issue.getByRole('link', { name: '消息', exact: true }).click()
   const returned = issue.locator('li[data-kind="route_request"]')
-  await returned.locator('summary').click()
-  await expect(returned).toContainText('Observer return reason')
-  await expect(returned).toContainText('Session 已受理')
-  await returned.getByRole('link', { name: '查看此消息' }).click()
+  const messageRequested = Promise.withResolvers<void>()
+  const releaseMessage = Promise.withResolvers<void>()
+  await page.route('**/apis/core/v1/trigger-messages/*', async route => {
+    messageRequested.resolve()
+    await releaseMessage.promise
+    await route.continue()
+  }, { times: 1 })
+  const messageLink = returned.getByRole('link', { name: '查看此消息' })
+  try {
+    await returned.locator('summary').click()
+    await messageRequested.promise
+    await expect(returned).toContainText('Observer return reason')
+    await expect(returned).toContainText('Session 已受理')
+    await expect(messageLink).toHaveCount(0)
+  } finally {
+    releaseMessage.resolve()
+  }
+  await expect(messageLink).toHaveAttribute('href', /[?&]threadId=dws%3A/)
+  await messageLink.click()
   const message = page.getByRole('article', { name: '当前消息' })
   await message.getByText('查看全文', { exact: true }).click()
   await expect(message.getByTestId('message-body')).toHaveText('Original input observer-routing')
