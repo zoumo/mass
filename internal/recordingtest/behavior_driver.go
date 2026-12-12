@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -386,8 +387,9 @@ func (d *behaviorDriver) run() behaviorFacts {
 		}
 		d.answerBehaviorPermission(ref, observer, decision)
 	}
+	var progressEventID string
 	if needsProgress {
-		d.afterProgress(ref, observer, key == "session.interrupt-after-progress", second)
+		progressEventID = d.afterProgress(ref, observer, key == "session.interrupt-after-progress", second)
 	}
 	var history []events.SessionEvent
 	switch key {
@@ -406,8 +408,10 @@ func (d *behaviorDriver) run() behaviorFacts {
 		history = d.turn(ref, secondReply)
 		d.assertNoCommandMarker()
 	case "session.interrupt-after-progress":
-		history = d.wait(ref, func(session resource.Session, _ []events.SessionEvent) bool {
-			return session.Status.State == events.Idle
+		history = d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
+			return session.Status.State == events.Idle && slices.ContainsFunc(history, func(event events.SessionEvent) bool {
+				return event.EventID == progressEventID
+			})
 		})
 		if d.plan.Provider == "claude" {
 			// A later successful turn proves the interruption did not end the
@@ -668,7 +672,7 @@ func observePermissionTurnIdle(ctx context.Context, sessionID string, next func(
 	}
 }
 
-func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client.Subscription, interrupt bool, next string) {
+func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client.Subscription, interrupt bool, next string) string {
 	d.t.Helper()
 	for {
 		event, err := observer.Next(d.ctx)
@@ -688,7 +692,7 @@ func (d *behaviorDriver) afterProgress(ref resource.SessionRef, observer *client
 			} else {
 				d.send(ref, next)
 			}
-			return
+			return event.EventID
 		}
 	}
 }
