@@ -1,0 +1,22 @@
+massd/pkg/service/process_exit_test.go
+  s_f41c30025e13c3::t_b07402cb531c24 29-38,237,503,573,735,814,893,945,947-948
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07f94fba6d265913ec302e5653d919dbdf4e54b2",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b07402cb531c24": 11
+  }
+}
