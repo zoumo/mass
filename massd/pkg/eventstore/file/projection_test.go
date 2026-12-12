@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/wal"
 
@@ -151,7 +152,7 @@ func TestHistoryRevisionsPreservePositionAndWAL(t *testing.T) {
 	revision.Time = first.Time.Add(-time.Hour)
 	st, err := Open(dir, false)
 	require.NoError(t, err)
-	defer st.Close()
+	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	written, err := st.AppendLive(session, []events.SessionEvent{first, second, revision, first})
 	require.NoError(t, err)
 	require.Equal(t, map[string]struct{}{first.EventID: {}, second.EventID: {}, revision.EventID: {}}, written)
@@ -170,13 +171,14 @@ func TestHistoryRevisionsPreservePositionAndWAL(t *testing.T) {
 			if mode == "corrupt" {
 				db, err := projectionDB(filepath.Join(dir, "history.sqlite"), "rw", 1)
 				require.NoError(t, err)
+				t.Cleanup(func() { assert.NoError(t, db.Close()) })
 				_, err = db.ExecContext(t.Context(), `UPDATE event SET payload=x'00' WHERE position=1`)
 				require.NoError(t, err)
 				require.NoError(t, db.Close())
 			}
 			reader, err := Open(dir, mode == "read-only")
 			require.NoError(t, err)
-			defer reader.Close()
+			t.Cleanup(func() { assert.NoError(t, reader.Close()) })
 			awaitProjected(t, reader, session, revision.EventID)
 			page := readHistoryPage(t, reader, session, store.HistoryQuery{})
 			requireHistoryIDs(t, page, revision, second)

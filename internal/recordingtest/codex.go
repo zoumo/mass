@@ -641,8 +641,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		}
 	}
 	require.Equal(t, c.expectPermission, answered, "permission flow must be answered")
-	require.NoError(t, api.GetSession(h.ctx, ref, &session))
-	require.Equal(t, events.Idle, session.Status.State)
+	result.State = h.awaitSessionState(api, ref, events.Idle)
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["native_completion"] = "not_directly_observed"
 	}
@@ -658,7 +657,6 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 	if h.diagnostic != nil {
 		h.diagnostic.report.Boundaries["history_commit"] = "history_equals_relay"
 	}
-	result.State = session.Status.State
 	user, assistant := false, false
 	for _, event := range history.Events {
 		fact := factEvent{Kind: event.Type()}
@@ -750,13 +748,30 @@ func (h *harness) answerPendingInteraction(api *client.Client, ref resource.Sess
 	return errors.New("session requires an action but no recorded interaction is present")
 }
 
+func (h *harness) awaitSessionState(api *client.Client, ref resource.SessionRef, want events.SessionState) events.SessionState {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(h.ctx, 10*time.Second)
+	defer cancel()
+	for {
+		var session resource.Session
+		require.NoError(h.t, api.GetSession(ctx, ref, &session))
+		state := session.Status.State
+		if state == want {
+			return state
+		}
+		require.Contains(h.t, []events.SessionState{events.Unknown, events.Idle, events.Running, events.RequiresAction}, state)
+		select {
+		case <-ctx.Done():
+			h.t.Fatalf("session state still %q, want %q: %v", state, want, ctx.Err())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 func (h *harness) answerPermission(api *client.Client, ref resource.SessionRef, result *facts, answered *bool, request events.InteractionRequested, c flowCase) error {
 	h.t.Helper()
-	var session resource.Session
-	if err := api.GetSession(h.ctx, ref, &session); err != nil {
-		return err
-	}
-	return h.answerPermissionWithState(api, ref, result, answered, request, c, session.Status.State)
+	state := h.awaitSessionState(api, ref, events.RequiresAction)
+	return h.answerPermissionWithState(api, ref, result, answered, request, c, state)
 }
 
 func (h *harness) answerPermissionWithState(api *client.Client, ref resource.SessionRef, result *facts, answered *bool, request events.InteractionRequested, c flowCase, state events.SessionState) error {
