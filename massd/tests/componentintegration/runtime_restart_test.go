@@ -136,7 +136,8 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 			}
 			result["turn"] = turn
 			if peer.holdStart {
-				if !assert.NoError(t, conn.SetReadDeadline(time.Now().Add(6*time.Second))) {
+				if err := conn.SetReadDeadline(time.Now().Add(6 * time.Second)); err != nil {
+					t.Errorf("set read deadline while holding turn/start: %v", err)
 					return
 				}
 				pendingStart = object{"id": frame.ID, "result": result}
@@ -152,7 +153,12 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 						return
 					}
 				}
-				if !assert.NoError(t, conn.SetReadDeadline(time.Time{})) || !assert.NoError(t, conn.WriteJSON(pendingStart)) {
+				if err := conn.SetReadDeadline(time.Time{}); err != nil {
+					t.Errorf("clear read deadline: %v", err)
+					return
+				}
+				if err := conn.WriteJSON(pendingStart); err != nil {
+					t.Errorf("reply to held turn/start: %v", err)
 					return
 				}
 				pendingStart = nil
@@ -179,7 +185,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 	}
 }
 
-func openControlledSession(t *testing.T, ctx context.Context, peer *restartPeer) (*service.Service, resource.SessionRef) {
+func setupControlledRuntime(t *testing.T, peer *restartPeer) *service.Service {
 	t.Helper()
 	address, _ := peer.listen(t, "tcp", "127.0.0.1:0", false)
 	svc, _ := setup(t, nil)
@@ -187,7 +193,12 @@ func openControlledSession(t *testing.T, ctx context.Context, peer *restartPeer)
 		Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": "ws://" + address}},
 	}})
 	require.NoError(t, err)
-	_, err = svc.StartRuntime(ctx, "agent")
+	return svc
+}
+
+func openControlledSession(t *testing.T, ctx context.Context, svc *service.Service, peer *restartPeer) resource.SessionRef {
+	t.Helper()
+	_, err := svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
 	cwd := filepath.Join(peer.work, "held")
 	require.NoError(t, os.Mkdir(cwd, 0o700))
@@ -196,14 +207,15 @@ func openControlledSession(t *testing.T, ctx context.Context, peer *restartPeer)
 		Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: cwd}},
 	})
 	require.NoError(t, err)
-	return svc, resource.SessionRef{SessionID: session.Status.SessionID}
+	return resource.SessionRef{SessionID: session.Status.SessionID}
 }
 
 func TestPromptFrameLimitBeforeWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}}
-	svc, ref := openControlledSession(t, ctx, peer)
+	svc := setupControlledRuntime(t, peer)
+	ref := openControlledSession(t, ctx, svc, peer)
 	input := runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("x", 8<<20))}}
 	receipt, err := svc.SendPrompt(ctx, ref, input)
 	var problem *runtime.OperationError
@@ -237,7 +249,8 @@ func testCancelBeforeStartReply(t *testing.T, inactive bool) {
 	if inactive {
 		peer.releaseAfterIdle = make(chan struct{})
 	}
-	svc, ref := openControlledSession(t, ctx, peer)
+	svc := setupControlledRuntime(t, peer)
+	ref := openControlledSession(t, ctx, svc, peer)
 	sub, err := svc.SubscribeChatEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sub.Close()) })

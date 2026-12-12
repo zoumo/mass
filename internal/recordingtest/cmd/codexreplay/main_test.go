@@ -32,7 +32,9 @@ func TestLegacyThreadRead(t *testing.T) {
 			lines := strings.Split(native.String(), "\n")
 			require.Len(t, lines, 4)
 			require.JSONEq(t, `{"id":"mass-legacy-thread-read1","method":"thread/read","params":{"threadId":"opened","includeTurns":false}}`, lines[1])
-			require.Equal(t, turn, lines[2]+"\n")
+			if got := lines[2] + "\n"; got != turn {
+				t.Fatalf("forwarded turn/start = %q, want %q", got, turn)
+			}
 			err := exchange.forwardOutput(strings.NewReader(opened+test.response+reply), &client)
 			if test.name != "valid" {
 				require.ErrorContains(t, err, "thread/read")
@@ -59,5 +61,7 @@ func TestBehaviorReadsOncePerBinding(t *testing.T) {
 	require.NoError(t, exchange.forwardInput(strings.NewReader(start+settings+turn+resume+inject+turn), &native))
 	require.Equal(t, start+read+settings+turn+resume+inject+strings.Replace(read, "read1", "read2", 1)+turn, native.String())
 	require.NoError(t, exchange.forwardOutput(strings.NewReader(response+reply+strings.Replace(response, "read1", "read2", 1)), &client))
-	require.Equal(t, reply, client.String())
+	if got := client.String(); got != reply {
+		t.Fatalf("forwarded reply = %q, want %q", got, reply)
+	}
 }
