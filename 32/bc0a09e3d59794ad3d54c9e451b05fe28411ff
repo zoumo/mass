@@ -1,0 +1,25 @@
+superagent/web/src/observe/IssueView.tsx
+  s_f41c30025e13c3::t_6658d869637c45 9,52,67-68
+superagent/web/tests/workbench.spec.ts
+  s_f41c30025e13c3::t_e69959398aec00 28-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "32bc0a09e3d59794ad3d54c9e451b05fe28411ff",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6658d869637c45": 30,
+    "t_e69959398aec00": 30
+  }
+}
