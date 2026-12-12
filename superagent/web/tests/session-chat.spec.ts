@@ -5,7 +5,7 @@ import { expectMarkdown, markdownFixture, trackMarkdownImages } from './markdown
 const message = (sessionId: string, number: number) => ({
   namespace: 'fixture', sessionName: sessionId, sessionId, eventId: sessionId + '-' + number,
   time: '2026-12-01T12:00:00Z', type: 'user.message',
-  payload: { content: [{ type: 'text', text: sessionId + ' message ' + number }] },
+  itemId: `item-${number}`, payload: { messageId: `msg-${number}`, content: [{ type: 'text', text: sessionId + ' message ' + number }] },
 })
 
 const usage = (sessionId: string, number: number, payload: Record<string, unknown>) => ({
@@ -590,13 +590,13 @@ for (const visible of ['step heading', 'tool result'] as const) {
     const release = Promise.withResolvers<void>()
     const toolCall = (number: number, toolID: string, title: string) => ({
       ...message(id, number), type: 'agent.tool_call', payload: {
-        id: toolID, title, ...(toolID === 'visible-tool' && { rawInput: { query: 'input restored above the result' } }),
+        toolCallId: toolID, title, ...(toolID === 'visible-tool' && { rawInput: { query: 'input restored above the result' } }),
       },
     })
     const output = ['Visible tool result', ...Array(90).fill('A line within the result')].join('\n')
     const result = {
       ...message(id, 4), type: 'agent.tool_result',
-      payload: { id: 'visible-tool', title: 'Visible tool', content: [{ type: 'text', text: output }] },
+      payload: { toolCallId: 'visible-tool', title: 'Visible tool', content: [{ type: 'text', text: output }] },
     }
     await mockIssueBinding(page, id)
     await mockSessionStream(page)
@@ -718,7 +718,7 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   const sessionEvent = (number: number, type: string, itemId: string, payload: unknown) => ({
     ...message(sessionId, number), type, itemId, payload,
   })
-  const prompt = sessionEvent(1, 'user.message', 'prompt', { content: [textBlock(markdownFixture)] })
+  const prompt = sessionEvent(1, 'user.message', 'prompt', { messageId: 'prompt', content: [textBlock(markdownFixture)] })
   await page.route('**/apis/core/v1/issues/markdown', route => route.fulfill({
     json: { title: 'Markdown session', sessionBindingId: sessionId },
   }))
@@ -741,13 +741,13 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   const split = markdownFixture.indexOf('```ts') + 2
   const firstChunk = markdownFixture.slice(0, split)
   const secondChunk = markdownFixture.slice(split)
-  await send(sessionEvent(2, 'agent.message_chunk', 'reply', { content: [textBlock(firstChunk)] }))
+  await send(sessionEvent(2, 'agent.message_chunk', 'chunk-1', { messageId: 'reply', content: [textBlock(firstChunk)] }))
   const reply = page.locator('.sc-response').first()
   const rendered = reply.locator('.markdown-text').first()
   await expect(rendered.getByRole('heading', { name: 'Markdown fixture' })).toBeVisible()
   await expect(rendered.locator('pre code')).toHaveCount(0)
-  await send(sessionEvent(3, 'agent.message_chunk', 'different-reply', { content: [textBlock('A separate message.')] }))
-  const second = sessionEvent(4, 'agent.message_chunk', 'reply', { content: [textBlock(secondChunk)] })
+  await send(sessionEvent(3, 'agent.message_chunk', 'chunk-2', { messageId: 'different-reply', content: [textBlock('A separate message.')] }))
+  const second = sessionEvent(4, 'agent.message_chunk', 'chunk-3', { messageId: 'reply', content: [textBlock(secondChunk)] })
   await send(second)
   await send(second)
   await expectMarkdown(rendered)
@@ -761,7 +761,7 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   const final = markdownFixture.replace('const value = 1', 'const value = 2')
   const resourceText = '**Keep resource text literal**'
   const image = { type: 'image', mimeType: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }
-  const completed = sessionEvent(5, 'agent.message', 'reply', { content: [
+  const completed = sessionEvent(5, 'agent.message', 'reply-item', { messageId: 'reply', content: [
     textBlock(final), image,
     { type: 'resource', resource: { uri: 'file:///fixture.txt', text: resourceText } },
   ] })
@@ -776,7 +776,7 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   await expect(reply.locator('details').filter({ hasText: 'file:///fixture.txt' }).locator('pre')).toHaveText(resourceText)
 
   const rawInput = { argument: '**literal tool input**' }
-  const tool = sessionEvent(6, 'agent.tool_call', 'tool', { id: 'tool', title: 'Fixture tool', rawInput })
+  const tool = sessionEvent(6, 'agent.tool_call', 'tool', { toolCallId: 'native-tool', title: 'Fixture tool', rawInput })
   committed.push(tool)
   await send(tool)
   await page.locator('.sc-activity > summary').click()
@@ -790,9 +790,59 @@ test('Session chat renders message bodies, assembles a split fence, and keeps or
   await expect(chunks.first().locator('.sc-text')).toHaveJSProperty('textContent', firstChunk)
   await expect(chunks.last().locator('.sc-text')).toHaveJSProperty('textContent', secondChunk)
   await chunks.first().getByText('原始字段', { exact: false }).click()
-  await expect(chunks.first().locator('.sc-event-json pre')).toContainText('"itemId": "reply"')
+  await expect(chunks.first().locator('.sc-event-json pre')).toContainText('"itemId": "chunk-1"')
   expect(await page.evaluate(() => 'injected' in window)).toBe(false)
   expect(imageRequests).toEqual([])
+})
+
+test('Live tool revisions keep the original step open and approval answers use the interaction', async ({ page }) => {
+  const id = 'tool-revisions'
+  const toolCallId = 'native-read'
+  const call = {
+    ...message(id, 2), type: 'agent.tool_call',
+    payload: { toolCallId, title: 'Read draft', rawInput: { path: 'obsolete' } },
+  }
+  const updated = { ...call, eventId: 'updated', payload: { toolCallId, title: 'Read file' } }
+  const result = {
+    ...call, eventId: 'result', type: 'agent.tool_result',
+    payload: { toolCallId, status: 'completed', content: [{ type: 'text', text: 'Original result' }] },
+  }
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, [message(id, 1), call, result, message(id, 3)])
+  const send = await mockSessionStream(page)
+  const answers: unknown[] = []
+  await page.route(`**/session-bindings/${id}/chat`, route => {
+    answers.push(route.request().postDataJSON())
+    return route.fulfill({ json: { interaction: 'approval-ref', evidence: { sent: true } } })
+  })
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await page.locator('.sc-activity > summary').click()
+  await page.getByText('Read draft', { exact: true }).click()
+  const step = page.locator('.sc-step')
+  await expect(step).toContainText('obsolete')
+  await send(updated)
+  await send(call)
+  await send({ ...call, eventId: 'delta', type: 'agent.tool_call_chunk', itemId: 'chunk',
+    payload: { toolCallId, content: [{ type: 'text', text: 'Read progress' }] } })
+  await send({ ...result, eventId: 'updated-result', payload: { ...result.payload, content: [{ type: 'text', text: 'Final result' }] } })
+  await send({ ...message(id, 4), type: 'session.interaction_requested', itemId: undefined, payload: {
+    interaction: 'approval-ref', request: { kind: 'permission', title: 'Allow read?', toolCallId,
+      options: [{ optionId: 'once', name: 'Allow once', kind: 'allow', scope: 'once' }] },
+  } })
+  await expect(step).toHaveCount(1)
+  await expect(page.locator('.sc-turn').first().locator('.sc-step')).toContainText('Read file')
+  await expect(step.getByText(toolCallId)).toBeVisible()
+  await expect(step.getByText('Read progress')).toBeVisible()
+  await expect(step.getByText('Final result')).toBeVisible()
+  await expect(step).not.toContainText(/obsolete|Original result/)
+  await expect(page.locator('.sc-interaction').getByText(toolCallId)).toBeVisible()
+  await page.getByRole('button', { name: 'Allow once' }).click()
+  await expect.poll(() => answers).toEqual([{
+    action: 'answer', interaction: 'approval-ref', answer: { outcome: 'selected', optionId: 'once' },
+  }])
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expect(page.locator('.sc-event-card')).toHaveCount(6)
+  await expect(page.locator('[data-event-type="agent.tool_call"]')).toHaveAttribute('data-event-id', 'updated')
 })
 
 test('Session usage keeps context, turn, and totals independent', async ({ page }) => {

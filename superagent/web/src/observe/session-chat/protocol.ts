@@ -62,14 +62,59 @@ export const list = (value: unknown) => Array.isArray(value) ? value.map(record)
 const persistentTypes = new Set(['user.message', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result'])
 export const isPersistentEvent = (event: SessionEvent) => persistentTypes.has(event.type)
 
+function recordKey(event: SessionEvent) {
+  return isPersistentEvent(event) && event.itemId
+    ? JSON.stringify([event.sessionId, event.type, event.itemId])
+    : event.eventId
+}
+
 export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
-  return [...new Map([...history, ...live].map(event => [event.eventId, event])).values()]
+  const deliveries = new Set<string>()
+  const rows = new Map<string, SessionEvent>()
+  for (const event of [...history, ...live]) {
+    if (deliveries.has(event.eventId)) continue
+    deliveries.add(event.eventId)
+    rows.set(recordKey(event), event)
+  }
+  return [...rows.values()]
+}
+
+export class SessionHistory {
+  private rows = new Map<string, SessionEvent>()
+  private pending = new Map<string, SessionEvent>()
+  private deliveries = new Set<string>()
+
+  receive(event: SessionEvent) {
+    if (this.deliveries.has(event.eventId)) return
+    this.deliveries.add(event.eventId)
+    const key = recordKey(event)
+    if (!this.rows.has(key)) {
+      this.pending.set(key, event)
+      return
+    }
+    this.rows.set(key, event)
+    return [...this.rows.values()]
+  }
+
+  page(events: SessionEvent[], prepend = false) {
+    const rows = prepend ? new Map<string, SessionEvent>() : this.rows
+    for (const event of events) {
+      const key = recordKey(event)
+      if (this.rows.has(key) && (prepend || this.deliveries.has(event.eventId))) continue
+      this.deliveries.add(event.eventId)
+      rows.set(key, this.pending.get(key) ?? event)
+      this.pending.delete(key)
+    }
+    if (prepend) this.rows = new Map([...rows, ...this.rows])
+    return [...this.rows.values()]
+  }
 }
 
 export function conversationEventKey(event: SessionEvent) {
-  const family = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
-  const item = family === 'tool' ? text(event.payload.id) : event.itemId || text(event.payload.messageId)
-  return item ? JSON.stringify([family, item]) : event.eventId
+  const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
+  const id = kind === 'tool' ? text(event.payload.toolCallId)
+    : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
+  return id ? JSON.stringify([event.sessionId, kind, id]) : recordKey(event)
 }
 
 export function conversationRows(events: SessionEvent[]) {
@@ -89,7 +134,7 @@ export function conversationRows(events: SessionEvent[]) {
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
-type PreviewItem = { id: string; at: string; type: string; itemId?: string; text?: string; truncated?: boolean }
+type PreviewItem = { id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string; text?: string; truncated?: boolean }
 type PreviewFrame = { kind: 'connected' | 'heartbeat' | 'history_changed' } | { kind: 'preview'; event: PreviewItem }
 type HistoryOrder = 'asc' | 'desc'
 type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }
@@ -202,8 +247,9 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
     eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
     namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
     payload: item.type === 'session.state_update' ? { state: item.text }
-      : item.type === 'agent.tool_call' ? { toolName: item.text }
-      : { content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
+      : item.type === 'agent.tool_call' ? { toolCallId: item.toolCallId, toolName: item.text }
+      : { messageId: item.messageId, toolCallId: item.toolCallId,
+        content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
   })
   async function request(view: 'history' | 'live', history?: URLSearchParams) {
     const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
