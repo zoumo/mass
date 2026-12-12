@@ -388,10 +388,11 @@ func (s *RuntimeStopSuite) TestStopRetainsOverflowArrivingDuringDriverRelease() 
 }
 
 func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSettlement() {
+	const finalEventID = "01234567-89ab-4cde-8fab-0123456789ab"
 	var closed atomic.Bool
 	s.d.onClose = func(ctx context.Context) error {
 		closed.Store(true)
-		final, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: s.ref.SessionID, ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("final close fact")}}, s.d.Source)
+		final, err := events.NewEvent(events.EventBase{EventID: finalEventID, Namespace: "one", SessionName: "demo", SessionID: s.ref.SessionID, ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("final close fact")}}, s.d.Source)
 		if err != nil {
 			return err
 		}
@@ -405,9 +406,13 @@ func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSett
 	s.EqualValues("offline", r.Status.State)
 	s.True(closed.Load())
 	s.Zero(s.d.cancels.Load(), "close must not cancel original work")
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), finalEventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
+	s.Equal(finalEventID, page.Events[0].EventID)
 	s.Equal("final", page.Events[0].ItemID)
 }
 
@@ -427,6 +432,7 @@ func (h *unavailableFinalHistory) Append(id string, records []events.SessionEven
 }
 
 func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
+	const finalEventID = "01234567-89ab-4cde-8fab-0123456789ab"
 	fault := &unavailableFinalHistory{EventStore: s.history.EventStore, entered: make(chan struct{})}
 	fault.unavailable.Store(true)
 	s.history.EventStore = fault
@@ -435,7 +441,7 @@ func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 		if closed.Swap(true) {
 			return errors.New("confirmed native release was redispatched")
 		}
-		final, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("retained final fact")}}, s.d.Source)
+		final, err := events.NewEvent(events.EventBase{EventID: finalEventID, Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "final", Time: time.Now()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("retained final fact")}}, s.d.Source)
 		if err != nil {
 			return err
 		}
@@ -464,9 +470,13 @@ func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 	closedSession, err := s.svc.CloseSession(context.Background(), s.ref)
 	s.Require().NoError(err, "explicit close must settle storage without repeating native release")
 	s.EqualValues("offline", closedSession.Status.State)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), finalEventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
+	s.Equal(finalEventID, page.Events[0].EventID)
 	s.Equal("final", page.Events[0].ItemID)
 	s.EqualValues(1, s.d.closes.Load())
 }
@@ -542,8 +552,11 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	s.Require().NoError(s.svc.ReconcileDelivery(context.Background(), "agent"))
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().NoError(err)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(message.EventID, page.Events[0].EventID)
 	s.Equal(int32(1), s.d.stops.Load(), "confirmed Driver release must survive delivery settlement")
@@ -687,8 +700,11 @@ func (s *RuntimeStopSuite) TestStopCommitsClosedFactsBeforeDriverRelease() {
 	release()
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().NoError(err)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
+	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {
+		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		*page = result
+		return err
+	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(message.EventID, page.Events[0].EventID)
 }
