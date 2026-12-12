@@ -1,0 +1,32 @@
+harness/typespec/README.md
+  s_f41c30025e13c3::t_f40a9ccc718cf1 8-9
+harness/modules/eventstore/design.md
+  s_f41c30025e13c3::t_f40a9ccc718cf1 22-23,60-62,70
+harness/bindings/storage.md
+  s_f41c30025e13c3::t_f40a9ccc718cf1 12,27,33,35,37-41,45,53
+harness/modules/metastore/design.md
+  s_f41c30025e13c3::t_f40a9ccc718cf1 26
+  s_f41c30025e13c3::t_c021dbc7057f76 25
+harness/log.md
+  s_f41c30025e13c3::t_f40a9ccc718cf1 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ea934173c721e0dd4525741683a9b06dde70b60b",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c021dbc7057f76": 38,
+    "t_f40a9ccc718cf1": 38
+  }
+}
