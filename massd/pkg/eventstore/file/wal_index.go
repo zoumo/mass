@@ -5,13 +5,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"os"
 )
 
 const (
 	walIDSize       = 36 // Validated event IDs retain their original spelling.
-	indexLeafSize   = walIDSize + sha256.Size
-	indexBranchSize = 2 + 8 + 8
+	indexLeafData   = walIDSize + sha256.Size
+	indexBranchData = 2 + 8 + 8
+	indexLeafSize   = indexLeafData + 4
+	indexBranchSize = indexBranchData + 4
 	indexRecordSize = indexLeafSize + indexBranchSize
 	indexCacheSize  = 256
 )
@@ -29,6 +32,8 @@ type walIndex struct {
 	root  int64
 	cache [indexCacheSize]cachedBranch
 }
+
+var errDuplicateWALID = errors.New("duplicate event ID")
 
 type indexBranch struct {
 	bit   uint16
@@ -57,19 +62,37 @@ func indexOffset(position int64) int64 {
 	return (position - 1) * indexRecordSize
 }
 
+// Check each on-disk lookup node before using it to decide a duplicate
+// or a miss. WAL prefix validation still decides authority on rebuild.
+func (x *walIndex) readChecked(raw []byte, offset int64) error {
+	if _, err := x.file.ReadAt(raw, offset); err != nil {
+		return err
+	}
+	data := raw[:len(raw)-4]
+	if crc32.ChecksumIEEE(data) != binary.LittleEndian.Uint32(raw[len(data):]) {
+		return errWALIndexMismatch
+	}
+	return nil
+}
+
+func setIndexChecksum(raw []byte) {
+	data := raw[:len(raw)-4]
+	binary.LittleEndian.PutUint32(raw[len(data):], crc32.ChecksumIEEE(data))
+}
+
 func (x *walIndex) refAt(position uint64) (walEntry, error) {
 	var raw [indexLeafSize]byte
-	if _, err := x.file.ReadAt(raw[:], indexOffset(int64(position))); err != nil {
+	if err := x.readChecked(raw[:], indexOffset(int64(position))); err != nil {
 		return walEntry{}, fmt.Errorf("read WAL index leaf: %w", err)
 	}
-	return walEntry{string(raw[:walIDSize]), [sha256.Size]byte(raw[walIDSize:])}, nil
+	return walEntry{string(raw[:walIDSize]), [sha256.Size]byte(raw[walIDSize:indexLeafData])}, nil
 }
 
 func (x *walIndex) branch(ref int64) (indexBranch, error) {
 	cached := &x.cache[(-ref)%indexCacheSize]
 	if cached.ref != ref {
 		var raw [indexBranchSize]byte
-		if _, err := x.file.ReadAt(raw[:], indexOffset(-ref)+indexLeafSize); err != nil {
+		if err := x.readChecked(raw[:], indexOffset(-ref)+indexLeafSize); err != nil {
 			return indexBranch{}, fmt.Errorf("read WAL index branch: %w", err)
 		}
 		*cached = cachedBranch{ref, indexBranch{
@@ -84,6 +107,7 @@ func (b indexBranch) encode(raw []byte) {
 	binary.LittleEndian.PutUint16(raw[:2], b.bit)
 	binary.LittleEndian.PutUint64(raw[2:10], uint64(b.child[0]))
 	binary.LittleEndian.PutUint64(raw[10:18], uint64(b.child[1]))
+	setIndexChecksum(raw)
 }
 
 func idBit(id string, bit uint16) byte {
@@ -115,7 +139,8 @@ func (x *walIndex) insert(position uint64, entry walEntry) error {
 	leaf := int64(position)
 	var raw [indexRecordSize]byte
 	copy(raw[:walIDSize], entry.id)
-	copy(raw[walIDSize:indexLeafSize], entry.digest[:])
+	copy(raw[walIDSize:indexLeafData], entry.digest[:])
+	setIndexChecksum(raw[:indexLeafSize])
 	if x.root == 0 {
 		if _, err := x.file.WriteAt(raw[:], indexOffset(leaf)); err != nil {
 			return fmt.Errorf("write WAL index leaf: %w", err)
@@ -145,7 +170,7 @@ func (x *walIndex) insert(position uint64, entry walEntry) error {
 		return err
 	}
 	if old.id == entry.id {
-		return fmt.Errorf("%w: duplicate event ID %s", errWALCorrupt, entry.id)
+		return fmt.Errorf("%w %s", errDuplicateWALID, entry.id)
 	}
 	var bit uint16
 	for idBit(old.id, bit) == idBit(entry.id, bit) {

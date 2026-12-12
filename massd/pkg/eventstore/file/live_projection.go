@@ -204,14 +204,15 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild map[*histor
 // releaseRebuildWAL requires the Session lock. A live append or committed
 // read takes ownership of the shared handle and releases the rebuild slot.
 func releaseRebuildWAL(session *historySession, rebuild map[*historySession]struct{}) error {
+	var err error
 	if session.lastUse.IsZero() {
-		if err := session.log.close(); err != nil {
+		err = session.closeWAL()
+		if session.log != nil {
 			return err
 		}
-		session.log = nil
 	}
 	delete(rebuild, session)
-	return nil
+	return err
 }
 
 func (s *Store) commitProjection(session *historySession, generation, start uint64, rows []projectionRow) (int, error) {

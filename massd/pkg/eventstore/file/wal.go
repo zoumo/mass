@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/tidwall/wal"
 
@@ -72,15 +73,19 @@ type sessionWAL struct {
 	// batch. Do not keep a second in-memory copy of event bodies.
 	pending []walEntry
 
+	indexRetryAt  time.Time
+	indexRetryErr error
+
 	writeBatch func(*wal.Log, *wal.Batch) error
 	syncDir    func(string) error
 	syncLog    func(*wal.Log) error
+	closeLog   func(*wal.Log) error
 }
 
 func newSessionWAL(path string, r identity, opts wal.Options, log *wal.Log, index *walIndex, state walState) *sessionWAL {
 	return &sessionWAL{
 		path: path, id: r, opts: opts, log: log, index: index, state: state,
-		writeBatch: (*wal.Log).WriteBatch, syncDir: fileio.SyncDirectory, syncLog: (*wal.Log).Sync,
+		writeBatch: (*wal.Log).WriteBatch, syncDir: fileio.SyncDirectory, syncLog: (*wal.Log).Sync, closeLog: closeWALHandle,
 	}
 }
 
@@ -102,13 +107,16 @@ func (w *sessionWAL) appendBatch(records []events.SessionEvent, admit func([]wal
 	state := w.state
 	// A scratch write failed after the WAL write. Restore the index before
 	// classifying the retry, using only the previously confirmed prefix.
-	rebuilt := w.index == nil
+	rebuilt := w.index == nil && w.pending != nil
 	if rebuilt {
 		var err error
 		state, err = w.reopen()
 		if err != nil {
 			return walPosition{}, nil, unknownWAL(err)
 		}
+	}
+	if err := w.ensureIndex(); err != nil {
+		return walPosition{}, nil, err
 	}
 	prepared, err := w.prepare(records)
 	if err != nil {
@@ -162,7 +170,7 @@ func (w *sessionWAL) prepare(records []events.SessionEvent) ([]walRecord, error)
 			return nil, err
 		}
 		digest := sha256.Sum256(data)
-		ref, err := w.index.find(e.EventID)
+		ref, err := w.find(e.EventID)
 		if err != nil {
 			return nil, err
 		}
@@ -218,9 +226,7 @@ func (w *sessionWAL) write(state *walState, records []walRecord) error {
 	for _, rec := range records {
 		state.advance(rec.walEntry)
 		if err := w.index.insert(state.end, rec.walEntry); err != nil {
-			closeErr := w.index.file.Close()
-			w.index = nil
-			return errors.Join(err, closeErr)
+			return w.discardIndex(err)
 		}
 	}
 	state.tailBytes = tail
@@ -233,17 +239,16 @@ func unknownWAL(cause error) error {
 
 func (w *sessionWAL) reopen() (walState, error) {
 	if w.log != nil {
-		if err := closeWALHandle(w.log); err != nil {
+		err := w.closeLog(w.log)
+		if err == nil || errors.Is(err, wal.ErrCorrupt) {
+			w.log = nil
+		}
+		if err != nil {
 			return walState{}, fmt.Errorf("close uncertain WAL: %w", err)
 		}
-		w.log = nil
 	}
-	var onDisk identity
-	if err := fileio.ReadJSON(filepath.Join(w.path, walIdentityFile), &onDisk); err != nil {
+	if err := w.verifyIdentity(); err != nil {
 		return walState{}, err
-	}
-	if onDisk != w.id {
-		return walState{}, errors.New("event log identity changed")
 	}
 	log, index, state, err := openIndexedWAL(w.path, w.id, w.opts, w.state, w.pending)
 	if err != nil {
@@ -251,10 +256,79 @@ func (w *sessionWAL) reopen() (walState, error) {
 	}
 	oldIndex := w.index
 	w.log, w.index = log, index
+	w.indexRetryErr = nil
 	if oldIndex != nil {
 		return state, oldIndex.file.Close()
 	}
 	return state, nil
+}
+
+func (w *sessionWAL) verifyIdentity() error {
+	var onDisk identity
+	if err := fileio.ReadJSON(filepath.Join(w.path, walIdentityFile), &onDisk); err != nil {
+		return err
+	}
+	if onDisk != w.id {
+		return fmt.Errorf("%w: event log identity changed", errWALCorrupt)
+	}
+	return nil
+}
+
+var (
+	errWALIndex         = errors.New("WAL scratch index unavailable")
+	errWALIndexMismatch = errors.New("WAL scratch index content mismatch")
+)
+
+func (w *sessionWAL) discardIndex(cause error) error {
+	err := w.index.file.Close()
+	w.index = nil
+	return fmt.Errorf("%w: %w", errWALIndex, errors.Join(cause, err))
+}
+
+// Rebuild only the scratch index. Keep the healthy append handle and the
+// existing durability watermark. Pending writes must go through reopen.
+func (w *sessionWAL) ensureIndex() error {
+	if w.index != nil {
+		return nil
+	}
+	if w.indexRetryErr != nil && time.Now().Before(w.indexRetryAt) {
+		return w.indexRetryErr
+	}
+	if err := w.rebuildIndex(); err != nil {
+		if errors.Is(err, errWALCorrupt) {
+			w.bad = err
+			return err
+		}
+		w.indexRetryErr = fmt.Errorf("%w: rebuild: %w", errWALIndex, err)
+		w.indexRetryAt = time.Now().Add(projectRetry)
+		return w.indexRetryErr
+	}
+	w.indexRetryErr = nil
+	return nil
+}
+
+func (w *sessionWAL) rebuildIndex() error {
+	if err := w.verifyIdentity(); err != nil {
+		return err
+	}
+	index, state, err := buildWALIndex(w.path, w.id, w.state, nil)
+	if err != nil {
+		return err
+	}
+	// A zero-length confirmed prefix also has to be exact when rebuilding.
+	if state.end != w.state.end {
+		return errors.Join(fmt.Errorf("%w: WAL end changed during index rebuild", errWALCorrupt), index.file.Close())
+	}
+	w.index = index
+	return nil
+}
+
+func (w *sessionWAL) find(eventID string) (walRef, error) {
+	ref, err := w.index.find(eventID)
+	if err != nil {
+		return walRef{}, w.discardIndex(err)
+	}
+	return ref, nil
 }
 
 func (w *sessionWAL) usable() error {
@@ -285,7 +359,10 @@ func (w *sessionWAL) indexOf(eventID string) (uint64, error) {
 	if err := w.usable(); err != nil {
 		return 0, err
 	}
-	ref, err := w.index.find(eventID)
+	if err := w.ensureIndex(); err != nil {
+		return 0, err
+	}
+	ref, err := w.find(eventID)
 	return ref.index, err
 }
 
@@ -319,24 +396,46 @@ func (w *sessionWAL) read(index uint64) (events.SessionEvent, []byte, error) {
 	if w.log == nil {
 		return events.SessionEvent{}, nil, unknownWAL(errors.New("WAL handle unavailable after failed reopen"))
 	}
+	if err := w.ensureIndex(); err != nil {
+		return events.SessionEvent{}, nil, err
+	}
 	data, err := w.log.Read(index)
-	if err == nil {
-		var e events.SessionEvent
-		e, err = decodeWALEvent(w.id, data)
-		if err == nil {
-			var entry walEntry
-			entry, err = w.index.refAt(index)
-			if err == nil && entry == (walEntry{e.EventID, sha256.Sum256(data)}) {
-				return e, data, nil
+	if err != nil {
+		// ErrNotFound in the confirmed range is corruption.
+		return events.SessionEvent{}, nil, w.markBad(index, err)
+	}
+	e, err := decodeWALEvent(w.id, data)
+	if err != nil {
+		return events.SessionEvent{}, nil, w.markBad(index, err)
+	}
+	entry, err := w.index.refAt(index)
+	if err != nil {
+		return events.SessionEvent{}, nil, w.discardIndex(err)
+	}
+	expected := walEntry{e.EventID, sha256.Sum256(data)}
+	if entry != expected {
+		// A disagreement alone cannot tell us which file is damaged.
+		cause := w.discardIndex(fmt.Errorf("%w at position %d", errWALIndexMismatch, index))
+		if err := w.ensureIndex(); err != nil {
+			if errors.Is(err, errWALCorrupt) {
+				return events.SessionEvent{}, nil, err
 			}
-			if err == nil {
-				err = errors.New("record does not match its confirmed ID or content")
-			}
+			return events.SessionEvent{}, nil, errors.Join(cause, err)
+		}
+		entry, err = w.index.refAt(index)
+		if err != nil {
+			return events.SessionEvent{}, nil, errors.Join(cause, w.discardIndex(err))
+		}
+		if entry != expected {
+			return events.SessionEvent{}, nil, w.markBad(index, errors.New("record differs from verified WAL prefix"))
 		}
 	}
-	// ErrNotFound in the confirmed range is corruption, not end of log.
+	return e, data, nil
+}
+
+func (w *sessionWAL) markBad(index uint64, err error) error {
 	w.bad = fmt.Errorf("%w: confirmed WAL index %d: %w", errWALCorrupt, index, err)
-	return events.SessionEvent{}, nil, w.bad
+	return w.bad
 }
 
 func (w *sessionWAL) close() error {
@@ -347,8 +446,11 @@ func (w *sessionWAL) close() error {
 	}
 	result := w.usable()
 	if w.log != nil {
-		if err := closeWALHandle(w.log); err != nil {
-			return errors.Join(result, err)
+		err := w.closeLog(w.log)
+		result = errors.Join(result, err)
+		// tidwall reports ErrCorrupt after it has released the file.
+		if err != nil && !errors.Is(err, wal.ErrCorrupt) {
+			return result
 		}
 		w.log = nil
 	}
@@ -363,7 +465,7 @@ func (w *sessionWAL) close() error {
 // Rotation closes the previous tail before creating the next one. On a
 // failed create v1.2.1 leaves no tail handle, so Close reports os.ErrInvalid.
 func closeWALHandle(log *wal.Log) error {
-	if err := log.Close(); !errors.Is(err, os.ErrInvalid) && !errors.Is(err, os.ErrClosed) {
+	if err := log.Close(); !errors.Is(err, os.ErrInvalid) && !errors.Is(err, os.ErrClosed) && !errors.Is(err, wal.ErrClosed) {
 		return err
 	}
 	return nil
