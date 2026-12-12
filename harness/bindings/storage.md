@@ -9,7 +9,7 @@ sources:
     title: 两条独立持久化路径
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-12T19:18:24+08:00"
+  at: "2026-12-13T04:12:00+08:00"
 ---
 
 # 持久化承载
@@ -44,12 +44,12 @@ SQLite 后端正常打开要求权威标记与数据库均为格式 4，并校�
 
 每个 Session ID 的权威日志位于 `<data>/sessions/<namespace>/<name>/eventlogs/<Session ID 目录名>/`。标准小写连字符 UUID 原样作为目录名，其他 ID 使用 `id-` 加无填充 Base64URL。目录内的 `identity.json` 保存原始身份，20 位十进制段文件名表示该段的起始序号。两者直接同层。WAL 段只追加完整 SessionEvent，轮转发生在完整记录之后。打开和恢复时校验目录与原始身份，同名但不同 ID 的 Session 分别拥有自己的日志。旧 `events.jsonl` 和嵌套 WAL 布局明确拒绝，保留原文件。Driver 的私有原生恢复材料独立保存。
 
-SQLite 查询副本保存完整事件和已验证的文件消费位置，两者在同一事务中提交。历史游标须能在重建后定位同一有效位置；不可绑定易变的数据库行号。查询视图公开的 syncedEventId 是该 Session 最后一个持久可读的事件身份。追加与增量同步失败、重建和只读打开的保证见 [EventStore](../modules/eventstore/design.md#打开重建与只读)，业务发布见[会话历史](../modules/service/history.md#提交与发布)。
+SQLite 的 `event` 表以 `(session_id, type, item_id)` 唯一定位条目，`position` 固定为首次出现的 WAL 位置，`latest_position` 标识当前完整事件的 WAL 位置。`sync_progress` 保存已消费的 WAL 位置和对应 eventId，与条目更新在同一事务提交。历史游标使用稳定位置，重建后仍然有效。追加与增量同步失败、重建和只读打开的保证见 [EventStore](../modules/eventstore/design.md#打开重建与只读)，业务发布见[会话历史](../modules/service/history.md#提交与发布)。
 
 编码失败须报错，不静默丢字段，不额外限制容量或隐式转换格式。除启动状态校正外，存储不自动迁移数据。
 
 ## 尚待细化的协议
 
-文件持久屏障与掉电强度、半写恢复、事件等价比较、增量投影校验、游标期限、后端迁移与跨模块删除结算仍待确认。
+文件持久屏障与掉电强度、半写恢复、增量投影校验、游标期限、后端迁移与跨模块删除结算仍待确认。
 
 [^split-direction]: 元数据采用可选权威后端，事件文件始终权威。

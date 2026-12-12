@@ -25,6 +25,7 @@ type projectionRow struct {
 	position uint64
 	id       string
 	kind     string
+	item     string
 	payload  []byte
 }
 
@@ -218,7 +219,7 @@ func (s *Store) readProjectionBatch(session *historySession, rebuild *projection
 		if len(rows) > 0 && size+len(raw) > projectBatchBytes {
 			break
 		}
-		rows = append(rows, projectionRow{position: position, id: event.EventID, kind: event.Type(), payload: raw})
+		rows = append(rows, projectionRow{position: position, id: event.EventID, kind: event.Type(), item: event.ItemID, payload: raw})
 		size += len(raw)
 	}
 	return start, session.generation, rows, nil
@@ -286,7 +287,10 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 		return 0, fmt.Errorf("%w: unexpected projection triggers", errProjectionMismatch)
 	}
 	for _, row := range rows {
-		if _, err := tx.ExecContext(ctx, "INSERT INTO event VALUES(?,?,?,?,?)", id, row.position, row.id, row.kind, row.payload); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO event VALUES(?,?,?,?,?,?,?)
+			ON CONFLICT(session_id,type,item_id) DO UPDATE SET
+			event_id=excluded.event_id,payload=excluded.payload,latest_position=excluded.latest_position`,
+			id, row.position, row.id, row.kind, row.item, row.payload, row.position); err != nil {
 			return 0, err
 		}
 	}
@@ -311,11 +315,16 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 }
 
 func verifyProjectedBatch(ctx context.Context, tx *sql.Tx, id string, rows []projectionRow) error {
+	type key struct{ kind, item string }
+	latest := make(map[key]projectionRow)
 	for _, row := range rows {
+		latest[key{row.kind, row.item}] = row
+	}
+	for _, row := range latest {
 		var matches int
 		if err := tx.QueryRowContext(ctx,
-			"SELECT count(*) FROM event WHERE session_id=? AND position=? AND event_id=? AND type=? AND payload=?",
-			id, row.position, row.id, row.kind, row.payload).Scan(&matches); err != nil {
+			"SELECT count(*) FROM event WHERE session_id=? AND latest_position=? AND event_id=? AND type=? AND item_id=? AND payload=?",
+			id, row.position, row.id, row.kind, row.item, row.payload).Scan(&matches); err != nil {
 			return err
 		}
 		if matches != 1 {

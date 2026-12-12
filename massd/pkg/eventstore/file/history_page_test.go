@@ -192,7 +192,7 @@ func historyFact(t *testing.T, session string, id int, payload events.Payload) e
 	t.Helper()
 	fact, err := events.NewEvent(events.EventBase{
 		EventID: fmt.Sprintf("00000000-0000-4000-8000-%012d", id), Namespace: "default", SessionName: session,
-		SessionID: session, Time: time.Unix(100, 0).UTC(), ItemID: "history",
+		SessionID: session, Time: time.Unix(100, 0).UTC(), ItemID: fmt.Sprintf("history-%d", id),
 	}, payload, events.NewSource())
 	require.NoError(t, err)
 	return fact
@@ -210,7 +210,7 @@ func TestHistorySnapshotCapacityAndAppend(t *testing.T) {
 	event := func(session, text string) events.SessionEvent {
 		e, err := events.NewEvent(events.EventBase{
 			EventID: uuid.NewString(), Namespace: "default", SessionName: session,
-			SessionID: session, Time: time.Now().UTC(), ItemID: "message",
+			SessionID: session, Time: time.Now().UTC(), ItemID: uuid.NewString(),
 		}, events.AgentMessage{MessageID: "message", Content: []events.ContentBlock{events.Text(text)}}, events.NewSource())
 		require.NoError(t, err)
 		return e

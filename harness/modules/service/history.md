@@ -5,7 +5,7 @@ description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
   by: codex/gpt-6
-  at: 2026-12-09T02:39:53+08:00
+  at: 2026-12-13T04:12:00+08:00
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -38,7 +38,7 @@ Service 在共享读取循环之外按 Session 串行协调：
 2. 持久事件通过 [EventStore 的实时追加入口](../eventstore/design.md#追加查询与同步进度)按序写入 WAL，临时通知不进入历史。
 3. 整批写入成功后，只对回执中新写入的事实及其有序后继调用该 Session 的 Broadcast.publish(event)。此时后台刷盘和 SQLite 投影都可以尚未完成。Broadcast 负责实时分发。
 
-同一工具调用与结果共享 itemId，但有独立 eventId，不能覆盖历史。历史按持久追加顺序读取；Broadcast 按 Service 的 publish 顺序实时分发。两者不构成跨模块事务，历史可已提交但由于关闭或故障而未发布，发布也不能证明外部已经读取。
+同一工具调用与结果可以共享 itemId，类型不同，各自保留。Broadcast 按序发布每次新交付，包括同一条目的后续版本。历史与发布不构成跨模块事务，历史可已提交但由于关闭或故障而未发布，发布也不能证明外部已经读取。
 
 追加失败或结果未知时，Service 保留原事件及 UUID，按原 ID 重试。后序事件不能越过同一 Session 未结算的写入。刷盘失败时保持已落盘的水位，Service 不把已经广播的事件当作持久化成功。若实时分发出错，Service 按 [Handler 失败规则](../events/design.md#handler-加入顺序与-required)结算，保留原交付记录。
 
@@ -54,7 +54,7 @@ Service 在共享读取循环之外按 Session 串行协调：
 
 `SessionService.listHistoryEvents` 与 `EventStore.list` 共用 [HistoryQuery 和 HistoryPage](../../shared/history-models.tsp)。Service 按名称或 ID 解析同一个 Session，再传递查询。
 
-`types` 精确匹配任一给定类型。省略表示全部类型，空数组无效。实时类型没有持久记录。查询先过滤，再按持久追加顺序分页，不按时间或 `eventId` 排序。`limit` 默认 100。实现容量不足时明确报错。
+`types` 精确匹配任一给定类型。省略表示全部类型，空数组无效。实时类型没有持久记录。查询先过滤，再按条目首次追加顺序分页，每个条目返回当前快照中最新的完整事件。`limit` 默认 100。实现容量不足时明确报错。
 
 `after` 是沿所选方向的排他边界。`next` 仅在本次快照中沿同方向还有匹配项时返回。`syncedEventId` 来自同一快照，表示全 Session 的同步进度，不受过滤影响。
 
@@ -65,13 +65,13 @@ Service 在共享读取循环之外按 Session 串行协调：
 | `desc` 续页 | 从 `after` 之前继续往旧读 | 省略 |
 | 显式 `asc` | 从旧到新 | 有 `next` 时定位到本页最后一条，否则定位到同一快照的已提交末尾 |
 
-`resumeAfter` 是正向游标，可用于 `asc` 补读。快照无记录时，游标定位到第一条之前。显式 `asc` 即使没有返回事件，也提供可继续使用的 `resumeAfter`。
+`resumeAfter` 是正向游标，可用于 `asc` 补读新条目。快照无记录时，游标定位到第一条之前。显式 `asc` 即使没有返回事件，也提供可继续使用的 `resumeAfter`。`next` 和 `resumeAfter` 都不会补发已越过位置的修订。客户端需要刷新这些条目时重新读取相应范围。
 
 每次调用读取独立快照。后续追加可在下一次读取出现。游标不透明，绑定 Session、方向和规范化过滤条件，不绑定 `limit`。类型集合忽略重复和次序。已有正向游标仍可用于正向查询。无效或不匹配的游标明确报错，不会从头读取。有效游标在查询索引重建后继续可用。
 
 ## 同步进度与实时状态
 
-[EventStore 同步进度](../eventstore/design.md#追加查询与同步进度)区分持久可读的事件与内部文件消费位置。判断某个上游目标事件是否已同步，要核对事件确实存在；空页、预览和 eventId 大小都不能证明已经追平。
+[EventStore 同步进度](../eventstore/design.md#追加查询与同步进度)取自已投影的 WAL 前缀末尾，可能指向历史页中间的条目。旧版本可能已被替换，空页、预览和 eventId 大小都不能证明已经追平。
 
 Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 MetaStore；它不进入 EventStore。状态写入须验证资源版本、当前运行身份及关闭栅栏。状态可落后于通知并可能无法追上；生命周期必需的元数据写入仍由 Service 同步协调。
 

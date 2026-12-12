@@ -380,6 +380,7 @@ func TestClientSessionLifecycleAndHistory(t *testing.T) {
 
 	nextEvent := event
 	nextEvent.EventID = uuid.NewString()
+	nextEvent.ItemID = "next"
 	_, err = st.Events.Append(created.Status.SessionID, []events.SessionEvent{nextEvent})
 	require.NoError(t, err)
 	catchUp := awaitHistory(idRef, store.HistoryQuery{
