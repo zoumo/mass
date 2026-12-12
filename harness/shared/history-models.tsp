@@ -3,7 +3,7 @@ import "../modules/runtime/session-events.tsp";
 namespace MASS.Design;
 
 model HistorySyncProgress {
-  /** 按持久追加顺序最后同步且可读取的 eventId；尚无事件时为 null。
+  /** 已同步 WAL 前缀末尾的 eventId，尚无事件时为 null。
    * ID 不表示大小或顺序，也不代表已追平上游。 */
   syncedEventId: string | null;
 }
@@ -15,7 +15,7 @@ model HistoryQuery {
   @minItems(1)
   types?: SessionEventType[];
 
-  /** 持久追加顺序。asc 从旧到新，desc 从新到旧。
+  /** 按条目首次追加顺序。asc 从旧到新，desc 从新到旧。
    * 省略时按正向查询，且不返回 resumeAfter。 */
   order?: "asc" | "desc";
 
@@ -29,13 +29,14 @@ model HistoryQuery {
 }
 
 model HistoryPage {
+  /** 每个 (sessionId, type, itemId) 的最新完整投影。修订不移动条目。 */
   events: SessionEvent[];
 
   /** 本次读取视图沿同方向还有匹配事件时提供。
    * 续页保持 Session、过滤条件和方向不变。 */
   next?: HistoryCursor;
 
-  /** 正向补读游标。用于同一 Session 和过滤条件的 asc 查询。
+  /** 正向补读游标。用于同一 Session 和过滤条件的 asc 查询，不补发已越过位置的修订。
    * 倒序首屏定位到同一快照的已提交末尾，倒序续页省略。
    * 显式 asc 且存在 next 时定位到本页末尾，否则定位到快照的已提交末尾。
    * 空历史定位到第一条之前。省略 order 时不返回。 */

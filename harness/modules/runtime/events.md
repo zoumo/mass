@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-01T02:00:01+08:00"
+  at: "2026-12-13T04:12:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -64,9 +64,9 @@ Runtime 的交付缓冲和 Service 的分会话路由队列都必须有界；不
 
 EventStore 对同一 sessionId/eventId 的相同事件执行写入幂等，不重复追加；这是应用内同一事件的写入重试保证，不是原生事件去重。重启后读取已持久保存的事件时原样保留文件中的 UUID；若仍需重试一个未确定结果的事件，必须保留该事件及原 UUID，不能仅凭原生通知重新生成后声称是同一次重试。显式 load 首版只允许新空目标，拒绝重复导入和部分自动重试，不承诺跨回放稳定 UUID；本次不引入原生映射去重算法。
 
-EventStore 按成功持久追加顺序读取，同一批按输入顺序追加。Service 串行协调同一 Session 的追加责任，保证输入顺序符合已接纳的源事件顺序；Store 无法仅凭 eventId 推断遗漏或乱序。已存在的相同事件不重复追加，也不移动其位置。
+Service 串行协调同一 Session 的追加责任，保证输入顺序符合已接纳的源事件顺序。EventStore 按输入顺序追加 WAL，按[条目首次出现的顺序](../eventstore/design.md#追加查询与同步进度)读取最新完整投影。
 
-EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 syncedEventId，尚无历史时为 null。ID 不可比较大小，不能计算差值或据此推断已追平；需要判断某个目标是否同步时必须核对该事件是否存在。分页游标独立于 eventId，不能互相代用。
+EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 syncedEventId，尚无历史时为 null。ID 不可比较大小，不能计算差值或据此推断已追平。分页游标独立于 eventId，不能互相代用。
 
 ## MASS 信封与持久化
 

@@ -26,13 +26,14 @@ interface EventStore {
   /** 结算该 Session 调用时已写入的 WAL 前缀。SQLite 继续独立追赶。 */
   flushHistory(sessionId: string): void | OperationError;
 
-  /** 按 query.order 读取持久追加顺序的正向或倒序页，以不透明游标分页。
+  /** 按 query.order 正向或倒序读取条目首次出现的位置，以不透明游标分页。
+   * 每个 (sessionId, type, itemId) 只返回已投影的最新完整事件。
    * syncedEventId 和 resumeAfter 与事件页来自同一快照。
    * syncedEventId 不是排序键或分页位置，空页不表示已追平实时数据。
    * 按 query.types 过滤 SessionEvent.type，不改变全会话同步进度。
    * 查询只包含同一快照已投影的持久前缀。 */
   list(sessionId: string, query?: HistoryQuery): HistoryPage | OperationError;
 
-  /** 返回 SQLite 查询视图中最后一个已落盘且可读取的 eventId，尚无事件时为 null。 */
+  /** 返回 SQLite 已消费的 WAL 前缀末尾的 eventId，尚无投影时为 null。 */
   getSyncProgress(sessionId: string): HistorySyncProgress | OperationError;
 }

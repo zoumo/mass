@@ -123,7 +123,9 @@ func TestProjectionSettlesCommitWithUnknownReply(t *testing.T) {
 
 	one := historyFact(t, "ordered", 1, historyMessage())
 	two := historyFact(t, "ordered", 2, historyMessage())
-	appendFacts(t, st, "ordered", one)
+	revision := historyFact(t, "ordered", 3, historyMessage())
+	revision.ItemID = one.ItemID
+	appendFacts(t, st, "ordered", one, revision)
 	select {
 	case <-firstCommit:
 	case <-time.After(5 * time.Second):
@@ -133,7 +135,70 @@ func TestProjectionSettlesCommitWithUnknownReply(t *testing.T) {
 	requireHistoryIDs(t, readHistoryPage(t, st, "ordered", store.HistoryQuery{}))
 	close(proceed)
 	awaitProjected(t, st, "ordered", two.EventID)
-	requireHistoryIDs(t, readHistoryPage(t, st, "ordered", store.HistoryQuery{}), one, two)
+	requireHistoryIDs(t, readHistoryPage(t, st, "ordered", store.HistoryQuery{}), revision, two)
+}
+
+func TestHistoryRevisionsPreservePositionAndWAL(t *testing.T) {
+	const session = "revisions"
+	dir := t.TempDir()
+	first := historyFact(t, session, 1, historyMessage())
+	first.Meta = map[string]any{"old": true}
+	second := historyFact(t, session, 2, historyMessage())
+	revision := historyFact(t, session, 3, events.AgentMessage{
+		MessageID: "history", Content: []events.ContentBlock{events.Text("replacement")},
+	})
+	revision.ItemID = first.ItemID
+	revision.Time = first.Time.Add(-time.Hour)
+	st, err := Open(dir, false)
+	require.NoError(t, err)
+	defer st.Close()
+	written, err := st.AppendLive(session, []events.SessionEvent{first, second, revision, first})
+	require.NoError(t, err)
+	require.Equal(t, map[string]struct{}{first.EventID: {}, second.EventID: {}, revision.EventID: {}}, written)
+	require.NoError(t, st.FlushHistory(session))
+	awaitProjected(t, st, session, revision.EventID)
+	front := readHistoryPage(t, st, session, store.HistoryQuery{Order: store.HistoryOrderAsc, Limit: 1})
+	requireHistoryIDs(t, front, revision)
+	require.Equal(t, revision.Payload(), front.Events[0].Payload())
+	require.Equal(t, revision.Time, front.Events[0].Time)
+	require.Empty(t, front.Events[0].Meta)
+	require.NotEmpty(t, front.Next)
+	require.NoError(t, st.Close())
+
+	for _, mode := range []string{"read-only", "restart", "corrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "corrupt" {
+				db, err := projectionDB(filepath.Join(dir, "history.sqlite"), "rw", 1)
+				require.NoError(t, err)
+				_, err = db.ExecContext(t.Context(), `UPDATE event SET payload=x'00' WHERE position=1`)
+				require.NoError(t, err)
+				require.NoError(t, db.Close())
+			}
+			reader, err := Open(dir, mode == "read-only")
+			require.NoError(t, err)
+			defer reader.Close()
+			awaitProjected(t, reader, session, revision.EventID)
+			page := readHistoryPage(t, reader, session, store.HistoryQuery{})
+			requireHistoryIDs(t, page, revision, second)
+			require.Equal(t, &revision.EventID, page.SyncedEventID)
+			requireHistoryIDs(t, readHistoryPage(t, reader, session, store.HistoryQuery{After: front.Next}), second)
+			if mode == "read-only" {
+				return
+			}
+			progress, err := reader.Append(session, []events.SessionEvent{first})
+			require.NoError(t, err)
+			require.Equal(t, &revision.EventID, progress)
+			conflict := revision
+			conflict.EventID = first.EventID
+			_, err = reader.Append(session, []events.SessionEvent{conflict})
+			require.ErrorContains(t, err, "conflict")
+			for index, want := range []events.SessionEvent{first, second, revision} {
+				got, err := reader.ReadCommitted(session, uint64(index+1))
+				require.NoError(t, err)
+				require.Equal(t, want.EventID, got.EventID)
+			}
+		})
+	}
 }
 
 func TestProjectionFreezeAndOrderedRecovery(t *testing.T) {

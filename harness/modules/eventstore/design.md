@@ -3,6 +3,9 @@ type: Module Design
 title: EventStore 模块设计
 description: 独立管理 Session 事件，文件日志权威，SQLite 提供可重建的完整查询副本。
 status: stable
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-13T04:12:00+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认 EventStore 仍然文件权威、SQL 可重建，并与 MetaStore 分开管理
@@ -27,11 +30,11 @@ WAL 段与原始身份文件保存在同一个 Session ID 目录。目录复用�
 
 EventStore 按全局 sessionId 提供追加、查询和同步进度。append 与 appendLive 接受非空批次，单条写入使用长度为 1 的批次。同一批次不得混入其他 Session 的记录。
 
-EventStore 直接保存 SessionEvent，不增加历史记录包装或私有证据字段。eventId 由 Runtime adapter 在创建统一事件时生成一次 UUID；Store 不重写 eventId/time。同一 sessionId/eventId 的相同事件可幂等重试，不重复追加、不改变原位置；同一 ID 对应不同内容则报错。事件 ID 仅用于唯一标识，不承担排序、计数或分页职责。不同 UUID 即使原生 ID 或内容相同，也不合并；同一 UUID 的写入幂等不等于原生事实去重，后者当前不提供。准确事件等价比较仍需细化，恢复私有材料由 Runtime 管理。
+WAL 直接保存 SessionEvent，保留原 eventId 和 time。每个新 eventId 按输入顺序追加。同一 Session 内重试已有 eventId 时，序列化后的完整事件必须与原记录一致，否则报冲突。原样重试不追加、不再次投影，也不会使历史回退到旧版本。
 
-历史按持久追加顺序读取，批内按输入顺序追加；Service 串行协调同一 Session 的追加，使输入保持源事件顺序。Store 不能通过 eventId 大小或时间推断事件缺口，也不承诺自动重排迟到事件。
+SQLite 按 `(sessionId, type, itemId)` 投影。新键占用首次追加的位置，已有键收到新交付时在原位替换完整事件，包括 eventId、time、payload 和元信息。批内、跨批和重建均按 WAL 顺序处理，不比较 UUID 或时间。详见 [ADR-0007](../../adr/0007-history-revisions.md)。
 
-getSyncProgress 返回 syncedEventId，即查询视图中最后一个已落盘且可读取的事件身份，尚无事件时为 null。旧事件重试不改变进度。ID 无大小关系，不能计算剩余数量，也不能据此宣称追平上游。
+getSyncProgress 返回 SQLite 已消费的 WAL 前缀末尾的 syncedEventId，尚无投影时为 null。修订推进进度，即使历史行数不变。旧事件重试不改变进度。ID 无大小关系，不能计算剩余数量，也不能据此宣称追平上游。
 
 需要持久化结果的 append 在本批全部事件通过 WAL 持久化屏障后返回已落盘尾位的事件 ID。供 Service 实时交付使用的 appendLive 在整批写入 WAL 后返回本批新写入的事件 ID。调用方根据这份回执维持原顺序并消重。两条路径共用同一个 WAL、顺序与幂等规则。追加失败或结果未知时，调用方保留原事件和 eventId，以同一批内容重试。依赖持久性的流程通过 flushHistory 结算调用时的写入前缀。查询视图由后台追赶。
 
@@ -67,7 +70,7 @@ SQLite 已投影尾位至多等于 WAL 持久尾位，WAL 持久尾位至多等�
 
 独立物理修尾是否也要求先验证 Driver 私有证据仍待裁决。Session 恢复须先通过公共记录与私有证据校验。
 
-刷新与掉电保证、准确提交边界、事件等价比较、增量校验与恢复调度仍需在 [持久化承载](../../bindings/storage.md)下细化。实时订阅只提供实时通知；SQL 提交和网络送达不原子，不新增可靠投递或业务重放保证。
+刷新与掉电保证、准确提交边界、增量校验与恢复调度仍需在 [持久化承载](../../bindings/storage.md)下细化。实时订阅只提供实时通知；SQL 提交和网络送达不原子，不新增可靠投递或业务重放保证。
 
 验收覆盖追加、原 ID 幂等、冲突、半写、后台刷盘合并、刷盘失败、SQL 追赶和有界积压。故障注入分别验证未落盘尾部丢失和已落盘前缀恢复，校验 SQLite 游标始终在持久尾位以内。另验证 SQL 事件与消费位置原子提交、有效位置续接、副本重建、分页与游标稳定、同名身份隔离。重试保持原 ID，恢复与重建不触发实时广播。
 

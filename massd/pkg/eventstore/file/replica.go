@@ -19,7 +19,11 @@ import (
 )
 
 const (
-	eventSchema     = "CREATE TABLE event (session_id TEXT NOT NULL, position INTEGER NOT NULL, event_id TEXT NOT NULL, type TEXT NOT NULL, payload BLOB NOT NULL, PRIMARY KEY(session_id,position), UNIQUE(session_id,event_id))"
+	eventSchema = `CREATE TABLE event (
+		session_id TEXT NOT NULL, position INTEGER NOT NULL CHECK(position > 0),
+		event_id TEXT NOT NULL, type TEXT NOT NULL, item_id TEXT NOT NULL, payload BLOB NOT NULL,
+		latest_position INTEGER NOT NULL CHECK(latest_position >= position),
+		PRIMARY KEY(session_id,position), UNIQUE(session_id,type,item_id), UNIQUE(session_id,event_id))`
 	typeIndexSchema = "CREATE INDEX event_type ON event(session_id,type,position)"
 	progressSchema  = "CREATE TABLE sync_progress (session_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, position INTEGER NOT NULL CHECK(position > 0))"
 )

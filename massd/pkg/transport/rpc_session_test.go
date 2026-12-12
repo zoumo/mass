@@ -387,7 +387,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	for i := range facts {
 		facts[i], err = events.NewEvent(events.EventBase{
 			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: "history",
-			ItemID: "history", Time: time.Unix(100, 0).UTC(),
+			ItemID: fmt.Sprintf("history-%d", i), Time: time.Unix(100, 0).UTC(),
 		}, events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
 		require.NoError(t, err)
 	}
@@ -409,9 +409,20 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Equal(t, facts[1].EventID, desc.Events[0].EventID)
 	require.Equal(t, asc.ResumeAfter, desc.ResumeAfter)
 	require.NotEmpty(t, desc.Next)
+	revision := facts[0]
+	revision.EventID = uuid.NewString()
+	_, err = fixture.store.Events.Append("history", []events.SessionEvent{revision})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		progress, err := fixture.store.Events.GetSyncProgress("history")
+		return err == nil && progress != nil && *progress == revision.EventID
+	}, 3*time.Second, 10*time.Millisecond)
+	tail := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, asc.ResumeAfter))
+	require.Empty(t, tail.Events)
+	require.Equal(t, &revision.EventID, tail.SyncedEventID)
 	older := readPage(fmt.Sprintf(`{"order":"desc","after":%q}`, desc.Next))
 	require.Len(t, older.Events, 1)
-	require.Equal(t, facts[0].EventID, older.Events[0].EventID)
+	require.Equal(t, revision.EventID, older.Events[0].EventID)
 	require.Empty(t, older.ResumeAfter)
 
 	sendCall(t, conn, "wrong-direction", "session.history",

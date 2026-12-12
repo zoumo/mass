@@ -39,7 +39,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			fact := func(id string) events.SessionEvent {
 				return build(id, events.AgentMessage{MessageID: id, Content: []events.ContentBlock{events.Text("complete")}})
 			}
-			lead, a, middle, b, c := preview("a"), fact("a"), preview("b"), fact("b"), fact("c")
+			lead, a, middle, b, revision := preview("a"), fact("a"), preview("b"), fact("b"), fact("a")
 			calls := make(chan []events.SessionEvent, 4)
 			unblock := make(chan struct{})
 			attempt := 0
@@ -78,7 +78,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			}
 			barrier := make(chan struct{})
 			l.queue <- delivery{barrier: barrier}
-			push(c)
+			push(revision)
 			push(a)
 			close(l.queue)
 			go svc.process(t.Context(), run, l)
@@ -103,8 +103,8 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				require.Equal(t, want.EventID, e.EventID)
 			}
 			awaitBatch(t, barrier)
-			require.Equal(t, []events.SessionEvent{c, a}, awaitBatch(t, calls))
-			require.Equal(t, c.EventID, awaitBatch(t, sub.Events()).EventID)
+			require.Equal(t, []events.SessionEvent{revision, a}, awaitBatch(t, calls))
+			require.Equal(t, revision.EventID, awaitBatch(t, sub.Events()).EventID)
 			awaitBatch(t, l.done)
 			require.Empty(t, sub.Events(), "already published facts must not be emitted again")
 			require.NoError(t, history.Close())
@@ -113,11 +113,11 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
 			page, err := reopened.ListHistory("native", store.HistoryQuery{})
 			require.NoError(t, err)
-			require.Len(t, page.Events, 3)
-			for i, e := range []events.SessionEvent{a, b, c} {
+			require.Len(t, page.Events, 2)
+			for i, e := range []events.SessionEvent{revision, b} {
 				require.Equal(t, e.EventID, page.Events[i].EventID)
 			}
-			require.Equal(t, c.EventID, *page.SyncedEventID)
+			require.Equal(t, revision.EventID, *page.SyncedEventID)
 		})
 	}
 }

@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-13
+
+- **v0.3.25** [ADR-0007](adr/0007-history-revisions.md) 明确 [EventStore](modules/eventstore/design.md) 保留交付记录、按条目更新[历史页](modules/service/history.md#统一历史查询)，同步进度独立于条目位置。
+
 ## 2026-12-12
 
 - **v0.3.24** [持久化承载](bindings/storage.md)约定按 Session ID 保存扁平 WAL 段，原始身份与段文件同层。MetaStore 列表与 EventStore 历史分页密钥集中到数据根目录，重建查询副本时沿用历史签名密钥。新版存储布局使用全新数据目录，保留旧 SQLite 格式 2 到格式 3 的显式离线升级入口。
