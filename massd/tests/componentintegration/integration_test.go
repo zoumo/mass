@@ -12,6 +12,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -236,5 +237,13 @@ func awaitServiceHistory(t *testing.T, svc *service.Service, ref resource.Sessio
 		var err error
 		*page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
 		return err
+	})
+}
+
+func awaitRPCHistory(t *testing.T, c *client.Client, ref resource.SessionRef, query store.HistoryQuery, eventID string) store.HistoryPage {
+	t.Helper()
+	ctx := fixture.Context(t)
+	return fixture.AwaitHistory(t, eventID, func(page *store.HistoryPage) error {
+		return c.History(ctx, ref, query, page)
 	})
 }

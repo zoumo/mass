@@ -62,9 +62,13 @@ func TestTicket06CodexPagedLoadAndSameConnectionInput(t *testing.T) {
 	receipt, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: cwd, SessionID: "native-thread"})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: "native-thread"}
-	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.Phase == "completed" }, 5*time.Second, time.Millisecond, "load %s never completed", receipt.LoadID)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	var loaded resource.Session
+	require.Eventually(t, func() bool {
+		var err error
+		loaded, err = svc.GetSession(ref)
+		return err == nil && loaded.Status.HistoryLoad.Phase == "completed"
+	}, 5*time.Second, time.Millisecond, "load %s never completed", receipt.LoadID)
+	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 3)
 	require.Equal(t, []string{"first", "answer", "last"}, []string{page.Events[0].ItemID, page.Events[1].ItemID, page.Events[2].ItemID})
 	require.Equal(t, "turn-z", page.Events[0].Replay.NativeParentID)
@@ -130,9 +134,13 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	ref := resource.SessionRef{SessionID: "native-thread"}
 	_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "rich"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.Phase == "completed" }, 5*time.Second, time.Millisecond)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	var loaded resource.Session
+	require.Eventually(t, func() bool {
+		var err error
+		loaded, err = svc.GetSession(ref)
+		return err == nil && loaded.Status.HistoryLoad.Phase == "completed"
+	}, 5*time.Second, time.Millisecond)
+	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 15)
 	kinds := map[string]bool{}
 	calls := map[string]events.ToolCall{}
@@ -188,8 +196,13 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.NotNil(t, r.Status.HistoryLoad.Error)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			var page store.HistoryPage
+			if tc.retained > 0 {
+				page = awaitServiceHistory(t, svc, ref, r.Status.HistoryLoad.LastCommittedEventID)
+			} else {
+				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				require.NoError(t, err)
+			}
 			require.Len(t, page.Events, tc.retained)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
@@ -205,9 +218,13 @@ func TestTicket06PreservesRepeatedNativeIDsInSourceOrder(t *testing.T) {
 	ref := resource.SessionRef{SessionID: "native-thread"}
 	_, err := svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "repeated"}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { r, e := svc.GetSession(ref); return e == nil && r.Status.HistoryLoad.Phase == "completed" }, 5*time.Second, time.Millisecond)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	var loaded resource.Session
+	require.Eventually(t, func() bool {
+		var err error
+		loaded, err = svc.GetSession(ref)
+		return err == nil && loaded.Status.HistoryLoad.Phase == "completed"
+	}, 5*time.Second, time.Millisecond)
+	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 3)
 	require.Equal(t, []string{"first", "answer", "first"}, []string{page.Events[0].ItemID, page.Events[1].ItemID, page.Events[2].ItemID})
 	require.NotEqual(t, page.Events[0].EventID, page.Events[2].EventID)

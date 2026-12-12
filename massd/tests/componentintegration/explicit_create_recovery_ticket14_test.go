@@ -158,8 +158,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Equal(t, "completed", state.Status.HistoryLoad.Phase, "%+v", state.Status.HistoryLoad)
 			require.True(t, state.Status.HistoryLoad.DeliveryCompleted)
-			imported, err := loaded.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			imported := awaitServiceHistory(t, loaded, ref, state.Status.HistoryLoad.LastCommittedEventID)
 			require.Len(t, imported.Events, 6)
 			for i, text := range []string{"first explicit input", "after close resume", "after durable restart"} {
 				require.Equal(t, events.Text(text), imported.Events[2*i].Payload().(events.UserMessage).Content[0])

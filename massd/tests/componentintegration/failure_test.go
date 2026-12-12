@@ -231,10 +231,12 @@ func (s *failureSuite) TestUnknownAppendExplicitSettlement() {
 		}
 	}
 	s.Require().NoError(sub.Err())
-	page, err := s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{})
+	committed, err := s.st.Events.ReadCommitted(ref.SessionID, 1)
 	s.Require().NoError(err)
+	original := committed.EventID
+	page := awaitServiceHistory(s.T(), s.svc, ref, original)
 	s.Require().Len(page.Events, 1)
-	original := page.Events[0].EventID
+	s.Equal(original, page.Events[0].EventID)
 	s.Require().Eventually(func() bool { return s.svc.ReconcileHistory(fixture.Context(s.T()), ref) == nil }, time.Second, 5*time.Millisecond)
 	s.Require().Eventually(func() bool {
 		p, e := s.st.Events.ListHistory(ref.SessionID, store.HistoryQuery{})

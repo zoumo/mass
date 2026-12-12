@@ -95,7 +95,7 @@ func ticket08Loaded(t *testing.T, kind, mode string) (*entrypointSuite, resource
 	if kind == "claude" {
 		s.Contains([]events.SessionState{events.Unknown, events.Idle}, loaded.Status.State, "only a native observation can establish idle after load")
 	}
-	page := s.history(ref)
+	page := s.historyAt(ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	s.Require().Len(page.Events, 2)
 	for _, e := range page.Events {
 		s.Require().NotNil(e.Replay)

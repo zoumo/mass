@@ -83,8 +83,6 @@ func TestTicket16CodexDirectInputMetadataBoundaries(t *testing.T) {
 			require.False(t, loaded.Status.HistoryLoad.DeliveryCompleted)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
 			retained, resumes := 0, 1
 			if strings.Contains(mode, ":pre:directString") || strings.Contains(mode, ":pre:directNumber") {
 				resumes = 0
@@ -93,6 +91,13 @@ func TestTicket16CodexDirectInputMetadataBoundaries(t *testing.T) {
 				retained = 3
 				require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.True(t, loaded.Status.HistoryLoad.NativeResumed)
+			}
+			var page store.HistoryPage
+			if retained > 0 {
+				page = awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
+			} else {
+				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				require.NoError(t, err)
 			}
 			require.Len(t, page.Events, retained, "only facts accepted before failure remain")
 			_, err = svc.StopRuntime(fixture.Context(t), "agent")

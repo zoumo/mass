@@ -38,13 +38,12 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 	require.Equal(t, "native-thread", accepted.Session.Status.SessionID)
 	c := fixture.NewRPCClient(t, server.URL, "load-token")
 	ref := resource.SessionRef{Namespace: "one", Name: "imported"}
+	var r resource.Session
 	require.Eventually(t, func() bool {
-		var r resource.Session
 		return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.Phase == "completed" && r.Status.HistoryLoad.NativeVerified && r.Status.HistoryLoad.NativeResumed && r.Status.HistoryLoad.NativeCompleted && r.Status.HistoryLoad.DeliveryCompleted && !r.Status.HistoryLoad.CleanupCompleted
 	}, 5*time.Second, time.Millisecond)
 	// A late observer reads committed history independently; subscriptions are future-only.
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{Limit: 2}, &page))
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{Limit: 2}, r.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 2)
 	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	require.NotEmpty(t, page.Next)
