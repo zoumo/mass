@@ -65,7 +65,6 @@ func (f Factory) New(_ string, c runtime.Config) (runtime.Core, error) {
 		Override: func(ctx context.Context, options agent.ResumeOptions) (agent.Session, error) {
 			return provider.ResumeWithSystemPromptSnapshot(ctx, options, false)
 		},
-		Missing:       claudeRecoveryMissing,
 		KeepNativeRaw: true,
 	}), nil
 }
@@ -82,9 +81,4 @@ func validateClaudeInput(input runtime.Input) error {
 		}
 	}
 	return nil
-}
-
-func claudeRecoveryMissing(err error) bool {
-	var nativeError *agent.Error
-	return errors.As(err, &nativeError) && nativeError != nil && nativeError.Reason == agentclaude.ErrorReasonResumePreflightMissing
 }

@@ -149,10 +149,10 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 		native, err = core.provider.Resume(dispatch, resume)
 	}
 	if err != nil {
-		code := agent.CodeOf(err)
-		session.unknown = code == agent.ErrorOutcomeUnknown || core.options.SharedConnection && request.ResumeID != "" && code == agent.ErrorNativeRejected
+		failure, recorded := errors.AsType[*agent.OpenFailure](err)
+		session.unknown = !recorded || !failure.Released
 		mapped := MapError(err)
-		if core.options.Missing != nil && core.options.Missing(err) {
+		if recorded && failure.RecoveryMaterialMissing {
 			mapped = errors.Join(runtime.ErrRecoveryMaterialMissing, mapped)
 		}
 		return info, mapped

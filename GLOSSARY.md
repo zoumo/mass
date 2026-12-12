@@ -5,7 +5,7 @@ description: 统一 Runtime、实例、Session、事实与消费的含义。
 status: stable
 generated:
   by: codex/gpt-6
-  at: "2026-12-13T04:13:30+08:00"
+  at: "2026-12-13T06:25:34+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -34,7 +34,7 @@ _Avoid_: 将 MASS 与其控制的 Agent 当成同一个对象。
 
 **Runtime 模块**：按 Runtime 类型校验配置、构造 RuntimeCore 并封装原生运行与恢复能力的适配层。详见 [Runtime 设计](harness/modules/runtime/design.md)。
 
-**RuntimeRegistry**：按类型校验配置并构造并登记未启动 RuntimeCore 的工厂边界，由 Service 协调启停与移除。详见 [Runtime 设计](harness/modules/runtime/design.md)。
+**RuntimeRegistry**：按类型校验配置、构造并登记未启动 RuntimeCore 的工厂边界，由 Service 协调启停与移除。详见 [Runtime 设计](harness/modules/runtime/design.md)。
 
 **Runtime（资源类型）**：单个受管理运行实例的 `metadata`/`spec`/`status` 数据结构。
 
