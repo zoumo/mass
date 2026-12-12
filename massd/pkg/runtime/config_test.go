@@ -19,7 +19,7 @@ var _ interface {
 } = runtime.ProcessConfig{}
 
 func TestRealRuntimeConfigurationDoesNotRequireSyntheticScenario(t *testing.T) {
-	for name, factory := range map[string]runtime.Factory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
+	for name, factory := range map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
 		t.Run(name, func(t *testing.T) {
 			require.NoError(t, factory.Validate(runtime.Config{"launch": map[string]any{"executable": "/opt/agents/" + name, "env": testpeer.RuntimeEnv(map[string]string{"MASS_TEST": "explicit"})}}))
 		})
@@ -27,7 +27,7 @@ func TestRealRuntimeConfigurationDoesNotRequireSyntheticScenario(t *testing.T) {
 }
 
 func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
-	for name, factory := range map[string]runtime.Factory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
+	for name, factory := range map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
 		for _, config := range []runtime.Config{
 			{"executable": "relative"},
 			{"executable": "/agent", "scenario": "/scenario\x00.json"},
@@ -74,7 +74,7 @@ func TestRuntimeConnectionValidation(t *testing.T) {
 	for _, arg := range []string{"--listen=x", "--stdio", "--ws-port"} {
 		require.Error(t, factory.Validate(runtime.Config{"launch": map[string]any{"args": []string{arg}}}))
 	}
-	for _, provider := range []runtime.Factory{factory, claude.Factory{}} {
+	for _, provider := range []runtime.CoreFactory{factory, claude.Factory{}} {
 		require.NoError(t, provider.Validate(runtime.Config{}))
 		require.Error(t, provider.Validate(runtime.Config{"executable": "/agent"}))
 		require.Error(t, provider.Validate(runtime.Config{"launch": nil}))

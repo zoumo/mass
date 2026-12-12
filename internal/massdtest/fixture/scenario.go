@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -42,7 +41,11 @@ func MessageItemID(kind, responseID string) string {
 
 func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	t.Helper()
-	data := ReadScenario(t, kind+"-"+mode+".json")
+	name := mode
+	if kind == "codex" && mode == "stop-running" {
+		name = "cancel"
+	}
+	data := ReadScenario(t, kind+"-"+name+".json")
 	if kind == "claude" && mode == "lifecycle-resume" {
 		for _, prefix := range []string{`"msg-`, `"tool-`, `"value-`, `"delta-only"`} {
 			data = bytes.ReplaceAll(data, []byte(prefix), []byte(`"resumed-`+prefix[1:]))
@@ -52,6 +55,22 @@ func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	require.NoError(t, dec.Decode(&scenario))
+	if kind == "codex" && (mode == "stop-running" || mode == "stop-permission") {
+		frames := scenario["frames"].([]any)
+		interrupt, unsubscribe := -1, -1
+		for index, frame := range frames {
+			wire, _ := frame.(map[string]any)["wire"].(map[string]any)
+			switch wire["method"] {
+			case "turn/interrupt":
+				interrupt = index
+			case "thread/unsubscribe":
+				unsubscribe = index
+			}
+		}
+		require.Positive(t, interrupt)
+		require.Greater(t, unsubscribe, interrupt+2)
+		scenario["frames"] = slices.Concat(frames[:interrupt], frames[unsubscribe:unsubscribe+1], frames[interrupt+2:unsubscribe], frames[unsubscribe+1:])
+	}
 	NormalizeClaudeVersion(scenario, kind)
 	EnsureReadyObservation(scenario, kind)
 	return WriteNativeScenario(t, scenario)
@@ -269,7 +288,6 @@ func WriteNativeScenario(t *testing.T, scenario map[string]any) (string, string)
 	replace(scenario)
 	applySyntheticCodexPermissions(scenario)
 	applySyntheticClaudePermissions(scenario)
-	ExpandCodexIdentityReads(scenario)
 	data, err := json.Marshal(scenario)
 	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "scenario.json")
@@ -410,76 +428,6 @@ func normalizeCodexTurnInput(scenario map[string]any) {
 	}
 }
 
-// expandCodexIdentityReads adds the provider's metadata-only identity probe
-// after every authored Codex open. The read response is derived from the
-// preceding start or resume response, but remains explicit traffic consumed by
-// the strict scenario peer.
-func ExpandCodexIdentityReads(scenario map[string]any) {
-	frames, ok := scenario["frames"].([]any)
-	if !ok {
-		return
-	}
-	expanded := make([]any, 0, len(frames)+4)
-	openRequests := map[string]struct{}{}
-	for index := range frames {
-		frame, ok := frames[index].(map[string]any)
-		if !ok {
-			expanded = append(expanded, frames[index])
-			continue
-		}
-		expanded = append(expanded, frame)
-		if requestID, open := codexOpenRequestID(frame); open {
-			if requestID != "" {
-				openRequests[requestID] = struct{}{}
-			}
-			continue
-		}
-		responseID, _ := frameWireID(frame)
-		if _, open := openRequests[responseID]; !open {
-			continue
-		}
-		delete(openRequests, responseID)
-		thread, ok := codexThread(frame)
-		if !ok {
-			continue
-		}
-		if next, ok := frameWireMethodAt(frames, index+1); ok && next == "thread/read" {
-			continue
-		}
-		id := "sdk-thread-read-" + strconv.Itoa(index)
-		expanded = append(expanded,
-			map[string]any{
-				"channel":   "protocol",
-				"direction": "c2s",
-				"epoch":     1,
-				"wire": map[string]any{
-					"id":     id,
-					"method": "thread/read",
-					"params": map[string]any{
-						"threadId":     thread["id"],
-						"includeTurns": false,
-					},
-				},
-			},
-			map[string]any{
-				"channel":   "protocol",
-				"direction": "s2c",
-				"epoch":     1,
-				"wire": map[string]any{
-					"id":     id,
-					"result": map[string]any{"thread": thread},
-				},
-			},
-		)
-	}
-	for index, value := range expanded {
-		if frame, ok := value.(map[string]any); ok {
-			frame["ordinal"] = index + 1
-		}
-	}
-	scenario["frames"] = expanded
-}
-
 func codexOpenRequestID(frame map[string]any) (string, bool) {
 	direction, _ := frame["direction"].(string)
 	if direction != "c2s" {
@@ -518,19 +466,6 @@ func codexThread(frame map[string]any) (map[string]any, bool) {
 	}
 	id, _ := thread["id"].(string)
 	return thread, id != ""
-}
-
-func frameWireMethodAt(frames []any, index int) (string, bool) {
-	if index < 0 || index >= len(frames) {
-		return "", false
-	}
-	frame, ok := frames[index].(map[string]any)
-	if !ok {
-		return "", false
-	}
-	wire, _ := frame["wire"].(map[string]any)
-	method, ok := wire["method"].(string)
-	return method, ok
 }
 
 func ClaudePromptFrames(sessionID string) []any {

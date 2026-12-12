@@ -9,6 +9,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -16,12 +17,11 @@ import (
 )
 
 type defaultsLoadDriver struct {
-	runtime.Driver
-	pipe  *events.EventPipe
+	pipe  *runtimefixture.Outputs
 	specs chan runtime.SessionSpec
 }
 
-func (d *defaultsLoadDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *defaultsLoadDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*defaultsLoadDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -35,7 +35,7 @@ func (d *defaultsLoadDriver) Stop(context.Context) error {
 	return nil
 }
 
-func (d *defaultsLoadDriver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
+func (d *defaultsLoadDriver) Replay(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
 	d.specs <- spec
 	source := events.NewSource()
 	resumed := &events.ResumedSession{SessionID: id, EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}}
@@ -50,17 +50,17 @@ func (d *defaultsLoadDriver) LoadSession(ctx context.Context, id string, address
 type defaultsLoadFactory struct{ driver *defaultsLoadDriver }
 
 func (defaultsLoadFactory) Validate(runtime.Config) error { return nil }
-func (f defaultsLoadFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f defaultsLoadFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func TestRuntimeDefaultsAreAppliedToHistoryLoad(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	driver := &defaultsLoadDriver{pipe: events.NewEventPipe(16), specs: make(chan runtime.SessionSpec, 1)}
+	driver := &defaultsLoadDriver{pipe: runtimefixture.NewOutputs(16), specs: make(chan runtime.SessionSpec, 1)}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": defaultsLoadFactory{driver: driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": defaultsLoadFactory{driver: driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {

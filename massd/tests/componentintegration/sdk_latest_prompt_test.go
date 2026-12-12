@@ -1,20 +1,18 @@
 package componentintegration_test
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -28,43 +26,11 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	require.NoError(t, err)
 	config := t.TempDir()
 	evidence := filepath.Join(t.TempDir(), "argv.jsonl")
-	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{"launch": map[string]any{
+	core, err := (claude.Factory{}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "LOAD_EVIDENCE": evidence}),
 	}})
 	require.NoError(t, err)
-	stream, err := driver.Events()
-	require.NoError(t, err)
-	readCtx, stopRead := context.WithCancel(context.Background())
-	readDone := make(chan struct{})
-	var openedID string
-	t.Cleanup(func() {
-		if openedID != "" {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			if closeErr := driver.CloseSession(cleanup, openedID); closeErr != nil {
-				t.Errorf("close owned Claude session: %v", closeErr)
-			}
-			cancel()
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if stopErr := driver.Stop(cleanup); stopErr != nil {
-			t.Errorf("stop owned Claude driver: %v", stopErr)
-		}
-		cancel()
-		stopRead()
-		select {
-		case <-readDone:
-		case <-time.After(time.Second):
-			t.Error("prompt event reader cleanup did not finish")
-		}
-	})
-	go func() {
-		defer close(readDone)
-		for {
-			if _, err := stream.Next(readCtx); err != nil {
-				return
-			}
-		}
-	}()
+	driver := runtimefixture.Start(t, core)
 	_, err = driver.Start(fixture.Context(t))
 	require.NoError(t, err)
 	address := runtime.Address{Namespace: "one", SessionName: "prompt"}
@@ -72,78 +38,51 @@ func TestLatestSDKClaudeAdditionalPromptOpenResumeAndLoad(t *testing.T) {
 	for i, invalid := range []struct{ prompt, reason string }{{string([]byte{0xff}), "additional_system_prompt_invalid_utf8"}, {"bad\x00prompt", "additional_system_prompt_contains_nul"}} {
 		bad := spec
 		bad.SystemPrompt = invalid.prompt
-		rejected, err := driver.OpenSession(fixture.Context(t), address, bad)
-		openedID = rejected.SessionID
+		rejected, err := driver.Open(fixture.Context(t), address, runtime.OpenRequest{Spec: bad})
+		require.Empty(t, rejected.SessionID)
 		assertPromptValidation(t, err, invalid.reason)
 		require.ErrorIs(t, err, runtime.ErrResourcesReleased)
-		rejected, err = driver.ResumeSession(fixture.Context(t), preflightID, address, bad)
-		openedID = rejected.SessionID
+		rejected, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: preflightID, Spec: bad})
+		require.Empty(t, rejected.SessionID)
 		assertPromptValidation(t, err, invalid.reason)
 		require.ErrorIs(t, err, runtime.ErrResourcesReleased)
 		invalidID := fmt.Sprintf("invalid-%d", i)
-		t.Cleanup(func() {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			// Preflight rejection can leave no load; accept only that exact absence.
-			if cancelErr := driver.CancelHistoryLoad(cleanup, invalidID, "invalid-load"); cancelErr != nil &&
-				(!errors.Is(cancelErr, runtime.ErrFailedPrecondition) || cancelErr.Error() != runtime.FailedPrecondition("original native load unavailable").Error()) {
-				t.Errorf("release attempted rejected history load: %v", cancelErr)
-			}
-		})
-		err = driver.LoadSession(fixture.Context(t), invalidID, address, bad, "invalid-load")
+
+		_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: invalidID, Spec: bad, LoadID: "invalid-load"})
 		assertPromptValidation(t, err, invalid.reason)
 	}
 	extra := spec
 	extra.AdditionalDirs = []string{"/extra"}
-	rejected, err := driver.OpenSession(fixture.Context(t), address, extra)
-	openedID = rejected.SessionID
+	rejected, err := driver.Open(fixture.Context(t), address, runtime.OpenRequest{Spec: extra})
+	require.Empty(t, rejected.SessionID)
 	var unsupported *runtime.OperationError
 	require.ErrorAs(t, err, &unsupported)
 	require.Equal(t, "additional_dirs_unsupported", unsupported.Reason)
-	rejected, err = driver.ResumeSession(fixture.Context(t), preflightID, address, extra)
-	openedID = rejected.SessionID
+	rejected, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: preflightID, Spec: extra})
+	require.Empty(t, rejected.SessionID)
 	require.ErrorAs(t, err, &unsupported)
 	require.Equal(t, "additional_dirs_unsupported", unsupported.Reason)
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		// Preflight rejection can leave no load; accept only that exact absence.
-		if cancelErr := driver.CancelHistoryLoad(cleanup, "invalid-dirs", "invalid-dirs-load"); cancelErr != nil &&
-			(!errors.Is(cancelErr, runtime.ErrFailedPrecondition) || cancelErr.Error() != runtime.FailedPrecondition("original native load unavailable").Error()) {
-			t.Errorf("release attempted rejected history load: %v", cancelErr)
-		}
-	})
-	err = driver.LoadSession(fixture.Context(t), "invalid-dirs", address, extra, "invalid-dirs-load")
+
+	_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: "invalid-dirs", Spec: extra, LoadID: "invalid-dirs-load"})
 	require.ErrorAs(t, err, &unsupported)
 	require.Equal(t, "additional_dirs_unsupported", unsupported.Reason)
 	require.NoFileExists(t, evidence, "invalid prompt cannot launch the native CLI")
-	opened, err := driver.OpenSession(fixture.Context(t), address, spec)
-	openedID = opened.SessionID
+	opened, err := driver.Open(fixture.Context(t), address, runtime.OpenRequest{Spec: spec})
 	require.NoError(t, err)
 	_, err = uuid.Parse(opened.SessionID)
 	require.NoError(t, err)
 	id := opened.SessionID
 	fixture.PrepareClaudeSavedSession(t, config, cwd, id)
-	require.NoError(t, driver.CloseSession(fixture.Context(t), openedID))
-	openedID = ""
+	require.NoError(t, driver.Current.Close(fixture.Context(t)))
 	for range 2 {
-		opened, err = driver.ResumeSession(fixture.Context(t), id, address, spec)
-		openedID = opened.SessionID
+		opened, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: id, Spec: spec})
 		require.NoError(t, err)
-		require.NoError(t, driver.CloseSession(fixture.Context(t), openedID))
-		openedID = ""
+		require.Equal(t, id, opened.SessionID)
+		require.NoError(t, driver.Current.Close(fixture.Context(t)))
 	}
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if loadErr := driver.CancelHistoryLoad(cleanup, id, "prompt-load"); loadErr != nil {
-			t.Errorf("release owned Claude history load: %v", loadErr)
-		}
-	})
-	openedID = id
-	require.NoError(t, driver.LoadSession(fixture.Context(t), id, address, spec, "prompt-load"))
-	require.NoError(t, driver.CloseSession(fixture.Context(t), openedID))
-	openedID = ""
+	_, err = driver.Open(fixture.Context(t), address, runtime.OpenRequest{ResumeID: id, Spec: spec, LoadID: "prompt-load"})
+	require.NoError(t, err)
+	require.NoError(t, driver.Current.Close(fixture.Context(t)))
 	data, err := os.ReadFile(evidence)
 	require.NoError(t, err)
 	opens := 0

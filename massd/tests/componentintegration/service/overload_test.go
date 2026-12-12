@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -19,6 +20,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -28,8 +30,7 @@ import (
 )
 
 type overloadDriver struct {
-	runtime.Driver
-	pipe               *events.EventPipe
+	pipe               *runtimefixture.Outputs
 	source, peerSource events.Source
 	sent               []events.SessionEvent
 	count              int
@@ -37,9 +38,9 @@ type overloadDriver struct {
 	unknown            atomic.Bool
 	resumes            atomic.Int32
 	streamReads        atomic.Int32
-	peerObservation    overloadObservation
-	delayedEnd         *delayedEndStream
-	stops              atomic.Int32
+
+	delayedEnd *delayedEndStream
+	stops      atomic.Int32
 }
 
 type delayedEndStream struct {
@@ -50,17 +51,12 @@ type delayedEndStream struct {
 
 func (stream *delayedEndStream) Next(ctx context.Context) (events.StreamItem, error) {
 	item, err := stream.EventPipe.Next(ctx)
-	if err != nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		close(stream.observed)
 		<-stream.deliver
 	}
 	return item, err
 }
-
-type overloadObservation chan struct{}
-
-func (o overloadObservation) Done() <-chan struct{} { return o }
-func (overloadObservation) Err() error              { return errors.New("peer observation lost") }
 
 func retainedCloseFixture(t *testing.T) (*service.Service, *overloadDriver, func()) {
 	t.Helper()
@@ -73,12 +69,11 @@ func retainedCloseFixtureWithStream(t *testing.T, delayedEnd *delayedEndStream) 
 	require.NoError(t, err)
 	gate := make(chan struct{})
 	release := sync.OnceFunc(func() { close(gate) })
-	driver := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320, peerObservation: make(overloadObservation)}
+	driver := &overloadDriver{pipe: runtimefixture.NewOutputs(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320}
 	if delayedEnd != nil {
-		delayedEnd.EventPipe = driver.pipe
 		driver.delayedEnd = delayedEnd
 	}
-	svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{driver}}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
+	svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": overloadFactory{driver}}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() {
 		release()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -172,7 +167,7 @@ func TestOverloadCloseResumesRetainedDelivery(t *testing.T) {
 		page, err := svc.ListHistoryEvents(fast, store.HistoryQuery{})
 		return err == nil && len(page.Events) == 1
 	}, time.Second, time.Millisecond)
-	require.EqualValues(t, 1, driver.streamReads.Load())
+	require.EqualValues(t, 3, driver.streamReads.Load())
 }
 
 func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
@@ -182,10 +177,10 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	gate := make(chan struct{})
 	var release sync.Once
 	defer release.Do(func() { close(gate) })
-	d := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320}
+	d := &overloadDriver{pipe: runtimefixture.NewOutputs(128), source: events.NewSource(), peerSource: events.NewSource(), count: 320}
 	d.unknown.Store(true)
 	svc := service.NewWithOptions(
-		st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{d}}),
+		st.Meta, &overloadStore{EventStore: st.Events, gate: gate}, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": overloadFactory{d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -258,17 +253,18 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 	require.NoError(t, svc.Shutdown(ctx))
 }
 
-func (d *overloadDriver) Events() (events.Stream, error) {
+func (d *overloadDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
+func (d *overloadDriver) Observe(pipe *events.EventPipe) events.Stream {
 	d.streamReads.Add(1)
 	if d.delayedEnd != nil {
-		return d.delayedEnd, nil
+		return &delayedEndStream{EventPipe: pipe, observed: d.delayedEnd.observed, deliver: d.delayedEnd.deliver}
 	}
-	return d.pipe, nil
+	return pipe
 }
 
-func (d *overloadDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *overloadDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if id != "slow" || address.SessionName != id {
-		return runtime.DriverSession{}, errors.New("unexpected resume target")
+		return runtime.SessionInfo{}, errors.New("unexpected resume target")
 	}
 	d.resumes.Add(1)
 	d.source = events.NewSource()
@@ -279,7 +275,7 @@ func (d *overloadDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *overloadDriver) OpenSession(ctx context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *overloadDriver) OpenSession(ctx context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	source := d.source
 	if a.SessionName == "fast" {
 		source = d.peerSource
@@ -293,15 +289,12 @@ func (d *overloadDriver) OpenSession(ctx context.Context, a runtime.Address, _ r
 		Time:        time.Now().UTC(),
 	}, events.StateUpdate{State: &idle}, source)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	if err := d.pipe.Send(ctx, e); err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
-	native := runtime.DriverSession{SessionID: a.SessionName, Source: source}
-	if a.SessionName == "fast" && d.peerObservation != nil {
-		native.Observation = d.peerObservation
-	}
+	native := runtime.SessionInfo{SessionID: a.SessionName, Source: source}
 	return native, nil
 }
 
@@ -312,9 +305,9 @@ func (d *overloadDriver) CloseSession(ctx context.Context, id string) error {
 			return runtime.Unavailable("release unknown")
 		}
 	}
-	err := d.pipe.FlushSession(ctx, "one", id)
+	err := d.pipe.Session("one", id).Flush(ctx)
 	if err == nil && id == "slow" && d.delayedEnd != nil {
-		d.pipe.End(errors.New("original stream failed"))
+		d.pipe.Session("one", id).End(errors.New("original stream failed"))
 	}
 	return err
 }
@@ -360,7 +353,7 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 	t.Run("peer closes before slow storage resumes", func(t *testing.T) {
 		svc, driver, release := retainedCloseFixture(t)
 		slow := resource.SessionRef{SessionID: "slow"}
-		close(driver.peerObservation)
+		driver.pipe.Session("one", "fast").End(nil)
 		require.Eventually(t, func() bool {
 			fast, err := svc.GetSession(resource.SessionRef{SessionID: "fast"})
 			return err == nil && fast.Status.Reason == "session_observation_lost"
@@ -430,8 +423,10 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 	})
 }
 
-func (f overloadFactory) Validate(runtime.Config) error                      { return nil }
-func (f overloadFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
+func (f overloadFactory) Validate(runtime.Config) error { return nil }
+func (f overloadFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
+}
 
 type overloadStore struct {
 	service.EventStore
@@ -464,7 +459,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				gate := make(chan struct{})
 				var release sync.Once
 				defer release.Do(func() { close(gate) })
-				d := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), peerSource: events.NewSource(), count: 160}
+				d := &overloadDriver{pipe: runtimefixture.NewOutputs(128), source: events.NewSource(), peerSource: events.NewSource(), count: 160}
 				d.unknown.Store(unknown)
 				var history service.EventStore = st.Events
 				faultStore := &overloadStore{EventStore: st.Events, gate: gate, failed: make(chan struct{})}
@@ -473,7 +468,7 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					history = faultStore
 				}
 				svc := service.NewWithOptions(
-					st.Meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{d}}),
+					st.Meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": overloadFactory{d}}),
 					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 				)
 				ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -612,10 +607,9 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 	}
 }
 
-func (stream *delayedEndStream) BindStream(namespace, name string) events.Stream {
-	child := stream.EventPipe.BindStream(namespace, name)
-	if name != "slow" {
-		return child
+func (d *overloadDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
 	}
-	return &delayedEndStream{EventPipe: child.(*events.EventPipe), observed: stream.observed, deliver: stream.deliver}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

@@ -432,7 +432,7 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 				release := func() { once.Do(func() { close(gate.release) }) }
 				defer release()
 				svc := service.NewWithOptions(
-					gate, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}, "codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}}),
+					gate, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}),
 					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 				)
 				t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })

@@ -47,7 +47,7 @@ func (s *failureSuite) SetupTest() {
 	var err error
 	s.st, err = massdtest.OpenFileStores(dir, false)
 	s.Require().NoError(err)
-	s.reg = runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	s.reg = runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 	s.meta = s.st.Meta
 	s.svc = nil
 }
@@ -656,7 +656,7 @@ func (s *failureSuite) TestUnknownIdentityCommitReconcilesOriginalFacts() {
 }
 
 func (s *failureSuite) TestConcurrentStopSharesOriginalResponsibility() {
-	s.start("codex", "cancel", s.st.Events)
+	s.start("codex", "stop-running", s.st.Events)
 	ref := s.open("demo")
 	sub, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)

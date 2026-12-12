@@ -28,7 +28,7 @@ func TestRuntimeCanStartAfterReplacingPersistedLegacyEnvironment(t *testing.T) {
 
 	ctx := context.Background()
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(ctx)) })

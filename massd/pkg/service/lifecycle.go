@@ -428,8 +428,9 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 			if errors.Is(err, runtime.ErrResourcesReleased) {
 				err = nil
 			}
+			exited := l.binding.exited(ctx)
 			s.mu.Lock()
-			l.processExited = l.processExited || l.binding.exited()
+			l.processExited = l.processExited || exited
 			l.nativeClosed = err == nil
 			if err != nil {
 				l.releasing = l.processExited
@@ -844,7 +845,6 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	s.bindContextLocked(run, l)
 	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
-	s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 	s.watchSession(context.WithoutCancel(ctx), run, l, native.SessionID, native.Source)
 	if err := s.flushOpening(ctx, l, op); err != nil {
 		recordSettlement("delivery_unsettled")

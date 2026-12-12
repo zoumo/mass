@@ -52,9 +52,10 @@ func (s *SessionWorkSuite) TestCommittedHistorySurvivesPartialPublicationWithout
 	b, err := s.svc.EventBroadcast(s.ref)
 	s.Require().NoError(err)
 	processed := make(chan string, 2)
+	s.driver.ShutdownError = errors.New("required business failure")
 	s.Require().NoError(b.AddHandler(&observingHandler{required: true, handle: func(e events.SessionEvent) error {
 		processed <- e.EventID
-		return errors.New("required business failure")
+		return s.driver.ShutdownError
 	}}))
 	for _, id := range []string{"first", "second"} {
 		e := s.fact(id, events.AgentMessage{MessageID: id, Content: []events.ContentBlock{events.Text(id)}})

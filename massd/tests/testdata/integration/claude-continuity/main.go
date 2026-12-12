@@ -129,6 +129,9 @@ func main() {
 			continue
 		}
 		messageID := fmt.Sprintf("message-%d", n)
+		if text == "read-attachment-prompt" {
+			messageID += "-" + link
+		}
 		if os.Getenv("PEER_RECORD_STARTS") == "1" && resumed {
 			messageID = "resumed-" + messageID
 		}

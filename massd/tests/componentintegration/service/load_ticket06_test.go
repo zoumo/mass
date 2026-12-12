@@ -11,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -19,13 +20,12 @@ import (
 )
 
 type loadDriver struct {
-	runtime.Driver
-	pipe    *events.EventPipe
+	pipe    *runtimefixture.Outputs
 	entered chan context.Context
 	release chan struct{}
 }
 
-func (d *loadDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *loadDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*loadDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
@@ -36,7 +36,7 @@ func (*loadDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error
 func (*loadDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
 func (d *loadDriver) Stop(context.Context) error                            { d.pipe.End(nil); return nil }
 
-func (d *loadDriver) LoadSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *loadDriver) Replay(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	d.entered <- ctx
 	<-d.release
 	source := events.NewSource()
@@ -59,16 +59,18 @@ func (d *loadDriver) LoadSession(ctx context.Context, id string, a runtime.Addre
 
 type loadFactory struct{ d *loadDriver }
 
-func (loadFactory) Validate(runtime.Config) error                        { return nil }
-func (f loadFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
+func (loadFactory) Validate(runtime.Config) error { return nil }
+func (f loadFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
+}
 
 func TestLoadAcceptedBeforeNativeReadAndOutlivesRequest(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	d := &loadDriver{pipe: events.NewEventPipe(16), entered: make(chan context.Context, 1), release: make(chan struct{})}
+	d := &loadDriver{pipe: runtimefixture.NewOutputs(16), entered: make(chan context.Context, 1), release: make(chan struct{})}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": loadFactory{d}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": loadFactory{d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})

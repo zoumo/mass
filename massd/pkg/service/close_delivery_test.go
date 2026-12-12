@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -20,19 +21,19 @@ type closeDeliveryDriver struct {
 	receipt func(events.Source) events.Source
 }
 
-func (driver *closeDeliveryDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (driver *closeDeliveryDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	driver.source = events.NewSource()
-	return runtime.DriverSession{SessionID: address.SessionName, Source: driver.source}, nil
+	return runtime.SessionInfo{SessionID: address.SessionName, Source: driver.source}, nil
 }
 
-func (driver *closeDeliveryDriver) CloseSessionWithDelivery(ctx context.Context, _ string) (events.Source, error) {
+func (driver *closeDeliveryDriver) CloseSession(ctx context.Context, _ string) error {
 	if err := driver.pipe.Send(ctx, driver.tail); err != nil {
-		return events.Source{}, err
+		return err
 	}
 	if err := driver.pipe.Flush(ctx); err != nil {
-		return events.Source{}, err
+		return err
 	}
-	return driver.receipt(driver.source), nil
+	return nil
 }
 
 func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
@@ -46,7 +47,7 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &closeDeliveryDriver{
-				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 				receipt:            test.receipt,
 			}
 			svc, ctx := newProcessService(t, driver, nil)
@@ -109,7 +110,7 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			driver := &closeDeliveryDriver{
-				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 				receipt: func(source events.Source) events.Source {
 					if test.proven {
 						return source
@@ -190,4 +191,11 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (driver *closeDeliveryDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return driver.OpenSession(ctx, address, request.Spec)
+	}
+	return driver.pendingCloseDriver.Open(ctx, address, request)
 }

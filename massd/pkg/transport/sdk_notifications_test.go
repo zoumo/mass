@@ -17,6 +17,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -59,19 +60,18 @@ func (s *notificationSession) Close(context.Context) error {
 }
 
 type notificationDriver struct {
-	runtime.Driver
-	pipe   *events.EventPipe
+	pipe   *runtimefixture.Outputs
 	mu     sync.Mutex
 	native *notificationSession
 	relay  *agentrelay.Relay
 }
 
-func (d *notificationDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *notificationDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*notificationDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *notificationDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *notificationDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	native := &notificationSession{queue: make(chan agent.Event, 32), stop: make(chan struct{})}
 	source := events.NewSource()
 	relay, err := agentrelay.Start(context.WithoutCancel(ctx), agentrelay.Config{
@@ -79,18 +79,20 @@ func (d *notificationDriver) OpenSession(ctx context.Context, address runtime.Ad
 		Sink: d.pipe.Send,
 	})
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	d.mu.Lock()
 	d.native, d.relay = native, relay
+	pipe := d.pipe.Session(address.Namespace, address.SessionName)
+	go func() { <-relay.Done(); pipe.End(relay.StreamError()) }()
 	d.mu.Unlock()
-	return runtime.DriverSession{
-		SessionID: native.ID(), Source: source, Observation: relay,
+	return runtime.SessionInfo{
+		SessionID: native.ID(), Source: source,
 		Capabilities: agent.Capabilities{},
 	}, nil
 }
 
-func (d *notificationDriver) ResumeSession(ctx context.Context, _ string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *notificationDriver) ResumeSession(ctx context.Context, _ string, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	return d.OpenSession(ctx, address, spec)
 }
 
@@ -138,9 +140,9 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	driver := &notificationDriver{pipe: events.NewEventPipe(32)}
+	driver := &notificationDriver{pipe: runtimefixture.NewOutputs(32)}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": httpConfigFactoryWithDriver{driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": httpConfigFactoryWithDriver{driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -260,9 +262,16 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	require.NoError(t, rpcClient.CloseSession(ctx, ref, nil))
 }
 
-type httpConfigFactoryWithDriver struct{ runtime.Driver }
+type httpConfigFactoryWithDriver struct{ runtimefixture.Scenario }
 
 func (httpConfigFactoryWithDriver) Validate(runtime.Config) error { return nil }
-func (f httpConfigFactoryWithDriver) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.Driver, nil
+func (f httpConfigFactoryWithDriver) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.Scenario), nil
+}
+
+func (d *notificationDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

@@ -4,8 +4,8 @@ title: Events 模块设计
 description: 每个 Session 一个实时 Broadcast，只接收统一 SessionEvent，统一管理 Handler 与队列订阅。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-11T13:30:00+08:00"
+  by: "codex/gpt-6"
+  at: "2026-12-13T05:37:35+08:00"
 sources:
   - id: realtime-direction
     resource: 项目负责人在 2026-10-21 要求移除 EventDelivery 和运行关联，按 Session 身份寻址，Broadcast 只管实时流并简化接口
@@ -24,13 +24,13 @@ Events 只负责实时事件分发。Service 为每个 Session 管理一个 Even
 - EventHandler：只读属性 required（默认 false），以及 handle(event)、close()。TypeSpec 用 required() 表达属性读取，语言可以用字段或访问方法。
 - EventSubscription：可取消的异步 SessionEvent 流，具有按序接收、流结束、终止原因查询和主动取消四种能力。TypeSpec 的 receive/error/close 是能力表达，不强制 next() 或任何特定语言的流类型。
 
-publish 与 handle 都直接接收 SessionEvent，不增加事件包装、context、committed 标记、来源泛型或对 Runtime/Driver/work 的主动关联。Handler 无 name 或 order；不提供公开 removeHandler、工厂、优先级、处理阶段恢复或自动重试。普通 subscribe() 剥离事件内部运行来源令牌；仅限进程内 Service 控制聊天订阅可在同一单队列订阅上选择保留不透明的内部来源令牌，以供 Service 自行按运行去重。语言映射集中见 [Go 实时订阅映射](../../bindings/go-events.md)，模块正文不规定具体容器、并发原语或执行器。
+publish 与 handle 都直接接收 SessionEvent，不增加事件包装、context、committed 标记、来源泛型或对 运行或原生工作 的主动关联。Handler 无 name 或 order；不提供公开 removeHandler、工厂、优先级、处理阶段恢复或自动重试。普通 subscribe() 剥离事件内部运行来源令牌；仅限进程内 Service 控制聊天订阅可在同一单队列订阅上选择保留不透明的内部来源令牌，以供 Service 自行按运行去重。语言映射集中见 [Go 实时订阅映射](../../bindings/go-events.md)，模块正文不规定具体容器、并发原语或执行器。
 
 ## Session 身份与职责
 
 Service 按全局 sessionId 或 namespace/name 解析 Session，两种引用定位同一个 Broadcast；不是两套独立 key 空间，也不把 Runtime 名称拼入 key。名称复用时先解析当前持久 Session 身份，不把新 Session 接到旧对象上。Broadcast 的事件必须与其所属 Session 的身份及名称相符。
 
-Broadcast 不查询资源目录，不定位 Driver，不验证运行来源，不调用 Runtime，也不负责运行控制。Service 在调用 publish 之前完成业务准入和上游事件路由校验。Handler 只得到 SessionEvent，不能据此取得某个原运行的控制权限；即使控制订阅保留了不透明内部来源令牌，Broadcast 本身仍不解释或校验该令牌。
+Broadcast 不查询资源目录，不定位 RuntimeCore，不验证运行来源，不调用 Runtime，也不负责运行控制。Service 在调用 publish 之前完成业务准入和上游事件路由校验。Handler 只得到 SessionEvent，不能据此取得某个原运行的控制权限；即使控制订阅保留了不透明内部来源令牌，Broadcast 本身仍不解释或校验该令牌。
 
 持久事件进入 Broadcast 之前由 Service 按[会话历史](../service/history.md#提交与发布)结算。Broadcast 只看传入的实时事件，没有持久化 Handler 或持久重试队列。历史查询、SQL 重建和恢复均不触发实时分发。
 
@@ -65,7 +65,7 @@ Service 解析 Session 后只调用其 Broadcast 的订阅入口（普通订阅�
 
 Session close、断线或 Runtime 停止不销毁 Broadcast、健康 Handler 和订阅；同一 Session 恢复继续使用。close 成功后 Broadcast 与订阅仍可用于读取已接纳事实。没有订阅者时，Service 的历史责任仍存在；创建离线 Session 的 Broadcast 也不启动 Agent。进程重启只重新构造实时对象，不恢复订阅、不补历史事件。
 
-应用 shutdown 由 Service 先停止新业务与消费者登记，按 Driver 合同持续接收最终事件，结算自己的历史和实时发布调用，再 close 各 Broadcast。Broadcast.close 仅停止新的发布/登记并关闭所有自有 Handler，订阅随队列 Handler 结束；不以关闭成功表示异步业务队列已完整消费或 Agent 已释放。Handler 关闭失败如实报告并保留清理责任，其他实例仍须尝试清理；不关闭共享存储或 Driver。
+应用 shutdown 由 Service 先停止新业务与消费者登记，按 RuntimeCore 合同持续接收最终事件，结算自己的历史和实时发布调用，再 close 各 Broadcast。Broadcast.close 仅停止新的发布/登记并关闭所有自有 Handler，订阅随队列 Handler 结束；不以关闭成功表示异步业务队列已完整消费或 Agent 已释放。Handler 关闭失败如实报告并保留清理责任，其他实例仍须尝试清理；不关闭共享存储或 RuntimeCore。
 
 ## 验收与范围
 

@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -34,7 +35,7 @@ import (
 // This is the controlled execution boundary. Core, SQLite, MASS client,
 // WebSocket transport and Service remain real; no model or external account runs.
 type RouteDriver struct {
-	Pipe          *events.EventPipe
+	Pipe          *runtimefixture.Outputs
 	Mu            sync.Mutex
 	Opens         int
 	FailOpens     int
@@ -50,37 +51,37 @@ type RouteDriver struct {
 	pending       map[string][]events.SessionEvent
 }
 
-func (d *RouteDriver) Events() (events.Stream, error) { return d.Pipe, nil }
+func (d *RouteDriver) Outputs() *runtimefixture.Outputs { return d.Pipe }
 
 func (*RouteDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *RouteDriver) OpenSession(_ context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *RouteDriver) OpenSession(_ context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
 	d.Opens++
 	if d.FailOpens > 0 {
 		d.FailOpens--
-		return runtime.DriverSession{}, errors.Join(runtime.Unavailable("fixture_prepare_failure"), runtime.ErrResourcesReleased)
+		return runtime.SessionInfo{}, errors.Join(runtime.Unavailable("fixture_prepare_failure"), runtime.ErrResourcesReleased)
 	}
 	id, source := a.Namespace+"/"+a.SessionName, events.NewSource()
 	d.Sources[id] = source
-	return runtime.DriverSession{SessionID: id, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
-func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *RouteDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.Mu.Lock()
 	defer d.Mu.Unlock()
 	if !d.AllowResume {
-		return runtime.DriverSession{}, errors.New("unexpected resume")
+		return runtime.SessionInfo{}, errors.New("unexpected resume")
 	}
 	source := events.NewSource()
 	d.Sources[id] = source
-	return runtime.DriverSession{SessionID: id, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
-func (*RouteDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*RouteDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return errors.New("unexpected load")
 }
 
@@ -211,16 +212,16 @@ func (d routeTitleDriver) SetSessionConfig(_ context.Context, _ string, change r
 	}, nil
 }
 
-type routeFactory map[string]runtime.Driver
+type routeFactory map[string]runtimefixture.Scenario
 
 func (routeFactory) Validate(runtime.Config) error { return nil }
 
-func (f routeFactory) New(name string, _ runtime.Config) (runtime.Driver, error) {
+func (f routeFactory) New(name string, _ runtime.Config) (runtime.Core, error) {
 	driver, found := f[name]
 	if !found {
 		return nil, errors.Join(runtime.ErrResourcesReleased, errors.New("unexpected fixture Runtime"))
 	}
-	return driver, nil
+	return runtimefixture.New(driver), nil
 }
 
 type RouteBoundary struct {
@@ -264,7 +265,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 	drivers := make(routeFactory, len(runtimeNames))
 	f := &RouteBoundary{meta: st.Meta, history: st.Events}
 	for _, name := range runtimeNames {
-		driver := &RouteDriver{Pipe: events.NewEventPipe(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
+		driver := &RouteDriver{Pipe: runtimefixture.NewOutputs(64), Inputs: map[string][]runtime.Input{}, Injects: map[string]int{}, Sources: map[string]events.Source{}}
 		if f.Driver == nil {
 			f.Driver = driver
 		}
@@ -274,7 +275,7 @@ func newRouteBoundary(t *testing.T, runtimeType string, setTitle func(context.Co
 		}
 	}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{runtimeType: drivers}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{runtimeType: drivers}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	for _, name := range runtimeNames {
@@ -682,4 +683,11 @@ func WaitDelivered(t *testing.T, p *Process, message, role, owner string) string
 		return id != ""
 	}, 15*time.Second, 50*time.Millisecond)
 	return id
+}
+
+func (d *RouteDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

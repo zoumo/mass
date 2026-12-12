@@ -25,7 +25,7 @@ interface MetaStore<Resource extends {}, Query extends {}, ListResult> {
   update(resource: Resource): Resource | OperationError;
 
   /** 原子比较预期 resourceVersion 并删除；版本不符则冲突且不修改。
-   * 运行资源释放及引用检查由 Service 协调，不在本方法中调用 Driver。
+   * 运行资源释放及引用检查由 Service 协调，不在本方法中调用 RuntimeCore。
    * 资源不存在时返回未找到。 */
   delete(
     `namespace`: NamespaceName | "",

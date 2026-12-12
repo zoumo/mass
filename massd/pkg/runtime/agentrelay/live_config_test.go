@@ -1,4 +1,4 @@
-package claude
+package agentrelay
 
 import (
 	"context"
@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
 type configSDKSession struct {
@@ -69,9 +69,13 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			native := &configSDKSession{receipt: agent.ConfigReceipt{Acceptance: tc.acceptance}, err: tc.err}
-			driver := &Driver{sessions: map[string]*session{"native": {native: native}}}
+			session := &Session{native: native}
 
-			var optional runtime.SessionConfigDriver = driver
+			relay, err := Start(t.Context(), Config{Session: native, Address: runtime.Address{Namespace: "one", SessionName: "config"}, Sink: func(context.Context, events.SessionEvent) error { return nil }})
+			require.NoError(t, err)
+			t.Cleanup(func() { relay.Close(); <-relay.Done() })
+			session.relay = relay
+
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: " Native/Model "}
 			callCtx := t.Context()
 			if tc.name == "not_sent_other_cause" {
@@ -80,9 +84,9 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 				defer cancel()
 				require.ErrorIs(t, callCtx.Err(), context.DeadlineExceeded)
 			}
-			receipt, err := optional.SetSessionConfig(callCtx, "native", change)
+			receipt, err := session.SetConfig(callCtx, change)
 			require.Equal(t, change, receipt.Change)
-			require.Equal(t, agentrelay.MapAcceptance(tc.acceptance), receipt.Acceptance)
+			require.Equal(t, MapAcceptance(tc.acceptance), receipt.Acceptance)
 			require.Equal(t, 1, native.calls)
 			if tc.err == nil {
 				require.NoError(t, err)
@@ -103,8 +107,8 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 				}
 			}
 			// The optional SDK controller is not implied by the base Session interface.
-			driver.sessions["native"].native = struct{ agent.Session }{native}
-			receipt, err = optional.SetSessionConfig(t.Context(), "native", change)
+			session.native = struct{ agent.Session }{native}
+			receipt, err = session.SetConfig(t.Context(), change)
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
 			require.Equal(t, "unsupported", public.Code)

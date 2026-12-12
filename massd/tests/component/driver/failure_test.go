@@ -19,13 +19,15 @@ func TestDriverSessionObservationAfterDisconnect(t *testing.T) {
 		{"codex", "outcome_unknown", "session_observation_eof"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
-			driver, _, pidFile := lifecycleDriver(t, tc.kind, "acknowledged")
+			driver, pidFile := lifecycleCore(t, tc.kind, "acknowledged")
+			session := driver.NewSession(runtime.Address{Namespace: "default", SessionName: "active"})
+			stream := session.Events()
 			work, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
-			opened, err := driver.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "active"}, runtime.SessionSpec{Cwd: work})
+			_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 			require.NoError(t, err)
-			require.NotNil(t, opened.Observation)
-			_, err = driver.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+
+			_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 			require.NoError(t, err)
 			pid, err := os.ReadFile(pidFile)
 			require.NoError(t, err)
@@ -34,13 +36,11 @@ func TestDriverSessionObservationAfterDisconnect(t *testing.T) {
 			peer, err := os.FindProcess(id)
 			require.NoError(t, err)
 			require.NoError(t, peer.Kill())
-			select {
-			case <-opened.Observation.Done():
-			case <-fixture.Context(t).Done():
-				t.Fatal("native disconnect did not end session observation")
+			for err == nil {
+				_, err = stream.Next(fixture.Context(t))
 			}
 			var operation *runtime.OperationError
-			require.ErrorAs(t, opened.Observation.Err(), &operation)
+			require.ErrorAs(t, err, &operation)
 			require.Equal(t, tc.code, operation.Code)
 			require.Equal(t, tc.reason, operation.Reason)
 		})

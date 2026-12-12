@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -71,7 +72,7 @@ func TestLaunchAndConnectOwnership(t *testing.T) {
 			}
 			executable, err := os.Executable()
 			require.NoError(t, err)
-			factory := Factory{RecoveryDir: dir}
+			factory := Factory{}
 			owner, err := factory.New("owner", runtime.Config{"launch": map[string]any{
 				"executable": executable, "listen": address, "dir": dir,
 				"args": []string{"-test.run=^TestRuntimeListenerPeer$"},
@@ -81,7 +82,7 @@ func TestLaunchAndConnectOwnership(t *testing.T) {
 			t.Cleanup(func() { assert.NoError(t, owner.Stop(context.Background())) })
 			_, err = owner.Start(ctx)
 			require.NoError(t, err)
-			process, ok := owner.(*Driver).LocalProcess()
+			process, ok := owner.(agent.LocalProcessOwner).LocalProcess()
 			require.True(t, ok)
 			t.Setenv("PATH", "")
 			for range 2 {
@@ -89,7 +90,7 @@ func TestLaunchAndConnectOwnership(t *testing.T) {
 				require.NoError(t, err)
 				_, err = client.Start(ctx)
 				require.NoError(t, err)
-				_, owned := client.(*Driver).LocalProcess()
+				_, owned := client.(agent.LocalProcessOwner).LocalProcess()
 				assert.False(t, owned)
 				require.NoError(t, client.Stop(ctx))
 			}

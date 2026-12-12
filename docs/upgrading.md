@@ -73,7 +73,7 @@ Router binding and the Topic and Ticket role profiles before resuming intake.
 Start the new release with empty MASS and Core data directories. Keep the old
 directories and binaries for rollback. Recreate the MASS Runtimes and Sessions
 and let Core build new SessionBindings. The new deployment starts with fresh
-MASS event history and Driver recovery records.
+MASS event history. Resume depends on the native Agent store.
 
 1. Pause intake and stop the previous Core and MASS owners. Record the client
    endpoints, the Runtime configuration, and the Core role profiles you need
@@ -209,7 +209,7 @@ binary to upgrade the format 2 directory in place.
 1. Stop the daemon or embedding process that writes to the directory.
 2. Back up the entire stopped data directory, preserving
    `metadata-authority.sqlite`, `.metadata-sqlite.json`, EventStore event files
-   and recovery materials, and `private/` Driver recovery records together.
+   and their recovery materials together.
 3. Run `bin/massd migrate-metastore --data /absolute/path/to/data`. The command
    requires an explicit absolute path and rejects a directory with an active
    writer.

@@ -252,7 +252,7 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 
 func (s *Service) cancelBoundHistoryLoad(ctx context.Context, run *runBinding, l *lane) error {
 	err := l.binding.release(ctx, true)
-	if l.binding.exited() {
+	if l.binding.exited(ctx) {
 		s.recordLoadExit(run, l)
 	}
 	return err
@@ -310,8 +310,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 		return
 	}
 	h.mu.Lock()
-	completed := false
-	var observation runtime.SessionObservation
 	err := p.Validate()
 	if err == nil && (p.LoadID != h.id || h.nativeTerminal) {
 		err = runtime.FailedPrecondition("history marker order or load identity mismatch")
@@ -348,10 +346,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 				if err = s.flushHistory(p.SessionID); err != nil {
 					break
 				}
-				observation, err = loadSessionObservation(l.binding.Session)
-				if err != nil {
-					break
-				}
 				h.status.Phase = "completed"
 				h.status.DeliveryCompleted = true
 			}
@@ -367,7 +361,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			if h.status.Phase == "completed" {
 				if err == nil {
 					h.complete.Store(true)
-					completed = true
 				} else {
 					h.status.DeliveryCompleted = false
 				}
@@ -380,35 +373,10 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 	}
 	failed := h.status.Error != nil
 	h.mu.Unlock()
-	if completed {
-		s.watchObservation(ctx, run, l, runtime.SessionInfo{SessionID: p.SessionID, Source: p.Source, Observation: observation})
-	}
 	if err != nil {
 		s.failLoad(ctx, run, l, "failed", err)
 	} else if failed {
 		s.failLoad(ctx, run, l, "failed", errors.New("native history failed"))
-	}
-}
-
-func loadSessionObservation(session runtime.Session) (runtime.SessionObservation, error) {
-	observer, ok := session.(interface {
-		Observation() runtime.SessionObservation
-	})
-	if !ok {
-		return nil, nil
-	}
-	observation := observer.Observation()
-	if observation == nil {
-		return nil, nil
-	}
-	if err := observation.Err(); err != nil {
-		return nil, err
-	}
-	select {
-	case <-observation.Done():
-		return nil, runtime.FailedPrecondition("recovered session observation ended")
-	default:
-		return observation, nil
 	}
 }
 

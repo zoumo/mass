@@ -34,7 +34,7 @@ type ConfigNativeCall struct {
 }
 
 type ConfigNativePeer struct {
-	Driver        runtime.Driver
+	Session       runtime.Session
 	Kind, CWD, ID string
 	Executable    string
 	version       string

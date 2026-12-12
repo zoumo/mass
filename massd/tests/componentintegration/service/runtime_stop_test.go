@@ -15,6 +15,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -85,9 +86,9 @@ func (d *stopDriver) Start(ctx context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{Trace: &agent.TraceCapabilities{Prompt: true}}, nil
 }
 
-func (d *stopDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *stopDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.Source = events.NewSource()
-	return runtime.DriverSession{SessionID: id, Source: d.Source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: d.Source}, nil
 }
 
 func (d *stopDriver) CloseSession(ctx context.Context, _ string) error {
@@ -118,12 +119,12 @@ type stopFactory struct {
 }
 
 func (f *stopFactory) Validate(runtime.Config) error { return nil }
-func (f *stopFactory) New(_ string, config runtime.Config) (runtime.Driver, error) {
-	d := &stopDriver{Pipe: events.NewEventPipe(32), Entered: make(chan context.Context, 16), Release: make(chan struct{})}
+func (f *stopFactory) New(_ string, config runtime.Config) (runtime.Core, error) {
+	d := &stopDriver{Pipe: runtimefixture.NewOutputs(32), Entered: make(chan context.Context, 16), Release: make(chan struct{})}
 	d.config = config
 	d.onStart = f.onStart
 	f.drivers = append(f.drivers, d)
-	return d, nil
+	return runtimefixture.New(d), nil
 }
 
 type RuntimeStopSuite struct {
@@ -147,7 +148,7 @@ func (s *RuntimeStopSuite) SetupTest() {
 	s.history = &recoveryHistory{EventStore: st.Events, entered: make(chan struct{}), release: make(chan struct{})}
 	s.meta = &stopMeta{MetaStore: st.Meta, entered: make(chan struct{}), release: make(chan struct{})}
 	s.svc = service.NewWithOptions(
-		s.meta, s.history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": s.factory}),
+		s.meta, s.history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": s.factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	s.T().Cleanup(func() {
@@ -701,4 +702,11 @@ func (s *RuntimeStopSuite) TestStopCommitsClosedFactsBeforeDriverRelease() {
 	})
 	s.Require().Len(page.Events, 1)
 	s.Equal(message.EventID, page.Events[0].EventID)
+}
+
+func (d *stopDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.WorkDriver.Open(ctx, address, request)
 }

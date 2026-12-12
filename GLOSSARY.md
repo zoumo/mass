@@ -32,14 +32,15 @@ _Avoid_: 将 MASS 与其控制的 Agent 当成同一个对象。
 
 **EventStore**：按 `sessionId` 追加并按序分页查询已提交会话事件的持久化存储模块，事件文件为唯一权威。详见 [EventStore 设计](harness/modules/eventstore/design.md)与[接口](harness/modules/eventstore/event-store.tsp)。
 
-**Runtime 模块**：按 Runtime 类型校验配置、构造 Driver 并封装原生运行与恢复能力的适配层。详见 [Runtime 设计](harness/modules/runtime/design.md)。
+**Runtime 模块**：按 Runtime 类型校验配置、构造 RuntimeCore 并封装原生运行与恢复能力的适配层。详见 [Runtime 设计](harness/modules/runtime/design.md)。
 
-**RuntimeRegistry**：按类型校验配置并构造未启动 `RuntimeDriver` 的工厂边界，不持有运行态绑定或生命周期管理。详见 [Runtime 设计](harness/modules/runtime/design.md)。
+**RuntimeRegistry**：按类型校验配置并构造并登记未启动 RuntimeCore 的工厂边界，由 Service 协调启停与移除。详见 [Runtime 设计](harness/modules/runtime/design.md)。
 
 **Runtime（资源类型）**：单个受管理运行实例的 `metadata`/`spec`/`status` 数据结构。
 
-**RuntimeDriver**：由 Runtime 模块提供、供 Service 模块调用的单个实例执行接口，负责运行资源启停和原生会话操作。
-_Avoid_: 将 RuntimeDriver 当作全局会话目录，或作为外部调用入口。
+**RuntimeCore**：一次 Runtime 运行对应的 SDK Core 适配对象，由 Service 启停和观察终态。
+
+**RuntimeSession**：一次附着对应的 SDK Session 适配对象。Service 独占消费其事件流，通过原对象执行控制和释放。
 
 **Runtime 类型**：系统提供的一种运行适配能力，决定实例配置规则与运行行为。
 _Avoid_: 将类型名、实例名和底层 Agent 产品名混用。
@@ -66,12 +67,11 @@ _Avoid_: 用名称相同证明实例归属或会话身份相同。
 
 **Runtime 名称归属**：Session 通过 `spec.runtimeRef` 按名称归属 Runtime，解析、路由和恢复均基于该名称。
 
-**恢复绑定**：Driver 为验证和恢复原会话而内部管理的私有信息，持久化与读取均由 Driver 负责。
-_Avoid_: 将恢复绑定当成公开会话 ID 或凭据。
+**显式恢复**：用持久会话 ID、目录、权限和本次选项请求 SDK 恢复。只有成功返回相同 ID 才能建立新绑定。详见 [ADR-0006](harness/adr/0006-runtime-core.md)。
 
 **RuntimeState**：受管理实例拥有的运行资源的当前状态，包括停止、启动中、运行、停止中和未知。
 
-**Session close**：将 Session 从在线运行释放并结算为 `offline` 的业务操作，保留身份、历史和恢复材料；未确认结算时保持 `closing` 供显式重试。详见 [Session 生命周期](harness/modules/service/session.md)。[^idle-session-close]
+**Session close**：将 Session 从在线运行释放并结算为 `offline` 的业务操作，保留身份和历史；未确认结算时保持 `closing` 供显式重试。详见 [Session 生命周期](harness/modules/service/session.md)。[^idle-session-close]
 _Avoid_: 将 close 用作删除或 Runtime 停止，或从调用者断线推断 close 失败。
 
 **SessionState**：持久会话的统一资源状态，包括离线、打开中、空闲、执行中、需要行动、关闭中和未知。

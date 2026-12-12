@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- **v0.3.28** [ADR-0006](adr/0006-runtime-core.md) 明确运行和附着的所有权。[显式恢复](modules/service/session.md#恢复)以持久会话和 SDK 返回身份为准，移除私有恢复记录及二次查询要求。
+
 - **v0.3.27** [RuntimeCore 与 RuntimeSession](modules/runtime/runtime-core.tsp) 分开运行和会话操作。[Service](modules/service/session.md#事件路由) 独立消费每次附着的事件流，按终态范围结算释放与历史尾部。
 
 - **v0.3.26** [Runtime 配置](modules/runtime/design.md#配置与恢复)明确本地启动、Codex 监听和连接模式。[massctl](modules/massctl/design.md)支持更新类型。[事件](modules/runtime/events.md)透传消息与工具关联，[控制回执](shared/models.tsp)保留取消派发证据。

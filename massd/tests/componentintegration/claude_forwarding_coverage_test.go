@@ -23,26 +23,36 @@ import (
 )
 
 type forwardingNotificationFactory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	release <-chan struct{}
 }
 
-func (f forwardingNotificationFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	driver, err := f.Factory.New(name, config)
+func (f forwardingNotificationFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	driver, err := f.CoreFactory.New(name, config)
 	if err != nil {
 		return nil, err
 	}
-	return forwardingNotificationDriver{Driver: driver, release: f.release}, nil
+	return forwardingNotificationCore{Core: driver, release: f.release}, nil
 }
 
-type forwardingNotificationDriver struct {
-	runtime.Driver
+type forwardingNotificationCore struct {
+	runtime.Core
 	release <-chan struct{}
 }
 
-func (d forwardingNotificationDriver) Events() (events.Stream, error) {
-	stream, err := d.Driver.Events()
-	return forwardingNotificationStream{Stream: stream, release: d.release}, err
+func (d forwardingNotificationCore) NewSession(address runtime.Address) runtime.Session {
+	return &forwardingNotificationSession{d.Core.NewSession(address), d}
+}
+
+type forwardingNotificationSession struct {
+	runtime.Session
+	owner forwardingNotificationCore
+}
+
+func (session *forwardingNotificationSession) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return forwardingNotificationStream{Stream: stream, release: d.release}
 }
 
 type forwardingNotificationStream struct {
@@ -70,9 +80,9 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	releaseEvents := make(chan struct{})
 	release := sync.OnceFunc(func() { close(releaseEvents) })
 	defer release()
-	factory := forwardingNotificationFactory{Factory: claude.Factory{RecoveryDir: t.TempDir()}, release: releaseEvents}
+	factory := forwardingNotificationFactory{CoreFactory: claude.Factory{}, release: releaseEvents}
 	svc := service.NewWithOptions(
-		authority.Meta, authority.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
+		authority.Meta, authority.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": factory}),
 		service.Options{
 			SessionIdleTimeout: service.DefaultSessionIdleTimeout,
 			InteractionPolicy:  approveFixtureToolCall,
@@ -129,9 +139,3 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	require.NoError(t, client.CloseSession(fixture.Context(t), ref, nil))
 }
-
-func (s forwardingNotificationStream) BindStream(namespace, name string) events.Stream {
-	s.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
-	return &s
-}
-func (s forwardingNotificationStream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

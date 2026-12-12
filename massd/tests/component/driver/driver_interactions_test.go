@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
@@ -15,69 +16,55 @@ import (
 )
 
 type questionDriver struct {
-	runtime.Driver
-	stream   events.Stream
+	runtime.Core
 	cwd      string
-	sessions []string
+	sessions []runtime.Session
 }
 
 func startQuestionDriver(t *testing.T, kind string) *questionDriver {
 	t.Helper()
 	path, work := fixture.NativeScenario(t, kind, "question")
-	dir := t.TempDir()
-	var factory runtime.Factory = codex.Factory{RecoveryDir: dir}
+
+	var factory runtime.CoreFactory = codex.Factory{}
 	bin := mock
 	if kind == "claude" {
-		factory = claude.Factory{RecoveryDir: dir}
+		factory = claude.Factory{}
 		bin = claudeMock
 	}
 	driver, err := factory.New("questions", runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}})
 	require.NoError(t, err)
-	stream, err := driver.Events()
-	require.NoError(t, err)
-	d := &questionDriver{Driver: driver, stream: stream, cwd: work}
+	d := &questionDriver{Core: driver, cwd: work}
 	t.Cleanup(func() {
-		// CloseSession flushes the shared stream through its last acknowledgement.
 		cleanup := fixture.Context(t)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			for {
-				if _, err := stream.Next(cleanup); err != nil {
-					return
-				}
-			}
-		}()
-		for _, id := range d.sessions {
-			if err := driver.CloseSession(cleanup, id); err != nil {
-				t.Errorf("close session %s: %v", id, err)
-			}
+		for _, session := range d.sessions {
+			assert.NoError(t, session.Close(cleanup))
 		}
-		if err := driver.Stop(cleanup); err != nil {
-			t.Errorf("stop driver: %v", err)
-		}
-		<-done
+		assert.NoError(t, driver.Stop(cleanup))
 	})
 	_, err = driver.Start(fixture.Context(t))
 	require.NoError(t, err)
 	return d
 }
 
-func (d *questionDriver) openQuestion(t *testing.T, name string) (sessionID, ref string) {
+func (d *questionDriver) openQuestion(t *testing.T, name string) (runtime.Session, string) {
 	t.Helper()
 	ctx := fixture.Context(t)
-	s, err := d.OpenSession(ctx, runtime.Address{Namespace: "default", SessionName: name}, runtime.SessionSpec{Cwd: d.cwd})
+	session := d.NewSession(runtime.Address{Namespace: "default", SessionName: name})
+	stream := session.Events()
+	require.Same(t, stream, session.Events())
+	s, err := session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: d.cwd}})
 	require.NoError(t, err)
-	d.sessions = append(d.sessions, s.SessionID)
-	_, err = d.SendPrompt(ctx, s.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+	d.sessions = append(d.sessions, session)
+	_, err = session.SendPrompt(ctx, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	for {
-		item, err := d.stream.Next(ctx)
+		item, err := stream.Next(ctx)
 		e := item.Event
 		require.NoError(t, err)
 		if request, ok := e.Payload().(events.InteractionRequested); ok {
 			require.Equal(t, s.SessionID, e.SessionID)
-			return s.SessionID, string(request.Interaction)
+			go drainSession(stream)
+			return session, string(request.Interaction)
 		}
 	}
 }
@@ -86,21 +73,17 @@ func TestDriverAnswerCanceledBeforeWrite(t *testing.T) {
 	for _, kind := range []string{"claude", "codex"} {
 		t.Run(kind, func(t *testing.T) {
 			d := startQuestionDriver(t, kind)
-			other, err := d.Events()
-			require.Error(t, err)
-			require.Nil(t, other)
-			// The original stream still delivers the real session's request.
 			id, ref := d.openQuestion(t, "one")
 			answer := fixture.QuestionAnswer(kind)
 			canceled, cancel := context.WithCancel(t.Context())
 			cancel()
-			evidence, err := d.AnswerInteraction(canceled, id, ref, answer)
+			evidence, err := id.AnswerInteraction(canceled, ref, answer)
 			require.ErrorIs(t, err, context.Canceled)
 			require.Equal(t, runtime.Bool(false), evidence.Sent)
-			evidence, err = d.AnswerInteraction(fixture.Context(t), id, ref, answer)
+			evidence, err = id.AnswerInteraction(fixture.Context(t), ref, answer)
 			require.NoError(t, err)
 			require.Equal(t, runtime.Bool(true), evidence.Sent)
-			_, err = d.AnswerInteraction(fixture.Context(t), id, ref, answer)
+			_, err = id.AnswerInteraction(fixture.Context(t), ref, answer)
 			require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 		})
 	}
@@ -132,7 +115,7 @@ func TestDriverAnswerIsolatedAcrossSessions(t *testing.T) {
 	require.NotEqual(t, a, b)
 	require.NotEqual(t, refA, refB)
 	answer := fixture.QuestionAnswer("claude")
-	_, err := d.AnswerInteraction(fixture.Context(t), b, refA, answer)
+	_, err := b.AnswerInteraction(fixture.Context(t), refA, answer)
 	require.ErrorIs(t, err, runtime.ErrFailedPrecondition)
 
 	deadline := fixture.Context(t)
@@ -142,7 +125,7 @@ func TestDriverAnswerIsolatedAcrossSessions(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		receiptA, errA = d.AnswerInteraction(gate, a, refA, answer)
+		receiptA, errA = a.AnswerInteraction(gate, refA, answer)
 	}()
 	release := sync.OnceFunc(func() { close(gate.release) })
 	defer func() { release(); <-done }()
@@ -154,7 +137,7 @@ func TestDriverAnswerIsolatedAcrossSessions(t *testing.T) {
 		t.Fatal("session A did not enter SDK Answer")
 	}
 
-	receiptB, err := d.AnswerInteraction(deadline, b, refB, answer)
+	receiptB, err := b.AnswerInteraction(deadline, refB, answer)
 	require.NoError(t, err, "session B must finish while session A is answering")
 	require.Equal(t, runtime.Bool(true), receiptB.Sent)
 	select {

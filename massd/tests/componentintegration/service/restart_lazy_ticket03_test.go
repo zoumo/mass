@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -23,7 +24,7 @@ import (
 )
 
 type ticket03Driver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	source    events.Source
 	resumeErr error
@@ -43,10 +44,10 @@ type ticket03Driver struct {
 }
 
 func newTicket03Driver() *ticket03Driver {
-	return &ticket03Driver{pipe: events.NewEventPipe(64)}
+	return &ticket03Driver{pipe: runtimefixture.NewOutputs(64)}
 }
 
-func (d *ticket03Driver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *ticket03Driver) Outputs() *runtimefixture.Outputs { return d.pipe }
 
 func (d *ticket03Driver) Start(context.Context) (agent.Capabilities, error) {
 	d.starts.Add(1)
@@ -59,20 +60,20 @@ func (d *ticket03Driver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *ticket03Driver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *ticket03Driver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.opens.Add(1)
 	d.source = events.NewSource()
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      a.SessionName,
 		Source:         d.source,
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
 	}, nil
 }
 
-func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.resumes.Add(1)
 	if d.resumeErr != nil {
-		return runtime.DriverSession{}, d.resumeErr
+		return runtime.SessionInfo{}, d.resumeErr
 	}
 	d.source = events.NewSource()
 	if d.resumeTo != "" {
@@ -85,20 +86,20 @@ func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime
 			Time:        time.Now().UTC(),
 		}, events.StateUpdate{State: &state}, d.source)
 		if err != nil {
-			return runtime.DriverSession{}, err
+			return runtime.SessionInfo{}, err
 		}
 		if err := d.pipe.Send(ctx, event); err != nil {
-			return runtime.DriverSession{}, err
+			return runtime.SessionInfo{}, err
 		}
 	}
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      id,
 		Source:         d.source,
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
 	}, nil
 }
 
-func (*ticket03Driver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*ticket03Driver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return nil
 }
 
@@ -157,7 +158,7 @@ type ticket03Factory struct {
 
 func (f *ticket03Factory) Validate(runtime.Config) error { return nil }
 
-func (f *ticket03Factory) New(string, runtime.Config) (runtime.Driver, error) {
+func (f *ticket03Factory) New(string, runtime.Config) (runtime.Core, error) {
 	f.created.Add(1)
 	d := newTicket03Driver()
 	if f.configure != nil {
@@ -166,7 +167,7 @@ func (f *ticket03Factory) New(string, runtime.Config) (runtime.Driver, error) {
 	f.mu.Lock()
 	f.drivers = append(f.drivers, d)
 	f.mu.Unlock()
-	return d, nil
+	return runtimefixture.New(d), nil
 }
 
 func (f *ticket03Factory) only(t *testing.T) *ticket03Driver {
@@ -234,7 +235,7 @@ func TestTicket03PrepareReconcilesPersistedStateWithoutStartingAnything(t *testi
 
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -300,7 +301,7 @@ func TestTicket03CreateSessionStartsRuntimeOnDemandAndReusesIt(t *testing.T) {
 	factory := &ticket03Factory{}
 	var options service.Options
 	telemetry.configure(&options)
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}), options)
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}), options)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -350,7 +351,7 @@ func TestTicket03ConcurrentCreateAndExplicitStartShareOneRuntimeBinding(t *testi
 		d.started = entered
 	}}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -401,7 +402,7 @@ func TestTicket03UnknownResumeStartsRuntimeAndUsesObservedState(t *testing.T) {
 		d.resumeTo = events.Idle
 	}}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -442,7 +443,7 @@ func TestTicket03ColdRestartStartsUnknownRuntimeAndResumesSession(t *testing.T) 
 		d.resumeTo = events.Idle
 	}}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -486,7 +487,7 @@ func TestTicket03UnknownResumeFailureKeepsUnknown(t *testing.T) {
 		d.resumeErr = errors.Join(runtime.ErrResourcesReleased, errors.New("native resume rejected"))
 	}}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -520,7 +521,7 @@ func TestTicket03ReadOperationsDoNotStartRuntime(t *testing.T) {
 	original := createTicket03Session(t, st, "agent", "offline", "offline")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -568,7 +569,7 @@ func TestTicket03PromptFailsFastOnDetachedUnknownAndNonExecutableStates(t *testi
 	}
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -592,7 +593,7 @@ func TestTicket03AnswerAndCancelFailFastWithoutEffectiveRun(t *testing.T) {
 	createTicket03Session(t, st, "agent", "detached", "offline")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -614,7 +615,7 @@ func TestTicket03WorkDispatchesOnlyWithEffectiveRunAndExecutableState(t *testing
 	createTicket03Runtime(t, st, "agent", "stopped")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -667,7 +668,7 @@ func TestTicket03FreshLiveUnknownAdmitsWorkBeforeObservedState(t *testing.T) {
 	createTicket03Runtime(t, st, "agent", "stopped")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -695,7 +696,7 @@ func TestTicket03ObservedUnknownRejectsWorkWithoutDispatchSideEffects(t *testing
 	createTicket03Runtime(t, st, "agent", "stopped")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -745,7 +746,7 @@ func TestTicket03DetachedUnknownRejectsWorkWithoutDispatchSideEffects(t *testing
 	createTicket03Runtime(t, st, "agent", "stopped")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -774,7 +775,7 @@ func TestTicket03ResumeRejectsNonResumableStateBeforeStartingRuntime(t *testing.
 	createTicket03Session(t, st, "agent", "still-idle", events.Idle)
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -794,7 +795,7 @@ func TestTicket03DuplicateCreateDoesNotStartRuntime(t *testing.T) {
 	createTicket03Session(t, st, "agent", "existing", "offline")
 	factory := &ticket03Factory{}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -809,4 +810,11 @@ func TestTicket03DuplicateCreateDoesNotStartRuntime(t *testing.T) {
 	})
 	require.ErrorIs(t, err, store.ErrConflict)
 	require.Zero(t, factory.created.Load(), "duplicate create must not start the Runtime")
+}
+
+func (d *ticket03Driver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

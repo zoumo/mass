@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -61,8 +62,8 @@ func (d *sharedProcessDriver) WaitRelease(ctx context.Context) error {
 	}
 }
 
-func (*sharedProcessDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: address.SessionName, Source: events.NewSource()}, nil
+func (*sharedProcessDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: address.SessionName, Source: events.NewSource()}, nil
 }
 
 type sharedProcessFactory struct {
@@ -70,13 +71,13 @@ type sharedProcessFactory struct {
 	first *sharedProcessDriver
 }
 
-func (f *sharedProcessFactory) New(string, runtime.Config) (runtime.Driver, error) {
+func (f *sharedProcessFactory) New(string, runtime.Config) (runtime.Core, error) {
 	if f.first != nil {
 		driver := f.first
 		f.first = nil
-		return driver, nil
+		return runtimefixture.New(driver), nil
 	}
-	return &pendingCloseDriver{pipe: events.NewEventPipe(8)}, nil
+	return runtimefixture.New(&pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}), nil
 }
 
 type partialExitStore struct {
@@ -96,11 +97,11 @@ func TestExitedRuntimeRetainsPartialSettlementAcrossStopAndStart(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
 	driver := &sharedProcessDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
 	}
 	meta := &partialExitStore{MetaStore: stores.Meta}
-	svc := NewWithOptions(meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{
+	svc := NewWithOptions(meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 		"shared": &sharedProcessFactory{first: driver},
 	}), Options{})
 	ctx := t.Context()
@@ -238,7 +239,6 @@ func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
 }
 
 type blockingExitCloseDriver struct {
-	runtime.Driver
 	called chan struct{}
 	finish chan struct{}
 	closes atomic.Int32
@@ -391,17 +391,19 @@ func (failedExitPublication) Close() error                       { return nil }
 
 type processTestFactory struct {
 	pendingCloseFactory
-	driver runtime.Driver
+	driver runtimefixture.Scenario
 }
 
-func (f processTestFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.driver, nil }
+func (f processTestFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
+}
 
-func newProcessService(t *testing.T, driver runtime.Driver, wrapHistory func(EventStore) EventStore) (*Service, context.Context) {
+func newProcessService(t *testing.T, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore) (*Service, context.Context) {
 	t.Helper()
 	return newProcessServiceWithMeta(t, driver, wrapHistory, nil)
 }
 
-func newProcessServiceWithMeta(t *testing.T, driver runtime.Driver, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
+func newProcessServiceWithMeta(t *testing.T, driver runtimefixture.Scenario, wrapHistory func(EventStore) EventStore, wrapMeta func(metastore.MetaStore) metastore.MetaStore) (*Service, context.Context) {
 	t.Helper()
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
@@ -414,7 +416,7 @@ func newProcessServiceWithMeta(t *testing.T, driver runtime.Driver, wrapHistory 
 	if wrapMeta != nil {
 		meta = wrapMeta(meta)
 	}
-	svc := NewWithOptions(meta, history, runtime.NewRegistry(map[string]runtime.Factory{
+	svc := NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 		"test-provider": processTestFactory{driver: driver},
 	}), Options{})
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -444,7 +446,7 @@ func acceptedExitFact(t *testing.T, id, name string, source events.Source) event
 func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 	driver := &stopBeforeExitDriver{
 		sharedProcessDriver: &sharedProcessDriver{
-			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 			exit:               make(chan struct{}), release: make(chan struct{}),
 		},
 		entered: make(chan struct{}), resume: make(chan struct{}),
@@ -506,7 +508,7 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 
 func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
 	driver := &sharedProcessDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
 	}
 	var fault atomic.Bool
@@ -576,7 +578,7 @@ func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
 
 type failedInputResumeDriver struct {
 	*pendingCloseDriver
-	native           runtime.DriverSession
+	native           runtime.SessionInfo
 	fact             events.SessionEvent
 	exit             chan struct{}
 	watcherEntered   chan struct{}
@@ -588,13 +590,13 @@ type failedInputResumeDriver struct {
 	suppressProbe    atomic.Bool
 }
 
-func (d *failedInputResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *failedInputResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
 	return d.native, nil
 }
 
 func (*failedInputResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	d.inputs.Add(1)
 	if d.fact.EventID != "" {
 		if err := d.pipe.Send(ctx, d.fact); err != nil {
@@ -607,14 +609,42 @@ func (d *failedInputResumeDriver) ResumeSessionWithInput(ctx context.Context, _ 
 	return d.native, &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified", Message: "input result unknown"}
 }
 
-func (d *failedInputResumeDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *failedInputResumeDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if !d.released.Load() {
-		return runtime.DriverSession{}, errors.New("old process owner remains")
+		return runtime.SessionInfo{}, errors.New("old process owner remains")
 	}
-	return runtime.DriverSession{SessionID: id, Source: events.NewSource()}, nil
+	return runtime.SessionInfo{SessionID: id, Source: events.NewSource()}, nil
 }
 
-func (d *failedInputResumeDriver) WaitSessionExit(ctx context.Context, id string, source events.Source) (bool, error) {
+func (d *failedInputResumeDriver) SessionProcess(source events.Source) agent.LocalProcess {
+	if !d.native.Source.SameRun(source) {
+		return nil
+	}
+	return d
+}
+
+func (d *failedInputResumeDriver) WaitExit(ctx context.Context) (agent.ProcessExit, error) {
+	select {
+	case <-d.exit:
+		return agent.ProcessExit{}, nil
+	default:
+	}
+	select {
+	case <-d.exit:
+		return agent.ProcessExit{}, nil
+	case <-ctx.Done():
+		return agent.ProcessExit{}, ctx.Err()
+	}
+}
+
+func (d *failedInputResumeDriver) WaitRelease(ctx context.Context) error {
+	if d.released.Load() {
+		return nil
+	}
+	return errors.New("process not released")
+}
+
+func (d *failedInputResumeDriver) Await(ctx context.Context, id string, source events.Source) (bool, error) {
 	if id != d.native.SessionID || !source.SameRun(d.native.Source) {
 		return false, nil
 	}
@@ -642,7 +672,7 @@ func (d *failedInputResumeDriver) WaitSessionExit(ctx context.Context, id string
 	}
 }
 
-func (d *failedInputResumeDriver) ReleaseExitedSession(ctx context.Context, id string, source events.Source) (bool, error) {
+func (d *failedInputResumeDriver) Release(ctx context.Context, id string, source events.Source) (bool, error) {
 	if d.released.Load() || id != d.native.SessionID || !source.SameRun(d.native.Source) {
 		return false, nil
 	}
@@ -671,8 +701,8 @@ func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly boo
 	t.Helper()
 	const id = "thread-original"
 	driver := &failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -751,8 +781,8 @@ func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, 
 	t.Helper()
 	releaseErr := errors.New("native release incomplete")
 	driver := &failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: "thread-original", Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: "thread-original", Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -832,8 +862,8 @@ func (*failedInputResumeDriver) Cancel(context.Context, string) (runtime.CancelR
 func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	const id = "thread-original"
 	driver := &failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -910,8 +940,8 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			const id = "thread-original"
 			driver := &failedInputResumeDriver{
-				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-				native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+				native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 				exit:               make(chan struct{}),
 			}
 			if !late {
@@ -963,4 +993,24 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 			require.EqualValues(t, 1, driver.releases.Load())
 		})
 	}
+}
+
+func (d *sharedProcessDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.pendingCloseDriver.Open(ctx, address, request)
+}
+
+func (d *failedInputResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.pendingCloseDriver.Open(ctx, address, request)
 }
