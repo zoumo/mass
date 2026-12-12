@@ -1,0 +1,29 @@
+massd/pkg/eventstore/file/history.go
+  s_80bb91733f3606::t_7cee35771ed647 95,174-177,179-180,183-184,208-212,215-216
+massd/pkg/eventstore/file/wal.go
+  s_80bb91733f3606::t_c8d36bff413bcc 34-45,67,80,82,95,99,102-112,115,117,122,124-128,131-135,137,144,147,165-169,219-224,248,252-255,257,288-289,327-329,332-334,355-358
+massd/pkg/eventstore/file/wal_index.go
+  s_80bb91733f3606::t_3dcd2e4f7d10bf 1-179
+massd/pkg/eventstore/file/wal_index_test.go
+  s_80bb91733f3606::t_8040d7ad4e9ea7 1-189
+massd/pkg/eventstore/file/wal_layout.go
+  s_80bb91733f3606::t_02be84ae8b6346 115-119,215-216,220-224,226-256,258-262,268-269,293,304,334-342
+massd/pkg/eventstore/file/wal_test.go
+  s_80bb91733f3606::t_5f5106db4699d5 46-50,286-292,302-304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "36c6a482b1a4366682e0a534576de75c677318a2",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
