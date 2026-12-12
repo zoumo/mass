@@ -26,6 +26,16 @@ type sharedProcessDriver struct {
 	exit, release chan struct{}
 }
 
+func awaitProcessExitFact(t *testing.T, svc *Service, ref resource.SessionRef, eventID string) {
+	t.Helper()
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		if assert.NoError(c, err) && assert.Len(c, page.Events, 1) {
+			assert.Equal(c, eventID, page.Events[0].EventID)
+		}
+	}, time.Second, time.Millisecond)
+}
+
 func (d *sharedProcessDriver) LocalProcess() (agent.LocalProcess, bool) { return d, true }
 
 func (d *sharedProcessDriver) WaitExit(ctx context.Context) (agent.ProcessExit, error) {
@@ -224,10 +234,7 @@ func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
 	require.Equal(t, events.SessionState("offline"), offline.Status.State)
 	require.Equal(t, resource.SessionReasonOwnerReleased, offline.Status.Reason)
 	require.EqualValues(t, 1, driver.closes.Load())
-	got, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, got.Events, 1)
-	require.Equal(t, fact.EventID, got.Events[0].EventID)
+	awaitProcessExitFact(t, svc, ref, fact.EventID)
 }
 
 type blockingExitCloseDriver struct {
@@ -493,12 +500,7 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 	_, err = svc.StopRuntime(ctx, "agent")
 	require.ErrorIs(t, err, publicationErr)
 	require.EqualValues(t, 1, driver.stops.Load(), "confirmed Driver release survives a failed delivery check")
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-		require.NoError(c, err)
-		require.Len(c, page.Events, 1)
-		require.Equal(c, fact.EventID, page.Events[0].EventID)
-	}, time.Second, time.Millisecond)
+	awaitProcessExitFact(t, svc, ref, fact.EventID)
 }
 
 func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
@@ -568,10 +570,7 @@ func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("offline"), session.Status.State)
 	require.EqualValues(t, 1, driver.closes.Load())
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	awaitProcessExitFact(t, svc, ref, fact.EventID)
 }
 
 type failedInputResumeDriver struct {
@@ -733,10 +732,7 @@ func testStopRuntimeSettlesExitedFailedInputResume(t *testing.T, watcherOnly boo
 	require.Equal(t, resource.SessionReasonOwnerReleased, current.Status.Reason)
 	require.EqualValues(t, 1, driver.releases.Load())
 	require.EqualValues(t, 1, driver.inputs.Load())
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, driver.fact.EventID, page.Events[0].EventID)
+	awaitProcessExitFact(t, svc, ref, driver.fact.EventID)
 	require.Len(t, subscription.Events(), 1)
 	require.Equal(t, driver.fact.EventID, (<-subscription.Events()).EventID)
 }
@@ -815,10 +811,7 @@ func testStopRuntimeRetainsConfirmedSessionExitPublicationFailure(t *testing.T, 
 	session, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.Equal(t, events.SessionState("closing"), session.Status.State)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	awaitProcessExitFact(t, svc, ref, fact.EventID)
 }
 
 func (d *failedInputResumeDriver) CloseSession(context.Context, string) error {
@@ -897,10 +890,7 @@ func TestStopRuntimeIgnoresExitFromFailedResumeAfterRebind(t *testing.T) {
 	stopped, err := svc.StopRuntime(ctx, "agent")
 	require.NoError(t, err)
 	require.Equal(t, "stopped", stopped.Status.State)
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	awaitProcessExitFact(t, svc, ref, fact.EventID)
 }
 
 func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
@@ -951,12 +941,11 @@ func TestFailedInputResumeSettlesWhenOriginalProcessExitIsProven(t *testing.T) {
 				current, err := svc.GetSession(ref)
 				return err == nil && current.Status.State == "offline" && current.Status.Reason == resource.SessionReasonOwnerReleased
 			}, time.Second, time.Millisecond)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
 			if !late {
-				require.Len(t, page.Events, 1)
-				require.Equal(t, driver.fact.EventID, page.Events[0].EventID)
+				awaitProcessExitFact(t, svc, ref, driver.fact.EventID)
 			} else {
+				page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+				require.NoError(t, err)
 				require.Empty(t, page.Events)
 			}
 			restored, err := svc.ResumeSession(ctx, ref)
