@@ -1,0 +1,55 @@
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_a10428fafa25ef::t_f0419762502a98 293-303,321
+massd/tests/componentintegration/history_load_ticket16_test.go
+  s_a10428fafa25ef::t_f0419762502a98 95-100
+  s_a10428fafa25ef::t_e350ae21169115 101
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_a10428fafa25ef::t_f0419762502a98 127,203,207,238,240,541,545,587,589,750,804,878
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_a10428fafa25ef::t_f0419762502a98 161
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_a10428fafa25ef::t_f0419762502a98 483
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_a10428fafa25ef::t_f0419762502a98 13,108-109,111-115
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_a10428fafa25ef::t_f0419762502a98 136,140-143,147-149,151-152,158-162,164
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_a10428fafa25ef::t_f0419762502a98 13,419-424
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_a10428fafa25ef::t_f0419762502a98 98
+massd/tests/componentintegration/history_load_ticket15_test.go
+  s_a10428fafa25ef::t_f0419762502a98 73-78
+  s_a10428fafa25ef::t_076c21c45a8958 79
+massd/tests/componentintegration/failure_test.go
+  s_a10428fafa25ef::t_f0419762502a98 234,236-237,239
+massd/tests/componentintegration/history_load_http_ticket06_test.go
+  s_a10428fafa25ef::t_f0419762502a98 41,46
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_a10428fafa25ef::t_f0419762502a98 65-71,137-143,199-205,221-227
+massd/tests/componentintegration/integration_test.go
+  s_a10428fafa25ef::t_f0419762502a98 15,242-247
+  s_a10428fafa25ef::t_ea81a1ae3ffc25 248-249
+massd/tests/componentintegration/history_load_review_test.go
+  s_a10428fafa25ef::t_f0419762502a98 35
+massd/tests/componentintegration/claude_test.go
+  s_a10428fafa25ef::t_f0419762502a98 83,87-89,112
+massd/tests/componentintegration/history_load_ticket12_test.go
+  s_a10428fafa25ef::t_f0419762502a98 49-50,154-159
+  s_a10428fafa25ef::t_eea4ee37a18df9 160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "da130b345ddc3e5e104f0dc541c88283f78bf8db",
+  "prompts": {},
+  "sessions": {
+    "s_a10428fafa25ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2696d-6aea-7a30-8218-11c3d54ad3b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
