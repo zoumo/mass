@@ -30,6 +30,8 @@ type restartPeer struct {
 	requests         map[string][]string
 	answers          chan string
 	holdStart        bool
+	afterPrompt      chan struct{}
+	afterCancel      chan struct{}
 	releaseAfterIdle chan struct{}
 }
 
@@ -65,11 +67,12 @@ func (peer *restartPeer) listen(t *testing.T, network, address string, restarted
 func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted bool) {
 	type object = map[string]any
 	var pendingStart object
+	nextTurn := false
 	for {
 		var frame struct {
 			ID     json.RawMessage
 			Method string
-			Params struct{ ThreadID, Cwd string }
+			Params struct{ ThreadID, TurnID, Cwd string }
 			Result struct{ Decision string }
 		}
 		if conn.ReadJSON(&frame) != nil {
@@ -128,8 +131,17 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				result["initialTurnsPage"] = object{"data": []object{turn}}
 			}
 		case "turn/start":
-			notify("turn/started", object{"turn": turn})
-			if id == "approval" {
+			if nextTurn {
+				turn["id"] = "turn-next"
+				notify("turn/started", object{"turn": turn})
+				result["turn"] = turn
+				break
+			}
+			approvalFirst := peer.afterPrompt != nil || peer.afterCancel != nil
+			if !approvalFirst {
+				notify("turn/started", object{"turn": turn})
+			}
+			if id == "approval" || approvalFirst {
 				approval()
 			} else {
 				notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{"type": "agentMessage", "id": "msg", "text": "original"}})
@@ -144,9 +156,15 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				continue
 			}
 		case "turn/interrupt":
+			peer.record("interruptTarget", frame.Params.TurnID)
 			if pendingStart != nil {
 				if peer.releaseAfterIdle != nil {
-					notify("thread/status/changed", object{"status": object{"type": "idle"}})
+					if peer.afterPrompt != nil {
+						turn["status"] = "interrupted"
+						notify("turn/completed", object{"turn": turn})
+					} else {
+						notify("thread/status/changed", object{"status": object{"type": "idle"}})
+					}
 					select {
 					case <-peer.releaseAfterIdle:
 					case <-time.After(6 * time.Second):
@@ -157,12 +175,34 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 					t.Errorf("clear read deadline: %v", err)
 					return
 				}
+				if peer.afterCancel != nil {
+					if err := conn.WriteJSON(object{"id": frame.ID, "result": result}); err != nil {
+						t.Errorf("reply to interrupt: %v", err)
+						return
+					}
+					select {
+					case <-peer.afterCancel:
+					case <-time.After(6 * time.Second):
+						return
+					}
+				}
 				if err := conn.WriteJSON(pendingStart); err != nil {
 					t.Errorf("reply to held turn/start: %v", err)
 					return
 				}
 				pendingStart = nil
-			} else if !restarted {
+				if peer.afterCancel != nil {
+					continue
+				}
+				if peer.afterPrompt != nil {
+					select {
+					case <-peer.afterPrompt:
+					case <-time.After(6 * time.Second):
+						return
+					}
+					nextTurn = peer.releaseAfterIdle != nil
+				}
+			} else if !restarted && !peer.holdStart {
 				return
 			}
 		case "thread/unsubscribe":
@@ -235,19 +275,29 @@ func TestPromptFrameLimitBeforeWrite(t *testing.T) {
 }
 
 func TestCancelBeforeStartReply(t *testing.T) {
-	for _, scenario := range []string{"active", "inactive"} {
+	for _, scenario := range []string{"active", "inactive", "approval-start-first", "approval-interrupt-first", "approval-next-turn"} {
 		t.Run(scenario, func(t *testing.T) {
-			testCancelBeforeStartReply(t, scenario == "inactive")
+			testCancelBeforeStartReply(t, scenario)
 		})
 	}
 }
 
-func testCancelBeforeStartReply(t *testing.T, inactive bool) {
+func testCancelBeforeStartReply(t *testing.T, scenario string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, holdStart: true}
-	if inactive {
+	nextTurn := scenario == "approval-next-turn"
+	waitFor := "agent.message"
+	if scenario == "inactive" || nextTurn {
 		peer.releaseAfterIdle = make(chan struct{})
+	}
+	switch scenario {
+	case "approval-start-first", "approval-next-turn":
+		waitFor = "session.interaction_requested"
+		peer.afterPrompt = make(chan struct{})
+	case "approval-interrupt-first":
+		waitFor = "session.interaction_requested"
+		peer.afterCancel = make(chan struct{})
 	}
 	svc := setupControlledRuntime(t, peer)
 	ref := openControlledSession(t, ctx, svc, peer)
@@ -258,12 +308,15 @@ func testCancelBeforeStartReply(t *testing.T, inactive bool) {
 	done := make(chan error, 1)
 	go func() {
 		_, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
+		if peer.afterPrompt != nil {
+			close(peer.afterPrompt)
+		}
 		done <- err
 	}()
 	for {
 		event, err := nextSubscription(sub.Subscription, ctx)
 		require.NoError(t, err)
-		if event.Type() == "agent.message" {
+		if event.Type() == waitFor {
 			break
 		}
 	}
@@ -274,15 +327,23 @@ func testCancelBeforeStartReply(t *testing.T, inactive bool) {
 	canceled := make(chan outcome, 1)
 	go func() {
 		first, err := svc.Cancel(ctx, ref)
+		if peer.afterCancel != nil {
+			close(peer.afterCancel)
+		}
 		canceled <- outcome{first, err}
 	}()
-	if inactive {
+	if peer.releaseAfterIdle != nil {
 		release := sync.OnceFunc(func() { close(peer.releaseAfterIdle) })
 		defer release()
-		idle, err := nextSubscription(sub.Subscription, ctx)
-		require.NoError(t, err)
-		require.Equal(t, &agent.WorkEvidence{ID: "turn-held", Status: agent.WorkInactive}, idle.Work)
-		require.False(t, idle.Source().WorkTerminal())
+		for {
+			idle, err := nextSubscription(sub.Subscription, ctx)
+			require.NoError(t, err)
+			if idle.Work != nil && (idle.Work.Status == agent.WorkInactive || idle.Work.Status == agent.WorkTerminal) {
+				require.Equal(t, "turn-held", idle.Work.ID)
+				require.Equal(t, nextTurn, idle.Source().WorkTerminal())
+				break
+			}
+		}
 		release()
 	}
 	result := <-canceled
@@ -291,16 +352,25 @@ func testCancelBeforeStartReply(t *testing.T, inactive bool) {
 	require.Equal(t, "turn-held", first.Target)
 	require.Equal(t, "controlAcknowledged", first.Result)
 	require.NoError(t, <-done)
+	targets := []string{"turn-held"}
+	if nextTurn {
+		_, err := svc.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("next")}})
+		require.NoError(t, err)
+		targets = append(targets, "turn-next")
+	}
 	again, err := svc.Cancel(ctx, ref)
 	require.NoError(t, err)
-	if inactive {
+	if nextTurn {
+		require.Equal(t, "turn-next", again.Target)
+		require.Equal(t, "controlAcknowledged", again.Result)
+	} else if scenario == "inactive" {
 		require.Equal(t, runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, again)
 	} else {
 		require.Equal(t, first, again)
 	}
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
-	require.Equal(t, []string{"held"}, peer.requests["turn/interrupt"])
+	require.Equal(t, targets, peer.requests["interruptTarget"])
 }
 
 func TestRuntimeRestart(t *testing.T) {

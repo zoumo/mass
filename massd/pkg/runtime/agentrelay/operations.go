@@ -122,6 +122,7 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 		session.mu.Unlock()
 		return receipt, err
 	}
+	awaitingTarget := session.submitting && session.work == ""
 	session.mu.Unlock()
 	if err := session.available(); err != nil {
 		return unsent, err
@@ -150,7 +151,9 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	if epoch == session.epoch && (err != nil || native.Result == agent.InterruptAcknowledged) && (receipt.Target == "" || session.work == "" || receipt.Target == session.work) {
+	sameTarget := epoch == session.epoch && (receipt.Target == "" || session.work == "" || receipt.Target == session.work)
+	firstConfirmation := awaitingTarget && session.epoch == epoch+1 && receipt.Target != "" && receipt.Target == session.work
+	if (sameTarget || firstConfirmation) && (err != nil || native.Result == agent.InterruptAcknowledged) {
 		session.cached = &receipt
 		session.cancelErr = err
 	}
