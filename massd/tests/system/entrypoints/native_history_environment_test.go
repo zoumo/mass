@@ -115,9 +115,9 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 				return status != nil && status.Phase == phase && (phase == "completed" || status.CleanupCompleted)
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Equal(t, accepted.LoadID, loaded.Status.HistoryLoad.LoadID)
-			var page store.HistoryPage
-			require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &page))
 			if scenario == "host_only_history" {
+				var page store.HistoryPage
+				require.NoError(t, client.History(ctx, ref, store.HistoryQuery{}, &page))
 				require.False(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.False(t, loaded.Status.HistoryLoad.NativeResumed)
 				require.False(t, loaded.Status.HistoryLoad.DeliveryCompleted)
@@ -136,7 +136,11 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 			require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 			require.True(t, loaded.Status.HistoryLoad.NativeResumed)
 			require.True(t, loaded.Status.HistoryLoad.DeliveryCompleted)
+			page := fixture.AwaitHistory(t, loaded.Status.HistoryLoad.LastCommittedEventID, func(page *store.HistoryPage) error {
+				return client.History(ctx, ref, store.HistoryQuery{}, page)
+			})
 			require.Len(t, page.Events, 2)
+			require.Equal(t, loaded.Status.HistoryLoad.LastCommittedEventID, page.Events[1].EventID)
 			history, err := json.Marshal(page.Events)
 			require.NoError(t, err)
 			require.Contains(t, string(history), runtimeAnswer)
