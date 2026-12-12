@@ -22,7 +22,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/wal v1.2.1
 	github.com/yuin/goldmark v1.8.7
-	github.com/zoumo/agent-sdk-go v0.2.1-0.20261211103709-71d89ec29892
+	github.com/zoumo/agent-sdk-go v0.2.1-0.20261212043754-46540a47daad
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.47.0
@@ -89,7 +89,7 @@ require (
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	github.com/zclconf/go-cty v1.14.4 // indirect
 	github.com/zclconf/go-cty-yaml v1.1.0 // indirect
-	github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a // indirect
+	github.com/zoumo/channx v0.0.0-20261211231229-99a4974d65e8 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect

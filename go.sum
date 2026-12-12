@@ -161,10 +161,10 @@ github.com/zclconf/go-cty v1.14.4 h1:uXXczd9QDGsgu0i/QFR/hzI5NYCHLf6NQw/atrbnhq8
 github.com/zclconf/go-cty v1.14.4/go.mod h1:VvMs5i0vgZdhYawQNq5kePSpLAoz8u1xvZgrPIxfnZE=
 github.com/zclconf/go-cty-yaml v1.1.0 h1:nP+jp0qPHv2IhUVqmQSzjvqAWcObN0KBkUl2rWBdig0=
 github.com/zclconf/go-cty-yaml v1.1.0/go.mod h1:9YLUH4g7lOhVWqUbctnVlZ5KLpg7JAprQNgxSZ1Gyxs=
-github.com/zoumo/agent-sdk-go v0.2.1-0.20261211103709-71d89ec29892 h1:gCjb3QZbVsNxVcEnFiJ4UIgvcGYk44QwaVSxk0jQjjM=
-github.com/zoumo/agent-sdk-go v0.2.1-0.20261211103709-71d89ec29892/go.mod h1:L0JkoR+wYDv/NXNX+FkpvwIHlINGwDyb72eSKHPtMhM=
-github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a h1:Hyb0V2EaZhrmAh/kEl4Cxi1p3uAmSXAI2ZCL9xLbUWY=
-github.com/zoumo/golib v0.2.3-0.20260206090047-84bfad8eef0a/go.mod h1:bBk2oZ4wN9zgq+9H2bObmGW7vVEetcJV1M/AvieZUN0=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261212043754-46540a47daad h1:wm5PHFRopA1p2niKhiI6/NtsDoFUqZ1UKcF4Yp69GJE=
+github.com/zoumo/agent-sdk-go v0.2.1-0.20261212043754-46540a47daad/go.mod h1:dV2Xvkm4BY4pQ2vg4FjmllCcNiirhLitVTS7dGh4d+k=
+github.com/zoumo/channx v0.0.0-20261211231229-99a4974d65e8 h1:wI6dsEyA4p/nLsfeFgo8bU2ZEmMr+vMubzUXS4xf1jQ=
+github.com/zoumo/channx v0.0.0-20261211231229-99a4974d65e8/go.mod h1:22CFVWR6L2S8ea1r3WmpEQm/4vytzBdXu64u/HiDbN4=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/contrib/instrumentation/runtime v0.72.0 h1:rv8t3kKjyC2/9D99L1MZt4tJSZO4aYUmHus7L//iKKg=
