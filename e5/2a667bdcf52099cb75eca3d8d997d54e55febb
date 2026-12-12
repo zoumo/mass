@@ -1,0 +1,19 @@
+massd/pkg/eventstore/file/authority_test.go
+  s_7218d2571d33a4::t_b6bcb71913b681 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e52a667bdcf52099cb75eca3d8d997d54e55febb",
+  "prompts": {},
+  "sessions": {
+    "s_7218d2571d33a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693d-ef14-7a81-9325-5e7a72e005fa",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
