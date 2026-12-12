@@ -1,0 +1,221 @@
+package agentrelay
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+)
+
+func (session *Session) available() error {
+	if session.opened != nil {
+		select {
+		case <-session.opened:
+		default:
+			return runtime.ErrSessionUnavailable
+		}
+	}
+	return session.checkRelay()
+}
+
+func (session *Session) checkRelay() error {
+	if session.closing.Load() || session.native == nil || session.relay == nil {
+		return runtime.ErrSessionUnavailable
+	}
+	select {
+	case <-session.relay.Done():
+		if err := session.relay.Err(); err != nil {
+			return err
+		}
+		return runtime.ErrSessionUnavailable
+	default:
+		return nil
+	}
+}
+
+func (session *Session) reset(work string) {
+	session.epoch++
+	session.work = work
+	session.cached = nil
+	session.cancelErr = nil
+}
+
+func (session *Session) send(ctx context.Context, event events.SessionEvent) error {
+	if event.Replay == nil {
+		if identify := session.core.options.EventSource; identify != nil {
+			source := identify(event)
+			var err error
+			event, err = events.NewEvent(event.EventBase, event.Payload(), source)
+			if err != nil {
+				return err
+			}
+		}
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
+			session.mu.Lock()
+			work := event.Source().Work()
+			if event.Source().WorkTerminal() || session.core.options.EventSource == nil && *state.State == events.Idle {
+				session.finished = work
+				if session.work == work || work == "" {
+					session.reset("")
+				}
+			} else if *state.State == events.Running && work != "" && work != session.work {
+				session.reset(work)
+			}
+			session.mu.Unlock()
+		}
+	}
+	return session.pipe.Send(ctx, event)
+}
+
+func (session *Session) SendPrompt(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
+	if err := runtime.ValidateInput(input); err != nil {
+		return runtime.InputReceipt{}, err
+	}
+	if err := session.available(); err != nil {
+		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
+	}
+	return session.submit(ctx, input)
+}
+
+func (session *Session) submit(ctx context.Context, input runtime.Input) (runtime.InputReceipt, error) {
+	session.command.Lock()
+	defer session.command.Unlock()
+	if err := session.checkRelay(); err != nil {
+		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
+	}
+	native, err := session.native.StartOrSteer(ctx, input)
+	receipt := MapInputReceipt(native)
+	if err != nil {
+		return receipt, MapError(err)
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.core.options.EventSource != nil && (native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedCurrentWork) {
+		receipt.Work = native.Submission
+		if receipt.Work != session.work && receipt.Work != session.finished {
+			session.reset(receipt.Work)
+		}
+	} else if native.Result == agent.InputAppliedNewWork {
+		session.reset("")
+	}
+	return receipt, nil
+}
+
+func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, error) {
+	unsent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
+	session.command.Lock()
+	defer session.command.Unlock()
+	if err := ctx.Err(); err != nil {
+		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
+	}
+	session.mu.Lock()
+	if session.core.options.EventSource != nil && session.work == "" && session.epoch > 0 {
+		session.mu.Unlock()
+		unsent.Result = "noActiveWork"
+		return unsent, nil
+	}
+	if session.cached != nil {
+		receipt, err := *session.cached, session.cancelErr
+		session.mu.Unlock()
+		return receipt, err
+	}
+	epoch := session.epoch
+	session.mu.Unlock()
+	if err := session.available(); err != nil {
+		return unsent, err
+	}
+	native, err := session.native.Interrupt(ctx, agent.InterruptOptions{})
+	receipt := MapCancelReceipt(native)
+	if native.Result == agent.InterruptNoActiveWork && err == nil {
+		session.mu.Lock()
+		if epoch == session.epoch {
+			session.reset("")
+		}
+		session.mu.Unlock()
+	}
+	if sent := receipt.Acceptance.Sent; sent != nil && !*sent {
+		if err != nil {
+			return receipt, fmt.Errorf("not_sent: interrupt: %w", MapError(err))
+		}
+		return receipt, nil
+	}
+	if err != nil {
+		code := "outcome_unknown"
+		if agent.CodeOf(err) == agent.ErrorNativeRejected {
+			code = "native_rejected"
+		}
+		err = fmt.Errorf("%s: interrupt: %w", code, MapError(err))
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if epoch == session.epoch && (err != nil || native.Result == agent.InterruptAcknowledged) && (receipt.Target == "" || session.work == "" || receipt.Target == session.work) {
+		session.cached = &receipt
+		session.cancelErr = err
+	}
+	return receipt, err
+}
+
+func (session *Session) AnswerInteraction(ctx context.Context, ref string, answer any) (runtime.Acceptance, error) {
+	if err := session.available(); err != nil {
+		return runtime.Acceptance{Sent: runtime.Bool(false)}, err
+	}
+	return session.interactions.Answer(ctx, session.native, agent.InteractionRef(ref), answer, MapError)
+}
+
+func (session *Session) PendingInteractions() ([]events.SessionEvent, bool, error) {
+	if err := session.available(); err != nil {
+		return nil, true, err
+	}
+	return PendingInteractions(session.native, session.address, session.source)
+}
+
+func (session *Session) Inject(ctx context.Context, input runtime.Input) (runtime.InjectReceipt, error) {
+	notSent := runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
+	if err := runtime.ValidateInput(input); err != nil {
+		return notSent, err
+	}
+	if err := session.available(); err != nil {
+		return notSent, err
+	}
+	injector, ok := session.native.(agent.Injector)
+	if !ok {
+		return notSent, runtime.UnsupportedOption("inject_unsupported", "Session does not support context injection")
+	}
+	receipt, err := injector.Inject(ctx, input)
+	return runtime.InjectReceipt{Acceptance: MapAcceptance(receipt.Acceptance)}, MapError(err)
+}
+
+func (session *Session) SetConfig(ctx context.Context, change runtime.ConfigChange) (runtime.ConfigReceipt, error) {
+	receipt := runtime.ConfigReceipt{Change: change, Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}, Persistence: runtime.ConfigPersistenceNotAttempted}
+	if err := runtime.ValidateConfigChange(change); err != nil {
+		return receipt, MapConfigError(receipt, err)
+	}
+	if change.ID == runtime.ConfigTitle {
+		return receipt, runtime.UnsupportedOption("session_config_unsupported", "SDK Session configuration does not accept titles")
+	}
+	if err := session.available(); err != nil {
+		return receipt, err
+	}
+	controller, ok := session.native.(agent.ConfigController)
+	if !ok {
+		return receipt, runtime.UnsupportedOption("session_config_unsupported", "SDK Session does not support configuration")
+	}
+	// Capture the SDK Session once. A later resume must not receive this call.
+	native, err := controller.SetConfig(ctx, change.SDK())
+	receipt.Acceptance = MapAcceptance(native.Acceptance)
+	return receipt, MapConfigError(receipt, err)
+}
+
+func (session *Session) SetTitle(ctx context.Context, title string) error {
+	if err := session.available(); err != nil {
+		return err
+	}
+	setter, ok := session.native.(agent.TitleSetter)
+	if !ok {
+		return runtime.UnsupportedOption("session_title_unsupported", "SDK Session does not support titles")
+	}
+	return MapError(setter.SetTitle(ctx, title))
+}

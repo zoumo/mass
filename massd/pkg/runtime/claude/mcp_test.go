@@ -131,7 +131,7 @@ func TestClaudeMCPResolvedHeaderRejectsNewlines(t *testing.T) {
 }
 
 func TestClaudeMCPSecretReferenceRejectedBeforeNativeOpen(t *testing.T) {
-	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{"launch": map[string]any{
+	driver, err := (Factory{}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": "/nonexistent/claude",
 	}})
 	require.NoError(t, err)
@@ -144,9 +144,9 @@ func TestClaudeMCPSecretReferenceRejectedBeforeNativeOpen(t *testing.T) {
 		URL:     "https://example.invalid/mcp",
 		Headers: []mcp.NamedValue{mcp.Literal("Authorization", "Bearer ${MISSING}")},
 	}}
-	_, err = driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "session"}, runtime.SessionSpec{
+	_, err = driver.NewSession(runtime.Address{Namespace: "one", SessionName: "session"}).Open(t.Context(), runtime.OpenRequest{Spec: runtime.SessionSpec{
 		Cwd: "/work", MCPServers: &servers,
-	})
+	}})
 	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
 }
 

@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Runtime 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-12T21:09:55+00:00"
+  at: "2026-12-13T06:23:25+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -39,7 +39,7 @@ Service 独占管理当前进程中的 Runtime 名称 → 运行绑定映射，�
 
 Service 按名称串行协调构造、运行绑定登记、start、stop 与绑定移除。同名旧运行必须完整释放并结算最终事件后才能移除；启动明确失败且无遗留资源才解除本次绑定，结果未知保留原绑定与责任。迟到清理只处理原绑定，不能移除后来建立的运行。Runtime 的执行方法自行检查运行状态。Registry 不处理资源 CRUD、分页、namespace 或配置 generation。
 
-Session 按 Runtime 名称归属，同名资源的 uid 变化不影响解析。SDK 负责确认恢复的原生身份。
+Session 按 Runtime 名称归属，同名资源的 uid 变化不影响解析。SDK 负责确认恢复的原生身份。两种 Agent 共用 Core 和 Session 生命周期，选择依据见 [ADR-0006](../../adr/0006-runtime-core.md)。
 
 ## 配置与恢复
 
@@ -82,6 +82,8 @@ RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools �
 远端 Runtime 只释放己方拥有的连接和任务，不得停止共享远端服务。己方连接结束不证明远端工作或其他客户端结束，也不能替代 Session 释放证据。
 
 ## 生命周期与失败
+
+SDK 创建、恢复或带回放恢复失败时，Runtime 分别读取[打开失败的证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#打开失败的证据)。只有 `Released` 为真才确认本次附着和子进程已经释放。没有证据或释放未确认时，Service 保留原清理责任。操作结果未知与释放成功可以同时成立，释放成功不允许自动重发输入。只有 `RecoveryMaterialMissing` 为真才报告恢复材料缺失。错误码、原因文本和文件系统错误均不能替代这两项证据。
 
 RuntimeCore.start 取得本实例拥有的进程或连接，重复启动不创建第二个所有者。同类型可以有多个独立 Runtime；不把类型注册等同于运行实例启动。
 

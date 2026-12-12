@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -170,9 +171,9 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 		outcome  string
 		count    int
 	}{
-		{name: "explicit", failedAt: "driver_close", outcome: "failed"},
+		{name: "explicit", failedAt: "session_close", outcome: "failed"},
 		{name: "service_drain", failedAt: "service_drain", outcome: "context_deadline_exceeded", count: 160},
-		{name: "retained_delivery", failedAt: "driver_close", outcome: "context_deadline_exceeded", count: 320},
+		{name: "retained_delivery", failedAt: "session_close", outcome: "context_deadline_exceeded", count: 320},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
@@ -183,11 +184,11 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
 			gate := make(chan struct{})
 			release := sync.OnceFunc(func() { close(gate) })
-			driver := &overloadDriver{pipe: events.NewEventPipe(128), source: events.NewSource(), count: scenario.count}
+			driver := &overloadDriver{pipe: runtimefixture.NewOutputs(128), source: events.NewSource(), count: scenario.count}
 			options := service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout}
 			telemetry.configure(&options)
 			svc := service.NewWithOptions(st.Meta, &overloadStore{EventStore: st.Events, gate: gate},
-				runtime.NewRegistry(map[string]runtime.Factory{"fixture": overloadFactory{driver}}), options)
+				runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": overloadFactory{driver}}), options)
 			t.Cleanup(func() {
 				release()
 				driver.unknown.Store(false)
@@ -294,7 +295,7 @@ func TestSessionCloseStageTelemetry(t *testing.T) {
 				assertCloseStage(t, success, stage, "success")
 			}
 			if scenario.name == "service_drain" {
-				assertCloseStage(t, failed, "driver_close", "success")
+				assertCloseStage(t, failed, "session_close", "success")
 				require.Contains(t, failed.Attributes(), attribute.Bool("native_released", true))
 				require.EqualValues(t, 1, driver.closed.Load(), "offline commit does not repeat confirmed release")
 			}
@@ -358,12 +359,12 @@ func TestCloseStageVisibleWhenWaiterReturns(t *testing.T) {
 	require.Empty(t, telemetry.spans("mass.session.close"))
 	logs, err := os.ReadFile(logfile.Name())
 	require.NoError(t, err)
-	require.Regexp(t, `"msg":"Session close stage started","stage":"driver_close"[^\n]*"trace_id":"`+parent.SpanContext().TraceID().String()+`"`, string(logs))
+	require.Regexp(t, `"msg":"Session close stage started","stage":"session_close"[^\n]*"trace_id":"`+parent.SpanContext().TraceID().String()+`"`, string(logs))
 
 	f.driver.releaseClose()
 	require.Eventually(t, func() bool { return len(telemetry.spans("mass.session.close")) == 1 }, time.Second, time.Millisecond)
 	closed := telemetry.spans("mass.session.close")[0]
-	assertCloseStage(t, closed, "driver_close", "success")
+	assertCloseStage(t, closed, "session_close", "success")
 	assertCloseStage(t, closed, "offline_commit", "success")
 }
 

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -18,7 +17,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
-	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -89,14 +87,14 @@ func TestFailedCreateCleanupPeer(t *testing.T) {
 
 func TestOpenRejectsMismatchedPermission(t *testing.T) {
 	dir := t.TempDir()
-	driver, _ := assignedSessionDriver(t, dir, "mismatched-permission", "0")
+	driver, session, _ := assignedSessionDriver(t, dir, "mismatched-permission", "0")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	_, err := driver.Start(ctx)
 	require.NoError(t, err)
-	opened, err := driver.OpenSession(ctx, runtime.Address{Namespace: "default", SessionName: "mismatched-permission"}, runtime.SessionSpec{
+	opened, err := session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{
 		Cwd: dir, Config: &runtime.InitialSessionConfig{PermissionPreset: agent.PermissionPresetAutoReview},
-	})
+	}})
 	var operation *runtime.OperationError
 	require.ErrorAs(t, err, &operation)
 	require.Equal(t, "unsupported", operation.Code)
@@ -108,17 +106,17 @@ func TestOpenRejectsMismatchedPermission(t *testing.T) {
 
 func TestOpenWithoutInputThenCloseReleasesNativeProcess(t *testing.T) {
 	dir := t.TempDir()
-	driver, observed := assignedSessionDriver(t, dir, "1", "0")
+	driver, session, observed := assignedSessionDriver(t, dir, "1", "0")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	_, err := driver.Start(ctx)
 	require.NoError(t, err)
-	opened, err := driver.OpenSession(ctx, runtime.Address{Namespace: "default", SessionName: "close"}, runtime.SessionSpec{Cwd: dir})
+	opened, err := session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: dir}})
 	require.NoError(t, err)
 	_, err = uuid.Parse(opened.SessionID)
 	require.NoError(t, err, "Open must return the SDK-assigned native UUID before init")
 	requireAssignedForwardingGap(t, ctx, observed)
-	require.NoError(t, driver.CloseSession(ctx, opened.SessionID))
+	require.NoError(t, session.Close(ctx))
 	require.NoError(t, driver.Stop(ctx))
 	requireProcessReaped(t, dir)
 }
@@ -127,49 +125,38 @@ func TestOpenWithoutInputObservesNativeExit(t *testing.T) {
 	for _, exit := range []string{"0", "4"} {
 		t.Run("exit-"+exit, func(t *testing.T) {
 			dir := t.TempDir()
-			driver, observed := assignedSessionDriver(t, dir, "", exit)
+			driver, session, observed := assignedSessionDriver(t, dir, "", exit)
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
 			_, err := driver.Start(ctx)
 			require.NoError(t, err)
-			opened, err := driver.OpenSession(ctx, runtime.Address{Namespace: "default", SessionName: "failed"}, runtime.SessionSpec{Cwd: dir})
+			opened, err := session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: dir}})
 			require.NoError(t, err)
 			_, err = uuid.Parse(opened.SessionID)
 			require.NoError(t, err, "Open must return the SDK-assigned native UUID before init")
 			requireAssignedForwardingGap(t, ctx, observed)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, "release"), nil, 0o600))
-			select {
-			case <-opened.Observation.Done():
-			case <-ctx.Done():
-				t.Fatal("native exit did not end observation")
-			}
-			require.Error(t, opened.Observation.Err(), "unexpected native exit must not be reported as normal completion")
+			require.Error(t, session.Wait(ctx))
+			process, ok := session.(agent.LocalProcessOwner).LocalProcess()
+			require.True(t, ok)
+			exitResult, err := process.WaitExit(ctx)
+			require.NoError(t, err)
+			require.False(t, exitResult.Expected)
+			require.NoError(t, session.Close(ctx))
+			require.NoError(t, process.WaitRelease(ctx))
 			requireProcessReaped(t, dir)
-			unexpected, err := driver.WaitSessionExit(ctx, opened.SessionID, opened.Source)
-			require.NoError(t, err)
-			require.True(t, unexpected)
-			unexpected, err = driver.WaitSessionExit(ctx, opened.SessionID, events.NewSource())
-			require.NoError(t, err)
-			require.False(t, unexpected)
-			closeErr := driver.CloseSession(ctx, opened.SessionID)
-			require.ErrorIs(t, closeErr, runtime.ErrResourcesReleased)
-			var terminal *nativeclaude.Error
-			require.ErrorAs(t, closeErr, &terminal, "preserve the terminal failure after release")
-			released, err := driver.ReleaseExitedSession(ctx, opened.SessionID, opened.Source)
-			require.NoError(t, err)
-			require.True(t, released)
 			require.NoError(t, driver.Stop(ctx))
 		})
 	}
 }
 
-func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-chan events.SessionEvent) {
+func assignedSessionDriver(t *testing.T, dir, wait, exit string) (runtime.Core, runtime.Session, <-chan events.SessionEvent) {
 	t.Helper()
 	binary, err := os.Executable()
 	require.NoError(t, err)
 	launcher := filepath.Join(dir, "peer")
 	require.NoError(t, os.WriteFile(launcher, fmt.Appendf(nil, "#!/bin/sh\nexec %q -test.run=^TestFailedCreateCleanupPeer$ -- \"$@\"\n", binary), 0o700))
-	driver, err := (Factory{RecoveryDir: filepath.Join(dir, "recovery")}).New("agent", runtime.Config{"launch": map[string]any{
+	driver, err := (Factory{}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": launcher,
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_FAILED_CREATE_CLEANUP_PEER":    dir,
@@ -179,7 +166,8 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 		}),
 	}})
 	require.NoError(t, err)
-	stream, err := driver.Events()
+	session := driver.NewSession(runtime.Address{Namespace: "default", SessionName: "assigned"})
+	stream := session.Events()
 	require.NoError(t, err)
 	readCtx, stopRead := context.WithCancel(context.Background())
 	readDone := make(chan struct{})
@@ -219,7 +207,7 @@ func assignedSessionDriver(t *testing.T, dir, wait, exit string) (*Driver, <-cha
 			requireProcessReaped(t, dir)
 		}
 	})
-	return driver.(*Driver), observed
+	return driver, session, observed
 }
 
 func requireAssignedForwardingGap(t *testing.T, ctx context.Context, observed <-chan events.SessionEvent) {
@@ -247,66 +235,4 @@ func requireProcessReaped(t *testing.T, dir string) {
 	require.Eventually(t, func() bool {
 		return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 	}, 5*time.Second, time.Millisecond, "the native process must be reaped")
-}
-
-func TestFailedCreateCleanupTerminalExit(t *testing.T) {
-	for _, command := range []string{"exit 4", "kill -TERM $$"} {
-		t.Run(command, func(t *testing.T) {
-			err := exec.CommandContext(t.Context(), "/bin/sh", "-c", command).Run()
-			var exit *exec.ExitError
-			require.ErrorAs(t, err, &exit)
-			require.NotNil(t, exit.ProcessState)
-			terminal := &nativeclaude.Error{Op: "session", Err: &nativeclaude.Error{Op: "process", Err: exit}}
-			cleanup := &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_failed", Cause: terminal}
-			openErr := &agent.Error{Reason: "initialize_wait_failed", Cause: terminal}
-			require.False(t, failedNativeCleanup(errors.Join(openErr, cleanup)))
-			require.ErrorIs(t, cleanup, exit, "release classification must preserve the original native failure")
-			incomplete := &agent.Error{Reason: "close_failed", Cause: &nativeclaude.Error{Op: "session", Err: errors.Join(terminal.Err, nativeclaude.ErrShutdownTimeout)}}
-			require.True(t, failedNativeCleanup(errors.Join(openErr, incomplete)))
-			require.True(t, failedNativeCleanup(errors.Join(cleanup, incomplete)), "a completed close must not hide another failed close")
-			unconfirmed := &agent.Error{Reason: "close_outcome_unknown", Cause: &nativeclaude.Error{Op: "close", Err: nativeclaude.ErrUnknownOutcome}}
-			require.True(t, failedNativeCleanup(errors.Join(cleanup, unconfirmed)), "a completed close must not hide another unconfirmed close")
-		})
-	}
-}
-
-func TestFailedCreateCleanupRetainsBusinessUncertaintyAfterRelease(t *testing.T) {
-	uncertain := &nativeclaude.DispatchError{Op: "initialize", State: nativeclaude.OutcomeUnknown, Err: context.DeadlineExceeded}
-	startup := &nativeclaude.Error{Op: "initialize", Err: uncertain, OutcomeUnknown: true}
-	openErr := &agent.Error{Code: agent.ErrorOutcomeUnknown, Reason: "open_outcome_unknown", Cause: startup}
-	// native initialize always completes failed-startup Close before returning.
-	require.False(t, failedNativeCleanup(openErr))
-	require.ErrorIs(t, openErr, nativeclaude.ErrUnknownOutcome)
-	require.ErrorIs(t, openErr, context.DeadlineExceeded)
-
-	for _, businessFailure := range []error{uncertain, errors.New("native terminal failure"), nativeclaude.ErrUnexpectedEOF} {
-		closed := &agent.Error{Reason: "close_outcome_unknown", Cause: &nativeclaude.Error{Op: "session", Err: businessFailure}}
-		require.False(t, failedNativeCleanup(errors.Join(openErr, closed)), "session terminal is returned only after cleaned")
-		require.ErrorIs(t, closed, businessFailure, "release must not erase the original business failure")
-		unconfirmed := &agent.Error{Reason: "close_failed", Cause: errors.New("another close failed")}
-		require.True(t, failedNativeCleanup(errors.Join(closed, unconfirmed)))
-		require.True(t, failedNativeCleanup(errors.Join(unconfirmed, closed)))
-		incomplete := &agent.Error{Reason: "close_failed", Cause: &nativeclaude.Error{Op: "session", Err: errors.Join(businessFailure, nativeclaude.ErrShutdownTimeout)}}
-		require.True(t, failedNativeCleanup(errors.Join(openErr, incomplete)))
-	}
-}
-
-func TestFailedCreateCleanupRetainsUnconfirmedResources(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		cause error
-	}{
-		{name: "no native completion evidence", cause: errors.New("close failed")},
-		{name: "cleanup timeout", cause: &nativeclaude.Error{Op: "session", Err: errors.Join(nativeclaude.ErrUnexpectedEOF, nativeclaude.ErrShutdownTimeout)}},
-		{name: "close outcome unknown", cause: &nativeclaude.Error{Op: "close", Err: nativeclaude.ErrUnknownOutcome}},
-		{name: "EOF beside unconfirmed close", cause: errors.Join(&nativeclaude.Error{Op: "session", Err: nativeclaude.ErrUnexpectedEOF}, errors.New("another cleanup failure"))},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cleanup := &agent.Error{Code: agent.ErrorUnavailable, Reason: "close_failed", Cause: tc.cause}
-			require.True(t, failedNativeCleanup(errors.Join(&agent.Error{Reason: "initialize_wait_failed"}, cleanup)))
-		})
-	}
-	// Startup can fail before the unified provider obtains a native session.
-	// Its cleanup timeout must also prevent an erroneous release proof.
-	require.True(t, failedNativeCleanup(&agent.Error{Reason: "open_failed", Cause: nativeclaude.ErrShutdownTimeout}))
 }

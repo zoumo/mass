@@ -20,8 +20,8 @@ func pipeFact(t *testing.T, id, text string) events.SessionEvent {
 	return e
 }
 
-func TestPipeReservesAdmissionAndServesSessionsRoundRobin(t *testing.T) {
-	p := events.NewEventPipe(4)
+func TestSessionPipesIsolateBackpressureAndRetainOrder(t *testing.T) {
+	p, peer := events.NewEventPipe(2), events.NewEventPipe(1)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	a1, a2, b1 := pipeFact(t, "hot", "one"), pipeFact(t, "hot", "two"), pipeFact(t, "peer", "one")
@@ -34,14 +34,17 @@ func TestPipeReservesAdmissionAndServesSessionsRoundRobin(t *testing.T) {
 	short, expire := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer expire()
 	require.ErrorIs(t, p.Send(short, pipeFact(t, "hot", "still-not-admitted")), context.DeadlineExceeded)
-	require.NoError(t, p.Send(ctx, b1))
-	for _, expected := range []events.SessionEvent{a1, b1, a2} {
+	require.NoError(t, peer.Send(ctx, b1))
+	first, err := peer.Next(ctx)
+	require.NoError(t, err)
+	require.Equal(t, b1.EventID, first.Event.EventID)
+	for _, expected := range []events.SessionEvent{a1, a2} {
 		got, err := p.Next(ctx)
 		require.NoError(t, err)
 		require.Equal(t, expected.EventID, got.Event.EventID)
 	}
 	p.End(nil)
-	_, err := p.Next(ctx)
+	_, err = p.Next(ctx)
 	require.ErrorIs(t, err, io.EOF)
 }
 
@@ -49,7 +52,7 @@ func TestPipeTotalExhaustionAndEndRetainOriginalFacts(t *testing.T) {
 	p := events.NewEventPipe(2)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	a, b := pipeFact(t, "a", "one"), pipeFact(t, "b", "one")
+	a, b := pipeFact(t, "a", "one"), pipeFact(t, "a", "two")
 	require.NoError(t, p.Send(ctx, a))
 	require.NoError(t, p.Send(ctx, b))
 	short, expire := context.WithTimeout(ctx, 20*time.Millisecond)
@@ -84,7 +87,7 @@ func TestPipeFlushWaitsForConsumerToFinishRoutingLastFact(t *testing.T) {
 }
 
 func TestPipeEndReleasesWaitingProducerWithoutAdmittingItsFact(t *testing.T) {
-	p := events.NewEventPipe(2)
+	p := events.NewEventPipe(1)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	first := pipeFact(t, "hot", "accepted")

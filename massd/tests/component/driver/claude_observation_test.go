@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -209,7 +210,7 @@ func TestClaudeLiveToolBlockIdentityConflictFailsClosed(t *testing.T) {
 
 type claudeDriverObservation struct {
 	events.Stream
-	observation runtime.SessionObservation
+	failure *string
 }
 
 func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriverObservation {
@@ -226,11 +227,13 @@ func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriv
 		}
 	}
 	path, work := fixture.WriteNativeScenario(t, scenario)
-	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New(name, runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}})
+	driver, err := (claude.Factory{}).New(name, runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}})
 	require.NoError(t, err)
-	stream, err := driver.Events()
+	session := driver.NewSession(runtime.Address{Namespace: "default", SessionName: name})
+	stream := session.Events()
 	require.NoError(t, err)
-	var opened runtime.DriverSession
+	var opened runtime.SessionInfo
+	var failure string
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -243,8 +246,18 @@ func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriv
 				}
 			}
 		}()
+		if failure != "" {
+			err := session.Close(cleanup)
+			var sdkErr *agent.Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, failure, sdkErr.Reason)
+			require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
+			require.Error(t, driver.Stop(cleanup))
+			<-drained
+			return
+		}
 		if opened.SessionID != "" {
-			if closeErr := driver.CloseSession(cleanup, opened.SessionID); closeErr != nil {
+			if closeErr := session.Close(cleanup); closeErr != nil {
 				t.Errorf("close owned Claude session: %v", closeErr)
 			}
 		}
@@ -256,42 +269,25 @@ func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriv
 	})
 	_, err = driver.Start(fixture.Context(t))
 	require.NoError(t, err)
-	opened, err = driver.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: name}, runtime.SessionSpec{Cwd: work})
+	opened, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 	require.NoError(t, err)
-	_, err = driver.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+	_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
-	return claudeDriverObservation{Stream: stream, observation: opened.Observation}
+	return claudeDriverObservation{Stream: stream, failure: &failure}
 }
 
 func requireClaudeObservationFailure(t *testing.T, stream claudeDriverObservation, reason string, observe ...func(events.SessionEvent)) {
 	t.Helper()
-	require.NotNil(t, stream.observation)
-	read, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	watcherDone := make(chan struct{})
-	defer func() {
-		cancel()
-		select {
-		case <-watcherDone:
-		case <-time.After(time.Second):
-			t.Error("Claude observation watcher cleanup did not finish")
-		}
-	}()
-	go func() {
-		defer close(watcherDone)
-		select {
-		case <-stream.observation.Done():
-			cancel()
-		case <-read.Done():
-		}
-	}()
+	read, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	for {
 		item, err := stream.Next(read)
 		event := item.Event
 		if err != nil {
-			require.ErrorIs(t, err, context.Canceled, "the shared stream must remain open after one observation fails")
 			var operation *runtime.OperationError
-			require.ErrorAs(t, stream.observation.Err(), &operation)
+			require.ErrorAs(t, err, &operation)
 			require.Equal(t, reason, operation.Reason)
+			*stream.failure = reason
 			break
 		}
 		for _, observe := range observe {
@@ -301,8 +297,4 @@ func requireClaudeObservationFailure(t *testing.T, stream claudeDriverObservatio
 			t.Fatal("native observation failure reached idle")
 		}
 	}
-	healthy, stop := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer stop()
-	_, err := stream.Next(healthy)
-	require.ErrorIs(t, err, context.DeadlineExceeded, "session failure must not terminate the shared Driver stream")
 }

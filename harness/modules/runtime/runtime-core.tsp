@@ -37,8 +37,10 @@ interface RuntimeCore {
 
 /** 每次附着独占一个对象。控制只作用于该对象，不得按持久 ID 重新选择目标。 */
 interface RuntimeSession {
+  /** 同一次附着始终返回同一条流，只允许一个消费者。观察中断不证明资源已释放。 */
   events(): EventStream<SessionEvent | LoadControl>;
-  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，异步交付加载进度，不能同时提交输入。 */
+  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，异步交付加载进度，不能同时提交输入。
+   * 按持久 ID、目录、权限与本次选项请求 SDK。成功返回相同 ID 才可接管，失败不创建替代。 */
   open(request: OpenRequest): SessionInfo | void | OperationError;
   wait(): void | OperationError;
   close(): void | OperationError;

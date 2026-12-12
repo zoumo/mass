@@ -27,7 +27,7 @@ type Config struct {
 	Sink         Sink
 	Interactions *Interactions
 	Replay       *ReplayConfig
-	// ExpectedEOF identifies a transport EOF requested by the Driver owner.
+	// ExpectedEOF identifies a transport EOF requested by the Session owner.
 	// A nil predicate treats EOF as a normal end of observation.
 	ExpectedEOF func() bool
 }
@@ -246,23 +246,23 @@ func (r *Relay) Err() error {
 	return r.err
 }
 
+func (r *Relay) StreamError() error {
+	if r == nil {
+		return nil
+	}
+	if err := r.DeliveryErr(); err != nil {
+		return err
+	}
+	if err := r.Err(); err != nil {
+		return &runtime.ObservationError{Cause: err}
+	}
+	return nil
+}
+
 func (r *Relay) DeliveryErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.deliveryErr
-}
-
-// ReplayDeliveryErr reports a delivery failure before the internal replay marker.
-// Call it after Done when deciding whether an unfinished load can release its binding.
-func (r *Relay) ReplayDeliveryErr() error {
-	select {
-	case <-r.replayDone:
-		if r.replayErr != nil {
-			return r.DeliveryErr()
-		}
-	default:
-	}
-	return nil
 }
 
 func (r *Relay) Close() {
@@ -484,7 +484,7 @@ func copyBool(value *bool) *bool {
 // are terminal and must be retained instead of retrying provider release.
 func StopRejected(err error) bool {
 	var native *agent.Error
-	return errors.As(err, &native) && native.Reason == "provider_has_open_sessions"
+	return errors.As(err, &native) && native.Reason == agent.ErrorReasonCoreHasOpenSessions
 }
 
 // MapConfigError preserves the SDK error in the Go chain while keeping unknown

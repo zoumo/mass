@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-12T21:08:03+00:00"
-interface_version: v0.3.27
+  at: "2026-12-13T05:37:35+08:00"
+interface_version: v0.3.28
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -20,7 +20,7 @@ sources:
 | 模块或绑定 | 声明与语义 |
 | --- | --- |
 | Service | [资源管理接口](../modules/service/main.tsp)、[Session 生命周期](../modules/service/session.md)、[历史存取](../modules/service/history.md) |
-| Runtime | [Registry 与 Driver 接口](../modules/runtime/main.tsp)、[交互](../modules/runtime/interactions.md)、[Session 配置](../modules/runtime/session-config.md)、[Runtime 默认值](../modules/runtime/session-defaults.md) |
+| Runtime | [Registry 与 RuntimeCore 接口](../modules/runtime/main.tsp)、[交互](../modules/runtime/interactions.md)、[Session 配置](../modules/runtime/session-config.md)、[Runtime 默认值](../modules/runtime/session-defaults.md) |
 | MetaStore | [元数据存储接口](../modules/metastore/main.tsp)、[提交与查询](../modules/metastore/design.md) |
 | EventStore | [事件存储接口](../modules/eventstore/main.tsp)、[历史读取与同步](../modules/eventstore/design.md) |
 | Events | [实时分发接口](../modules/events/main.tsp)、[事件处理器](../modules/events/event-handlers.tsp)、[订阅](../modules/events/observation.tsp)、[Go 订阅映射](../bindings/go-events.md) |

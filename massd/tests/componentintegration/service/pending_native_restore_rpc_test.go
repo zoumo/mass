@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -41,7 +41,7 @@ func newPendingRestoreRPCFixture(t *testing.T) *pendingRestoreRPCFixture {
 	})
 	require.NoError(t, err)
 	driver := &pendingRestoreDriver{
-		recoveryDriver: &recoveryDriver{pipe: events.NewEventPipe(16)},
+		recoveryDriver: &recoveryDriver{pipe: runtimefixture.NewOutputs(16)},
 		entered:        make(chan struct{}),
 		canceled:       make(chan struct{}),
 		release:        make(chan struct{}),
@@ -49,7 +49,7 @@ func newPendingRestoreRPCFixture(t *testing.T) *pendingRestoreRPCFixture {
 	}
 	release := sync.OnceFunc(func() { close(driver.release) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fault": pendingRestoreFactory{driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault": pendingRestoreFactory{driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {

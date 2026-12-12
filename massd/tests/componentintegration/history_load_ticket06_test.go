@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -31,6 +32,20 @@ func ticket06Service(t *testing.T, mode string, extraEnv ...map[string]string) (
 	return ticket06ServiceWithPeer(t, fixtureBinary(t, "history-load-peer"), mode, extraEnv...)
 }
 
+func lostAttachmentOutput(mode string) bool {
+	return mode == "resume-drift" || strings.Contains(mode, ":resume:") || strings.HasPrefix(mode, "cold-materialized:pre:") || strings.HasPrefix(mode, "cold-materialized-direct:pre:") && !strings.HasSuffix(mode, "directString") && !strings.HasSuffix(mode, "directNumber") || mode == "cold:pre:directTrue"
+}
+
+func requireLoadRelease(t *testing.T, svc *service.Service, mode string) {
+	t.Helper()
+	_, err := svc.StopRuntime(fixture.Context(t), "agent")
+	if lostAttachmentOutput(mode) {
+		require.ErrorIs(t, err, nativecodex.ErrAttachmentOutputLost)
+		return
+	}
+	require.NoError(t, err)
+}
+
 func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[string]string) (*service.Service, string) {
 	t.Helper()
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
@@ -39,14 +54,14 @@ func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[str
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: t.TempDir()}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		shutdownErr := svc.Shutdown(c)
-		if mode == "resume-drift" {
+		if lostAttachmentOutput(mode) {
 			assert.ErrorIs(t, shutdownErr, nativecodex.ErrAttachmentOutputLost)
 			current, err := svc.GetRuntime("agent")
 			assert.NoError(t, err)

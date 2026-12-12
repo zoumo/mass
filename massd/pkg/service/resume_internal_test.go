@@ -85,7 +85,7 @@ func (d resumeFaultDriver) NewSession(address runtime.Address) runtime.Session {
 
 func (d resumeFaultSession) Open(context.Context, runtime.OpenRequest) (runtime.SessionInfo, error) {
 	d.Events().(*events.EventPipe).End(nil)
-	return runtime.DriverSession{}, d.resume()
+	return runtime.SessionInfo{}, d.resume()
 }
 
 func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {

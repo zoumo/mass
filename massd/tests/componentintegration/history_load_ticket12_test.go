@@ -159,8 +159,7 @@ func TestTicket12CodexColdLoadRejectsUnsettledOrDriftingSource(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Len(t, page.Events, retained, "retain only facts accepted before failure")
-			_, err = svc.StopRuntime(fixture.Context(t), "agent")
-			require.NoError(t, err)
+			requireLoadRelease(t, svc, mode)
 			counts := map[string]int{}
 			calls := fixture.ReadNativeCalls(t, evidence)
 			for _, call := range calls {

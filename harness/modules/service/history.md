@@ -4,8 +4,8 @@ title: 会话历史
 description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
-  by: codex/gpt-6
-  at: "2026-12-12T21:08:03+00:00"
+  by: "codex/gpt-6"
+  at: "2026-12-13T05:37:35+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -18,7 +18,7 @@ sources:
 
 调用者通过 Service 的 Session 管理接口查询历史与订阅事件。本文维护业务协作；实时 Handler 分发由独立 [Events](../events/design.md) 模块承担。[^direction]
 
-Runtime adapter 提供公共事实并自行保管恢复用私有证据。Service 校验公共事实的身份和来源，直接协调 [EventStore](../eventstore/design.md) 和 Session 的 Broadcast。
+Runtime adapter 提供公共事实。Service 校验公共事实的身份和来源，直接协调 [EventStore](../eventstore/design.md) 和 Session 的 Broadcast。
 
 ## 完整事实与预览
 
@@ -46,7 +46,7 @@ Service 在共享读取循环之外按 Session 串行协调：
 
 ## 历史与实时观察
 
-历史查询返回已提交公共事件，不返回私有证据，不激活 Runtime，也不调用业务处理器。读取验证持久身份、记录结构和顺序，不能用请求页之外的损坏记录隐藏错误。
+历史查询返回已提交公共事件，不激活 Runtime，也不调用业务处理器。读取验证持久身份、记录结构和顺序，不能用请求页之外的损坏记录隐藏错误。
 
 订阅只观察登记之后的事件。历史与实时订阅之间没有无缝衔接、持久消费游标或恰好一次保证。Service 按名称或 ID 找到同一 Broadcast；取消、过载及缓冲的可观察行为见 [Events 订阅合同](../events/design.md#subscription-的异步流合同)。
 
@@ -77,9 +77,9 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 
 ## 校验与恢复协作
 
-通用校验检查元信息、公共记录、会话归属、eventId 唯一性和持久读取顺序。私有绑定、原生来源与公共投影的一致性由对应 Runtime adapter 校验。
+通用校验检查元信息、公共记录、会话归属、eventId 唯一性和持久读取顺序。原生会话的恢复由 SDK 负责。
 
-全部已提交公共事件及 Runtime 管理的私有证据分别通过验证后，才允许修复未提交尾部；EventStore 不承载私有证据。已提交记录损坏不能当成尾部修复，也不能先改写数据再报告错误。只读查询不修复文件。
+全部已提交公共事件通过验证后，才允许修复未提交尾部。已提交记录损坏不能当成尾部修复，也不能先改写数据再报告错误。只读查询不修复文件。
 
 恢复次序由应用服务模块按 [Session 管理](session.md)规则编排。历史读取不主动启动 Agent，不选择替代实例，不把旧记录重新投递给业务消费者。
 
@@ -100,7 +100,7 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 | WAL 已落盘，SQLite 事务失败 | 保留查询游标；EventStore 续同步，原 ID 重试不重复 |
 | 同一工具调用及结果 | itemId 一致，eventId 各自独立 |
 | 慢订阅者 | 按有限策略断开，健康提交继续 |
-| 恢复时私有证据不一致 | 在修尾或激活前失败，保留原数据 |
+| SDK 恢复返回其他身份 | 拒绝激活，清理本次资源并保留原身份 |
 | 历史查询与恢复 | 查询不运行消费者，恢复不重演旧业务动作 |
 
 ## 原生历史回放

@@ -38,8 +38,8 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
-	svc := service.NewWithOptions(stores.Meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{
-		"claude": claude.Factory{RecoveryDir: t.TempDir()},
+	svc := service.NewWithOptions(stores.Meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"claude": claude.Factory{},
 	}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -8,7 +8,7 @@ const privateGoTests = [
     configuration: 'go-race',
     module: 'massd Service',
     privateAccess: 'Attach a real relay to a seeded run and lane, then invoke the private state handler.',
-    moveWhen: 'A public Driver fixture exposes the same EOF and state-write ordering and proves sibling isolation.',
+    moveWhen: 'A public RuntimeSession fixture exposes the same EOF and state-write ordering and proves sibling isolation.',
   },
   ...[
     'TestCloseSettlesPendingWithoutHandleUsingReleaseProof',
@@ -20,14 +20,13 @@ const privateGoTests = [
     level: 'Component Integration Testing',
     configuration: 'go-race',
     module: 'massd Service',
-    privateAccess: 'Seed or inspect the private pending reservation while the Driver and Store settle release.',
-    moveWhen: 'A public Driver fixture reproduces the pending reservation and exposes the same release and Store readback.',
+    privateAccess: 'Seed or inspect the private pending reservation while the RuntimeSession and Store settle release.',
+    moveWhen: 'A public RuntimeSession fixture reproduces the pending reservation and exposes the same release and Store readback.',
   })),
   ...[
-    'TestObservationReconcilesTerminalTurnBeforeRelease',
-    'TestObservationReconciliationFencesAmbiguousWork',
-    'TestObservationReconciliationRetriesContestedRelease',
-    'TestObservationReconciliationDiscardsLateTurnAfterOwnerChange',
+    'TestSessionWaitRetainsUnreleasedOwnerAndDrainsTail',
+    'TestSessionCloseRetriesTailFlushWithoutNativeClose',
+    'TestSessionLateWaitCannotReleaseReplacement',
   ].map(test => ({
     package: 'massd/pkg/service',
     test,
@@ -35,7 +34,7 @@ const privateGoTests = [
     configuration: 'go-race',
     module: 'massd Service',
     privateAccess: 'Seed the private run and lane and control the observation and owner transitions.',
-    moveWhen: 'A public Driver fixture controls the same observation and ownership transitions with durable state readback.',
+    moveWhen: 'A public RuntimeSession fixture controls the same observation and ownership transitions with durable state readback.',
   })),
   ...[
     {

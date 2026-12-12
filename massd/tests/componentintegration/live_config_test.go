@@ -28,16 +28,24 @@ import (
 )
 
 type configNativeFactory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	peer *fixture.ConfigNativePeer
 }
 
-func (f configNativeFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	d, err := f.Factory.New(name, config)
-	if err == nil {
-		f.peer.Driver = d
-	}
-	return d, err
+func (f configNativeFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	d, err := f.CoreFactory.New(name, config)
+	return configCore{d, f.peer}, err
+}
+
+type configCore struct {
+	runtime.Core
+	peer *fixture.ConfigNativePeer
+}
+
+func (core configCore) NewSession(address runtime.Address) runtime.Session {
+	session := core.Core.NewSession(address)
+	core.peer.Session = session
+	return session
 }
 
 func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*service.Service, *client.Client, string, *fixture.ConfigNativePeer, resource.Session) {
@@ -48,12 +56,12 @@ func liveConfigHTTP(t *testing.T, kind string, allowShutdownError ...bool) (*ser
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	var factory runtime.Factory = codex.Factory{RecoveryDir: t.TempDir()}
+	var factory runtime.CoreFactory = codex.Factory{}
 	if kind == "claude" {
-		factory = claude.Factory{RecoveryDir: t.TempDir()}
+		factory = claude.Factory{}
 	}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{kind: configNativeFactory{Factory: factory, peer: peer}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{kind: configNativeFactory{CoreFactory: factory, peer: peer}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -492,7 +500,7 @@ func TestLiveSessionConfigurationNativeNotSentContext(t *testing.T) {
 			expired, cancel := context.WithDeadline(t.Context(), time.Unix(1, 0))
 			defer cancel()
 			change := runtime.ConfigChange{ID: agent.ConfigModel, Value: "must-not-write"}
-			receipt, err := peer.Driver.(runtime.SessionConfigDriver).SetSessionConfig(expired, ref.SessionID, change)
+			receipt, err := peer.Session.SetConfig(expired, change)
 			var problem *runtime.OperationError
 			require.ErrorAs(t, err, &problem)
 			require.Equal(t, change, receipt.Change)

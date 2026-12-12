@@ -47,7 +47,7 @@ func (s *failureSuite) SetupTest() {
 	var err error
 	s.st, err = massdtest.OpenFileStores(dir, false)
 	s.Require().NoError(err)
-	s.reg = runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	s.reg = runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 	s.meta = s.st.Meta
 	s.svc = nil
 }
@@ -438,7 +438,25 @@ func (s *failureSuite) TestSlowSubscriberDoesNotChangeHistory() {
 	s.Require().ErrorIs(err, events.ErrSlowSubscriber)
 }
 
+type closingSessionGate struct {
+	metastore.MetaStore
+	once             sync.Once
+	entered, release chan struct{}
+}
+
+func (gate *closingSessionGate) UpdateSession(session resource.Session) (resource.Session, error) {
+	current, err := gate.MetaStore.UpdateSession(session)
+	if err == nil && current.Status.State == "closing" {
+		gate.once.Do(func() { close(gate.entered); <-gate.release })
+	}
+	return current, err
+}
+
 func (s *failureSuite) TestStopTimeoutSealsAdmissionUntilRelease() {
+	gate := &closingSessionGate{MetaStore: s.meta, entered: make(chan struct{}), release: make(chan struct{})}
+	s.meta = gate
+	release := sync.OnceFunc(func() { close(gate.release) })
+	defer release()
 	s.start("codex", "stop-permission", s.st.Events)
 	ref := s.open("demo")
 	sub, err := s.svc.SubscribeEvents(ref)
@@ -453,10 +471,23 @@ func (s *failureSuite) TestStopTimeoutSealsAdmissionUntilRelease() {
 			handle = string(p.Interaction)
 		}
 	}
-	short, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	_, err = s.svc.StopRuntime(short, "agent")
-	s.Require().Error(err)
+	owner := fixture.Context(s.T())
+	timeout := func() {
+		short, cancel := context.WithTimeout(owner, 100*time.Millisecond)
+		defer cancel()
+		_, err := s.svc.StopRuntime(short, "agent")
+		var operation *runtime.OperationError
+		s.Require().ErrorAs(err, &operation)
+		s.Equal("runtime_stop_wait_abandoned", operation.Reason)
+		s.ErrorIs(short.Err(), context.DeadlineExceeded)
+	}
+	timeout()
+	select {
+	case <-gate.entered:
+	case <-owner.Done():
+		s.T().Fatal("original stop did not reach the closing commit")
+	}
+	timeout()
 	r, err := s.svc.GetRuntime("agent")
 	s.Require().NoError(err)
 	s.Equal("stopping", r.Status.State)
@@ -468,6 +499,7 @@ func (s *failureSuite) TestStopTimeoutSealsAdmissionUntilRelease() {
 	s.Require().Error(err)
 	_, err = s.svc.AnswerInteraction(fixture.Context(s.T()), ref, handle, map[string]any{"action": "accept", "content": map[string]any{"answers": map[string]any{"Which format?": "json"}}})
 	s.Require().Error(err)
+	release()
 	s.Require().Eventually(func() bool {
 		session, err := s.svc.GetSession(ref)
 		return err == nil && session.Status.State == "offline"
@@ -656,7 +688,7 @@ func (s *failureSuite) TestUnknownIdentityCommitReconcilesOriginalFacts() {
 }
 
 func (s *failureSuite) TestConcurrentStopSharesOriginalResponsibility() {
-	s.start("codex", "cancel", s.st.Events)
+	s.start("codex", "stop-running", s.st.Events)
 	ref := s.open("demo")
 	sub, err := s.svc.SubscribeEvents(ref)
 	s.Require().NoError(err)

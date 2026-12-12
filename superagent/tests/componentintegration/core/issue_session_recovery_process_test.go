@@ -1,12 +1,10 @@
 package core_test
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -401,12 +399,9 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 			sendIssueRecoveryChat(t, p, peer, original, oldInput, "before-rebuild", oldHistory)
 			p.Stop(t, true)
 
-			vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(original.RuntimeRef))))
-			materialPath := filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))
-			material, err := os.ReadFile(materialPath)
-			require.NoError(t, err)
-			require.NoError(t, os.Remove(materialPath))
-			massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+			massToken := strings.Repeat("E", 48)
+			massEndpoint, mass, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), massToken, nil)
+			factory.missing.Store(&original)
 			oldRef := resource.SessionRef{SessionID: original.SessionID}
 			var unknown resource.Session
 			require.NoError(t, mass.GetSession(t.Context(), oldRef, &unknown))
@@ -451,7 +446,7 @@ func TestIssueSessionOwnerUnknownRebuild(t *testing.T) {
 				require.Equal(t, "offline", string(closed.Status.State))
 				require.Equal(t, original.SessionUID, closed.Metadata.UID)
 				require.NotEqual(t, unknown.Metadata.ResourceVersion, closed.Metadata.ResourceVersion)
-				require.NoError(t, os.WriteFile(materialPath, material, 0o600))
+				factory.missing.Store(nil)
 				require.NoError(t, mass.ResumeSession(t.Context(), oldRef, nil))
 				var reopened resource.Session
 				require.Eventually(t, func() bool {
@@ -617,12 +612,13 @@ func TestIssueSessionOwnerRebuildUsesSettledOffline(t *testing.T) {
 	sendIssueRecoveryChat(t, p, peer, original, "Keep this Issue history", "settled-offline", history)
 	p.Stop(t, true)
 
-	massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+	massToken := strings.Repeat("E", 48)
+	massEndpoint, mass, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), massToken, nil)
 	ref := resource.SessionRef{SessionID: original.SessionID}
 	require.NoError(t, mass.ResumeSession(t.Context(), ref, nil))
 	closeReleasedIssueSession(t, mass, original)
-	vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(original.RuntimeRef))))
-	require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))))
+
+	factory.missing.Store(&original)
 	var resumeError *runtime.OperationError
 	require.ErrorAs(t, mass.ResumeSession(t.Context(), ref, nil), &resumeError)
 	require.Equal(t, "conflict", resumeError.Code)
@@ -879,10 +875,10 @@ func TestIssueSessionOwnerRebuildGuards(t *testing.T) {
 		router := startRoleMCP(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
 		original, _ := nativeWorkIssue(t, f, p, peer, router, "rebuild-close-unsettled")
 		p.Stop(t, true)
-		vault := filepath.Join(f.Data, "massd", "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte(original.RuntimeRef))))
-		require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(original.SessionID))))))
 
-		massEndpoint, mass, massToken, _ := startStandaloneMassd(t, corefixture.BuildMASSD(t), filepath.Join(f.Data, "massd"))
+		massToken := strings.Repeat("E", 48)
+		massEndpoint, mass, factory := startRecoveryMASS(t, filepath.Join(f.Data, "massd"), massToken, nil)
+		factory.missing.Store(&original)
 		var closes atomic.Int32
 		proxy := corefixture.ControlRPC(t, massEndpoint, func(method string) (string, string, bool) {
 			if method != "session.close" {

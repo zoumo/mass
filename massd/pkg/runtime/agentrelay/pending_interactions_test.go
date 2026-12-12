@@ -1,4 +1,4 @@
-package codex
+package agentrelay
 
 import (
 	"context"
@@ -11,7 +11,6 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
 type pendingInteractionSession struct {
@@ -51,9 +50,9 @@ func TestDriverPendingInteractionsFencesRunAndObservation(t *testing.T) {
 			},
 		},
 	}
-	s := &session{native: native, address: runtime.Address{Namespace: "one", SessionName: "chat"}, source: events.NewSource()}
-	driver := &Driver{sessions: map[string]*session{native.ID(): s}}
-	relay, err := agentrelay.Start(ctx, agentrelay.Config{
+	s := &Session{native: native, address: runtime.Address{Namespace: "one", SessionName: "chat"}, source: events.NewSource()}
+
+	relay, err := Start(ctx, Config{
 		Session: native, Address: s.address, Source: s.source,
 		Sink: func(context.Context, events.SessionEvent) error { return nil },
 	})
@@ -61,19 +60,14 @@ func TestDriverPendingInteractionsFencesRunAndObservation(t *testing.T) {
 	s.relay = relay
 	t.Cleanup(func() { s.relay.Close(); <-s.relay.Done() })
 
-	want, err := agentrelay.MapEvent(s.address, s.source, native.request)
+	want, err := MapEvent(s.address, s.source, native.request)
 	require.NoError(t, err)
-	got, supported, err := driver.PendingInteractions(native.ID(), s.source)
+	got, supported, err := s.PendingInteractions()
 	require.NoError(t, err)
 	require.True(t, supported)
 	require.Equal(t, []events.SessionEvent{want}, got)
-	got, supported, err = driver.PendingInteractions(native.ID(), events.NewSource())
-	require.NoError(t, err)
-	require.True(t, supported)
-	require.Empty(t, got)
-
 	s.closing.Store(true)
-	got, _, err = driver.PendingInteractions(native.ID(), s.source)
+	got, _, err = s.PendingInteractions()
 	require.ErrorIs(t, err, runtime.ErrSessionUnavailable)
 	require.Empty(t, got)
 	s.closing.Store(false)
@@ -83,7 +77,7 @@ func TestDriverPendingInteractionsFencesRunAndObservation(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	got, _, err = driver.PendingInteractions(native.ID(), s.source)
+	got, _, err = s.PendingInteractions()
 	require.EqualError(t, err, "unavailable: test_relay_failure")
 	require.Empty(t, got)
 }

@@ -123,7 +123,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 	st, err := massdtest.OpenFileStores(filepath.Join(dir, "store"), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "recovery")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, reg,
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},

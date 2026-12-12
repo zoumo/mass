@@ -11,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	massfixture "github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -62,9 +63,9 @@ func (stream readerProgressStream) Next(ctx context.Context) (events.StreamItem,
 	return item, err
 }
 
-func (driver *readerProgressDriver) Events() (events.Stream, error) {
-	stream, err := driver.overloadDriver.Events()
-	return readerProgressStream{stream, &driver.factsRead, driver.firstAppendStarted}, err
+func (driver *readerProgressDriver) Observe(pipe *events.EventPipe) events.Stream {
+	stream := driver.overloadDriver.Observe(pipe)
+	return readerProgressStream{stream, &driver.factsRead, driver.firstAppendStarted}
 }
 
 func (history *readerProgressStore) Append(id string, batch []events.SessionEvent) (*string, error) {
@@ -82,11 +83,11 @@ func (history *readerProgressStore) Append(id string, batch []events.SessionEven
 	return history.EventStore.Append(id, batch)
 }
 
-func (driver *readerProgressDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (driver *readerProgressDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if address.SessionName == "opening" && driver.opening != nil {
 		close(driver.opening.entered)
 		<-ctx.Done()
-		return runtime.DriverSession{SessionID: address.SessionName, Source: events.NewSource()}, nil
+		return runtime.SessionInfo{SessionID: address.SessionName, Source: events.NewSource()}, nil
 	}
 	return driver.overloadDriver.OpenSession(ctx, address, spec)
 }
@@ -105,7 +106,7 @@ func (driver *readerProgressDriver) CloseSession(ctx context.Context, id string)
 			case <-flushCtx.Done():
 			}
 		}()
-		err := driver.pipe.FlushSession(flushCtx, "one", "opening")
+		err := driver.pipe.Session("one", "opening").Flush(flushCtx)
 		select {
 		case <-driver.opening.unblockCleanup:
 			return nil
@@ -156,7 +157,7 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	firstAppendStarted := make(chan struct{})
 	driver := &readerProgressDriver{
-		overloadDriver:     &overloadDriver{pipe: events.NewEventPipe(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
+		overloadDriver:     &overloadDriver{pipe: runtimefixture.NewOutputs(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
 		closing:            make(chan struct{}),
 		release:            make(chan struct{}),
 		pauseAtStop:        pauseAtStop,
@@ -173,7 +174,7 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 		EventStore: st.Events, first: first, second: second,
 		markFirstAppendStarted: sync.OnceFunc(func() { close(firstAppendStarted) }),
 	}
-	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{driver}}), service.Options{})
+	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{driver}}), service.Options{})
 	t.Cleanup(func() {
 		fixture.openFirst()
 		fixture.openSecond()
@@ -440,7 +441,11 @@ func (fixture readerProgressFixture) checkHistory(t *testing.T) {
 		require.Equal(t, fixture.driver.sent[index].ItemID, fact.ItemID)
 		require.Equal(t, fixture.driver.sent[index].Payload(), fact.Payload())
 	}
-	require.EqualValues(t, 1, fixture.driver.streamReads.Load())
+	wantStreams := 2
+	if fixture.driver.opening != nil {
+		wantStreams++
+	}
+	require.EqualValues(t, wantStreams, fixture.driver.streamReads.Load())
 }
 
 func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
@@ -502,8 +507,9 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	fixture.checkHistory(t)
 }
 
-func (stream readerProgressStream) BindStream(namespace, name string) events.Stream {
-	stream.Stream = stream.Stream.(*events.EventPipe).BindStream(namespace, name)
-	return &stream
+func (driver *readerProgressDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return driver.OpenSession(ctx, address, request.Spec)
+	}
+	return driver.overloadDriver.Open(ctx, address, request)
 }
-func (stream readerProgressStream) End(err error) { stream.Stream.(*events.EventPipe).End(err) }

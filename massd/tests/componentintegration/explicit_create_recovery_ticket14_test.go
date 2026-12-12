@@ -61,9 +61,9 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 				require.NoError(t, e)
 				closeHistory := sync.OnceFunc(func() { assert.NoError(t, history.Close(), "close event authority") })
 				t.Cleanup(closeHistory)
-				vault := filepath.Join(dir, "private")
+
 				svc := service.NewWithOptions(
-					meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: vault}, "codex": codex.Factory{RecoveryDir: vault}}),
+					meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}),
 					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 				)
 				closeService := sync.OnceFunc(func() {

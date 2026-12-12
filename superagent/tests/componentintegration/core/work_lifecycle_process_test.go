@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,7 +38,8 @@ func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id s
 
 func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	endpoint, massd, data := startEventTestMassdWithData(t, peer)
+	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
+	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -110,8 +110,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	require.Equal(t, sent, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent"))
 
 	require.NoError(t, massd.CloseSession(t.Context(), ref, &closed))
-	vault := filepath.Join(data, "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte("agent"))))
-	require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(old.SessionID))))))
+	factory.missing.Store(&old)
 	newSession := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
 	peer.nextStartGate.Store(newSession)
 	nextGoal := mcpWork[core.WorkReceipt](t, issue, "ticket_update_requirements", core.UpdateRequirementsRequest{

@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -96,7 +97,7 @@ func newIdleFixture(t *testing.T, timeout time.Duration, configure ...func(*serv
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	clock := newManualClock()
 	d := &closeDriver{
-		pipe:          events.NewEventPipe(64),
+		pipe:          runtimefixture.NewOutputs(64),
 		promptEntered: make(chan context.Context, 4),
 		promptRelease: make(chan struct{}),
 		resumeEntered: make(chan struct{}, 4),
@@ -108,7 +109,7 @@ func newIdleFixture(t *testing.T, timeout time.Duration, configure ...func(*serv
 	for _, apply := range configure {
 		apply(&options)
 	}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": closeFactory{d}}), options)
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": closeFactory{d}}), options)
 	t.Cleanup(func() {
 		d.releasePrompt()
 		d.releaseResume()
@@ -893,7 +894,7 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 
 	clock := newManualClock()
 	factory := &ticket03Factory{}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}), service.Options{
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}), service.Options{
 		SessionIdleTimeout: time.Second,
 		Clock:              clock,
 	})
@@ -917,19 +918,18 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 }
 
 type idleReplayDriver struct {
-	runtime.Driver
-	pipe   *events.EventPipe
+	pipe   *runtimefixture.Outputs
 	mu     sync.Mutex
 	source events.Source
 	closes atomic.Int32
 }
 
-func (d *idleReplayDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *idleReplayDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*idleReplayDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *idleReplayDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	source := events.NewSource()
 	d.mu.Lock()
 	d.source = source
@@ -972,8 +972,8 @@ func (d *idleReplayDriver) Stop(context.Context) error {
 type idleReplayFactory struct{ driver *idleReplayDriver }
 
 func (idleReplayFactory) Validate(runtime.Config) error { return nil }
-func (f idleReplayFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f idleReplayFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
@@ -981,8 +981,8 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	clock := newManualClock()
-	driver := &idleReplayDriver{pipe: events.NewEventPipe(64)}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": idleReplayFactory{driver: driver}}), service.Options{
+	driver := &idleReplayDriver{pipe: runtimefixture.NewOutputs(64)}
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": idleReplayFactory{driver: driver}}), service.Options{
 		SessionIdleTimeout: time.Second,
 		Clock:              clock,
 	})

@@ -5,7 +5,7 @@ description: 独立管理 Session 事件，文件日志权威，SQLite 提供可
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-13T04:12:00+08:00"
+  at: "2026-12-13T05:37:35+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认 EventStore 仍然文件权威、SQL 可重建，并与 MetaStore 分开管理
@@ -24,7 +24,7 @@ Agent 观察由 Runtime adapter 转换为统一 SessionEvent。Service 核对已
 
 WAL 段与原始身份文件保存在同一个 Session ID 目录。目录复用须通过原始身份校验，同名的新 Session ID 单独写入自己的日志。打开遇到旧文件布局或目录身份冲突时明确失败并保留原文件。
 
-仅接收[事件合同](../runtime/events.md)规定的五种持久类型；chunk、临时通知和 Driver 私有恢复材料不进入公共历史。不得跨事件拼接预览制造完整历史，不常驻全量事件正文或身份/位置索引。
+仅接收[事件合同](../runtime/events.md)规定的五种持久类型；chunk 和临时通知不进入公共历史。不得跨事件拼接预览制造完整历史，不常驻全量事件正文或身份/位置索引。
 
 ## 追加、查询与同步进度
 
@@ -68,7 +68,7 @@ SQLite 已投影尾位至多等于 WAL 持久尾位，WAL 持久尾位至多等�
 
 元数据及其权威后端见 [MetaStore](../metastore/design.md)，跨模块业务协调由 Service 负责；实时分发归 [Events](../events/design.md)，历史提交和失败结算归 Service，EventStore 不调用 Events。不存在元数据与事件的共同提交意图或跨库原子事务。Session 删除后的日志保留/清理政策另行明确，不能由外键或元数据 SQL 更新隐式决定。
 
-独立物理修尾是否也要求先验证 Driver 私有证据仍待裁决。Session 恢复须先通过公共记录与私有证据校验。
+修尾只依据已提交公共记录和存储自身的恢复信息。
 
 刷新与掉电保证、准确提交边界、增量校验与恢复调度仍需在 [持久化承载](../../bindings/storage.md)下细化。实时订阅只提供实时通知；SQL 提交和网络送达不原子，不新增可靠投递或业务重放保证。
 

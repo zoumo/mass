@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -18,24 +19,24 @@ import (
 )
 
 type WorkDriver struct {
-	runtime.Driver
-	Pipe        *events.EventPipe
-	Entered     chan context.Context
-	Release     chan struct{}
-	Calls       atomic.Int32
-	Source      events.Source
-	OnFinish    func() error
-	CancelBlock atomic.Bool
+	ShutdownError error
+	Pipe          *runtimefixture.Outputs
+	Entered       chan context.Context
+	Release       chan struct{}
+	Calls         atomic.Int32
+	Source        events.Source
+	OnFinish      func() error
+	CancelBlock   atomic.Bool
 }
 
-func (d *WorkDriver) Events() (events.Stream, error) { return d.Pipe, nil }
+func (d *WorkDriver) Outputs() *runtimefixture.Outputs { return d.Pipe }
 func (d *WorkDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *WorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *WorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.Source = events.NewSource()
-	return runtime.DriverSession{SessionID: "original", Source: d.Source}, nil
+	return runtime.SessionInfo{SessionID: "original", Source: d.Source}, nil
 }
 func (d *WorkDriver) CloseSession(context.Context, string) error { return nil }
 func (d *WorkDriver) Stop(context.Context) error                 { d.Pipe.End(nil); return nil }
@@ -58,8 +59,10 @@ func (d *WorkDriver) SendPrompt(ctx context.Context, id string, in runtime.Input
 
 type WorkFactory struct{ Driver *WorkDriver }
 
-func (f WorkFactory) Validate(runtime.Config) error                      { return nil }
-func (f WorkFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.Driver, nil }
+func (f WorkFactory) Validate(runtime.Config) error { return nil }
+func (f WorkFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.Driver), nil
+}
 
 func (d *WorkDriver) AnswerInteraction(ctx context.Context, id, ref string, answer any) (runtime.Acceptance, error) {
 	receipt, err := d.SendPrompt(ctx, id, runtime.Input{})
@@ -79,8 +82,8 @@ func OpenWorkSession(t *testing.T, options service.Options) (*service.Service, *
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	d := &WorkDriver{Pipe: events.NewEventPipe(16), Entered: make(chan context.Context, 64), Release: make(chan struct{})}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": WorkFactory{Driver: d}}), options)
+	d := &WorkDriver{Pipe: runtimefixture.NewOutputs(16), Entered: make(chan context.Context, 64), Release: make(chan struct{})}
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": WorkFactory{Driver: d}}), options)
 	t.Cleanup(func() {
 		select {
 		case <-d.Release:
@@ -90,7 +93,7 @@ func OpenWorkSession(t *testing.T, options service.Options) (*service.Service, *
 		d.CancelBlock.Store(false)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		require.NoError(t, svc.Shutdown(ctx))
+		require.ErrorIs(t, svc.Shutdown(ctx), d.ShutdownError)
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
@@ -114,4 +117,11 @@ func OpenWorkSession(t *testing.T, options service.Options) (*service.Service, *
 		return getErr == nil && current.Status.State == events.Idle
 	}, time.Second, time.Millisecond)
 	return svc, d, ref
+}
+
+func (d *WorkDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return runtime.SessionInfo{}, runtime.Unsupported()
 }

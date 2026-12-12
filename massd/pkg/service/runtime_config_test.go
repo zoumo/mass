@@ -24,7 +24,7 @@ func (s *RuntimeConfigSuite) SetupTest() {
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { s.Require().NoError(st.Close()) })
 	s.svc = service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": configFactory{}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": configFactory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 }
@@ -32,7 +32,7 @@ func (s *RuntimeConfigSuite) SetupTest() {
 type configFactory struct{}
 
 func (configFactory) Validate(runtime.Config) error { return nil }
-func (configFactory) New(string, runtime.Config) (runtime.Driver, error) {
+func (configFactory) New(string, runtime.Config) (runtime.Core, error) {
 	panic("configuration must not construct a Driver")
 }
 

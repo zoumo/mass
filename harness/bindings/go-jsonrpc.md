@@ -3,6 +3,9 @@ type: Contract
 title: Go JSON-RPC 绑定
 description: 定义 Go 调用、订阅、并发、取消与错误的可观察行为。
 status: draft
+generated:
+  by: "codex/gpt-6"
+  at: "2026-12-13T05:37:35+08:00"
 ---
 
 # Go JSON-RPC 绑定
@@ -21,4 +24,4 @@ status: draft
 
 解析、信封、方法、参数、业务拒绝和内部错误采用[错误模型](jsonrpc.md#错误模型)。Go 客户端保留 OperationError 中的业务 code、reason 和 message。序列化失败返回错误，日志仅含脱敏诊断。
 
-可选的 `InjectDriver.Inject` 和 `Service.Inject` 同时返回 InjectReceipt 和 error。`Client.Inject(ctx, ref, input, out)` 在返回业务错误前，将随错误交付的 receipt 解入 out。调用者应检查两者。回执只报告已观察到的接纳证据。传输或协议错误没有回执，客户端不自动重试。
+可选的 `RuntimeSession.Inject` 和 `Service.Inject` 同时返回 InjectReceipt 和 error。`Client.Inject(ctx, ref, input, out)` 在返回业务错误前，将随错误交付的 receipt 解入 out。调用者应检查两者。回执只报告已观察到的接纳证据。传输或协议错误没有回执，客户端不自动重试。

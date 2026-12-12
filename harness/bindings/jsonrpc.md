@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-13T04:36:00+08:00"
+  at: "2026-12-13T05:37:35+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -25,7 +25,7 @@ generated:
 
 Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件发布。JSON-RPC 只映射调用、结果与通知；请求 ID、连接与 subscriptionId 不进入资源 spec、SessionEvent 或存储。Runtime 能力、按需启动、close、默认配置合并和恢复身份保证均沿用业务合同。
 
-输入 cwd 按 Agent 运行环境解释；配置与资源只返回秘密引用。进程内 Handler 管理不作为远程方法暴露。协议不能直接访问 Store 或 Driver 形成第二条业务路径。
+输入 cwd 按 Agent 运行环境解释；配置与资源只返回秘密引用。进程内 Handler 管理不作为远程方法暴露。协议不能直接访问 Store 或 RuntimeCore 形成第二条业务路径。
 
 ## 基础规则
 
@@ -207,7 +207,7 @@ subscribe 响应就是订阅就绪证明，不再发送独立 ready 通知。客
 
 新连接重新 initialize，再按需建立新订阅。协议不自动恢复订阅，不补发断线通知，不缓存或重发输入。历史查询只返回已提交事实，仍不保证历史分页与实时流无缝衔接。
 
-交互继续采用既有 SessionEvent 加 session.answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service/Driver 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。当控制聊天显式传入 `pendingInteractions: true` 时，服务端仅针对该订阅在成功响应后补发当前附着内仍可回答的原 `session.interaction_requested`，并按原运行和 `InteractionRef` 与实时流去重；离线会话、不支持查询的 Driver、普通订阅、只读预览和历史查询均不受影响。进程重启后的交互恢复、持久历史回放权限动作及跨客户端接管仍不在本版范围。
+交互继续采用既有 SessionEvent 加 session.answer，不增加反向 RPC。多个客户端看到同一交互时，由 Service 与 RuntimeSession 依据原交互身份校验回答，不在连接层引入独占“控制客户端”。当控制聊天显式传入 `pendingInteractions: true` 时，服务端仅针对该订阅在成功响应后补发当前附着内仍可回答的原 `session.interaction_requested`，并按原运行和 `InteractionRef` 与实时流去重；离线会话、不支持查询的 RuntimeSession、普通订阅、只读预览和历史查询均不受影响。进程重启后的交互恢复、持久历史回放权限动作及跨客户端接管仍不在本版范围。
 
 创建时带 initialInput、以及异步 load，均可能在客户端拿到 Session 身份并建立订阅前产生事件；这些早期实时通知不能保证收到。需要先观察再发送的客户端使用无输入创建、subscribe、prompt；已提交事实可查历史。
 

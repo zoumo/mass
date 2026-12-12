@@ -22,6 +22,6 @@ interface EventBroadcast {
   subscribe(): EventSubscription | OperationError;
 
   /** 幂等停止新发布/登记/订阅并关闭全部自有 Handler。
-   * 订阅结束，失败如实报告；不关闭共享存储或 Driver。 */
+   * 订阅结束，失败如实报告；不关闭共享存储或 RuntimeCore。 */
   close(): void | OperationError;
 }

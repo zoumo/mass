@@ -316,10 +316,10 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	nativeClosed, nativeCloseErr := l.nativeClosed, l.nativeCloseErr
 	s.mu.Unlock()
 	if !nativeClosed {
-		finish = closetrace.Start(ctx, "driver_close")
+		finish = closetrace.Start(ctx, "session_close")
 
 		closeErr := l.binding.release(ctx, false)
-		exited := l.binding.exited()
+		exited := l.binding.exited(ctx)
 		finish(closeErr)
 		nativeCloseErr = closeErr
 		nativeClosed = closeErr == nil || errors.Is(closeErr, runtime.ErrResourcesReleased)
@@ -382,15 +382,14 @@ func (s *Service) closePendingTarget(ctx context.Context, run *runBinding, pendi
 	native := pending.native
 	released := pending.released
 	s.mu.Unlock()
-	if native.SessionID == "" || released {
+	if released || pending.binding == nil || native.SessionID == "" && runtime.ExitedRuntimeProcess(ctx, run.core) == nil {
 		return nil
 	}
-	finish := closetrace.Start(ctx, "driver_close")
-
+	finish := closetrace.Start(ctx, "session_close")
 	err := pending.binding.release(ctx, false)
 	finish(err)
+	exited := pending.binding.exited(ctx)
 	s.mu.Lock()
-	exited := pending.binding.exited()
 	pending.processExited = pending.processExited || exited
 	pending.released = err == nil
 	if l := run.lanes[native.SessionID]; exited && l != nil && l.source.SameRun(native.Source) {

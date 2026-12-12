@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -27,8 +28,7 @@ import (
 
 // Fault/timing fixture only. Native recovery evidence lives in vertical tests.
 type recoveryDriver struct {
-	runtime.Driver
-	pipe         *events.EventPipe
+	pipe         *runtimefixture.Outputs
 	closeEntered chan context.Context
 	closeRelease chan struct{}
 	closeErr     error
@@ -38,24 +38,24 @@ type recoveryDriver struct {
 	onResume     func() error
 	resumeSource events.Source
 	resumeID     string
-	failedResume runtime.DriverSession
+	failedResume runtime.SessionInfo
 }
 
-func (d *recoveryDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *recoveryDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *recoveryDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.source = events.NewSource()
 	if a.SessionName == "slow" {
 		d.slowSource = d.source
 	}
 	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
-	return runtime.DriverSession{SessionID: a.SessionName, EffectiveTools: effective, Source: d.source}, nil
+	return runtime.SessionInfo{SessionID: a.SessionName, EffectiveTools: effective, Source: d.source}, nil
 }
 
-func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if d.onResume != nil {
 		if err := d.onResume(); err != nil {
 			return d.failedResume, err
@@ -69,18 +69,18 @@ func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 		id = d.resumeID
 	}
 	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
-	return runtime.DriverSession{SessionID: id, EffectiveTools: effective, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, EffectiveTools: effective, Source: source}, nil
 }
 
 func (*recoveryDriver) ValidateInitialInput(input runtime.Input) error {
 	return runtime.ValidateTextInput(input)
 }
 
-func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected initial input on create")
+func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected initial input on create")
 }
 
-func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	return d.ResumeSession(ctx, id, address, spec)
 }
 
@@ -109,8 +109,10 @@ func (d *recoveryDriver) Stop(context.Context) error { d.pipe.End(nil); return n
 
 type recoveryFactory struct{ d *recoveryDriver }
 
-func (f recoveryFactory) Validate(runtime.Config) error                      { return nil }
-func (f recoveryFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
+func (f recoveryFactory) Validate(runtime.Config) error { return nil }
+func (f recoveryFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
+}
 
 type recoveryHistory struct {
 	service.EventStore
@@ -179,13 +181,13 @@ func (s *RecoverySuite) SetupTest() {
 	st, err := massdtest.OpenFileStores(s.T().TempDir(), false)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { s.Require().NoError(st.Close()) })
-	s.d = &recoveryDriver{pipe: events.NewEventPipe(32), closeEntered: make(chan context.Context, 16), closeRelease: make(chan struct{})}
+	s.d = &recoveryDriver{pipe: runtimefixture.NewOutputs(32), closeEntered: make(chan context.Context, 16), closeRelease: make(chan struct{})}
 	var once sync.Once
 	s.release = func() { once.Do(func() { close(s.d.closeRelease) }) }
 	s.meta = &recoveryMeta{MetaStore: st.Meta}
 	s.history = &recoveryHistory{EventStore: st.Events, entered: make(chan struct{}), release: make(chan struct{})}
 	s.svc = service.NewWithOptions(
-		s.meta, s.history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": recoveryFactory{s.d}}),
+		s.meta, s.history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": recoveryFactory{s.d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	s.T().Cleanup(func() {
@@ -497,7 +499,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			s.Require().NoError(err)
 			s.d.onResume = func() error { return tc.result }
 			if tc.native {
-				s.d.failedResume = runtime.DriverSession{SessionID: name, Source: events.NewSource()}
+				s.d.failedResume = runtime.SessionInfo{SessionID: name, Source: events.NewSource()}
 			}
 			if tc.cleanup {
 				s.d.closeErr = errors.New("cleanup unconfirmed")
@@ -509,7 +511,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			}
 			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
 			s.d.closeErr = nil
-			s.d.failedResume = runtime.DriverSession{}
+			s.d.failedResume = runtime.SessionInfo{}
 			s.Require().Error(err)
 			public := transport.PublicError(err)
 			s.Equal(tc.code, public.Code)
@@ -815,4 +817,17 @@ func (s *RecoverySuite) TestReplacementRestoreFailureKeepsOldFact() {
 
 func (s *RecoverySuite) TestReplacementCleanupSettlementKeepsOldFact() {
 	s.assertFailedRestoreKeepsOldFact("cleanup")
+}
+
+func (d *recoveryDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" && request.InitialInput != nil {
+		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

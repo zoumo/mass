@@ -219,8 +219,8 @@ func main() {
 					result["itemsBackwardsCursor"] = nil
 				}
 			}
-			respond(result)
 			send(map[string]any{"method": "thread/status/changed", "params": map[string]any{"threadId": "native-thread", "status": map[string]any{"type": "idle"}}})
+			respond(result)
 		case "thread/turns/list":
 			if cursorMode {
 				panic("resume cursor must be used without turn paging")

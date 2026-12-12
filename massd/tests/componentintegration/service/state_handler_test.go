@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -30,9 +31,9 @@ type gatedStateMeta struct {
 
 func openStateSession(t *testing.T, meta metastore.MetaStore, history service.EventStore) (*service.Service, *fixture.WorkDriver, resource.Session) {
 	t.Helper()
-	driver := &fixture.WorkDriver{Pipe: events.NewEventPipe(16)}
+	driver := &fixture.WorkDriver{Pipe: runtimefixture.NewOutputs(16)}
 	svc := service.NewWithOptions(
-		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": fixture.WorkFactory{Driver: driver}}),
+		meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": fixture.WorkFactory{Driver: driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
@@ -81,9 +82,9 @@ func TestStateWritesDoNotBlockRealtimeOrOverwriteLifecycle(t *testing.T) {
 				}
 			}
 			defer release()
-			driver := &fixture.WorkDriver{Pipe: events.NewEventPipe(16), Entered: make(chan context.Context, 1), Release: make(chan struct{})}
+			driver := &fixture.WorkDriver{Pipe: runtimefixture.NewOutputs(16), Entered: make(chan context.Context, 1), Release: make(chan struct{})}
 			svc := service.NewWithOptions(
-				gate, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": fixture.WorkFactory{Driver: driver}}),
+				gate, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": fixture.WorkFactory{Driver: driver}}),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			defer func() { release(); require.NoError(t, svc.Shutdown(context.Background())) }()

@@ -16,6 +16,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -25,7 +26,7 @@ import (
 )
 
 type typedSessionDriver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu            sync.Mutex
 	next          int
@@ -37,12 +38,12 @@ type typedSessionDriver struct {
 	resumeErr     error
 }
 
-func (d *typedSessionDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *typedSessionDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*typedSessionDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *typedSessionDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *typedSessionDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainOpens++
 	d.mu.Unlock()
@@ -54,10 +55,10 @@ func (*typedSessionDriver) ValidateInitialInput(input runtime.Input) error {
 	return err
 }
 
-func (d *typedSessionDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+func (d *typedSessionDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
 	copied, err := runtime.CopyInput(input)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	d.mu.Lock()
 	d.openInputs = append(d.openInputs, copied)
@@ -70,24 +71,24 @@ func (d *typedSessionDriver) OpenSessionWithInput(_ context.Context, _ runtime.A
 	return session, nil
 }
 
-func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *typedSessionDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainResumes++
 	d.resumePrompts = append(d.resumePrompts, spec.SystemPrompt)
 	err := d.resumeErr
 	d.mu.Unlock()
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	session := d.nativeSession(spec)
 	session.SessionID = id
 	return session, nil
 }
 
-func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
 	copied, err := runtime.CopyInput(input)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	d.mu.Lock()
 	d.resumeInputs = append(d.resumeInputs, copied)
@@ -103,12 +104,12 @@ func (d *typedSessionDriver) ResumeSessionWithInput(_ context.Context, id string
 	return session, dispatchErr
 }
 
-func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.DriverSession {
+func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
 	d.mu.Lock()
 	d.next++
 	id := fmt.Sprintf("typed/%d ?#", d.next)
 	d.mu.Unlock()
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
@@ -116,7 +117,7 @@ func (d *typedSessionDriver) nativeSession(spec runtime.SessionSpec) runtime.Dri
 	}
 }
 
-func (*typedSessionDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*typedSessionDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return nil
 }
 func (*typedSessionDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
@@ -140,8 +141,8 @@ func (d *typedSessionDriver) Stop(context.Context) error {
 type typedSessionFactory struct{ driver *typedSessionDriver }
 
 func (typedSessionFactory) Validate(runtime.Config) error { return nil }
-func (f typedSessionFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f typedSessionFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func newTypedSessionServer(t *testing.T) (*httptest.Server, *typedSessionDriver, *massdtest.FileStores) {
@@ -161,9 +162,9 @@ func newTypedSessionService(t *testing.T) (*service.Service, *typedSessionDriver
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
-	driver := &typedSessionDriver{pipe: events.NewEventPipe(32)}
+	driver := &typedSessionDriver{pipe: runtimefixture.NewOutputs(32)}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": typedSessionFactory{driver: driver},
 		}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -480,4 +481,17 @@ func TestResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	defer driver.mu.Unlock()
 	require.Equal(t, []string{"one-time instruction", "", "saved instruction"}, driver.resumePrompts)
 	require.Equal(t, []runtime.Input{input}, driver.resumeInputs)
+}
+
+func (d *typedSessionDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" && request.InitialInput != nil {
+		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

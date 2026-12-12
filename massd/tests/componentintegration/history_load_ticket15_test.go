@@ -78,8 +78,7 @@ func TestTicket15CodexColdLoadMetadataBoundaries(t *testing.T) {
 				require.NoError(t, err)
 			}
 			require.Len(t, page.Events, retained)
-			_, err = svc.StopRuntime(fixture.Context(t), "agent")
-			require.NoError(t, err)
+			requireLoadRelease(t, svc, mode)
 			calls := fixture.ReadNativeCalls(t, evidence)
 			counts := map[string]int{}
 			for _, call := range calls {

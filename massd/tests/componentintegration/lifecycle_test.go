@@ -1,7 +1,6 @@
 package componentintegration_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,7 +50,7 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	defer release()
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
 	svc := service.NewWithOptions(gate, st.Events, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
 	path, work := fixture.CodexScenario(t)
@@ -99,7 +98,7 @@ func lifecycleService(t *testing.T, dir string) (*service.Service, *massdtest.Fi
 	t.Helper()
 	st, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, reg,
 		service.Options{
@@ -270,40 +269,6 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	r, err = cold.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, r.Status.AppliedGeneration)
-	// Missing material must fail without consuming the native resume frame.
-	files, err := filepath.Glob(filepath.Join(dir, "private", "codex", "*", "*.json"))
-	require.NoError(t, err)
-	require.Len(t, files, 2)
-	for _, p := range files {
-		require.NoError(t, os.Rename(p, p+".saved"))
-	}
-	_, err = cold.ResumeSession(fixture.Context(t), ref)
-	var missing *runtime.OperationError
-	require.ErrorAs(t, err, &missing)
-	require.Equal(t, "conflict", missing.Code)
-	require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Reason)
-	recorded, err := cold.GetSession(ref)
-	require.NoError(t, err)
-	require.Equal(t, resource.SessionReasonRecoveryMissing, recorded.Status.Reason)
-	for _, p := range files {
-		require.NoError(t, os.Rename(p+".saved", p))
-	}
-	for _, p := range files {
-		original, e := os.ReadFile(p)
-		require.NoError(t, e)
-		var m map[string]any
-		require.NoError(t, json.Unmarshal(original, &m))
-		if m["id"] != "codex-session" {
-			continue
-		}
-		m["owner"] = "another-runtime"
-		bad, e := json.Marshal(m)
-		require.NoError(t, e)
-		require.NoError(t, os.WriteFile(p, bad, 0o600))
-		_, e = cold.ResumeSession(fixture.Context(t), ref)
-		require.ErrorContains(t, e, "context mismatch")
-		require.NoError(t, os.WriteFile(p, original, 0o600))
-	}
 	resumed, err := cold.ResumeSession(fixture.Context(t), resource.SessionRef{Namespace: "z", Name: "same"})
 	require.NoError(t, err)
 	require.Equal(t, first.Metadata.UID, resumed.Metadata.UID)
@@ -322,7 +287,7 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	stopped, err = cold.StopRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.Equal(t, "stopped", stopped.Status.State)
-	t.Log("PASS actual SDK/fake: desired type/config, old Driver, new-session snapshot, native release gate, stop, cold material validation, original ID/ownership/history, no replay")
+	t.Log("PASS actual SDK/fake: desired type/config, previous Core, new-session snapshot, native release gate, stop, cold resume without private records, original ID/ownership/history, no replay")
 }
 
 func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {

@@ -2,7 +2,6 @@ package componentintegration_test
 
 import (
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -48,7 +47,7 @@ func TestRPCCreateWaitsForIdentityAndReturnsRawID(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	gate := &identityGate{MetaStore: st.Meta, entered: make(chan struct{}), release: make(chan struct{})}
 	svc := service.NewWithOptions(
-		gate, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}}),
+		gate, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })

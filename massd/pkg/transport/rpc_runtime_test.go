@@ -14,7 +14,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -22,23 +22,23 @@ import (
 )
 
 type rpcRuntimeDriver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 }
 
-func (d *rpcRuntimeDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *rpcRuntimeDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *rpcRuntimeDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (*rpcRuntimeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected open")
+func (*rpcRuntimeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected open")
 }
 
-func (*rpcRuntimeDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected resume")
+func (*rpcRuntimeDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*rpcRuntimeDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*rpcRuntimeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return errors.New("unexpected load")
 }
 
@@ -70,19 +70,19 @@ func (d *rpcRuntimeDriver) Stop(context.Context) error {
 type rpcRuntimeFactory struct{ driver *rpcRuntimeDriver }
 
 func (rpcRuntimeFactory) Validate(runtime.Config) error { return nil }
-func (f rpcRuntimeFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f rpcRuntimeFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func newRPCRuntimeFixture(t *testing.T, driver *rpcRuntimeDriver) *httptest.Server {
 	t.Helper()
 	if driver.pipe == nil {
-		driver.pipe = events.NewEventPipe(16)
+		driver.pipe = runtimefixture.NewOutputs(16)
 	}
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": rpcRuntimeFactory{driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": rpcRuntimeFactory{driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "test-token"}))
@@ -261,4 +261,11 @@ func TestRPCUnclassifiedServiceErrorIsRedactedInternal(t *testing.T) {
 	require.NotContains(t, string(response.Error.Data), "private")
 	require.NotContains(t, response.Error.Message, "private")
 	require.Equal(t, `"internal"`, string(response.ID))
+}
+
+func (d *rpcRuntimeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }
