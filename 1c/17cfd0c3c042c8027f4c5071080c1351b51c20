@@ -1,0 +1,19 @@
+massd/tests/componentintegration/service/session_recovery_test.go
+  s_34139e2726a854::t_16dd6245bb5ac4 19,699-703
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c17cfd0c3c042c8027f4c5071080c1351b51c20",
+  "prompts": {},
+  "sessions": {
+    "s_34139e2726a854": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26906-0158-7a00-9921-6bd170f61eee",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
