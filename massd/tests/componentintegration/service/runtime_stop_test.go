@@ -383,7 +383,7 @@ func (s *RuntimeStopSuite) TestRPCStopRestartAndSafeDelete() {
 	s.Equal("not_found", public.Code)
 }
 
-func (s *RuntimeStopSuite) TestStopRetainsOverflowArrivingDuringDriverRelease() {
+func (s *RuntimeStopSuite) TestStopRetainsOverflowArrivingDuringSessionRelease() {
 	s.assertStopRetainsOverflow(false)
 }
 
@@ -494,7 +494,7 @@ func (s *RuntimeStopSuite) TestClosePublicationFailureDoesNotRepeatConfirmedClos
 	s.EqualValues(1, s.d.closes.Load())
 }
 
-func (s *RuntimeStopSuite) TestStopRetainsRetiredSourceOverflowAfterRecovery() {
+func (s *RuntimeStopSuite) TestStopRejectsRetiredSourceAfterRecovery() {
 	s.assertStopRetainsOverflow(true)
 }
 
@@ -514,38 +514,36 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	var once sync.Once
 	release := func() { once.Do(func() { close(s.history.release) }) }
 	defer release()
-	s.d.onStop = func(ctx context.Context) error {
-		s.history.blocked.Store(true)
-		if err := s.d.Pipe.Send(context.WithoutCancel(ctx), message); err != nil {
+	s.d.onClose = func(ctx context.Context) error {
+		if err := s.d.Pipe.Send(ctx, message); err != nil {
 			return err
 		}
-		<-s.history.entered
 		for range 129 {
-			if err := s.d.Pipe.Send(context.WithoutCancel(ctx), update); err != nil {
+			if err := s.d.Pipe.Send(ctx, update); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_, err = s.svc.StopRuntime(c, "agent")
-	// Keep history blocked until the original stop observes the overflow.
-	// Caller timeout alone does not prove the reader filled the lane queue.
-	s.Require().ErrorContains(err, "runtime_delivery_unsettled")
-	release()
 	if recovered {
-		_, err = s.svc.CloseSession(c, s.ref)
-		s.Require().ErrorContains(err, "session_close_failed", "the current run cannot take a retired source's retained event")
+		_, err = s.svc.StopRuntime(s.T().Context(), "agent")
+		s.Require().NoError(err)
+		page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		s.Require().NoError(err)
+		s.Empty(page.Events)
+		return
 	}
-	_, err = s.svc.StopRuntime(context.Background(), "agent")
-	s.Require().Error(err)
-	r, err := s.svc.GetRuntime("agent")
-	s.Require().NoError(err)
-	s.Equal("stopping", r.Status.State, "driver release alone cannot discard retained facts")
-	s.Require().NoError(s.svc.ReconcileDelivery(context.Background(), "agent"))
-	_, err = s.svc.StopRuntime(context.Background(), "agent")
-	s.Require().NoError(err)
+	s.history.blocked.Store(true)
+	result := make(chan error, 1)
+	go func() { _, err := s.svc.StopRuntime(s.T().Context(), "agent"); result <- err }()
+	select {
+	case <-s.history.entered:
+	case <-time.After(3 * time.Second):
+		s.FailNow("history gate")
+	}
+	s.Zero(s.d.stops.Load())
+	release()
+	s.Require().NoError(<-result)
 	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {
 		result, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
 		*page = result
@@ -659,7 +657,7 @@ func (s *RuntimeStopSuite) TestConcurrentStopReadingOldStateStillObservesComplet
 
 func (s *RuntimeStopSuite) TestAbnormalFinalStreamCannotProveFactDrain() {
 	s.unknown = true
-	s.d.onStop = func(context.Context) error { s.d.Pipe.End(errors.New("final stream failed")); return nil }
+	s.d.onClose = func(context.Context) error { s.d.Pipe.End(errors.New("final stream failed")); return nil }
 	_, err := s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().Error(err)
 	r, err := s.svc.GetRuntime("agent")
@@ -672,15 +670,16 @@ func (s *RuntimeStopSuite) TestAbnormalFinalStreamCannotProveFactDrain() {
 
 func (s *RuntimeStopSuite) TestStopCommitsClosedFactsBeforeDriverRelease() {
 	source := s.d.Source
-	_, err := s.svc.CloseSession(context.Background(), s.ref)
-	s.Require().NoError(err)
+
 	s.history.blocked.Store(true)
 	var once sync.Once
 	release := func() { once.Do(func() { close(s.history.release) }) }
 	defer release()
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "retired", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "retired", Content: []events.ContentBlock{events.Text("original complete fact")}}, source)
 	s.Require().NoError(err)
-	s.Require().NoError(s.d.Pipe.Send(context.Background(), message))
+	s.d.onClose = func(ctx context.Context) error { return s.d.Pipe.Send(ctx, message) }
+	result := make(chan error, 1)
+	go func() { _, err := s.svc.StopRuntime(s.T().Context(), "agent"); result <- err }()
 	select {
 	case <-s.history.entered:
 	case <-time.After(time.Second):
@@ -692,6 +691,7 @@ func (s *RuntimeStopSuite) TestStopCommitsClosedFactsBeforeDriverRelease() {
 	s.Require().Error(err)
 	s.Equal(int32(0), s.d.stops.Load(), "retired accepted facts must commit before Driver release")
 	release()
+	s.Require().NoError(<-result)
 	_, err = s.svc.StopRuntime(context.Background(), "agent")
 	s.Require().NoError(err)
 	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {

@@ -1,0 +1,55 @@
+import "@zoumo/agent-sdk-typespec";
+import "./models.tsp";
+import "./session-events.tsp";
+import "./event-stream.tsp";
+
+namespace MASS.Design.Execution;
+
+/** 同一 Session 有序交付的内部加载进度，仅由 Service 结算。 */
+model LoadControl {
+  ...SessionAddress;
+  sessionId: string;
+  loadId: string;
+  phase: "started" | "native_completed" | "failed" | "canceled";
+
+  /** started 与 native_completed 携带已核验的同一会话。 */
+  resumedSession?: SessionInfo;
+}
+
+model OpenRequest {
+  spec: RuntimeSessionSpec;
+  resumeId?: string;
+  loadId?: string;
+  initialInput?: SessionInput;
+  overridePrompt?: boolean;
+}
+
+/** 启动后由 Service 观察终态，包括没有 Session 的运行。取消等待不停止对象。 */
+interface RuntimeCore {
+  start(): AgentSDK.Capabilities | OperationError;
+  validateInitialInput(input: SessionInput, resume: boolean):
+    | void
+    | OperationError;
+  newSession(address: SessionAddress): RuntimeSession;
+  wait(): void | OperationError;
+  stop(): void | OperationError;
+}
+
+/** 每次附着独占一个对象。控制只作用于该对象，不得按持久 ID 重新选择目标。 */
+interface RuntimeSession {
+  events(): EventStream<SessionEvent | LoadControl>;
+  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，异步交付加载进度，不能同时提交输入。 */
+  open(request: OpenRequest): SessionInfo | void | OperationError;
+  wait(): void | OperationError;
+  close(): void | OperationError;
+  cancelHistoryLoad(): void | OperationError;
+  sendPrompt(input: SessionInput): InputReceipt | OperationError;
+  inject(input: SessionInput): InjectReceipt | InjectFailure;
+  cancel(): CancelReceipt | CancelFailure;
+  answerInteraction(interaction: InteractionRef, answer: InteractionAnswer):
+    | InteractionReceipt
+    | OperationError;
+  pendingInteractions(): SessionEvent[] | OperationError;
+  setConfig(change: RuntimeConfigChange): ConfigReceipt | OperationError;
+  setTitle(title: string): void | OperationError;
+}

@@ -200,7 +200,7 @@ func (d *Driver) CancelHistoryLoad(ctx context.Context, id, loadID string) error
 		if s != nil {
 			return d.CloseSession(ctx, id)
 		}
-		return d.pipe.Flush(ctx)
+		return d.pipe.FlushSession(ctx, h.address.Namespace, h.address.SessionName)
 	}
 	if unknown {
 		return errors.New("native resume outcome unknown; original ownership retained")

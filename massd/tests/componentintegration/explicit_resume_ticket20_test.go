@@ -742,3 +742,9 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 		}
 	}
 }
+
+func (s ticket20TerminalStream) BindStream(namespace, name string) events.Stream {
+	s.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &s
+}
+func (s ticket20TerminalStream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

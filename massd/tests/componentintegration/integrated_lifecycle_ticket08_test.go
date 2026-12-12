@@ -412,3 +412,9 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 		}
 	}
 }
+
+func (s ticket08Stream) BindStream(namespace, name string) events.Stream {
+	s.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &s
+}
+func (s ticket08Stream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

@@ -219,6 +219,10 @@ func newCloseFixture(t *testing.T) *closeFixture {
 }
 
 func newCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore) metastore.MetaStore) *closeFixture {
+	return newCloseFixtureWithShutdown(t, wrap, nil)
+}
+
+func newCloseFixtureWithShutdown(t *testing.T, wrap func(metastore.MetaStore) metastore.MetaStore, shutdownErr error) *closeFixture {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
@@ -247,7 +251,7 @@ func newCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore) metast
 		d.releaseClose()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		require.NoError(t, svc.Shutdown(ctx))
+		require.ErrorIs(t, svc.Shutdown(ctx), shutdownErr)
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
@@ -621,7 +625,8 @@ func TestCloseWaitsForAcceptedPublicationBeforeOffline(t *testing.T) {
 }
 
 func TestCloseRequiredPublicationFailureRemainsClosing(t *testing.T) {
-	f := newCloseFixture(t)
+	publicationErr := errors.New("required publication failed")
+	f := newCloseFixtureWithShutdown(t, nil, publicationErr)
 	event, err := events.NewEvent(events.EventBase{
 		EventID:   "10000000-0000-4000-8000-000000000104",
 		Namespace: "one", SessionName: "demo", SessionID: "native-close",
@@ -635,7 +640,7 @@ func TestCloseRequiredPublicationFailureRemainsClosing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, broadcast.AddHandler(&observingHandler{required: true, handle: func(got events.SessionEvent) error {
 		if got.EventID == event.EventID {
-			return errors.New("required publication failed")
+			return publicationErr
 		}
 		return nil
 	}}))

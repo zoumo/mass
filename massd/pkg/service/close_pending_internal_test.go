@@ -82,6 +82,7 @@ func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
 		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
 	}
+	close(driver.release)
 	svc, ctx := newProcessService(t, driver, nil)
 	original, err := svc.CreateSession(ctx, resource.Session{
 		Metadata: resource.Metadata{Namespace: "one", Name: "slow"},
@@ -219,6 +220,7 @@ func TestCloseSettlesPendingWithoutHandleUsingReleaseProof(t *testing.T) {
 				err:      errors.New("private pending failure"),
 			}
 			svc.mu.Lock()
+			op.binding = pendingBinding(driver, op.native.SessionID)
 			svc.runs["agent"].pending[addressKey(op.address)] = op
 			close(op.done)
 			svc.mu.Unlock()
@@ -265,6 +267,7 @@ func TestCloseRetainsPendingWithoutHandleOrReleaseProof(t *testing.T) {
 		err:     errors.New("private pending failure"),
 	}
 	svc.mu.Lock()
+	op.binding = pendingBinding(driver, op.native.SessionID)
 	svc.runs["agent"].pending[addressKey(op.address)] = op
 	close(op.done)
 	svc.mu.Unlock()
@@ -298,6 +301,7 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 		events:  []events.StreamItem{{Event: event}},
 	}
 	svc.mu.Lock()
+	op.binding = pendingBinding(driver, op.native.SessionID)
 	svc.runs["agent"].pending[addressKey(op.address)] = op
 	close(op.done)
 	svc.mu.Unlock()
@@ -361,6 +365,7 @@ func TestCloseRetriesPendingReleaseAfterStatusFailure(t *testing.T) {
 		native:  runtime.DriverSession{SessionID: ref.SessionID},
 	}
 	svc.mu.Lock()
+	op.binding = pendingBinding(driver, op.native.SessionID)
 	svc.runs["agent"].pending[addressKey(op.address)] = op
 	close(op.done)
 	svc.mu.Unlock()

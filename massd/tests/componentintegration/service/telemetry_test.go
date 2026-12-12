@@ -368,7 +368,7 @@ func TestCloseStageVisibleWhenWaiterReturns(t *testing.T) {
 }
 
 func TestEventFailureTelemetry(t *testing.T) {
-	for _, stage := range []string{"driver_stream", "history_commit", "realtime_publish"} {
+	for _, stage := range []string{"session_stream", "history_commit", "realtime_publish"} {
 		t.Run(stage, func(t *testing.T) {
 			const authorization = "Bearer fake-collector-token"
 			exports := make(chan []byte, 4)
@@ -402,7 +402,7 @@ func TestEventFailureTelemetry(t *testing.T) {
 				current, err := svc.GetSession(ref)
 				return err == nil && current.Status.HistoryLoad.NativeResumed
 			}, time.Second, time.Millisecond)
-			if stage == "driver_stream" {
+			if stage == "session_stream" {
 				driver.pipe.End(nil)
 			} else {
 				if stage == "realtime_publish" {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	nativecodex "github.com/zoumo/agent-sdk-go/client/codex"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/internal/massdtest"
@@ -44,7 +45,15 @@ func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[str
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		assert.NoError(t, svc.Shutdown(c))
+		shutdownErr := svc.Shutdown(c)
+		if mode == "resume-drift" {
+			assert.ErrorIs(t, shutdownErr, nativecodex.ErrAttachmentOutputLost)
+			current, err := svc.GetRuntime("agent")
+			assert.NoError(t, err)
+			assert.Equal(t, "stopping", current.Status.State)
+			return
+		}
+		assert.NoError(t, shutdownErr)
 	})
 	env := map[string]string{"LOAD_CWD": cwd, "LOAD_MODE": mode}
 	for _, extra := range extraEnv {

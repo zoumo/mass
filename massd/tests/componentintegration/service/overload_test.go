@@ -92,13 +92,13 @@ func retainedCloseFixtureWithStream(t *testing.T, delayedEnd *delayedEndStream) 
 			assert.NoError(t, err)
 		} else {
 			wantState = "stopping"
-			var failure *runtime.OperationError
-			if assert.ErrorAs(t, err, &failure) {
-				assert.Equal(t, "runtime_delivery_unsettled", failure.Reason)
-				assert.EqualError(t, err, failure.Error())
-			}
+			assert.ErrorContains(t, err, "original stream failed")
 		}
-		assert.EqualValues(t, 1, driver.stops.Load())
+		if delayedEnd == nil {
+			assert.EqualValues(t, 1, driver.stops.Load())
+		} else {
+			assert.Zero(t, driver.stops.Load())
+		}
 		current, err := svc.GetRuntime("agent")
 		if assert.NoError(t, err) {
 			assert.Equal(t, wantState, current.Status.State)
@@ -230,7 +230,8 @@ func TestOverloadTotalRetentionExhaustionRetainsOriginalDelivery(t *testing.T) {
 		return errors.Is(svc.ReconcileDelivery(short, "agent"), context.DeadlineExceeded)
 	}, time.Second, 10*time.Millisecond, "finite closing reserve must retain an overflow rather than silently drop or grow")
 	_, err = svc.SendPrompt(ctx, fast, input)
-	require.Error(t, err, "total exhaustion cannot promise healthy-peer progress")
+	require.NoError(t, err)
+	awaitOverloadHistory(t, svc, fast, 1)
 	release.Do(func() { close(gate) })
 	// Drain enough of the queued events to accommodate the retained delivery
 	// and the remaining stream tail when the reader resumes.
@@ -311,7 +312,7 @@ func (d *overloadDriver) CloseSession(ctx context.Context, id string) error {
 			return runtime.Unavailable("release unknown")
 		}
 	}
-	err := d.pipe.Flush(ctx)
+	err := d.pipe.FlushSession(ctx, "one", id)
 	if err == nil && id == "slow" && d.delayedEnd != nil {
 		d.pipe.End(errors.New("original stream failed"))
 	}
@@ -356,7 +357,7 @@ func (d *overloadDriver) SendPrompt(ctx context.Context, id string, _ runtime.In
 type overloadFactory struct{ d *overloadDriver }
 
 func TestOverloadCloseSettlementFences(t *testing.T) {
-	t.Run("abandoned close settles before stop", func(t *testing.T) {
+	t.Run("peer closes before slow storage resumes", func(t *testing.T) {
 		svc, driver, release := retainedCloseFixture(t)
 		slow := resource.SessionRef{SessionID: "slow"}
 		close(driver.peerObservation)
@@ -364,15 +365,12 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 			fast, err := svc.GetSession(resource.SessionRef{SessionID: "fast"})
 			return err == nil && fast.Status.Reason == "session_observation_lost"
 		}, time.Second, time.Millisecond)
-		short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		short, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
 		fast := resource.SessionRef{SessionID: "fast"}
-		_, err := svc.CloseSession(short, fast)
-		require.ErrorContains(t, err, "lifecycle_wait_abandoned")
-		require.Eventually(t, func() bool {
-			current, err := svc.GetSession(fast)
-			return err == nil && current.Status.State == "closing" && current.Status.Reason == ""
-		}, time.Second, time.Millisecond)
+		closed, err := svc.CloseSession(short, fast)
+		require.NoError(t, err)
+		require.EqualValues(t, "offline", closed.Status.State)
 		stopped := make(chan error, 1)
 		ctx, cancelStop := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancelStop()
@@ -412,13 +410,15 @@ func TestOverloadCloseSettlementFences(t *testing.T) {
 		slow := resource.SessionRef{SessionID: "slow"}
 		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 		defer cancel()
-		_, err := svc.CloseSession(ctx, slow)
-		require.ErrorContains(t, err, "session_close_failed")
+		result := make(chan error, 1)
+		go func() { _, err := svc.CloseSession(ctx, slow); result <- err }()
 		select {
 		case <-end.observed:
 		case <-ctx.Done():
 			t.Fatal("last routed fact was never acknowledged")
 		}
+		end.deliver <- struct{}{}
+		require.ErrorContains(t, <-result, "session_close_failed")
 		current, err := svc.GetSession(slow)
 		require.NoError(t, err)
 		require.EqualValues(t, "closing", current.Status.State)
@@ -484,7 +484,11 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 					settle, stop := context.WithTimeout(context.Background(), time.Second)
 					defer stop()
 					_ = svc.ReconcileDelivery(settle, "agent")
-					assert.NoError(t, svc.Shutdown(settle))
+					if required {
+						assert.Error(t, svc.Shutdown(settle))
+					} else {
+						assert.NoError(t, svc.Shutdown(settle))
+					}
 				}()
 				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 				require.NoError(t, err)
@@ -598,8 +602,20 @@ func TestOverloadIsolatesPeerBeforeStorageRelease(t *testing.T) {
 				if !unknown {
 					require.EqualValues(t, 1, d.closed.Load(), "confirmed native release is not repeated during settlement")
 				}
-				require.NoError(t, svc.Shutdown(ctx))
+				if required {
+					require.Error(t, svc.Shutdown(ctx))
+				} else {
+					require.NoError(t, svc.Shutdown(ctx))
+				}
 			})
 		}
 	}
+}
+
+func (stream *delayedEndStream) BindStream(namespace, name string) events.Stream {
+	child := stream.EventPipe.BindStream(namespace, name)
+	if name != "slow" {
+		return child
+	}
+	return &delayedEndStream{EventPipe: child.(*events.EventPipe), observed: stream.observed, deliver: stream.deliver}
 }

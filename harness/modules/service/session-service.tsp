@@ -4,7 +4,7 @@ namespace MASS.Design;
 
 /**
  * 公共 Session 管理接口，范围是全部已纳管 Runtime 的会话。
- * Service 模块按持久归属定位运行时模块的 RuntimeDriver。
+ * Service 模块按持久归属定位运行时模块的 RuntimeCore。
  * 公共调用者无需先取得 Runtime 实例或内部运行凭证。
  */
 interface SessionService {
@@ -23,7 +23,7 @@ interface SessionService {
     | OperationError;
 
   /** 新空目标异步恢复同一原生会话并回放；可选 tools/mcpServers 是本次显式覆盖，
-   * 与当前 Runtime Session 默认值合并后交给 Driver。先建接收绑定，完成本地提交/分发后可直接输入。
+   * 与当前 Runtime Session 默认值合并后交给 RuntimeSession。先建接收绑定，完成本地提交/分发后可直接输入。
    * 接受不等于存在或完成，结果查询 Session.status.historyLoad；普通 resume 不回放。 */
   @parameterVisibility(Lifecycle.Create)
   loadSession(input: SessionLoad): SessionLoadAccepted | OperationError;
@@ -34,7 +34,7 @@ interface SessionService {
     | HistoryLoadStatus
     | OperationError;
   /** input.spec.runtimeRef 选择目标实例，input.metadata.namespace/name 指定名称键；
-   * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 Driver。
+   * input.spec 中的 tools/mcpServers 是 Session 显式值，与当前 Runtime 默认值合并后交给 RuntimeSession。
    * 省略非空 config.permissionPreset 时，应用当前 Runtime 的非空预设并持久化到 Session spec。
    * 校验后按需启动所属 Runtime，启动失败不打开会话。
    * 返回的 sessionId 在全部 Runtime 中唯一；持久身份保存成功后才公开成功；仅显式 initialInput 在同一创建所有者内发送一次。
@@ -120,7 +120,7 @@ interface SessionService {
 
   /**
    * 面向已绑定控制聊天的实时订阅，仅接受 sessionId 形式的 SessionRef。
-   * 先在唯一 Broadcast 上登记实时订阅，再通过可选 PendingInteractionDriver 读取当前在线运行的待答请求。
+   * 先在唯一 Broadcast 上登记实时订阅，再通过可选 RuntimeSession.pendingInteractions 读取当前在线运行的待答请求。
    * 仅向该订阅补发原 session.interaction_requested 事件并按当前运行与交互 ID 去重；
    * 离线或不支持查询时继续转发实时流；Session 身份或 UID 变化时终止该订阅。
    * 补发不进入共享 Broadcast 或 EventStore，不影响普通订阅、只读预览与历史。

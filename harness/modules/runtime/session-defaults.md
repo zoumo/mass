@@ -9,14 +9,14 @@ sources:
     title: tools 按字段覆盖，MCP server 按名称覆盖
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-06T02:43:15+08:00"
+  at: "2026-12-12T21:09:55+00:00"
 ---
 
 # Runtime Session 默认配置
 
 Runtime spec 顶层的 `tools`、`mcpServers` 和 `permissionPreset` 是该 Runtime 下 Session 的默认配置。它们不属于 `RuntimeConfig`。准确结构见 [Runtime 模型](models.tsp)和 [Service 模型](../service/models.tsp)。
 
-Session spec 与历史 load 输入都可以携带 `tools` 和 `mcpServers` 显式覆盖。Service 在 createSession、resumeSession 和 loadSession 选择或启动所属 Runtime 后读取当前持久 Runtime spec，将这两个字段与 Session 显式值合并，再把完整的 DriverSessionSpec 交给 Driver。工具和 MCP 合并结果只用于本次原生操作。
+Session spec 与历史 load 输入都可以携带 `tools` 和 `mcpServers` 显式覆盖。Service 在 createSession、resumeSession 和 loadSession 选择或启动所属 Runtime 后读取当前持久 Runtime spec，将这两个字段与 Session 显式值合并，再把完整的 RuntimeSessionSpec 交给 Runtime。工具和 MCP 合并结果只用于本次原生操作。
 
 ## permissionPreset
 
@@ -31,7 +31,7 @@ Service 按字段合并 [SDK ToolOptions](https://github.com/zoumo/agent-sdk-go/
 - `elicitation` 默认开启，控制 Agent 内置提问工具。开启请求可以降级。显式关闭必须保持关闭，无法保证时 SDK 返回 `unsupported`。关闭后若原生仍发出内置提问请求，SDK 返回 `elicitation_tool_disabled`。MCP form 和 URL 按各自能力处理。
 - `restrictLocal` 默认关闭，保留原生工具配置。开启请求启用 adapter 能配置的内置本地工具限制。
 
-Driver 将合并结果传给 SDK `OpenOptions.Tools`。Session 状态中的 `effectiveTools` 记录 SDK 返回的两个布尔结果。实际工具可用性由原生工具声明和运行结果确认。[SDK 工具选项与原生配置](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/session-options.md)
+Runtime 将合并结果传给 SDK `OpenOptions.Tools`。Session 状态中的 `effectiveTools` 记录 SDK 返回的两个布尔结果。实际工具可用性由原生工具声明和运行结果确认。[SDK 工具选项与原生配置](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/session-options.md)
 
 ### restrictLocal
 
@@ -41,7 +41,7 @@ Claude 限制内置的文件读写、搜索和命令工具。Codex 限制本地 
 
 ### disableSubagents
 
-`disableSubagents` 默认为 `false`，沿用 SDK 的默认行为，不强制开启或关闭原生派生。设为 `true` 时，Driver 为本次原生操作请求限制派生。每次恢复或加载历史时，Driver 都重新传入合并后的值。该字段不进入 `effectiveTools` 或能力快照。
+`disableSubagents` 默认为 `false`，沿用 SDK 的默认行为，不强制开启或关闭原生派生。设为 `true` 时，Runtime 为本次原生操作请求限制派生。每次恢复或加载历史时，Runtime 都重新传入合并后的值。该字段不进入 `effectiveTools` 或能力快照。
 
 - Codex 在 `thread/start` 或 `thread/resume` 中发送 `features.multi_agent=false` 和 `features.multi_agent_v2.enabled=false`，不调用 `config/read`。热恢复已加载的 thread 时，Codex 可能沿用旧配置。操作成功只证明请求已经提交且附着完成，不证明限制实际生效。
 - Claude 在本次启动时禁用 `Agent`、`Task` 和 `Workflow` 工具。普通 Skill 和 slash command 仍可用。带有 `context: fork` 的 Skill 仍能派生子 Agent。
@@ -61,7 +61,7 @@ Claude 限制内置的文件读写、搜索和命令工具。Codex 限制本地 
 - 文件引用使用 massd 所在主机上的绝对路径。文件以 `KEY='value'` 定义条目。`fileKeyRef` 读取指定 `key`。`envFrom` 和 `headersFrom` 的 `fileRef` 导入所有键值，后列出的来源覆盖先列出的来源，显式条目优先。Header 名比较时忽略大小写。
 - 每次原生 open、resume 和 load 重新读取文件。文件或指定的键缺失时，该次操作失败。解析值只用于该次原生配置，持久 spec 保存文件引用。
 
-Runtime 写入时校验 provider-neutral 的结构、transport 字段组合和列表内名称唯一性。类型专属支持由对应 Driver 在 open、resume 或 load 时校验。MCP 配置只声明原生 Session 使用的 server；打开成功不证明 server 已连接、工具可用或远端身份可信。
+Runtime 写入时校验 provider-neutral 的结构、transport 字段组合和列表内名称唯一性。类型专属支持由对应 Runtime 在 open、resume 或 load 时校验。MCP 配置只声明原生 Session 使用的 server；打开成功不证明 server 已连接、工具可用或远端身份可信。
 
 合并后的列表为 `nil` 时表示 Runtime 与 Session 都未声明 MCP 配置，provider 可继续使用自身环境中的配置。合并结果为非 `nil` 时，包括空列表，表示本次 Session 的完整有效 MCP server 集合；adapter 必须排除 provider 用户、项目或本地配置中的其他 server。
 
@@ -74,13 +74,13 @@ Runtime 更新采用完整替换。直接通过 RuntimeService/JSON-RPC 更新�
 
 修改 `tools` 或 `mcpServers` 不需要重启 Runtime。下一次 createSession、resumeSession 或 loadSession 读取最新持久 spec 并应用，已经打开且仍有效的 Session 不被热更新。Session 未显式覆盖的值也不会在打开时复制进 Session spec，因此后续 Runtime 更新仍可在下一次打开操作中生效。
 
-Runtime 的 `config` 仍按运行绑定快照影响 Driver 构造和启动；Session 默认值是独立于该快照的每次操作输入。修改默认值不改变当前 Driver 的类型配置、`appliedGeneration` 或既有 Session 的当前运行绑定。
+Runtime 的 `config` 仍按运行绑定快照影响 Runtime 构造和启动；Session 默认值是独立于该快照的每次操作输入。修改默认值不改变当前 Runtime 的类型配置、`appliedGeneration` 或既有 Session 的当前运行绑定。
 
-恢复材料不得把上一次解析出的 `tools` 或 `mcpServers` 当作原生身份或恢复目标的一部分。Runtime 默认值改变后，resume 或 load 仍验证原 Runtime 归属、cwd、原生身份和稳定恢复材料，然后带上本次重新合并的 Session 选项建立原生连接；默认值变化本身不构成恢复身份不一致。
+恢复材料不得把上一次解析出的 `tools` 或 `mcpServers` 当作原生身份或恢复目标的一部分。Runtime 默认值改变后，resume 或 load 验证原 Runtime 归属，按持久 ID、cwd 和本次合并的选项调用 SDK 并核对返回身份；默认值变化本身不构成恢复身份不一致。
 
 ## 验收要求
 
-- Runtime start 和 Driver 构造不应用 Session 默认值。
+- Runtime start 和 Runtime 构造不应用 Session 默认值。
 - 创建 Session 时覆盖和持久保存权限预设。更新 Runtime 预设后，恢复仍使用 Session 的初始配置，历史 load 使用自身输入。
 - Runtime 更新 `tools` 或 `mcpServers` 后无需重启，下一次 create/resume/load 使用新默认值。已经打开的 Session 保持原运行。
 - 验证工具选项的继承、同名覆盖、显式关闭、SDK 默认值以及开启请求降级。

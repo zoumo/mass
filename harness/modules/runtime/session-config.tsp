@@ -17,8 +17,8 @@ model ConfigChange {
   value: string;
 }
 
-/** Driver 只接受 SDK 配置项；title 由 SessionTitleDriver 处理。 */
-model DriverConfigChange {
+/** RuntimeSession 只接受 SDK 配置项；title 由 RuntimeSession.setTitle 处理。 */
+model RuntimeConfigChange {
   id: "model" | "effort";
 
   @minLength(1)

@@ -129,3 +129,9 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	require.NoError(t, client.CloseSession(fixture.Context(t), ref, nil))
 }
+
+func (s forwardingNotificationStream) BindStream(namespace, name string) events.Stream {
+	s.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
+	return &s
+}
+func (s forwardingNotificationStream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

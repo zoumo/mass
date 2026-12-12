@@ -84,23 +84,6 @@ func (s *Service) clearContextBinding(sessionID, uid, runtimeName string, source
 	delete(s.contextBindings, sessionID)
 }
 
-// clearRunContextBindings runs when the Runtime stream ends. The binding map
-// contains at most the current attachment for each Session ID.
-func (s *Service) clearRunContextBindings(run *runBinding) {
-	if run == nil {
-		return
-	}
-	s.contextCommitMu.Lock()
-	defer s.contextCommitMu.Unlock()
-	s.contextMu.Lock()
-	defer s.contextMu.Unlock()
-	for id, binding := range s.contextBindings {
-		if binding.run == run {
-			delete(s.contextBindings, id)
-		}
-	}
-}
-
 // captureContextUsageLocked requires s.mu and runs before public publication.
 func (s *Service) captureContextUsageLocked(l *lane, e events.SessionEvent) {
 	usage, ok := e.Payload().(events.UsageUpdate)

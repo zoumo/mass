@@ -46,7 +46,7 @@ type sessionWorkOptions struct {
 
 // Admission pins the resolved identity and original run until dispatch settles.
 // Caller cancellation ends only the wait after dispatch begins.
-func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, dispatch func(context.Context, *runBinding, string) (T, error)) (T, error) {
+func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, dispatch func(context.Context, *runBinding, *lane) (T, error)) (T, error) {
 	var zero T
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -74,7 +74,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	go func() {
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
-		value, err := dispatch(owner, run, r.Status.SessionID)
+		value, err := dispatch(owner, run, l)
 		s.settleWork(owner, run, l, opts, err)
 		finishOperation(span, err, "")
 		done <- result{value, err}
@@ -139,12 +139,8 @@ func (s *Service) Inject(ctx context.Context, ref resource.SessionRef, input run
 		receipt    runtime.InjectReceipt
 		dispatched bool
 	}
-	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true, rearmIdle: true}, func(owner context.Context, run *runBinding, id string) (dispatchResult, error) {
-		driver, ok := run.driver.(runtime.InjectDriver)
-		if !ok {
-			return dispatchResult{notSent, true}, runtime.UnsupportedOption("inject_unsupported", "Driver does not support context injection")
-		}
-		receipt, err := driver.Inject(owner, id, copied)
+	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true, rearmIdle: true}, func(owner context.Context, run *runBinding, lane *lane) (dispatchResult, error) {
+		receipt, err := lane.binding.Inject(owner, copied)
 		return dispatchResult{receipt, true}, err
 	})
 	// Caller wait loss has no dispatch receipt and must retain unknown evidence.

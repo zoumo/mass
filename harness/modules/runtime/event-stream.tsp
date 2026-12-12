@@ -2,7 +2,7 @@ import "../../shared/models.tsp";
 
 namespace MASS.Design.Execution;
 
-/** Driver 的单消费者事件流，不是公共订阅或持久历史游标。
+/** RuntimeSession 的单消费者事件流，不是公共订阅或持久历史游标。
  * next 是逻辑上的异步读取；具体语言绑定负责等待及取消表达。 */
 interface EventStream<Event> {
   /** 等待并取下一事件；void 仅表示正常终止，不表示 Session 或工作成功。

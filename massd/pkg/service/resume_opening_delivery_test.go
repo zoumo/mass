@@ -54,7 +54,7 @@ func (d *resumeOpeningBurstDriver) CloseSession(ctx context.Context, id string) 
 			}
 		}
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.pipe.FlushSession(ctx, "one", "original"); err != nil {
 		return err
 	}
 	return d.pendingCloseDriver.CloseSession(ctx, id)
@@ -180,7 +180,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
-					retained := svc.runs["agent"].blocked
+					retained := svc.runs["agent"].retained()
 					return retained != nil && retained.opening != nil && retained.entry.item.Event.EventID == facts[queueCapacity].EventID
 				}, time.Second, time.Millisecond)
 			}
@@ -230,7 +230,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 					defer svc.mu.Unlock()
 					run := svc.runs["agent"]
 					lane := run.lanes[id]
-					if lane == nil || lane.historyRetry == nil || run.blocked == nil || run.blocked.owner != lane {
+					if lane == nil || lane.historyRetry == nil || run.retained() == nil || run.retained().owner != lane {
 						return false
 					}
 					attempt = run.stop
@@ -288,7 +288,7 @@ func (d *resumeWithPeerDriver) CloseSession(ctx context.Context, id string) erro
 	default:
 		return errors.New("peer release is not yet confirmed")
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.pipe.FlushSession(ctx, "one", "peer"); err != nil {
 		return err
 	}
 	return d.pendingCloseDriver.CloseSession(ctx, id)
@@ -404,7 +404,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
 				run := svc.runs["agent"]
-				return run.blocked != nil && run.blocked.ownedBy(run, run.lanes[peer])
+				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peer])
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(peerRef)
@@ -420,16 +420,12 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("the peer pause kept Resume holding runtime admission")
 			}
-			if test.pauseOnClose {
-				require.EqualValues(t, 1, d.closeAttempts.Load())
-			} else {
-				require.Zero(t, d.closeAttempts.Load())
-			}
-			require.Zero(t, d.closes.Load())
+			require.EqualValues(t, 1, d.closeAttempts.Load())
+			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
 				_, err = svc.StopRuntime(ctx, "agent")
-				require.ErrorContains(t, err, "runtime_stop_unsettled")
+				require.ErrorIs(t, err, historyErr)
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
@@ -443,7 +439,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				current, err := svc.GetRuntime("agent")
 				require.NoError(t, err)
 				require.Equal(t, "stopping", current.Status.State)
-				require.Zero(t, d.closes.Load())
+				require.EqualValues(t, 1, d.closes.Load())
 				historyFault.Store(false)
 			}
 			for range 2 {

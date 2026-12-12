@@ -1,4 +1,4 @@
-// Package runtime owns execution values and the single-consumer Driver contract.
+// Package runtime owns execution values and Core and Session contracts.
 // It has no dependency on persistent resources, Store, or Service.
 package runtime
 
@@ -54,7 +54,7 @@ type HistoryLoadProcessLifecycle interface {
 	CancelHistoryLoadWithExit(context.Context, string, string) (exited bool, err error)
 }
 
-func ExitedRuntimeProcess(ctx context.Context, driver Driver) agent.LocalProcess {
+func ExitedRuntimeProcess(ctx context.Context, driver any) agent.LocalProcess {
 	owner, ok := driver.(agent.LocalProcessOwner)
 	if !ok {
 		return nil
@@ -127,7 +127,9 @@ type TurnReconciliation struct {
 	Latest bool // the bound Turn was the newest in the native Thread
 }
 
-type DriverSession struct {
+type DriverSession = SessionInfo
+
+type SessionInfo struct {
 	Observation         SessionObservation
 	SessionID           string
 	Capabilities        agent.Capabilities
@@ -269,22 +271,22 @@ type PromptOverrideResumptionDriver interface {
 	ResumeSessionWithPromptOverride(context.Context, string, Address, SessionSpec, *Input) (DriverSession, error)
 }
 
-type Factory interface {
+type CoreFactory interface {
+	New(string, Config) (Core, error)
 	Validate(Config) error
-	New(string, Config) (Driver, error)
 }
 
-// Registry manages only type factories and unstarted/current Driver mappings.
+// Registry manages only type factories and unstarted/current Core mappings.
 type Registry struct {
 	mu        sync.Mutex
-	factories map[string]Factory
-	drivers   map[string]Driver
+	factories map[string]CoreFactory
+	cores     map[string]Core
 }
 
-func NewRegistry(factories map[string]Factory) *Registry {
-	copied := map[string]Factory{}
+func NewCoreRegistry(factories map[string]CoreFactory) *Registry {
+	copied := map[string]CoreFactory{}
 	maps.Copy(copied, factories)
-	return &Registry{factories: copied, drivers: map[string]Driver{}}
+	return &Registry{factories: copied, cores: map[string]Core{}}
 }
 
 func (r *Registry) ValidateConfig(kind string, c Config) error {
@@ -300,11 +302,11 @@ func (r *Registry) ValidateConfig(kind string, c Config) error {
 	return nil
 }
 
-func (r *Registry) Create(kind, name string, c Config) (Driver, error) {
+func (r *Registry) Create(kind, name string, c Config) (Core, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.drivers[name] != nil {
-		return nil, errors.New("driver already registered")
+	if r.cores[name] != nil {
+		return nil, errors.New("core already registered")
 	}
 	f := r.factories[kind]
 	if f == nil {
@@ -315,9 +317,9 @@ func (r *Registry) Create(kind, name string, c Config) (Driver, error) {
 	}
 	d, err := f.New(name, c)
 	if err == nil {
-		r.drivers[name] = d
+		r.cores[name] = d
 	}
 	return d, err
 }
 
-func (r *Registry) Remove(name string) { r.mu.Lock(); defer r.mu.Unlock(); delete(r.drivers, name) }
+func (r *Registry) Remove(name string) { r.mu.Lock(); defer r.mu.Unlock(); delete(r.cores, name) }

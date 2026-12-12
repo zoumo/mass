@@ -83,7 +83,7 @@ model SessionClosePrecondition {
 
 /** config 是类型专属配置，只保存秘密引用且公开结果不返回解析后的秘密；
  * tools、mcpServers 与 permissionPreset 是所属 Session 的默认值，不进入 config，
- * Runtime 启动和 Driver 构造也不消费它们。 */
+ * Runtime 启动和 Core 构造也不消费它们。 */
 model RuntimeSpec {
   type: RuntimeType;
   config: RuntimeConfig;
@@ -131,7 +131,7 @@ model RuntimeStatus {
 }
 
 /** 会话运行选项来自运行时合同；资源层补充实例归属。 */
-model SessionSpec extends Execution.DriverSessionSpec {
+model SessionSpec extends Execution.RuntimeSessionSpec {
   /** 持久 Runtime 名称归属；不绑定或比较该 Runtime 的 metadata.uid。 */
   runtimeRef: string;
 }

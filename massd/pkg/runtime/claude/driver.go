@@ -201,6 +201,17 @@ func validateClaudeInput(input runtime.Input) error {
 	return nil
 }
 
+func (d *Driver) Wait(ctx context.Context) error { return d.provider.Wait(ctx) }
+func (d *Driver) WaitSession(ctx context.Context, id string, source events.Source) error {
+	d.mu.Lock()
+	bound := d.sessions[id]
+	d.mu.Unlock()
+	if bound == nil || !bound.source.SameRun(source) {
+		return runtime.ErrSessionUnavailable
+	}
+	return bound.native.Wait(ctx)
+}
+
 func (d *Driver) open(ctx context.Context, resume string, address runtime.Address, spec runtime.SessionSpec, initial *runtime.Input, overridePrompt bool) (runtime.DriverSession, error) {
 	if initial != nil {
 		if err := d.ValidateInitialInput(*initial); err != nil {
@@ -624,7 +635,7 @@ func (d *Driver) drainSession(ctx context.Context, s *session, requireDelivery b
 		}
 	}
 	finish := closetrace.Start(ctx, "driver_route_ack")
-	err := d.pipe.Flush(ctx)
+	err := d.pipe.FlushSession(ctx, s.address.Namespace, s.address.SessionName)
 	finish(err, released)
 	return err
 }

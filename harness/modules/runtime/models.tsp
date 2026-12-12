@@ -69,7 +69,7 @@ model MCPFileRef {
 }
 
 /** 运行环境中的会话选项，不含资源名称、实例引用或版本字段。 */
-model DriverSessionSpec {
+model RuntimeSessionSpec {
   /** 初始显式期望配置；create/resume/load 直接传给 SDK，不属于恢复身份。 */
   config?: InitialSessionConfig;
 
@@ -85,7 +85,7 @@ model DriverSessionSpec {
   mcpServers?: MCPServer[];
 }
 
-model DriverSession {
+model SessionInfo {
   /** 原生会话 ID；不得为 . 或 ..，非法 ID 不得作为打开或恢复成功结果发布。 */
   sessionId: string;
 
@@ -95,12 +95,12 @@ model DriverSession {
   /** SDK Session.effectiveTools() 返回的本次工具配置。 */
   effectiveTools: AgentSDK.EffectiveTools;
 
-  /** 仅显式输入创建返回，不持久、不代表工作完成。 */
+  /** 仅显式输入创建或恢复返回，不持久、不代表工作完成。 */
   initialInputReceipt?: InputReceipt;
 }
 
 /** Service 在 open/resume/load 接纳时传入；adapter 只保存当前运行绑定，不查询资源目录。 */
-model DriverSessionAddress {
+model SessionAddress {
   @minLength(1)
   `namespace`: string;
 
