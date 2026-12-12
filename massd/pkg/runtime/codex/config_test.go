@@ -88,6 +88,7 @@ func TestLaunchAndConnectOwnership(t *testing.T) {
 			for range 2 {
 				client, err := factory.New("client", runtime.Config{"connect": map[string]any{"url": address}})
 				require.NoError(t, err)
+				t.Cleanup(func() { assert.NoError(t, client.Stop(context.Background())) })
 				_, err = client.Start(ctx)
 				require.NoError(t, err)
 				_, owned := client.(agent.LocalProcessOwner).LocalProcess()
