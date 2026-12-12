@@ -1,0 +1,23 @@
+massd/pkg/eventstore/file/startup_test.go
+  s_e29b9b6e4d49b6::t_b07878b3b39e0c 161-162
+massd/pkg/eventstore/file/live_projection.go
+  s_e29b9b6e4d49b6::t_b07878b3b39e0c 118
+massd/pkg/eventstore/file/wal_index.go
+  s_e29b9b6e4d49b6::t_b07878b3b39e0c 177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f56a535f6464685cd36aeea2c507662e70ef3529",
+  "prompts": {},
+  "sessions": {
+    "s_e29b9b6e4d49b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26900-35c2-7372-974d-5672b51c07f5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
