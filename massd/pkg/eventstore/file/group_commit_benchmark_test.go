@@ -19,7 +19,8 @@ func BenchmarkGroupCommit(b *testing.B) {
 	const block = 8
 	for _, group := range []int{1, 2, 4, 8} {
 		b.Run(fmt.Sprintf("batch-%d", group), func(b *testing.B) {
-			s, err := eventfile.Open(b.TempDir(), false)
+			dir := b.TempDir()
+			s, err := eventfile.Open(dir, false)
 			require.NoError(b, err)
 			b.Cleanup(func() { require.NoError(b, s.Close()) })
 			text := strings.Repeat("msg.", 2048)
@@ -38,6 +39,10 @@ func BenchmarkGroupCommit(b *testing.B) {
 				}
 			}
 			b.StopTimer()
+			require.NoError(b, s.Close())
+			s, err = eventfile.Open(dir, true)
+			require.NoError(b, err)
+			b.Cleanup(func() { require.NoError(b, s.Close()) })
 			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*block), "ns/fact")
 			reading := store.HistoryQuery{Limit: 100}
 			next := 0

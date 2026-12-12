@@ -203,8 +203,9 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 			answer = event
 		case events.StateUpdate:
 			if answer.EventID != "" && payload.State != nil && *payload.State == events.Idle {
-				var page store.HistoryPage
-				require.NoError(t, c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, &page))
+				page := fixture.AwaitHistory(t, answer.EventID, func(page *store.HistoryPage) error {
+					return c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, page)
+				})
 				require.Equal(t, []events.SessionEvent{answer}, page.Events)
 				require.NoError(t, c.CloseSession(request, ref, nil))
 				require.NoError(t, c.StopRuntime(request, healthyRuntimeName, nil))

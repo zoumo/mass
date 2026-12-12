@@ -35,14 +35,14 @@ MASS 不在内存跨事件保存或拼接 delta，只有 chunk 的 adapter 不�
 Service 在共享读取循环之外按 Session 串行协调：
 
 1. 完成 Session 及上游事件路由校验，保持 Runtime adapter 提供的统一 SessionEvent、原 eventId 与 time。
-2. 对持久事件直接调用 EventStore.append：其[提交保证](../eventstore/design.md#文件提交与-sql-投影)覆盖权威日志和查询副本。临时通知不调用历史追加。
-3. append 成功后调用该 Session 的 Broadcast.publish(event)；临时通知直接 publish。Broadcast 只实时分发，不执行持久提交 Handler，也不接收 committed 或内部来源。
+2. 持久事件通过 [EventStore 的实时追加入口](../eventstore/design.md#追加查询与同步进度)按序写入 WAL，临时通知不进入历史。
+3. 整批写入成功后，只对回执中新写入的事实及其有序后继调用该 Session 的 Broadcast.publish(event)。此时后台刷盘和 SQLite 投影都可以尚未完成。Broadcast 负责实时分发。
 
 同一工具调用与结果共享 itemId，但有独立 eventId，不能覆盖历史。历史按持久追加顺序读取；Broadcast 按 Service 的 publish 顺序实时分发。两者不构成跨模块事务，历史可已提交但由于关闭或故障而未发布，发布也不能证明外部已经读取。
 
-追加失败或结果未知时，Service 保留原事件及 UUID；重试使用原 ID，依据 Store 的返回与查询证据判断可读性。后序事件不能越过同一 Session 未结算的持久事实。不同 Session 没有全局顺序。若实时分发出错，Service 按 [Handler 失败规则](../events/design.md#handler-加入顺序与-required)结算；已提交历史与先前投递继续有效，不盲目重送整条事件。
+追加失败或结果未知时，Service 保留原事件及 UUID，按原 ID 重试。后序事件不能越过同一 Session 未结算的写入。刷盘失败时保持已落盘的水位，Service 不把已经广播的事件当作持久化成功。若实时分发出错，Service 按 [Handler 失败规则](../events/design.md#handler-加入顺序与-required)结算，保留原交付记录。
 
-持久化屏障强度见 EventStore 与承载合同。刷新、掉电持久性、元信息原子保存和跨记录事务是不同保证；实时分发成功不是其中任一证明。
+掉电后，实时订阅者已看到的未落盘尾部可能缺失。恢复验证及历史加载的已提交位置始终以 WAL 持久尾位为准。SQLite 对外历史由同步成功的前缀生成。
 
 ## 历史与实时观察
 
@@ -94,8 +94,10 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 | 场景 | 应观察到的行为 |
 |---|---|
 | 只有增量，随后连接退出 | 无伪造的完整历史条目 |
-| 持久化写入失败 | 实时订阅与处理器均收不到失败记录的已提交版本 |
-| 文件已提交、SQL 同步失败后再次触发 | EventStore 自动续同步，原 ID 重试不重复，未同步前不发布；副本补同步不补广播 |
+| WAL 写入失败或结果未知 | 同一 Session 的该批与后继等待写入结算 |
+| WAL 写入完成，后台刷盘暂缓 | 实时可见，历史水位在已落盘前缀内 |
+| 后台刷盘失败 | 保持原持久水位，恢复后按原 ID 结算，已广播事件不重复发布 |
+| WAL 已落盘，SQLite 事务失败 | 保留查询游标；EventStore 续同步，原 ID 重试不重复 |
 | 同一工具调用及结果 | itemId 一致，eventId 各自独立 |
 | 慢订阅者 | 按有限策略断开，健康提交继续 |
 | 恢复时私有证据不一致 | 在修尾或激活前失败，保留原数据 |
@@ -103,7 +105,7 @@ Agent 的 session.state_update 可以由普通状态 Handler 异步投影到 Met
 
 ## 原生历史回放
 
-普通查询与重建只读历史。[显式 load](load.md) 会将新导入的事实通过同一条提交与分发路径交付，replay 字段保留来源。原生回放结束、本地提交以及发布完成分别结算。
+普通查询与重建只读历史。[显式 load](load.md) 使用需要持久化结果的追加入口交付新导入的事实，replay 字段保留来源。已提交的进度按持久尾位更新。原生回放结束、本地持久化和发布完成分别结算。
 
 ## 待决事项
 

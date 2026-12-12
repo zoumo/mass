@@ -11,7 +11,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 type closeDeliveryDriver struct {
@@ -73,16 +72,13 @@ func TestCloseReclaimsOnlyProvenDelivery(t *testing.T) {
 				closed, err := svc.CloseSession(ctx, ref)
 				require.NoError(t, err)
 				require.Equal(t, events.SessionState("offline"), closed.Status.State)
-				history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
-				require.Len(t, history.Events, 1)
-				require.Equal(t, driver.tail.EventID, history.Events[0].EventID)
 				select {
 				case event := <-sub.Events():
 					require.Equal(t, driver.tail.EventID, event.EventID)
 				default:
 					t.Fatal("close completed before tail publication")
 				}
+				awaitServiceHistory(t, svc, ref, driver.tail)
 
 				svc.mu.Lock()
 				current := svc.runs["agent"]
@@ -183,16 +179,13 @@ func TestCloseRetryReclaimsOnlySettledDelivery(t *testing.T) {
 			closed, err := svc.CloseSession(ctx, ref)
 			require.NoError(t, err)
 			require.Equal(t, events.SessionState("offline"), closed.Status.State)
-			history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
-			require.Len(t, history.Events, 1)
-			require.Equal(t, driver.tail.EventID, history.Events[0].EventID)
 			select {
 			case event := <-sub.Events():
 				require.Equal(t, driver.tail.EventID, event.EventID)
 			default:
 				t.Fatal("close completed before tail publication")
 			}
+			awaitServiceHistory(t, svc, ref, driver.tail)
 
 			svc.mu.Lock()
 			current := svc.runs["agent"]

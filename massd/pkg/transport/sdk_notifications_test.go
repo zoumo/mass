@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -212,8 +213,9 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		require.JSONEq(t, string(expectedJSON), string(actualJSON))
 		if got.Persistent() {
 			persistent = append(persistent, got)
-			var history store.HistoryPage
-			require.NoError(t, rpcClient.History(ctx, ref, store.HistoryQuery{}, &history))
+			history := fixture.AwaitHistory(t, got.EventID, func(page *store.HistoryPage) error {
+				return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+			})
 			require.Equal(t, persistent, history.Events)
 		}
 	}
@@ -245,8 +247,9 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 	state, err = observer.Next(ctx)
 	require.NoError(t, err)
 	require.Equal(t, idle.EventID, state.EventID)
-	var history store.HistoryPage
-	require.NoError(t, rpcClient.History(ctx, ref, store.HistoryQuery{}, &history))
+	history := fixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
+		return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
+	})
 	require.Equal(t, persistent, history.Events)
 	driver.disconnect()
 	require.Eventually(t, func() bool {

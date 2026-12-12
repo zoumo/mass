@@ -13,7 +13,7 @@ const (
 )
 
 // collectHistory looks only at already queued content from the same work. The
-// consumer publishes none of this prefix until its durable facts are readable.
+// consumer publishes none of this prefix until its facts are written to WAL.
 // A lookahead item that ends the prefix remains next in delivery order.
 func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent, []delivery, *delivery) {
 	event := first.item.Event

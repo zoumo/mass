@@ -47,7 +47,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 				observation = newCodexTurnObservation()
 				defer observation.releaseFacts()
 			}
-			svc, _ := setupWithCodexObservation(t, approveFixtureToolCall, observation)
+			svc, _, _ := setupWithCodexObservation(t, approveFixtureToolCall, observation)
 			// The executable is still strictly synthetic. Only launch configuration
 			// uses the real-runtime shape: scenario is not a required config field.
 			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
@@ -129,10 +129,11 @@ func approveFixtureToolCall(p events.InteractionRequested) (map[string]any, bool
 
 func setup(t *testing.T, policy service.InteractionPolicy) (*service.Service, string) {
 	t.Helper()
-	return setupWithCodexObservation(t, policy, nil)
+	svc, dir, _ := setupWithCodexObservation(t, policy, nil)
+	return svc, dir
 }
 
-func setupWithCodexObservation(t *testing.T, policy service.InteractionPolicy, observation *codexTurnObservation) (*service.Service, string) {
+func setupWithCodexObservation(t *testing.T, policy service.InteractionPolicy, observation *codexTurnObservation) (*service.Service, string, *massdtest.FileStores) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := massdtest.OpenFileStores(dir, false)
@@ -150,7 +151,7 @@ func setupWithCodexObservation(t *testing.T, policy service.InteractionPolicy, o
 		},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))); require.NoError(t, st.Close()) })
-	return svc, dir
+	return svc, dir, st
 }
 
 func openNative(t *testing.T, svc *service.Service, kind, mode, name string) resource.Session {
@@ -180,7 +181,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 					policy = nil
 					scenarioMode = "basic"
 				}
-				svc, dir := setup(t, policy)
+				svc, _, st := setupWithCodexObservation(t, policy, nil)
 				r := openNative(t, svc, kind, scenarioMode, "demo")
 				if kind == "claude" {
 					_, err := uuid.Parse(r.Status.SessionID)
@@ -200,6 +201,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 				require.Equal(t, runtime.Bool(true), receipt.Acceptance.Sent)
 				requests, chunks := 0, 0
 				seen := map[string]int{}
+				var persistent []events.SessionEvent
 				var interaction string
 				for {
 					e, err := nextSubscription(sub, fixture.Context(t))
@@ -248,24 +250,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 						chunks++
 					}
 					if e.Persistent() {
-						// Every publication is already readable, with the same UUID and payload.
-						reopened, err := massdtest.OpenFileStores(dir, true)
-						require.NoError(t, err)
-						page, err := reopened.Events.ListHistory(e.SessionID, store.HistoryQuery{})
-						require.NoError(t, err)
-						require.NoError(t, reopened.Close())
-						a, err := json.Marshal(e)
-						require.NoError(t, err)
-						var saved events.SessionEvent
-						for _, candidate := range page.Events {
-							if candidate.EventID == e.EventID {
-								saved = candidate
-								break
-							}
-						}
-						b, err := json.Marshal(saved)
-						require.NoError(t, err)
-						require.JSONEq(t, string(a), string(b))
+						persistent = append(persistent, e)
 					}
 					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && seen["agent.message"] > 0 {
 						break
@@ -279,8 +264,12 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 				} else {
 					require.Equal(t, 1, requests)
 				}
-				page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
+				require.NotEmpty(t, persistent)
+				page := awaitServiceHistory(t, svc, ref, persistent[len(persistent)-1].EventID)
+				for _, event := range persistent {
+					requireCommittedFact(t, st.Events, event)
+				}
+				require.Equal(t, persistent, page.Events)
 				if kind == "claude" {
 					require.Equal(t, 1, seen["agent.thinking"])
 					require.Equal(t, 2, seen["agent.message"])
@@ -457,9 +446,13 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 	gaps := map[string]int{}
 	forwardingGaps := 0
 	workObserved := false
+	var lastPersistedID string
 	for {
 		e, err := nextSubscription(sub, fixture.Context(t))
 		require.NoError(t, err)
+		if e.Persistent() {
+			lastPersistedID = e.EventID
+		}
 		switch p := e.Payload().(type) {
 		case events.SessionError:
 			require.False(t, e.Persistent())
@@ -604,8 +597,7 @@ observed:
 	require.Len(t, tools["tool-shared"], 2)
 	require.NotEqual(t, tools["tool-shared"][0], tools["tool-shared"][1])
 
-	history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	history := awaitServiceHistory(t, svc, ref, lastPersistedID)
 	persisted := map[string]events.MessagePayload{}
 	persistedCount := map[string]int{}
 	persistedTools := map[string]int{}

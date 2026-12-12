@@ -73,21 +73,22 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Close()) })
 			push := func(e events.SessionEvent) { l.queue <- delivery{item: events.StreamItem{Event: e}} }
-			for _, e := range []events.SessionEvent{lead, a, middle, b} {
+			for _, e := range []events.SessionEvent{lead, a, middle, b, b} {
 				push(e)
 			}
 			barrier := make(chan struct{})
 			l.queue <- delivery{barrier: barrier}
 			push(c)
+			push(a)
 			close(l.queue)
 			go svc.process(t.Context(), run, l)
-			require.Equal(t, []events.SessionEvent{a, b}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{a, b, b}, awaitBatch(t, calls))
 			require.Equal(t, lead.EventID, awaitBatch(t, sub.Events()).EventID)
 			require.Empty(t, sub.Events(), "later preview may not overtake an uncommitted fact")
 			svc.mu.Lock()
 			queued := l.queuedDelivery()
 			svc.mu.Unlock()
-			require.Equal(t, 4, queued, "followers and the barrier still occupy queue slots")
+			require.Equal(t, 6, queued, "followers and the barrier still occupy queue slots")
 			close(unblock)
 			if unknown {
 				require.Eventually(t, func() bool { svc.mu.Lock(); defer svc.mu.Unlock(); return l.commitErr != nil }, time.Second, time.Millisecond)
@@ -95,30 +96,28 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				require.NoError(t, svc.retryLaneHistory(ctx, l))
 				cancel()
-				require.Equal(t, []events.SessionEvent{a, b}, awaitBatch(t, calls))
+				require.Equal(t, []events.SessionEvent{a, b, b}, awaitBatch(t, calls))
 			}
 			for _, want := range []events.SessionEvent{a, middle, b} {
 				e := awaitBatch(t, sub.Events())
 				require.Equal(t, want.EventID, e.EventID)
 			}
 			awaitBatch(t, barrier)
-			require.Equal(t, []events.SessionEvent{c}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{c, a}, awaitBatch(t, calls))
 			require.Equal(t, c.EventID, awaitBatch(t, sub.Events()).EventID)
 			awaitBatch(t, l.done)
-			page, err := history.ListHistory("native", store.HistoryQuery{})
+			require.Empty(t, sub.Events(), "already published facts must not be emitted again")
+			require.NoError(t, history.Close())
+			reopened, err := eventfile.Open(path, false)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+			page, err := reopened.ListHistory("native", store.HistoryQuery{})
 			require.NoError(t, err)
 			require.Len(t, page.Events, 3)
 			for i, e := range []events.SessionEvent{a, b, c} {
 				require.Equal(t, e.EventID, page.Events[i].EventID)
 			}
 			require.Equal(t, c.EventID, *page.SyncedEventID)
-			require.NoError(t, history.Close())
-			reopened, err := eventfile.Open(path, false)
-			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, reopened.Close()) })
-			pageAfterReopen, err := reopened.ListHistory("native", store.HistoryQuery{})
-			require.NoError(t, err)
-			require.Equal(t, page, pageAfterReopen)
 		})
 	}
 }

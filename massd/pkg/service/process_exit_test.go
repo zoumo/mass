@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
@@ -492,10 +493,12 @@ func TestLateRuntimeExitPreservesRequiredPublicationFailure(t *testing.T) {
 	_, err = svc.StopRuntime(ctx, "agent")
 	require.ErrorIs(t, err, publicationErr)
 	require.EqualValues(t, 1, driver.stops.Load(), "confirmed Driver release survives a failed delivery check")
-	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 1)
-	require.Equal(t, fact.EventID, page.Events[0].EventID)
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		require.NoError(c, err)
+		require.Len(c, page.Events, 1)
+		require.Equal(c, fact.EventID, page.Events[0].EventID)
+	}, time.Second, time.Millisecond)
 }
 
 func TestExitedRuntimeRetriesHistoryThroughPublicStop(t *testing.T) {

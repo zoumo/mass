@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -151,6 +152,14 @@ func TestSessionHistoryOrderThroughMASS(t *testing.T) {
 					batch = append(batch, event)
 				}
 				boundary.AppendHistory(t, binding.SessionID, batch)
+				// The fixture seeds the authoritative log. Establish the
+				// projected snapshot before asserting Core's strict paging.
+				ref := resource.SessionRef{SessionID: binding.SessionID}
+				fixture.AwaitHistory(t, ids[len(ids)-1], func(page *massstore.HistoryPage) error {
+					var err error
+					*page, err = boundary.Svc.ListHistoryEvents(ref, massstore.HistoryQuery{Limit: 1})
+					return err
+				})
 				return ids
 			}
 

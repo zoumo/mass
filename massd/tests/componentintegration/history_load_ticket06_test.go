@@ -312,8 +312,7 @@ func TestCodexLoadOrdersEarlyNativeLiveAfterReplay(t *testing.T) {
 				default:
 				}
 			}
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			page := awaitServiceHistory(t, svc, ref, published[len(published)-1].EventID)
 			require.Len(t, page.Events, len(tc.want))
 			for i, item := range tc.want {
 				require.Equal(t, item, published[i].ItemID)

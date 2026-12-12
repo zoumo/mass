@@ -144,8 +144,8 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			// the first submission's special no-UUID native contract.
 			send("warmup-again", false)
 			if mode == "foreign-start" {
-				before, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
+				require.NotEmpty(t, live)
+				before := awaitServiceHistory(t, svc, ref, live[len(live)-1].EventID)
 				_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("linkage-" + mode)}})
 				require.NoError(t, err)
 				requireReleasedAfterExit(t, svc, ref, "agent", "running")
@@ -194,11 +194,15 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 					return nil
 				})
 			}
+			require.NotEmpty(t, live)
+			lastID := live[len(live)-1].EventID
 			var history []events.SessionEvent
 			query := store.HistoryQuery{}
+			page := fixture.AwaitHistory(t, lastID, func(page *store.HistoryPage) error {
+				return c.History(fixture.Context(t), ref, query, page)
+			})
 			for {
-				var page store.HistoryPage
-				require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
+				require.Equal(t, &lastID, page.SyncedEventID)
 				history = append(history, page.Events...)
 				require.LessOrEqual(t, len(history), len(live))
 				if page.Next == "" {
@@ -207,6 +211,8 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 				require.NotEmpty(t, page.Events)
 				require.NotEqual(t, query.After, page.Next)
 				query.After = page.Next
+				page = store.HistoryPage{}
+				require.NoError(t, c.History(fixture.Context(t), ref, query, &page))
 			}
 			require.Len(t, history, len(live))
 			for i, e := range history {

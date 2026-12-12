@@ -44,9 +44,11 @@ var errDeliveryCapacity = errors.New("session event queue exhausted; stream resp
 
 // EventStore is the persistence interface used by Service to commit and read Session history.
 type EventStore interface {
-	GetSyncProgress(string) (*string, error)
 	Append(string, []events.SessionEvent) (*string, error)
 	ListHistory(string, store.HistoryQuery) (store.HistoryPage, error)
+	CommittedBounds(id, after string) (start, end uint64, err error)
+	CommittedPosition(id, eventID string) (uint64, error)
+	ReadCommitted(id string, position uint64) (events.SessionEvent, error)
 }
 
 // RuntimeService and SessionService share an owner, without transport objects.
@@ -1051,8 +1053,17 @@ func (s *Service) commitHistory(event events.SessionEvent) error {
 
 func (s *Service) commitHistoryBatch(batch []events.SessionEvent) error {
 	id := batch[0].SessionID
-	_, err := s.history.Append(id, batch)
-	for attempt, delay := 0, historyRetryDelay; attempt < historyRetryAttempts && errors.Is(err, store.ErrAppendPending); attempt, delay = attempt+1, delay*2 {
+	return s.retryHistoryCommit(func() error {
+		_, err := s.history.Append(id, batch)
+		return err
+	})
+}
+
+func (s *Service) retryHistoryCommit(commit func() error) error {
+	err := commit()
+	// Only unresolved WAL outcomes use this sentinel. SQLite projection
+	// failures do not pass through the append path.
+	for attempt, delay := 0, historyRetryDelay; attempt < historyRetryAttempts && errors.Is(err, store.ErrReplicaNotReady); attempt, delay = attempt+1, delay*2 {
 		timer := time.NewTimer(delay)
 		select {
 		case <-s.stopHistoryRetry:
@@ -1065,7 +1076,7 @@ func (s *Service) commitHistoryBatch(batch []events.SessionEvent) error {
 			return err
 		default:
 		}
-		_, err = s.history.Append(id, batch)
+		err = commit()
 	}
 	return err
 }
@@ -1074,6 +1085,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	defer close(l.done)
 	publicationFailed := false
 	var ready []delivery
+	var publishFacts map[string]struct{}
 	var deferred *delivery
 	for {
 		var entry delivery
@@ -1117,7 +1129,45 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 		if e.Persistent() && !committed {
 			var batch []events.SessionEvent
 			batch, ready, deferred = s.collectHistory(l, entry)
-			if err := s.commitHistoryBatch(batch); err != nil {
+			live, _ := s.history.(liveHistoryStore)
+			// Keep the same pre-append boundary across retries. A prefix
+			// retained by an unacknowledged write is still new to this lane.
+			var before uint64
+			captured := false
+			appendBatch := func() error {
+				// History load progress uses a durable ID for every replay
+				// event. Ordinary runtime output can publish on write.
+				if live != nil && e.Replay == nil {
+					var err error
+					publishFacts, err = live.AppendLive(e.SessionID, batch)
+					return err
+				}
+				if !captured {
+					_, tail, err := s.history.CommittedBounds(e.SessionID, "")
+					if err != nil {
+						return err
+					}
+					before, captured = tail, true
+				}
+				if _, err := s.history.Append(e.SessionID, batch); err != nil {
+					return err
+				}
+				publishFacts = make(map[string]struct{}, len(batch))
+				for _, fact := range batch {
+					position, err := s.history.CommittedPosition(e.SessionID, fact.EventID)
+					if err != nil {
+						return err
+					}
+					if position == 0 {
+						return errors.New("committed history event missing a WAL position")
+					}
+					if position > before {
+						publishFacts[fact.EventID] = struct{}{}
+					}
+				}
+				return nil
+			}
+			if err := s.retryHistoryCommit(appendBatch); err != nil {
 				s.telemetry.recordEventFailure(ctx, "history_commit")
 				retry := &historyCommitRetry{request: make(chan chan error), recovered: make(chan struct{})}
 				s.mu.Lock()
@@ -1134,7 +1184,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				s.failLoad(ctx, run, l, "failed", err)
 				for {
 					response := <-retry.request
-					err = s.reconcileHistoryBatch(batch)
+					err = appendBatch()
 					if err == nil {
 						s.mu.Lock()
 						l.commitErr = nil
@@ -1148,6 +1198,23 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 					response <- err
 				}
 			}
+		}
+		duplicate := false
+		if e.Persistent() {
+			_, publish := publishFacts[e.EventID]
+			duplicate = !publish
+			delete(publishFacts, e.EventID)
+		}
+		if duplicate {
+			// A duplicate consumed its queue slot but must not replay state
+			// transitions or Handler effects. Retire only its queue fence.
+			s.mu.Lock()
+			if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
+				l.idleChangeApplied = max(l.idleChangeApplied, entry.idleChangeVersion)
+				s.scheduleIdleLocked(ctx, run, l)
+			}
+			s.mu.Unlock()
+			continue
 		}
 		s.mu.Lock()
 		if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
@@ -1372,49 +1439,6 @@ func (retry *historyCommitRetry) reconcile(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-}
-
-func (s *Service) reconcileHistoryBatch(batch []events.SessionEvent) error {
-	e := batch[0]
-	byID := make(map[string]events.SessionEvent, len(batch))
-	for _, fact := range batch {
-		byID[fact.EventID] = fact
-	}
-	// Validate the whole committed prefix before retrying, including partial writes.
-	q := store.HistoryQuery{}
-	for {
-		page, err := s.history.ListHistory(e.SessionID, q)
-		if err != nil {
-			return err
-		}
-		for _, saved := range page.Events {
-			if saved.SessionID != e.SessionID || saved.Namespace != e.Namespace || saved.SessionName != e.SessionName || !saved.Persistent() {
-				return errors.New("committed history identity mismatch")
-			}
-			if err := saved.Validate(); err != nil {
-				return err
-			}
-			if original, ok := byID[saved.EventID]; ok {
-				a, err := json.Marshal(saved)
-				if err != nil {
-					return err
-				}
-				b, err := json.Marshal(original)
-				if err != nil {
-					return err
-				}
-				if !bytes.Equal(a, b) {
-					return errors.New("history UUID content conflict")
-				}
-			}
-		}
-		if page.Next == "" {
-			break
-		}
-		q.After = page.Next
-	}
-	_, err := s.history.Append(e.SessionID, batch)
-	return err
 }
 
 // ReconcileDelivery resumes the original sole consumer after explicit overload

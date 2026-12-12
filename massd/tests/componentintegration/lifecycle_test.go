@@ -111,7 +111,7 @@ func lifecycleService(t *testing.T, dir string) (*service.Service, *massdtest.Fi
 	return svc, st
 }
 
-func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, input string) {
+func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, input string) string {
 	t.Helper()
 	sub, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
@@ -119,6 +119,7 @@ func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, in
 	_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(input)}})
 	require.NoError(t, err)
 	message := false
+	var lastID string
 	forwardingGaps := 0
 	for {
 		e, err := nextSubscription(sub, fixture.Context(t))
@@ -131,11 +132,15 @@ func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, in
 		if e.Type() == "agent.message" {
 			message = true
 		}
+		if e.Persistent() {
+			lastID = e.EventID
+		}
 		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && message {
 			break
 		}
 	}
 	require.LessOrEqual(t, forwardingGaps, 1)
+	return lastID
 }
 
 func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() {
@@ -172,9 +177,7 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	first, err := svc.CreateSession(fixture.Context(t), resource.Session{Metadata: resource.Metadata{Namespace: "z", Name: "same"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: first.Status.SessionID}
-	finishInput(t, svc, ref, "hello")
-	history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.Len(t, history.Events, 4)
 	// Desired type and config are mutable, even with live references.
 	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": resumePath}})
@@ -305,9 +308,7 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
 	require.Equal(t, history, before, "resume metadata is not new history")
-	finishInput(t, cold, ref, "continue")
-	after, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	after := awaitServiceHistory(t, cold, ref, finishInput(t, cold, ref, "continue"))
 	require.Len(t, after.Events, 8)
 	require.Equal(t, history.Events, after.Events[:4])
 	require.NotEqual(t, *history.SyncedEventID, *after.SyncedEventID)
@@ -341,9 +342,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: original.Status.SessionID}
 	fixture.PrepareClaudeSavedSession(t, configDir, work, ref.SessionID)
-	finishInput(t, svc, ref, "hello")
-	history, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
+	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.NotEmpty(t, history.Events)
 	spec.Config = runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}
 	_, err = svc.UpdateRuntime("agent", spec)

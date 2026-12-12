@@ -53,19 +53,6 @@ func (s *SessionWorkSuite) TestCommittedHistorySurvivesPartialPublicationWithout
 	s.Require().NoError(err)
 	processed := make(chan string, 2)
 	s.Require().NoError(b.AddHandler(&observingHandler{required: true, handle: func(e events.SessionEvent) error {
-		page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-		if err != nil {
-			return err
-		}
-		found := false
-		for _, fact := range page.Events {
-			if fact.EventID == e.EventID {
-				found = true
-			}
-		}
-		if !found {
-			return errors.New("published before history commit")
-		}
 		processed <- e.EventID
 		return errors.New("required business failure")
 	}}))
@@ -82,9 +69,10 @@ func (s *SessionWorkSuite) TestCommittedHistorySurvivesPartialPublicationWithout
 			s.FailNow("handler did not see committed event")
 		}
 	}
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
-	s.Len(page.Events, 2)
+	s.Require().Eventually(func() bool {
+		page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		return err == nil && len(page.Events) == 2
+	}, time.Second, 10*time.Millisecond)
 	s.Empty(sub.Events(), "no automatic retry or historical query publication")
 }
 
@@ -217,9 +205,10 @@ func (s *RuntimeStopSuite) TestCloseSettlesFinalDeliveryFenceAndKeepsRealtimeObj
 	got, err := nextSubscription(sub, ctx)
 	s.Require().NoError(err)
 	s.Equal(final.EventID, got.EventID)
-	page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
-	s.Require().NoError(err)
-	s.Require().Len(page.Events, 1)
+	s.Require().Eventually(func() bool {
+		page, err := s.svc.ListHistoryEvents(s.ref, store.HistoryQuery{})
+		return err == nil && len(page.Events) == 1 && page.Events[0].EventID == final.EventID
+	}, time.Second, 10*time.Millisecond)
 	again, err := s.svc.EventBroadcast(s.ref)
 	s.Require().NoError(err)
 	s.Same(b, again)
