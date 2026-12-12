@@ -10,45 +10,56 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
-func TestCodexTerminalWorkSource(t *testing.T) {
-	requiresAction := events.RequiresAction
-	running := events.Running
+func TestCodexWorkEvidence(t *testing.T) {
+	state := agent.StateIdle
 	for _, tc := range []struct {
 		name     string
-		method   string
+		evidence *agent.WorkEvidence
 		work     string
-		thread   string
-		payload  events.Payload
 		terminal bool
 	}{
-		{"completed turn with pending action", "turn/completed", "turn-1", "", events.StateUpdate{State: &requiresAction}, true},
-		{"completed child turn with shared ID", "turn/completed", "turn-1", "child-thread", events.StateUpdate{State: &requiresAction}, false},
-		{"stale completion diagnostic", "turn/completed", "turn-1", "", events.SessionError{Reason: "stale_native_turn", Message: "stale"}, false},
-		{"started turn", "turn/started", "turn-1", "", events.StateUpdate{State: &running}, false},
-		{"untagged state", "thread/status/changed", "", "", events.StateUpdate{State: &running}, false},
+		{"terminal", &agent.WorkEvidence{ID: "root", Status: agent.WorkTerminal}, "root", true},
+		{"inactive", &agent.WorkEvidence{ID: "root", Status: agent.WorkInactive}, "root", false},
+		{"anonymous inactive", &agent.WorkEvidence{Status: agent.WorkInactive}, "", false},
+		{"child sharing ID", &agent.WorkEvidence{ID: "root", Child: true}, "", false},
+		{"metadata alone", nil, "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := events.NewSource()
-			meta := map[string]any{"method": tc.method, "turnId": tc.work}
-			if tc.thread != "" {
-				meta["sourceThreadId"] = tc.thread
+			native := agent.Event{
+				EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: "native",
+				Time: time.Now(), Work: tc.evidence, Payload: agent.StateUpdatePayload{State: &state},
+				Meta: map[string]any{"codex": map[string]any{"method": "turn/completed", "turnId": "legacy"}},
 			}
-			event, err := events.NewEvent(events.EventBase{
-				EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "prompt", SessionID: "native",
-				Time: time.Now(), Meta: map[string]any{"codex": meta},
-			}, tc.payload, original)
+			event, err := agentrelay.MapEvent(runtime.Address{Namespace: "one", SessionName: "prompt"}, original, native)
 			require.NoError(t, err)
-			source := codexEventSource(event)
+			source := event.Source()
 			require.True(t, source.SameRun(original))
 			require.Equal(t, tc.work, source.Work())
 			require.Equal(t, tc.terminal, source.WorkTerminal())
+			wire, err := json.Marshal(event)
+			require.NoError(t, err)
+			var decoded events.SessionEvent
+			require.NoError(t, json.Unmarshal(wire, &decoded))
+			require.Equal(t, native.Work, decoded.Work)
+			var fields map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(wire, &fields))
+			delete(fields, "namespace")
+			delete(fields, "sessionName")
+			plain, err := json.Marshal(fields)
+			require.NoError(t, err)
+			expected, err := json.Marshal(native)
+			require.NoError(t, err)
+			require.JSONEq(t, string(expected), string(plain))
 		})
 	}
 }

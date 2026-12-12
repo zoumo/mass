@@ -191,7 +191,8 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					select {
 					case observed := <-seen:
 						require.Equal(t, typ, observed.Type())
-						require.Equal(t, got.InitialInputReceipt.Submission, observed.Source().Work())
+						require.Equal(t, "turn-2", got.InitialInputReceipt.WorkID)
+						require.Equal(t, got.InitialInputReceipt.WorkID, observed.Source().Work())
 						require.Equal(t, ref.SessionID, observed.SessionID)
 						if typ == "agent.message" {
 							runtimeMessage = observed

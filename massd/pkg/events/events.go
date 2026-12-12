@@ -14,14 +14,15 @@ import (
 )
 
 type EventBase struct {
-	Replay      *ReplaySource  `json:"replay,omitempty"`
-	EventID     string         `json:"eventId"`
-	Namespace   string         `json:"namespace"`
-	SessionName string         `json:"sessionName"`
-	SessionID   string         `json:"sessionId"`
-	Time        time.Time      `json:"time"`
-	ItemID      string         `json:"itemId,omitempty"`
-	Meta        map[string]any `json:"_meta,omitempty"`
+	Replay      *ReplaySource       `json:"replay,omitempty"`
+	EventID     string              `json:"eventId"`
+	Namespace   string              `json:"namespace"`
+	SessionName string              `json:"sessionName"`
+	SessionID   string              `json:"sessionId"`
+	Time        time.Time           `json:"time"`
+	ItemID      string              `json:"itemId,omitempty"`
+	Work        *agent.WorkEvidence `json:"work,omitempty"`
+	Meta        map[string]any      `json:"_meta,omitempty"`
 }
 
 type ReplaySource struct {
@@ -82,6 +83,9 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Replay.LoadID == "" {
 		return errors.New("missing replay loadId")
 	}
+	if e.Replay != nil && e.Work != nil {
+		return errors.New("replay cannot carry live work evidence")
+	}
 	if e.Replay != nil && e.Type() == string(agent.EventSessionUnsupportedNativeEvent) {
 		return errors.New("unsupported native events are live only")
 	}
@@ -90,6 +94,7 @@ func (e SessionEvent) Validate() error {
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
+		Work:      e.Work,
 		Payload:   e.payload,
 		Meta:      e.Meta,
 	}).Validate()
@@ -104,6 +109,7 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 		SessionID: e.SessionID,
 		Time:      e.Time,
 		ItemID:    e.ItemID,
+		Work:      e.Work,
 		Payload:   e.payload,
 		Meta:      e.Meta,
 	})

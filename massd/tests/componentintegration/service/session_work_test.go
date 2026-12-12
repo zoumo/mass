@@ -93,15 +93,17 @@ func TestSessionWorkSuite(t *testing.T) { suite.Run(t, new(SessionWorkSuite)) }
 
 func (s *SessionWorkSuite) TestAnswerAndCancelOwnAdmittedOperationsAfterCallerLeaves() {
 	s.driver.CancelBlock.Store(true)
+	defer close(s.driver.Release)
 	for _, operation := range []string{"answer", "cancel"} {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
+		var receipt runtime.CancelReceipt
 		go func() {
 			var err error
 			if operation == "answer" {
 				_, err = s.svc.AnswerInteraction(ctx, s.ref, "original-interaction", nil)
 			} else {
-				_, err = s.svc.Cancel(ctx, s.ref)
+				receipt, err = s.svc.Cancel(ctx, s.ref)
 			}
 			done <- err
 		}()
@@ -117,12 +119,14 @@ func (s *SessionWorkSuite) TestAnswerAndCancelOwnAdmittedOperationsAfterCallerLe
 			var public *runtime.OperationError
 			s.Require().ErrorAs(err, &public)
 			s.Equal("outcome_unknown", public.Code)
+			if operation == "cancel" {
+				s.Equal(runtime.Acceptance{}, receipt.Acceptance)
+			}
 		case <-time.After(time.Second):
 			s.FailNow("caller wait did not end")
 		}
 		s.Require().NoError(owner.Err())
 	}
-	close(s.driver.Release)
 }
 
 func (s *SessionWorkSuite) TestWebSocketWaitCancellationStillPublishesCommittedEvent() {

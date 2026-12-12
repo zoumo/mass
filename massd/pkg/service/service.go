@@ -308,7 +308,7 @@ func (s *Service) AnswerInteraction(ctx context.Context, ref resource.SessionRef
 	if err = decoder.Decode(&answer); err != nil {
 		return runtime.InteractionReceipt{}, runtime.InvalidArgument("invalid JSON answer")
 	}
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer"}, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.answer"}, runtime.InteractionReceipt{}, func(owner context.Context, run *runBinding, lane *lane) (runtime.InteractionReceipt, error) {
 		evidence, err := lane.binding.AnswerInteraction(owner, interaction, answer)
 		return runtime.InteractionReceipt{Interaction: interaction, Evidence: evidence}, err
 	})
@@ -779,18 +779,19 @@ func (s *Service) GetSession(ref resource.SessionRef) (resource.Session, error) 
 }
 
 func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input runtime.Input) (runtime.InputReceipt, error) {
+	notSent := runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	if err := ctx.Err(); err != nil {
-		return runtime.InputReceipt{}, err
+		return notSent, err
 	}
 	r, resolveErr := s.GetSession(ref)
 	if resolveErr != nil {
-		return runtime.InputReceipt{}, resolveErr
+		return notSent, resolveErr
 	}
 	input, err := runtime.CopyInput(input)
 	if err != nil {
-		return runtime.InputReceipt{}, err
+		return notSent, err
 	}
-	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
+	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
 		// Admission holds the original lane through dispatch. A state event
 		// already queued at this point cannot settle the new prompt.
 		s.mu.Lock()
@@ -808,8 +809,8 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 				l.idleSettledWork, l.idleSettledVersion = previousSettledWork, previousSettledVersion
 			}
 			l.idleAfterAdmission = true
-		} else if receipt.Work != "" {
-			l.idlePrompt.work = receipt.Work
+		} else if receipt.WorkID != "" {
+			l.idlePrompt.work = receipt.WorkID
 		}
 		s.mu.Unlock()
 		return receipt, err
@@ -1311,7 +1312,8 @@ func (s *Service) Shutdown(ctx context.Context) error {
 // Cancel targets the original lane and remains available during drain. A receipt
 // records only dispatch/acknowledgment; native termination must still be observed.
 func (s *Service) Cancel(ctx context.Context, ref resource.SessionRef) (runtime.CancelReceipt, error) {
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.cancel", canceling: true, rearmIdle: true}, func(owner context.Context, run *runBinding, lane *lane) (runtime.CancelReceipt, error) {
+	notSent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.cancel", canceling: true, rearmIdle: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.CancelReceipt, error) {
 		return lane.binding.Cancel(owner)
 	})
 }

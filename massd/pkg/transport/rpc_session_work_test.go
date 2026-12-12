@@ -411,6 +411,21 @@ func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 	requireRPCError(t, readRPC(t, conn), -32601, `"unknown"`, "")
 }
 
+func TestRPCSessionWorkOfflineCancelNotSent(t *testing.T) {
+	fixture := newSessionWorkRPCFixture(t)
+	_, err := fixture.svc.CloseSession(t.Context(), fixture.ref)
+	require.NoError(t, err)
+	conn := sessionWorkRPCConn(t, fixture)
+	sendCall(t, conn, "cancel", "session.cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
+	response := readRPC(t, conn)
+	requireServiceRPCError(t, response, "conflict", "session_resume_required")
+	var data struct{ Receipt runtime.CancelReceipt }
+	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
+	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, data.Receipt.Acceptance)
+	_, _, cancels, _ := fixture.driver.workState()
+	require.Zero(t, cancels)
+}
+
 func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	fixture.driver.setPromptBlock()

@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- **v0.3.29** [输入回执](shared/models.tsp)透传 SDK 的 `workId`，[会话事件](modules/runtime/events.md)透传 `work`。根工作失活后清除中断目标，只有匹配的终态才能确认完成。
+
 - **v0.3.28** [ADR-0006](adr/0006-runtime-core.md) 明确运行和附着的所有权。[显式恢复](modules/service/session.md#恢复)以持久会话和 SDK 返回身份为准，移除私有恢复记录及二次查询要求。[打开失败](modules/runtime/design.md#生命周期与失败)时分别核实释放与材料缺失证据。
 
 - **v0.3.27** [RuntimeCore 与 RuntimeSession](modules/runtime/runtime-core.tsp) 分开运行和会话操作。[Service](modules/service/session.md#事件路由) 独立消费每次附着的事件流，按终态范围结算释放与历史尾部。

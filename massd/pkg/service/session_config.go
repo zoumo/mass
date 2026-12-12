@@ -69,7 +69,7 @@ func (s *Service) SetSessionConfig(ctx context.Context, ref resource.SessionRef,
 	if err := runtime.ValidateConfigChange(change); err != nil {
 		return resource.ConfigUpdated{Receipt: notSent}, agentrelay.MapConfigError(notSent, err)
 	}
-	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.set_config", rearmIdle: true}, func(owner context.Context, run *runBinding, lane *lane) (resource.ConfigUpdated, error) {
+	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.set_config", rearmIdle: true}, resource.ConfigUpdated{}, func(owner context.Context, run *runBinding, lane *lane) (resource.ConfigUpdated, error) {
 		id := lane.session.Status.SessionID
 		lane.configMu.Lock()
 		defer lane.configMu.Unlock()

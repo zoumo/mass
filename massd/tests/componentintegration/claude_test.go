@@ -99,7 +99,7 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 						if work == "" {
 							continue
 						}
-						require.Equal(t, receipt.Submission, work, "terminal must belong to the accepted native turn")
+						require.Equal(t, receipt.WorkID, work, "terminal must belong to the accepted native turn")
 						require.Equal(t, "completed", state.StopReason)
 					} else if !claudeRunning {
 						// Wait for prompt execution before accepting Claude idle.

@@ -102,17 +102,14 @@ func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, a Att
 	return w
 }
 
-func (w *ticketWatch) recordReceipt(a Attempt, result agent.InputResult, submission string) {
+func (w *ticketWatch) recordReceipt(a Attempt, result agent.InputResult, workID string) {
 	o := &w.evidence
 	if a.Status != "delivered" {
 		o.loseContinuity("input_work_unconfirmed")
 		return
 	}
 	o.State, o.ObservedAt = a.Status, now()
-	// Keep the Codex work reference for diagnostics. Observation uses Session state.
-	if o.Provider == "codex" {
-		o.WorkID = submission
-	}
+	o.WorkID = workID
 	if w.sub == nil {
 		o.ObservationGap = "live_subscription_unavailable"
 	} else {

@@ -333,6 +333,16 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 		ItemID:      event.ItemID,
 	}
 	meta := event.Meta
+	if event.Work != nil {
+		work := *event.Work
+		base.Work = &work
+		if !work.Child {
+			source = source.WithWork(work.ID)
+			if work.Status == agent.WorkTerminal {
+				source = source.WithTerminalWork(work.ID)
+			}
+		}
+	}
 	if native := event.Replay; native != nil {
 		if replay == nil {
 			return events.SessionEvent{}, runtime.FailedPrecondition("agent history lacks a load binding")
@@ -440,6 +450,7 @@ func MapAcceptance(acceptance agent.Acceptance) runtime.Acceptance {
 func MapInputReceipt(receipt agent.InputReceipt) runtime.InputReceipt {
 	return runtime.InputReceipt{
 		Submission: receipt.Submission,
+		WorkID:     receipt.WorkID,
 		Result:     receipt.Result,
 		Acceptance: MapAcceptance(receipt.Acceptance),
 	}

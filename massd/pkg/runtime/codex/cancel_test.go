@@ -113,7 +113,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				native.second = nextAck
 			}
 			provider := &cancelCore{native: native}
-			core := agentrelay.NewCore(provider, agentrelay.Options{EventSource: codexEventSource, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+			core := agentrelay.NewCore(provider, agentrelay.Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 			_, err := core.Start(ctx)
 			require.NoError(t, err)
 			session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "cancel"})
@@ -125,19 +125,28 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				_, _ = stream.Next(context.Background())
 				require.NoError(t, session.Close(context.Background()))
 			})
-			observe := func(turn, method string, state agent.SessionState) {
+			observe := func(turn string, status agent.WorkStatus, state agent.SessionState) {
 				t.Helper()
 				native.updates <- agent.Event{
 					EventID: uuid.NewString(), SessionID: native.ID(), Time: time.Now(),
-					Meta:    map[string]any{"codex": map[string]any{"method": method, "turnId": turn}},
+					Work:    &agent.WorkEvidence{ID: turn, Status: status},
 					Payload: agent.StateUpdatePayload{State: &state},
 				}
 				item, err := stream.Next(ctx)
 				require.NoError(t, err)
 				require.Equal(t, turn, item.Event.Source().Work())
-				require.Equal(t, method == "turn/completed", item.Event.Source().WorkTerminal())
+				require.Equal(t, status == agent.WorkTerminal, item.Event.Source().WorkTerminal())
 			}
-			observe(originalTurn, "turn/started", agent.StateRunning)
+			observe(originalTurn, agent.WorkActive, agent.StateRunning)
+			idle := agent.StateIdle
+			for _, evidence := range []*agent.WorkEvidence{nil, {ID: originalTurn, Child: true}, {ID: originalTurn}} {
+				native.updates <- agent.Event{
+					EventID: uuid.NewString(), SessionID: native.ID(), Time: time.Now(),
+					Work: evidence, Payload: agent.StateUpdatePayload{State: &idle},
+				}
+				_, err := stream.Next(ctx)
+				require.NoError(t, err)
+			}
 
 			type outcome struct {
 				receipt runtime.CancelReceipt
@@ -155,13 +164,14 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 			}
 
 			if test.completeOriginal {
-				observe(originalTurn, "turn/completed", agent.StateIdle)
+				observe(originalTurn, agent.WorkTerminal, agent.StateIdle)
 			}
 			if test.nextState != "" {
-				observe(nextTurn, "turn/started", agent.StateRunning)
+				observe(nextTurn, agent.WorkActive, agent.StateRunning)
+				observe(originalTurn, agent.WorkTerminal, agent.StateIdle)
 			}
 			if test.nextState == agent.StateIdle {
-				observe(nextTurn, "turn/completed", agent.StateIdle)
+				observe(nextTurn, agent.WorkTerminal, agent.StateIdle)
 			}
 			close(native.reply)
 			select {
@@ -179,7 +189,11 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				require.Equal(t, test.wantInterrupts, native.interrupts)
 			}
 			if test.wantActive != "" {
-				observe(test.wantActive, "turn/completed", agent.StateIdle)
+				work := test.wantActive
+				if work == nextTurn {
+					work = ""
+				}
+				observe(work, agent.WorkInactive, agent.StateIdle)
 				receipt, err := session.Cancel(ctx)
 				require.NoError(t, err)
 				require.Equal(t, idleReceipt, receipt)

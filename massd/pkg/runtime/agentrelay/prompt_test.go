@@ -62,7 +62,7 @@ func TestPromptFailurePreservesDispatchEvidence(t *testing.T) {
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { relay.Close(); <-relay.Done() })
-			session := &Session{core: &Core{options: Options{EventSource: func(event events.SessionEvent) events.Source { return event.Source() }}}, native: native, relay: relay}
+			session := &Session{native: native, relay: relay}
 			receipt, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
 			var public *runtime.OperationError
 			require.ErrorAs(t, err, &public)
@@ -84,7 +84,8 @@ func TestPromptReturnsAssociationForIdentifiedTurn(t *testing.T) {
 	} {
 		t.Run(string(tc.result), func(t *testing.T) {
 			native := &promptSDKSession{promptReceipt: agent.InputReceipt{
-				Submission: "turn-id",
+				Submission: "submission-id",
+				WorkID:     tc.work,
 				Result:     tc.result,
 				Acceptance: agent.Acceptance{Sent: runtime.Bool(true)},
 			}}
@@ -95,15 +96,20 @@ func TestPromptReturnsAssociationForIdentifiedTurn(t *testing.T) {
 			})
 			require.NoError(t, err)
 			t.Cleanup(func() { relay.Close(); <-relay.Done() })
-			session := &Session{core: &Core{options: Options{EventSource: func(event events.SessionEvent) events.Source { return event.Source() }}}, native: native, relay: relay}
+			session := &Session{native: native, relay: relay}
 			receipt, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
 			require.NoError(t, err)
-			require.Equal(t, tc.work, receipt.Work)
+			require.Equal(t, tc.work, receipt.WorkID)
 			wire, err := json.Marshal(receipt)
 			require.NoError(t, err)
-			expected, err := json.Marshal(MapInputReceipt(native.promptReceipt))
-			require.NoError(t, err)
-			require.JSONEq(t, string(expected), string(wire))
+			var fields map[string]any
+			require.NoError(t, json.Unmarshal(wire, &fields))
+			require.Equal(t, "submission-id", fields["submission"])
+			if tc.work == "" {
+				require.NotContains(t, fields, "workId")
+			} else {
+				require.Equal(t, tc.work, fields["workId"])
+			}
 		})
 	}
 }

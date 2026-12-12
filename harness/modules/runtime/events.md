@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-12T21:09:55+00:00"
+  at: "2026-12-13T07:02:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -22,7 +22,9 @@ SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。Runtime.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。Runtime.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+
+Runtime 用 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)关联[输入回执](../../shared/models.tsp)的 `workId` 与 `work.id`。`submission` 仅标识提交。`active` 建立根工作中断目标，`inactive` 清除匹配目标或在无 ID 时清除当前目标，只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。迟到的输入或取消回复不能恢复已失活目标或覆盖后续工作。输入等待回复期间允许取消，同一工作的取消串行处理。
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 
@@ -84,7 +86,7 @@ Runtime 原样转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/bl
 | 原运行失联或原生状态未知 | unknown；不推断为 idle/offline，不解除原操作责任 |
 | Session close 接纳或 Runtime 停止进入关闭 | closing；运行通知不得越过关闭栅栏重开准入，SDK close 成功后为 offline，失败保持 closing |
 
-Service 在交付前完成上游来源与业务路由校验；实时 Broadcast 和 Handler 都只接收 SessionEvent，不携带 Runtime/Runtime/run/work 上下文。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入；失败诊断并继续，通知可早于查询状态，不保证最终追上。实时通知不能单独证明当前工作结束、运行释放或授予控制权限。closing 不能由运行通知重开准入；offline 只有显式 resume 接纳才能进入 opening；业务生命周期写入仍由 Service 同步协调。
+Service 在交付前完成上游来源与业务路由校验。实时 Broadcast 和 Handler 都只接收 SessionEvent，私有 Source 不进入 JSON。状态 Handler 可以按 Session 身份自行异步更新 MetaStore，依据当前资源版本、当前运行身份和 closing 保护写入。失败诊断并继续，通知可早于查询状态，不保证最终追上。工作证据不证明运行释放或授予控制权限。closing 不能由运行通知重开准入，offline 只有显式 resume 接纳才能进入 opening，业务生命周期写入仍由 Service 同步协调。
 
 ## 配置与交互
 
