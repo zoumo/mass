@@ -171,6 +171,7 @@ function Interaction({ event, enabled, answered, outcome, answer }: {
   return <div className="sc-interaction">
     <div className="sc-event-inline">
       <span className="sc-event-chip">{label({ permission: '权限', form: '表单', url: '外部流程' }, request.kind)}</span>
+      {text(request.toolCallId) && <code>{text(request.toolCallId)}</code>}
       {outcome ? <small>{label(outcomeLabels, outcome)}</small>
         : event.payload.blocking !== false && <small>等待处理时暂停工作</small>}
     </div>
@@ -219,14 +220,15 @@ function InteractionEvent({ event, allowAnswer, answers, answer }: ReplyProps & 
 }
 
 function toolActivity(group: SessionEvent[]) {
-  const call = group.find(event => event.type === 'agent.tool_call')
+  const call = group.filter(event => event.type === 'agent.tool_call').at(-1)
   const result = group.filter(event => event.type === 'agent.tool_result').at(-1)
   const chunks = group.filter(event => event.type === 'agent.tool_call_chunk')
   const tool = result?.payload || call?.payload || group[0].payload
   const status = text(tool.status)
-  const title = text(call?.payload.title || tool.title || tool.toolName || tool.id)
+  const title = text(call?.payload.title || tool.title || tool.toolName || call?.payload.toolName)
   const input = call?.payload.rawInput ?? tool.rawInput
   const details = <>
+    {text(tool.toolCallId) && <code>{text(tool.toolCallId)}</code>}
     {input !== undefined && <div className="sc-tool-section"><small>输入</small><pre>{json(input)}</pre></div>}
     {call && <Content value={call.payload.content}/>}
     {chunks.length > 0 && <div className="sc-tool-section"><small>工具增量</small>
@@ -255,7 +257,7 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
         status = activity.status
         body = <>
           <div className="sc-event-inline">
-            <strong>{title}</strong>
+            <strong>{title || '工具调用'}</strong>
             {!!tool.provider && <code>{text(tool.provider)} · {text(tool.toolName)}</code>}
             {status && <span className="sc-event-chip">{label(toolLabels, status)}</span>}
           </div>
@@ -349,7 +351,7 @@ function transcript(events: SessionEvent[]) {
     const first = group[0]
     const { type, payload } = first
     if (type === 'user.message') {
-      turns.push({ key: first.eventId, prompt: first, parts: [] })
+      turns.push({ key: conversationEventKey(first), prompt: first, parts: [] })
       continue
     }
     let part: TranscriptPart

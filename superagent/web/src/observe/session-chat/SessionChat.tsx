@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, SessionHistory, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -189,6 +189,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const follow = useRef(true)
   const locks = useRef(new Set<string>())
   const historyProgress = useRef<{ resumeAfter?: string }>(undefined)
+  const timeline = useRef(new SessionHistory())
   const verification = useRef<{ verified: boolean; resume?: () => void }>({ verified })
   const olderReading = useRef(false)
   const suspended = !verified && readOnly
@@ -210,6 +211,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     client.current = null
     current.close()
     historyProgress.current = undefined
+    timeline.current = new SessionHistory()
     setHistory([])
     setLive([])
     setNext(undefined)
@@ -248,7 +250,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         })
       }
       const older = page.events.slice().reverse()
-      setHistory(previous => mergeEvents(older, previous))
+      setHistory(timeline.current.page(older, true))
       setNext(page.next)
     } catch (error) {
       if (client.current === current) {
@@ -288,8 +290,11 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     const canSync = () => connected && client.current === current
     const receive = (event: SessionEvent) => {
       if (client.current !== current) return
-      if (!demo && isPersistentEvent(event)) requestSync()
-      else setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+      if (!demo && isPersistentEvent(event)) {
+        const updated = timeline.current.receive(event)
+        if (updated) setHistory(updated)
+        requestSync()
+      } else setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
     }
     const end = (reason: string) => {
       if (client.current !== current) return
@@ -319,7 +324,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
           if (!canSync()) return
           if (!demo && access !== 'history' && !page.resumeAfter) throw new Error('首屏没有补读游标')
           if (access !== 'history' || !historyProgress.current) {
-            setHistory(demo ? page.events : page.events.slice().reverse())
+            setHistory(demo ? page.events : timeline.current.page(page.events.slice().reverse()))
             setNext(page.next)
             setHistoryLoaded(true)
           }
@@ -336,7 +341,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             const page = await current.history('asc', checkpoint)
             if (!canSync()) return
             if (!page.resumeAfter || (page.next && page.resumeAfter === checkpoint)) throw new Error('补读没有有效的游标')
-            if (page.events.length) setHistory(previous => mergeEvents(previous, page.events))
+            if (page.events.length) setHistory(timeline.current.page(page.events))
             historyProgress.current = { resumeAfter: page.resumeAfter }
             setHistoryError('')
             more = page.next
