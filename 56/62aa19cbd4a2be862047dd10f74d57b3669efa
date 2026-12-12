@@ -1,0 +1,21 @@
+massd/tests/componentintegration/service/runtime_stop_test.go
+  s_80bb91733f3606::t_9badbb02d56aea 391,395,409-413,415,435,444,473-477,479,555-559,703-707
+massd/tests/system/entrypoints/native_history_environment_test.go
+  s_80bb91733f3606::t_5da79696ba27f6 119-120,139-141,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5662aa19cbd4a2be862047dd10f74d57b3669efa",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
