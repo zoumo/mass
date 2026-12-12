@@ -31,7 +31,18 @@ type walState struct {
 	end       uint64
 	last      string
 	tailBytes int64
-	ids       map[string]walRef
+	prefix    [sha256.Size]byte
+}
+
+// The ordered frame digests commit to the complete written prefix. Recovery
+// checks the digest exactly at the previously confirmed position.
+func (s *walState) advance(entry walEntry) {
+	var pair [2 * sha256.Size]byte
+	copy(pair[:sha256.Size], s.prefix[:])
+	copy(pair[sha256.Size:], entry.digest[:])
+	s.prefix = sha256.Sum256(pair[:])
+	s.end++
+	s.last = entry.id
 }
 
 type walEntry struct {
@@ -53,6 +64,7 @@ type sessionWAL struct {
 	id     identity
 	opts   wal.Options
 	state  walState
+	index  *walIndex
 	closed bool
 	bad    error
 
@@ -65,9 +77,9 @@ type sessionWAL struct {
 	syncLog    func(*wal.Log) error
 }
 
-func newSessionWAL(path string, r identity, opts wal.Options, log *wal.Log, state walState) *sessionWAL {
+func newSessionWAL(path string, r identity, opts wal.Options, log *wal.Log, index *walIndex, state walState) *sessionWAL {
 	return &sessionWAL{
-		path: path, id: r, opts: opts, log: log, state: state,
+		path: path, id: r, opts: opts, log: log, index: index, state: state,
 		writeBatch: (*wal.Log).WriteBatch, syncDir: fileio.SyncDirectory, syncLog: (*wal.Log).Sync,
 	}
 }
@@ -80,42 +92,59 @@ func decodeWALEvent(r identity, body []byte) (events.SessionEvent, error) {
 	return e, validateEvent(r, e)
 }
 
-func (w *sessionWAL) append(records []events.SessionEvent) (walPosition, error) {
+func (w *sessionWAL) appendBatch(records []events.SessionEvent, admit func([]walRecord) error) (walPosition, []walRecord, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed || w.bad != nil {
-		return walPosition{}, w.usable()
+		return walPosition{}, nil, w.usable()
 	}
 
+	state := w.state
+	// A scratch write failed after the WAL write. Restore the index before
+	// classifying the retry, using only the previously confirmed prefix.
+	rebuilt := w.index == nil
+	if rebuilt {
+		var err error
+		state, err = w.reopen()
+		if err != nil {
+			return walPosition{}, nil, unknownWAL(err)
+		}
+	}
 	prepared, err := w.prepare(records)
 	if err != nil {
-		return walPosition{}, err
+		return walPosition{}, nil, err
 	}
-	state := w.state
+	toWrite := prepared
 	if w.pending != nil {
 		if len(w.pending) != len(prepared) || !slices.EqualFunc(w.pending, prepared, func(a walEntry, b walRecord) bool {
 			return a == b.walEntry
 		}) {
-			return walPosition{}, unknownWAL(errors.New("retry must match the original WAL batch"))
+			return walPosition{}, nil, unknownWAL(errors.New("retry must match the original WAL batch"))
 		}
-		state, err = w.reopen()
-		if err != nil {
-			return walPosition{}, unknownWAL(err)
+		if !rebuilt {
+			state, err = w.reopen()
+			if err != nil {
+				return walPosition{}, nil, unknownWAL(err)
+			}
 		}
 		// Keep the original pending batch through any further write errors.
-		prepared = prepared[state.end-w.state.end:]
+		toWrite = prepared[state.end-w.state.end:]
+	} else if admit != nil {
+		if err := admit(prepared); err != nil {
+			return walPosition{}, nil, err
+		}
 	}
-	if err := w.write(&state, prepared); err != nil {
+	if err := w.write(&state, toWrite); err != nil {
 		if w.pending == nil {
 			w.pending = make([]walEntry, len(prepared))
 			for i, rec := range prepared {
 				w.pending[i] = rec.walEntry
 			}
 		}
-		return walPosition{}, unknownWAL(err)
+		return walPosition{}, nil, unknownWAL(err)
 	}
 	w.state, w.pending = state, nil
-	return walPosition{state.end, state.last}, nil
+	return walPosition{state.end, state.last}, prepared, nil
 }
 
 func (w *sessionWAL) prepare(records []events.SessionEvent) ([]walRecord, error) {
@@ -133,7 +162,11 @@ func (w *sessionWAL) prepare(records []events.SessionEvent) ([]walRecord, error)
 			return nil, err
 		}
 		digest := sha256.Sum256(data)
-		if ref, ok := w.state.ids[e.EventID]; ok {
+		ref, err := w.index.find(e.EventID)
+		if err != nil {
+			return nil, err
+		}
+		if ref.index != 0 && ref.index <= w.state.end {
 			if ref.digest != digest {
 				return nil, errors.New("eventId content conflict")
 			}
@@ -183,9 +216,12 @@ func (w *sessionWAL) write(state *walState, records []walRecord) error {
 		}
 	}
 	for _, rec := range records {
-		state.end++
-		state.last = rec.id
-		state.ids[rec.id] = walRef{state.end, rec.digest}
+		state.advance(rec.walEntry)
+		if err := w.index.insert(state.end, rec.walEntry); err != nil {
+			closeErr := w.index.file.Close()
+			w.index = nil
+			return errors.Join(err, closeErr)
+		}
 	}
 	state.tailBytes = tail
 	return nil
@@ -209,26 +245,16 @@ func (w *sessionWAL) reopen() (walState, error) {
 	if onDisk != w.id {
 		return walState{}, errors.New("event log identity changed")
 	}
-	state, err := scanWAL(w.path, w.id)
+	log, index, state, err := openIndexedWAL(w.path, w.id, w.opts, w.state, w.pending)
 	if err != nil {
 		return walState{}, err
 	}
-	confirmed := w.state.end
-	if state.end < confirmed || state.end-confirmed > uint64(len(w.pending)) {
-		return walState{}, fmt.Errorf("%w: recovered end %d is outside the expected batch", errWALCorrupt, state.end)
+	oldIndex := w.index
+	w.log, w.index = log, index
+	if oldIndex != nil {
+		return state, oldIndex.file.Close()
 	}
-	for id, ref := range w.state.ids {
-		if state.ids[id] != ref {
-			return walState{}, fmt.Errorf("%w: confirmed WAL prefix changed at index %d", errWALCorrupt, ref.index)
-		}
-	}
-	for i, rec := range w.pending[:state.end-confirmed] {
-		if state.ids[rec.id] != (walRef{confirmed + uint64(i) + 1, rec.digest}) {
-			return walState{}, fmt.Errorf("%w: recovered WAL batch differs at index %d", errWALCorrupt, confirmed+uint64(i)+1)
-		}
-	}
-	w.log, err = openScannedWAL(w.path, w.opts, state.end)
-	return state, err
+	return state, nil
 }
 
 func (w *sessionWAL) usable() error {
@@ -259,19 +285,8 @@ func (w *sessionWAL) indexOf(eventID string) (uint64, error) {
 	if err := w.usable(); err != nil {
 		return 0, err
 	}
-	return w.state.ids[eventID].index, nil
-}
-
-func (w *sessionWAL) appendedIDs(records []events.SessionEvent, previous uint64) map[string]struct{} {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	added := make(map[string]struct{}, len(records))
-	for _, record := range records {
-		if w.state.ids[record.EventID].index > previous {
-			added[record.EventID] = struct{}{}
-		}
-	}
-	return added
+	ref, err := w.index.find(eventID)
+	return ref.index, err
 }
 
 func (w *sessionWAL) sync(recovering bool) error {
@@ -306,10 +321,14 @@ func (w *sessionWAL) read(index uint64) (events.SessionEvent, []byte, error) {
 		var e events.SessionEvent
 		e, err = decodeWALEvent(w.id, data)
 		if err == nil {
-			if w.state.ids[e.EventID] == (walRef{index, sha256.Sum256(data)}) {
+			var entry walEntry
+			entry, err = w.index.refAt(index)
+			if err == nil && entry == (walEntry{e.EventID, sha256.Sum256(data)}) {
 				return e, data, nil
 			}
-			err = errors.New("record does not match its confirmed ID or content")
+			if err == nil {
+				err = errors.New("record does not match its confirmed ID or content")
+			}
 		}
 	}
 	// ErrNotFound in the confirmed range is corruption, not end of log.
@@ -329,6 +348,10 @@ func (w *sessionWAL) close() error {
 			return errors.Join(result, err)
 		}
 		w.log = nil
+	}
+	if w.index != nil {
+		result = errors.Join(result, w.index.file.Close())
+		w.index = nil
 	}
 	w.closed = true
 	return result
