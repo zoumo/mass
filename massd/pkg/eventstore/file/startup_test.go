@@ -158,8 +158,8 @@ func TestStartupUnboundWALPreservesUnknownEntries(t *testing.T) {
 			case "unknown file":
 				require.NoError(t, os.WriteFile(filepath.Join(binding, "unknown"), nil, 0o600))
 			case "unknown temp content":
-				data := []byte("other data")
-				require.NoError(t, os.WriteFile(temp, data, 0o600))
+				tempData := []byte("other data")
+				require.NoError(t, os.WriteFile(temp, tempData, 0o600))
 			case "temp symlink":
 				require.NoError(t, os.Symlink(segment, temp))
 			case "temp directory":

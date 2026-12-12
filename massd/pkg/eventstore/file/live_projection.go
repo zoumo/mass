@@ -115,7 +115,7 @@ func (s *Store) runProjection() {
 func (s *Store) projectRound(rebuild map[*historySession]struct{}) (progressed, deferred bool, result error) {
 	for _, session := range s.sessionList() {
 		ok, err := s.projectSession(session, rebuild)
-		if err == errProjectionDeferred {
+		if errors.Is(err, errProjectionDeferred) {
 			deferred = true
 			continue
 		}
