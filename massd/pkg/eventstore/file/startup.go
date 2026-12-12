@@ -9,19 +9,38 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func (s *Store) openReadOnly() error {
-	var err error
-	s.sql, err = connectProjection(filepath.Join(s.dir, "history.sqlite"), true)
-	if err == nil {
-		err = verifyProjectionSchema(s.sql.reader)
-	}
-	if err != nil {
+	if err := s.validateReadOnlyStartup(); err != nil {
 		return fmt.Errorf("%w: %w", store.ErrReplicaNotReady, err)
 	}
+	s.sessions = nil
 	return nil
+}
+
+func (s *Store) validateReadOnlyStartup() error {
+	var err error
+	s.sql, err = connectProjection(filepath.Join(s.dir, "history.sqlite"), true)
+	if err != nil {
+		return err
+	}
+	tx, err := s.readProjection()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Establish the SQL snapshot before walking the bindings. A live writer
+	// can publish new bindings while this reader is opening.
+	if err := verifyProjectionSchema(tx); err != nil {
+		return err
+	}
+	if err := s.loadIdentities(); err != nil {
+		return err
+	}
+	return s.verifyProjectionBindings(tx)
 }
 
 func (s *Store) startProjection() error {
@@ -66,6 +85,9 @@ func (s *Store) validateStartup() error {
 	if err := verifyProjectionSchema(tx); err != nil {
 		return err
 	}
+	if err := s.verifyProjectionBindings(tx); err != nil {
+		return err
+	}
 	var integrity string
 	if err := tx.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&integrity); err != nil {
 		return err
@@ -73,25 +95,37 @@ func (s *Store) validateStartup() error {
 	if integrity != "ok" {
 		return fmt.Errorf("%w: SQLite integrity check: %s", errProjectionMismatch, integrity)
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT session_id FROM sync_progress UNION SELECT DISTINCT session_id FROM event")
+	return s.scanStartup(tx)
+}
+
+func (s *Store) verifyProjectionBindings(tx *sql.Tx) error {
+	rows, err := tx.QueryContext(context.Background(), "SELECT session_id FROM sync_progress UNION SELECT DISTINCT session_id FROM event")
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
 			return err
 		}
-		if s.sessions[id] == nil {
-			_ = rows.Close()
-			return fmt.Errorf("%w: SQL-only Session %s", errProjectionMismatch, id)
+		session := s.sessions[id]
+		if session == nil {
+			return fmt.Errorf("%w: missing WAL binding for projected Session %q", errWALCorrupt, id)
+		}
+		if s.readOnly {
+			// Readers use SQLite for history. They only check that the
+			// projected Session still has a bound WAL.
+			binding, err := walBinding(s.dir, session.identity, false)
+			if err == nil {
+				err = fileio.CheckPath(filepath.Join(binding, firstWALSegment), false)
+			}
+			if err != nil {
+				return fmt.Errorf("%w: projected Session %q: %w", errWALCorrupt, id, err)
+			}
 		}
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	return s.scanStartup(tx)
+	return rows.Err()
 }
 
 func (s *Store) scanStartup(tx *sql.Tx) error {
