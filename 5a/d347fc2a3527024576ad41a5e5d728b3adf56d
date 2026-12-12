@@ -1,0 +1,22 @@
+superagent/tests/componentintegration/core/session_chat_process_test.go
+  s_f41c30025e13c3::t_4ac04725b66e99 24,550
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ad347fc2a3527024576ad41a5e5d728b3adf56d",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4ac04725b66e99": 11
+  }
+}
