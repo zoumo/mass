@@ -419,13 +419,12 @@ func (s *RuntimeStopSuite) TestCloseDoesNotCancelOriginalWorkBeforeFinalFactSett
 type unavailableFinalHistory struct {
 	service.EventStore
 	unavailable atomic.Bool
-	entered     chan struct{}
-	once        sync.Once
+	rejected    atomic.Bool
 }
 
 func (h *unavailableFinalHistory) Append(id string, records []events.SessionEvent) (*string, error) {
 	if h.unavailable.Load() {
-		h.once.Do(func() { close(h.entered) })
+		h.rejected.Store(true)
 		return nil, errors.New("injected final history unavailable")
 	}
 	return h.EventStore.Append(id, records)
@@ -433,7 +432,7 @@ func (h *unavailableFinalHistory) Append(id string, records []events.SessionEven
 
 func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 	const finalEventID = "01234567-89ab-4cde-8fab-0123456789ab"
-	fault := &unavailableFinalHistory{EventStore: s.history.EventStore, entered: make(chan struct{})}
+	fault := &unavailableFinalHistory{EventStore: s.history.EventStore}
 	fault.unavailable.Store(true)
 	s.history.EventStore = fault
 	var closed atomic.Bool
@@ -450,17 +449,12 @@ func (s *RuntimeStopSuite) TestCloseStorageFailureRetainsOriginalOwner() {
 		}
 		return s.d.Pipe.Flush(ctx)
 	}
-	caller, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { _, err := s.svc.CloseSession(caller, s.ref); done <- err }()
-	select {
-	case <-fault.entered:
-	case <-time.After(3 * time.Second):
-		s.FailNow("missing final append fault")
-	}
-	cancel()
-	s.Require().ErrorContains(<-done, "outcome_unknown")
+	_, err := s.svc.CloseSession(context.Background(), s.ref)
+	var failure *runtime.OperationError
+	s.Require().ErrorAs(err, &failure)
+	s.Equal("outcome_unknown", failure.Code)
+	s.Equal("session_close_failed", failure.Reason)
+	s.Require().True(fault.rejected.Load(), "the first close must reach the final append fault")
 	r, err := s.svc.GetSession(s.ref)
 	s.Require().NoError(err)
 	s.EqualValues("closing", r.Status.State, "release is not archival settlement")
