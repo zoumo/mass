@@ -1,0 +1,25 @@
+massd/pkg/eventstore/file/open.go
+  s_80bb91733f3606::t_aa69d0577631cb 147-150
+massd/pkg/eventstore/file/startup.go
+  s_80bb91733f3606::t_7876055c4ef106 12,17-24,27-28,30,32,34-43,88-90,98-102,106,112-125,128
+massd/pkg/eventstore/file/startup_test.go
+  s_80bb91733f3606::t_a0a6679f2db8c0 1-204
+massd/pkg/eventstore/file/wal_layout.go
+  s_80bb91733f3606::t_a0baf54acb301a 5,9,16,95-96,99-103,118-120,122-151,153-161,163-164,166-171,173,175-188,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f134bb060b0b5c670b8edf9cea3d17be740670c",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
