@@ -13,13 +13,13 @@ const usage = (sessionId: string, number: number, payload: Record<string, unknow
   time: '2026-12-07T12:00:00Z', type: 'session.usage_update', payload,
 })
 
-async function mockSessionStream(page: Page, options: { manual?: boolean; lateHistory?: string } = {}) {
-  await page.addInitScript(({ manual, lateHistory }) => {
+async function mockSessionStream(page: Page, options: { manual?: boolean; lateHistory?: string; observeId?: string } = {}) {
+  await page.addInitScript(({ manual, lateHistory, observeId }) => {
     const fetch = window.fetch.bind(window)
     const fixture = Object.assign(window, { fixtureStreams: 0 })
     window.fetch = (input, init) => {
       if (lateHistory && String(input).includes(lateHistory)) return fetch(input, { ...init, signal: undefined })
-      if (!String(input).endsWith('/chat/live')) return fetch(input, init)
+      if (observeId ? !String(input).includes(`/${observeId}/live?`) : !String(input).endsWith('/chat/live')) return fetch(input, init)
       let cleanup = () => {}
       const stream = new ReadableStream({
         start(controller) {
@@ -863,6 +863,29 @@ test('Repeated native IDs preserve each turn, child reply and tool result', asyn
       await expect(step.getByText('42', { exact: true })).toBeVisible()
     }
   }
+})
+
+test('A late observe notification replaces only the matching preview after history is visible', async ({ page, request }) => {
+  const bindings = await request.get(`${routing}/apis/core/v1/session-bindings?view=workspace`)
+  const { id } = (await bindings.json()).items.find((item: { role: string }) => item.role === 'router')
+  await mockSessionStream(page, { observeId: id })
+  const answer = { id: 'answer', itemId: 'item', messageId: '42', workId: 'T1', type: 'agent.message', at: '2026-12-13T10:00:00.000Z' }
+  const chunk = { ...answer, id: 'delta', itemId: 'chunk', type: 'agent.message_chunk', at: '2026-12-13T10:00:00.001Z', text: 'He' }
+  let projected = false
+  await page.route(`**/session-bindings/${id}/history?*`, route => route.fulfill({ json: {
+    events: projected && !route.request().url().includes('cursor=1') ? [{ ...answer, text: 'Hello' }] : [],
+    resumeAfter: projected ? '1' : '0',
+  } }))
+  await page.goto(`${routing}/console/sessions?id=${encodeURIComponent(id)}`)
+  await expect.poll(() => streamCount(page)).toBeGreaterThan(0)
+  await sendFrame(page, { kind: 'preview', event: chunk })
+  await sendFrame(page, { kind: 'preview', event: { ...chunk, id: 'other', itemId: 'other', workId: 'T2', text: 'Other' } })
+  const replies = page.locator('.sc-response')
+  await expect(replies).toHaveText([/He/, /Other/])
+  projected = true
+  await expect(replies).toHaveText([/Hello/, /He/, /Other/], { timeout: 15000 })
+  await sendFrame(page, { kind: 'history_changed', event: answer })
+  await expect(replies).toHaveText([/Hello/, /Other/])
 })
 
 test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {

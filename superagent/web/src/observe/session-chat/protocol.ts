@@ -87,7 +87,7 @@ export class SessionHistory {
   private liveCalls = new Map<string, string>()
   private chunks = new Map<string, SessionEvent[]>()
   private previews: SessionEvent[] = []
-  private announced = new WeakSet<SessionEvent>()
+  private pendingPreviews = new WeakMap<SessionEvent, { announced?: boolean; candidate?: string }>()
   readonly targets = new WeakMap<SessionEvent, string>()
 
   reconnect() {
@@ -99,11 +99,31 @@ export class SessionHistory {
 
   preview(event: SessionEvent) {
     this.previews = [...this.previews.slice(-49), event]
+    if (correlationKey(event)) this.pendingPreviews.set(event, {})
     return this.previews
   }
 
-  historyChanged() {
-    this.announced = new WeakSet(this.previews)
+  historyChanged(event?: SessionEvent) {
+    if (event?.type === 'user.message') this.pendingPreviews = new WeakMap()
+    const correlation = event && correlationKey(event)
+    for (const preview of this.previews) {
+      const pending = this.pendingPreviews.get(preview)
+      if (!pending) continue
+      if (!event) {
+        pending.announced = true
+      } else if (correlation && correlationKey(preview) === correlation) {
+        this.targets.set(preview, recordKey(event))
+        this.pendingPreviews.delete(preview)
+      }
+    }
+    return [...this.previews]
+  }
+
+  hasPendingPreviewMatch() {
+    return this.previews.some(preview => {
+      const pending = this.pendingPreviews.get(preview)
+      return pending?.announced && pending.candidate
+    })
   }
 
   chunk(event: SessionEvent) {
@@ -150,15 +170,21 @@ export class SessionHistory {
       if (!prepend && this.previews.length) {
         const correlation = correlationKey(selected)
         for (const preview of this.previews) {
-          if (!this.announced.has(preview) || this.targets.has(preview)) continue
-          if (correlation && correlationKey(preview) === correlation && Date.parse(preview.time) <= Date.parse(selected.time)) {
-            this.targets.set(preview, key)
-          }
+          const pending = this.pendingPreviews.get(preview)
+          if (pending && correlation && correlationKey(preview) === correlation) pending.candidate = key
         }
       }
       this.deliveries.add(selected.eventId)
       rows.set(key, selected)
       this.pending.delete(key)
+    }
+    if (!prepend) {
+      for (const preview of this.previews) {
+        const pending = this.pendingPreviews.get(preview)
+        if (!pending?.announced || !pending.candidate) continue
+        this.targets.set(preview, pending.candidate)
+        this.pendingPreviews.delete(preview)
+      }
     }
     if (prepend) this.rows = new Map([...rows, ...this.rows])
     return [...this.rows.values()]
@@ -209,8 +235,8 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
-type PreviewItem = { id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string; text?: string; truncated?: boolean }
-type PreviewFrame = { kind: 'connected' | 'heartbeat' | 'history_changed' } | { kind: 'preview'; event: PreviewItem }
+type PreviewItem = { id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string; workId?: string; childWork?: boolean; text?: string; truncated?: boolean }
+type PreviewFrame = { kind: 'connected' | 'heartbeat' } | { kind: 'history_changed'; event?: PreviewItem } | { kind: 'preview'; event: PreviewItem }
 type HistoryOrder = 'asc' | 'desc'
 type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }
 
@@ -314,12 +340,13 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
 }
 
 export function readOnlySession(binding: Binding, live: boolean, onEvent: (event: SessionEvent) => void,
-  onEnd: (reason: string) => void, onHistoryChanged: () => void) {
+  onEnd: (reason: string) => void, onHistoryChanged: (event?: SessionEvent) => void) {
   const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id)
   const controller = new AbortController()
   const { signal } = controller
   const project = (item: PreviewItem): SessionEvent => ({
     eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
+    work: item.workId || item.childWork ? { id: item.workId, child: item.childWork } : undefined,
     namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
     payload: item.type === 'session.state_update' ? { state: item.text }
       : item.type === 'agent.tool_call' ? { toolCallId: item.toolCallId, toolName: item.text }
@@ -346,7 +373,7 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
       for await (const frame of frames) {
         if (signal.aborted) return
         if (frame.kind === 'preview') onEvent(project(frame.event))
-        if (frame.kind === 'history_changed') onHistoryChanged()
+        if (frame.kind === 'history_changed') onHistoryChanged(frame.event && project(frame.event))
       }
     } catch (error) {
       if (error instanceof Error) reason = error.message

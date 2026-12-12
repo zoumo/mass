@@ -26,6 +26,8 @@ type sessionPreviewEvent struct {
 	ItemID     string    `json:"itemId,omitempty"`
 	MessageID  string    `json:"messageId,omitempty"`
 	ToolCallID string    `json:"toolCallId,omitempty"`
+	WorkID     string    `json:"workId,omitempty"`
+	ChildWork  bool      `json:"childWork,omitempty"`
 }
 
 type sessionPreviewFrame struct {
@@ -232,13 +234,7 @@ func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter
 			}
 			return
 		}
-		frame := sessionPreviewFrame{Kind: "history_changed"}
-		if !event.Persistent() {
-			record := projectPreviewEvent(event)
-			frame.Kind = "preview"
-			frame.Event = &record
-		}
-		if !send(frame) {
+		if !send(previewFrame(event)) {
 			outcome = "write_failed"
 			return
 		}
@@ -256,8 +252,35 @@ func (s *Server) writeSessionFrame(ctx context.Context, w http.ResponseWriter, c
 	return controller.Flush() == nil && controller.SetWriteDeadline(time.Time{}) == nil
 }
 
-func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
+func previewFrame(event events.SessionEvent) sessionPreviewFrame {
+	if event.Persistent() {
+		record := previewIdentity(event)
+		return sessionPreviewFrame{Kind: "history_changed", Event: &record}
+	}
+	record := projectPreviewEvent(event)
+	return sessionPreviewFrame{Kind: "preview", Event: &record}
+}
+
+func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 	record := sessionPreviewEvent{ID: e.EventID, Type: e.Type(), At: e.Time, Replayed: e.Replay != nil, ItemID: e.ItemID}
+	if e.Work != nil {
+		record.WorkID, record.ChildWork = e.Work.ID, e.Work.Child
+	}
+	switch payload := e.Payload().(type) {
+	case events.AgentMessage:
+		record.MessageID = payload.MessageID
+	case events.AgentThinking:
+		record.MessageID = payload.MessageID
+	case events.ToolCall:
+		record.ToolCallID = payload.ToolCallID
+	case events.ToolResult:
+		record.ToolCallID = payload.ToolCallID
+	}
+	return record
+}
+
+func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
+	record := previewIdentity(e)
 	// Select readable fields. Runtime metadata, raw tool values, errors and
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {
@@ -265,10 +288,8 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentMessage:
-		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentThinking:
-		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.MessageChunk:
 		record.MessageID = payload.MessageID
@@ -277,11 +298,8 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.ToolCall:
-		record.ToolCallID = payload.ToolCallID
 		record.Text = payload.ToolName
 	case events.ToolChunk:
-		record.ToolCallID = payload.ToolCallID
-	case events.ToolResult:
 		record.ToolCallID = payload.ToolCallID
 	case events.StateUpdate:
 		if payload.State != nil {
