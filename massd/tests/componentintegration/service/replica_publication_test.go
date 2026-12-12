@@ -114,7 +114,7 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_projection BEFORE INSERT ON event WHEN NEW.session_id='original' BEGIN SELECT RAISE(ABORT, 'publication test'); END`)
 	require.NoError(t, err)
-	defer func() { _, _ = db.Exec("DROP TRIGGER IF EXISTS fail_projection") }()
+	defer func() { _, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TRIGGER IF EXISTS fail_projection") }()
 
 	for _, e := range []events.SessionEvent{liveA, liveB} {
 		require.NoError(t, d.Pipe.Send(ctx, e))

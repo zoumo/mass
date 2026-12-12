@@ -70,7 +70,7 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	if err != nil {
 		return nil, dataDirectoryError(err)
 	}
-	history, err := eventfile.Open(dataDir, false)
+	history, err := eventfile.Open(dataDir, false) //nolint:contextcheck // Store startup validates on-disk authority while holding the process-owned lock.
 	if err != nil {
 		return nil, errors.Join(dataDirectoryError(err), meta.Close())
 	}

@@ -24,8 +24,10 @@ const (
 	progressSchema  = "CREATE TABLE sync_progress (session_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, position INTEGER NOT NULL CHECK(position > 0))"
 )
 
-var errProjectionMismatch = errors.New("event SQL projection differs from authority")
-var errProjectionAhead = errors.New("event SQL checkpoint ahead of confirmed WAL")
+var (
+	errProjectionMismatch = errors.New("event SQL projection differs from authority")
+	errProjectionAhead    = errors.New("event SQL checkpoint ahead of confirmed WAL")
+)
 
 type replicas struct {
 	path     string

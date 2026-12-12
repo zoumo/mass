@@ -35,7 +35,7 @@ func (s *Service) validateCommittedHistory(ctx context.Context, r resource.Sessi
 	if err != nil {
 		return err
 	}
-	for i := uint64(0); i < end; i++ {
+	for i := range end {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

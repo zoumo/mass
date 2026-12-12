@@ -313,7 +313,7 @@ func (w *sessionWAL) read(index uint64) (events.SessionEvent, []byte, error) {
 		}
 	}
 	// ErrNotFound in the confirmed range is corruption, not end of log.
-	w.bad = fmt.Errorf("%w: confirmed WAL index %d: %v", errWALCorrupt, index, err)
+	w.bad = fmt.Errorf("%w: confirmed WAL index %d: %w", errWALCorrupt, index, err)
 	return events.SessionEvent{}, nil, w.bad
 }
 
@@ -337,7 +337,7 @@ func (w *sessionWAL) close() error {
 // Rotation closes the previous tail before creating the next one. On a
 // failed create v1.2.1 leaves no tail handle, so Close reports os.ErrInvalid.
 func closeWALHandle(log *wal.Log) error {
-	if err := log.Close(); err != os.ErrInvalid && !errors.Is(err, os.ErrClosed) {
+	if err := log.Close(); !errors.Is(err, os.ErrInvalid) && !errors.Is(err, os.ErrClosed) {
 		return err
 	}
 	return nil

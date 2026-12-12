@@ -139,7 +139,7 @@ type readerProgressFixture struct {
 
 func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop bool) readerProgressFixture {
 	t.Helper()
-	st, err := massdtest.OpenFileStores(t.TempDir(), false)
+	st, err := massdtest.OpenFileStores(t.TempDir(), false) //nolint:contextcheck // The fixture owns the stores for the lifetime of the test.
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	driver := &readerProgressDriver{

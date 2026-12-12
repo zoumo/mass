@@ -128,15 +128,15 @@ func (s *Store) scanSession(session *historySession, tx *sql.Tx) (result error) 
 			return err
 		}
 	}
-	var bytes int64
+	var backlogBytes int64
 	for i := position + 1; i <= end.index; i++ {
 		_, payload, err := log.read(i)
 		if err != nil {
 			return err
 		}
-		bytes += int64(len(payload))
+		backlogBytes += int64(len(payload))
 	}
-	session.end, session.durable, session.projected, session.backlog = end, end, position, bytes
+	session.end, session.durable, session.projected, session.backlog = end, end, position, backlogBytes
 	return nil
 }
 

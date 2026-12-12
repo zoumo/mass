@@ -18,8 +18,10 @@ import (
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
-const walDirName = "events.jsonl.wal"
-const firstWALSegment = "00000000000000000001"
+const (
+	walDirName      = "events.jsonl.wal"
+	firstWALSegment = "00000000000000000001"
+)
 
 var errWALCorrupt = errors.New("corrupt event WAL")
 

@@ -24,7 +24,7 @@ import (
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
 	"github.com/zoumo/agent-sdk-go/replay"
 
-	"github.com/zoumo/mass/internal/massdtest/fixture"
+	historyfixture "github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -650,7 +650,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 		h.diagnostic.phase("history-commit")
 	}
 	require.NotEmpty(t, persistent)
-	history := fixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
+	history := historyfixture.AwaitHistory(t, persistent[len(persistent)-1].EventID, func(page *store.HistoryPage) error {
 		return api.History(h.ctx, ref, store.HistoryQuery{}, page)
 	})
 	require.Empty(t, history.Next)

@@ -1,6 +1,7 @@
 package file
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -272,7 +273,7 @@ func TestWritableStartupRejectsCorruptWALReadonlyUsesSQLite(t *testing.T) {
 	path := filepath.Join(binding, walDirName, firstWALSegment)
 	saved, err := os.ReadFile(path)
 	require.NoError(t, err)
-	damaged := append(saved, 0x80) // incomplete size prefix
+	damaged := append(bytes.Clone(saved), 0x80) // incomplete size prefix
 	require.NoError(t, os.WriteFile(path, damaged, 0o600))
 	reader, err := Open(dir, true)
 	require.NoError(t, err)

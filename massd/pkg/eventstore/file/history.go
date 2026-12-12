@@ -44,8 +44,10 @@ func defaultProjectionLimits() projectionLimits {
 	return projectionLimits{records: 16_384, bytes: 128 << 20, freeBytes: 64 << 20, idle: time.Minute, flush: historyFlushInterval}
 }
 
-var errHistoryBacklog = errors.New("event history projection backlog limit reached")
-var errHistoryDisk = errors.New("event history disk reserve reached")
+var (
+	errHistoryBacklog = errors.New("event history projection backlog limit reached")
+	errHistoryDisk    = errors.New("event history disk reserve reached")
+)
 
 func (s *Store) session(id string) *historySession {
 	s.mu.Lock()
@@ -236,14 +238,14 @@ func (s *Store) admitHistory(session *historySession, n uint64, bytes int64) err
 		return nil
 	}
 	pending := session.end.index - session.projected
-	if pending+n > s.limits.records || session.backlog+bytes > s.limits.bytes && !(pending == 0 && n == 1) {
+	if pending+n > s.limits.records || session.backlog+bytes > s.limits.bytes && (pending != 0 || n != 1) {
 		return errHistoryBacklog
 	}
 	var disk syscall.Statfs_t
 	if err := syscall.Statfs(s.dir, &disk); err != nil {
 		return err
 	}
-	if uint64(disk.Bavail)*uint64(disk.Bsize) < s.limits.freeBytes+uint64(bytes) {
+	if disk.Bavail*uint64(disk.Bsize) < s.limits.freeBytes+uint64(bytes) {
 		return errHistoryDisk
 	}
 	return nil
