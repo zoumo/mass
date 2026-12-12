@@ -1,7 +1,7 @@
 {
   "version": 1,
   "provenance": "synthetic",
-  "source": "Ticket04 synthetic cancellation drain; no models or tools",
+  "source": "Ticket04 synthetic runtime stop drain with an unfinished response; no models or tools",
   "frames": [
     {
       "ordinal": 1,
@@ -80,31 +80,6 @@
       "ordinal": 5
     },
     {
-      "direction": "client",
-      "channel": "protocol",
-      "data": {
-        "type": "control_request",
-        "request_id": "interrupt",
-        "request": {
-          "subtype": "interrupt"
-        }
-      },
-      "ordinal": 6
-    },
-    {
-      "direction": "server",
-      "channel": "protocol",
-      "data": {
-        "type": "control_response",
-        "response": {
-          "subtype": "success",
-          "request_id": "interrupt",
-          "response": {}
-        }
-      },
-      "ordinal": 7
-    },
-    {
       "channel": "protocol",
       "direction": "server",
       "data": {
@@ -122,30 +97,7 @@
           ]
         }
       },
-      "ordinal": 8
-    },
-    {
-      "ordinal": 9,
-      "channel": "protocol",
-      "direction": "server",
-      "data": {
-        "type": "result",
-        "subtype": "success",
-        "session_id": "claude-session",
-        "is_error": false,
-        "result": "complete answer"
-      }
-    },
-    {
-      "ordinal": 10,
-      "channel": "protocol",
-      "direction": "server",
-      "data": {
-        "type": "system",
-        "subtype": "session_state_changed",
-        "session_id": "claude-session",
-        "state": "idle"
-      }
+      "ordinal": 6
     }
   ]
 }
