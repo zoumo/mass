@@ -1,0 +1,36 @@
+massd/pkg/eventstore/file/history.go
+  s_1268dd27b77da7::t_49e8638454e75a 91,170-173,175-176,179-180,200-204,207-208
+massd/pkg/eventstore/file/wal_test.go
+  s_1268dd27b77da7::t_b09e16361a7716 286-292,302-304
+  s_1268dd27b77da7::t_e89f3ad599a908 46-50
+massd/pkg/eventstore/file/wal.go
+  s_1268dd27b77da7::t_d458baa9a205a9 34-45,67,80,82,95,99,102-112,115,117,122,124-128,131-135,137,144,147,165-169,219-224,248,253,257,288-289,324-326,329-331,352-355
+  s_1268dd27b77da7::t_c95d8469fc1f01 252,254-255
+massd/pkg/eventstore/file/wal_index_test.go
+  s_1268dd27b77da7::t_a5847ad8b4c77d 1-20,26-68,70,72-76,78-83,86-189
+  s_1268dd27b77da7::t_7dd476a0d6bd79 69,71,77
+  s_1268dd27b77da7::t_ad27c522d39d7e 21
+  s_1268dd27b77da7::t_968146514ce115 22-25,84-85
+massd/pkg/eventstore/file/wal_index.go
+  s_1268dd27b77da7::t_c9c4159c73b61b 1-11,14-15,17-27,30-33,35-38,40-75,77-127,129-130,132-179
+  s_1268dd27b77da7::t_d080dd8b92121d 12-13,16,28-29,34,39,76,128,131
+massd/pkg/eventstore/file/wal_layout.go
+  s_1268dd27b77da7::t_bb8a79aa1a5193 106-110,154-155,159-163,165-195,197,207-208,232,243,273-281
+  s_1268dd27b77da7::t_644079d4723ce6 198-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c861eb7feb6f826657260210dc71969a490f9f71",
+  "prompts": {},
+  "sessions": {
+    "s_1268dd27b77da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268ef-3f8a-78f2-8a64-758c7c2e1927",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
