@@ -206,11 +206,11 @@ func (f *fixture) openSessions(ctx context.Context) error {
 		Metadata: resource.Metadata{Name: "load"},
 		Spec: resource.RuntimeSpec{
 			Type: "codex", PermissionPreset: agent.PermissionPresetManualReview,
-			Config: runtime.Config{
+			Config: runtime.Config{"launch": map[string]any{
 				"executable": executable, "env": testpeer.RuntimeEnv(map[string]string{
 					"HOME": f.dir, "CODEX_HOME": f.dir, "PATH": "/usr/bin:/bin", peerEnvironment: f.dir,
 				}),
-			},
+			}},
 		},
 	}
 	runtimeCtx, cancel := context.WithTimeout(ctx, f.cfg.RPCTimeout)

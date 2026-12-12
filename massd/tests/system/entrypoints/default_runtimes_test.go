@@ -88,7 +88,7 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 			require.NoError(t, json.Unmarshal(out, &edited))
 			require.Equal(t, byName["codex"].Metadata.UID, edited.Metadata.UID)
 			require.Equal(t, agent.PermissionPresetManualReview, edited.Spec.PermissionPreset)
-			require.Equal(t, peer, edited.Spec.Config["executable"])
+			require.Equal(t, peer, edited.Spec.Config["launch"].(map[string]any)["executable"])
 			require.NoError(t, c.StartRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
 			require.NoError(t, c.StopRuntime(fixture.Context(t), "codex", &resource.Runtime{}))
 			require.NoError(t, c.GetRuntime(fixture.Context(t), "codex", &edited))
@@ -97,7 +97,7 @@ func TestDefaultRuntimeRegistration(t *testing.T) {
 			var replacement resource.Runtime
 			require.NoError(t, c.CreateRuntime(fixture.Context(t), resource.Runtime{
 				Metadata: resource.Metadata{Name: "claude"},
-				Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": peer}},
+				Spec:     resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": peer}}},
 			}, &replacement))
 			stop()
 
@@ -195,7 +195,7 @@ func TestDefaultRuntimeSessionPermissions(t *testing.T) {
 				require.NoError(t, c.GetRuntime(fixture.Context(t), kind, &r))
 				r.Spec.PermissionPreset = agent.PermissionPresetAutoReview
 				if kind == "claude" {
-					r.Spec.Config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config})
+					r.Spec.Config["launch"] = map[string]any{"env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config})}
 				}
 				require.NoError(t, c.UpdateRuntime(fixture.Context(t), kind, r.Spec, &r))
 				stop()

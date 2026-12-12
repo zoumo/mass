@@ -46,20 +46,20 @@ func TestReconcileTurnQueriesOnlyOriginalThreadAndTurn(t *testing.T) {
 	require.Error(t, relay.Err())
 	original := &session{source: source, relay: relay, observedTurn: originalTurn}
 	driver := &Driver{providerReady: true, sessions: map[string]*session{threadID: original}}
-	completed := ct.Turn{ID: originalTurn, Status: ct.TurnStatusCompleted}
-	unrelated := ct.Turn{ID: "unrelated", Status: ct.TurnStatusCompleted}
+	completed := ct.ThreadTurnsListTurn{ID: originalTurn, Status: ct.TurnStatusCompleted}
+	unrelated := ct.ThreadTurnsListTurn{ID: "unrelated", Status: ct.TurnStatusCompleted}
 	for _, test := range []struct {
 		name  string
-		turns []ct.Turn
+		turns []ct.ThreadTurnsListTurn
 		err   error
 		want  runtime.TurnReconciliation
 	}{
-		{"latest completed", []ct.Turn{completed, unrelated}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "completed", Latest: true}},
-		{"older completed", []ct.Turn{{ID: "newer-active", Status: ct.TurnStatusInProgress}, completed}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "completed"}},
-		{"failed", []ct.Turn{{ID: originalTurn, Status: ct.TurnStatusFailed}}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "failed", Latest: true}},
-		{"interrupted", []ct.Turn{{ID: originalTurn, Status: ct.TurnStatusInterrupted}}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "interrupted", Latest: true}},
-		{"active", []ct.Turn{unrelated, {ID: originalTurn, Status: ct.TurnStatusInProgress}}, nil, runtime.TurnReconciliation{}},
-		{"missing", []ct.Turn{unrelated}, nil, runtime.TurnReconciliation{}},
+		{"latest completed", []ct.ThreadTurnsListTurn{completed, unrelated}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "completed", Latest: true}},
+		{"older completed", []ct.ThreadTurnsListTurn{{ID: "newer-active", Status: ct.TurnStatusInProgress}, completed}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "completed"}},
+		{"failed", []ct.ThreadTurnsListTurn{{ID: originalTurn, Status: ct.TurnStatusFailed}}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "failed", Latest: true}},
+		{"interrupted", []ct.ThreadTurnsListTurn{{ID: originalTurn, Status: ct.TurnStatusInterrupted}}, nil, runtime.TurnReconciliation{TurnID: originalTurn, Status: "interrupted", Latest: true}},
+		{"active", []ct.ThreadTurnsListTurn{unrelated, {ID: originalTurn, Status: ct.TurnStatusInProgress}}, nil, runtime.TurnReconciliation{}},
+		{"missing", []ct.ThreadTurnsListTurn{unrelated}, nil, runtime.TurnReconciliation{}},
 		{"query failure", nil, errors.New("connection failed"), runtime.TurnReconciliation{}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestReconcileTurnQueriesOnlyOriginalThreadAndTurn(t *testing.T) {
 	driver.nativeClient = func() (codexReadClient, error) {
 		return reconciliationReader{list: func(ct.ThreadTurnsListParams) (ct.ThreadTurnsListResponse, error) {
 			driver.sessions[threadID] = &session{source: events.NewSource()}
-			return ct.ThreadTurnsListResponse{Data: []ct.Turn{completed}}, nil
+			return ct.ThreadTurnsListResponse{Data: []ct.ThreadTurnsListTurn{completed}}, nil
 		}}, nil
 	}
 	got, err := driver.ReconcileTurn(t.Context(), threadID, source)

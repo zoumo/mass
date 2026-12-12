@@ -17,9 +17,10 @@ import (
 
 type receiptSession struct {
 	agent.Session
-	receipt    agent.InputReceipt
-	err        error
-	interrupts int
+	receipt          agent.InputReceipt
+	err              error
+	interrupts       int
+	interruptFailure *agent.InterruptReceipt
 }
 
 func (s *receiptSession) StartOrSteer(context.Context, agent.Input) (agent.InputReceipt, error) {
@@ -28,7 +29,27 @@ func (s *receiptSession) StartOrSteer(context.Context, agent.Input) (agent.Input
 
 func (s *receiptSession) Interrupt(context.Context, agent.InterruptOptions) (agent.InterruptReceipt, error) {
 	s.interrupts++
+	if s.interruptFailure != nil {
+		return *s.interruptFailure, &agent.Error{Code: agent.ErrorUnavailable}
+	}
 	return agent.InterruptReceipt{Target: "original-work", Result: agent.InterruptAcknowledged}, nil
+}
+
+func TestCancelUsesInterruptEvidenceForRetry(t *testing.T) {
+	failure := &agent.InterruptReceipt{Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}
+	native := &receiptSession{interruptFailure: failure}
+	driver := &Driver{sessions: map[string]*session{"native": {native: native}}}
+	unsent, err := driver.Cancel(t.Context(), "native")
+	require.Error(t, err)
+	require.Equal(t, runtime.Bool(false), unsent.Acceptance.Sent)
+	failure.Acceptance.Sent = runtime.Bool(true)
+	for range 2 {
+		unknown, err := driver.Cancel(t.Context(), "native")
+		require.Error(t, err)
+		require.Equal(t, runtime.Bool(true), unknown.Acceptance.Sent)
+		require.Nil(t, unknown.Acceptance.NativeAccepted)
+	}
+	require.Equal(t, 2, native.interrupts)
 }
 
 func TestNotAppliedInputDoesNotRedispatchInterrupt(t *testing.T) {
@@ -110,15 +131,15 @@ type endedSession struct {
 
 func (s *endedSession) Events() (agent.EventStream, error)        { return s, nil }
 func (s *endedSession) Next(context.Context) (agent.Event, error) { return agent.Event{}, io.EOF }
-func (s *endedSession) Err() error                                { return s.cause }
+func (s *endedSession) Wait(context.Context) error                { return s.cause }
 
 type relaySession struct {
 	agent.Session
 	events chan agent.Event
 }
 
-func (*relaySession) Err() error { return nil }
-func (*relaySession) ID() string { return "healthy" }
+func (*relaySession) Wait(context.Context) error { return nil }
+func (*relaySession) ID() string                 { return "healthy" }
 
 func (s *relaySession) Events() (agent.EventStream, error) { return s, nil }
 func (s *relaySession) Next(ctx context.Context) (agent.Event, error) {

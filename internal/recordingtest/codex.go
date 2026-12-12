@@ -495,7 +495,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			_ = h.diagnostic.save()
 		}
 	}()
-	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}, &rt))
+	require.NoError(t, api.CreateRuntime(h.ctx, resource.Runtime{Metadata: resource.Metadata{Name: "recording"}, Spec: resource.RuntimeSpec{Type: provider, Config: runtime.Config{"launch": map[string]any{"executable": executable, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(route.Env)}}}}, &rt))
 	require.NoError(t, api.StartRuntime(h.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
 	if h.diagnostic != nil {
@@ -669,9 +669,9 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			user = true
 		case events.ToolCall:
 			fact.Text = commandText(payload.RawInput)
-			fact.ToolCallID = payload.ID
+			fact.ToolCallID = payload.ToolCallID
 		case events.ToolResult:
-			fact.ToolCallID = payload.ID
+			fact.ToolCallID = payload.ToolCallID
 			fact.Status = payload.Status
 			fact.ExitCode = payload.ExitCode
 			fact.Text = contentText(payload.Content)
@@ -770,7 +770,7 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 		}
 		visible := false
 		for _, event := range history.Events {
-			if tool, ok := event.Payload().(events.ToolCall); ok && tool.ID == request.Request.ToolCallID {
+			if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
 				command := commandText(tool.RawInput)
 				require.NotEmpty(h.t, command, "linked native tool input must be visible")
 				if c.expectedCommand != "" {

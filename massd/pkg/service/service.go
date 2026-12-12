@@ -1247,19 +1247,19 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				if l.activeTools == nil {
 					l.activeTools = map[string]struct{}{}
 				}
-				l.activeTools[payload.ID] = struct{}{}
+				l.activeTools[payload.ToolCallID] = struct{}{}
 			case events.ToolCall:
 				switch payload.Status {
 				case "completed", "failed", "declined":
-					delete(l.activeTools, payload.ID)
+					delete(l.activeTools, payload.ToolCallID)
 				default:
 					if l.activeTools == nil {
 						l.activeTools = map[string]struct{}{}
 					}
-					l.activeTools[payload.ID] = struct{}{}
+					l.activeTools[payload.ToolCallID] = struct{}{}
 				}
 			case events.ToolResult:
-				delete(l.activeTools, payload.ID)
+				delete(l.activeTools, payload.ToolCallID)
 			case events.InteractionRequested:
 				// Admission stamps only blocking interaction requests.
 				if l.interactions == nil {

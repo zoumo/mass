@@ -27,6 +27,8 @@ model InteractionReceipt {
 }
 
 model CancelReceipt {
+  acceptance: AcceptanceEvidence;
+
   /** noActiveWork 时不提供 target；controlAcknowledged 时必须提供接纳时固定的工作引用。 */
   target?: WorkRef;
 
@@ -50,4 +52,12 @@ model OperationError {
 @error
 model InjectFailure extends OperationError {
   receipt: InjectReceipt;
+}
+
+@error
+model CancelFailure extends OperationError {
+  receipt: {
+    target?: WorkRef;
+    acceptance: AcceptanceEvidence;
+  };
 }

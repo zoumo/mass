@@ -80,7 +80,7 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 		t.Helper()
 		event, err := events.NewEvent(events.EventBase{
 			Namespace: "one", SessionName: "same-name", SessionID: "one/same-name",
-			EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "request-item",
+			EventID: uuid.NewString(), Time: time.Now().UTC(),
 		}, events.InteractionRequested{Interaction: ref, Request: agent.InteractionRequest{
 			Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
 		}}, source)
@@ -201,7 +201,7 @@ func chatTestRequest(t *testing.T, session resource.Session, ref agent.Interacti
 	t.Helper()
 	event, err := events.NewEvent(events.EventBase{
 		Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: session.Status.SessionID,
-		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "request-item",
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.InteractionRequested{Interaction: ref, Request: agent.InteractionRequest{
 		Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
 	}}, source)

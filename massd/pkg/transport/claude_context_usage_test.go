@@ -48,12 +48,12 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": peer.Executable,
 			"env": testpeer.RuntimeEnv(map[string]string{
 				"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir(),
 			}),
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))

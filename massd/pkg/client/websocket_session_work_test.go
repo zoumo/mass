@@ -34,6 +34,7 @@ type typedWorkDriver struct {
 	answerValues   []any
 	answerEvidence runtime.Acceptance
 	cancelReceipt  runtime.CancelReceipt
+	cancelErr      error
 	promptEntered  chan struct{}
 	promptRelease  chan struct{}
 	promptFinished chan struct{}
@@ -103,10 +104,11 @@ func (d *typedWorkDriver) AnswerInteraction(_ context.Context, _, _ string, answ
 func (d *typedWorkDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
 	d.mu.Lock()
 	d.cancelCalls++
-	receipt := d.cancelReceipt
+	receipt, err := d.cancelReceipt, d.cancelErr
+	d.cancelErr = nil
 	d.cancelReceipt = runtime.CancelReceipt{Result: "noActiveWork"}
 	d.mu.Unlock()
-	return receipt, nil
+	return receipt, err
 }
 
 func (*typedWorkDriver) CloseSession(context.Context, string) error { return nil }
@@ -240,6 +242,19 @@ func newInitializedWorkClient(t *testing.T, fixture *typedWorkFixture) *client.C
 	t.Cleanup(func() { _ = wsClient.Close() })
 	require.NoError(t, wsClient.Initialize(t.Context(), &client.ClientInfo{Name: "test", Version: "1"}, nil))
 	return wsClient
+}
+
+func TestClientCancelPreservesFailureEvidence(t *testing.T) {
+	fixture := newTypedWorkFixture(t)
+	observed := runtime.CancelReceipt{Target: "original", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}}
+	fixture.driver.mu.Lock()
+	fixture.driver.cancelReceipt = observed
+	fixture.driver.cancelErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "disconnected", Message: "Connection lost"}
+	fixture.driver.mu.Unlock()
+	wsClient := newInitializedWorkClient(t, fixture)
+	receipt := runtime.CancelReceipt{Result: "controlAcknowledged", Acceptance: runtime.Acceptance{NativeAccepted: runtime.Bool(true)}}
+	require.Error(t, wsClient.Cancel(t.Context(), fixture.ref, &receipt))
+	require.Equal(t, observed, receipt)
 }
 
 func TestClientSessionWorkTypedReceiptsAndOpenAnswer(t *testing.T) {

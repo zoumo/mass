@@ -101,7 +101,7 @@ func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 	authFile := filepath.Join(t.TempDir(), "auth.env")
 	const fileAuth = "Bearer fixture-from-file"
 	require.NoError(t, os.WriteFile(authFile, []byte("MCP_AUTH='"+fileAuth+"'\n"), 0o600))
-	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
+	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": script,
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CLAUDE_DRIVER_PEER":    "1",
@@ -111,7 +111,7 @@ func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 			"TMPDIR":                     t.TempDir(),
 			"TOKEN":                      "fixture-secret",
 		}),
-	})
+	}})
 	require.NoError(t, err)
 	stream, err := driver.Events()
 	require.NoError(t, err)

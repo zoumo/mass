@@ -101,7 +101,7 @@ settled:
 	s.Require().Len(diagnosticSpans, len(wantDiagnostics))
 	for i, want := range wantDiagnostics {
 		event := diagnostics[i]
-		s.Equal(want.itemID, event.ItemID)
+		s.Empty(event.ItemID)
 		meta := event.Meta["codex"].(map[string]any)
 		s.Equal("item/completed", meta["method"])
 		s.NotContains(meta, "raw")
@@ -109,6 +109,7 @@ settled:
 			Method string `json:"method"`
 			Params struct {
 				Item struct {
+					ID   string `json:"id"`
 					Type string `json:"type"`
 				} `json:"item"`
 			} `json:"params"`
@@ -116,6 +117,7 @@ settled:
 		s.Require().NoError(json.Unmarshal(event.Payload().(events.UnsupportedNativeEvent).Raw, &notification))
 		s.Equal("item/completed", notification.Method)
 		s.Equal(want.nativeType, notification.Params.Item.Type)
+		s.Equal(want.itemID, notification.Params.Item.ID)
 
 		wantAttrs := []attribute.KeyValue{
 			attribute.String("provider", "codex"),

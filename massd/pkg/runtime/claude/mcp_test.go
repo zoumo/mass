@@ -131,9 +131,9 @@ func TestClaudeMCPResolvedHeaderRejectsNewlines(t *testing.T) {
 }
 
 func TestClaudeMCPSecretReferenceRejectedBeforeNativeOpen(t *testing.T) {
-	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
+	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": "/nonexistent/claude",
-	})
+	}})
 	require.NoError(t, err)
 	_, err = driver.Start(t.Context())
 	require.NoError(t, err)
@@ -151,10 +151,10 @@ func TestClaudeMCPSecretReferenceRejectedBeforeNativeOpen(t *testing.T) {
 }
 
 func TestClaudeSessionDefaultsAreNotRuntimeConfig(t *testing.T) {
-	config := runtime.Config{
+	config := runtime.Config{"launch": map[string]any{
 		"executable": "/agent",
 		"tools":      map[string]any{"elicitation": false},
-	}
+	}}
 	require.ErrorContains(t, (Factory{}).Validate(config), `unknown process config "tools"`)
 }
 

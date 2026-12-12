@@ -447,9 +447,9 @@ func seedEmbeddedRuntime(t *testing.T, data, relay, addr string) {
 	require.Len(t, runtimes, 2)
 	require.NoError(t, c.CreateRuntime(t.Context(), resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 			"executable": relay, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr}),
-		}},
+		}}},
 	}, nil))
 	require.NoError(t, c.Close())
 	require.NoError(t, instance.Shutdown(t.Context()))

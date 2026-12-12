@@ -94,7 +94,9 @@ func TestConcurrentCloseCachesSDKFailure(t *testing.T) {
 func (s *closeResultSession) Events() (agent.EventStream, error)        { return s, nil }
 func (s *closeResultSession) Next(context.Context) (agent.Event, error) { return agent.Event{}, io.EOF }
 
-func (s *closeResultSession) Err() error { return errors.New("old observation failure") }
+func (s *closeResultSession) Wait(context.Context) error {
+	return errors.New("old observation failure")
+}
 
 func TestCloseAfterNaturalEOFSettlesDrainedOwnership(t *testing.T) {
 	native := &closeResultSession{}

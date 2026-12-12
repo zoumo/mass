@@ -17,13 +17,15 @@ import (
 )
 
 type sessionPreviewEvent struct {
-	ID        string    `json:"id"`
-	Type      string    `json:"type"`
-	At        time.Time `json:"at"`
-	Text      string    `json:"text,omitempty"`
-	Truncated bool      `json:"truncated,omitempty"`
-	Replayed  bool      `json:"replayed,omitempty"`
-	ItemID    string    `json:"itemId,omitempty"`
+	ID         string    `json:"id"`
+	Type       string    `json:"type"`
+	At         time.Time `json:"at"`
+	Text       string    `json:"text,omitempty"`
+	Truncated  bool      `json:"truncated,omitempty"`
+	Replayed   bool      `json:"replayed,omitempty"`
+	ItemID     string    `json:"itemId,omitempty"`
+	MessageID  string    `json:"messageId,omitempty"`
+	ToolCallID string    `json:"toolCallId,omitempty"`
 }
 
 type sessionPreviewFrame struct {
@@ -260,17 +262,27 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {
 	case events.UserMessage:
+		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentMessage:
+		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentThinking:
+		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.MessageChunk:
+		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.ThinkingChunk:
+		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.ToolCall:
+		record.ToolCallID = payload.ToolCallID
 		record.Text = payload.ToolName
+	case events.ToolChunk:
+		record.ToolCallID = payload.ToolCallID
+	case events.ToolResult:
+		record.ToolCallID = payload.ToolCallID
 	case events.StateUpdate:
 		if payload.State != nil {
 			record.Text = string(*payload.State)

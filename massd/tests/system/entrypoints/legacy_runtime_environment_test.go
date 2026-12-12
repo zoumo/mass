@@ -47,12 +47,12 @@ exec "$MASS_AGENT" "$@"
 `), 0o700))
 				r, err := meta.CreateRuntime(resource.Runtime{
 					Metadata: resource.Metadata{Name: "legacy-" + peer.kind},
-					Spec: resource.RuntimeSpec{Type: peer.kind, Config: runtime.Config{
+					Spec: resource.RuntimeSpec{Type: peer.kind, Config: runtime.Config{"launch": map[string]any{
 						"executable": launcher, "scenario": scenario, "contextSampling": runtime.ContextSamplingDisabled,
 						"env": testpeer.RuntimeEnv(map[string]string{
 							"CLAUDE_CONFIG_DIR": t.TempDir(), "MASS_EVIDENCE": evidence[peer.kind], "MASS_AGENT": peer.binary,
 						}),
-					}},
+					}}},
 					Status: resource.RuntimeStatus{State: "stopped"},
 				})
 				require.NoError(t, err)

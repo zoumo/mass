@@ -36,7 +36,7 @@ import (
 func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 	svc, _ := setup(t, nil)
 	path, work := fixture.NativeScenario(t, "claude", "explicit-create")
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "explicit"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "explicit"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "explicit")
 	require.NoError(t, err)
@@ -82,7 +82,7 @@ func TestTicket14ExplicitClaudeCreateHTTP(t *testing.T) {
 func TestTicket14ExplicitCreateCLI(t *testing.T) {
 	svc, _ := setup(t, nil)
 	path, work := fixture.NativeScenario(t, "claude", "explicit-create")
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -116,7 +116,7 @@ func TestTicket14StructuredCreateAndValidation(t *testing.T) {
 				bin = claudeMock
 			}
 			path, work := fixture.NativeScenario(t, kind, mode)
-			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -220,7 +220,7 @@ func TestTicket14ClaimedSessionExposesPreInitPermission(t *testing.T) {
 		return nil, false
 	})
 	path, work := fixture.NativeScenario(t, "claude", "explicit-permission")
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -271,7 +271,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	configDir := t.TempDir()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "EXPLICIT_CREATE": "1", "CLAUDE_CONFIG_DIR": configDir})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "EXPLICIT_CREATE": "1", "CLAUDE_CONFIG_DIR": configDir})}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -378,7 +378,7 @@ func TestTicket14UnrelatedResultsKeepCurrentWorkOpen(t *testing.T) {
 			evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
 			work, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "EXPLICIT_CREATE": "1"})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "EXPLICIT_CREATE": "1"})}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -443,7 +443,7 @@ func TestTicket14IdentityCommitOwnsFirstFacts(t *testing.T) {
 					mode = "explicit-structured"
 				}
 				path, work := fixture.NativeScenario(t, kind, mode)
-				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 				require.NoError(t, err)
 				_, err = svc.StartRuntime(fixture.Context(t), "agent")
 				require.NoError(t, err)
@@ -536,7 +536,7 @@ func TestTicket14CodexLateInitialReceiptKeepsOwner(t *testing.T) {
 			svc, _ := setup(t, nil)
 			// Always release the authored peer before Service cleanup, including failure.
 			t.Cleanup(release)
-			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir})}}})
+			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir})}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)

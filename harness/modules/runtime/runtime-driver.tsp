@@ -74,7 +74,7 @@ interface RuntimeDriver {
     answer: InteractionAnswer,
   ): InteractionReceipt | OperationError;
 
-  cancel(sessionId: string): CancelReceipt | OperationError;
+  cancel(sessionId: string): CancelReceipt | CancelFailure;
 
   /** Service 可从任意 Session 状态接纳 close，包括正在工作或发送输入。
    * 成功须确认 SDK close 成功，或在本地进程确认意外退出后收到 SDK 释放证据。两种情况均须排空 Driver 已接纳的输出。

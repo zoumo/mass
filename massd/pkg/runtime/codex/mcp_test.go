@@ -348,14 +348,14 @@ func TestCodexMCPConfigurationWithoutDeclarationKeepsAmbientBehavior(t *testing.
 }
 
 func TestCodexSessionDefaultsAreNotRuntimeConfig(t *testing.T) {
-	config := runtime.Config{
+	config := runtime.Config{"launch": map[string]any{
 		"executable": "/agent",
 		"mcpServers": []any{map[string]any{
 			"name": "remote",
 			"type": "http",
 			"url":  "https://example.invalid/mcp",
 		}},
-	}
+	}}
 	require.ErrorContains(t, (Factory{}).Validate(config), `unknown process config "mcpServers"`)
 }
 

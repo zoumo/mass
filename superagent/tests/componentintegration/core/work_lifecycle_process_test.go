@@ -452,10 +452,10 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	endpoint, c, _ = corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
 		Type:  "claude",
 		Tools: &runtime.ToolOptions{Elicitation: new(true)},
-		Config: runtime.Config{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
+		Config: runtime.Config{"launch": map[string]any{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
 			"PEER_KIND": "claude", "PEER_DIR": native, "WORK_DIR": workspace, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project,
 			"CLAUDE_WIRE_PEER": peer, "PEER_CLAUDE_FULL_ACCESS": "1",
-		})},
+		})}},
 	})
 	return endpoint, c, native, config, workspace, project
 }

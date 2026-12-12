@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- **v0.3.26** [Runtime 配置](modules/runtime/design.md#配置与恢复)明确本地启动、Codex 监听和连接模式。[massctl](modules/massctl/design.md)支持更新类型。[事件](modules/runtime/events.md)透传消息与工具关联，[控制回执](shared/models.tsp)保留取消派发证据。
+
 - **v0.3.25** [ADR-0007](adr/0007-history-revisions.md) 明确 [EventStore](modules/eventstore/design.md) 保留交付记录、按条目更新[历史页](modules/service/history.md#统一历史查询)，同步进度独立于条目位置。
 
 ## 2026-12-12

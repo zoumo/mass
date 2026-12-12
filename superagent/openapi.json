@@ -304,6 +304,9 @@
       "CancelReceipt": {
         "additionalProperties": false,
         "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/Acceptance"
+          },
           "result": {
             "type": "string"
           },
@@ -312,7 +315,7 @@
           }
         },
         "required": [
-          "result"
+          "acceptance"
         ],
         "type": "object"
       },
@@ -4105,10 +4108,16 @@
           "itemId": {
             "type": "string"
           },
+          "messageId": {
+            "type": "string"
+          },
           "replayed": {
             "type": "boolean"
           },
           "text": {
+            "type": "string"
+          },
+          "toolCallId": {
             "type": "string"
           },
           "truncated": {

@@ -55,7 +55,7 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 	svc := service.NewWithOptions(gate, st.Events, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
 	path, work := fixture.CodexScenario(t)
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	started := make(chan error, 1)
 	go func() { _, e := svc.StartRuntime(fixture.Context(t), "agent"); started <- e }()
@@ -69,7 +69,7 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, e := svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": filepath.Join(dir, fmt.Sprintf("desired-%d.json", i))}})
+			_, e := svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": filepath.Join(dir, fmt.Sprintf("desired-%d.json", i))}}})
 			if e != nil {
 				t.Errorf("update failed: %v", e)
 			}
@@ -152,10 +152,10 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	resumePath, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	// Both phases use the original workspace. Nothing is copied from personal data.
 	resumePath = fixture.ReplaceWorkspace(t, resumePath, work)
-	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 		"executable": mock, "scenario": createPath,
 		"env": testpeer.RuntimeEnv(map[string]string{"MASS_TESTPEER_UNSUBSCRIBE_GATE": gate}),
-	}}
+	}}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: spec})
 	require.NoError(t, err)
 	require.NoError(t, svc.DeleteRuntime("unused"))
@@ -180,12 +180,19 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.Len(t, history.Events, 4)
 	// Desired type and config are mutable, even with live references.
-	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": resumePath}})
+	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": resumePath}}})
 	require.NoError(t, err)
-	spec.Config = runtime.Config{"executable": mock, "scenario": resumePath}
+	for _, endpoint := range []string{"unix:///tmp/unused.sock", "wss://example.invalid/agent"} {
+		connected := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": endpoint}}}
+		desired, updateErr := svc.UpdateRuntime("agent", connected)
+		require.NoError(t, updateErr)
+		require.Equal(t, connected, desired.Spec)
+		require.EqualValues(t, 1, desired.Status.AppliedGeneration)
+	}
+	spec.Config = runtime.Config{"launch": map[string]any{"executable": mock, "scenario": resumePath}}
 	updated, err := svc.UpdateRuntime("agent", spec)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, updated.Metadata.Generation)
+	require.EqualValues(t, 5, updated.Metadata.Generation)
 	require.EqualValues(t, 1, updated.Status.AppliedGeneration)
 	again, err := svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -333,7 +340,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	// dynamic caller UUID while preserving every retained baseline frame.
 	bin := filepath.Join(t.TempDir(), "claude-linked-replay")
 	linkFixture(t, bin, "claude-linked-replay")
-	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
+	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: spec})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
@@ -344,7 +351,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	fixture.PrepareClaudeSavedSession(t, configDir, work, ref.SessionID)
 	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.NotEmpty(t, history.Events)
-	spec.Config = runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}
+	spec.Config = runtime.Config{"launch": map[string]any{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
 	_, err = svc.UpdateRuntime("agent", spec)
 	require.NoError(t, err)
 	_, err = svc.StopRuntime(fixture.Context(t), "agent")
@@ -383,7 +390,7 @@ func (lifecycleSuite *LifecycleSuite) TestCloseResumeKeepsObserversAndIdentity()
 	t := lifecycleSuite.T()
 	svc, _ := lifecycleService(t, t.TempDir())
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)

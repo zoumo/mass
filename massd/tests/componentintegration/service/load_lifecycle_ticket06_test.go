@@ -176,7 +176,7 @@ func (d *ticket06FaultDriver) SendPrompt(ctx context.Context, id string, _ runti
 	if closed {
 		return runtime.InputReceipt{}, runtime.FailedPrecondition("native connection closed")
 	}
-	if err := d.emit(ctx, b, "live-fact", events.AgentMessage{MessageID: "live-fact", Content: []events.ContentBlock{events.Text("healthy live work")}}, false); err != nil {
+	if err := d.emit(ctx, b, uuid.NewString(), events.AgentMessage{MessageID: uuid.NewString(), Content: []events.ContentBlock{events.Text("healthy live work")}}, false); err != nil {
 		return runtime.InputReceipt{}, err
 	}
 	if err := d.state(ctx, b, events.Idle); err != nil {

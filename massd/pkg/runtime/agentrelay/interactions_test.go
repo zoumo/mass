@@ -87,6 +87,7 @@ func TestRelayAcceptsAnswerBeforeObservingRequest(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			blocker, request, closed := testEvent(t), testEvent(t), testEvent(t)
+			request.ItemID, closed.ItemID = "", ""
 			request.EventID, request.Payload = uuid.NewString(), urlRequest()
 			closed.EventID, closed.Payload = uuid.NewString(), events.InteractionClosed{
 				Interaction: urlRequest().Interaction, Outcome: agent.InteractionCompleted,

@@ -23,8 +23,8 @@ type cancelSDKSession struct {
 	interrupts int
 }
 
-func (*cancelSDKSession) ID() string { return "native-thread" }
-func (*cancelSDKSession) Err() error { return nil }
+func (*cancelSDKSession) ID() string                 { return "native-thread" }
+func (*cancelSDKSession) Wait(context.Context) error { return nil }
 
 func (native *cancelSDKSession) Events() (agent.EventStream, error) { return native, nil }
 
@@ -57,7 +57,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 	nextAck := agent.InterruptReceipt{Target: nextTurn, Result: agent.InterruptAcknowledged}
 	originalReceipt := runtime.CancelReceipt{Target: originalTurn, Result: "controlAcknowledged"}
 	nextReceipt := runtime.CancelReceipt{Target: nextTurn, Result: "controlAcknowledged"}
-	idleReceipt := runtime.CancelReceipt{Result: "noActiveWork"}
+	idleReceipt := runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 
 	for _, test := range []struct {
 		name             string
@@ -73,8 +73,8 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 		{"acknowledgment first", false, "", originalAck, originalReceipt, originalTurn, originalReceipt, 1},
 		{"new turn active", true, agent.StateRunning, originalAck, originalReceipt, nextTurn, nextReceipt, 2},
 		{"new turn completed", true, agent.StateIdle, originalAck, originalReceipt, "", idleReceipt, 1},
-		{"no active work on original turn", false, "", agent.InterruptReceipt{Result: agent.InterruptNoActiveWork}, idleReceipt, "", idleReceipt, 1},
-		{"no active work before new turn", true, agent.StateRunning, agent.InterruptReceipt{Result: agent.InterruptNoActiveWork}, idleReceipt, nextTurn, nextReceipt, 2},
+		{"no active work on original turn", false, "", agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}, idleReceipt, "", idleReceipt, 1},
+		{"no active work before new turn", true, agent.StateRunning, agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}, idleReceipt, nextTurn, nextReceipt, 2},
 		{"acknowledgment targets another turn", false, "", nextAck, nextReceipt, originalTurn, originalReceipt, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {

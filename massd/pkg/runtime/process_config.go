@@ -15,6 +15,8 @@ const ContextSamplingDisabled = "disabled"
 // ProcessConfig fixes launch inputs without reading provider credentials or data.
 type ProcessConfig struct {
 	Executable string
+	Dir        string
+	Listen     string
 	Scenario   string
 	Args       []string
 	// ContextSampling disables proactive context reads for strict Replay
@@ -24,16 +26,33 @@ type ProcessConfig struct {
 	environment processenv.Declaration
 }
 
-func ParseProcessConfig(config Config) (ProcessConfig, error) {
+func ParseProcessConfig(input Config) (ProcessConfig, error) {
 	var o ProcessConfig
+	if len(input) == 0 {
+		return o, nil
+	}
+	config, ok := input["launch"].(map[string]any)
+	if !ok || config == nil || len(input) != 1 {
+		return o, errors.New("expected a single launch object")
+	}
 	for key, value := range config {
 		switch key {
-		case "executable", "scenario", "contextSampling":
+		case "executable", "scenario", "contextSampling", "dir", "listen":
 			s, ok := value.(string)
 			if !ok {
 				return o, fmt.Errorf("%s must be a string", key)
 			}
 			switch key {
+			case "dir":
+				if !filepath.IsAbs(s) || strings.ContainsRune(s, 0) {
+					return o, errors.New("absolute launch directory required")
+				}
+				o.Dir = s
+			case "listen":
+				if s == "" {
+					return o, errors.New("listen address required")
+				}
+				o.Listen = s
 			case "executable":
 				o.Executable = s
 			case "scenario":

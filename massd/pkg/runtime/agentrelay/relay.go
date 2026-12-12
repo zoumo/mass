@@ -452,6 +452,12 @@ func MapInteractionReceipt(receipt agent.InteractionReceipt) runtime.Interaction
 	}
 }
 
+func SessionEnded(parent context.Context, session agent.Session) bool {
+	ctx, cancel := context.WithCancel(parent)
+	cancel()
+	return !errors.Is(session.Wait(ctx), context.Canceled)
+}
+
 func MapCancelReceipt(receipt agent.InterruptReceipt) runtime.CancelReceipt {
 	result := string(receipt.Result)
 	switch receipt.Result {
@@ -461,8 +467,9 @@ func MapCancelReceipt(receipt agent.InterruptReceipt) runtime.CancelReceipt {
 		result = "controlAcknowledged"
 	}
 	return runtime.CancelReceipt{
-		Target: receipt.Target,
-		Result: result,
+		Acceptance: MapAcceptance(receipt.Acceptance),
+		Target:     receipt.Target,
+		Result:     result,
 	}
 }
 

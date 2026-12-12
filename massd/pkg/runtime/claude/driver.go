@@ -37,8 +37,8 @@ func parse(c runtime.Config) (options, error) {
 	if err != nil {
 		return o, err
 	}
-	if len(o.Args) > 0 {
-		return o, errors.New("claude SDK does not support additional process args; use an explicit launcher")
+	if o.Listen != "" {
+		return o, errors.New("claude does not support listen")
 	}
 	return o, nil
 }
@@ -66,8 +66,7 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	}
 	life, cancel := context.WithCancel(context.Background())
 	provider := agentclaude.New(agentclaude.Config{
-		CLIPath:                o.Executable,
-		Env:                    o.LaunchEnvironment(environment, "claude"),
+		Launch:                 &agentclaude.LaunchOptions{Executable: o.Executable, Args: o.Args, Dir: o.Dir, Env: o.LaunchEnvironment(environment, "claude")},
 		DisableContextSampling: o.ContextSampling == runtime.ContextSamplingDisabled,
 		TracerProvider:         f.TracerProvider,
 		MeterProvider:          f.MeterProvider,
@@ -458,7 +457,7 @@ func (d *Driver) startRelay(s *session, replay *agentrelay.ReplayConfig) error {
 		s.mu.Lock()
 		closing := s.closing
 		if !closing {
-			s.err = errors.Join(errors.New("claude event observation ended"), s.native.Err(), relay.Err())
+			s.err = errors.Join(errors.New("claude event observation ended"), relay.Err())
 		}
 		s.mu.Unlock()
 	}()
@@ -675,14 +674,15 @@ func (d *Driver) Stop(ctx context.Context) error {
 }
 
 func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, error) {
+	unsent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	s, err := d.get(id)
 	if err != nil {
-		return runtime.CancelReceipt{}, err
+		return unsent, err
 	}
 	s.command.Lock()
 	defer s.command.Unlock()
 	if err := ctx.Err(); err != nil {
-		return runtime.CancelReceipt{}, fmt.Errorf("not_sent: interrupt: %w", err)
+		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
 	}
 	s.mu.Lock()
 	if s.cancelSet {
@@ -693,11 +693,12 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 	s.mu.Unlock()
 
 	receipt, err := s.native.Interrupt(ctx, agent.InterruptOptions{})
+	result := agentrelay.MapCancelReceipt(receipt)
 	if err != nil {
 		mapped := mapClaudeError(err)
 		switch {
-		case isNotSent(err):
-			return runtime.CancelReceipt{}, fmt.Errorf("not_sent: interrupt: %w", mapped)
+		case result.Acceptance.Sent != nil && !*result.Acceptance.Sent:
+			return result, fmt.Errorf("not_sent: interrupt: %w", mapped)
 		case agent.CodeOf(err) == agent.ErrorNativeRejected:
 			mapped = fmt.Errorf("native_rejected: interrupt: %w", mapped)
 		default:
@@ -706,29 +707,17 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 		s.mu.Lock()
 		s.cancelSet = true
 		s.cancelErr = mapped
+		s.cancelResult = result
 		s.mu.Unlock()
-		return runtime.CancelReceipt{}, mapped
+		return result, mapped
 	}
-	mapped := agentrelay.MapCancelReceipt(receipt)
 	if receipt.Result == agent.InterruptAcknowledged {
 		s.mu.Lock()
 		s.cancelSet = true
-		s.cancelResult = mapped
+		s.cancelResult = result
 		s.mu.Unlock()
 	}
-	return mapped, nil
-}
-
-func isNotSent(err error) bool {
-	if dispatch, ok := errors.AsType[*nativeclaude.DispatchError](err); ok {
-		return dispatch.State == nativeclaude.NotSent
-	}
-	switch agent.CodeOf(err) {
-	case agent.ErrorInvalidArgument, agent.ErrorUnsupported, agent.ErrorClosed, agent.ErrorFailedPrecondition:
-		return true
-	default:
-		return false
-	}
+	return result, nil
 }
 
 func inputMayBeUnknown(err error) bool {

@@ -55,7 +55,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
-	r, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	r, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, r.Metadata.Generation)
 	require.Equal(t, "stopped", r.Status.State)
@@ -158,7 +158,8 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 			persisted = append(persisted, event)
 		}
 		if chunk, ok := event.Payload().(events.MessageChunk); ok {
-			require.Equal(t, "message-1", event.ItemID)
+			require.Equal(t, "message-1", chunk.MessageID)
+			require.NotEmpty(t, event.ItemID)
 			require.NotNil(t, chunk.Content[0].Text)
 			chunks = append(chunks, chunk.Content[0].Text.Text)
 		}

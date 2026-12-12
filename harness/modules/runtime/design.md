@@ -5,7 +5,7 @@ description: 按类型校验配置，构造 Driver 并管理实际运行资源�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T23:37:00+08:00"
+  at: "2026-12-13T04:36:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -43,19 +43,19 @@ Service 按名称串行协调构造、运行绑定登记、start、stop 与绑�
 
 ## 配置与恢复
 
-RuntimeType 为开放字符串，RuntimeConfig 为 Record<unknown>，见[共享类型](../../shared/types.tsp)。配置形状保持开放，由具体类型解释和校验；下列是可采用的字段例子，不是全局必填项或封闭列表：
+内置类型为 `codex` 和 `claude`。[RuntimeConfig](../../shared/types.tsp) 只接受空对象、单独的 `launch` 或单独的 `connect`。空对象等价于 `{"launch":{}}`。类型、模式、地址和进程配置可随完整 spec 更新。当前运行保留启动时的类型、配置快照和 appliedGeneration，停止后下次启动采用新配置。Session 默认值仍按每次操作单独合并。
 
-| 候选 | 需要明确的规则 |
+| 配置 | 运行与释放 |
 |---|---|
-| command / args | 本地程序、默认值、版本与允许参数 |
-| env / secretRefs | 环境继承、秘密引用格式与冲突规则 |
-| url / authRef | 远端地址、认证和隔离要求 |
+| `launch` | 两种 Agent 均可启动本地进程。可指定绝对 `dir` 和字符串数组 `args`。Codex 默认以 `app-server` 通过 stdio 运行。`scenario` 为测试专用绝对路径，`contextSampling: "disabled"` 供 Claude 严格回放使用。 |
+| `launch.listen` | 仅 Codex，使用 `unix:///绝对路径` 或 `ws://回环IP:端口`，后者没有路径。SDK 管理监听子进程。`args` 禁止 `--listen`、`--stdio` 与 `--ws-*`。 |
+| `connect.url` | 仅 Codex，连接已有 Unix socket、回环 WS 或校验证书的 WSS。连接模式不查找可执行文件、不解析进程环境，不重写远端路径。停止只释放己方连接，外部服务继续运行。 |
 
 RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意混用。开放字段不表示所有 Driver 都支持任意配置；具体类型自行决定支持项和透传规则。秘密使用引用，解析失败明确报错，公开结果不携带明文秘密。
 
-Claude 和 Codex 的 `config.executable` 省略时，构造 Driver 按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。解析出的绝对路径用于本次运行及现有恢复身份校验。
+地址禁止用户信息、查询串和片段。显式端口为 1–65535。仅本地启动解析 `config.launch.executable`。省略时按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。
 
-启动 Claude 或 Codex Runtime 时，MASS 将 `env` 和 `envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
+本地启动时，MASS 将 `launch.env` 和 `launch.envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
 
 旧 Claude 和 Codex 记录中的 `envPolicy` 在读取时忽略。公开响应和该 Runtime 后续的正常保存不包含旧键。没有批量迁移，其他配置键仍由所属 Driver 校验。
 

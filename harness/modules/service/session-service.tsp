@@ -81,10 +81,9 @@ interface SessionService {
    * precondition 省略时行为不变；提供时在取得同一 Session 操作顺序后核对最新持久
    * metadata.resourceVersion。版本或身份已变化返回 conflict，且不得关闭已重新接管的 Session。
    */
-  closeSession(
-    session: SessionRef,
-    precondition?: SessionClosePrecondition,
-  ): Session | OperationError;
+  closeSession(session: SessionRef, precondition?: SessionClosePrecondition):
+    | Session
+    | OperationError;
 
   /**
    * 仅对当前运行绑定且状态为 idle、running 或 requires_action 的 Session 派发；
@@ -105,7 +104,7 @@ interface SessionService {
 
   /** 仅对当前已有有效运行的 Session 固定接纳时的当前工作，不隐式恢复；
    * 无有效运行时在派发前返回当前状态并要求先 resume。控制确认不等于工作已经终止。 */
-  cancel(session: SessionRef): CancelReceipt | OperationError;
+  cancel(session: SessionRef): CancelReceipt | CancelFailure;
 
   /** 只读取已提交历史，不启动 Runtime、不重演业务动作。 */
   listHistoryEvents(session: SessionRef, query?: HistoryQuery):

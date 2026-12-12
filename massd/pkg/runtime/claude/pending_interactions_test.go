@@ -20,8 +20,9 @@ type pendingInteractionSession struct {
 	fail    chan struct{}
 }
 
-func (s *pendingInteractionSession) ID() string                         { return s.request.SessionID }
-func (*pendingInteractionSession) Err() error                           { return nil }
+func (s *pendingInteractionSession) ID() string { return s.request.SessionID }
+
+func (*pendingInteractionSession) Wait(context.Context) error           { return nil }
 func (s *pendingInteractionSession) Events() (agent.EventStream, error) { return s, nil }
 func (s *pendingInteractionSession) PendingInteractions() ([]agent.Event, error) {
 	return []agent.Event{s.request}, nil
@@ -42,7 +43,7 @@ func TestDriverPendingInteractionsFencesRunAndObservation(t *testing.T) {
 	native := &pendingInteractionSession{
 		fail: make(chan struct{}),
 		request: agent.Event{
-			SessionID: "native", EventID: uuid.NewString(), ItemID: "item", Time: time.Now().UTC(),
+			SessionID: "native", EventID: uuid.NewString(), Time: time.Now().UTC(),
 			Payload: agent.InteractionRequestedPayload{
 				Interaction: "approval", Request: agent.InteractionRequest{
 					Kind: agent.InteractionForm, Message: "Question", RequestedSchema: map[string]any{"type": "object"},

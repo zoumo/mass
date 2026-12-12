@@ -148,13 +148,18 @@ func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string
 		source = source.WithTerminalWork(work)
 	}
 	f.driver.mu.Unlock()
+	var itemID string
+	switch payload.(type) {
+	case events.AgentMessage, events.ToolCall, events.ToolResult, events.ToolChunk:
+		itemID = uuid.NewString()
+	}
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   "one",
 		SessionName: "demo",
 		SessionID:   f.ref.SessionID,
 		Time:        time.Now().UTC(),
-		ItemID:      "idle-test",
+		ItemID:      itemID,
 	}, payload, source)
 	require.NoError(t, err)
 	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
@@ -347,14 +352,14 @@ func TestIdleWaitsForKnownToolWorkToFinish(t *testing.T) {
 	subscription, err := f.svc.SubscribeEvents(f.ref)
 	require.NoError(t, err)
 	defer subscription.Close()
-	f.emit(t, events.ToolChunk{ID: "tool-1", Content: []events.ContentBlock{events.Text("working")}})
+	f.emit(t, events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}})
 	select {
 	case <-subscription.Events():
 	case <-time.After(time.Second):
 		t.Fatal("tool chunk was not processed")
 	}
 	require.Eventually(t, func() bool { return f.clock.Active() == 0 }, time.Second, time.Millisecond)
-	f.emit(t, events.ToolCall{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "unknown", RawInput: map[string]any{"command": "sleep"}})
+	f.emit(t, events.ToolCall{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "unknown", RawInput: map[string]any{"command": "sleep"}})
 	select {
 	case <-subscription.Events():
 	case <-time.After(time.Second):
@@ -368,7 +373,7 @@ func TestIdleWaitsForKnownToolWorkToFinish(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	f.emit(t, events.ToolResult{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"})
+	f.emit(t, events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"})
 	require.Eventually(t, func() bool { return f.clock.Active() == 1 }, time.Second, time.Millisecond)
 	f.clock.Advance(time.Second)
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
@@ -730,8 +735,8 @@ func TestIdlePromptSettlementWithQueuedNativeEvents(t *testing.T) {
 		},
 		{
 			name:     "tool work",
-			queued:   events.ToolChunk{ID: "tool-1", Content: []events.ContentBlock{events.Text("working")}},
-			finished: events.ToolResult{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"},
+			queued:   events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}},
+			finished: events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"},
 		},
 		{
 			name:     "interaction",
@@ -934,7 +939,7 @@ func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address r
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
 	}
-	payload := events.ToolCall{ID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
+	payload := events.ToolCall{ToolCallID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   address.Namespace,

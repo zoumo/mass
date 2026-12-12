@@ -34,7 +34,13 @@ func (c *configInput) read(cmd *cobra.Command, base runtime.Config) (runtime.Con
 		if base == nil {
 			base = runtime.Config{}
 		}
-		base["executable"] = c.executable
+		launch, _ := base["launch"].(map[string]any)
+		if launch == nil {
+			launch = map[string]any{}
+		}
+		delete(base, "connect")
+		base["launch"] = launch
+		launch["executable"] = c.executable
 		return base, nil
 	}
 	if !cmd.Flags().Changed("config-file") && !cmd.Flags().Changed("config-json") {
@@ -103,12 +109,14 @@ func (o *options) runtimeCommands() *cobra.Command {
 				cmd.Long += " NAME and --type are required. Omitted configuration submits {}. Creation does not start the Runtime."
 				cmd.Example = "  massctl runtime create agent --type codex --executable /absolute/path/to/codex\n  massctl runtime create agent --type codex --tools-json '{\"elicitation\":false}'"
 			} else {
-				cmd.Long += " At least one configuration or Session default input is required. Preserve the current type. --executable preserves other fields; complete JSON replaces config. Updating does not restart the Runtime."
+				cmd.Long += " Use --type to change the Runtime type. --executable switches to launch and preserves other launch fields. Complete JSON replaces config. Updating does not restart the Runtime."
 				cmd.Example = "  massctl runtime update agent --executable /absolute/path/to/codex\n  massctl runtime update agent --config-file runtime-config.json"
 			}
 		}
+		if action == "create" || action == "update" {
+			cmd.Flags().StringVar(&kind, "type", "", "Runtime type")
+		}
 		if action == "create" {
-			cmd.Flags().StringVar(&kind, "type", "", "Runtime type (required)")
 			_ = cmd.MarkFlagRequired("type")
 		}
 		cmd.RunE = func(cmd *cobra.Command, args []string) error {
@@ -139,7 +147,10 @@ func (o *options) runtimeCommands() *cobra.Command {
 				}}
 				call = func(ctx context.Context, out any) error { return o.client.CreateRuntime(ctx, v, out) }
 			case "update":
-				if !input.provided(cmd) && !sessionDefaults.provided(cmd) && !cmd.Flags().Changed("permission-preset") {
+				if cmd.Flags().Changed("type") && kind == "" {
+					return invalid("Runtime type is required")
+				}
+				if kind == "" && !input.provided(cmd) && !sessionDefaults.provided(cmd) && !cmd.Flags().Changed("permission-preset") {
 					return invalid("Runtime update requires configuration input")
 				}
 				// Parse complete config before any network request; flags apply after GET.
@@ -176,6 +187,9 @@ func (o *options) runtimeCommands() *cobra.Command {
 					defaults.MCPServers = current.Spec.MCPServers
 				}
 				spec := current.Spec
+				if kind != "" {
+					spec.Type = kind
+				}
 				spec.Config = config
 				spec.Tools = defaults.Tools
 				spec.MCPServers = defaults.MCPServers

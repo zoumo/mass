@@ -39,7 +39,7 @@ func TestOpeningCleanupClaudeInitializeEOF(t *testing.T) {
 	cleanupOpeningService(t, svc, pidFile)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestOpeningCleanupRuntimeFailures(t *testing.T) {
 				if kind == "codex" {
 					factory = codex.Factory{RecoveryDir: filepath.Join(dir, "recovery")}
 				}
-				driver, err := factory.New("agent", runtime.Config{"executable": peer})
+				driver, err := factory.New("agent", runtime.Config{"launch": map[string]any{"executable": peer}})
 				require.NoError(t, err)
 				t.Cleanup(func() { checkOpeningPeerReleased(t, pidFile) })
 				t.Cleanup(func() {
@@ -194,7 +194,7 @@ func TestOpeningCleanupConcurrentStopShutdown(t *testing.T) {
 	cleanupOpeningService(t, svc, pidFile)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
