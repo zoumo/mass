@@ -1,0 +1,25 @@
+massd/pkg/eventstore/file/authority_test.go
+  s_2006bd52e847e5::t_5eb03d8413eb36 1-230
+massd/pkg/eventstore/file/replacement.go
+  s_2006bd52e847e5::t_1eecb8867cb9d5 4-5,16-78
+massd/pkg/eventstore/file/startup.go
+  s_2006bd52e847e5::t_591af663ffe2a3 29,33-50,55,58-95,97-103,126-132,138-142,160,173,176,179,183,187,189,191-199,230
+massd/pkg/eventstore/file/wal_layout.go
+  s_2006bd52e847e5::t_94c8e510c1f261 251,267-269,294,297-299,308,321,338-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9151b7f7d3850be12f7247996ac87124ad64f044",
+  "prompts": {},
+  "sessions": {
+    "s_2006bd52e847e5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2693d-f24b-7881-99d3-8fc99b1315c7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
