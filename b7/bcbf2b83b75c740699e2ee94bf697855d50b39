@@ -1,0 +1,19 @@
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_946314ea3fa6f9::t_e43843df0a260e 23-29,40-41,46-47,51-57,67,75,157,159-163,172-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b7bcbf2b83b75c740699e2ee94bf697855d50b39",
+  "prompts": {},
+  "sessions": {
+    "s_946314ea3fa6f9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a269f2-36cb-7060-977a-dd58a653a3e8",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
