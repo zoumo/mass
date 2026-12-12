@@ -52,6 +52,12 @@ func (s *entrypointSuite) SetupTest() {
 	if s.backend == "file" {
 		t := s.T()
 		data := s.data
+		// Establish the shared keys before introducing the legacy-path guard.
+		// The daemon still has to initialize the file metadata authority.
+		history, err := file.Open(data, false)
+		s.Require().NoError(err)
+		s.Require().NoError(history.Close())
+		s.Require().NoFileExists(filepath.Join(data, ".store.json"))
 		legacySQLite := filepath.Join(data, "metadata.sqlite")
 		s.Require().NoError(os.Mkdir(legacySQLite, 0o700), "file authority requires no metadata SQL")
 		t.Cleanup(func() {

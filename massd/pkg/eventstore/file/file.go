@@ -175,7 +175,8 @@ func (s *Store) readHistory(id string, q store.HistoryQuery, maxRows int, maxByt
 		return empty, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlHistory(tx, id, q, start, maxRows, maxBytes)
+	snapshot, err := s.sqlHistory(tx, id, q, start, maxRows, maxBytes)
+	return snapshot, projectionReadError(err)
 }
 
 // GetSyncProgress reads the same committed view as history queries.
@@ -198,7 +199,8 @@ func (s *Store) GetSyncProgress(id string) (*string, error) {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	return s.sqlProgress(tx, id)
+	progress, err := s.sqlProgress(tx, id)
+	return progress, projectionReadError(err)
 }
 
 // readProjection starts an independent SQLite read snapshot. The caller holds
