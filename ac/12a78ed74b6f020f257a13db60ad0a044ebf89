@@ -1,0 +1,22 @@
+internal/recordingtest/behavior_driver.go
+  s_f41c30025e13c3::t_3406e33bfe973d 10,390,392,411-414,675,695
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ac12a78ed74b6f020f257a13db60ad0a044ebf89",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3406e33bfe973d": 11
+  }
+}
