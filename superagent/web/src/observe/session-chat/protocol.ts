@@ -62,7 +62,7 @@ export const list = (value: unknown) => Array.isArray(value) ? value.map(record)
 const persistentTypes = new Set(['user.message', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result'])
 export const isPersistentEvent = (event: SessionEvent) => persistentTypes.has(event.type)
 
-function recordKey(event: SessionEvent) {
+export function recordKey(event: SessionEvent) {
   return isPersistentEvent(event) && event.itemId
     ? JSON.stringify([event.sessionId, event.type, event.itemId])
     : event.eventId
@@ -83,11 +83,43 @@ export class SessionHistory {
   private rows = new Map<string, SessionEvent>()
   private pending = new Map<string, SessionEvent>()
   private deliveries = new Set<string>()
+  private liveCalls = new Map<string, string>()
+  private chunks = new Map<string, SessionEvent[]>()
+  readonly targets = new WeakMap<SessionEvent, string>()
+
+  reconnect() {
+    this.pending.clear()
+    this.liveCalls.clear()
+    this.chunks.clear()
+  }
+
+  chunk(event: SessionEvent) {
+    const key = correlationKey(event)
+    if (!key) return
+    const call = this.liveCalls.get(key)
+    if (call) this.targets.set(event, call)
+    else {
+      const chunks = this.chunks.get(key) ?? []
+      chunks.push(event)
+      this.chunks.set(key, chunks)
+    }
+  }
 
   receive(event: SessionEvent) {
     if (this.deliveries.has(event.eventId)) return
     this.deliveries.add(event.eventId)
     const key = recordKey(event)
+    if (event.type === 'user.message') {
+      this.liveCalls.clear()
+      this.chunks.clear()
+    }
+    const correlation = correlationKey(event)
+    if (correlation) {
+      for (const chunk of this.chunks.get(correlation) ?? []) this.targets.set(chunk, key)
+      this.chunks.delete(correlation)
+      if (event.type === 'agent.tool_call') this.liveCalls.set(correlation, key)
+      if (event.type === 'agent.tool_result') this.liveCalls.delete(correlation)
+    }
     if (!this.rows.has(key)) {
       this.pending.set(key, event)
       return
@@ -101,8 +133,9 @@ export class SessionHistory {
     for (const event of events) {
       const key = recordKey(event)
       if (this.rows.has(key) && (prepend || this.deliveries.has(event.eventId))) continue
-      this.deliveries.add(event.eventId)
-      rows.set(key, this.pending.get(key) ?? event)
+      const selected = this.pending.get(key) ?? event
+      this.deliveries.add(selected.eventId)
+      rows.set(key, selected)
       this.pending.delete(key)
     }
     if (prepend) this.rows = new Map([...rows, ...this.rows])
@@ -110,25 +143,42 @@ export class SessionHistory {
   }
 }
 
-export function conversationEventKey(event: SessionEvent) {
+function correlationKey(event: SessionEvent) {
   const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
   const id = kind === 'tool' ? text(event.payload.toolCallId)
     : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
-  return id ? JSON.stringify([event.sessionId, kind, id]) : recordKey(event)
+  return id ? JSON.stringify([event.sessionId, kind, id]) : undefined
 }
 
-export function conversationRows(events: SessionEvent[]) {
+export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
   const rows: SessionEvent[][] = []
   const groups = new Map<string, SessionEvent[]>()
+  const calls = new Map<string, SessionEvent[]>()
+  const records = new Map<string, SessionEvent[]>()
   for (const event of events) {
-    const key = conversationEventKey(event)
-    const group = groups.get(key)
-    if (group) group.push(event)
-    else {
-      const row = [event]
-      groups.set(key, row)
-      rows.push(row)
+    const target = targets?.get(event)
+    const linked = target && records.get(target)
+    if (linked) {
+      linked.push(event)
+      continue
     }
+    if (event.type === 'user.message') {
+      groups.clear()
+      calls.clear()
+    }
+    const key = correlationKey(event)
+    const callKey = key && event.itemId && JSON.stringify([key, event.itemId])
+    const result = event.type === 'agent.tool_result'
+    let group = key ? groups.get(key) : undefined
+    if (result && callKey) group = calls.get(callKey) ?? group
+    if (!group || (!event.type.endsWith('_chunk') && group.some(item => item.type === event.type))) {
+      group = []
+      rows.push(group)
+    }
+    group.push(event)
+    if (key && isPersistentEvent(event)) records.set(recordKey(event), group)
+    if (key) groups.set(key, group)
+    if (callKey && event.type === 'agent.tool_call') calls.set(callKey, group)
   }
   return rows
 }

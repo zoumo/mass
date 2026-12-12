@@ -276,6 +276,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     if (suspended) return
     setReason('')
     setInitialWork('')
+    timeline.current.reconnect()
     setLive(previous => demo ? previous.filter(isPersistentEvent) : [])
     setPending({})
     setAnswered({})
@@ -294,7 +295,10 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
         const updated = timeline.current.receive(event)
         if (updated) setHistory(updated)
         requestSync()
-      } else setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+      } else {
+        if (event.type.endsWith('_chunk')) timeline.current.chunk(event)
+        setLive(previous => [...(readOnly ? previous.slice(-49) : previous), event])
+      }
     }
     const end = (reason: string) => {
       if (client.current !== current) return
@@ -511,7 +515,7 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             <MessageSquare size={24}/><strong>{loading ? '正在读取历史' : raw || readOnly ? '暂无事件' : '开始对话'}</strong>
             {!loading && !raw && !readOnly && <p>发一条消息给 {targetLabel(binding.role)}。</p>}
           </div>}
-          {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} running={!readOnly && ready && work === 'running'} {...reply}/>}
+          {raw ? <EventRows events={events} {...reply}/> : <Conversation events={events} targets={timeline.current.targets} running={!readOnly && ready && work === 'running'} {...reply}/>}
         </div>
       </div>
       <div className="sc-width sc-dock">
