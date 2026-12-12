@@ -1,0 +1,51 @@
+massd/tests/componentintegration/claude_test.go
+  s_80bb91733f3606::t_8c403b62f16a3f 83,87-89,112
+massd/tests/componentintegration/explicit_create_recovery_ticket14_test.go
+  s_80bb91733f3606::t_d315165cfad630 161
+massd/tests/componentintegration/explicit_resume_ticket20_test.go
+  s_80bb91733f3606::t_d3d0f39c9e7a42 483
+massd/tests/componentintegration/failure_test.go
+  s_80bb91733f3606::t_841f74366f34e8 234,236-237,239
+massd/tests/componentintegration/history_load_http_ticket06_test.go
+  s_80bb91733f3606::t_954812f5ae97e2 41,46
+massd/tests/componentintegration/history_load_review_test.go
+  s_80bb91733f3606::t_4376a3e86a29a4 35
+massd/tests/componentintegration/history_load_ticket06_test.go
+  s_80bb91733f3606::t_018c4e662e27dc 65-71,137-143,199-205,221-227
+massd/tests/componentintegration/history_load_ticket07_test.go
+  s_80bb91733f3606::t_7a98f7c650f17d 127,203,207,238,240,541,545,587,589,750,804,878
+massd/tests/componentintegration/history_load_ticket12_test.go
+  s_80bb91733f3606::t_cfb5bd6dd46c6b 49-50,154-160
+massd/tests/componentintegration/history_load_ticket15_test.go
+  s_80bb91733f3606::t_c3d7745bce83ef 73-79
+massd/tests/componentintegration/history_load_ticket16_test.go
+  s_80bb91733f3606::t_0420dea8465950 95-101
+massd/tests/componentintegration/integrated_lifecycle_ticket08_test.go
+  s_80bb91733f3606::t_d3ff5aa2d38c0c 293-303,321
+massd/tests/componentintegration/integration_test.go
+  s_80bb91733f3606::t_667345a974a705 15,242-249
+massd/tests/componentintegration/overload_ticket05_test.go
+  s_80bb91733f3606::t_a750119ba36832 136,140-143,147-149,151-152,158-162,164
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_80bb91733f3606::t_86dbe89fc1dba2 13,419-424
+massd/tests/componentintegration/service/load_ticket06_test.go
+  s_80bb91733f3606::t_ef81411cff9566 13,108-109,111-115
+massd/tests/system/entrypoints/integrated_load_ticket08_test.go
+  s_80bb91733f3606::t_23f9aec1c8d918 98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "520708d6da20f55b583664849374f2ed2d306f0c",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
