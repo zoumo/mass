@@ -1,0 +1,23 @@
+massd/pkg/eventstore/file/live_projection.go
+  s_80bb91733f3606::t_b805baee09113c 118
+massd/pkg/eventstore/file/startup_test.go
+  s_80bb91733f3606::t_b2fbe54b98aa83 161-162
+massd/pkg/eventstore/file/wal_index.go
+  s_80bb91733f3606::t_c7f182f6fb9dea 177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "efb902b63998cfd252e0f5e02bf3eb7bf6b9bda3",
+  "prompts": {},
+  "sessions": {
+    "s_80bb91733f3606": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268e4-ff83-7f72-8a44-730a17390c4a",
+        "model": "group/researcher"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
