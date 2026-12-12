@@ -1,0 +1,23 @@
+massd/tests/componentintegration/failure_test.go
+  s_a10428fafa25ef::t_573bc13e593f4c 294
+  s_a10428fafa25ef::t_19b5ca4dc20df9 98-99,103-105,107,283-292
+internal/recordingtest/behavior_driver.go
+  s_a10428fafa25ef::t_19b5ca4dc20df9 496-501
+  s_a10428fafa25ef::t_7f2abe1b2837bc 485
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6b35f34397f1426c5bd98b2d076a88ed43d5294",
+  "prompts": {},
+  "sessions": {
+    "s_a10428fafa25ef": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2696d-6aea-7a30-8218-11c3d54ad3b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
