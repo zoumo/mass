@@ -6,6 +6,7 @@ export type SessionEvent = {
   type: string
   time: string
   itemId?: string
+  work?: { id?: string; child?: boolean }
   replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
   payload: Record<string, unknown>
 }
@@ -85,12 +86,24 @@ export class SessionHistory {
   private deliveries = new Set<string>()
   private liveCalls = new Map<string, string>()
   private chunks = new Map<string, SessionEvent[]>()
+  private previews: SessionEvent[] = []
+  private announced = new WeakSet<SessionEvent>()
   readonly targets = new WeakMap<SessionEvent, string>()
 
   reconnect() {
     this.pending.clear()
     this.liveCalls.clear()
     this.chunks.clear()
+    this.previews = []
+  }
+
+  preview(event: SessionEvent) {
+    this.previews = [...this.previews.slice(-49), event]
+    return this.previews
+  }
+
+  historyChanged() {
+    this.announced = new WeakSet(this.previews)
   }
 
   chunk(event: SessionEvent) {
@@ -134,6 +147,15 @@ export class SessionHistory {
       const key = recordKey(event)
       if (this.rows.has(key) && (prepend || this.deliveries.has(event.eventId))) continue
       const selected = this.pending.get(key) ?? event
+      if (!prepend && this.previews.length) {
+        const correlation = correlationKey(selected)
+        for (const preview of this.previews) {
+          if (!this.announced.has(preview) || this.targets.has(preview)) continue
+          if (correlation && correlationKey(preview) === correlation && Date.parse(preview.time) <= Date.parse(selected.time)) {
+            this.targets.set(preview, key)
+          }
+        }
+      }
       this.deliveries.add(selected.eventId)
       rows.set(key, selected)
       this.pending.delete(key)
@@ -147,7 +169,7 @@ function correlationKey(event: SessionEvent) {
   const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
   const id = kind === 'tool' ? text(event.payload.toolCallId)
     : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
-  return id ? JSON.stringify([event.sessionId, kind, id]) : undefined
+  return id ? JSON.stringify([event.sessionId, kind, id, event.work?.id, !!event.work?.child]) : undefined
 }
 
 export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
@@ -177,7 +199,10 @@ export function conversationRows(events: SessionEvent[], targets?: WeakMap<Sessi
     }
     group.push(event)
     if (key && isPersistentEvent(event)) records.set(recordKey(event), group)
-    if (key) groups.set(key, group)
+    if (key) {
+      if (event.type === 'agent.message' || event.type === 'agent.thinking') groups.delete(key)
+      else groups.set(key, group)
+    }
     if (callKey && event.type === 'agent.tool_call') calls.set(callKey, group)
   }
   return rows

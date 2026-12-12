@@ -865,6 +865,33 @@ test('Repeated native IDs preserve each turn, child reply and tool result', asyn
   }
 })
 
+test('Reused message ID shows progress before projection and follows the revised answer', async ({ page }) => {
+  const id = 'pending-prompt'
+  const reply = (number: number, text: string) => ({
+    ...message(id, number), type: 'agent.message',
+    payload: { messageId: '42', content: [{ type: 'text', text }] },
+  })
+  const saved = [message(id, 1), reply(2, 'Previous answer')]
+  await mockIssueBinding(page, id)
+  await mockSavedHistory(page, id, saved)
+  const send = await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  const replies = page.locator('.sc-response')
+  await expect(replies).toHaveText([/Previous answer/])
+  const prompt = message(id, 3)
+  await send(prompt)
+  await send({ ...reply(4, 'New progress'), type: 'agent.message_chunk' })
+  await expect(replies).toHaveText([/Previous answer/, /New progress/])
+  const answer = reply(5, 'Next answer')
+  saved.push(prompt, answer)
+  await send(answer)
+  await expect(replies).toHaveText([/Previous answer/, /Next answer/])
+  await send({ ...reply(5, 'Revised answer'), eventId: 'revision' })
+  await send(answer)
+  await expect(replies).toHaveText([/Previous answer/, /Revised answer/])
+  await expect(page.locator('.sc-turn').last().locator('.sc-response')).toHaveText(/Revised answer/)
+})
+
 test('Live tool revisions keep the original step open and approval answers use the interaction', async ({ page }) => {
   const id = 'tool-revisions'
   const toolCallId = 'native-read'
