@@ -89,14 +89,14 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 		}, 5*time.Second, 10*time.Millisecond)
 	}
 	path := "/apis/core/v1/session-bindings/" + issue.ID + "/chat"
-	chatHistory := func() []events.SessionEvent {
+	chatHistory := func() store.HistoryPage {
 		t.Helper()
 		status, data := corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/history?order=asc", "", nil)
 		require.Equal(t, http.StatusOK, status, string(data))
 		var page store.HistoryPage
 		require.NoError(t, json.Unmarshal(data, &page))
 		require.Empty(t, page.Next)
-		return page.Events
+		return page
 	}
 	input := func(text string) runtime.Input {
 		return runtime.Input{Content: []events.ContentBlock{events.Text(text)}}
@@ -116,17 +116,24 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	approvalCtx, cancelApproval := context.WithTimeout(ctx, 5*time.Second)
 	defer cancelApproval()
 	approval := ""
+	lastFact := ""
 	for approval == "" {
 		event, err := subscription.Next(approvalCtx)
 		if err != nil {
 			t.Fatalf("waiting for approval: %v; peer calls: %v", err, audit())
+		}
+		if event.Persistent() {
+			lastFact = event.EventID
 		}
 		if request, ok := event.Payload().(events.InteractionRequested); ok {
 			approval = string(request.Interaction)
 		}
 	}
 	require.NoError(t, subscription.Close())
-	before := chatHistory()
+	before := fixture.AwaitHistory(t, lastFact, func(page *store.HistoryPage) error {
+		*page = chatHistory()
+		return nil
+	}).Events
 	require.GreaterOrEqual(t, len(before), 2)
 	for _, event := range before {
 		require.NotEmpty(t, event.EventID)
@@ -165,7 +172,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.ErrorAs(t, rpc.SendPrompt(ctx, selected, input("must not send"), nil), &public)
 	require.Equal(t, "session_resume_required", public.Reason)
 	require.Equal(t, calls, audit(), "neither settlement nor rejected prompt starts or sends anything")
-	require.Equal(t, before, chatHistory())
+	require.Equal(t, before, chatHistory().Events)
 
 	require.NoError(t, rpc.StartRuntime(ctx, "agent", nil))
 	require.Equal(t, "running", getRuntime().Status.State)
@@ -189,7 +196,11 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	require.Equal(t, issue.SessionUID, resumed.Metadata.UID)
 	require.Equal(t, "running", getRuntime().Status.State)
 	require.Equal(t, notResumed, getSession(unselected))
-	after := chatHistory()
+	var after []events.SessionEvent
+	require.Eventually(t, func() bool {
+		after = chatHistory().Events
+		return len(after) >= len(before)+1
+	}, 5*time.Second, 10*time.Millisecond)
 	require.Len(t, after, len(before)+1)
 	require.Equal(t, before, after[:len(before)])
 	reply, ok := after[len(before)].Payload().(events.AgentMessage)
