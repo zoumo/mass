@@ -92,7 +92,7 @@ func (s *Store) appendSession(id string, records []events.SessionEvent) (*histor
 	if session == nil {
 		// Validate the whole first batch before claiming a Session ID or
 		// creating any authority. A conflicting batch must leave no binding.
-		n, bytes, err := estimateNew(nil, records)
+		n, bytes, err := estimateFirstBatch(records)
 		if err != nil {
 			return nil, err
 		}
@@ -171,18 +171,17 @@ func (s *Store) appendBatch(id string, records []events.SessionEvent, durable bo
 	if session.syncErr != nil {
 		return walPosition{}, nil, session.syncErr
 	}
-	if !session.frozen {
-		n, bytes, err := estimateNew(session.log, records)
-		if err != nil {
-			return walPosition{}, nil, err
+	position, added, err := session.log.appendBatch(records, func(prepared []walRecord) error {
+		var bytes int64
+		for _, record := range prepared {
+			bytes += int64(len(record.data))
 		}
-		if err := s.admitHistory(session, n, bytes); err != nil {
-			return walPosition{}, nil, err
+		if err := s.admitHistory(session, uint64(len(prepared)), bytes); err != nil {
+			return err
 		}
 		session.pendingBytes = bytes
-	}
-	previous := session.end.index
-	position, err := session.log.append(records)
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, store.ErrReplicaNotReady) && !session.frozen {
 			session.projectionMu.Lock()
@@ -206,24 +205,18 @@ func (s *Store) appendBatch(id string, records []events.SessionEvent, durable bo
 	if durable {
 		return position, nil, s.flushHistoryLocked(session)
 	}
-	return position, session.log.appendedIDs(records, previous), nil
+	ids := make(map[string]struct{}, len(added))
+	for _, record := range added {
+		ids[record.id] = struct{}{}
+	}
+	return position, ids, nil
 }
 
-// estimateNew bounds admission without retaining a second copy of event bodies
-// in memory. The WAL still verifies duplicate content and owns sequence numbers.
-func estimateNew(log *sessionWAL, records []events.SessionEvent) (uint64, int64, error) {
+// estimateFirstBatch checks admission before creating any on-disk binding.
+func estimateFirstBatch(records []events.SessionEvent) (uint64, int64, error) {
 	var size int64
 	seen := make(map[string][sha256.Size]byte, len(records))
 	for _, record := range records {
-		if log != nil {
-			index, err := log.indexOf(record.EventID)
-			if err != nil {
-				return 0, 0, err
-			}
-			if index > 0 {
-				continue
-			}
-		}
 		raw, err := json.Marshal(record)
 		if err != nil {
 			return 0, 0, err

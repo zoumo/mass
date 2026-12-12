@@ -43,6 +43,11 @@ func walFrame(t *testing.T, e events.SessionEvent) []byte {
 	return append(binary.AppendUvarint(nil, uint64(len(body))), body...)
 }
 
+func (w *sessionWAL) append(records []events.SessionEvent) (walPosition, error) {
+	position, _, err := w.appendBatch(records, nil)
+	return position, err
+}
+
 func expectWALRecords(t *testing.T, w *sessionWAL, records ...events.SessionEvent) {
 	t.Helper()
 	for i, want := range records {
@@ -278,7 +283,13 @@ func TestWALRetryRejectsChangedConfirmedPrefix(t *testing.T) {
 	w, err := createSessionWAL(t.TempDir(), r, 0)
 	require.NoError(t, err)
 	old, next := walFact(t, r, "original"), walFact(t, r, "next")
-	_, err = w.append([]events.SessionEvent{old})
+	prefix := make([]events.SessionEvent, 1024)
+	prefix[0] = old
+	for i := 1; i < len(prefix); i++ {
+		prefix[i] = old
+		prefix[i].EventID = uuid.NewString()
+	}
+	_, err = w.append(prefix)
 	require.NoError(t, err)
 	w.writeBatch = func(*wal.Log, *wal.Batch) error { return errors.New("injected failure") }
 	_, err = w.append([]events.SessionEvent{next})
@@ -288,6 +299,9 @@ func TestWALRetryRejectsChangedConfirmedPrefix(t *testing.T) {
 	changed.Time = changed.Time.Add(time.Second)
 	path := filepath.Join(w.path, firstWALSegment)
 	damaged := walFrame(t, changed)
+	for _, e := range prefix[1:] {
+		damaged = append(damaged, walFrame(t, e)...)
+	}
 	require.NoError(t, os.WriteFile(path, damaged, 0o600))
 	w.writeBatch = (*wal.Log).WriteBatch
 	_, err = w.append([]events.SessionEvent{next})

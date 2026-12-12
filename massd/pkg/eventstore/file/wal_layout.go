@@ -112,7 +112,11 @@ func createSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, er
 	if err := fileio.AtomicFile(identityPath, r); err != nil {
 		return nil, errors.Join(err, log.Close())
 	}
-	return newSessionWAL(binding, r, opts, log, walState{ids: make(map[string]walRef)}), nil
+	index, err := newWALIndex()
+	if err != nil {
+		return nil, errors.Join(err, closeWALHandle(log))
+	}
+	return newSessionWAL(binding, r, opts, log, index, walState{}), nil
 }
 
 // unboundWALTemps identifies files left by an interrupted identity write.
@@ -208,23 +212,61 @@ func openBoundWAL(binding string, r identity, segmentSize int) (*sessionWAL, err
 	if existing != r {
 		return nil, errors.New("event log identity mismatch")
 	}
-	state, err := scanWAL(binding, r)
-	if err != nil {
-		return nil, err
-	}
 	opts := walOptions(segmentSize)
-	log, err := openScannedWAL(binding, opts, state.end)
+	log, index, state, err := openIndexedWAL(binding, r, opts, walState{}, nil)
 	if err != nil {
 		return nil, err
 	}
-	return newSessionWAL(binding, r, opts, log, state), nil
+	return newSessionWAL(binding, r, opts, log, index, state), nil
+}
+
+func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walState, pending []walEntry) (_ *wal.Log, _ *walIndex, _ walState, result error) {
+	index, err := newWALIndex()
+	if err != nil {
+		return nil, nil, walState{}, err
+	}
+	defer func() {
+		if result != nil {
+			result = errors.Join(result, index.file.Close())
+		}
+	}()
+	var verify func(walState, walEntry) error
+	if confirmed.end != 0 || pending != nil {
+		verify = func(state walState, entry walEntry) error {
+			switch {
+			case state.end == confirmed.end && state.prefix != confirmed.prefix:
+				return fmt.Errorf("%w: confirmed WAL prefix changed through index %d", errWALCorrupt, confirmed.end)
+			case state.end > confirmed.end:
+				offset := state.end - confirmed.end - 1
+				if offset >= uint64(len(pending)) {
+					return fmt.Errorf("%w: recovered end %d is outside the expected batch", errWALCorrupt, state.end)
+				}
+				if entry != pending[offset] {
+					return fmt.Errorf("%w: recovered WAL batch differs at index %d", errWALCorrupt, state.end)
+				}
+			}
+			return nil
+		}
+	}
+	state, err := scanWAL(path, r, index, verify)
+	if err != nil {
+		return nil, nil, walState{}, err
+	}
+	if state.end < confirmed.end {
+		return nil, nil, walState{}, fmt.Errorf("%w: recovered end %d precedes confirmed index %d", errWALCorrupt, state.end, confirmed.end)
+	}
+	log, err := openScannedWAL(path, opts, state.end)
+	if err != nil {
+		return nil, nil, walState{}, err
+	}
+	return log, index, state, nil
 }
 
 // tidwall's Open may modify the log if it sees truncation markers. Its Read
 // also assumes there are no holes between segments. Validate the on-disk
 // append-only format before handing it to the library.
-func scanWAL(path string, r identity) (walState, error) {
-	state := walState{ids: make(map[string]walRef)}
+func scanWAL(path string, r identity, index *walIndex, verify func(walState, walEntry) error) (walState, error) {
+	var state walState
 	if err := fileio.CheckPath(path, true); err != nil {
 		return state, err
 	}
@@ -248,7 +290,7 @@ func scanWAL(path string, r identity) (walState, error) {
 		if err != nil || fmt.Sprintf("%020d", start) != child.Name() || start != state.end+1 {
 			return state, fmt.Errorf("%w: unexpected segment %q, want index %d", errWALCorrupt, child.Name(), state.end+1)
 		}
-		if err := scanWALSegment(segment, r, &state); err != nil {
+		if err := scanWALSegment(segment, r, &state, index, verify); err != nil {
 			return state, fmt.Errorf("WAL segment %s at index %d: %w", child.Name(), state.end+1, err)
 		}
 		segments++
@@ -259,7 +301,7 @@ func scanWAL(path string, r identity) (walState, error) {
 	return state, nil
 }
 
-func scanWALSegment(path string, r identity, state *walState) (result error) {
+func scanWALSegment(path string, r identity, state *walState, index *walIndex, verify func(walState, walEntry) error) (result error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -289,12 +331,16 @@ func scanWALSegment(path string, r identity, state *walState) (result error) {
 		if err != nil {
 			return fmt.Errorf("%w: %w", errWALCorrupt, err)
 		}
-		if _, ok := state.ids[e.EventID]; ok {
-			return fmt.Errorf("%w: duplicate event ID %s", errWALCorrupt, e.EventID)
+		entry := walEntry{e.EventID, sha256.Sum256(body)}
+		state.advance(entry)
+		if verify != nil {
+			if err := verify(*state, entry); err != nil {
+				return err
+			}
 		}
-		state.end++
-		state.last = e.EventID
-		state.ids[e.EventID] = walRef{index: state.end, digest: sha256.Sum256(body)}
+		if err := index.insert(state.end, entry); err != nil {
+			return err
+		}
 		left -= header + int64(size)
 	}
 	return nil
