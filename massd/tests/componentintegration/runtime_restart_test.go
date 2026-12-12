@@ -1,0 +1,286 @@
+package componentintegration_test
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+)
+
+type restartPeer struct {
+	work     string
+	mu       sync.Mutex
+	requests map[string][]string
+	answers  chan string
+}
+
+func (peer *restartPeer) record(method, id string) {
+	peer.mu.Lock()
+	defer peer.mu.Unlock()
+	peer.requests[method] = append(peer.requests[method], id)
+}
+
+func (peer *restartPeer) listen(t *testing.T, network, address string, restarted bool) (string, func()) {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), network, address)
+	require.NoError(t, err)
+	server := &http.Server{ReadHeaderTimeout: time.Second}
+	server.Handler = http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(writer, request, nil)
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer conn.Close()
+		peer.serve(t, conn, restarted)
+	})
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	stop := sync.OnceFunc(func() {
+		require.NoError(t, server.Close())
+		require.ErrorIs(t, <-done, http.ErrServerClosed)
+	})
+	t.Cleanup(stop)
+	return listener.Addr().String(), stop
+}
+
+func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted bool) {
+	type object = map[string]any
+	for {
+		var frame struct {
+			ID     json.RawMessage
+			Method string
+			Params struct{ ThreadID, Cwd string }
+			Result struct{ Decision string }
+		}
+		if conn.ReadJSON(&frame) != nil {
+			return
+		}
+		id := frame.Params.ThreadID
+		if frame.Method == "thread/start" {
+			id = filepath.Base(frame.Params.Cwd)
+		}
+		peer.record(frame.Method, id)
+		turn := object{"id": "turn-" + id, "items": []any{}, "status": "inProgress"}
+		notify := func(method string, params object) {
+			params["threadId"] = id
+			assert.NoError(t, conn.WriteJSON(object{"method": method, "params": params}))
+		}
+		approval := func() {
+			assert.NoError(t, conn.WriteJSON(object{"id": "approval", "method": "item/commandExecution/requestApproval", "params": object{
+				"threadId": id, "turnId": turn["id"], "itemId": "cmd", "command": "echo hello", "startedAtMs": 1234,
+				"cwd": filepath.Join(peer.work, id), "availableDecisions": []string{"accept", "decline"},
+			}}))
+		}
+		result := object{}
+		switch frame.Method {
+		case "initialize":
+			result = object{"userAgent": "controlled", "codexHome": peer.work, "platformFamily": "unix", "platformOs": "linux"}
+		case "initialized":
+			continue
+		case "config/read":
+			result = testpeer.CodexConfigReadResult()
+		case "thread/start", "thread/resume":
+			if restarted && id == "failed" {
+				if err := conn.WriteJSON(object{"id": frame.ID, "error": object{"code": -32602, "message": "unknown thread"}}); err != nil {
+					t.Errorf("reject resume: %v", err)
+					return
+				}
+				continue
+			}
+			cwd := filepath.Join(peer.work, id)
+			status := object{"type": "idle"}
+			result = object{
+				"thread": object{
+					"id": id, "sessionId": id, "cliVersion": "0.162.1", "createdAt": 1, "updatedAt": 1,
+					"cwd": cwd, "ephemeral": false, "modelProvider": "test", "preview": "", "projectId": nil, "source": "appServer", "status": status, "turns": []any{},
+				},
+				"approvalPolicy": "never", "approvalsReviewer": "user", "cwd": cwd, "model": "test", "modelProvider": "test", "sandbox": object{"type": "dangerFullAccess"},
+			}
+			if restarted && (id == "active" || id == "approval") {
+				if id == "approval" {
+					status["type"], status["activeFlags"] = "active", []string{}
+					approval()
+				} else {
+					turn["status"] = "completed"
+					turn["itemsView"] = "full"
+					turn["items"] = []object{{"id": "msg", "type": "agentMessage", "text": "revised"}}
+				}
+				result["initialTurnsPage"] = object{"data": []object{turn}}
+			}
+		case "turn/start":
+			notify("turn/started", object{"turn": turn})
+			if id == "approval" {
+				approval()
+			} else {
+				notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{"type": "agentMessage", "id": "msg", "text": "original"}})
+			}
+			result["turn"] = turn
+		case "turn/interrupt":
+			if !restarted {
+				return
+			}
+		case "thread/unsubscribe":
+			result["status"] = "unsubscribed"
+		case "":
+			assert.JSONEq(t, `"approval"`, string(frame.ID))
+			select {
+			case peer.answers <- frame.Result.Decision:
+			default:
+				t.Error("unexpected repeated approval answer")
+			}
+			continue
+		default:
+			t.Errorf("unexpected native method %q", frame.Method)
+			return
+		}
+		if conn.WriteJSON(object{"id": frame.ID, "result": result}) != nil {
+			return
+		}
+	}
+}
+
+func TestRuntimeRestart(t *testing.T) {
+	for _, network := range []string{"unix", "tcp"} {
+		t.Run(network, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, answers: make(chan string, 4)}
+			address, scheme := "127.0.0.1:0", "ws://"
+			if network == "unix" {
+				t.Setenv("TMPDIR", "/tmp")
+				address, scheme = filepath.Join(t.TempDir(), "peer.sock"), "unix://"
+			}
+			address, stop := peer.listen(t, network, address, false)
+			svc, _ := setup(t, nil)
+			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{
+				Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": scheme + address}},
+			}})
+			require.NoError(t, err)
+			_, err = svc.StartRuntime(ctx, "agent")
+			require.NoError(t, err)
+			open := func(name string) resource.SessionRef {
+				t.Helper()
+				require.NoError(t, os.Mkdir(filepath.Join(peer.work, name), 0o700))
+				session, err := svc.CreateSession(ctx, resource.Session{
+					Metadata: resource.Metadata{Namespace: "default", Name: name},
+					Spec:     resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: filepath.Join(peer.work, name)}},
+				})
+				require.NoError(t, err)
+				require.Equal(t, name, session.Status.SessionID)
+				return resource.SessionRef{SessionID: name}
+			}
+			active, approval, idle, failed := open("active"), open("approval"), open("idle"), open("failed")
+			subscribe := func(ref resource.SessionRef) func(string) events.SessionEvent {
+				sub, err := svc.SubscribeChatEvents(ref)
+				require.NoError(t, err)
+				require.Empty(t, sub.TakeInitial())
+				t.Cleanup(func() { require.NoError(t, sub.Close()) })
+				return func(kind string) events.SessionEvent {
+					t.Helper()
+					for {
+						event, err := nextSubscription(sub.Subscription, ctx)
+						require.NoError(t, err, "%s waiting for %s", ref.SessionID, kind)
+						require.Equal(t, ref.SessionID, event.SessionID)
+						deliver, err := sub.Deliver(event)
+						require.NoError(t, err)
+						if deliver && event.Type() == kind {
+							return event
+						}
+					}
+				}
+			}
+			message, interaction, idleMessage := subscribe(active), subscribe(approval), subscribe(idle)
+			input := runtime.Input{Content: []events.ContentBlock{events.Text("work")}}
+			_, err = svc.SendPrompt(ctx, active, input)
+			require.NoError(t, err)
+			first := message("agent.message")
+			awaitServiceHistory(t, svc, active, first.EventID)
+			_, err = svc.SendPrompt(ctx, approval, input)
+			require.NoError(t, err)
+			old := interaction("session.interaction_requested").Payload().(events.InteractionRequested)
+			stop()
+			lost, err := svc.Cancel(ctx, active)
+			require.Error(t, err)
+			assert.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true)}, lost.Acceptance)
+			expired := interaction("session.interaction_closed").Payload().(events.InteractionClosed)
+			require.Equal(t, old.Interaction, expired.Interaction)
+			unsent, err := svc.Cancel(ctx, approval)
+			require.Error(t, err)
+			assert.Equal(t, runtime.Bool(false), unsent.Acceptance.Sent)
+			_, stopRestarted := peer.listen(t, network, address, true)
+			fresh := interaction("session.interaction_requested").Payload().(events.InteractionRequested)
+			require.NotEqual(t, old.Interaction, fresh.Interaction)
+			answer := map[string]any{"outcome": "selected", "optionId": "allow-once"}
+			_, err = svc.AnswerInteraction(ctx, approval, string(old.Interaction), answer)
+			require.Error(t, err)
+			_, err = svc.AnswerInteraction(ctx, approval, string(fresh.Interaction), answer)
+			require.NoError(t, err)
+			select {
+			case decision := <-peer.answers:
+				require.Equal(t, "accept", decision)
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			retry, err := svc.Cancel(ctx, approval)
+			require.NoError(t, err)
+			require.Equal(t, runtime.Bool(true), retry.Acceptance.Sent)
+			require.Equal(t, runtime.Bool(true), retry.Acceptance.NativeAccepted)
+			revised := message("agent.message")
+			require.True(t, first.Source().SameRun(revised.Source()))
+			require.Equal(t, first.ItemID, revised.ItemID)
+			require.NotEqual(t, first.EventID, revised.EventID)
+			require.Equal(t, events.Text("revised"), revised.Payload().(events.AgentMessage).Content[0])
+			require.Eventually(t, func() bool {
+				session, err := svc.GetSession(failed)
+				return err == nil && session.Status.Reason == resource.SessionReasonOwnerReleased
+			}, 4*time.Second, 10*time.Millisecond)
+			for {
+				receipt, sendErr := svc.SendPrompt(ctx, idle, input)
+				if sendErr == nil {
+					break
+				}
+				require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent, "cannot retry uncertain work: %v", sendErr)
+				require.NoError(t, ctx.Err(), "idle session unavailable: %v", sendErr)
+				time.Sleep(10 * time.Millisecond)
+			}
+			idleMessage("agent.message")
+			closed, err := svc.CloseSession(ctx, active)
+			require.NoError(t, err)
+			require.Equal(t, resource.SessionReasonOwnerReleased, closed.Status.Reason)
+			page := awaitServiceHistory(t, svc, active, revised.EventID)
+			var ids []string
+			for _, event := range page.Events {
+				if _, ok := event.Payload().(events.AgentMessage); ok {
+					ids = append(ids, event.EventID)
+				}
+			}
+			require.Equal(t, []string{revised.EventID}, ids)
+			stopped, err := svc.StopRuntime(ctx, "agent")
+			require.NoError(t, err)
+			require.Equal(t, "stopped", stopped.Status.State)
+			stopRestarted()
+			peer.mu.Lock()
+			defer peer.mu.Unlock()
+			for _, method := range []string{"thread/start", "thread/resume"} {
+				require.ElementsMatch(t, []string{"active", "approval", "idle", "failed"}, peer.requests[method])
+			}
+			require.Equal(t, []string{"active", "approval", "idle"}, peer.requests["turn/start"])
+			require.Equal(t, []string{"active", "approval"}, peer.requests["turn/interrupt"])
+			require.Len(t, peer.requests[""], 1)
+		})
+	}
+}
