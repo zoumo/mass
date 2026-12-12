@@ -1,0 +1,30 @@
+massd/pkg/eventstore/file/wal_layout.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 5,9,16,95-96,99-103,118-120,122-151,153-161,163-164,166-171,173,175-188,190
+massd/pkg/eventstore/file/open.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 147-150
+massd/pkg/eventstore/file/flush_test.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 110-207,210-225
+  s_532e270f9157b1::t_f0fee6b71d4e66 208-209
+massd/pkg/eventstore/file/startup.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 12,17-24,27-28,30,32,34-43,88-90,98-102,106,112-125,128
+massd/pkg/eventstore/file/wal.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 304-306
+massd/pkg/eventstore/file/startup_test.go
+  s_532e270f9157b1::t_5f021c6c7bd52f 1-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc09cc6741d9a01ae1e2f912869cbb7463549a33",
+  "prompts": {},
+  "sessions": {
+    "s_532e270f9157b1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a268ef-3d69-7760-94f1-809f6c74ab77",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  }
+}
