@@ -1,0 +1,46 @@
+massd/tests/componentintegration/service/replica_publication_test.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 117
+massd/pkg/eventstore/file/wal_layout.go
+  s_f41c30025e13c3::t_38a61dbc38bc44 21-24
+massd/pkg/eventstore/file/history.go
+  s_f41c30025e13c3::t_38a61dbc38bc44 47-50
+  s_f41c30025e13c3::t_0a7749c3e065cc 241,248
+massd/pkg/eventstore/file/wal.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 316,340
+massd/pkg/eventstore/file/replica.go
+  s_f41c30025e13c3::t_38a61dbc38bc44 27-30
+massd/pkg/eventstore/file/startup.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 131,137,139
+massd/instance.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 73
+massd/pkg/eventstore/file/projection_test.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 276
+  s_f41c30025e13c3::t_8f5317c9b52632 4
+massd/tests/componentintegration/service/close_reader_progress_test.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 142
+massd/pkg/service/committed_history.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 38
+internal/recordingtest/codex.go
+  s_f41c30025e13c3::t_0a7749c3e065cc 27,653
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef8b409b9b6e4de1ed58bbbb50738f99c6f2a63a",
+  "prompts": {},
+  "sessions": {
+    "s_f41c30025e13c3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26704-071e-78d0-9d2e-3c2f210ccf07",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "zoumo <jim.zoumo@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a7749c3e065cc": 11,
+    "t_38a61dbc38bc44": 11,
+    "t_8f5317c9b52632": 11
+  }
+}
