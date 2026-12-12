@@ -248,7 +248,7 @@ func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walStat
 			return nil
 		}
 	}
-	state, err := scanWAL(path, r, index, verify)
+	state, err := scanWAL(path, r, 0, index, verify)
 	if err != nil {
 		return nil, nil, walState{}, err
 	}
@@ -264,8 +264,9 @@ func openIndexedWAL(path string, r identity, opts wal.Options, confirmed walStat
 
 // tidwall's Open may modify the log if it sees truncation markers. Its Read
 // also assumes there are no holes between segments. Validate the on-disk
-// append-only format before handing it to the library.
-func scanWAL(path string, r identity, index *walIndex, verify func(walState, walEntry) error) (walState, error) {
+// append-only format before handing it to the library. A nonzero through
+// position bounds read-only validation to an already projected prefix.
+func scanWAL(path string, r identity, through uint64, index *walIndex, verify func(walState, walEntry) error) (walState, error) {
 	var state walState
 	if err := fileio.CheckPath(path, true); err != nil {
 		return state, err
@@ -290,8 +291,11 @@ func scanWAL(path string, r identity, index *walIndex, verify func(walState, wal
 		if err != nil || fmt.Sprintf("%020d", start) != child.Name() || start != state.end+1 {
 			return state, fmt.Errorf("%w: unexpected segment %q, want index %d", errWALCorrupt, child.Name(), state.end+1)
 		}
-		if err := scanWALSegment(segment, r, &state, index, verify); err != nil {
+		if err := scanWALSegment(segment, r, through, &state, index, verify); err != nil {
 			return state, fmt.Errorf("WAL segment %s at index %d: %w", child.Name(), state.end+1, err)
+		}
+		if through != 0 && state.end == through {
+			return state, nil
 		}
 		segments++
 	}
@@ -301,7 +305,7 @@ func scanWAL(path string, r identity, index *walIndex, verify func(walState, wal
 	return state, nil
 }
 
-func scanWALSegment(path string, r identity, state *walState, index *walIndex, verify func(walState, walEntry) error) (result error) {
+func scanWALSegment(path string, r identity, through uint64, state *walState, index *walIndex, verify func(walState, walEntry) error) (result error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -314,7 +318,7 @@ func scanWALSegment(path string, r identity, state *walState, index *walIndex, v
 	reader := bufio.NewReader(f)
 	state.tailBytes = info.Size()
 	var body []byte
-	for left := info.Size(); left > 0; {
+	for left := info.Size(); left > 0 && (through == 0 || state.end < through); {
 		size, err := binary.ReadUvarint(reader)
 		header := int64(uvarintBytes(size))
 		if err != nil || size == 0 || left < header || size > uint64(left-header) || size > uint64(int(^uint(0)>>1)) {
@@ -331,15 +335,20 @@ func scanWALSegment(path string, r identity, state *walState, index *walIndex, v
 		if err != nil {
 			return fmt.Errorf("%w: %w", errWALCorrupt, err)
 		}
-		entry := walEntry{e.EventID, sha256.Sum256(body)}
-		state.advance(entry)
-		if verify != nil {
-			if err := verify(*state, entry); err != nil {
+		if index == nil {
+			state.end++
+			state.last = e.EventID
+		} else {
+			entry := walEntry{e.EventID, sha256.Sum256(body)}
+			state.advance(entry)
+			if verify != nil {
+				if err := verify(*state, entry); err != nil {
+					return err
+				}
+			}
+			if err := index.insert(state.end, entry); err != nil {
 				return err
 			}
-		}
-		if err := index.insert(state.end, entry); err != nil {
-			return err
 		}
 		left -= header + int64(size)
 	}
