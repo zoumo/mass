@@ -130,9 +130,9 @@ func (d *behaviorDriver) startDaemon(name string) {
 	var rt resource.Runtime
 	require.NoError(t, api.CreateRuntime(d.ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "recording"},
-		Spec: resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: d.plan.Provider, Config: runtime.Config{"launch": map[string]any{
 			"executable": d.launcher, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(d.env),
-		}},
+		}}},
 	}, &rt))
 	require.NoError(t, api.StartRuntime(d.ctx, "recording", &rt))
 	require.Equal(t, "running", rt.Status.State)
@@ -396,7 +396,7 @@ func (d *behaviorDriver) run() behaviorFacts {
 	case cancelCommandKey:
 		d.wait(ref, func(session resource.Session, history []events.SessionEvent) bool {
 			for _, event := range history {
-				if result, ok := event.Payload().(events.ToolResult); ok && result.ID == d.facts.ToolCallID {
+				if result, ok := event.Payload().(events.ToolResult); ok && result.ToolCallID == d.facts.ToolCallID {
 					require.Equal(d.t, "declined", result.Status)
 					return session.Status.State == events.Idle
 				}
@@ -531,15 +531,15 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 	for _, e := range history {
 		switch event := e.Payload().(type) {
 		case events.ToolCall:
-			calls[event.ID] = event
+			calls[event.ToolCallID] = event
 		case events.ToolResult:
-			call, ok := calls[event.ID]
+			call, ok := calls[event.ToolCallID]
 			if !ok || call.ToolName != event.ToolName || call.Provider != event.Provider || event.Status != "completed" {
 				continue
 			}
 			switch {
 			case d.observesCodexCommandApproval():
-				if d.facts.ToolCallID != event.ID {
+				if d.facts.ToolCallID != event.ToolCallID {
 					continue
 				}
 				require.NotNil(d.t, event.ExitCode)
@@ -568,7 +568,7 @@ func (d *behaviorDriver) assertBehaviorTool(history []events.SessionEvent) {
 					}
 				}
 			}
-			d.facts.ToolCallID = call.ID
+			d.facts.ToolCallID = call.ToolCallID
 			return
 		}
 	}

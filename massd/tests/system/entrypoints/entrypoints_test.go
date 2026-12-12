@@ -185,10 +185,10 @@ func (s *entrypointSuite) openWithExecutable(kind, mode, bin string) (resource.S
 }
 
 func (s *entrypointSuite) openPrepared(kind, bin, path, work string) (resource.SessionRef, resource.Session, string) {
-	config := runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}
+	config := runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}
 	if kind == "claude" {
 		s.claudeConfig = s.T().TempDir()
-		config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
+		config["launch"].(map[string]any)["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
 	}
 	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: config}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
@@ -389,9 +389,9 @@ func (s *entrypointSuite) basic(kind string) {
 	if s.coldRuntime {
 		resumePath = withPromptTraceScenario(s.T(), resumePath, kind)
 	}
-	spec := resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled}}
+	spec := resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled}}}
 	if kind == "claude" {
-		spec.Config["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
+		spec.Config["launch"].(map[string]any)["env"] = testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": s.claudeConfig})
 	}
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &spec}, nil)
 	s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
@@ -498,7 +498,7 @@ func (s *entrypointSuite) TestParametersAndDirectory() {
 		s.Require().ErrorAs(e, &public)
 		s.Equal("invalid_argument", public.Code)
 	}
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": filepath.Join(s.T().TempDir(), "absent")}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": filepath.Join(s.T().TempDir(), "absent")}}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	var rs []resource.Runtime
 	s.call("runtime.list", workflowParams{}, &rs)
@@ -538,7 +538,7 @@ func (s *entrypointSuite) TestFailedCreateCleanup() {
 			"type": "control_request", "request_id": "init", "request": map[string]any{"subtype": "unexpected-initialize"},
 		})},
 	})
-	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
+	r := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.start", workflowParams{Name: "agent"}, nil)
 	create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: "session"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: work}}}
@@ -570,7 +570,7 @@ func (s *entrypointSuite) TestDualAgentDirectory() {
 			bin = claudeMock
 		}
 		name := kind + "-fixture"
-		r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
+		r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}}
 		s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 		s.call("runtime.start", workflowParams{Name: name}, nil)
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
@@ -641,7 +641,7 @@ func (s *entrypointSuite) TestNamedSessionCommandWorkflow() {
 				bin = claudeMock
 			}
 			name := "named-" + kind
-			r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}
+			r := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}}
 			s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 			s.call("runtime.start", workflowParams{Name: name}, nil)
 			create := resource.Session{Metadata: resource.Metadata{Namespace: "cli", Name: kind}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}
@@ -670,7 +670,7 @@ func (s *entrypointSuite) TestOpaqueIDCommandRoundTrip() {
 	for i, id := range []string{"a/b", "a%2Fb", "a b?#", "空间/会话"} {
 		path, work := fixture.CodexIdentityScenario(s.T(), id)
 		name := fmt.Sprintf("opaque-%d", i)
-		v := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}}
+		v := resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}}
 		s.call("runtime.create", workflowParams{Runtime: &v}, nil)
 		s.call("runtime.start", workflowParams{Name: name}, nil)
 		create := resource.Session{Metadata: resource.Metadata{Namespace: "demo", Name: name}, Spec: resource.SessionSpec{RuntimeRef: name, SessionSpec: runtime.SessionSpec{Cwd: work}}}

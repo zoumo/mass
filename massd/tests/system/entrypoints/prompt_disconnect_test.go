@@ -169,9 +169,9 @@ func openHealthyDaemonSession(t *testing.T, c *client.Client) resource.SessionRe
 	// A Codex process may serve multiple Sessions in one Runtime. The second
 	// Runtime has its own peer and tests isolation across that fault boundary.
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
-	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+	r := resource.Runtime{Metadata: resource.Metadata{Name: healthyRuntimeName}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 		"executable": mock, "scenario": path, "env": testpeer.RuntimeEnv(nil),
-	}}}
+	}}}}
 	request := fixture.Context(t)
 	require.NoError(t, c.CreateRuntime(request, r, nil))
 	var created resource.Session

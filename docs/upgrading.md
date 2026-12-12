@@ -4,6 +4,14 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
+## Update Runtime launch settings
+
+Move process settings such as `executable`, `args`, `env` and `envFrom` under
+`launch` in the [Runtime configuration](../massd/README.md#configure-runtime-and-session-defaults).
+Replace each affected configuration with `massctl runtime update NAME --config-file FILE`
+before starting it. Empty configurations still use the CLI defaults. The daemon
+does not convert existing process settings automatically.
+
 ## Preserve Compose state when upgrading
 
 If your deployment used the previous Compose defaults, keep its existing

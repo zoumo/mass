@@ -31,7 +31,7 @@ func (*configSDKSession) Next(ctx context.Context) (agent.Event, error) {
 	<-ctx.Done()
 	return agent.Event{}, ctx.Err()
 }
-func (*configSDKSession) Err() error { return nil }
+func (*configSDKSession) Wait(context.Context) error { return nil }
 
 func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 	sdkFailure := func(code agent.ErrorCode, reason string, cause error) error {

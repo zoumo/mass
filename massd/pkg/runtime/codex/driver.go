@@ -25,13 +25,12 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/internal/recovery"
 )
 
-type options = runtime.ProcessConfig
+type options struct {
+	runtime.ProcessConfig
+	connect *agentcodex.ConnectOptions
+}
 
 var _ runtime.PendingInteractionDriver = (*Driver)(nil)
-
-func parse(c runtime.Config) (options, error) {
-	return runtime.ParseProcessConfig(c)
-}
 
 // codexReadClient is the read-only subset MASS uses for recovery and reconciliation.
 // The concrete SDK client remains owned by the provider.
@@ -53,28 +52,31 @@ func (f Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	o.Executable, err = o.ResolveExecutable("codex")
-	if err != nil {
-		return nil, err
-	}
-	environment, err := o.ResolveEnvironment()
-	if err != nil {
-		return nil, err
-	}
-	args := o.Args
-	if args == nil {
-		args = []string{"app-server"}
-	}
-	provider := agentcodex.New(agentcodex.Config{
+	config := agentcodex.Config{
 		TracerProvider: f.TracerProvider,
 		MeterProvider:  f.MeterProvider,
-		Stdio: sdk.StdioOptions{
+		Connect:        o.connect,
+		Initialize:     ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass", Version: "2"}},
+	}
+	var environment processenv.Snapshot
+	if o.connect == nil {
+		o.Executable, err = o.ResolveExecutable("codex")
+		if err != nil {
+			return nil, err
+		}
+		environment, err = o.ResolveEnvironment()
+		if err != nil {
+			return nil, err
+		}
+		config.Launch = &agentcodex.LaunchOptions{
 			Executable: o.Executable,
-			Args:       args,
+			Args:       o.Args,
+			Dir:        o.Dir,
+			Listen:     o.Listen,
 			Env:        o.LaunchEnvironment(environment, "codex"),
-			Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass", Version: "2"}},
-		},
-	})
+		}
+	}
+	provider := agentcodex.New(config)
 	driver := newDriver(
 		recovery.Vault{Dir: f.RecoveryDir, Kind: "codex", Owner: name, Executable: o.Executable},
 		o,
@@ -500,17 +502,18 @@ func (d *Driver) PendingInteractions(id string, source events.Source) ([]events.
 }
 
 func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, error) {
+	unsent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
 	d.mu.Lock()
 	s := d.sessions[id]
 	stopped, stopping := d.stopped, d.stopping
 	d.mu.Unlock()
 	switch {
 	case s == nil:
-		return runtime.CancelReceipt{}, runtime.FailedPrecondition("session not found")
+		return unsent, runtime.FailedPrecondition("session not found")
 	case stopped || stopping:
-		return runtime.CancelReceipt{}, runtime.FailedPrecondition("driver unavailable")
+		return unsent, runtime.FailedPrecondition("driver unavailable")
 	case s.closing.Load():
-		return runtime.CancelReceipt{}, runtime.FailedPrecondition("session closing")
+		return unsent, runtime.FailedPrecondition("session closing")
 	}
 	s.cancelOp.Lock()
 	defer s.cancelOp.Unlock()
@@ -522,30 +525,29 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 	work := s.workForCancelLocked()
 	s.controlMu.Unlock()
 	if _, err := d.ordinarySession(id); err != nil {
-		return runtime.CancelReceipt{}, err
+		return unsent, err
 	}
 	if work == "" {
-		return runtime.CancelReceipt{Result: "noActiveWork"}, nil
+		unsent.Result = "noActiveWork"
+		return unsent, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return runtime.CancelReceipt{}, fmt.Errorf("not_sent: interrupt: %w", err)
+		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
 	}
 	receipt, err := s.native.Interrupt(ctx, agent.InterruptOptions{})
+	mapped := agentrelay.MapCancelReceipt(receipt)
 	if err != nil {
-		mapped, notSent := mapCancelError(err)
+		if sent := mapped.Acceptance.Sent; sent != nil && !*sent {
+			return mapped, fmt.Errorf("not_sent: interrupt: %w", agentrelay.MapError(err))
+		}
+		cancelErr := mapCancelError(err)
 		s.controlMu.Lock()
-		if !notSent {
-			if work == "" {
-				work = s.workForCancelLocked()
-			}
-			if work != "" {
-				s.cacheCancelLocked(work, runtime.CancelReceipt{}, mapped)
-			}
+		if s.activeWork == work {
+			s.cacheCancelLocked(work, mapped, cancelErr)
 		}
 		s.controlMu.Unlock()
-		return runtime.CancelReceipt{}, mapped
+		return mapped, cancelErr
 	}
-	mapped := agentrelay.MapCancelReceipt(receipt)
 	s.controlMu.Lock()
 	defer s.controlMu.Unlock()
 	if s.activeWork != work {
@@ -560,16 +562,12 @@ func (d *Driver) Cancel(ctx context.Context, id string) (runtime.CancelReceipt, 
 	return mapped, nil
 }
 
-func mapCancelError(err error) (error, bool) {
-	var call *sdk.CallError
-	if errors.As(err, &call) && call.Dispatch == sdk.NotSent {
-		return fmt.Errorf("not_sent: interrupt: %w", agentrelay.MapError(err)), true
-	}
+func mapCancelError(err error) error {
 	mapped := agentrelay.MapError(err)
 	if agent.CodeOf(err) == agent.ErrorNativeRejected {
-		return fmt.Errorf("native_rejected: interrupt: %w", mapped), false
+		return fmt.Errorf("native_rejected: interrupt: %w", mapped)
 	}
-	return fmt.Errorf("outcome_unknown: interrupt: %w", mapped), false
+	return fmt.Errorf("outcome_unknown: interrupt: %w", mapped)
 }
 
 func (s *session) observeWork(event events.SessionEvent, work string) {

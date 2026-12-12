@@ -91,7 +91,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -132,8 +132,8 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	var tail store.HistoryPage
 	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: page.Next}, &tail))
 	require.Len(t, tail.Events, 1)
-	require.Equal(t, "last:0", tail.Events[0].ItemID)
 	require.Equal(t, "last", tail.Events[0].Replay.NativeRecordID)
+	require.NotEqual(t, page.Events[0].ItemID, tail.Events[0].ItemID)
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()
@@ -209,7 +209,8 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	require.Equal(t, "2026-10-01T01:02:03Z", page.Events[0].Time.Format(time.RFC3339))
 	require.Equal(t, "native_record", page.Events[0].Meta["timeSource"])
 	require.Equal(t, []string{"user.message", "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_result", "agent.tool_result", "agent.tool_result", "agent.tool_result"}, eventKinds(page.Events))
-	require.Equal(t, []string{"first:0", "last:0", "last:1", "absent", "last:3", "null", "empty", "truncated", "no-result", "absent", "null", "empty", "truncated"}, eventItems(page.Events))
+	require.NotEqual(t, page.Events[1].ItemID, page.Events[4].ItemID)
+	require.Equal(t, page.Events[3].ItemID, page.Events[9].ItemID)
 	for _, event := range page.Events[1:9] {
 		require.Equal(t, "last", event.Replay.NativeRecordID)
 	}
@@ -220,7 +221,7 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	for _, e := range page.Events {
 		require.NotEmpty(t, e.Meta["nativeRaw"])
 		if p, ok := e.Payload().(events.ToolResult); ok {
-			results[p.ID] = p
+			results[p.ToolCallID] = p
 		}
 	}
 	require.Nil(t, results["absent"].RawOutput)
@@ -332,7 +333,13 @@ func TestClaudeHistoryFallsBackToRecordAndContentOrdinalWithoutBlockCoordinate(t
 	_, url, cwd, _ := ticket07HTTP(t, "", rows)
 	page := ticket07History(t, url, cwd)
 
-	require.Equal(t, []string{"user-record:0", "user-record:1", "assistant-record:1", "assistant-record:2"}, eventItems(page.Events))
+	require.Len(t, page.Events, 4)
+	seen := map[string]bool{}
+	for _, item := range eventItems(page.Events) {
+		require.NotEmpty(t, item)
+		require.False(t, seen[item])
+		seen[item] = true
+	}
 	for _, event := range page.Events[:2] {
 		require.Equal(t, "user-record", event.Replay.NativeRecordID)
 		require.Empty(t, event.Replay.NativeParentID)

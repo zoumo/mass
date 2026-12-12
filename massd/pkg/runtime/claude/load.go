@@ -149,7 +149,7 @@ func (d *Driver) LoadSession(ctx context.Context, id string, address runtime.Add
 			s.mu.Lock()
 			healthy := s.err == nil && !s.closing
 			s.mu.Unlock()
-			if !bound || !healthy || native.Err() != nil {
+			if !bound || !healthy || agentrelay.SessionEnded(ctx, native) {
 				return errors.New("resumed binding became unsettled")
 			}
 			return d.sendLoadControl(ctx, h, id, "native_completed", resumed)

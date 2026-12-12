@@ -29,7 +29,7 @@ func TestMigrateMetaStoreEntrypoint(t *testing.T) {
 	s.call("session.archive", workflowParams{Session: ref}, nil)
 	resumeScenario, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	resumeScenario = fixture.ReplaceWorkspace(t, resumeScenario, work)
-	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": resumeScenario}}
+	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": resumeScenario}}}
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &spec}, nil)
 	var savedRuntime resource.Runtime
 	s.call("runtime.stop", workflowParams{Name: "agent"}, &savedRuntime)

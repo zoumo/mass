@@ -74,11 +74,16 @@ func ValidatePayload(payload any) error {
 			Message: "event payload is not part of the SDK union",
 		}
 	}
+	var itemID string
+	switch live.(type) {
+	case UserMessage, AgentMessage, AgentThinking, MessageChunk, ThinkingChunk, ToolCall, ToolResult, ToolChunk:
+		itemID = "validation"
+	}
 	return agent.Event{
 		EventID:   "00000000-0000-4000-8000-000000000000",
 		SessionID: "validation",
 		Time:      time.Unix(1, 0).UTC(),
-		ItemID:    "validation",
+		ItemID:    itemID,
 		Payload:   live,
 	}.Validate()
 }

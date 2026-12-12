@@ -50,7 +50,7 @@ func (s *entrypointSuite) TestTicket05CloseResumeAndRestart() {
 
 	probe := filepath.Join(s.data, "must-not-activate")
 	require.NoError(t, os.WriteFile(probe, []byte("#!/bin/sh\n: > \"$0.called\"\nexit 79\n"), 0o700))
-	runtimeAfterClose.Spec.Config["executable"] = probe
+	runtimeAfterClose.Spec.Config["launch"].(map[string]any)["executable"] = probe
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &runtimeAfterClose.Spec}, nil)
 
 	history := s.history(ref)

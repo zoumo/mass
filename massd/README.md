@@ -48,19 +48,31 @@ Use the [Go client](pkg/client/README.md) to answer a current interaction. The [
 
 ### Configure Runtime and Session defaults
 
-Use `massctl runtime create --help` and `massctl runtime update --help` for supported input flags. A `--config-file` contains `RuntimeConfig` itself. See [process configuration](pkg/runtime/process_config.go) for accepted keys. A complete configuration supplied to `runtime update` replaces the old configuration. Coordinate concurrent edits to the same Runtime. Updates leave the current native process running.
+An empty `RuntimeConfig` launches the selected CLI on the daemon host. Codex defaults to `app-server` over stdio. Both Codex and Claude accept a `launch` object with an absolute `executable`, optional absolute `dir`, `args`, `env` and `envFrom`. Omit `executable` to search the daemon's `PATH`. `--executable` selects launch mode and preserves other launch fields.
+
+Codex can also launch a listener or connect to an existing server. Use one mode per configuration. A listener accepts an absolute Unix socket URL or a loopback IP with a port and no path. Set `listen` directly and omit transport flags from `args`. Connections accept Unix sockets, loopback WS and verified WSS. Omit user information, queries and fragments. Stopping a connected Runtime closes its connection and leaves the external server running. Session paths refer to the Agent host.
+
+```sh
+massctl runtime create local --type codex --config-json '{"launch":{"listen":"unix:///tmp/mass-local.sock"}}'
+massctl runtime create shared --type codex --config-json '{"connect":{"url":"ws://127.0.0.1:8765"}}'
+massctl runtime update shared --type claude --config-json '{}'
+```
+
+`--config-file` and `--config-json` replace the complete configuration. Changes to type, mode or address take effect on the next start. The current run keeps its original snapshot. Coordinate concurrent edits to the same Runtime.
 
 Set `env` to an array of entries. Each entry has a `name` and exactly one of `value` or `valueFrom`. Use `value` for ordinary settings, including empty strings. Use `valueFrom.fileKeyRef` for a credential or `envFrom` to import an entire file.
 
 ```json
 {
-  "env": [
-    {"name": "OPENAI_BASE_URL", "value": "https://models.example.com/v1"},
-    {"name": "OPENAI_API_KEY", "valueFrom": {"fileKeyRef": {"path": "/run/secrets/agent.env", "key": "API_KEY"}}}
-  ],
-  "envFrom": [
-    {"fileRef": {"path": "/etc/mass/agent.env"}}
-  ]
+  "launch": {
+    "env": [
+      {"name": "OPENAI_BASE_URL", "value": "https://models.example.com/v1"},
+      {"name": "OPENAI_API_KEY", "valueFrom": {"fileKeyRef": {"path": "/run/secrets/agent.env", "key": "API_KEY"}}}
+    ],
+    "envFrom": [
+      {"fileRef": {"path": "/etc/mass/agent.env"}}
+    ]
+  }
 }
 ```
 

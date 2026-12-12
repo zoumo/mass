@@ -11,8 +11,8 @@ sources:
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-11T13:30:00+08:00"
+  by: "codex/gpt-6"
+  at: "2026-12-13T04:36:00+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -106,7 +106,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 | `session.prompt` | `{session: SessionRef, input: SessionInput}` | InputReceipt |
 | `session.answer` | `{session: SessionRef, interaction: InteractionRef, answer: InteractionAnswer}` | InteractionReceipt |
 | `session.setConfig` | `{session: SessionRef, change: ConfigChange}` | ConfigUpdated |
-| `session.cancel` | `{session: SessionRef}` | CancelReceipt |
+| `session.cancel` | `{session: SessionRef}` | 成功返回 CancelReceipt，业务失败在 `error.data.receipt` 保留控制目标和 `acceptance`。仅 `sent: false` 证明未发送，缺失的证据表示未知。控制确认不代表工作结束。 |
 | `session.history` | `{session: SessionRef, query?: HistoryQuery}` | HistoryPage |
 | `session.load` | `{input: SessionLoad}` | SessionLoadAccepted |
 | `session.cancelLoad` | `{session: SessionRef, loadId: string}` | HistoryLoadStatus |

@@ -19,9 +19,9 @@ func TestRuntimeCanStartAfterReplacingPersistedLegacyEnvironment(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	_, err = st.Meta.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": "/agent", "env": map[string]any{"SETTING": "legacy"},
-		}},
+		}}},
 		Status: resource.RuntimeStatus{State: "stopped"},
 	})
 	require.NoError(t, err)
@@ -35,9 +35,9 @@ func TestRuntimeCanStartAfterReplacingPersistedLegacyEnvironment(t *testing.T) {
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.ErrorIs(t, err, runtime.ErrInvalidArgument)
 	require.ErrorIs(t, err, runtime.ErrResourcesReleased)
-	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 		"executable": "/agent", "env": []any{map[string]any{"name": "SETTING", "value": "updated"}},
-	}})
+	}}})
 	require.NoError(t, err)
 	started, err := svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)

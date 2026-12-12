@@ -70,11 +70,11 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "itemId": "tool_1",
+      "itemId": "item_1",
       "type": "agent.tool_call",
       "time": "2026-10-16T10:00:05Z",
       "payload": {
-        "id": "tool_1",
+        "toolCallId": "tool_1",
         "kind": "read",
         "toolName": "Read",
         "provider": "agent",
@@ -90,11 +90,11 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "itemId": "tool_1",
+      "itemId": "item_1",
       "type": "agent.tool_result",
       "time": "2026-10-16T10:00:07Z",
       "payload": {
-        "id": "tool_1",
+        "toolCallId": "tool_1",
         "kind": "read",
         "toolName": "Read",
         "provider": "agent",
@@ -120,7 +120,7 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "itemId": "msg_1",
+      "itemId": "chunk_msg_1",
       "type": "agent.message_chunk",
       "time": "2026-10-16T10:00:09Z",
       "payload": {
@@ -138,7 +138,7 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "itemId": "thought_1",
+      "itemId": "chunk_thought_1",
       "type": "agent.thinking_chunk",
       "time": "2026-10-16T10:00:03Z",
       "payload": {
@@ -156,11 +156,11 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "itemId": "tool_1",
+      "itemId": "chunk_tool_1",
       "type": "agent.tool_call_chunk",
       "time": "2026-10-16T10:00:06Z",
       "payload": {
-        "id": "tool_1",
+        "toolCallId": "tool_1",
         "content": [
           {
             "type": "text",

@@ -85,10 +85,10 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 			if phase == "recovery-save" {
 				require.NoError(t, os.WriteFile(recoveryDir, []byte("blocks recovery directory creation"), 0o600))
 			}
-			created, err := (Factory{RecoveryDir: recoveryDir}).New("agent", runtime.Config{
+			created, err := (Factory{RecoveryDir: recoveryDir}).New("agent", runtime.Config{"launch": map[string]any{
 				"executable": filepath.Join(cwd, "unused-synthetic-peer"),
 				"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
-			})
+			}})
 			require.NoError(t, err)
 			driver := created.(*Driver)
 			// The controlled SDK session owns no process or goroutine. Always

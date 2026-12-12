@@ -83,7 +83,8 @@ func (s *entrypointSuite) TestArchiveWhileRunning() {
 			return false
 		}
 		return slices.ContainsFunc(page.Events, func(e events.SessionEvent) bool {
-			return e.ItemID == finalItem && e.Type() == "agent.message"
+			message, ok := e.Payload().(events.AgentMessage)
+			return ok && message.MessageID == finalItem
 		})
 	}, 2*time.Second, 10*time.Millisecond, "the original work delivered its final event while archived")
 

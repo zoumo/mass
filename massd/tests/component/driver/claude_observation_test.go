@@ -57,11 +57,11 @@ func TestClaudeLiveBlockStateCapacityFailsClosed(t *testing.T) {
 	requireClaudeObservationFailure(t, sub, "live_block_capacity", func(event events.SessionEvent) {
 		switch payload := event.Payload().(type) {
 		case events.AgentMessage:
-			if event.ItemID == "msg-capacity:0" {
+			if payload.MessageID == "msg-capacity:0" {
 				full++
 			}
 		case events.MessageChunk:
-			if event.ItemID == "msg-capacity:0" {
+			if payload.MessageID == "msg-capacity:0" {
 				for _, block := range payload.Content {
 					if block.Text != nil && block.Text.Text == "reopened" {
 						reopened = true
@@ -87,7 +87,7 @@ func TestClaudeLiveLaneStateCapacityFailsClosed(t *testing.T) {
 	requireClaudeObservationFailure(t, sub, "live_block_lane_capacity")
 }
 
-func TestClaudeLiveAssistantFramesSuppressConflictingCompletedContent(t *testing.T) {
+func TestClaudeLiveAssistantFramesReviseCompletedContent(t *testing.T) {
 	const sessionID = "frame-capacity-session"
 	frames := fixture.ClaudePromptFrames(sessionID)
 	frames = fixture.AppendServerFrame(frames, map[string]any{
@@ -131,20 +131,27 @@ func TestClaudeLiveAssistantFramesSuppressConflictingCompletedContent(t *testing
 	duplicateSurvived := false
 	fullCount := 0
 	duplicateFull := false
+	var first events.SessionEvent
 	observe := func(event events.SessionEvent) {
 		switch payload := event.Payload().(type) {
 		case events.AgentMessage:
-			if event.ItemID != "msg-frame:0" {
+			if payload.MessageID != "msg-frame:0" {
 				return
 			}
 			fullCount++
+			if fullCount == 1 {
+				first = event
+			} else {
+				require.Equal(t, first.ItemID, event.ItemID)
+				require.NotEqual(t, first.EventID, event.EventID)
+			}
 			for _, block := range payload.Content {
 				if block.Text != nil && block.Text.Text == "duplicate-full" {
 					duplicateFull = true
 				}
 			}
 		case events.MessageChunk:
-			if event.ItemID != "msg-frame:1" {
+			if payload.MessageID != "msg-frame:1" {
 				return
 			}
 			for _, block := range payload.Content {
@@ -176,11 +183,11 @@ func TestClaudeLiveAssistantFramesSuppressConflictingCompletedContent(t *testing
 			break
 		}
 	}
-	require.Equal(t, 1, diagnostics)
+	require.Zero(t, diagnostics)
 	require.Equal(t, 1, forwardingGaps)
-	require.True(t, duplicateSurvived, "a duplicate frame must stay suppressed at capacity without terminating observation")
-	require.Equal(t, 1, fullCount, "a duplicate frame must not emit a second full")
-	require.False(t, duplicateFull, "the duplicate full content must be ignored")
+	require.True(t, duplicateSurvived, "observation continues after a revision")
+	require.Equal(t, 2, fullCount)
+	require.True(t, duplicateFull)
 }
 
 func TestClaudeLiveToolBlockIdentityConflictFailsClosed(t *testing.T) {
@@ -219,7 +226,7 @@ func runClaudeDriverScenario(t *testing.T, name string, frames []any) claudeDriv
 		}
 	}
 	path, work := fixture.WriteNativeScenario(t, scenario)
-	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New(name, runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled})
+	driver, err := (claude.Factory{RecoveryDir: t.TempDir()}).New(name, runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}})
 	require.NoError(t, err)
 	stream, err := driver.Events()
 	require.NoError(t, err)

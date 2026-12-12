@@ -43,6 +43,11 @@ func MessageItemID(kind, responseID string) string {
 func NativeScenario(t *testing.T, kind, mode string) (string, string) {
 	t.Helper()
 	data := ReadScenario(t, kind+"-"+mode+".json")
+	if kind == "claude" && mode == "lifecycle-resume" {
+		for _, prefix := range []string{`"msg-`, `"tool-`, `"value-`, `"delta-only"`} {
+			data = bytes.ReplaceAll(data, []byte(prefix), []byte(`"resumed-`+prefix[1:]))
+		}
+	}
 	var scenario map[string]any
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()

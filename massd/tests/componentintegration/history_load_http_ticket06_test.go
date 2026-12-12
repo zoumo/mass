@@ -50,7 +50,7 @@ func TestTicket06CLILoadRPCHistoryAndFutureEvents(t *testing.T) {
 	var tail store.HistoryPage
 	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: page.Next}, &tail))
 	require.Len(t, tail.Events, 1)
-	require.Equal(t, "last", tail.Events[0].ItemID)
+	require.Equal(t, "last", tail.Events[0].Replay.NativeRecordID)
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()

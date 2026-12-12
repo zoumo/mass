@@ -123,7 +123,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	source := boundary.Driver.Sources[binding.SessionID]
 	boundary.Driver.Mu.Unlock()
 	base := events.EventBase{
-		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "original-approval-item",
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
 		Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
 	}
 	request, err := events.NewEvent(base, events.InteractionRequested{
@@ -206,22 +206,31 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	stream, closeStream = open("/chat/live")
 	defer closeStream()
 	base.EventID = uuid.NewString()
+	base.ItemID = uuid.NewString()
 	marker, err := events.NewEvent(base, events.MessageChunk{
 		MessageID: "marker", Content: []events.ContentBlock{events.Text("after settlement")},
 	}, source)
 	require.NoError(t, err)
 	require.NoError(t, boundary.Driver.Pipe.Send(t.Context(), marker))
 	require.Contains(t, string(read(stream).Event), marker.EventID)
-	require.Contains(t, string(read(preview).Event), marker.EventID)
+	previewEvent := string(read(preview).Event)
+	require.Contains(t, previewEvent, marker.EventID)
+	require.Contains(t, previewEvent, `"messageId":"marker"`)
 	closePreview()
 
 	historyBase := base
 	historyBase.EventID = uuid.NewString()
+	historyBase.ItemID = uuid.NewString()
 	persisted, err := events.NewEvent(historyBase, events.AgentMessage(events.MessagePayload{
 		MessageID: "stored-message", Content: []events.ContentBlock{events.Text("stored history")},
 	}), events.Source{})
 	require.NoError(t, err)
 	boundary.AppendHistory(t, binding.SessionID, []events.SessionEvent{persisted})
+	historyfixture.AwaitHistory(t, persisted.EventID, func(page *massstore.HistoryPage) error {
+		var readErr error
+		*page, readErr = boundary.Svc.ListHistoryEvents(resource.SessionRef{SessionID: binding.SessionID}, massstore.HistoryQuery{Limit: 1})
+		return readErr
+	})
 	code, body = corefixture.Request(t, http.MethodGet, process.Endpoint, path+"/chat/history", "", nil)
 	require.Equal(t, http.StatusOK, code, string(body))
 	var history massstore.HistoryPage
@@ -240,6 +249,7 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	_, err = db.ExecContext(t.Context(), `UPDATE session_bindings SET body=json_set(body,'$.sessionUid','replacement-uid') WHERE id=?`, binding.ID)
 	require.NoError(t, err)
 	base.EventID = uuid.NewString()
+	base.ItemID = ""
 	next := request.Payload().(events.InteractionRequested)
 	next.Interaction = "after-binding-change"
 	lateRequest, err := events.NewEvent(base, next, source)
@@ -322,7 +332,9 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 		var payload events.Payload = events.MessageChunk{
 			MessageID: id, Content: []events.ContentBlock{events.Text("during startup")},
 		}
+		itemID := uuid.NewString()
 		if scenario.pending {
+			itemID = ""
 			payload = events.InteractionRequested{
 				Interaction: events.InteractionRef(id), Request: events.InteractionRequest{
 					Kind: events.InteractionPermission,
@@ -333,7 +345,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 			}
 		}
 		event, err := events.NewEvent(events.EventBase{
-			EventID: eventID, ItemID: id, Time: time.Now().UTC(),
+			EventID: eventID, ItemID: itemID, Time: time.Now().UTC(),
 			Namespace: binding.Namespace, SessionName: binding.Name, SessionID: binding.SessionID,
 		}, payload, source)
 		require.NoError(t, err)
@@ -457,6 +469,7 @@ func checkSessionChatStartup(t *testing.T, scenario sessionChatStartupScenario) 
 	}
 	markerBase := want[0].EventBase
 	markerBase.EventID = uuid.NewString()
+	markerBase.ItemID = uuid.NewString()
 	marker, err := events.NewEvent(markerBase, events.MessageChunk{
 		MessageID: "marker", Content: []events.ContentBlock{events.Text("after startup")},
 	}, source)

@@ -50,10 +50,10 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 			svc, _, _ := setupWithCodexObservation(t, approveFixtureToolCall, observation)
 			// The executable is still strictly synthetic. Only launch configuration
 			// uses the real-runtime shape: scenario is not a required config field.
-			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
+			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{
 				"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{strings.ToUpper(kind) + "_MOCK_SCENARIO": path}),
 				"contextSampling": runtime.ContextSamplingDisabled,
-			}}})
+			}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -164,7 +164,7 @@ func openNative(t *testing.T, svc *service.Service, kind, mode, name string) res
 	if kind == "claude" {
 		bin = claudeMock
 	}
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), name)
 	require.NoError(t, err)
@@ -294,7 +294,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 							require.Equal(t, []events.ContentBlock{events.Text("reason one")}, p.Content)
 							require.Equal(t, e.ItemID, p.MessageID)
 						case events.ToolResult:
-							switch p.ID {
+							switch p.ToolCallID {
 							case "value-0":
 								require.Nil(t, p.RawOutput)
 								require.Nil(t, p.Content)
@@ -321,7 +321,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 								require.Len(t, output, 1)
 								require.Equal(t, json.Number("9007199254740993"), output[0].Value.Large)
 							}
-							if p.ID != "tool-1" || mode != "question" {
+							if p.ToolCallID != "tool-1" || mode != "question" {
 								require.Equal(t, "failed", p.Status, "approval does not make execution successful")
 							}
 						}
@@ -362,7 +362,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 		assert.NoError(t, missing.Shutdown(fixture.Context(t)))
 		assert.NoError(t, missingStore.Close())
 	})
-	_, err = missing.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "missing"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}})
+	_, err = missing.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "missing"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}}}})
 	require.NoError(t, err)
 	_, err = missing.StartRuntime(fixture.Context(t), "missing")
 	require.NoError(t, err)
@@ -442,6 +442,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 	_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 
+	chunkItems := map[string]bool{}
 	chunks := map[string][]messageObservation{}
 	full := map[string]messageObservation{}
 	fullCount := map[string]int{}
@@ -469,10 +470,16 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 
 		case events.ThinkingChunk:
 			workObserved = true
-			chunks[e.ItemID] = append(chunks[e.ItemID], observedMessage(t, e, p.Content, p.MessageID))
+			require.NotEmpty(t, e.ItemID)
+			require.False(t, chunkItems[e.ItemID])
+			chunkItems[e.ItemID] = true
+			chunks[p.MessageID] = append(chunks[p.MessageID], observedMessage(t, e, p.Content, p.MessageID))
 		case events.MessageChunk:
 			workObserved = true
-			chunks[e.ItemID] = append(chunks[e.ItemID], observedMessage(t, e, p.Content, p.MessageID))
+			require.NotEmpty(t, e.ItemID)
+			require.False(t, chunkItems[e.ItemID])
+			chunkItems[e.ItemID] = true
+			chunks[p.MessageID] = append(chunks[p.MessageID], observedMessage(t, e, p.Content, p.MessageID))
 		case events.AgentThinking:
 			workObserved = true
 			full[e.ItemID] = observedMessage(t, e, p.Content, p.MessageID)
@@ -483,10 +490,10 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 			fullCount[e.ItemID]++
 		case events.ToolCall:
 			workObserved = true
-			tools[e.ItemID] = append(tools[e.ItemID], e.EventID)
+			tools[p.ToolCallID] = append(tools[p.ToolCallID], e.EventID)
 		case events.ToolResult:
 			workObserved = true
-			tools[e.ItemID] = append(tools[e.ItemID], e.EventID)
+			tools[p.ToolCallID] = append(tools[p.ToolCallID], e.EventID)
 		case events.StateUpdate:
 			if workObserved && p.State != nil && *p.State == events.Idle {
 				goto observed
@@ -613,9 +620,9 @@ observed:
 			persisted[e.ItemID] = events.MessagePayload(p)
 			persistedCount[e.ItemID]++
 		case events.ToolCall:
-			persistedTools[e.ItemID]++
+			persistedTools[p.ToolCallID]++
 		case events.ToolResult:
-			persistedTools[e.ItemID]++
+			persistedTools[p.ToolCallID]++
 		default:
 			t.Fatalf("unexpected persisted event %s for item %q", e.Type(), e.ItemID)
 		}

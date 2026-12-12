@@ -229,8 +229,9 @@ type InteractionReceipt struct {
 	Evidence    Acceptance `json:"evidence"`
 }
 type CancelReceipt struct {
-	Target string `json:"target,omitempty"`
-	Result string `json:"result"`
+	Acceptance Acceptance `json:"acceptance"`
+	Target     string     `json:"target,omitempty"`
+	Result     string     `json:"result,omitempty"`
 }
 type Driver interface {
 	Events() (events.Stream, error)

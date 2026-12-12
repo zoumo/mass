@@ -21,10 +21,10 @@ func (s *entrypointSuite) TestSessionToolsAcrossDaemonRestart() {
 		Metadata: resource.Metadata{Name: "agent"},
 		Spec: resource.RuntimeSpec{
 			Type: "codex",
-			Config: runtime.Config{
+			Config: runtime.Config{"launch": map[string]any{
 				"executable": peer.Executable,
 				"env":        testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": peer.Listener.Addr().String()}),
-			},
+			}},
 			Tools: &runtime.ToolOptions{Elicitation: new(true), RestrictLocal: new(false)},
 		},
 	}

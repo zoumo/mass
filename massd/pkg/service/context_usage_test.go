@@ -141,7 +141,6 @@ func (d *contextUsageDriver) send(t *testing.T, ref resource.SessionRef, payload
 	t.Helper()
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     newUUID(t),
-		ItemID:      newUUID(t),
 		Namespace:   "one",
 		SessionName: "demo",
 		SessionID:   ref.SessionID,
@@ -225,9 +224,13 @@ func shutdownContextUsage(t *testing.T, svc *service.Service, strict bool) {
 
 func contextEvent(t *testing.T, payload events.Payload, source events.Source, replay *events.ReplaySource) events.SessionEvent {
 	t.Helper()
+	var itemID string
+	if _, ok := payload.(events.UserMessage); ok {
+		itemID = newUUID(t)
+	}
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     newUUID(t),
-		ItemID:      newUUID(t),
+		ItemID:      itemID,
 		Namespace:   "one",
 		SessionName: "demo",
 		SessionID:   contextUsageSessionID,

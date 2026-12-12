@@ -10,9 +10,27 @@ alias InteractionRef = string;
 /** 开放的类型名称；具体 Registry 决定已实现哪些类型。 */
 alias RuntimeType = string;
 
-/** 类型专属配置；动态字段由 Registry 校验，秘密只保存引用。
- * unknown 明确允许动态值，不是待决占位。 */
-alias RuntimeConfig = Record<unknown>;
+model RuntimeLaunch {
+  executable?: AgentSDK.NonEmptyString;
+  args?: string[];
+  dir?: AgentSDK.NonEmptyString;
+  env?: AgentSDK.MCPNamedValue[];
+  envFrom?: AgentSDK.MCPImportSource[];
+  listen?: AgentSDK.NonEmptyString;
+  scenario?: string;
+  contextSampling?: "disabled";
+}
+
+union RuntimeConfig {
+  local: {
+    launch?: RuntimeLaunch,
+  },
+  external: {
+    connect: {
+      url: AgentSDK.NonEmptyString,
+    },
+  },
+}
 
 /** 由对应交互约定的动态回答值；可为标量、数组、对象或 null。
  * unknown 是有意开放，接收方仍须按原交互校验。 */
