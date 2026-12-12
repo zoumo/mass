@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -22,7 +23,7 @@ import (
 )
 
 type typedWorkDriver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu             sync.Mutex
 	promptCalls    int
@@ -40,24 +41,24 @@ type typedWorkDriver struct {
 	promptFinished chan struct{}
 }
 
-func (d *typedWorkDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *typedWorkDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*typedWorkDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (*typedWorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{
+func (*typedWorkDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{
 		SessionID:    "typed/work ?#",
 		Capabilities: agent.Capabilities{},
 		Source:       events.NewSource(),
 	}, nil
 }
 
-func (*typedWorkDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected resume")
+func (*typedWorkDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*typedWorkDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*typedWorkDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return nil
 }
 func (*typedWorkDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
@@ -165,8 +166,8 @@ func (d *typedWorkDriver) promptChannels() (<-chan struct{}, chan struct{}, <-ch
 type typedWorkFactory struct{ driver *typedWorkDriver }
 
 func (typedWorkFactory) Validate(runtime.Config) error { return nil }
-func (f typedWorkFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f typedWorkFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 type typedWorkFixture struct {
@@ -180,11 +181,11 @@ func newTypedWorkFixture(t *testing.T) *typedWorkFixture {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	driver := &typedWorkDriver{
-		pipe:          events.NewEventPipe(32),
+		pipe:          runtimefixture.NewOutputs(32),
 		cancelReceipt: runtime.CancelReceipt{Result: "noActiveWork"},
 	}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": typedWorkFactory{driver: driver},
 		}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -417,4 +418,11 @@ func TestClientConnectionCloseLeavesPromptOwnedByService(t *testing.T) {
 	}
 	prompts, _, _, _ := fixture.driver.state()
 	require.Equal(t, 1, prompts)
+}
+
+func (d *typedWorkDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

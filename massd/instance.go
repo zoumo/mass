@@ -79,10 +79,10 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 		policy = autoApprovePrototypePermissions
 	}
 	traces, metrics := opts.Transport.TracerProvider, opts.Transport.MeterProvider
-	recoveryDir := filepath.Join(dataDir, "private")
-	registry := runtime.NewRegistry(map[string]runtime.Factory{
-		"codex":  codex.Factory{RecoveryDir: recoveryDir, TracerProvider: traces, MeterProvider: metrics},
-		"claude": claude.Factory{RecoveryDir: recoveryDir, TracerProvider: traces, MeterProvider: metrics},
+
+	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"codex":  codex.Factory{TracerProvider: traces, MeterProvider: metrics},
+		"claude": claude.Factory{TracerProvider: traces, MeterProvider: metrics},
 	})
 	svc := service.NewWithOptions(meta, history, registry, service.Options{
 		InteractionPolicy:  policy,

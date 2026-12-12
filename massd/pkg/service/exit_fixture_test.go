@@ -14,7 +14,6 @@ import (
 )
 
 type exitFixtureDriver struct {
-	runtime.Driver
 	closes atomic.Int32
 }
 
@@ -25,8 +24,10 @@ func (d *exitFixtureDriver) CloseSession(context.Context, string) error {
 
 type pendingSession struct {
 	runtime.Session
-	driver runtime.Driver
-	id     string
+	driver interface {
+		CloseSession(context.Context, string) error
+	}
+	id string
 }
 
 func (session pendingSession) Wait(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
@@ -34,13 +35,19 @@ func (session pendingSession) Close(ctx context.Context) error {
 	return session.driver.CloseSession(ctx, session.id)
 }
 
-func pendingBinding(driver runtime.Driver, id string) *sessionBinding {
+func pendingBinding(driver interface {
+	CloseSession(context.Context, string) error
+}, id string,
+) *sessionBinding {
 	done := make(chan struct{})
 	close(done)
 	return &sessionBinding{Session: pendingSession{driver: driver, id: id}, readerDone: done}
 }
 
-func exitFixture(t *testing.T, d runtime.Driver) (*Service, *runBinding, *lane, runtime.SessionInfo) {
+func exitFixture(t *testing.T, d interface {
+	CloseSession(context.Context, string) error
+},
+) (*Service, *runBinding, *lane, runtime.SessionInfo) {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)

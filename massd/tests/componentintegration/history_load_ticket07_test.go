@@ -35,7 +35,7 @@ type ticket07Setup struct {
 	path, config       string
 	env                map[string]string
 	history            func(service.EventStore) service.EventStore
-	factory            func(runtime.Factory) runtime.Factory
+	factory            func(runtime.CoreFactory) runtime.CoreFactory
 	allowShutdownError bool
 	fileStoreDir       string
 }
@@ -83,12 +83,12 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 	if setup.history != nil {
 		history = setup.history(history)
 	}
-	var factory runtime.Factory = claude.Factory{RecoveryDir: t.TempDir()}
+	var factory runtime.CoreFactory = claude.Factory{}
 	if setup.factory != nil {
 		factory = setup.factory(factory)
 	}
 	svc := service.NewWithOptions(
-		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
+		meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}}})
@@ -635,39 +635,47 @@ func (g *ticket07Gate) wait(ctx context.Context) error {
 }
 
 type ticket07Factory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	streamGate *ticket07Gate
 	finished   chan error
 }
 
-func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
-	d, err := f.Factory.New(name, c)
+func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Core, error) {
+	d, err := f.CoreFactory.New(name, c)
 	if err != nil {
 		return nil, err
 	}
-	return &ticket07Driver{Driver: d, gate: f.streamGate, finished: f.finished}, nil
+	return &ticket07Core{Core: d, gate: f.streamGate, finished: f.finished}, nil
 }
 
-type ticket07Driver struct {
-	runtime.Driver
+type ticket07Core struct {
+	runtime.Core
 	gate     *ticket07Gate
 	finished chan error
 }
 
-func (d *ticket07Driver) Events() (events.Stream, error) {
-	s, err := d.Driver.Events()
-	if err != nil {
-		return nil, err
-	}
-	return &ticket07Stream{Stream: s, gate: d.gate}, nil
+func (d *ticket07Core) NewSession(address runtime.Address) runtime.Session {
+	return &ticket07Session{d.Core.NewSession(address), d}
 }
 
-func (d *ticket07Driver) LoadSession(ctx context.Context, id string, a runtime.Address, spec runtime.SessionSpec, load string) error {
-	err := d.Driver.LoadSession(ctx, id, a, spec, load)
+type ticket07Session struct {
+	runtime.Session
+	owner *ticket07Core
+}
+
+func (session *ticket07Session) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return &ticket07Stream{Stream: stream, gate: d.gate}
+}
+
+func (session *ticket07Session) Open(ctx context.Context, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	d := session.owner
+	info, err := session.Session.Open(ctx, request)
 	if d.finished != nil {
 		d.finished <- err
 	}
-	return err
+	return info, err
 }
 
 type ticket07Stream struct {
@@ -719,7 +727,9 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 			var path string
 			_, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(80), func(s *ticket07Setup) {
 				path = s.path
-				s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, streamGate: gate} }
+				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+					return ticket07Factory{CoreFactory: f, streamGate: gate}
+				}
 			})
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
@@ -780,7 +790,9 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate}
 		}
-		s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, finished: finished} }
+		s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+			return ticket07Factory{CoreFactory: f, finished: finished}
+		}
 	})
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
@@ -821,7 +833,9 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			_, url, cwd, evidence := ticket07HTTP(t, mode, fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				s.env["LOAD_GATE"] = gate
 				s.allowShutdownError = mode == "startup"
-				s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, finished: finished} }
+				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+					return ticket07Factory{CoreFactory: f, finished: finished}
+				}
 			})
 			a, ref := ticket07Load(t, url, cwd)
 			require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(gate, "ready")); return err == nil }, 5*time.Second, time.Millisecond)
@@ -896,10 +910,3 @@ func TestTicket07ClaudeOverload205CancellationSettlesAndPeerSurvives(t *testing.
 		return c.History(fixture.Context(t), href, store.HistoryQuery{}, &p) == nil && len(p.Events) > 0
 	}, 5*time.Second, time.Millisecond)
 }
-
-func (s *ticket07Stream) BindStream(namespace, name string) events.Stream {
-	child := *s
-	child.Stream = s.Stream.(*events.EventPipe).BindStream(namespace, name)
-	return &child
-}
-func (s *ticket07Stream) End(err error) { s.Stream.(*events.EventPipe).End(err) }

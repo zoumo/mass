@@ -34,9 +34,10 @@ func (s *Service) bindOpening(ctx context.Context, run *runBinding, op *opening)
 	return binding
 }
 
-func (binding *sessionBinding) exited() bool {
-	owner, ok := binding.Session.(interface{ Exited() bool })
-	return ok && owner.Exited()
+func (binding *sessionBinding) exited(ctx context.Context) bool {
+	binding.releaseMu.Lock()
+	defer binding.releaseMu.Unlock()
+	return binding.process != nil && runtime.ProcessExitedUnexpectedly(ctx, binding.process)
 }
 
 func (binding *sessionBinding) terminal(ctx context.Context) bool {
@@ -91,7 +92,7 @@ func (s *Service) streamEnded(ctx context.Context, run *runBinding, binding *ses
 	s.telemetry.recordEventFailure(ctx, "session_stream")
 	if errors.Is(cause, io.EOF) {
 		cause = unknownOutcome("session_stream_unexpected_eof", "Session event stream ended unexpectedly")
-	} else {
+	} else if _, observation := errors.AsType[*runtime.ObservationError](cause); !observation {
 		binding.streamErr = cause
 	}
 	s.mu.Lock()

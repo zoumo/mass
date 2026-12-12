@@ -714,7 +714,6 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			}
 			s.mu.Unlock()
 			go s.process(context.WithoutCancel(ctx), run, l)
-			s.watchObservation(context.WithoutCancel(ctx), run, l, native)
 			s.watchSession(context.WithoutCancel(ctx), run, l, native.SessionID, native.Source)
 			if abandoned {
 				cleanup := s.settleAbandoned(context.WithoutCancel(owner), run, l)
@@ -951,9 +950,6 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			s.mu.Unlock()
 		}
 		if started != nil {
-			if loader, ok := binding.Session.(interface{ BindLoad(events.Source) }); ok {
-				loader.BindLoad(started.Source)
-			}
 			s.watchSession(ctx, run, l, started.SessionID, started.Source)
 		}
 		if marker := e.Control; marker != nil && marker.Phase == "native_completed" && l.load != nil && marker.LoadID == l.load.id && marker.Validate() == nil {

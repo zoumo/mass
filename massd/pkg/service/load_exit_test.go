@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -29,7 +30,7 @@ func (h *waitForLoadExitPublication) Handle(events.SessionEvent) error {
 func (*waitForLoadExitPublication) Required() bool { return true }
 func (*waitForLoadExitPublication) Close() error   { return nil }
 
-func (d *loadExitDriver) LoadSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *loadExitDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.native.Source}
 	err := d.pipe.SendLoadControl(ctx, events.LoadControl{
 		StreamRoute:    route,
@@ -44,15 +45,7 @@ func (d *loadExitDriver) LoadSession(ctx context.Context, id string, address run
 	return ctx.Err()
 }
 
-func (d *loadExitDriver) CancelHistoryLoad(ctx context.Context, id, loadID string) error {
-	_, err := d.CancelHistoryLoadWithExit(ctx, id, loadID)
-	return err
-}
-
-func (d *loadExitDriver) CancelHistoryLoadWithExit(ctx context.Context, id, _ string) (bool, error) {
-	return runtime.CloseBoundSessionWithExit(ctx, d, id, d.native.Source)
-}
-
+func (d *loadExitDriver) ReplaySource() events.Source { return d.native.Source }
 func startLoadWithPausedExitWatcher(t *testing.T, ctx context.Context, svc *Service, d *loadExitDriver) resource.SessionLoadAccepted {
 	t.Helper()
 	accepted, err := svc.LoadSession(ctx, resource.SessionLoad{
@@ -72,8 +65,8 @@ func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 	const id = "thread-original"
 	releaseErr := errors.New("load process release incomplete")
 	driver := &loadExitDriver{&failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -122,8 +115,8 @@ func TestStopRuntimeRetainsLoadExitPublicationFailure(t *testing.T) {
 func TestHistoryLoadExitRecordedByCleanupStillAllowsWatcherSettlement(t *testing.T) {
 	const id = "thread-original"
 	driver := &loadExitDriver{&failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -156,16 +149,16 @@ type lateLoadExitDriver struct {
 	watcherFound      chan bool
 }
 
-func (d *lateLoadExitDriver) LoadSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
+func (d *lateLoadExitDriver) Replay(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, loadID string) error {
 	if !d.exitBeforeStarted {
-		return d.loadExitDriver.LoadSession(ctx, id, address, spec, loadID)
+		return d.loadExitDriver.Replay(ctx, id, address, spec, loadID)
 	}
 	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.native.Source}
 	err := d.pipe.SendLoadControl(ctx, events.LoadControl{StreamRoute: route, LoadID: loadID, Phase: "failed"})
 	return errors.Join(err, errors.New("native process exited before started marker"))
 }
 
-func (d *lateLoadExitDriver) WaitSessionExit(ctx context.Context, _ string, _ events.Source) (bool, error) {
+func (d *lateLoadExitDriver) Await(ctx context.Context, _ string, _ events.Source) (bool, error) {
 	close(d.watcherEntered)
 	select {
 	case <-d.watcherReady:
@@ -183,8 +176,8 @@ func TestHistoryLoadCleanupSettlesExitWithoutWatcher(t *testing.T) {
 			const id = "thread-original"
 			driver := &lateLoadExitDriver{
 				loadExitDriver: &loadExitDriver{&failedInputResumeDriver{
-					pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-					native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+					pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+					native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 					exit:               make(chan struct{}),
 					watcherEntered:     make(chan struct{}),
 					watcherReady:       make(chan struct{}),

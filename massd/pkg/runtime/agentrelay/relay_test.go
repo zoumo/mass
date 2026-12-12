@@ -433,7 +433,6 @@ func TestRelaySettlesReplayHandoff(t *testing.T) {
 			require.ErrorIs(t, relay.WaitReplay(), tc.wantErr)
 			require.ErrorIs(t, relay.Err(), tc.wantErr)
 			require.ErrorIs(t, relay.DeliveryErr(), tc.wantDeliveryErr)
-			require.ErrorIs(t, relay.ReplayDeliveryErr(), tc.wantDeliveryErr)
 			require.Equal(t, tc.wantOrder, order)
 		})
 	}

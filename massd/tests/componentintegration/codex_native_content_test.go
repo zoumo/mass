@@ -42,8 +42,8 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	recorder := tracetest.NewSpanRecorder()
 	traceProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	s.T().Cleanup(func() { s.NoError(traceProvider.Shutdown(context.Background())) })
-	s.reg = runtime.NewRegistry(map[string]runtime.Factory{
-		"codex": codex.Factory{RecoveryDir: s.T().TempDir(), TracerProvider: traceProvider},
+	s.reg = runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"codex": codex.Factory{TracerProvider: traceProvider},
 	})
 	s.start("codex", scenario, s.st.Events)
 	ref := s.open("unsupported")

@@ -1,23 +1,17 @@
-package claude
+package agentrelay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
-	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 
-	"github.com/zoumo/mass/internal/testpeer"
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
 type loadCleanupSession struct {
@@ -76,29 +70,14 @@ func (p *loadCleanupProvider) ResumeWithReplay(_ context.Context, options agent.
 }
 
 func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
-	for _, phase := range []string{"recovery-save", "started-marker", "relay-claim", "relay-claim-close-failure"} {
+	for _, phase := range []string{"started-marker", "relay-claim", "relay-claim-close-failure"} {
 		t.Run(phase, func(t *testing.T) {
 			cwd, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
-			config, recoveryDir := t.TempDir(), filepath.Join(t.TempDir(), "recovery")
 			const id = "11111111-1111-4111-8111-111111111111"
-			if phase == "recovery-save" {
-				require.NoError(t, os.WriteFile(recoveryDir, []byte("blocks recovery directory creation"), 0o600))
-			}
-			created, err := (Factory{RecoveryDir: recoveryDir}).New("agent", runtime.Config{"launch": map[string]any{
-				"executable": filepath.Join(cwd, "unused-synthetic-peer"),
-				"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config}),
-			}})
-			require.NoError(t, err)
-			driver := created.(*Driver)
-			// The controlled SDK session owns no process or goroutine. Always
-			// release the Driver lifetime, including when the panic regression fails.
-			t.Cleanup(func() { driver.cancel(); driver.pipe.End(nil) })
-			evidence, err := json.Marshal(agentclaude.HistorySource{ID: id, Cwd: cwd, ConfigDir: config, Path: filepath.Join(config, id+".jsonl")})
-			require.NoError(t, err)
 			native := &loadCleanupSession{
 				id:        id,
-				source:    agent.HistorySource{SessionID: id, Scope: agent.HistoryMainSession, Native: evidence},
+				source:    agent.HistorySource{SessionID: id, Scope: agent.HistoryMainSession},
 				eventsErr: errors.New("synthetic Events refusal"),
 			}
 			closeFailure := errors.New("synthetic native close uncertainty")
@@ -106,71 +85,44 @@ func TestClaudeLoadPreRelayFailureCleanup(t *testing.T) {
 				native.closeErr = &agent.Error{Code: agent.ErrorOutcomeUnknown, Reason: "close_outcome_unknown", Cause: closeFailure}
 			}
 			provider := &loadCleanupProvider{native: native}
-			driver.provider = provider
+			driver := NewCore(provider, Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			_, err = driver.Start(ctx)
 			require.NoError(t, err)
-			stream, err := driver.Events()
+			session := driver.NewSession(runtime.Address{Namespace: "one", SessionName: "loaded"})
 			require.NoError(t, err)
 			read, cancelRead := context.WithCancel(ctx)
 			defer cancelRead()
 			if phase == "started-marker" {
 				provider.onResume = cancelRead
 			}
-			err = driver.LoadSession(read, id, runtime.Address{Namespace: "one", SessionName: "loaded"}, runtime.SessionSpec{Cwd: cwd}, "load")
+			_, err = session.Open(read, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: cwd}, ResumeID: id, LoadID: "load"})
 			require.Error(t, err)
 			require.Equal(t, 1, provider.resumes, "failure must occur after native resume succeeds")
 			switch phase {
-			case "recovery-save":
-				var pathErr *os.PathError
-				require.ErrorAs(t, err, &pathErr)
 			case "started-marker":
 				require.ErrorIs(t, err, context.Canceled)
 			default:
 				require.Equal(t, 1, native.eventCalls, "failure must reach relay stream acquisition")
 			}
-			require.Zero(t, driver.opening)
-			require.Zero(t, driver.loading)
-			h := driver.loads[id]
-			require.NotNil(t, h)
-			if phase == "relay-claim" {
-				require.Nil(t, h.s, "confirmed failed relay cleanup removes its binding")
-				require.NoError(t, driver.CancelHistoryLoad(ctx, id, "load"))
-				require.Equal(t, 1, native.closeCalls)
-				require.NoError(t, driver.Stop(ctx))
-				return
+			if phase != "started-marker" {
+				stream := session.Events()
+				_, receiveErr := stream.Next(ctx)
+				require.NoError(t, receiveErr)
+				ack, cancelAck := context.WithCancel(ctx)
+				cancelAck()
+				_, receiveErr = stream.Next(ack)
+				require.ErrorIs(t, receiveErr, context.Canceled)
 			}
-			require.NotNil(t, h.s)
-			require.Nil(t, h.s.relay, "failure must precede relay establishment")
-			require.Same(t, h.s, driver.sessions[id])
-			cleanup, cancelCleanup := context.WithTimeout(ctx, 30*time.Millisecond)
-			defer cancelCleanup()
-			var cleanupErr error
-			require.NotPanics(t, func() { cleanupErr = driver.CancelHistoryLoad(cleanup, id, "load") })
-			require.Equal(t, 1, native.closeCalls, "native Close remains single attempt")
-			require.Same(t, h.s, driver.sessions[id], "failed cleanup must retain ownership")
-			if phase == "relay-claim-close-failure" {
-				require.ErrorIs(t, cleanupErr, closeFailure)
-				require.Error(t, driver.Stop(ctx), "unconfirmed native close must continue to block Stop")
-				return
-			}
-			require.Zero(t, native.eventCalls)
-			require.ErrorIs(t, cleanupErr, context.DeadlineExceeded, "the admitted failure marker must still be routed")
-			marker, err := stream.Next(ctx)
-			require.NoError(t, err)
-			replay := marker.Control
-			require.NotNil(t, replay)
-			require.Equal(t, "load", replay.LoadID)
-			require.Contains(t, []string{"failed", "canceled"}, replay.Phase)
-			// Advancing Next acknowledges routing of the previous marker.
-			ack, cancelAck := context.WithCancel(ctx)
-			cancelAck()
-			_, err = stream.Next(ack)
-			require.ErrorIs(t, err, context.Canceled)
-			require.NoError(t, driver.CancelHistoryLoad(ctx, id, "load"))
-			require.NotContains(t, driver.sessions, id)
+			cleanup := session.CancelHistoryLoad(ctx)
 			require.Equal(t, 1, native.closeCalls)
+			if native.closeErr != nil {
+				require.ErrorIs(t, cleanup, closeFailure)
+				require.Error(t, driver.Stop(ctx))
+				return
+			}
+			require.NoError(t, cleanup)
 			require.NoError(t, driver.Stop(ctx))
 		})
 	}
@@ -190,36 +142,29 @@ func TestClaudeCancelLoadRetainsUnsettledReplayHandoff(t *testing.T) {
 		Payload: agent.AgentMessage{MessageID: "live", Content: []agent.ContentBlock{{Text: &agent.ContentBlockText{Text: "accepted output"}}}},
 	}
 	close(native.events)
-	target := &session{
-		native: native, source: events.NewSource(),
-		address: runtime.Address{Namespace: "one", SessionName: "original"},
-	}
-	h := &nativeLoad{id: "load", s: target, cancel: cancel, done: make(chan struct{})}
-	driver := &Driver{
-		life: t.Context(), pipe: events.NewEventPipe(1),
-		sessions: map[string]*session{native.ID(): target},
-		loads:    map[string]*nativeLoad{native.ID(): h},
-	}
-	require.NoError(t, driver.startRelay(target, &agentrelay.ReplayConfig{
-		Context: load, LoadID: h.id,
+	driver := NewCore(&lifecycleProvider{}, Options{})
+	target := heldSession(driver, native)
+	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.send, Replay: &ReplayConfig{
+		Context: load, LoadID: "load",
 		Complete: func(ctx context.Context) error {
 			cancel()
 			return ctx.Err()
 		},
-	}))
+	}})
+	require.NoError(t, err)
+	target.relay = relay
 	select {
 	case <-target.relay.Done():
 	case <-time.After(time.Second):
 		t.Fatal("replay relay did not settle")
 	}
 	require.ErrorIs(t, target.relay.WaitReplay(), context.Canceled)
-	close(h.done)
 
 	for range 2 {
-		err := driver.CancelHistoryLoad(t.Context(), native.ID(), h.id)
+		err := target.CancelHistoryLoad(t.Context())
 		require.ErrorIs(t, err, context.Canceled)
 		require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
-		require.Same(t, target, driver.sessions[native.ID()])
+		require.Error(t, driver.Stop(t.Context()))
 	}
 	require.Equal(t, 1, closed.closes)
 }
@@ -269,25 +214,18 @@ func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
 		releaseTail:        make(chan struct{}),
 		closed:             make(chan struct{}),
 	}
-	target := &session{
-		native: native, source: events.NewSource(),
-		address: runtime.Address{Namespace: "one", SessionName: "original"},
-	}
-	h := &nativeLoad{id: "load", s: target, source: target.source, cancel: cancel, done: make(chan struct{})}
-	driver := &Driver{
-		life: ctx, pipe: events.NewEventPipe(1), provider: &lifecycleProvider{}, cancel: func() {},
-		sessions: map[string]*session{native.ID(): target},
-		loads:    map[string]*nativeLoad{native.ID(): h},
-	}
-	require.NoError(t, driver.startRelay(target, &agentrelay.ReplayConfig{
-		Context: load, LoadID: h.id,
+	driver := NewCore(&lifecycleProvider{}, Options{})
+	target := heldSession(driver, native)
+	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.send, Replay: &ReplayConfig{
+		Context: load, LoadID: "load",
 		Complete: func(context.Context) error {
 			t.Error("canceled replay must not enqueue a completion marker")
 			return nil
 		},
-	}))
+	}})
+	require.NoError(t, err)
+	target.relay = relay
 	go func() {
-		defer close(h.done)
 		if err := target.relay.WaitReplay(); !errors.Is(err, context.Canceled) {
 			t.Errorf("load result = %v, want context canceled", err)
 		}
@@ -297,10 +235,11 @@ func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("SDK did not reach the completion marker")
 	}
+	cancel()
 	firstWait, abandon := context.WithCancel(ctx)
 	defer abandon()
 	first := make(chan error, 1)
-	go func() { first <- driver.CancelHistoryLoad(firstWait, native.ID(), h.id) }()
+	go func() { first <- target.CancelHistoryLoad(firstWait) }()
 	select {
 	case <-native.closed:
 	case <-ctx.Done():
@@ -308,15 +247,15 @@ func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
 	}
 	abandon()
 	require.ErrorIs(t, <-first, context.Canceled)
-	require.Same(t, target, driver.sessions[native.ID()])
+	require.Error(t, driver.Stop(t.Context()))
 
 	close(native.releaseTail)
 	for range 2 {
-		require.NoError(t, driver.CancelHistoryLoad(ctx, native.ID(), h.id))
+		require.NoError(t, target.CancelHistoryLoad(ctx))
 	}
 	require.ErrorIs(t, target.relay.WaitReplay(), context.Canceled)
 	require.NoError(t, target.relay.DeliveryErr())
 	require.Equal(t, 1, native.closes)
-	require.NotContains(t, driver.sessions, native.ID())
+
 	require.NoError(t, driver.Stop(ctx))
 }

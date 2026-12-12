@@ -21,63 +21,50 @@ import (
 )
 
 // Synthetic process evidence verifies the SDK bridge, not real Claude/model behavior.
+func drainSession(stream events.Stream) {
+	for {
+		if _, err := stream.Next(context.Background()); err != nil {
+			return
+		}
+	}
+}
+
 func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "claude-provider-peer")
 	linkFixture(t, bin, "claude-load-peer")
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	config, evidence := t.TempDir(), filepath.Join(t.TempDir(), "peer.jsonl")
-	d, err := (claude.Factory{RecoveryDir: t.TempDir()}).New("provider", runtime.Config{"launch": map[string]any{
+	d, err := (claude.Factory{}).New("provider", runtime.Config{"launch": map[string]any{
 		"executable": bin,
 		"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "LOAD_EVIDENCE": evidence}),
 	}})
 	require.NoError(t, err)
-	stream, err := d.Events()
-	require.NoError(t, err)
-	read, cancel := context.WithCancel(context.Background())
-	observed, drained := make(chan events.SessionEvent, 128), make(chan struct{})
-	go func() {
-		defer close(drained)
-		for {
-			e, nextErr := stream.Next(read)
-			if nextErr != nil {
-				return
-			}
-			select {
-			case observed <- e.Event:
-			case <-read.Done():
-				return
-			}
-		}
-	}()
+	var session runtime.Session
 	var active string
 	t.Cleanup(func() {
 		cleanup, done := context.WithTimeout(context.Background(), 5*time.Second)
 		defer done()
 		if active != "" {
-			if closeErr := d.CloseSession(cleanup, active); closeErr != nil {
+			if closeErr := session.Close(cleanup); closeErr != nil {
 				t.Errorf("close synthetic session: %v", closeErr)
 			}
 		}
 		if stopErr := d.Stop(cleanup); stopErr != nil {
 			t.Errorf("stop synthetic driver: %v", stopErr)
 		}
-		cancel()
-		select {
-		case <-drained:
-		case <-cleanup.Done():
-			t.Error("event reader did not exit")
-		}
 	})
 	_, err = d.Start(fixture.Context(t))
 	require.NoError(t, err)
 	address, spec := runtime.Address{Namespace: "provider", SessionName: "resume"}, runtime.SessionSpec{Cwd: work}
-	opened, err := d.OpenSession(fixture.Context(t), address, spec)
+	session = d.NewSession(address)
+	go drainSession(session.Events())
+	opened, err := session.Open(fixture.Context(t), runtime.OpenRequest{Spec: spec})
 	active = opened.SessionID
 	require.NoError(t, err)
 	_, err = uuid.Parse(active)
 	require.NoError(t, err)
-	require.NoError(t, d.CloseSession(fixture.Context(t), active))
+	require.NoError(t, session.Close(fixture.Context(t)))
 	active = ""
 
 	// The native peer does not write transcripts. Supply an owned saved source for
@@ -91,18 +78,31 @@ func TestClaudeProviderZeroInputResumeAndExplicitInitialInput(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, opened.SessionID+".jsonl"), append(row, '\n'), 0o600))
-	resumed, err := d.ResumeSession(fixture.Context(t), opened.SessionID, address, spec)
+	session = d.NewSession(address)
+	go drainSession(session.Events())
+	resumed, err := session.Open(fixture.Context(t), runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec})
 	active = resumed.SessionID
 	require.NoError(t, err)
 	require.Equal(t, opened.SessionID, resumed.SessionID)
 	require.Nil(t, resumed.InitialInputReceipt)
-	require.NoError(t, d.CloseSession(fixture.Context(t), active))
+	require.NoError(t, session.Close(fixture.Context(t)))
 	active = ""
 	data, err := os.ReadFile(evidence)
 	require.NoError(t, err)
 	require.NotContains(t, string(data), `"event":"input"`, "zero-input resume must not dispatch a hidden prompt")
 
-	resumed, err = d.(runtime.ResumptionDriver).ResumeSessionWithInput(fixture.Context(t), opened.SessionID, address, spec, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
+	session = d.NewSession(address)
+	observed := make(chan events.SessionEvent, 128)
+	go func(stream events.Stream) {
+		for {
+			item, err := stream.Next(context.Background())
+			if err != nil {
+				return
+			}
+			observed <- item.Event
+		}
+	}(session.Events())
+	resumed, err = session.Open(fixture.Context(t), runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, InitialInput: &runtime.Input{Content: []events.ContentBlock{events.Text("continue")}}})
 	active = resumed.SessionID
 	require.NoError(t, err)
 	require.Equal(t, opened.SessionID, active)

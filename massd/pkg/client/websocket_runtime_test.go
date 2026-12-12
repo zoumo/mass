@@ -11,7 +11,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -19,15 +19,14 @@ import (
 )
 
 type blockingRuntimeDriver struct {
-	runtime.Driver
-	pipe         *events.EventPipe
+	pipe         *runtimefixture.Outputs
 	startEntered chan struct{}
 	startRelease chan struct{}
 	stopEntered  chan struct{}
 	stopRelease  chan struct{}
 }
 
-func (d *blockingRuntimeDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *blockingRuntimeDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *blockingRuntimeDriver) Start(context.Context) (agent.Capabilities, error) {
 	d.startEntered <- struct{}{}
 	<-d.startRelease
@@ -44,14 +43,14 @@ func (d *blockingRuntimeDriver) Stop(context.Context) error {
 type blockingRuntimeFactory struct{ driver *blockingRuntimeDriver }
 
 func (blockingRuntimeFactory) Validate(runtime.Config) error { return nil }
-func (f blockingRuntimeFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f blockingRuntimeFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func newTypedRuntimeServer(t *testing.T) (*httptest.Server, *blockingRuntimeDriver) {
 	t.Helper()
 	driver := &blockingRuntimeDriver{
-		pipe:         events.NewEventPipe(16),
+		pipe:         runtimefixture.NewOutputs(16),
 		startEntered: make(chan struct{}, 1),
 		startRelease: make(chan struct{}),
 		stopEntered:  make(chan struct{}, 1),
@@ -60,7 +59,7 @@ func newTypedRuntimeServer(t *testing.T) (*httptest.Server, *blockingRuntimeDriv
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": blockingRuntimeFactory{driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": blockingRuntimeFactory{driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: "test-token"}))

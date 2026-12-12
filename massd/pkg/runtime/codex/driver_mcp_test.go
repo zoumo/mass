@@ -20,15 +20,16 @@ import (
 	"time"
 
 	protocolmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentcodex "github.com/zoumo/agent-sdk-go/agent/codex"
 	ct "github.com/zoumo/agent-sdk-go/client/codex/types"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
 
 // TestCodexDriverTestPeer is a synthetic app-server peer. It is inert unless
@@ -300,7 +301,7 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 	empty := []runtime.MCPServer{}
 	for name, servers := range map[string]*[]runtime.MCPServer{"omitted": nil, "empty": &empty, "stdio and http": &configured} {
 		t.Run(name, func(t *testing.T) {
-			driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+			driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 			const openAuth = "Bearer fixture-open-${UNDEFINED}"
 			const resumeAuth = "Bearer fixture-resume"
 			const loadAuth = "Bearer fixture-load"
@@ -321,29 +322,21 @@ func TestCodexDriverMCPForwardingOpenResumeAndLoad(t *testing.T) {
 			if restrictLocal {
 				spec.Tools = &runtime.ToolOptions{RestrictLocal: runtime.Bool(true)}
 			}
-			opened, err := driver.OpenSession(t.Context(), address, spec)
-			*openedID = opened.SessionID
+			opened, err := driver.Open(t.Context(), address, runtime.OpenRequest{Spec: spec})
 			require.NoError(t, err)
 			require.Equal(t, restrictLocal, opened.EffectiveTools.RestrictLocal)
-			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-			*openedID = ""
+			require.NoError(t, driver.Current.Close(t.Context()))
 			rotate(resumeAuth)
-			resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
-			*openedID = resumed.SessionID
+			resumed, err := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec})
+			require.Equal(t, opened.SessionID, resumed.SessionID)
 			require.NoError(t, err)
 			require.Equal(t, restrictLocal, resumed.EffectiveTools.RestrictLocal)
-			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-			*openedID = ""
-			t.Cleanup(func() {
-				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				assert.NoError(t, driver.CancelHistoryLoad(cleanup, opened.SessionID, "mcp-load"), "cleanup must release the native history load")
-			})
+			require.NoError(t, driver.Current.Close(t.Context()))
+
 			rotate(loadAuth)
-			*openedID = opened.SessionID
-			require.NoError(t, driver.LoadSession(t.Context(), opened.SessionID, address, spec, "mcp-load"))
-			require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-			*openedID = ""
+			_, err = driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, LoadID: "mcp-load"})
+			require.NoError(t, err)
+			require.NoError(t, driver.Current.Close(t.Context()))
 			require.NoError(t, driver.Stop(t.Context()))
 			launch, err := os.ReadFile(trace + ".args")
 			require.NoError(t, err)
@@ -458,7 +451,7 @@ func TestCodexDriverMCPWireCallUsesInjectedConfig(t *testing.T) {
 	}))
 	defer endpoint.Close()
 
-	driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+	driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 	servers := []runtime.MCPServer{{
 		Name: "wire", Type: runtime.MCPTransportHTTP, URL: endpoint.URL,
 		Headers: []mcp.NamedValue{{Name: "Authorization", ValueFrom: &mcp.ValueSource{
@@ -467,18 +460,15 @@ func TestCodexDriverMCPWireCallUsesInjectedConfig(t *testing.T) {
 	}}
 	address := runtime.Address{Namespace: "one", SessionName: "wire"}
 	spec := runtime.SessionSpec{Cwd: cwd, MCPServers: &servers}
-	opened, err := driver.OpenSession(t.Context(), address, spec)
+	opened, err := driver.Open(t.Context(), address, runtime.OpenRequest{Spec: spec})
 	require.NoError(t, err)
-	*openedID = opened.SessionID
-	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-	*openedID = ""
+	require.NoError(t, driver.Current.Close(t.Context()))
 
 	writeAuth(resumeAuth)
-	resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
+	resumed, err := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec})
 	require.NoError(t, err)
-	*openedID = resumed.SessionID
-	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-	*openedID = ""
+	require.Equal(t, opened.SessionID, resumed.SessionID)
+	require.NoError(t, driver.Current.Close(t.Context()))
 	require.NoError(t, driver.Stop(t.Context()))
 
 	mu.Lock()
@@ -530,30 +520,26 @@ func TestCodexDriverMCPWireCallUsesInjectedConfig(t *testing.T) {
 }
 
 func TestCodexDriverDisableSubagentsOnOpenResumeAndLoad(t *testing.T) {
-	driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+	driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 	address := runtime.Address{Namespace: "one", SessionName: "tools"}
 	spec := runtime.SessionSpec{Cwd: cwd, Tools: &runtime.ToolOptions{DisableSubagents: runtime.Bool(true)}}
 
-	opened, err := driver.OpenSession(t.Context(), address, spec)
-	*openedID = opened.SessionID
+	opened, err := driver.Open(t.Context(), address, runtime.OpenRequest{Spec: spec})
 	require.NoError(t, err)
 	require.Equal(t, agent.EffectiveTools{Elicitation: true}, opened.EffectiveTools)
-	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-	*openedID = ""
+	require.NoError(t, driver.Current.Close(t.Context()))
 
-	resumed, err := driver.ResumeSession(t.Context(), opened.SessionID, address, spec)
-	*openedID = resumed.SessionID
+	resumed, err := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec})
+	require.Equal(t, opened.SessionID, resumed.SessionID)
 	require.NoError(t, err)
 	require.Equal(t, opened.EffectiveTools, resumed.EffectiveTools)
 	require.Equal(t, opened.Capabilities, resumed.Capabilities)
-	require.NoError(t, driver.CloseSession(t.Context(), resumed.SessionID))
-	*openedID = ""
+	require.NoError(t, driver.Current.Close(t.Context()))
 
 	const loadID = "disable-subagents-load"
-	*openedID = opened.SessionID
-	require.NoError(t, driver.LoadSession(t.Context(), opened.SessionID, address, spec, loadID))
-	require.NoError(t, driver.CloseSession(t.Context(), opened.SessionID))
-	*openedID = ""
+	_, err = driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: opened.SessionID, Spec: spec, LoadID: loadID})
+	require.NoError(t, err)
+	require.NoError(t, driver.Current.Close(t.Context()))
 	require.NoError(t, driver.Stop(t.Context()))
 
 	data, err := os.ReadFile(trace)
@@ -585,7 +571,7 @@ func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {
 		{name: "enabled request degrades", experimental: false, elicitation: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t, test.experimental)
+			driver, cwd, trace := newCodexMCPDriverTestPeer(t, test.experimental)
 			core, err := driver.Start(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, test.experimental, core.Supports(agent.CapabilityToolElicitation))
@@ -595,11 +581,10 @@ func TestCodexToolCapabilityFollowsHandshakeAndExplicitRequest(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, next.Supports(agent.CapabilityToolRestrictLocal))
 
-			session, err := driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "tools"}, runtime.SessionSpec{
+			session, err := driver.Open(t.Context(), runtime.Address{Namespace: "one", SessionName: "tools"}, runtime.OpenRequest{Spec: runtime.SessionSpec{
 				Cwd: cwd, Tools: &runtime.ToolOptions{Elicitation: &test.elicitation},
-			})
+			}})
 			require.NoError(t, err)
-			*openedID = session.SessionID
 			require.Equal(t, agent.EffectiveTools{}, session.EffectiveTools)
 			require.False(t, session.Capabilities.Supports(agent.CapabilityToolElicitation))
 			require.True(t, session.Capabilities.Supports(agent.CapabilityElicitationForm))
@@ -617,29 +602,14 @@ func TestCodexDriverRejectsInvalidMCPBeforeNativeOpenResumeAndLoad(t *testing.T)
 		"missing secret":  {Name: "local", Type: runtime.MCPTransportStdio, Command: "/mcp-server", Env: []mcp.NamedValue{mcp.Literal("TOKEN", "${MISSING_TOKEN}")}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			driver, cwd, trace, openedID := newCodexMCPDriverTestPeer(t)
+			driver, cwd, trace := newCodexMCPDriverTestPeer(t)
 			servers := []runtime.MCPServer{server}
 			spec := runtime.SessionSpec{Cwd: cwd, MCPServers: &servers}
-			opened, openErr := driver.OpenSession(t.Context(), address, spec)
-			*openedID = opened.SessionID
-			resumed, resumeErr := driver.ResumeSession(t.Context(), "native-thread", address, spec)
-			t.Cleanup(func() {
-				if resumed.SessionID != "" && resumed.SessionID != opened.SessionID {
-					cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					assert.NoError(t, driver.CloseSession(cleanup, resumed.SessionID), "cleanup must release the unexpectedly resumed session")
-				}
-			})
-			t.Cleanup(func() {
-				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				// Preflight rejection can leave no load; accept only that exact absence.
-				if cancelErr := driver.CancelHistoryLoad(cleanup, "native-thread", "invalid-mcp-load"); cancelErr != nil &&
-					(!errors.Is(cancelErr, runtime.ErrFailedPrecondition) || cancelErr.Error() != runtime.FailedPrecondition("original native load unavailable").Error()) {
-					t.Errorf("release attempted rejected history load: %v", cancelErr)
-				}
-			})
-			loadErr := driver.LoadSession(t.Context(), "native-thread", address, spec, "invalid-mcp-load")
+			opened, openErr := driver.Open(t.Context(), address, runtime.OpenRequest{Spec: spec})
+			resumed, resumeErr := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: "native-thread", Spec: spec})
+			require.Empty(t, opened.SessionID)
+			require.Empty(t, resumed.SessionID)
+			_, loadErr := driver.Open(t.Context(), address, runtime.OpenRequest{ResumeID: "native-thread", Spec: spec, LoadID: "invalid-mcp-load"})
 			for _, err := range []error{openErr, resumeErr, loadErr} {
 				if server.Type == runtime.MCPTransportSSE {
 					var public *runtime.OperationError
@@ -656,7 +626,7 @@ func TestCodexDriverRejectsInvalidMCPBeforeNativeOpenResumeAndLoad(t *testing.T)
 	}
 }
 
-func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, string, string, *string) {
+func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*runtimefixture.Run, string, string) {
 	t.Helper()
 	executable, err := os.Executable()
 	require.NoError(t, err)
@@ -664,53 +634,31 @@ func newCodexMCPDriverTestPeer(t *testing.T, experimental ...bool) (*Driver, str
 	trace := filepath.Join(t.TempDir(), "peer.jsonl")
 	home := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[mcp_servers.ambient]\ncommand = \"/ambient\"\n"), 0o600))
-	created, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{"launch": map[string]any{
+	config := runtime.Config{"launch": map[string]any{
 		"executable": executable, "args": []string{"-test.run=^TestCodexDriverTestPeer$", "app-server"},
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CODEX_DRIVER_PEER": "1", "MASS_CODEX_DRIVER_TRACE": trace, "MASS_CODEX_DRIVER_ARGS": trace + ".args",
 			"MASS_CODEX_DRIVER_CWD": cwd, "MASS_CODEX_DRIVER_WIRE": "wire", "CODEX_HOME": home, "HOME": t.TempDir(), "TMPDIR": t.TempDir(),
 			"TOKEN": "fixture-secret",
 		}),
-	}})
+	}}
+	created, err := (Factory{}).New("agent", config)
 	require.NoError(t, err)
-	driver := created.(*Driver)
 	if len(experimental) > 0 {
-		provider := agentcodex.New(agentcodex.Config{Launch: &agentcodex.LaunchOptions{Executable: executable, Args: driver.options.Args, Env: driver.options.LaunchEnvironment(driver.environment, "codex")}, Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass-config-test", Version: "2"}, Capabilities: ct.Some(ct.InitializeCapabilities{ExperimentalAPI: ct.Some(experimental[0])})}})
-		driver.provider = provider
-		driver.nativeClient = func() (codexReadClient, error) { return provider.NativeClient() }
+		opts, err := parse(config)
+		require.NoError(t, err)
+		environment, err := opts.ResolveEnvironment()
+		require.NoError(t, err)
+		provider := agentcodex.New(agentcodex.Config{Launch: &agentcodex.LaunchOptions{Executable: executable, Args: opts.Args, Env: opts.LaunchEnvironment(environment, "codex")}, Initialize: ct.InitializeParams{ClientInfo: ct.ClientInfo{Name: "mass-config-test", Version: "2"}, Capabilities: ct.Some(ct.InitializeCapabilities{ExperimentalAPI: ct.Some(experimental[0])})}})
+		created = agentrelay.NewCore(provider, agentrelay.Options{Validate: runtime.ValidateTextInput, Prepare: func(spec runtime.SessionSpec, options *agent.OpenOptions) error {
+			options.MCPServers, err = codexMCPServers(spec.MCPServers, environment)
+			return err
+		}})
 	}
-	stream, err := driver.Events()
-	require.NoError(t, err)
-	readCtx, stopRead := context.WithCancel(context.Background())
-	readDone := make(chan struct{})
-	var openedID string
-	t.Cleanup(func() {
-		if openedID != "" {
-			cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			assert.NoError(t, driver.CloseSession(cleanup, openedID), "cleanup must release the native session")
-			cancel()
-		}
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		assert.NoError(t, driver.Stop(cleanup), "cleanup must release the provider even if session close failed")
-		cancel()
-		stopRead()
-		select {
-		case <-readDone:
-		case <-time.After(time.Second):
-			t.Error("MCP event reader cleanup did not finish")
-		}
-	})
-	go func() {
-		defer close(readDone)
-		for {
-			if _, err := stream.Next(readCtx); err != nil {
-				return
-			}
-		}
-	}()
+	driver := runtimefixture.Start(t, created)
 	_, err = driver.Start(t.Context())
 	require.NoError(t, err)
-	return driver, cwd, trace, &openedID
+	return driver, cwd, trace
 }
 
 func waitCodexPeerTrace(t *testing.T, path, method string) map[string]any {

@@ -77,7 +77,7 @@ func TestPreparePreservesHistoryLoadAcrossRestart(t *testing.T) {
 
 			factory := &ticket03Factory{}
 			svc := service.NewWithOptions(
-				meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}),
+				meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			t.Cleanup(func() {

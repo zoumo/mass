@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -9,19 +10,37 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
-	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
+
+type cancelCore struct {
+	agent.Core
+	native agent.Session
+}
+
+func (*cancelCore) Start(context.Context) (agent.Capabilities, error) {
+	return agent.Capabilities{}, nil
+}
+
+func (core *cancelCore) Open(context.Context, agent.OpenOptions) (agent.Session, error) {
+	return core.native, nil
+}
 
 type cancelSDKSession struct {
 	agent.Session
-	updates    chan agent.Event
-	entered    chan struct{}
+	updates chan agent.Event
+	entered chan struct{}
+
 	reply      chan struct{}
 	first      agent.InterruptReceipt
 	second     agent.InterruptReceipt
 	interrupts int
 }
+
+func (*cancelSDKSession) Capabilities() agent.Capabilities     { return agent.Capabilities{} }
+func (*cancelSDKSession) EffectiveTools() agent.EffectiveTools { return agent.EffectiveTools{} }
+func (*cancelSDKSession) Close(context.Context) error          { return nil }
 
 func (*cancelSDKSession) ID() string                 { return "native-thread" }
 func (*cancelSDKSession) Wait(context.Context) error { return nil }
@@ -30,7 +49,10 @@ func (native *cancelSDKSession) Events() (agent.EventStream, error) { return nat
 
 func (native *cancelSDKSession) Next(ctx context.Context) (agent.Event, error) {
 	select {
-	case event := <-native.updates:
+	case event, ok := <-native.updates:
+		if !ok {
+			return agent.Event{}, io.EOF
+		}
 		return event, nil
 	case <-ctx.Done():
 		return agent.Event{}, ctx.Err()
@@ -90,12 +112,19 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 			if test.nextState != "" {
 				native.second = nextAck
 			}
-			driver := &Driver{sessions: make(map[string]*session), life: ctx, pipe: events.NewEventPipe(4)}
-			binding, err := driver.bindSession(native, runtime.Address{Namespace: "one", SessionName: "cancel"}, events.NewSource(), nil)
+			provider := &cancelCore{native: native}
+			core := agentrelay.NewCore(provider, agentrelay.Options{EventSource: codexEventSource, Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
+			_, err := core.Start(ctx)
 			require.NoError(t, err)
-			t.Cleanup(func() { <-binding.relay.Done() })
-			stream, err := driver.Events()
+			session := core.NewSession(runtime.Address{Namespace: "one", SessionName: "cancel"})
+			stream := session.Events()
+			_, err = session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: t.TempDir()}})
 			require.NoError(t, err)
+			t.Cleanup(func() {
+				close(native.updates)
+				_, _ = stream.Next(context.Background())
+				require.NoError(t, session.Close(context.Background()))
+			})
 			observe := func(turn, method string, state agent.SessionState) {
 				t.Helper()
 				native.updates <- agent.Event{
@@ -116,7 +145,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 			}
 			returned := make(chan outcome, 1)
 			go func() {
-				receipt, err := driver.Cancel(ctx, native.ID())
+				receipt, err := session.Cancel(ctx)
 				returned <- outcome{receipt, err}
 			}()
 			select {
@@ -144,14 +173,14 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 			}
 
 			for range 2 {
-				receipt, err := driver.Cancel(ctx, native.ID())
+				receipt, err := session.Cancel(ctx)
 				require.NoError(t, err)
 				require.Equal(t, test.wantReceipt, receipt)
 				require.Equal(t, test.wantInterrupts, native.interrupts)
 			}
 			if test.wantActive != "" {
 				observe(test.wantActive, "turn/completed", agent.StateIdle)
-				receipt, err := driver.Cancel(ctx, native.ID())
+				receipt, err := session.Cancel(ctx)
 				require.NoError(t, err)
 				require.Equal(t, idleReceipt, receipt)
 				require.Equal(t, test.wantInterrupts, native.interrupts)

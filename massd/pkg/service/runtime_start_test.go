@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -42,8 +42,8 @@ func TestStartRuntimeRejectsStaleIdentity(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, stores.Close()) })
 			meta := &staleRuntimeMetaStore{MetaStore: stores.Meta}
-			driver := &pendingCloseDriver{pipe: events.NewEventPipe(8)}
-			registry := runtime.NewRegistry(map[string]runtime.Factory{
+			driver := &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}
+			registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 				"fixture": pendingCloseFactory{driver: driver},
 			})
 			svc := NewWithOptions(meta, stores.Events, registry, Options{})

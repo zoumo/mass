@@ -119,35 +119,6 @@ func (s *Service) releaseExitedSession(ctx context.Context, run *runBinding, l *
 	}
 }
 
-func (s *Service) watchObservation(ctx context.Context, run *runBinding, l *lane, native runtime.SessionInfo) {
-	if native.Observation == nil {
-		return
-	}
-	go func() {
-		select {
-		case <-native.Observation.Done():
-		case <-run.done:
-			return
-		case <-l.done:
-			return
-		}
-		cause := native.Observation.Err()
-		if cause == nil {
-			return
-		}
-		s.mu.Lock()
-		if !s.observationCurrentLocked(run, l, native) {
-			s.mu.Unlock()
-			return
-		}
-		l.err = errors.Join(l.err, cause)
-		s.invalidateIdleLocked(l)
-		s.mu.Unlock()
-		s.failLoad(ctx, run, l, "failed", cause)
-		s.observationLost(run, l, native)
-	}()
-}
-
 func (s *Service) observationLost(run *runBinding, l *lane, native runtime.SessionInfo) {
 	unlock, err := s.sessionOperation(native.SessionID)
 	if err != nil {

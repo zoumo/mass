@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -24,7 +25,7 @@ import (
 )
 
 type sessionWorkRPCDriver struct {
-	pipe   *events.EventPipe
+	pipe   *runtimefixture.Outputs
 	source events.Source
 
 	mu             sync.Mutex
@@ -45,13 +46,13 @@ type sessionWorkRPCDriver struct {
 	promptFinished chan struct{}
 }
 
-func (d *sessionWorkRPCDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *sessionWorkRPCDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*sessionWorkRPCDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{
+func (d *sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{
 		SessionID:    "work/session ?#",
 		Capabilities: agent.Capabilities{},
 		Source:       d.source,
@@ -68,11 +69,11 @@ func (d *sessionWorkRPCDriver) PendingInteractions(_ string, source events.Sourc
 	return pending()
 }
 
-func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected resume")
+func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*sessionWorkRPCDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*sessionWorkRPCDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return nil
 }
 
@@ -182,8 +183,8 @@ func (d *sessionWorkRPCDriver) promptChannels() (<-chan struct{}, chan struct{},
 type sessionWorkRPCFactory struct{ driver *sessionWorkRPCDriver }
 
 func (sessionWorkRPCFactory) Validate(runtime.Config) error { return nil }
-func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 type sessionWorkRPCFixture struct {
@@ -198,12 +199,12 @@ func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	driver := &sessionWorkRPCDriver{
-		pipe:          events.NewEventPipe(32),
+		pipe:          runtimefixture.NewOutputs(32),
 		source:        events.NewSource(),
 		cancelReceipt: runtime.CancelReceipt{Result: "noActiveWork"},
 	}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": sessionWorkRPCFactory{driver: driver},
 		}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -547,4 +548,11 @@ func TestRPCSessionWorkConnectionCloseDoesNotCancelAdmittedPrompt(t *testing.T) 
 	}
 	prompts, _, _, _ := fixture.driver.workState()
 	require.Equal(t, 1, prompts, "disconnect must not cause an automatic retry")
+}
+
+func (d *sessionWorkRPCDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

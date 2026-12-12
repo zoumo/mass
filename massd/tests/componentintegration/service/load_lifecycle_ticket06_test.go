@@ -12,6 +12,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -33,20 +34,19 @@ type ticket06FaultBinding struct {
 }
 
 type ticket06FaultDriver struct {
-	runtime.Driver
 	mu             sync.Mutex
-	pipe           *events.EventPipe
+	pipe           *runtimefixture.Outputs
 	bindings       map[string]*ticket06FaultBinding
 	loading        chan *ticket06FaultBinding
 	cleanupUnknown bool
 }
 
-func (d *ticket06FaultDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *ticket06FaultDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*ticket06FaultDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *ticket06FaultDriver) LoadSession(_ context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *ticket06FaultDriver) Replay(_ context.Context, id string, a runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	b := &ticket06FaultBinding{id: id, loadID: loadID, address: a, source: events.NewSource()}
 	d.mu.Lock()
 	d.bindings[id] = b
@@ -55,26 +55,26 @@ func (d *ticket06FaultDriver) LoadSession(_ context.Context, id string, a runtim
 	return nil
 }
 
-func (d *ticket06FaultDriver) OpenSession(ctx context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *ticket06FaultDriver) OpenSession(ctx context.Context, a runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	b := &ticket06FaultBinding{id: a.SessionName, address: a, source: events.NewSource()}
 	d.mu.Lock()
 	d.bindings[b.id] = b
 	d.mu.Unlock()
 	if err := d.state(ctx, b, events.Idle); err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
-	return runtime.DriverSession{SessionID: b.id, Source: b.source}, nil
+	return runtime.SessionInfo{SessionID: b.id, Source: b.source}, nil
 }
 
-func (d *ticket06FaultDriver) ResumeSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *ticket06FaultDriver) ResumeSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	b := &ticket06FaultBinding{id: id, address: a, source: events.NewSource()}
 	d.mu.Lock()
 	d.bindings[id] = b
 	d.mu.Unlock()
 	if err := d.state(ctx, b, events.Idle); err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
-	return runtime.DriverSession{SessionID: id, Source: b.source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: b.source}, nil
 }
 
 func (d *ticket06FaultDriver) emit(ctx context.Context, b *ticket06FaultBinding, item string, p events.Payload, replay bool) error {
@@ -189,8 +189,8 @@ func (d *ticket06FaultDriver) Stop(context.Context) error { d.pipe.End(nil); ret
 type ticket06FaultFactory struct{ d *ticket06FaultDriver }
 
 func (ticket06FaultFactory) Validate(runtime.Config) error { return nil }
-func (f ticket06FaultFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.d, nil
+func (f ticket06FaultFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
 }
 
 func ticket06FaultContext(t *testing.T) context.Context {
@@ -212,12 +212,12 @@ func ticket06FaultService(t *testing.T, meta metastore.MetaStore, history servic
 
 func ticket06FaultOwner(t *testing.T, meta metastore.MetaStore, history service.EventStore, configure ...func(*service.Options)) (*service.Service, *ticket06FaultDriver) {
 	t.Helper()
-	d := &ticket06FaultDriver{pipe: events.NewEventPipe(16), bindings: map[string]*ticket06FaultBinding{}, loading: make(chan *ticket06FaultBinding, 1)}
+	d := &ticket06FaultDriver{pipe: runtimefixture.NewOutputs(16), bindings: map[string]*ticket06FaultBinding{}, loading: make(chan *ticket06FaultBinding, 1)}
 	options := service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout}
 	for _, apply := range configure {
 		apply(&options)
 	}
-	svc := service.NewWithOptions(meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fault-peer": ticket06FaultFactory{d}}), options)
+	svc := service.NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault-peer": ticket06FaultFactory{d}}), options)
 	t.Cleanup(func() {
 		// No OS resource is created by this peer. Even a red ownership assertion
 		// must end its public stream before Store teardown.
@@ -543,4 +543,11 @@ func TestTicket06CancelDuringLocalDrainPreservesAdmittedHistory(t *testing.T) {
 			require.Equal(t, "history_load_canceled", r.Status.HistoryLoad.Error.Reason, "later required-publish error must not replace the original cancellation")
 		})
 	}
+}
+
+func (d *ticket06FaultDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

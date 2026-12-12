@@ -13,6 +13,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -26,8 +27,7 @@ import (
 const contextUsageSessionID = "context-usage-session"
 
 type contextUsageDriver struct {
-	runtime.Driver
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu          sync.Mutex
 	source      events.Source
@@ -36,30 +36,30 @@ type contextUsageDriver struct {
 	loadCalls   atomic.Int32
 }
 
-func (d *contextUsageDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *contextUsageDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *contextUsageDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *contextUsageDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *contextUsageDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.openCalls.Add(1)
 	return d.attach(contextUsageSessionID), nil
 }
 
-func (d *contextUsageDriver) attach(sessionID string) runtime.DriverSession {
+func (d *contextUsageDriver) attach(sessionID string) runtime.SessionInfo {
 	source := events.NewSource()
 	d.mu.Lock()
 	d.source = source
 	d.mu.Unlock()
-	return runtime.DriverSession{SessionID: sessionID, Source: source}
+	return runtime.SessionInfo{SessionID: sessionID, Source: source}
 }
 
-func (d *contextUsageDriver) ResumeSession(_ context.Context, sessionID string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *contextUsageDriver) ResumeSession(_ context.Context, sessionID string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.resumeCalls.Add(1)
 	return d.attach(sessionID), nil
 }
 
-func (d *contextUsageDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (d *contextUsageDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	d.loadCalls.Add(1)
 	return errors.New("load is not supported")
 }
@@ -95,8 +95,8 @@ func (d *contextUsageDriver) currentSource() events.Source {
 type contextUsageFactory struct{ driver *contextUsageDriver }
 
 func (f contextUsageFactory) Validate(runtime.Config) error { return nil }
-func (f contextUsageFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f contextUsageFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func openContextUsageBackend(t *testing.T, dir, name string) (backend.Store, *file.Store) {
@@ -113,8 +113,8 @@ func openContextUsageBackend(t *testing.T, dir, name string) (backend.Store, *fi
 
 func newContextUsageService(t *testing.T, meta metastore.MetaStore, history service.EventStore) (*service.Service, *contextUsageDriver, resource.SessionRef) {
 	t.Helper()
-	driver := &contextUsageDriver{pipe: events.NewEventPipe(32)}
-	registry := runtime.NewRegistry(map[string]runtime.Factory{"fixture": contextUsageFactory{driver: driver}})
+	driver := &contextUsageDriver{pipe: runtimefixture.NewOutputs(32)}
+	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": contextUsageFactory{driver: driver}})
 	svc := service.NewWithOptions(meta, history, registry, service.Options{})
 	_, err := svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
@@ -433,7 +433,7 @@ func TestContextUsageUnknownEOFAndRestartAcrossBothBackends(t *testing.T) {
 			require.NoError(t, meta.Close())
 
 			meta, history = openContextUsageBackend(t, dir, name)
-			svc = service.NewWithOptions(meta, history, runtime.NewRegistry(map[string]runtime.Factory{}), service.Options{})
+			svc = service.NewWithOptions(meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{}), service.Options{})
 			defer shutdownContextUsage(t, svc, true)
 			defer func() { require.NoError(t, history.Close()); require.NoError(t, meta.Close()) }()
 			require.NoError(t, svc.Prepare(context.Background()))
@@ -746,4 +746,11 @@ func TestContextUsageIdenticalUncertainWriteKeepsObservableFreshness(t *testing.
 			require.True(t, current.Status.ContextUsage.ObservedAt.Equal(at))
 		})
 	}
+}
+
+func (d *contextUsageDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

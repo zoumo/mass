@@ -12,6 +12,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/internal/closetrace"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -20,25 +21,25 @@ import (
 )
 
 type pendingCloseDriver struct {
-	pipe     *events.EventPipe
+	pipe     *runtimefixture.Outputs
 	closeErr error
 	closes   atomic.Int32
 }
 
-func (d *pendingCloseDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *pendingCloseDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*pendingCloseDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (*pendingCloseDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected open")
+func (*pendingCloseDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected open")
 }
 
-func (*pendingCloseDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected resume")
+func (*pendingCloseDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*pendingCloseDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*pendingCloseDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return errors.New("unexpected load")
 }
 func (*pendingCloseDriver) CancelHistoryLoad(context.Context, string, string) error { return nil }
@@ -67,8 +68,8 @@ func (d *pendingCloseDriver) Stop(context.Context) error {
 type pendingCloseFactory struct{ driver *pendingCloseDriver }
 
 func (f pendingCloseFactory) Validate(runtime.Config) error { return nil }
-func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f pendingCloseFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
@@ -79,7 +80,7 @@ func TestPublicCloseContinuesExpiredOverloadDrain(t *testing.T) {
 func testPublicCloseContinuesExpiredOverloadDrain(t *testing.T, abandon bool) {
 	t.Helper()
 	driver := &sharedProcessDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
 	}
 	close(driver.release)
@@ -215,7 +216,7 @@ func TestCloseSettlesPendingWithoutHandleUsingReleaseProof(t *testing.T) {
 			op := &opening{
 				address:  runtime.Address{Namespace: "one", SessionName: "pending"},
 				done:     make(chan struct{}),
-				native:   runtime.DriverSession{SessionID: "native-pending"},
+				native:   runtime.SessionInfo{SessionID: "native-pending"},
 				released: test.released,
 				err:      errors.New("private pending failure"),
 			}
@@ -297,7 +298,7 @@ func TestCloseSettlesPendingBufferedEventsBeforeOffline(t *testing.T) {
 	op := &opening{
 		address: runtime.Address{Namespace: "one", SessionName: "pending"},
 		done:    make(chan struct{}),
-		native:  runtime.DriverSession{SessionID: ref.SessionID, Source: source},
+		native:  runtime.SessionInfo{SessionID: ref.SessionID, Source: source},
 		events:  []events.StreamItem{{Event: event}},
 	}
 	svc.mu.Lock()
@@ -362,7 +363,7 @@ func TestCloseRetriesPendingReleaseAfterStatusFailure(t *testing.T) {
 	op := &opening{
 		address: runtime.Address{Namespace: "one", SessionName: "pending"},
 		done:    make(chan struct{}),
-		native:  runtime.DriverSession{SessionID: ref.SessionID},
+		native:  runtime.SessionInfo{SessionID: ref.SessionID},
 	}
 	svc.mu.Lock()
 	op.binding = pendingBinding(driver, op.native.SessionID)
@@ -406,13 +407,13 @@ func newPendingCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore)
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
-	driver := &pendingCloseDriver{pipe: events.NewEventPipe(8)}
+	driver := &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}
 	var meta metastore.MetaStore = st.Meta
 	if wrap != nil {
 		meta = wrap(meta)
 	}
 	svc := NewWithOptions(
-		meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"pending": pendingCloseFactory{driver}}),
+		meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"pending": pendingCloseFactory{driver}}),
 		Options{SessionIdleTimeout: DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -439,4 +440,11 @@ func newPendingCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore)
 	})
 	require.NoError(t, err)
 	return svc, st, driver, resource.SessionRef{SessionID: "native-pending"}
+}
+
+func (d *pendingCloseDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

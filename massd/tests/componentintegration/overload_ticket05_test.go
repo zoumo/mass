@@ -64,7 +64,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
 			defer release()
-			reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(ownedRoot, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(ownedRoot, "private")}})
+			reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 			svc := service.NewWithOptions(st.Meta, gate, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 			pidFile := filepath.Join(ownedRoot, "owned-pid")
 			expectProcesses := false

@@ -36,7 +36,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
-			registry := runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: t.TempDir()}})
+			registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}})
 			svc := service.NewWithOptions(
 				st.Meta, st.Events, registry,
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},

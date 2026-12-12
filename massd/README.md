@@ -28,7 +28,7 @@ For a fresh rollout with independent state, set `dataDir` to a separate, empty d
 
 To initialize SQLite authority for a new instance, use an empty directory. If the directory contains a legacy `metadata.sqlite` projection, arrange a separate migration before reusing it.
 
-For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Keep Driver recovery records under `private/` with the data directory.
+For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Back up the native Agent store separately if you need to resume Sessions.
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
@@ -42,7 +42,7 @@ Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover op
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
-`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. If resume reports `session_recovery_missing`, restore the original recovery material in the selected Runtime's native store before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
+`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. MASS supplies the saved ID, working directory, permissions and current options to the SDK. A successful result must match the saved ID. A failed resume never creates a replacement. After changing a Runtime, make sure the selected Agent can still access the original Session. If resume reports `session_recovery_missing`, restore the original recovery material in the selected Runtime's native store before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
 
 Use the [Go client](pkg/client/README.md) to answer a current interaction. The [JSON-RPC contract](../harness/bindings/jsonrpc.md) defines transport, methods, and errors.
 

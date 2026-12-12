@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
@@ -45,9 +46,9 @@ func walPublicationReconnect(t *testing.T, backendName string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 
-	d := &fixture.WorkDriver{Pipe: events.NewEventPipe(16), Entered: make(chan context.Context, 1), Release: make(chan struct{})}
+	d := &fixture.WorkDriver{Pipe: runtimefixture.NewOutputs(16), Entered: make(chan context.Context, 1), Release: make(chan struct{})}
 	svc := service.NewWithOptions(
-		meta, st, runtime.NewRegistry(map[string]runtime.Factory{"fixture": fixture.WorkFactory{Driver: d}}),
+		meta, st, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": fixture.WorkFactory{Driver: d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {

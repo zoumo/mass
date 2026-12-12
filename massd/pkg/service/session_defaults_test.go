@@ -12,6 +12,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -19,8 +20,7 @@ import (
 )
 
 type defaultsDriver struct {
-	runtime.Driver
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu      sync.Mutex
 	starts  int
@@ -29,7 +29,7 @@ type defaultsDriver struct {
 	next    int
 }
 
-func (d *defaultsDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *defaultsDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 
 func (d *defaultsDriver) Start(context.Context) (agent.Capabilities, error) {
 	d.mu.Lock()
@@ -38,13 +38,13 @@ func (d *defaultsDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.next++
 	id := fmt.Sprintf("native-%d", d.next)
 	d.opens = append(d.opens, spec)
 	d.mu.Unlock()
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
@@ -52,11 +52,11 @@ func (d *defaultsDriver) OpenSession(_ context.Context, a runtime.Address, spec 
 	}, nil
 }
 
-func (d *defaultsDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *defaultsDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.resumes = append(d.resumes, spec)
 	d.mu.Unlock()
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
@@ -77,8 +77,8 @@ func (d *defaultsDriver) Stop(context.Context) error {
 type defaultsFactory struct{ driver *defaultsDriver }
 
 func (defaultsFactory) Validate(runtime.Config) error { return nil }
-func (f defaultsFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f defaultsFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func newDefaultsFixture(t *testing.T) (*service.Service, *defaultsDriver, *massdtest.FileStores) {
@@ -86,9 +86,9 @@ func newDefaultsFixture(t *testing.T) (*service.Service, *defaultsDriver, *massd
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	driver := &defaultsDriver{pipe: events.NewEventPipe(32)}
+	driver := &defaultsDriver{pipe: runtimefixture.NewOutputs(32)}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": defaultsFactory{driver: driver}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": defaultsFactory{driver: driver}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -294,4 +294,11 @@ func TestRuntimeEmptyMCPListExcludesAmbientWhileSessionEmptyIsNoOverride(t *test
 	require.Empty(t, *driver.opens[0].MCPServers)
 	require.Nil(t, driver.opens[1].MCPServers)
 	require.Nil(t, driver.opens[2].MCPServers)
+}
+
+func (d *defaultsDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

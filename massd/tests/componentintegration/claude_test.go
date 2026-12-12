@@ -3,7 +3,6 @@ package componentintegration_test
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -141,11 +140,11 @@ func setupWithCodexObservation(t *testing.T, policy service.InteractionPolicy, o
 	dir := t.TempDir()
 	st, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
-	var codexFactory runtime.Factory = codex.Factory{RecoveryDir: filepath.Join(dir, "private")}
+	var codexFactory runtime.CoreFactory = codex.Factory{}
 	if observation != nil {
-		codexFactory = observedCodexFactory{Factory: codexFactory, observation: observation}
+		codexFactory = observedCodexFactory{CoreFactory: codexFactory, observation: observation}
 	}
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}, "codex": codexFactory})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codexFactory})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, reg,
 		service.Options{
@@ -348,8 +347,8 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 	path, work := fixture.NativeScenario(t, "claude", "missing-disconnect")
 	missingStore, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
-	missingReg := runtime.NewRegistry(map[string]runtime.Factory{
-		"claude": claude.Factory{RecoveryDir: t.TempDir()},
+	missingReg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"claude": claude.Factory{},
 	})
 	missing := service.NewWithOptions(
 		missingStore.Meta, missingStore.Events, missingReg,
