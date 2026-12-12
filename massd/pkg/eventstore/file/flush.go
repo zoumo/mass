@@ -56,19 +56,72 @@ func (s *Store) flushHistoryLocked(session *historySession) error {
 }
 
 func (s *Store) runHistoryFlush() {
+	// A tick dispatches work without waiting for the previous tick's workers.
+	// Reserve a slot before trying a Session lock so a contended Session
+	// never occupies a worker or queues another job.
+	slots := make(chan struct{}, historyFlushConcurrency)
+	var workers sync.WaitGroup
 	tick := time.NewTicker(s.limits.flush)
 	defer tick.Stop()
+	idle := time.NewTicker(s.limits.idle)
+	defer idle.Stop()
+running:
 	for {
+		var flush bool
 		select {
 		case <-s.flushStop:
-			s.flushed <- s.flushHistoryRound()
-			return
+			break running
 		case <-tick.C:
-			_ = s.flushHistoryRound()
+			flush = true
+		case <-idle.C:
+		}
+		for _, session := range s.sessionList() {
+			select {
+			case <-s.flushStop:
+				break running
+			case slots <- struct{}{}:
+			}
+			if !session.mu.TryLock() {
+				<-slots
+				continue
+			}
+			needed := session.durable.index != session.end.index || session.frozen
+			if !flush {
+				needed = s.idleHistoryLocked(session)
+			}
+			if !needed {
+				session.mu.Unlock()
+				<-slots
+				continue
+			}
+			workers.Go(func() {
+				defer func() { <-slots }()
+				defer session.mu.Unlock()
+				if flush {
+					_ = s.flushHistoryLocked(session)
+				} else if session.log.close() == nil {
+					// Keep the handle for retry if closing fails.
+					session.log = nil
+				}
+			})
 		}
 	}
+	workers.Wait()
+	s.flushed <- s.flushHistoryRound()
 }
 
+func (s *Store) idleHistoryLocked(session *historySession) bool {
+	// Projection owns handles opened solely for startup catch-up.
+	if session.log == nil || session.lastUse.IsZero() || session.frozen || session.syncErr != nil ||
+		session.durable.index != session.end.index || time.Since(session.lastUse) < s.limits.idle {
+		return false
+	}
+	session.projectionMu.Lock()
+	defer session.projectionMu.Unlock()
+	return session.projected == session.end.index
+}
+
+// flushHistoryRound is the final, blocking drain after periodic work has stopped.
 func (s *Store) flushHistoryRound() error {
 	sessions := s.sessionList()
 	var dirty []*historySession

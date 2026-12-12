@@ -15,7 +15,10 @@ const (
 	projectBatchBytes   = 2 << 20
 	projectRetry        = 25 * time.Millisecond
 	projectDrainTimeout = time.Second
+	projectRebuildWALs  = 8
 )
+
+var errProjectionDeferred = errors.New("projection deferred")
 
 type projectionRow struct {
 	position uint64
@@ -48,6 +51,8 @@ func (s *Store) ProjectionStatus(id string) (ProjectionStatus, error) {
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
+	session.projectionMu.Lock()
+	defer session.projectionMu.Unlock()
 	return ProjectionStatus{
 		PendingRecords: session.end.index - session.projected,
 		PendingBytes:   session.backlog,
@@ -69,10 +74,9 @@ func (s *Store) startWorker() {
 func (s *Store) runProjection() {
 	var draining bool
 	var deadline time.Time
-	idle := time.NewTicker(s.limits.idle)
-	defer idle.Stop()
-	retry := time.NewTimer(time.Hour)
-	defer retry.Stop()
+	// Retain a bounded number of inactive WALs across batches so rebuilding
+	// a long history only needs one open and validated scan.
+	rebuild := make(map[*historySession]struct{}, projectRebuildWALs)
 	for {
 		select {
 		case <-s.stop:
@@ -82,9 +86,9 @@ func (s *Store) runProjection() {
 			}
 		default:
 		}
-		didWork, err := s.projectRound()
+		didWork, deferred, err := s.projectRound(rebuild)
 		if draining {
-			if !didWork && err == nil || err != nil && time.Now().After(deadline) {
+			if !didWork && !deferred && err == nil || err != nil && time.Now().After(deadline) {
 				s.projected <- err
 				return
 			}
@@ -97,83 +101,96 @@ func (s *Store) runProjection() {
 			continue
 		}
 		var retryAt <-chan time.Time
-		if err != nil {
-			retry.Reset(projectRetry)
-			retryAt = retry.C
+		if deferred || err != nil {
+			retryAt = time.After(projectRetry)
 		}
 		select {
 		case <-s.stop:
 		case <-s.wake:
 		case <-retryAt:
-		case <-idle.C:
-			s.closeIdleHistory()
 		}
-		if !retry.Stop() {
-			select {
-			case <-retry.C:
-			default:
+	}
+}
+
+func (s *Store) projectRound(rebuild map[*historySession]struct{}) (progressed, deferred bool, result error) {
+	for _, session := range s.sessionList() {
+		ok, err := s.projectSession(session, rebuild)
+		if err == errProjectionDeferred {
+			deferred = true
+			continue
+		}
+		if err != nil {
+			// A failed cold projection must not reserve a slot that the
+			// next Session can use. Its entire WAL is already durable.
+			if _, cold := rebuild[session]; cold && session.mu.TryLock() {
+				err = errors.Join(err, releaseRebuildWAL(session, rebuild))
+				session.mu.Unlock()
 			}
 		}
-	}
-}
-
-func (s *Store) closeIdleHistory() {
-	// Report a close failure at final shutdown and keep the handle for retry.
-	for _, session := range s.sessionList() {
-		session.mu.Lock()
-		if session.log != nil && !session.frozen && session.projected == session.end.index &&
-			time.Since(session.lastUse) >= s.limits.idle && session.log.close() == nil {
-			session.log = nil
-		}
-		session.mu.Unlock()
-	}
-}
-
-func (s *Store) projectRound() (bool, error) {
-	var progressed bool
-	var result error
-	for _, session := range s.sessionList() {
-		ok, err := s.projectSession(session)
-		session.mu.Lock()
+		session.projectionMu.Lock()
 		session.projectionErr = err
-		session.mu.Unlock()
+		session.projectionMu.Unlock()
 		progressed = progressed || ok
 		if err != nil {
 			result = errors.Join(result, fmt.Errorf("project Session %s: %w", session.identity.SessionID, err))
 		}
 	}
-	return progressed, result
+	return progressed, deferred, result
 }
 
-func (s *Store) projectSession(session *historySession) (bool, error) {
-	session.mu.Lock()
-	if session.frozen {
-		session.mu.Unlock()
-		return false, errors.New("WAL append outcome unresolved")
-	}
-	start, end, generation := session.projected, session.durable.index, session.generation
-	if start == end {
-		session.mu.Unlock()
-		return false, nil
-	}
-	err := s.ensureWAL(session)
-	session.mu.Unlock()
-	if err != nil {
+func (s *Store) projectSession(session *historySession, rebuild map[*historySession]struct{}) (bool, error) {
+	start, generation, rows, err := s.readProjectionBatch(session, rebuild)
+	if err != nil || len(rows) == 0 {
 		return false, err
+	}
+	n, err := s.commitProjection(session, generation, start, rows)
+	if n != 0 {
+		session.projectionMu.Lock()
+		session.projected = rows[n-1].position
+		for _, row := range rows[:n] {
+			session.backlog -= int64(len(row.payload))
+		}
+		session.projectionMu.Unlock()
+	}
+	return n != 0, err
+}
+
+func (s *Store) readProjectionBatch(session *historySession, rebuild map[*historySession]struct{}) (uint64, uint64, []projectionRow, error) {
+	if !session.mu.TryLock() {
+		return 0, 0, nil, errProjectionDeferred
+	}
+	defer session.mu.Unlock()
+	if session.frozen {
+		return 0, 0, nil, errors.New("WAL append outcome unresolved")
+	}
+	session.projectionMu.Lock()
+	start := session.projected
+	session.projectionMu.Unlock()
+	end := session.durable.index
+	if _, cold := rebuild[session]; cold && (!session.lastUse.IsZero() || start == end) {
+		if err := releaseRebuildWAL(session, rebuild); err != nil {
+			return 0, 0, nil, err
+		}
+	}
+	if start == end {
+		return 0, 0, nil, nil
+	}
+	if session.log == nil {
+		if len(rebuild) == projectRebuildWALs {
+			return 0, 0, nil, errProjectionDeferred
+		}
+		if err := s.ensureWAL(session); err != nil {
+			return 0, 0, nil, err
+		}
+		rebuild[session] = struct{}{}
 	}
 
 	var rows []projectionRow
 	var size int
 	for position := start + 1; position <= end && len(rows) < projectBatchRecords; position++ {
-		session.mu.Lock()
-		if session.generation != generation {
-			session.mu.Unlock()
-			return false, nil
-		}
 		event, raw, err := session.log.read(position)
-		session.mu.Unlock()
 		if err != nil {
-			return false, err
+			return 0, 0, nil, err
 		}
 		if len(rows) > 0 && size+len(raw) > projectBatchBytes {
 			break
@@ -181,16 +198,20 @@ func (s *Store) projectSession(session *historySession) (bool, error) {
 		rows = append(rows, projectionRow{position: position, id: event.EventID, kind: event.Type(), payload: raw})
 		size += len(raw)
 	}
-	n, err := s.commitProjection(session, generation, start, rows)
-	if n != 0 {
-		session.mu.Lock()
-		session.projected = rows[n-1].position
-		for _, row := range rows[:n] {
-			session.backlog -= int64(len(row.payload))
+	return start, session.generation, rows, nil
+}
+
+// releaseRebuildWAL requires the Session lock. A live append or committed
+// read takes ownership of the shared handle and releases the rebuild slot.
+func releaseRebuildWAL(session *historySession, rebuild map[*historySession]struct{}) error {
+	if session.lastUse.IsZero() {
+		if err := session.log.close(); err != nil {
+			return err
 		}
-		session.mu.Unlock()
+		session.log = nil
 	}
-	return n != 0, err
+	delete(rebuild, session)
+	return nil
 }
 
 func (s *Store) commitProjection(session *historySession, generation, start uint64, rows []projectionRow) (int, error) {
@@ -241,9 +262,9 @@ func (s *Store) commitProjection(session *historySession, generation, start uint
 	// The authorization point permits an in-flight commit to settle the
 	// already confirmed prefix, but precludes work from an old generation.
 	// Never hold the append lock across SQLite Commit, which can block.
-	session.mu.Lock()
+	session.projectionMu.Lock()
 	valid := !session.frozen && session.generation == generation
-	session.mu.Unlock()
+	session.projectionMu.Unlock()
 	if !valid {
 		return 0, nil
 	}

@@ -205,8 +205,8 @@ func TestProjectionAndCloseAfterFailedReopen(t *testing.T) {
 	require.ErrorIs(t, st.FlushHistory(id), os.ErrNotExist)
 
 	require.Eventually(t, func() bool {
-		session.mu.Lock()
-		defer session.mu.Unlock()
+		session.projectionMu.Lock()
+		defer session.projectionMu.Unlock()
 		return errors.Is(session.projectionErr, store.ErrReplicaNotReady)
 	}, 5*time.Second, 5*time.Millisecond)
 	requireHistoryIDs(t, readHistoryPage(t, st, id, store.HistoryQuery{}))
