@@ -19,18 +19,91 @@ type receiptSession struct {
 	err              error
 	interrupts       int
 	interruptFailure *agent.InterruptReceipt
+	onStart          func()
+	onInterrupt      func()
 }
 
 func (s *receiptSession) StartOrSteer(context.Context, agent.Input) (agent.InputReceipt, error) {
+	if s.onStart != nil {
+		s.onStart()
+	}
 	return s.receipt, s.err
 }
 
 func (s *receiptSession) Interrupt(context.Context, agent.InterruptOptions) (agent.InterruptReceipt, error) {
 	s.interrupts++
+	if s.onInterrupt != nil {
+		s.onInterrupt()
+	}
 	if s.interruptFailure != nil {
 		return *s.interruptFailure, &agent.Error{Code: agent.ErrorUnavailable}
 	}
 	return agent.InterruptReceipt{Target: "original-work", Result: agent.InterruptAcknowledged}, nil
+}
+
+func TestCancelDuringWorkConfirmation(t *testing.T) {
+	active := agent.WorkEvidence{ID: "original-work", Status: agent.WorkActive}
+	other := agent.WorkEvidence{ID: "other", Status: agent.WorkActive}
+	terminal := agent.WorkEvidence{ID: active.ID, Status: agent.WorkTerminal}
+	child := agent.WorkEvidence{ID: "child", Child: true}
+	for _, scenario := range []struct {
+		name  string
+		work  []agent.WorkEvidence
+		sent  bool
+		reuse bool
+	}{
+		{"unknown", []agent.WorkEvidence{active}, true, true},
+		{"child", []agent.WorkEvidence{child, active}, true, true},
+		{"unsent", []agent.WorkEvidence{active}, false, false},
+		{"different", []agent.WorkEvidence{other}, true, false},
+		{"terminal-reuse-id", []agent.WorkEvidence{terminal, active}, true, false},
+		{"replacement", []agent.WorkEvidence{other, active}, true, false},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			native := &receiptSession{
+				receipt:          agent.InputReceipt{WorkID: active.ID, Result: agent.InputAppliedNewWork},
+				interruptFailure: &agent.InterruptReceipt{Target: active.ID, Acceptance: agent.Acceptance{Sent: &scenario.sent}},
+			}
+			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(2)}
+			native.onInterrupt = func() {
+				for _, work := range scenario.work {
+					event := testEvent(t)
+					event.Work = &work
+					if !work.Child {
+						previous, next := agent.StateIdle, agent.StateRunning
+						if work.Status == agent.WorkTerminal {
+							previous, next = next, previous
+						}
+						event.ItemID = ""
+						event.Payload = agent.StateUpdatePayload{PreviousState: previous, State: &next}
+					}
+					mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
+					require.NoError(t, err)
+					require.NoError(t, session.send(t.Context(), mapped))
+				}
+			}
+			native.onStart = func() {
+				first, err := session.Cancel(t.Context())
+				require.Error(t, err)
+				require.Equal(t, active.ID, first.Target)
+				require.Equal(t, &scenario.sent, first.Acceptance.Sent)
+			}
+			_, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
+			require.NoError(t, err)
+			native.onInterrupt = nil
+			native.interruptFailure = nil
+			again, err := session.Cancel(t.Context())
+			if scenario.reuse {
+				require.ErrorContains(t, err, "outcome_unknown")
+				require.Equal(t, runtime.Bool(true), again.Acceptance.Sent)
+				require.Equal(t, 1, native.interrupts)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, "controlAcknowledged", again.Result)
+				require.Equal(t, 2, native.interrupts)
+			}
+		})
+	}
 }
 
 func TestCancelUsesInterruptEvidenceForRetry(t *testing.T) {
