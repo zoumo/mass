@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/google/uuid"
 	"github.com/tidwall/wal"
 
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
@@ -19,11 +20,18 @@ import (
 )
 
 const (
-	walDirName      = "events.jsonl.wal"
+	walIdentityFile = "identity.json"
 	firstWALSegment = "00000000000000000001"
 )
 
 var errWALCorrupt = errors.New("corrupt event WAL")
+
+func sessionWALDirName(id string) string {
+	if parsed, err := uuid.Parse(id); err == nil && parsed.String() == id {
+		return id
+	}
+	return "id-" + base64.RawURLEncoding.EncodeToString([]byte(id))
+}
 
 func walBinding(root string, r identity, create bool) (string, error) {
 	if resource.ValidateSessionID(r.SessionID) != nil || !fileio.SafeComponent(r.Namespace) || !fileio.SafeComponent(r.Name) {
@@ -33,7 +41,7 @@ func walBinding(root string, r identity, create bool) (string, error) {
 		return "", err
 	}
 	path := root
-	for _, part := range []string{"sessions", r.Namespace, r.Name, "eventlogs", base64.RawURLEncoding.EncodeToString([]byte(r.SessionID))} {
+	for _, part := range []string{"sessions", r.Namespace, r.Name, "eventlogs", sessionWALDirName(r.SessionID)} {
 		parent := path
 		path = filepath.Join(path, part)
 		if create {
@@ -74,7 +82,7 @@ func createSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, er
 	if err != nil {
 		return nil, err
 	}
-	identityPath := filepath.Join(binding, "identity.json")
+	identityPath := filepath.Join(binding, walIdentityFile)
 	var existing identity
 	if err := fileio.ReadJSON(identityPath, &existing); err == nil {
 		return openBoundWAL(binding, r, segmentSize)
@@ -84,22 +92,18 @@ func createSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, er
 	if err := checkUnboundWAL(binding); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(binding, walDirName)
-	if err := fileio.EnsureDirectory(path); err != nil {
-		return nil, err
-	}
 	opts := walOptions(segmentSize)
-	log, err := wal.Open(path, &opts)
+	log, err := wal.Open(binding, &opts)
 	if err != nil {
 		return nil, err
 	}
-	if err := errors.Join(log.Sync(), fileio.SyncDirectory(path), fileio.SyncDirectory(binding)); err != nil {
+	if err := errors.Join(log.Sync(), fileio.SyncDirectory(binding)); err != nil {
 		return nil, errors.Join(err, log.Close())
 	}
 	if err := fileio.AtomicFile(identityPath, r); err != nil {
 		return nil, errors.Join(err, log.Close())
 	}
-	return newSessionWAL(path, r, opts, log, walState{ids: make(map[string]walRef)}), nil
+	return newSessionWAL(binding, r, opts, log, walState{ids: make(map[string]walRef)}), nil
 }
 
 // Startup may ignore an unfinished binding only when it contains no history.
@@ -108,25 +112,14 @@ func checkUnboundWAL(binding string) error {
 	if err != nil || len(entries) == 0 {
 		return err
 	}
-	if len(entries) != 1 || entries[0].Name() != walDirName {
-		return errors.New("unbound event directory contains unknown data")
-	}
-	path := filepath.Join(binding, walDirName)
-	if err := fileio.CheckPath(path, true); err != nil {
-		return err
-	}
-	children, err := os.ReadDir(path)
-	if err != nil || len(children) == 0 {
-		return err
-	}
-	if len(children) != 1 || children[0].Name() != firstWALSegment {
+	if len(entries) != 1 || entries[0].Name() != firstWALSegment {
 		return errors.New("unbound WAL contains unknown data")
 	}
-	segment := filepath.Join(path, firstWALSegment)
+	segment := filepath.Join(binding, firstWALSegment)
 	if err := fileio.CheckPath(segment, false); err != nil {
 		return err
 	}
-	info, err := children[0].Info()
+	info, err := entries[0].Info()
 	if err != nil {
 		return err
 	}
@@ -147,29 +140,23 @@ func openSessionWAL(root string, r identity, segmentSize int) (*sessionWAL, erro
 }
 
 func openBoundWAL(binding string, r identity, segmentSize int) (*sessionWAL, error) {
-	path := filepath.Join(binding, walDirName)
 	var existing identity
-	if err := fileio.ReadJSON(filepath.Join(binding, "identity.json"), &existing); err != nil {
+	if err := fileio.ReadJSON(filepath.Join(binding, walIdentityFile), &existing); err != nil {
 		return nil, err
 	}
 	if existing != r {
 		return nil, errors.New("event log identity mismatch")
 	}
-	if err := fileio.CheckPath(path, true); os.IsNotExist(err) {
-		return nil, fmt.Errorf("%w: missing WAL directory for session %s", errWALCorrupt, r.SessionID)
-	} else if err != nil {
-		return nil, err
-	}
-	state, err := scanWAL(path, r)
+	state, err := scanWAL(binding, r)
 	if err != nil {
 		return nil, err
 	}
 	opts := walOptions(segmentSize)
-	log, err := openScannedWAL(path, opts, state.end)
+	log, err := openScannedWAL(binding, opts, state.end)
 	if err != nil {
 		return nil, err
 	}
-	return newSessionWAL(path, r, opts, log, state), nil
+	return newSessionWAL(binding, r, opts, log, state), nil
 }
 
 // tidwall's Open may modify the log if it sees truncation markers. Its Read
@@ -184,10 +171,14 @@ func scanWAL(path string, r identity) (walState, error) {
 	if err != nil {
 		return state, err
 	}
-	if len(children) == 0 {
-		return state, fmt.Errorf("%w: missing first segment", errWALCorrupt)
-	}
-	for i, child := range children {
+	segments := 0
+	for _, child := range children {
+		if child.Name() == walIdentityFile {
+			continue
+		}
+		if segments != 0 && state.tailBytes == 0 {
+			return state, fmt.Errorf("%w: empty non-tail segment", errWALCorrupt)
+		}
 		segment := filepath.Join(path, child.Name())
 		if err := fileio.CheckPath(segment, false); err != nil {
 			return state, err
@@ -199,9 +190,10 @@ func scanWAL(path string, r identity) (walState, error) {
 		if err := scanWALSegment(segment, r, &state); err != nil {
 			return state, fmt.Errorf("WAL segment %s at index %d: %w", child.Name(), state.end+1, err)
 		}
-		if state.tailBytes == 0 && i+1 != len(children) {
-			return state, fmt.Errorf("%w: empty non-tail segment %s", errWALCorrupt, child.Name())
-		}
+		segments++
+	}
+	if segments == 0 {
+		return state, fmt.Errorf("%w: missing first segment", errWALCorrupt)
 	}
 	return state, nil
 }
@@ -263,7 +255,7 @@ func openScannedWAL(path string, opts wal.Options, end uint64) (*wal.Log, error)
 	}
 	// A previous process might have stopped after writing a full frame but
 	// before acknowledging it. Earlier segments are synced by rotation.
-	if err := errors.Join(log.Sync(), fileio.SyncDirectory(path), fileio.SyncDirectory(filepath.Dir(path))); err != nil {
+	if err := errors.Join(log.Sync(), fileio.SyncDirectory(path)); err != nil {
 		return nil, errors.Join(err, log.Close())
 	}
 	return log, nil

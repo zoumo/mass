@@ -2,22 +2,16 @@ package file
 
 import (
 	"database/sql"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
 
-	"github.com/google/uuid"
-
+	"github.com/zoumo/mass/massd/pkg/internal/cursorkeys"
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
-
-type eventStoreMetadata struct {
-	CursorKey string `json:"cursorKey"`
-}
 
 // Open never reads resource files or metadata SQL. The root may be shared with
 // MetaStore, but locks, identities, WAL and SQL are owned separately.
@@ -28,6 +22,11 @@ func Open(dir string, readOnly bool) (*Store, error) {
 func openStore(dir string, readOnly bool, limits projectionLimits, commit func(*sql.Tx) error) (_ *Store, result error) {
 	if !filepath.IsAbs(dir) {
 		return nil, errors.New("absolute data directory required")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".events.json")); err == nil {
+		return nil, errors.New("legacy EventStore format; use a new data directory")
+	} else if !os.IsNotExist(err) {
+		return nil, err
 	}
 	s := &Store{
 		dir: dir, readOnly: readOnly, sessions: make(map[string]*historySession),
@@ -72,20 +71,11 @@ func openStore(dir string, readOnly bool, limits projectionLimits, commit func(*
 			return nil, err
 		}
 	}
-	var metadata eventStoreMetadata
-	path := filepath.Join(dir, ".events.json")
-	err = fileio.ReadJSON(path, &metadata)
-	if os.IsNotExist(err) && !readOnly {
-		metadata.CursorKey = uuid.NewString()
-		err = fileio.AtomicFile(path, metadata)
-	}
+	keys, err := cursorkeys.Load(dir, readOnly)
 	if err != nil {
 		return nil, err
 	}
-	if metadata.CursorKey == "" {
-		return nil, errors.New("missing event store cursor key")
-	}
-	s.cursorKey = metadata.CursorKey
+	s.cursorKey = keys.EventHistory
 	if readOnly {
 		if err := s.openReadOnly(); err != nil {
 			return nil, err
@@ -130,6 +120,11 @@ func (s *Store) loadIdentities() error {
 			if err := fileio.CheckPath(namePath, true); err != nil {
 				return err
 			}
+			if _, err := os.Lstat(filepath.Join(namePath, "events.jsonl")); err == nil {
+				return errors.New("legacy event log layout; use a new data directory")
+			} else if !os.IsNotExist(err) {
+				return err
+			}
 			logs := filepath.Join(namePath, "eventlogs")
 			if err := fileio.CheckPath(logs, true); os.IsNotExist(err) {
 				continue
@@ -146,7 +141,7 @@ func (s *Store) loadIdentities() error {
 					return err
 				}
 				var r identity
-				if err := fileio.ReadJSON(filepath.Join(path, "identity.json"), &r); os.IsNotExist(err) {
+				if err := fileio.ReadJSON(filepath.Join(path, walIdentityFile), &r); os.IsNotExist(err) {
 					// No identity has been committed yet. Only an empty interrupted
 					// creation is safe to leave available for the original append retry.
 					if err := checkUnboundWAL(path); err != nil {
@@ -156,7 +151,7 @@ func (s *Store) loadIdentities() error {
 				} else if err != nil {
 					return err
 				}
-				if resource.ValidateSessionID(r.SessionID) != nil || r.Namespace != ns.Name() || r.Name != name.Name() || entry.Name() != base64.RawURLEncoding.EncodeToString([]byte(r.SessionID)) {
+				if resource.ValidateSessionID(r.SessionID) != nil || r.Namespace != ns.Name() || r.Name != name.Name() || entry.Name() != sessionWALDirName(r.SessionID) {
 					return errors.New("event log identity mismatch")
 				}
 				if _, ok := s.sessions[r.SessionID]; ok {

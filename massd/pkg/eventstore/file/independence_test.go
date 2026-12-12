@@ -75,7 +75,7 @@ func TestInterruptedEmptyLogCreationCanBeRetried(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, st.Close())
 	// Simulate interruption between durable directory creation and log creation.
-	path := filepath.Join(dir, "sessions", "default", "demo", "eventlogs", base64.RawURLEncoding.EncodeToString([]byte("native")))
+	path := filepath.Join(dir, "sessions", "default", "demo", "eventlogs", "id-"+base64.RawURLEncoding.EncodeToString([]byte("native")))
 	require.NoError(t, os.MkdirAll(path, 0o700))
 	st, err = file.Open(dir, false)
 	require.NoError(t, err)

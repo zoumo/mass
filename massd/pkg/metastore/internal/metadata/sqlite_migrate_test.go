@@ -92,20 +92,29 @@ func TestSQLiteMigrationResumesAfterDatabaseCommit(t *testing.T) {
 
 	for _, readOnly := range []bool{false, true} {
 		_, err := OpenSQLite(dir, readOnly)
-		require.ErrorContains(t, err, "massd migrate-metastore --data ABSOLUTE_DIR")
+		require.ErrorContains(t, err, "unsupported SQLite authority identity format 2")
 	}
 	require.NoError(t, MigrateSQLite(t.Context(), dir))
 	requireAuthorityMarker(t, dir, 3)
 	require.NoError(t, MigrateSQLite(t.Context(), dir))
-	s, err := OpenSQLite(dir, false)
+	_, err := OpenSQLite(dir, false)
+	require.ErrorContains(t, err, "unsupported SQLite authority identity format 3")
+	require.NoFileExists(t, filepath.Join(dir, ".cursor-keys.json"))
+
+	db = &database{}
+	require.NoError(t, db.connect(t.Context(), filepath.Join(dir, authorityFile), true))
+	defer db.close()
+	tx, err := db.conn.BeginTx(t.Context(), &sql.TxOptions{ReadOnly: true})
 	require.NoError(t, err)
-	defer func() { require.NoError(t, s.Close()) }()
-	require.Equal(t, "known-cursor-key", s.sql.cursorKey)
-	r, err := s.GetRuntime("saved")
+	defer tx.Rollback()
+	format, key, err := readLegacySQLAuthority(t.Context(), tx)
 	require.NoError(t, err)
-	require.Equal(t, "runtime-version", r.Metadata.ResourceVersion)
-	session, err := s.GetSession(resource.SessionRef{SessionID: "native"})
+	require.Equal(t, 3, format)
+	require.Equal(t, "known-cursor-key", key)
+	data, err := readSQLSnapshot(t.Context(), tx, true)
 	require.NoError(t, err)
+	require.Equal(t, "runtime-version", data.Runtimes["saved"].Metadata.ResourceVersion)
+	session := data.Sessions["demo/saved"]
 	require.Equal(t, "session-version", session.Metadata.ResourceVersion)
 	require.True(t, session.Archived)
 }
@@ -156,8 +165,6 @@ func TestSQLiteChecksBothVersionColumnsBeforeOpeningOrCompletingMigration(t *tes
 			require.NoError(t, db.Close())
 
 			message := table + " resource_version does not match payload"
-			_, err = OpenSQLite(dir, true)
-			require.ErrorContains(t, err, message)
 			require.NoError(t, fileio.AtomicFile(filepath.Join(dir, authorityMarker), authorityIdentity{Format: 2}))
 			require.ErrorContains(t, MigrateSQLite(t.Context(), dir), message)
 			requireAuthorityMarker(t, dir, 2)

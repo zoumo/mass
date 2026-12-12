@@ -102,7 +102,8 @@ func TestWALSegmentBoundaries(t *testing.T) {
 			require.Equal(t, os.FileMode(0o700), dir.Mode().Perm())
 			children, err := os.ReadDir(w.path)
 			require.NoError(t, err)
-			require.Len(t, children, len(tc.segments))
+			require.Len(t, children, len(tc.segments)+1)
+			require.Equal(t, walIdentityFile, children[len(tc.segments)].Name())
 			start := 1
 			for i, records := range tc.segments {
 				require.Equal(t, fmt.Sprintf("%020d", start), children[i].Name())
@@ -268,7 +269,7 @@ func TestWALOpenDoesNotReplaceMissingAuthority(t *testing.T) {
 	require.NoError(t, fileio.AtomicFile(filepath.Join(binding, "identity.json"), r))
 	_, err = openSessionWAL(root, r, 0)
 	require.ErrorIs(t, err, errWALCorrupt)
-	_, err = os.Stat(filepath.Join(binding, walDirName))
+	_, err = os.Stat(filepath.Join(binding, firstWALSegment))
 	require.ErrorIs(t, err, os.ErrNotExist)
 }
 
@@ -304,13 +305,11 @@ func TestWALUnboundCreationResumesOnlyEmptySegment(t *testing.T) {
 		root := t.TempDir()
 		binding, err := walBinding(root, r, true)
 		require.NoError(t, err)
-		path := filepath.Join(binding, walDirName)
-		require.NoError(t, os.Mkdir(path, 0o700))
 		var data []byte
 		if hasRecords {
 			data = walFrame(t, walFact(t, r, "history without identity"))
 		}
-		segment := filepath.Join(path, firstWALSegment)
+		segment := filepath.Join(binding, firstWALSegment)
 		require.NoError(t, os.WriteFile(segment, data, 0o600))
 		w, err := createSessionWAL(root, r, 0)
 		if hasRecords {

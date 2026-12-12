@@ -16,42 +16,27 @@ const (
 	sessionSQLColumns = "key, session_id, namespace, name, runtime_ref, state, archived, payload"
 )
 
-func readSQLAuthority(ctx context.Context, tx *sql.Tx) (format int, cursorKey string, err error) {
-	var count int
-	err = tx.QueryRowContext(ctx, "SELECT format, cursor_key, (SELECT count(*) FROM authority) FROM authority").
-		Scan(&format, &cursorKey, &count)
-	if err != nil {
-		return 0, "", fmt.Errorf("invalid metadata authority: %w", err)
+func validateSQLAuthority(ctx context.Context, tx *sql.Tx, markerFormat int) error {
+	var format, count int
+	if err := tx.QueryRowContext(ctx, "SELECT format, (SELECT count(*) FROM authority) FROM authority").Scan(&format, &count); err != nil {
+		return fmt.Errorf("invalid metadata authority: %w", err)
 	}
-	if count != 1 || cursorKey == "" {
-		return 0, "", errors.New("invalid metadata authority identity record")
+	if count != 1 {
+		return errors.New("invalid metadata authority identity record")
 	}
-	return format, cursorKey, nil
-}
-
-func validateSQLAuthority(ctx context.Context, tx *sql.Tx, markerFormat int) (string, error) {
-	format, cursorKey, err := readSQLAuthority(ctx, tx)
-	if err != nil {
-		return "", err
-	}
-	switch {
-	case format != previousAuthorityFormat && format != authorityFormat:
-		return "", &SQLiteFormatError{fmt.Sprintf("unsupported metadata authority format %d; use a new data directory", format)}
-	case markerFormat == previousAuthorityFormat:
-		return "", &SQLiteFormatError{"SQLite authority upgrade required; stop the writer and run massd migrate-metastore --data ABSOLUTE_DIR"}
-	case format != markerFormat:
-		return "", &SQLiteFormatError{fmt.Sprintf("SQLite authority format mismatch: marker is %d, database is %d", markerFormat, format)}
+	if format != markerFormat {
+		return &SQLiteFormatError{fmt.Sprintf("SQLite authority format mismatch: marker is %d, database is %d", markerFormat, format)}
 	}
 	if err := checkSQLVersionColumns(ctx, tx); err != nil {
-		return "", err
+		return err
 	}
-	_, err = readSQLSnapshot(ctx, tx, cursorKey, true)
-	return cursorKey, err
+	_, err := readSQLSnapshot(ctx, tx, true)
+	return err
 }
 
-func readSQLSnapshot(ctx context.Context, tx *sql.Tx, cursorKey string, versioned bool) (snapshot, error) {
+func readSQLSnapshot(ctx context.Context, tx *sql.Tx, versioned bool) (snapshot, error) {
 	// The in-memory snapshot format is independent of the SQLite authority format.
-	data := snapshot{Format: 2, CursorKey: cursorKey}
+	data := snapshot{Format: fileStoreFormat}
 	versionColumn := "''"
 	if versioned {
 		versionColumn = "resource_version"

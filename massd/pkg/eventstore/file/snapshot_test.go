@@ -14,8 +14,7 @@ import (
 )
 
 func firstSegment(dir, namespace, name, id string) string {
-	return filepath.Join(dir, "sessions", namespace, name, "eventlogs", base64.RawURLEncoding.EncodeToString([]byte(id)),
-		"events.jsonl.wal", "00000000000000000001")
+	return filepath.Join(dir, "sessions", namespace, name, "eventlogs", "id-"+base64.RawURLEncoding.EncodeToString([]byte(id)), "00000000000000000001")
 }
 
 func readBytes(t *testing.T, path string) []byte {

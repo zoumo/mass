@@ -9,16 +9,15 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/google/uuid"
-
 	"github.com/zoumo/mass/massd/pkg/internal/fileio"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
+const fileStoreFormat = 3
+
 // Store metadata is separate from the resource JSONL files.
 type storeFile struct {
-	Format    int    `json:"format"`
-	CursorKey string `json:"cursorKey"`
+	Format int `json:"format"`
 }
 
 type metadataIntent struct {
@@ -146,7 +145,7 @@ func (s *Store) load(write bool) error {
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		next := snapshot{Format: 2, CursorKey: uuid.NewString(), Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
+		next := snapshot{Format: fileStoreFormat, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
 		if err := s.install(next); err != nil {
 			return err
 		}
@@ -156,7 +155,7 @@ func (s *Store) load(write bool) error {
 	if err != nil {
 		return err
 	}
-	next := snapshot{Format: header.Format, CursorKey: header.CursorKey, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
+	next := snapshot{Format: header.Format, Runtimes: map[string]resource.Runtime{}, Sessions: map[string]resource.Session{}}
 	runtimes, err := readJSONLines[resource.Runtime](filepath.Join(s.dir, "runtime.jsonl"))
 	if err != nil {
 		return err
@@ -294,7 +293,7 @@ func (s *Store) materialize(next snapshot, previousSessions map[string]resource.
 	if err := s.writeIndex(next); err != nil {
 		return err
 	}
-	return fileio.AtomicFile(filepath.Join(s.dir, ".store.json"), storeFile{Format: next.Format, CursorKey: next.CursorKey})
+	return fileio.AtomicFile(filepath.Join(s.dir, ".store.json"), storeFile{Format: next.Format})
 }
 
 func (s *Store) commit(next snapshot) error {
