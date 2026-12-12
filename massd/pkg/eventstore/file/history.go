@@ -16,20 +16,24 @@ import (
 )
 
 type historySession struct {
-	identity      identity
-	mu            sync.Mutex
-	log           *sessionWAL
-	bound         bool
-	end           walPosition
-	durable       walPosition
+	identity     identity
+	mu           sync.Mutex
+	log          *sessionWAL
+	bound        bool
+	end          walPosition
+	durable      walPosition
+	pendingBytes int64
+	syncErr      error
+	frozen       bool
+	generation   uint64 // Writes to frozen and generation also hold projectionMu.
+	lastUse      time.Time
+
+	// Projection settlement must be able to update these fields while a
+	// WAL operation holds mu. If both locks are needed, take mu first.
+	projectionMu  sync.Mutex
 	projected     uint64
 	backlog       int64
-	pendingBytes  int64
 	projectionErr error
-	syncErr       error
-	frozen        bool
-	generation    uint64
-	lastUse       time.Time
 }
 
 type projectionLimits struct {
@@ -160,10 +164,10 @@ func (s *Store) appendBatch(id string, records []events.SessionEvent, durable bo
 	}
 	session.mu.Lock()
 	defer session.mu.Unlock()
-	session.lastUse = time.Now()
 	if err := s.ensureWAL(session); err != nil {
 		return walPosition{}, nil, err
 	}
+	session.lastUse = time.Now()
 	if session.syncErr != nil {
 		return walPosition{}, nil, session.syncErr
 	}
@@ -181,16 +185,20 @@ func (s *Store) appendBatch(id string, records []events.SessionEvent, durable bo
 	position, err := session.log.append(records)
 	if err != nil {
 		if errors.Is(err, store.ErrReplicaNotReady) && !session.frozen {
+			session.projectionMu.Lock()
 			session.generation++
 			session.frozen = true
+			session.projectionMu.Unlock()
 			s.notifyProjection()
 		}
 		return walPosition{}, nil, err
 	}
 	resolved := session.frozen
-	session.frozen = false
 	session.end = position
+	session.projectionMu.Lock()
+	session.frozen = false
 	session.backlog += session.pendingBytes
+	session.projectionMu.Unlock()
 	session.pendingBytes = 0
 	if resolved {
 		s.notifyProjection()
@@ -237,8 +245,11 @@ func (s *Store) admitHistory(session *historySession, n uint64, bytes int64) err
 	if n == 0 {
 		return nil
 	}
+	session.projectionMu.Lock()
 	pending := session.end.index - session.projected
-	if pending+n > s.limits.records || session.backlog+bytes > s.limits.bytes && (pending != 0 || n != 1) {
+	backlog := session.backlog
+	session.projectionMu.Unlock()
+	if pending+n > s.limits.records || backlog+bytes > s.limits.bytes && (pending != 0 || n != 1) {
 		return errHistoryBacklog
 	}
 	var disk syscall.Statfs_t
