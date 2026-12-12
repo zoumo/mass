@@ -22,6 +22,8 @@ MetaStore 是独立模块，由 Service 注入和调用，保存 Runtime、Sessi
 
 后端选择不改变 CRUD、资源身份、快照和并发语义。修改配置不等于迁移数据；不自动导入、合并、复制或回退到其他后端。已有数据切换后端须单独完成显式迁移与核验，本轮不定义迁移工具。存储地址及配置文件承载由实现资料维护。
 
+两个后端都使用数据根目录的独立 [Session 列表签名密钥](../../bindings/storage.md#分页签名密钥)。两种后端的格式标记只记录版本。正常打开只接受当前后端规定的格式，详见[存储合同](../../bindings/storage.md#元数据提交与读取)。
+
 ## MetaStore 的操作与资源保证
 
 MetaStore 提供 create、get、list、update 和 delete。update 接收完整资源。操作签名见 [MetaStore TypeSpec](meta-store.tsp)。业务准入和 Runtime 配置校验属于 Service，MetaStore 维护持久化和资源一致性。

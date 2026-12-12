@@ -2,6 +2,8 @@
 
 ## 2026-12-12
 
+- **v0.3.24** [持久化承载](bindings/storage.md)约定按 Session ID 保存扁平 WAL 段，原始身份与段文件同层。MetaStore 列表与 EventStore 历史分页密钥集中到数据根目录，重建查询副本时沿用历史签名密钥。新版存储布局使用全新数据目录，保留旧 SQLite 格式 2 到格式 3 的显式离线升级入口。
+
 - **v0.3.23** [EventStore](modules/eventstore/design.md#文件提交与-sql-投影)区分 WAL 写入、后台落盘和 SQLite 投影。[会话实时发布](modules/service/history.md#提交与发布)在整批写入成功后按序进行，历史查询与持久恢复使用已落盘的前缀。
 
 ## 2026-12-11
