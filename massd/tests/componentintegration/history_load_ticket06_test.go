@@ -201,6 +201,23 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	require.Equal(t, []any{"separate summary"}, page.Events[2].Meta["native"].(map[string]any)["item"].(map[string]any)["summary"])
 }
 
+func requireLoadHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, load *resource.HistoryLoadStatus, count int) store.HistoryPage {
+	t.Helper()
+	var page store.HistoryPage
+	if count == 0 {
+		require.Empty(t, load.LastCommittedEventID)
+		var err error
+		page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		require.NoError(t, err)
+		require.Nil(t, page.SyncedEventID)
+	} else {
+		page = awaitServiceHistory(t, svc, ref, load.LastCommittedEventID)
+	}
+	require.Len(t, page.Events, count)
+	require.Empty(t, page.Next)
+	return page
+}
+
 func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 	for _, tc := range []struct {
 		mode     string
@@ -220,14 +237,7 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.NotNil(t, r.Status.HistoryLoad.Error)
-			var page store.HistoryPage
-			if tc.retained > 0 {
-				page = awaitServiceHistory(t, svc, ref, r.Status.HistoryLoad.LastCommittedEventID)
-			} else {
-				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
-			}
-			require.Len(t, page.Events, tc.retained)
+			requireLoadHistory(t, svc, ref, r.Status.HistoryLoad, tc.retained)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
 			input.Metadata.Name = "replacement"
@@ -265,23 +275,26 @@ func TestTicket06CodexResumeCursorBoundsHistory(t *testing.T) {
 				Metadata: resource.Metadata{Namespace: "one", Name: mode}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
 			})
 			require.NoError(t, err)
+			var loaded resource.Session
 			require.Eventually(t, func() bool {
-				r, err := svc.GetSession(ref)
-				return err == nil && r.Status.HistoryLoad.DeliveryCompleted
+				var err error
+				loaded, err = svc.GetSession(ref)
+				return err == nil && loaded.Status.HistoryLoad != nil && loaded.Status.HistoryLoad.DeliveryCompleted
 			}, 5*time.Second, time.Millisecond)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			load := loaded.Status.HistoryLoad
+			require.Equal(t, receipt.LoadID, load.LoadID)
 			if mode == "cursor-bounded" {
-				require.Len(t, page.Events, 2)
+				page := requireLoadHistory(t, svc, ref, load, 2)
 				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 				last := page.Events[1]
+				require.Equal(t, load.LastCommittedEventID, last.EventID)
 				require.Equal(t, "last", last.Replay.NativeRecordID)
 				require.Equal(t, &events.ReplaySource{LoadID: receipt.LoadID, NativeRecordID: "last", NativeParentID: "turn-a"}, last.Replay)
 				require.Equal(t, "resume/+:boundary", last.Meta["pagination"].(map[string]any)["itemsBackwardsCursor"])
 				require.Equal(t, "completedAtMs", last.Meta["timeSource"])
 				require.True(t, time.UnixMilli(17).Equal(last.Time))
 			} else {
-				require.Empty(t, page.Events)
+				requireLoadHistory(t, svc, ref, load, 0)
 			}
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 			require.NoError(t, err)

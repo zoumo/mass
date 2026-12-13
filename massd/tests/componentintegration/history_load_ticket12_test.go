@@ -151,14 +151,7 @@ func TestTicket12CodexColdLoadRejectsUnsettledOrDriftingSource(t *testing.T) {
 				require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.True(t, loaded.Status.HistoryLoad.NativeResumed)
 			}
-			var page store.HistoryPage
-			if retained > 0 {
-				page = awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
-			} else {
-				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
-			}
-			require.Len(t, page.Events, retained, "retain only facts accepted before failure")
+			requireLoadHistory(t, svc, ref, loaded.Status.HistoryLoad, retained)
 			requireLoadRelease(t, svc, mode)
 			counts := map[string]int{}
 			calls := fixture.ReadNativeCalls(t, evidence)
