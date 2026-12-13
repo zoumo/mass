@@ -15,13 +15,12 @@ import (
 
 type receiptSession struct {
 	agent.Session
-	receipt          agent.InputReceipt
-	err              error
-	interrupts       int
-	interruptTarget  string
-	interruptFailure *agent.InterruptReceipt
-	onStart          func()
-	onInterrupt      func()
+	receipt agent.InputReceipt
+	err     error
+	onStart func()
+	control agent.InterruptReceipt
+	failure error
+	options []agent.InterruptOptions
 }
 
 func (s *receiptSession) StartOrSteer(context.Context, agent.Input) (agent.InputReceipt, error) {
@@ -31,319 +30,100 @@ func (s *receiptSession) StartOrSteer(context.Context, agent.Input) (agent.Input
 	return s.receipt, s.err
 }
 
-func (s *receiptSession) Interrupt(context.Context, agent.InterruptOptions) (agent.InterruptReceipt, error) {
-	s.interrupts++
-	if s.onInterrupt != nil {
-		s.onInterrupt()
-	}
-	if s.interruptFailure != nil {
-		return *s.interruptFailure, &agent.Error{Code: agent.ErrorUnavailable}
-	}
-	target := s.interruptTarget
-	if target == "" {
-		target = "original-work"
-	}
-	return agent.InterruptReceipt{Target: target, Result: agent.InterruptAcknowledged}, nil
+func (s *receiptSession) Interrupt(_ context.Context, options agent.InterruptOptions) (agent.InterruptReceipt, error) {
+	s.options = append(s.options, options)
+	return s.control, s.failure
 }
 
-func TestCancelAcrossAnonymousWork(t *testing.T) {
+func TestCancelUsesSDKTargetAcrossWorkConfirmation(t *testing.T) {
 	for _, scenario := range []struct {
-		name       string
-		idle       string
-		rejected   bool
-		wantTarget string
-		calls      int
+		name     string
+		input    agent.InputReceipt
+		observed agent.WorkEvidence
+		target   string
 	}{
-		{"append", "", false, "first", 1},
-		{"rejected append", "", true, "first", 1},
-		{"child work", "child", false, "first", 1},
-		{"idle before submit", "before", false, "next", 2},
-		{"idle during submit", "during", false, "next", 2},
-		{"idle then cancel during submit", "early cancel", false, "next", 2},
-		{"idle during rejected submit", "during", true, "", 1},
-		{"idle after append", "after", false, "", 1},
+		{"anonymous append", agent.InputReceipt{Result: agent.InputAppliedBestEffort}, agent.WorkEvidence{}, "A"},
+		{"not applied", agent.InputReceipt{Result: agent.InputNotApplied}, agent.WorkEvidence{}, "A"},
+		{"startup idle", agent.InputReceipt{WorkID: "B", Result: agent.InputAppliedNewWork}, agent.WorkEvidence{Status: agent.WorkInactive}, "B"},
+		{"old idle", agent.InputReceipt{WorkID: "B", Result: agent.InputAppliedBestEffort}, agent.WorkEvidence{ID: "A", Status: agent.WorkInactive}, "B"},
+		{"child", agent.InputReceipt{WorkID: "A", Result: agent.InputAppliedCurrentWork}, agent.WorkEvidence{ID: "child", Child: true}, "A"},
+		{"already idle", agent.InputReceipt{WorkID: "B", Result: agent.InputAppliedBestEffort}, agent.WorkEvidence{ID: "B", Status: agent.WorkInactive}, ""},
+		{"terminal reuse", agent.InputReceipt{WorkID: "A", Result: agent.InputAppliedNewWork}, agent.WorkEvidence{ID: "A", Status: agent.WorkTerminal}, "A"},
+		{"late receipt", agent.InputReceipt{WorkID: "A", Result: agent.InputAppliedNewWork}, agent.WorkEvidence{ID: "B", Status: agent.WorkActive}, "B"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			native := &receiptSession{
-				receipt: agent.InputReceipt{
-					Submission: "input-1", Result: agent.InputAppliedBestEffort,
-					Acceptance: agent.Acceptance{Sent: runtime.Bool(true)},
-				},
-				interruptTarget: "first",
-			}
-			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(1)}
-			input := runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}
-			_, err := session.SendPrompt(t.Context(), input)
-			require.NoError(t, err)
+			native := &receiptSession{receipt: scenario.input, control: agent.InterruptReceipt{Target: "A", Acceptance: agent.Acceptance{Sent: new(true)}}, failure: &agent.Error{Code: agent.ErrorOutcomeUnknown}}
+			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}}
 			first, err := session.Cancel(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, "first", first.Target)
-			idle := func() {
-				t.Helper()
-				event := testEvent(t)
-				event.ItemID = ""
-				event.Work = &agent.WorkEvidence{Status: agent.WorkInactive}
-				if scenario.idle == "child" {
-					event.Work = &agent.WorkEvidence{ID: "child", Child: true}
-				}
-				state := agent.StateIdle
-				event.Payload = agent.StateUpdatePayload{PreviousState: agent.StateRunning, State: &state}
-				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
-				require.NoError(t, err)
-				require.NoError(t, session.send(t.Context(), mapped))
-			}
-			native.receipt.Submission = "input-2"
-			native.interruptTarget = "next"
-			if scenario.rejected {
-				native.receipt = agent.InputReceipt{Result: agent.InputNotApplied, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}
-			}
-			switch scenario.idle {
-			case "before":
-				idle()
-			case "child", "during":
-				native.onStart = idle
-			case "early cancel":
-				native.onStart = func() {
-					idle()
-					early, err := session.Cancel(t.Context())
-					require.NoError(t, err)
-					require.Equal(t, "next", early.Target)
-				}
-			}
-			_, err = session.SendPrompt(t.Context(), input)
-			require.NoError(t, err)
-			if scenario.idle == "after" {
-				idle()
-			}
-			for range 2 {
-				receipt, err := session.Cancel(t.Context())
-				require.NoError(t, err)
-				require.Equal(t, scenario.wantTarget, receipt.Target)
-				if scenario.wantTarget == "" {
-					require.Equal(t, "noActiveWork", receipt.Result)
-					require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent)
-				}
-			}
-			require.Equal(t, scenario.calls, native.interrupts)
-		})
-	}
-}
-
-func TestCancelAcrossClaudeTargets(t *testing.T) {
-	for _, timing := range []string{"before", "during", "after", "no idle yet", "append", "append settled", "already idle", "no target"} {
-		t.Run(timing, func(t *testing.T) {
-			native := &receiptSession{interruptTarget: "A"}
-			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(4)}
-			idle := func(id string) {
-				t.Helper()
-				event := testEvent(t)
-				event.ItemID = ""
-				event.Work = &agent.WorkEvidence{ID: id, Status: agent.WorkInactive}
-				event.Payload = agent.StateUpdatePayload{PreviousState: agent.StateRunning, State: new(agent.StateIdle)}
-				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
-				require.NoError(t, err)
-				require.NoError(t, session.send(t.Context(), mapped))
-			}
-			submit := func(submission, work string) {
-				t.Helper()
-				native.receipt = agent.InputReceipt{Submission: submission, WorkID: work, Result: agent.InputAppliedBestEffort}
-				got, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
-				require.NoError(t, err)
-				require.Equal(t, work, got.WorkID)
-			}
-			submit("one", "A")
-			first, err := session.Cancel(t.Context())
-			require.NoError(t, err)
+			require.ErrorContains(t, err, "outcome_unknown")
 			require.Equal(t, "A", first.Target)
-			work, want, calls := "B", "B", 2
-			switch timing {
-			case "before":
-				idle("A")
-			case "during":
-				native.onStart = func() { idle("A") }
-			case "append":
-				work, want, calls = "A", "A", 1
-			case "append settled":
-				work, want, calls = "A", "", 1
-				native.onStart = func() { idle("A") }
-			case "already idle":
-				want, calls = "", 1
-				native.onStart = func() { idle("A"); idle("B") }
-			case "no target":
-				work, want, calls = "", "", 1
-			}
-			native.interruptTarget = work
-			submit("two", work)
-			if timing == "after" {
-				idle("A")
-			}
-			for range 2 {
-				got, err := session.Cancel(t.Context())
-				require.NoError(t, err)
-				require.Equal(t, want, got.Target)
-			}
-			if want != "" {
-				idle(want)
-			}
-			got, err := session.Cancel(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, "noActiveWork", got.Result)
-			require.Equal(t, runtime.Bool(false), got.Acceptance.Sent)
-			require.Equal(t, calls, native.interrupts)
-		})
-	}
-}
-
-func TestCancelAcrossStartupIdle(t *testing.T) {
-	for _, timing := range []string{"during submission", "after receipt", "after interrupt", "after early interrupt"} {
-		t.Run(timing, func(t *testing.T) {
-			const target = "original-work"
-			native := &receiptSession{receipt: agent.InputReceipt{WorkID: target, Result: agent.InputAppliedNewWork}}
-			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(3)}
-			observe := func(id string, status agent.WorkStatus) {
+			reuse := scenario.target == first.Target && scenario.observed.Status != agent.WorkTerminal
+			check := func() {
 				t.Helper()
-				event := testEvent(t)
-				event.ItemID = ""
-				event.Work = &agent.WorkEvidence{ID: id, Status: status}
-				state := agent.StateIdle
-				if status == agent.WorkActive {
-					state = agent.StateRunning
+				got, err := session.Cancel(t.Context())
+				if reuse {
+					require.ErrorContains(t, err, "outcome_unknown")
+					require.Equal(t, first, got)
+					return
 				}
-				event.Payload = agent.StateUpdatePayload{State: &state}
-				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
 				require.NoError(t, err)
-				require.NoError(t, session.send(t.Context(), mapped))
-			}
-			if timing == "during submission" {
-				native.onStart = func() { observe("", agent.WorkInactive) }
-			}
-			if timing == "after early interrupt" {
-				native.onStart = func() {
-					got, err := session.Cancel(t.Context())
-					require.NoError(t, err)
-					require.Equal(t, target, got.Target)
-					observe("", agent.WorkInactive)
-				}
-			}
-			_, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
-			require.NoError(t, err)
-			if timing == "after receipt" {
-				observe("", agent.WorkInactive)
-			}
-			first, err := session.Cancel(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, target, first.Target)
-			if timing == "after interrupt" {
-				observe("", agent.WorkInactive)
-			}
-			observe(target, agent.WorkActive)
-			second, err := session.Cancel(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, first, second)
-			observe("", agent.WorkInactive)
-			idle, err := session.Cancel(t.Context())
-			require.NoError(t, err)
-			require.Equal(t, "noActiveWork", idle.Result)
-			require.Equal(t, 1, native.interrupts)
-		})
-	}
-}
-
-func TestCancelDuringWorkConfirmation(t *testing.T) {
-	active := agent.WorkEvidence{ID: "original-work", Status: agent.WorkActive}
-	other := agent.WorkEvidence{ID: "other", Status: agent.WorkActive}
-	terminal := agent.WorkEvidence{ID: active.ID, Status: agent.WorkTerminal}
-	child := agent.WorkEvidence{ID: "child", Child: true}
-	for _, scenario := range []struct {
-		name  string
-		work  []agent.WorkEvidence
-		sent  bool
-		reuse bool
-	}{
-		{"unknown", []agent.WorkEvidence{active}, true, true},
-		{"child", []agent.WorkEvidence{child, active}, true, true},
-		{"unsent", []agent.WorkEvidence{active}, false, false},
-		{"different", []agent.WorkEvidence{other}, true, false},
-		{"terminal-reuse-id", []agent.WorkEvidence{terminal, active}, true, false},
-		{"replacement", []agent.WorkEvidence{other, active}, true, false},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			native := &receiptSession{
-				receipt:          agent.InputReceipt{WorkID: active.ID, Result: agent.InputAppliedNewWork},
-				interruptFailure: &agent.InterruptReceipt{Target: active.ID, Acceptance: agent.Acceptance{Sent: &scenario.sent}},
-			}
-			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(2)}
-			native.onInterrupt = func() {
-				for _, work := range scenario.work {
-					event := testEvent(t)
-					event.Work = &work
-					if !work.Child {
-						previous, next := agent.StateIdle, agent.StateRunning
-						if work.Status == agent.WorkTerminal {
-							previous, next = next, previous
-						}
-						event.ItemID = ""
-						event.Payload = agent.StateUpdatePayload{PreviousState: previous, State: &next}
-					}
-					mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
-					require.NoError(t, err)
-					require.NoError(t, session.send(t.Context(), mapped))
+				require.Equal(t, scenario.target, got.Target)
+				if scenario.target == "" {
+					require.Equal(t, "noActiveWork", got.Result)
+					require.Equal(t, new(false), got.Acceptance.Sent)
+				} else {
+					require.Equal(t, "controlAcknowledged", got.Result)
 				}
 			}
 			native.onStart = func() {
-				first, err := session.Cancel(t.Context())
-				require.Error(t, err)
-				require.Equal(t, active.ID, first.Target)
-				require.Equal(t, &scenario.sent, first.Acceptance.Sent)
+				if !reuse {
+					native.failure = nil
+					native.control = agent.InterruptReceipt{Target: scenario.target, Result: agent.InterruptAcknowledged, Acceptance: agent.Acceptance{Sent: new(true)}}
+				}
+				if scenario.target == "" {
+					native.control = agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: new(false)}}
+				}
+				check()
+				if scenario.observed != (agent.WorkEvidence{}) {
+					event := testEvent(t)
+					event.Work = &scenario.observed
+					if !scenario.observed.Child {
+						event.ItemID = ""
+						state := agent.StateIdle
+						if scenario.observed.Status == agent.WorkActive {
+							state = agent.StateRunning
+						}
+						event.Payload = agent.StateUpdatePayload{State: &state}
+					}
+					mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
+					require.NoError(t, err)
+					require.Equal(t, &scenario.observed, mapped.Work)
+				}
 			}
-			_, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
+			_, err = session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
 			require.NoError(t, err)
-			native.onInterrupt = nil
-			native.interruptFailure = nil
-			again, err := session.Cancel(t.Context())
-			if scenario.reuse {
-				require.ErrorContains(t, err, "outcome_unknown")
-				require.Equal(t, runtime.Bool(true), again.Acceptance.Sent)
-				require.Equal(t, 1, native.interrupts)
-			} else {
-				require.NoError(t, err)
-				require.Equal(t, "controlAcknowledged", again.Result)
-				require.Equal(t, 2, native.interrupts)
+			check()
+			require.Len(t, native.options, 3)
+			for _, options := range native.options {
+				require.True(t, options.OncePerTarget)
 			}
 		})
 	}
 }
 
 func TestCancelUsesInterruptEvidenceForRetry(t *testing.T) {
-	failure := &agent.InterruptReceipt{Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}
-	native := &receiptSession{interruptFailure: failure}
-	session := &Session{native: native, core: &Core{}, relay: &Relay{done: make(chan struct{})}}
-	unsent, err := session.Cancel(t.Context())
-	require.Error(t, err)
-	require.Equal(t, runtime.Bool(false), unsent.Acceptance.Sent)
-	failure.Acceptance.Sent = runtime.Bool(true)
-	for range 2 {
-		unknown, err := session.Cancel(t.Context())
-		require.Error(t, err)
-		require.Equal(t, runtime.Bool(true), unknown.Acceptance.Sent)
-		require.Nil(t, unknown.Acceptance.NativeAccepted)
+	native := &receiptSession{failure: &agent.Error{Code: agent.ErrorUnavailable}}
+	session := &Session{native: native, relay: &Relay{done: make(chan struct{})}}
+	for _, sent := range []*bool{new(false), nil, new(true)} {
+		native.control = agent.InterruptReceipt{Target: "A", Acceptance: agent.Acceptance{Sent: sent}}
+		got, err := session.Cancel(t.Context())
+		require.Equal(t, sent, got.Acceptance.Sent)
+		if sent != nil && !*sent {
+			require.ErrorContains(t, err, "not_sent")
+		} else {
+			require.ErrorContains(t, err, "outcome_unknown")
+		}
 	}
-	require.Equal(t, 2, native.interrupts)
-}
-
-func TestNotAppliedInputDoesNotRedispatchInterrupt(t *testing.T) {
-	native := &receiptSession{receipt: agent.InputReceipt{Result: agent.InputNotApplied}}
-	session := &Session{native: native, core: &Core{}, relay: &Relay{done: make(chan struct{})}}
-	first, err := session.Cancel(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, "controlAcknowledged", first.Result)
-	require.Equal(t, "original-work", first.Target)
-	_, err = session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
-	require.NoError(t, err)
-	second, err := session.Cancel(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, first, second)
-	require.Equal(t, 1, native.interrupts)
 }
 
 func TestSessionPreservesEverySDKInputResult(t *testing.T) {

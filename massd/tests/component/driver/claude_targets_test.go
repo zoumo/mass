@@ -2,9 +2,13 @@ package drivercontract_test
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -19,8 +23,13 @@ import (
 
 type delayedClaude struct {
 	agent.Core
-	idle    chan string
-	release chan struct{}
+	idle              chan string
+	release           chan struct{}
+	target            chan string
+	resume            chan struct{}
+	controlRelease    chan struct{}
+	inputs            int
+	cancelBeforeWrite bool
 }
 
 func (core *delayedClaude) Open(ctx context.Context, options agent.OpenOptions) (agent.Session, error) {
@@ -34,6 +43,40 @@ func (core *delayedClaude) Open(ctx context.Context, options agent.OpenOptions) 
 type delayedSession struct {
 	agent.Session
 	gate *delayedClaude
+}
+
+func (session *delayedSession) Interrupt(ctx context.Context, options agent.InterruptOptions) (agent.InterruptReceipt, error) {
+	if session.gate.cancelBeforeWrite {
+		session.gate.cancelBeforeWrite = false
+		canceled, stop := context.WithCancel(ctx)
+		stop()
+		return session.Session.Interrupt(canceled, options)
+	}
+	receipt, err := session.Session.Interrupt(ctx, options)
+	if session.gate.inputs == 4 && session.gate.controlRelease != nil {
+		select {
+		case <-session.gate.controlRelease:
+		case <-ctx.Done():
+		}
+	}
+	return receipt, err
+}
+
+func (session *delayedSession) StartOrSteer(ctx context.Context, input agent.Input) (agent.InputReceipt, error) {
+	receipt, err := session.Session.StartOrSteer(ctx, input)
+	if err != nil {
+		return receipt, err
+	}
+	session.gate.inputs++
+	if session.gate.inputs == 4 {
+		session.gate.target <- receipt.WorkID
+		select {
+		case <-session.gate.resume:
+		case <-ctx.Done():
+			return receipt, ctx.Err()
+		}
+	}
+	return receipt, err
 }
 
 func (session *delayedSession) Events() (agent.EventStream, error) {
@@ -64,17 +107,41 @@ func (stream *delayedEvents) Next(ctx context.Context) (agent.Event, error) {
 }
 
 func TestClaudeCancelAfterDelayedIdle(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		for _, unknown := range []bool{false, true} {
+			for _, order := range []string{"interrupt-first", "input-first", "after-input", "after-idle", "unsent", "idle-during-input"} {
+				t.Run(fmt.Sprintf("%s/cached=%t/unknown=%t", order, cached, unknown), func(t *testing.T) {
+					testClaudeTarget(t, cached, unknown, order)
+				})
+			}
+		}
+	}
+}
+
+func TestNotAppliedInputDoesNotRedispatchInterrupt(t *testing.T) {
+	testClaudeTarget(t, true, false, "rejected-append")
+}
+
+func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	ctx := fixture.Context(t)
 	bin := filepath.Join(t.TempDir(), "lifecycle-peer")
 	linkFixture(t, bin, "lifecycle-peer")
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
+	admitted := filepath.Join(cwd, "admitted")
 	provider := &delayedClaude{
 		Core: agentclaude.New(agentclaude.Config{Launch: &agentclaude.LaunchOptions{
 			Executable: bin,
-			Env:        processenv.Complete([]string{"HOME=" + cwd, "PEER_PID=" + filepath.Join(cwd, "pid"), "PEER_KIND=claude", "PEER_CONTROL=targets"}),
+			Env: processenv.Complete([]string{
+				"HOME=" + cwd, "PEER_PID=" + filepath.Join(cwd, "pid"), "PEER_KIND=claude", "PEER_CONTROL=targets",
+				"PEER_ADMITTED=" + admitted, fmt.Sprintf("PEER_CANCEL_A=%t", cached), fmt.Sprintf("PEER_UNKNOWN=%t", unknown),
+			}),
 		}}),
 		idle: make(chan string, 1), release: make(chan struct{}),
+		target: make(chan string, 1), resume: make(chan struct{}),
+	}
+	if order == "input-first" {
+		provider.controlRelease = make(chan struct{})
 	}
 	core := agentrelay.NewCore(provider, agentrelay.Options{
 		Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil },
@@ -113,15 +180,26 @@ func TestClaudeCancelAfterDelayedIdle(t *testing.T) {
 	waitIdle("")
 	first := submit("A")
 	require.NotEmpty(t, first.WorkID)
-	control, err := session.Cancel(ctx)
-	require.NoError(t, err)
-	require.Equal(t, first.WorkID, control.Target)
+	if cached {
+		control, err := session.Cancel(ctx)
+		require.NoError(t, err)
+		require.Equal(t, first.WorkID, control.Target)
+	}
 	appendReceipt := submit("append")
 	require.NotEqual(t, first.Submission, appendReceipt.Submission)
 	require.Equal(t, first.WorkID, appendReceipt.WorkID)
-	repeated, err := session.Cancel(ctx)
-	require.NoError(t, err)
-	require.Equal(t, control, repeated)
+	if order == "rejected-append" {
+		rejected, err := session.SendPrompt(ctx, runtime.Input{Content: []events.ContentBlock{events.Text(strings.Repeat("<", 1<<20))}})
+		require.Error(t, err)
+		require.Equal(t, agent.InputNotApplied, rejected.Result)
+		require.Equal(t, new(false), rejected.Acceptance.Sent)
+	}
+	if cached {
+		repeated, err := session.Cancel(ctx)
+		require.NoError(t, err)
+		require.Equal(t, first.WorkID, repeated.Target)
+		require.Equal(t, "controlAcknowledged", repeated.Result)
+	}
 	submit("finish A")
 	select {
 	case id := <-provider.idle:
@@ -129,16 +207,92 @@ func TestClaudeCancelAfterDelayedIdle(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	second := submit("B")
-	release()
-	require.NotEmpty(t, second.WorkID)
-	require.NotEqual(t, first.WorkID, second.WorkID)
-	waitIdle(first.WorkID)
-	control, err = session.Cancel(ctx)
-	require.NoError(t, err)
-	require.Equal(t, "controlAcknowledged", control.Result)
-	require.Equal(t, second.WorkID, control.Target)
-	waitIdle(second.WorkID)
+	type submission struct {
+		receipt runtime.InputReceipt
+		err     error
+	}
+	done := make(chan submission, 1)
+	resume := sync.OnceFunc(func() { close(provider.resume) })
+	defer resume()
+	go func() {
+		got, err := session.SendPrompt(ctx, runtime.Input{Content: []events.ContentBlock{events.Text("B")}})
+		done <- submission{got, err}
+	}()
+	var target string
+	select {
+	case target = <-provider.target:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.NotEmpty(t, target)
+	require.NotEqual(t, first.WorkID, target)
+	finishInput := sync.OnceFunc(func() {
+		resume()
+		second := <-done
+		require.NoError(t, second.err)
+		require.Equal(t, target, second.receipt.WorkID)
+	})
+	deliverIdle := sync.OnceFunc(func() {
+		release()
+		waitIdle(first.WorkID)
+	})
+	if order == "after-input" || order == "after-idle" {
+		finishInput()
+	}
+	if order == "after-idle" || order == "idle-during-input" {
+		deliverIdle()
+	}
+	if order == "unsent" {
+		provider.cancelBeforeWrite = true
+		unsent, err := session.Cancel(ctx)
+		require.ErrorContains(t, err, "not_sent")
+		require.Equal(t, target, unsent.Target)
+		require.Equal(t, new(false), unsent.Acceptance.Sent)
+	}
+	type outcome struct {
+		receipt runtime.CancelReceipt
+		err     error
+	}
+	results := make(chan outcome, 1)
+	controlCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		got, err := session.Cancel(controlCtx)
+		results <- outcome{got, err}
+	}()
+	require.Eventually(t, func() bool {
+		data, err := os.ReadFile(admitted)
+		return err == nil && string(data) == "B"
+	}, 3*time.Second, time.Millisecond)
+	if order == "input-first" {
+		finishInput()
+		close(provider.controlRelease)
+	}
+	if unknown {
+		stop()
+	}
+	control := <-results
+	require.Equal(t, target, control.receipt.Target)
+	require.Equal(t, runtime.Bool(true), control.receipt.Acceptance.Sent)
+	if unknown {
+		require.ErrorContains(t, control.err, "outcome_unknown")
+		require.Nil(t, control.receipt.Acceptance.NativeAccepted)
+	} else {
+		require.NoError(t, control.err)
+		require.Equal(t, "controlAcknowledged", control.receipt.Result)
+	}
+	repeat := func() {
+		t.Helper()
+		got, err := session.Cancel(ctx)
+		require.Equal(t, control.err, err)
+		require.Equal(t, control.receipt, got)
+	}
+	repeat()
+	finishInput()
+	deliverIdle()
+	repeat()
+	submit("finish B")
+	waitIdle(target)
 	idle, err := session.Cancel(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "noActiveWork", idle.Result)

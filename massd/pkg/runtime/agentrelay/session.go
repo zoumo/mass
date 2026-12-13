@@ -31,14 +31,6 @@ type Session struct {
 	closeOnce      sync.Once
 	closeErr       error
 	submitMu       sync.Mutex
-	cancelMu       sync.Mutex
-	mu             sync.Mutex
-	epoch          uint64
-	work           string
-	workState      workState
-	pending        *pendingInput
-	cached         *runtime.CancelReceipt
-	cancelErr      error
 }
 
 func (session *Session) Events() events.Stream { return session.pipe }
@@ -195,7 +187,7 @@ func (session *Session) open(ctx context.Context, request runtime.OpenRequest) (
 			return session.pipe.SendLoadControl(ctx, control)
 		}}
 	}
-	relay, err := Start(context.WithoutCancel(ctx), Config{Session: native, Address: session.address, Source: session.source, Interactions: &session.interactions, Replay: replay, ExpectedEOF: session.closing.Load, Sink: session.send})
+	relay, err := Start(context.WithoutCancel(ctx), Config{Session: native, Address: session.address, Source: session.source, Interactions: &session.interactions, Replay: replay, ExpectedEOF: session.closing.Load, Sink: session.pipe.Send})
 	if err != nil {
 		return info, err
 	}

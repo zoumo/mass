@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- [会话事件](modules/runtime/events.md)明确由 SDK 按实际工作目标复用控制证据，覆盖输入回执与旧工作失活迟到的场景。
+
 - [会话事件](modules/runtime/events.md)按 Claude 实际中断目标关联追加输入和迟到的失活事件。
 
 - [会话事件](modules/runtime/events.md)明确无工作 ID 时同轮追加、跨轮失活与启动空闲对取消结果的影响。

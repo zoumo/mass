@@ -373,7 +373,7 @@ func TestExitedReplaySeparatesReadFailureFromReleaseProof(t *testing.T) {
 	close(native.process.released)
 	core := NewCore(&lifecycleProvider{}, Options{})
 	session := heldSession(core, native)
-	relay, err := Start(t.Context(), Config{Session: native, Address: session.address, Sink: session.send, Replay: &ReplayConfig{Context: t.Context(), LoadID: "load", Complete: func(context.Context) error { t.Error("replay without marker"); return nil }}})
+	relay, err := Start(t.Context(), Config{Session: native, Address: session.address, Sink: session.pipe.Send, Replay: &ReplayConfig{Context: t.Context(), LoadID: "load", Complete: func(context.Context) error { t.Error("replay without marker"); return nil }}})
 	require.NoError(t, err)
 	session.relay = relay
 	require.Error(t, relay.WaitReplay())
