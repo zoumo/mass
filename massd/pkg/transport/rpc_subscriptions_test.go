@@ -362,6 +362,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 		EventID: uuid.NewString(), Time: time.Now().UTC(),
 		Meta: map[string]any{"fixture": "original metadata"},
 	}
+	base.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"item/requestApproval"}`)}
 	pending, err := events.NewEvent(base, events.InteractionRequested{
 		Interaction: "original-approval", Request: agent.InteractionRequest{
 			Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
@@ -370,6 +371,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	require.NoError(t, err)
 	base.EventID = uuid.NewString()
 	base.ItemID = ""
+	base.Native = nil
 	marker, err := events.NewEvent(base, events.StateUpdate{PreviousState: events.Unknown}, fixture.driver.source)
 	require.NoError(t, err)
 	var once sync.Once
@@ -395,7 +397,14 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	}
 	require.NoError(t, json.Unmarshal(response.Result, &ready))
 	require.NotEmpty(t, ready.SubscriptionID)
-	for _, want := range []events.SessionEvent{pending, marker} {
+	for _, want := range []events.SessionEvent{pending.WithoutNative(), marker} {
+		if want.EventID == marker.EventID {
+			id, got := readSessionEventFrame(t, readSubscriptionFrame(t, conn))
+			require.Equal(t, ready.SubscriptionID, id)
+			require.Equal(t, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, got.Payload())
+			require.Equal(t, pending.Native, got.Native)
+			require.NotEqual(t, pending.EventID, got.EventID)
+		}
 		id, got := readSessionEventFrame(t, readSubscriptionFrame(t, conn))
 		require.Equal(t, ready.SubscriptionID, id)
 		require.Equal(t, want.EventID, got.EventID)
@@ -403,6 +412,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 		require.Equal(t, want.Meta, got.Meta)
 		require.True(t, got.Time.Equal(want.Time))
 		require.Equal(t, want.Payload(), got.Payload())
+		require.Equal(t, want.Native, got.Native)
 	}
 
 	endpoint := "ws" + strings.TrimPrefix(fixture.server.URL, "http") + "/jsonrpc"
@@ -417,6 +427,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	got, err := chat.Next(wait)
 	require.NoError(t, err)
 	require.Equal(t, pending.EventID, got.EventID)
+	require.Nil(t, got.Native)
 	ordinary, err := wsClient.Subscribe(t.Context(), fixture.ref)
 	require.NoError(t, err)
 	defer ordinary.Close()

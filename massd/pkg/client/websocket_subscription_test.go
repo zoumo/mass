@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -286,6 +287,21 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "client is closed")
 	require.Equal(t, 0, fixture.api.cancelCount())
+}
+
+func TestClientSubscriptionPreservesNativeJSONMembers(t *testing.T) {
+	fixture := newClientSubscriptionFixture(t)
+	event := clientSubscriptionEvent(t, "native message")
+	raw := json.RawMessage(`{"params":[null,{"count":9007199254740993,"count":9007199254740995}]}`)
+	event.Native = &agent.NativeEvent{AgentType: "codex", Raw: raw}
+	fixture.api.setPrePublish(event, clientSubscriptionEvent(t, "next message"))
+
+	wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
+	t.Cleanup(func() { _ = wsClient.Close() })
+	sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+	require.NoError(t, err)
+	require.Equal(t, event.Native, nextClientSubscription(t, sub).Native)
+	require.Nil(t, nextClientSubscription(t, sub).Native)
 }
 
 func TestClientSubscriptionNaturalTermination(t *testing.T) {

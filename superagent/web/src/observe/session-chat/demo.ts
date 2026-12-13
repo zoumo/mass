@@ -50,8 +50,6 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   function publish() {
     const run = crypto.randomUUID().slice(0, 8)
     for (const sample of examples.events) {
-      // The diagnostic below includes the active binding and this run’s revision.
-      if (sample.type === 'session.unsupported_native_event') continue
       const payload: SessionEvent['payload'] = { ...sample.payload }
       for (const key of ['toolCallId', 'messageId', 'interaction']) {
         if (typeof payload[key] === 'string') payload[key] = `${run}-${payload[key]}`
@@ -63,15 +61,9 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
       if (sample.replay) {
         row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
       }
+      if ('native' in sample && sample.native) row.native = sample.native
       emit(row)
     }
-    emit(event('session.unsupported_native_event', {
-      agentType: 'codex',
-      raw: {
-        method: 'thread/readState/changed',
-        params: { threadId: binding.sessionId, readState: { revision: run, firstUnread: null } },
-      },
-    }))
   }
   return {
     async connect() { return 'idle' },

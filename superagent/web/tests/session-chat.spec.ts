@@ -1265,3 +1265,82 @@ test('Reconnect refreshes earliest loaded page revisions across three pages, dra
     Array.from({ length: 55 }, (_, i) => `${id}-${i + 1}-${i + 1 === 12 ? 'v2' : 'v1'}`),
   )
 })
+
+for (const mode of ['enabled', 'disabled'] as const) {
+  test(`Native chat is lossless and live-only when ${mode}`, async ({ page, request }) => {
+    const { endpoint, issueId, issueBindingId, ticketId, ticketBindingId } =
+      await (await request.get(`${audit}/native-chat`)).json()
+    const enabled = mode === 'enabled'
+    const binding = enabled ? issueBindingId : ticketBindingId
+    const path = `${endpoint}/apis/core/v1/session-bindings/${binding}/chat`
+    await page.clock.install()
+    await page.goto(`${endpoint}/console/?chat=${enabled ? 'issue' : 'ticket'}&id=${enabled ? issueId : ticketId}`)
+    await page.getByRole('textbox', { name: '消息' }).fill('Check live connection')
+    await expect(page.getByRole('button', { name: '发送' })).toBeEnabled()
+
+    const response = await fetch(`${path}/live`, { signal: AbortSignal.timeout(15_000) })
+    expect(response.ok).toBeTruthy()
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let wire = ''
+    try {
+      expect((await request.post(`${audit}/native-chat/${mode}`)).status()).toBe(204)
+      while (!wire.includes('"type":"session.state_update"')) {
+        const next = await reader.read()
+        expect(next.done).toBe(false)
+        wire += next.value
+      }
+    } finally {
+      await reader.cancel()
+    }
+    const frames = wire.trim().split('\n').map(line => JSON.parse(line))
+    const events = frames.filter(frame => frame.kind === 'event').map(frame => frame.event)
+    expect(events.map(event => event.type)).toEqual(enabled
+      ? ['session.native_event', 'agent.message', 'session.interaction_requested', 'session.state_update']
+      : ['agent.message', 'session.interaction_requested', 'session.state_update'])
+    if (enabled) {
+      expect(events[0].payload).toEqual({ reason: 'unsupported' })
+      expect(events[0].native.agentType).toBe('codex')
+      expect(wire).toContain('"counter":900719925474099312345')
+      expect(wire).toContain('[null,{"field":"[redacted]","field":"[redacted]"}]')
+      expect(wire).toContain('"sequence":9223372036854775807')
+    } else {
+      expect(events.every(event => !Object.hasOwn(event, 'native'))).toBe(true)
+    }
+
+    const { native: _liveOnly, ...business } = events.find(event => event.type === 'agent.message')
+    await expect.poll(async () => {
+      const history = await (await request.get(`${path}/history?order=desc`)).json()
+      expect(history.events.every((event: { type: string }) =>
+        event.type !== 'session.native_event' && !Object.hasOwn(event, 'native'))).toBe(true)
+      return history.events.filter((event: { eventId: string }) => event.eventId === business.eventId)
+    }).toEqual([business])
+    // A live delivery can precede its durable projection. Advance the normal
+    // history poll once the API confirms the append is readable.
+    await page.clock.fastForward(10_000)
+
+    const reply = page.locator('.sc-response').getByText('Native fixture reply', { exact: true })
+    await expect(reply).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Approve native fixture' })).toBeEnabled()
+    await expect(page.locator('.sc-status[data-state="requires_action"]')).toHaveText('等待交互')
+    await expect(page.getByText('fixture-native-extension', { exact: false })).toHaveCount(0)
+    await page.getByRole('button', { name: '查看事件流' }).click()
+    const native = page.locator('[data-native-event]')
+    await expect(native).toHaveCount(enabled ? 2 : 0)
+    if (enabled) {
+      await expect(native.first().locator('summary')).toContainText('codex · fixture-native-extension · unsupported')
+      await expect(native.last().locator('summary')).toContainText('codex · text / completed')
+      await native.first().locator('summary').click()
+      await expect(native.first().locator('pre')).toContainText('"counter": 900719925474099312345')
+      await expect(native.first().locator('pre')).toContainText('null')
+      expect((await native.first().locator('pre').textContent())?.match(/"field": "\[redacted\]"/g)).toHaveLength(2)
+      await native.last().locator('summary').click()
+      await expect(native.last().locator('pre')).toContainText('"sequence": 9223372036854775807')
+    }
+    await expect(page.locator('[data-event-type="session.state_update"]')).toBeVisible()
+
+    await page.reload()
+    await expect(reply).toHaveCount(1)
+    await page.getByRole('button', { name: '查看事件流' }).click()
+    await expect(native).toHaveCount(0)
+  })
+}

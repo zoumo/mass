@@ -52,6 +52,10 @@
           "createdAt": {
             "type": "string"
           },
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -984,6 +988,10 @@
       "ExecutionProfile": {
         "additionalProperties": false,
         "properties": {
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -3862,6 +3870,10 @@
           "createdAt": {
             "type": "string"
           },
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -4048,8 +4060,12 @@
           "namespace": {
             "type": "string"
           },
+          "native": {
+            "$ref": "#/components/schemas/SessionChatNativeSchema"
+          },
           "payload": {
             "additionalProperties": {},
+            "description": "SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded.",
             "type": "object"
           },
           "replay": {
@@ -4066,6 +4082,7 @@
             "type": "string"
           },
           "type": {
+            "description": "SDK event type. session.native_event requires native and only carries a reason in payload.",
             "type": "string"
           },
           "work": {
@@ -4098,6 +4115,25 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "SessionChatNativeSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "raw": {
+            "additionalProperties": {},
+            "description": "Original native JSON object after Core credential redaction.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "agentType",
+          "raw"
         ],
         "type": "object"
       },
@@ -9346,7 +9382,7 @@
                 }
               }
             },
-            "description": "Connection state, Session events and heartbeats"
+            "description": "Connection state, live Session events (including native events when enabled) and heartbeats"
           },
           "400": {
             "content": {

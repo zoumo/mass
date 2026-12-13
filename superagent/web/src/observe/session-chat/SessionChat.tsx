@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, streamEvents, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -196,7 +196,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const verification = useRef<{ verified: boolean; resume?: () => void }>({ verified })
   const olderReading = useRef(false)
   const suspended = !verified && readOnly
-  const events = mergeEvents(history, live)
+  const events = raw ? streamEvents(history, live) : mergeEvents(history, live.filter(event =>
+    event.type !== 'session.native_event' && (demo || !isPersistentEvent(event))))
   const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
   const ready = verified && connection === 'ready'
@@ -301,7 +302,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     const receive = (event: SessionEvent) => {
       if (client.current !== current) return
       if (!demo && isPersistentEvent(event)) {
-        const updated = timeline.current.receive(event)
+        const { native, ...business } = event
+        if (native) setLive(previous => [...previous, event])
+        const updated = timeline.current.receive(business)
         if (updated) setHistory(updated)
         requestSync()
       } else if (readOnly) {

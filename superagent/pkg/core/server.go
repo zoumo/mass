@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -366,6 +367,13 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 	if s.config.Massd != nil {
 		configured = append(configured, s.config.Massd.token)
 	}
+	roleTokens, err := s.store.bindingTokens(ctx)
+	if err != nil {
+		return "", err
+	}
+	if frame, ok := v.(sessionChatFrame); ok && frame.Event != nil && frame.Event.Native != nil {
+		return redactNativeFrame(b, append(configured, roleTokens...))
+	}
 	for _, token := range configured {
 		if token == "" {
 			continue
@@ -385,14 +393,68 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 		}
 		body = strings.ReplaceAll(body, needle, "[redacted]")
 	}
-	roleTokens, err := s.store.bindingTokens(ctx)
-	if err != nil {
-		return "", err
-	}
 	for _, token := range roleTokens {
 		if token != "" {
 			body = strings.ReplaceAll(body, token, "[redacted]")
 		}
 	}
 	return body, nil
+}
+
+// RawMessage can contain escaped credentials in any key or value. Walk every
+// JSON string in wire order so duplicate members and number spellings survive.
+func redactNativeFrame(body []byte, tokens []string) (string, error) {
+	var replacements []string
+	for _, token := range tokens {
+		if token == "" {
+			continue
+		}
+		replacements = append(replacements, token, "[redacted]")
+		encoded, err := json.Marshal(token)
+		if err != nil {
+			return "", err
+		}
+		escaped := string(encoded[1 : len(encoded)-1])
+		if escaped != token {
+			replacements = append(replacements, escaped, "[redacted]")
+		}
+	}
+	if len(replacements) == 0 {
+		return string(body), nil
+	}
+
+	replace := strings.NewReplacer(replacements...)
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var output strings.Builder
+	var offset int64
+	for {
+		start := decoder.InputOffset()
+		token, err := decoder.Token()
+		if errors.Is(err, io.EOF) {
+			output.Write(body[offset:])
+			return output.String(), nil
+		}
+		if err != nil {
+			return "", err
+		}
+		value, ok := token.(string)
+		if !ok {
+			continue
+		}
+		redacted := replace.Replace(value)
+		if redacted == value {
+			continue
+		}
+		end := decoder.InputOffset()
+		// Between token offsets, the decoder may have skipped a comma or colon.
+		quote := start + int64(bytes.IndexByte(body[start:end], '"'))
+		encoded, err := json.Marshal(redacted)
+		if err != nil {
+			return "", err
+		}
+		output.Write(body[offset:quote])
+		output.Write(encoded)
+		offset = end
+	}
 }

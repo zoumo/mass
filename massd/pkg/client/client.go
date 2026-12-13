@@ -340,7 +340,7 @@ func (c *Client) dial(ctx context.Context, handler rpc2.Handler) (*rpc2.Conn, *r
 		return nil, nil, nil, err
 	}
 	life, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	conn := rpc2.NewConn(life, stream, handler, rpc2.SetLogger(rpcLogger{}))
+	conn := rpc2.NewConn(life, stream, handler, rpc2.SetLogger(rpcLogger{}), rpc2.OnRecv(stream.RestoreEventParams))
 	return conn, stream, cancel, nil
 }
 

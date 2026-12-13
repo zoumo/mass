@@ -73,6 +73,8 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 
 EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。`session.native_event` 只参与实时交付，不改变工作状态、空闲截止时间或历史游标。完整事实带有 `native` 时，Service 在估算批次字节和追加前清除持久化副本中的该字段。实时订阅保留 SDK 原始顺序和每条原文。历史保留业务 payload、条目身份及显式加载的 Replay 证据，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
 
+Chat 订阅按当前工作筛选可操作的交互。订阅开始时发送未结算交互的业务快照。实时交互经筛选后没有业务投影时，以 `session.native_event` 和 `consumed` 原因交付原文。
+
 relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收到完整事实才写入历史。显示端可自行累积预览。工具身份、输出可用性、截断和诊断原始数据的解释见 [SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。
 
 ## 状态投影

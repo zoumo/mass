@@ -17,8 +17,11 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
 )
 
@@ -149,6 +152,44 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}'
 		require.Equal(t, expected, got.Event.Text)
 	})
 	require.EqualValues(t, 1, counter.queries.Load())
+}
+
+func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
+	store := openRedactionStore(t)
+	tx, err := store.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	role := insertRedactionBinding(t, store, tx, "native-frame")
+	require.NoError(t, tx.Commit())
+
+	server := &Server{store: store, credentials: instanceCredentials{
+		triggerToken: "native-trigger", adminToken: `native-"admin"<`,
+	}, config: Config{Massd: &MassdConfig{token: "native-massd"}}}
+	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"` + escapedRole + `","native-massd":"native-\"admin\"<"}]}`
+	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","[redacted]":"[redacted]"}]}`
+	for _, tc := range []struct {
+		itemID  string
+		payload events.Payload
+	}{
+		{payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
+		{itemID: "msg", payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}}},
+	} {
+		base := events.EventBase{
+			EventID: uuid.NewString(), Time: time.Now().UTC(),
+			SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID,
+			Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
+		}
+		event, err := events.NewEvent(base, tc.payload, events.Source{})
+		require.NoError(t, err)
+		recorder := redactionFrameRecorder{httptest.NewRecorder()}
+		require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+		var decoded sessionChatFrame
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
+		require.Equal(t, expected, string(decoded.Event.Native.Raw))
+		require.Equal(t, event.Payload(), decoded.Event.Payload())
+		require.Equal(t, raw, string(event.Native.Raw))
+	}
 }
 
 func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {

@@ -3,6 +3,8 @@ package browserfixture
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -162,6 +165,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			"channelSends": audit.sends.Load(), "sentId": sentID, "sessionBindingId": binding.ID, "issueId": binding.OwnerID,
 		})
 	})
+	serveNativeChatFixture(t, mux)
 	mux.HandleFunc("POST /chat-interaction/{kind}", func(w http.ResponseWriter, r *http.Request) {
 		kind := events.InteractionKind(r.PathValue("kind"))
 		request := events.InteractionRequest{Kind: kind}
@@ -274,6 +278,112 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		t.Logf("Observer audit released; Outbox polls=%d sent offers=%d controlled sends=%d", audit.polls.Load(), audit.offers.Load(), audit.sends.Load())
 	})
 	return "http://" + listener.Addr().String()
+}
+
+const nativeChatMarker = "fixture-native-extension"
+
+// Use its own Core and bindings so the native scenarios can change Session
+// state and history without affecting the observer suite's shared records.
+func serveNativeChatFixture(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+	boundary := corefixture.NewRouteBoundary(t)
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	config, err := os.ReadFile(f.Config)
+	require.NoError(t, err)
+	corefixture.WriteFile(t, f.Config, strings.Replace(string(config),
+		"        model: review-model", "        model: review-model\n        disableNativeEvents: true", 1))
+	p := f.Start()
+	t.Cleanup(func() {
+		p.Stop(t, false)
+		if strings.Contains(p.Stderr.String(), nativeChatMarker) {
+			t.Error("Core logs contain native session JSON")
+		}
+	})
+	router := corefixture.WaitBinding(t, p, "router", "", "ready")
+	source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("native-chat"))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router),
+		corefixture.NewRoute("native-chat", []string{source.MessageID}, f.Dir))
+	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
+	token := corefixture.RoleToken(t, f, issue)
+	create := corefixture.TicketInput(f.Dir, "native-disabled")
+	create.Template, create.Start = "review", true
+	work := corefixture.RoleWork[core.WorkReceipt](t, p, token, "create_ticket", create)
+	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+
+	mux.HandleFunc("GET /native-chat", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"endpoint": p.Endpoint, "issueId": issue.OwnerID, "issueBindingId": issue.ID,
+			"ticketId": ticket.OwnerID, "ticketBindingId": ticket.ID,
+		})
+	})
+	mux.HandleFunc("POST /native-chat/{mode}", func(w http.ResponseWriter, r *http.Request) {
+		target := issue
+		wantDisabled := r.PathValue("mode") == "disabled"
+		if wantDisabled {
+			target = ticket
+		}
+		if err := emitNativeChat(r.Context(), boundary, target, wantDisabled, f.Token, token); err != nil {
+			http.Error(w, "could not publish native chat fixture", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, binding core.SessionBinding, wantDisabled bool, trigger, role string) error {
+	session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: binding.SessionID})
+	if err != nil {
+		return err
+	}
+	if session.Spec.DisableNativeEvents != wantDisabled {
+		return errors.New("unexpected disableNativeEvents for fixture Session")
+	}
+	driver := boundary.Driver
+	driver.Mu.Lock()
+	source := driver.Sources[binding.SessionID]
+	driver.Mu.Unlock()
+	base := events.EventBase{SessionID: binding.SessionID, Namespace: binding.Namespace, SessionName: binding.Name}
+	send := func(payload events.Payload) error {
+		base.EventID, base.Time = uuid.NewString(), time.Now().UTC()
+		event, err := events.NewEvent(base, payload, source)
+		if err != nil {
+			return err
+		}
+		return driver.Pipe.Send(ctx, event)
+	}
+	if !session.Spec.DisableNativeEvents {
+		base.Native = &agent.NativeEvent{AgentType: "codex", Raw: fmt.Appendf(nil,
+			`{"method":"%s","counter":900719925474099312345,"future":[null,{"field":"\u0061%s","field":"%s"}]}`,
+			nativeChatMarker, trigger[1:], role)}
+		if err := send(events.NativeEventPayload{Reason: agent.NativeEventUnsupported}); err != nil {
+			return err
+		}
+		base.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"type":"text","subtype":"completed","sequence":9223372036854775807}`)}
+	}
+	base.ItemID = uuid.NewString()
+	if err := send(events.AgentMessage{MessageID: base.ItemID, Content: []events.ContentBlock{events.Text("Native fixture reply")}}); err != nil {
+		return err
+	}
+	base.Native, base.ItemID = nil, ""
+	base.EventID, base.Time = uuid.NewString(), time.Now().UTC()
+	approval, err := events.NewEvent(base, events.InteractionRequested{
+		Interaction: "native-fixture-approval", Blocking: true,
+		Request: events.InteractionRequest{
+			Kind: events.InteractionPermission,
+			Options: []events.PermissionOption{{
+				OptionID: "allow", Name: "Approve native fixture", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce,
+			}},
+		},
+	}, source)
+	if err != nil {
+		return err
+	}
+	if err := driver.RequestInteraction(ctx, approval); err != nil {
+		return err
+	}
+	return send(events.StateUpdate{State: new(events.RequiresAction)})
 }
 
 func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, text string, stored bool) error {
