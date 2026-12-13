@@ -89,11 +89,11 @@ func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Core, error
 
 type ticket08Core struct {
 	runtime.Core
-	requests      chan events.InteractionRequested
-	cancelEntered chan struct{}
-	cancelOnce    sync.Once
-	unknown       atomic.Bool
-	injected      atomic.Bool
+	requests       chan events.InteractionRequested
+	cancelEntered  chan struct{}
+	cancelOnce     sync.Once
+	loseCleanupAck bool
+	injected       atomic.Bool
 }
 
 type ticket08Binding struct {
@@ -107,7 +107,7 @@ func (session *ticket08Binding) CancelHistoryLoad(ctx context.Context) error {
 		d.cancelOnce.Do(func() { close(d.cancelEntered) })
 	}
 	err := session.Session.CancelHistoryLoad(ctx)
-	if err == nil && d.unknown.Load() {
+	if err == nil && d.loseCleanupAck {
 		d.injected.Store(true)
 		return runtime.Unavailable("injected cleanup acknowledgement lost")
 	}
@@ -196,7 +196,8 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 		server.Close()
 		h.Shutdown()
 		shutdownErr := svc.Shutdown(fixture.Context(t))
-		if owned.injected.Load() {
+		if owned.loseCleanupAck {
+			require.True(t, owned.injected.Load(), "native cleanup must have succeeded before its acknowledgement was lost")
 			require.ErrorContains(t, shutdownErr, "injected cleanup acknowledgement lost", "the Service still owns unresolved cleanup")
 			require.NoError(t, owned.Core.Stop(fixture.Context(t)), "explicit teardown releases underlying native resources; not proof the earlier Service stop succeeded")
 		} else {
@@ -363,9 +364,10 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 			t.Run(fmt.Sprintf("%s/unknown=%t", kind, unknown), func(t *testing.T) {
 				gate := &ticket08Gate{item: "saved-last", entered: make(chan struct{}), release: make(chan struct{})}
 				entered := make(chan struct{})
-				var driver *ticket08Core
-				c, _, project := ticket08HTTP(t, kind, gate, func(d *ticket08Core) { driver = d; d.cancelEntered = entered; d.unknown.Store(unknown) })
-				defer driver.unknown.Store(false)
+				c, _, project := ticket08HTTP(t, kind, gate, func(core *ticket08Core) {
+					core.cancelEntered = entered
+					core.loseCleanupAck = unknown
+				})
 				ref := resource.SessionRef{SessionID: "11111111-1111-4111-8111-111111111111"}
 				var accepted resource.SessionLoadAccepted
 				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: ref.SessionID}, &accepted))
