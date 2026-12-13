@@ -35,7 +35,7 @@ type cancelSDKSession struct {
 	reply      chan struct{}
 	first      agent.InterruptReceipt
 	second     agent.InterruptReceipt
-	interrupts int
+	interrupts []agent.InterruptOptions
 }
 
 func (*cancelSDKSession) Capabilities() agent.Capabilities     { return agent.Capabilities{} }
@@ -59,9 +59,9 @@ func (native *cancelSDKSession) Next(ctx context.Context) (agent.Event, error) {
 	}
 }
 
-func (native *cancelSDKSession) Interrupt(ctx context.Context, _ agent.InterruptOptions) (agent.InterruptReceipt, error) {
-	native.interrupts++
-	if native.interrupts > 1 {
+func (native *cancelSDKSession) Interrupt(ctx context.Context, options agent.InterruptOptions) (agent.InterruptReceipt, error) {
+	native.interrupts = append(native.interrupts, options)
+	if len(native.interrupts) > 1 {
 		return native.second, nil
 	}
 	close(native.entered)
@@ -77,6 +77,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 	const originalTurn, nextTurn = "original-turn", "next-turn"
 	originalAck := agent.InterruptReceipt{Target: originalTurn, Result: agent.InterruptAcknowledged}
 	nextAck := agent.InterruptReceipt{Target: nextTurn, Result: agent.InterruptAcknowledged}
+	idleAck := agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}
 	originalReceipt := runtime.CancelReceipt{Target: originalTurn, Result: "controlAcknowledged"}
 	nextReceipt := runtime.CancelReceipt{Target: nextTurn, Result: "controlAcknowledged"}
 	idleReceipt := runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
@@ -87,17 +88,16 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 		nextState        agent.SessionState
 		first            agent.InterruptReceipt
 		firstReceipt     runtime.CancelReceipt
-		wantActive       string
+		second           agent.InterruptReceipt
 		wantReceipt      runtime.CancelReceipt
-		wantInterrupts   int
 	}{
-		{"completion first", true, "", originalAck, originalReceipt, "", idleReceipt, 1},
-		{"acknowledgment first", false, "", originalAck, originalReceipt, originalTurn, originalReceipt, 1},
-		{"new turn active", true, agent.StateRunning, originalAck, originalReceipt, nextTurn, nextReceipt, 2},
-		{"new turn completed", true, agent.StateIdle, originalAck, originalReceipt, "", idleReceipt, 1},
-		{"no active work on original turn", false, "", agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}, idleReceipt, "", idleReceipt, 1},
-		{"no active work before new turn", true, agent.StateRunning, agent.InterruptReceipt{Result: agent.InterruptNoActiveWork, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}, idleReceipt, nextTurn, nextReceipt, 2},
-		{"acknowledgment targets another turn", false, "", nextAck, nextReceipt, originalTurn, originalReceipt, 2},
+		{"completion first", true, "", originalAck, originalReceipt, idleAck, idleReceipt},
+		{"acknowledgment first", false, "", originalAck, originalReceipt, originalAck, originalReceipt},
+		{"new turn active", true, agent.StateRunning, originalAck, originalReceipt, nextAck, nextReceipt},
+		{"new turn completed", true, agent.StateIdle, originalAck, originalReceipt, idleAck, idleReceipt},
+		{"no active work on original turn", false, "", idleAck, idleReceipt, idleAck, idleReceipt},
+		{"no active work before new turn", true, agent.StateRunning, idleAck, idleReceipt, nextAck, nextReceipt},
+		{"acknowledgment targets another turn", false, "", nextAck, nextReceipt, originalAck, originalReceipt},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -107,10 +107,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				entered: make(chan struct{}),
 				reply:   make(chan struct{}),
 				first:   test.first,
-				second:  originalAck,
-			}
-			if test.nextState != "" {
-				native.second = nextAck
+				second:  test.second,
 			}
 			provider := &cancelCore{native: native}
 			core := agentrelay.NewCore(provider, agentrelay.Options{Prepare: func(runtime.SessionSpec, *agent.OpenOptions) error { return nil }})
@@ -186,18 +183,22 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				receipt, err := session.Cancel(ctx)
 				require.NoError(t, err)
 				require.Equal(t, test.wantReceipt, receipt)
-				require.Equal(t, test.wantInterrupts, native.interrupts)
 			}
-			if test.wantActive != "" {
-				work := test.wantActive
+			require.Len(t, native.interrupts, 3)
+			if test.second.Target != "" {
+				work := test.second.Target
 				if work == nextTurn {
 					work = ""
 				}
 				observe(work, agent.WorkInactive, agent.StateIdle)
+				native.second = idleAck
 				receipt, err := session.Cancel(ctx)
 				require.NoError(t, err)
 				require.Equal(t, idleReceipt, receipt)
-				require.Equal(t, test.wantInterrupts, native.interrupts)
+				require.Len(t, native.interrupts, 4)
+			}
+			for _, options := range native.interrupts {
+				require.True(t, options.OncePerTarget)
 			}
 		})
 	}
