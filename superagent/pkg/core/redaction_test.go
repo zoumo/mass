@@ -166,7 +166,7 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 		triggerToken: "native-trigger", adminToken: `native-"admin"<`,
 	}, config: Config{Massd: &MassdConfig{token: "native-massd"}}}
 	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
-	raw := fmt.Sprintf(`{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"%s","native-massd":"native-\"admin\"<"}]}`, escapedRole)
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"` + escapedRole + `","native-massd":"native-\"admin\"<"}]}`
 	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","[redacted]":"[redacted]"}]}`
 	for _, tc := range []struct {
 		itemID  string

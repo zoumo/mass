@@ -3,6 +3,7 @@ package browserfixture
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -337,7 +338,7 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 		return err
 	}
 	if session.Spec.DisableNativeEvents != wantDisabled {
-		return fmt.Errorf("unexpected disableNativeEvents for fixture Session")
+		return errors.New("unexpected disableNativeEvents for fixture Session")
 	}
 	driver := boundary.Driver
 	driver.Mu.Lock()

@@ -431,7 +431,7 @@ func redactNativeFrame(body []byte, tokens []string) (string, error) {
 	for {
 		start := decoder.InputOffset()
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			output.Write(body[offset:])
 			return output.String(), nil
 		}
