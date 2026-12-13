@@ -10,7 +10,7 @@ import (
 
 type Core interface {
 	Start(context.Context) (agent.Capabilities, error)
-	ValidateInitialInput(Input, bool) error
+	ValidateInitialInput(Input) error
 	NewSession(Address) Session
 	Wait(context.Context) error
 	Stop(context.Context) error

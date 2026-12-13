@@ -61,7 +61,7 @@ func localProcess(value any) (agent.LocalProcess, bool) {
 
 func (core *Core) LocalProcess() (agent.LocalProcess, bool) { return localProcess(core.provider) }
 
-func (core *Core) ValidateInitialInput(input runtime.Input, _ bool) error {
+func (core *Core) ValidateInitialInput(input runtime.Input) error {
 	return core.options.Validate(input)
 }
 

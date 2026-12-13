@@ -35,8 +35,9 @@ func DecodeSessionEvent(data []byte, event *SessionEvent) error {
 	return json.Unmarshal(data, event)
 }
 
-// CheckLegacyEventSchema recognizes only the removed plan event and tool
-// records that lack the SDK's required toolName/provider identity.
+// CheckLegacyEventSchema recognizes the removed plan event and tool records
+// from older schemas (missing toolName/provider identity or using payload.id
+// without toolCallId).
 func CheckLegacyEventSchema(data []byte) error {
 	envelope, ok := legacyEnvelopeOf(data)
 	if !ok {
@@ -49,13 +50,16 @@ func CheckLegacyEventSchema(data []byte) error {
 		return nil
 	}
 	payload, ok := legacyPayloadOf(envelope.Payload)
-	if !ok {
+	if !ok || payload == nil {
 		return nil
 	}
 	for _, field := range []string{"provider", "toolName"} {
 		if !hasNonEmptyJSONString(payload[field]) {
 			return &LegacyEventSchemaError{EventType: envelope.Type}
 		}
+	}
+	if _, hasToolCallID := payload["toolCallId"]; !hasToolCallID && hasNonEmptyJSONString(payload["id"]) {
+		return &LegacyEventSchemaError{EventType: envelope.Type}
 	}
 	return nil
 }

@@ -210,7 +210,6 @@ func updated(old, m resource.Metadata, specChanged, changed bool) (resource.Meta
 }
 
 func (s *Store) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
-	r = withoutRetiredProcessConfig(r)
 	for _, value := range r.Spec.Config {
 		if err := events.CheckDynamicJSON(value); err != nil {
 			return resource.Runtime{}, err
@@ -254,28 +253,16 @@ func (s *Store) GetRuntime(name string) (resource.Runtime, error) {
 		return resource.Runtime{}, err
 	}
 	if s.sql != nil {
-		r, err := querySQLResource[resource.Runtime](s.sql.conn, "SELECT payload FROM runtime WHERE name = ?", name)
-		return withoutRetiredProcessConfig(r), err
+		return querySQLResource[resource.Runtime](s.sql.conn, "SELECT payload FROM runtime WHERE name = ?", name)
 	}
 	r, ok := s.data.Runtimes[name]
 	if !ok {
 		return resource.Runtime{}, store.ErrNotFound
 	}
-	return fileio.CopyValue(withoutRetiredProcessConfig(r))
-}
-
-func withoutRetiredProcessConfig(r resource.Runtime) resource.Runtime {
-	if r.Spec.Type == "codex" || r.Spec.Type == "claude" {
-		if _, found := r.Spec.Config["envPolicy"]; found {
-			r.Spec.Config = maps.Clone(r.Spec.Config)
-			delete(r.Spec.Config, "envPolicy")
-		}
-	}
-	return r
+	return fileio.CopyValue(r)
 }
 
 func (s *Store) UpdateRuntime(r resource.Runtime) (resource.Runtime, error) {
-	r = withoutRetiredProcessConfig(r)
 	for _, value := range r.Spec.Config {
 		if err := events.CheckDynamicJSON(value); err != nil {
 			return resource.Runtime{}, err
@@ -294,7 +281,7 @@ func (s *Store) UpdateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	if !ok {
 		return r, store.ErrNotFound
 	}
-	r.Metadata, err = updated(old.Metadata, r.Metadata, !fileio.Equal(withoutRetiredProcessConfig(old).Spec, r.Spec), !fileio.Equal(old, r))
+	r.Metadata, err = updated(old.Metadata, r.Metadata, !fileio.Equal(old.Spec, r.Spec), !fileio.Equal(old, r))
 	if err != nil {
 		return r, err
 	}
