@@ -462,21 +462,43 @@ func ticket07StatusWithin(t *testing.T, url string, ref resource.SessionRef, pha
 }
 
 func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
-	_, url, cwd, _ := ticket07HTTP(t, "unlinked", fixture.ClaudeLoadRows())
+	gate := ticket07NewGate(t)
+	_, url, cwd, _ := ticket07HTTP(t, "unlinked", fixture.ClaudeLoadRows(), func(setup *ticket07Setup) {
+		setup.factory = func(factory runtime.CoreFactory) runtime.CoreFactory {
+			return ticket07Factory{CoreFactory: factory, streamGate: gate}
+		}
+	})
+	release := sync.OnceFunc(func() { close(gate.release) })
+	t.Cleanup(release)
 	_, ref := ticket07Load(t, url, cwd)
-	ticket07Status(t, url, ref, "completed")
+	ticket07Entered(t, gate)
 	c := fixture.NewRPCClient(t, url, "")
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()
+	release()
+	for {
+		event, err := observer.Next(fixture.Context(t))
+		require.NoError(t, err)
+		if state, ok := event.Payload().(events.StateUpdate); ok {
+			require.Equal(t, events.Unknown, state.PreviousState)
+			require.Equal(t, new(events.Idle), state.State)
+			require.NotNil(t, event.Native)
+			require.Contains(t, string(event.Native.Raw), `"session_state_changed"`)
+			break
+		}
+	}
+	ticket07Status(t, url, ref, "completed")
 	var receipt runtime.InputReceipt
-	for range 2 {
+	for _, want := range []string{"live-1:0", "live-2:0"} {
 		require.NoError(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("ordinary unlinked response")}}, &receipt))
 		sawMessage := false
 		for {
 			e, err := observer.Next(fixture.Context(t))
 			require.NoError(t, err)
 			if e.Type() == "agent.message" {
+				require.False(t, sawMessage)
+				require.Equal(t, want, e.ItemID)
 				sawMessage = true
 				meta := e.Meta["claude"].(map[string]any)
 				require.NotContains(t, meta, "submission")
