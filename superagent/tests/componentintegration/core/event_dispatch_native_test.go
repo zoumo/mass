@@ -419,7 +419,7 @@ func startEventTestMassdWithData(t *testing.T, peer *nativeSubmitPeer) (string, 
 func nativeSubmitRuntimeSpec(relay, addr string) resource.RuntimeSpec {
 	return resource.RuntimeSpec{
 		Type:   "codex",
-		Config: runtime.Config{"executable": relay, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr})},
+		Config: runtime.Config{"launch": map[string]any{"executable": relay, "env": testpeer.RuntimeEnv(map[string]string{"CONFIG_PEER_ADDR": addr})}},
 		Tools:  &runtime.ToolOptions{Elicitation: new(true)},
 	}
 }

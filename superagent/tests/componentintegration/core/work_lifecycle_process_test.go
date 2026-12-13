@@ -1,7 +1,6 @@
 package core_test
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -39,7 +38,8 @@ func inspectRoleBinding(t *testing.T, p *corefixture.Process, operatorFile, id s
 
 func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	peer := newNativeSubmitPeer(t)
-	endpoint, massd, data := startEventTestMassdWithData(t, peer)
+	spec := nativeSubmitRuntimeSpec(corefixture.BuildCodexRelay(t), peer.listener.Addr().String())
+	endpoint, massd, factory := startRecoveryMASS(t, t.TempDir(), "", &spec)
 	f, _ := corefixture.EventFixture(t, endpoint)
 	p := f.Start()
 	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
@@ -110,8 +110,7 @@ func TestTicketSessionRecoveryThroughMassd(t *testing.T) {
 	require.Equal(t, sent, corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent"))
 
 	require.NoError(t, massd.CloseSession(t.Context(), ref, &closed))
-	vault := filepath.Join(data, "private", "codex", fmt.Sprintf("%x", sha256.Sum256([]byte("agent"))))
-	require.NoError(t, os.Remove(filepath.Join(vault, fmt.Sprintf("%x.json", sha256.Sum256([]byte(old.SessionID))))))
+	factory.missing.Store(&old)
 	newSession := &nativeOpenGate{entered: make(chan struct{}), release: make(chan struct{})}
 	peer.nextStartGate.Store(newSession)
 	nextGoal := mcpWork[core.WorkReceipt](t, issue, "ticket_update_requirements", core.UpdateRequirementsRequest{
@@ -452,10 +451,10 @@ func startClaudeBindingPeer(t *testing.T) (endpoint string, c *client.Client, na
 	endpoint, c, _ = corefixture.StartNativeMASSD(t, massd, resource.RuntimeSpec{
 		Type:  "claude",
 		Tools: &runtime.ToolOptions{Elicitation: new(true)},
-		Config: runtime.Config{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
+		Config: runtime.Config{"launch": map[string]any{"executable": launcher, "env": testpeer.RuntimeEnv(map[string]string{
 			"PEER_KIND": "claude", "PEER_DIR": native, "WORK_DIR": workspace, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project,
 			"CLAUDE_WIRE_PEER": peer, "PEER_CLAUDE_FULL_ACCESS": "1",
-		})},
+		})}},
 	})
 	return endpoint, c, native, config, workspace, project
 }
@@ -545,32 +544,46 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	observed := waitTicketObservation(t, p, work.SessionBinding, "ended")
 	require.Equal(t, "claude", observed.WorkObservation.Provider)
-	require.Empty(t, observed.WorkObservation.WorkID)
 	require.Equal(t, "idle", observed.WorkObservation.End.Reason)
 	require.True(t, observed.WorkObservation.Continuous)
 	require.Equal(t, "already_scheduled", observed.ReminderEligibility)
 	require.True(t, observed.ReminderScheduled)
-	corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
+	reminder := corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
 	require.Len(t, corefixture.WorkEvents(t, p, reportReminder), 1)
 	readTrace := func() string {
 		raw, _ := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 		return string(raw)
 	}
-	var nativePID int
-	require.Eventually(t, func() bool {
+	checkStart := func(binding *core.SessionBinding, observation *core.WorkObservation) int {
+		t.Helper()
+		require.Equal(t, binding.ID, observation.SessionBindingID)
+		require.Equal(t, binding.Generation, observation.Generation)
 		for line := range strings.SplitSeq(readTrace(), "\n") {
 			var row struct {
 				Method string
 				PID    int
-				Params struct{ SessionID string }
+				Params struct{ SessionID, Text, Submission string }
 			}
-			if json.Unmarshal([]byte(line), &row) == nil && row.Method == "input" && row.Params.SessionID == old.SessionID {
-				nativePID = row.PID
-				return nativePID > 0
+			if json.Unmarshal([]byte(line), &row) == nil && row.Method == "input" && row.Params.SessionID == observation.SessionID &&
+				strings.Contains(row.Params.Text, binding.StartEventID) {
+				require.Positive(t, row.PID)
+				require.NotEmpty(t, row.Params.Submission)
+				require.Equal(t, row.Params.Submission, observation.WorkID)
+				return row.PID
 			}
 		}
-		return false
-	}, 5*time.Second, 25*time.Millisecond)
+		t.Fatalf("missing Claude input for start event %s", binding.StartEventID)
+		return 0
+	}
+	require.Equal(t, old.SessionID, observed.WorkObservation.SessionID)
+	nativePID := checkStart(work.SessionBinding, observed.WorkObservation)
+	var body struct {
+		WorkID string
+		End    core.WorkEnd
+	}
+	require.NoError(t, json.Unmarshal(reminder.Body, &body))
+	require.Equal(t, observed.WorkObservation.WorkID, body.WorkID)
+	require.Equal(t, *observed.WorkObservation.End, body.End)
 	require.NoError(t, syscall.Kill(nativePID, 0))
 	for _, want := range []struct{ id, tool string }{
 		{routerBinding.ID, "list_issues"},
@@ -671,6 +684,10 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	reportRequest.GoalRevision = work.SessionBinding.StartGoalRevision
 	require.Equal(t, historicalReport, mcpWork[core.Report](t, oldProcess, "submit_report", reportRequest))
 	corefixture.WaitWorkEvent(t, p, next.SessionBinding.StartEventID, "sent")
+	resumed := waitTicketObservation(t, p, next.SessionBinding, "ended")
+	require.Equal(t, fresh.SessionID, resumed.WorkObservation.SessionID)
+	checkStart(next.SessionBinding, resumed.WorkObservation)
+	require.NotEqual(t, observed.WorkObservation.WorkID, resumed.WorkObservation.WorkID)
 	recanceled := mcpWork[core.WorkReceipt](t, issue, "ticket_cancel", corefixture.TicketLifecycle("cancel-resumed", next.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID)
 	settled := corefixture.RecoverRoleBinding(t, p, operatorFile, corefixture.RecoveryFor("settle-resumed", "settle", fresh.ID))

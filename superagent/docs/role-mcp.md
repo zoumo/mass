@@ -331,6 +331,12 @@ subsequent `idle` transition). Events arriving before the receipt stay buffered;
 replay and initial/stale `idle` observations do not qualify, and a newer admitted
 prompt supersedes the prior observation.
 
+Core copies the receipt's optional `workId` into `workObservation` and the
+stored `report_reminder` body. Claude can supply a work ID even when delivery
+is best effort. A later input can join the same work, so Core keeps the attempt
+ID separate. Observed `idle` can trigger a reminder without proving that the
+work succeeded or stopped.
+
 Core settles the input as `sent` from the receipt. Without a live subscription,
 `workObservation` records `delivered` and an observation gap. An interruption
 during live observation changes state to `unknown`, and Core restart marks

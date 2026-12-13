@@ -35,34 +35,38 @@ import (
 // The public runtime stream proves terminal observation before the authored
 // peer releases its response. No scheduling delay stands in for that ordering.
 type ticket20TerminalFactory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	release string
 	seen    chan events.SessionEvent
 }
 
-func (f ticket20TerminalFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	d, err := f.Factory.New(name, config)
+func (f ticket20TerminalFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	d, err := f.CoreFactory.New(name, config)
 	if err != nil {
 		return nil, err
 	}
-	return ticket20TerminalDriver{Driver: d, CreationDriver: d.(runtime.CreationDriver), ResumptionDriver: d.(runtime.ResumptionDriver), release: f.release, seen: f.seen}, nil
+	return ticket20TerminalCore{Core: d, release: f.release, seen: f.seen}, nil
 }
 
-type ticket20TerminalDriver struct {
-	runtime.Driver
-	runtime.CreationDriver
-	runtime.ResumptionDriver
+type ticket20TerminalCore struct {
+	runtime.Core
 	release string
 	seen    chan events.SessionEvent
 }
 
-func (d ticket20TerminalDriver) ValidateInitialInput(input runtime.Input) error {
-	return d.ResumptionDriver.ValidateInitialInput(input)
+func (d ticket20TerminalCore) NewSession(address runtime.Address) runtime.Session {
+	return &ticket20TerminalSession{d.Core.NewSession(address), d}
 }
 
-func (d ticket20TerminalDriver) Events() (events.Stream, error) {
-	stream, err := d.Driver.Events()
-	return ticket20TerminalStream{Stream: stream, release: d.release, seen: d.seen}, err
+type ticket20TerminalSession struct {
+	runtime.Session
+	owner ticket20TerminalCore
+}
+
+func (session *ticket20TerminalSession) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return ticket20TerminalStream{Stream: stream, release: d.release, seen: d.seen}
 }
 
 type ticket20TerminalStream struct {
@@ -99,12 +103,12 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
-			vault := t.TempDir()
-			factories := map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: vault}, "codex": codex.Factory{RecoveryDir: vault}}
+
+			factories := map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}
 			seen := make(chan events.SessionEvent, 2)
 			if scenario.mode == "terminal-before-receipt" {
 				release := filepath.Join(native, "release-receipt")
-				factories[kind] = ticket20TerminalFactory{Factory: factories[kind], release: release, seen: seen}
+				factories[kind] = ticket20TerminalFactory{CoreFactory: factories[kind], release: release, seen: seen}
 				// Release a gated peer even when a public assertion fails.
 				defer func() { assert.NoError(t, os.WriteFile(release, nil, 0o600)) }()
 			}
@@ -113,7 +117,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			project := filepath.Join(config, "projects", key)
 			require.NoError(t, os.MkdirAll(project, 0o700))
 			svc := service.NewWithOptions(
-				st.Meta, st.Events, runtime.NewRegistry(factories),
+				st.Meta, st.Events, runtime.NewCoreRegistry(factories),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			t.Cleanup(func() {
@@ -122,7 +126,7 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				assert.NoError(t, svc.Shutdown(cleanup))
 			})
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": native, "WORK_DIR": work, "RESUME_INPUT_MODE": scenario.mode, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -187,7 +191,8 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 					select {
 					case observed := <-seen:
 						require.Equal(t, typ, observed.Type())
-						require.Equal(t, got.InitialInputReceipt.Submission, observed.Source().Work())
+						require.Equal(t, "turn-2", got.InitialInputReceipt.WorkID)
+						require.Equal(t, got.InitialInputReceipt.WorkID, observed.Source().Work())
 						require.Equal(t, ref.SessionID, observed.SessionID)
 						if typ == "agent.message" {
 							runtimeMessage = observed
@@ -241,11 +246,11 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 type ticket20Fixture struct {
 	svc             *service.Service
 	data, native    string
-	work, vault     string
+	work            string
 	runtimeResource resource.Runtime
 	ref             resource.SessionRef
 	close           func()
-	wrapFactory     func(runtime.Factory) runtime.Factory
+	wrapFactory     func(runtime.CoreFactory) runtime.CoreFactory
 	wrapMetadata    func(metastore.MetaStore) metastore.MetaStore
 }
 
@@ -255,7 +260,7 @@ func ticket20Open(t *testing.T, f *ticket20Fixture, create bool) {
 	require.NoError(t, err)
 	closeStore := sync.OnceFunc(func() { assert.NoError(t, st.Close()) })
 	t.Cleanup(closeStore)
-	factories := map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: f.vault}, "codex": codex.Factory{RecoveryDir: f.vault}}
+	factories := map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}
 	if f.wrapFactory != nil {
 		for kind, factory := range factories {
 			factories[kind] = f.wrapFactory(factory)
@@ -266,7 +271,7 @@ func ticket20Open(t *testing.T, f *ticket20Fixture, create bool) {
 		meta = f.wrapMetadata(meta)
 	}
 	f.svc = service.NewWithOptions(
-		meta, st.Events, runtime.NewRegistry(factories),
+		meta, st.Events, runtime.NewCoreRegistry(factories),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	svc := f.svc
@@ -287,7 +292,7 @@ func ticket20Open(t *testing.T, f *ticket20Fixture, create bool) {
 
 func ticket20Setup(t *testing.T, kind, mode string) *ticket20Fixture {
 	t.Helper()
-	f := &ticket20Fixture{data: t.TempDir(), native: t.TempDir(), vault: t.TempDir()}
+	f := &ticket20Fixture{data: t.TempDir(), native: t.TempDir()}
 	var err error
 	f.work, err = filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
@@ -296,7 +301,7 @@ func ticket20Setup(t *testing.T, kind, mode string) *ticket20Fixture {
 	project := filepath.Join(config, "projects", key)
 	require.NoError(t, os.MkdirAll(project, 0o700))
 	env := map[string]string{"PEER_KIND": kind, "PEER_DIR": f.native, "WORK_DIR": f.work, "RESUME_INPUT_MODE": mode, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-	f.runtimeResource = resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": fixtureBinary(t, "ticket14-recovery-peer"), "env": testpeer.RuntimeEnv(env)}}}
+	f.runtimeResource = resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": fixtureBinary(t, "ticket14-recovery-peer"), "env": testpeer.RuntimeEnv(env)}}}}
 	ticket20Open(t, f, true)
 	first := runtime.Input{Content: []events.ContentBlock{events.Text("original input")}}
 	created, err := f.svc.CreateSessionWithInput(fixture.Context(t), resource.SessionCreateInput{Metadata: resource.Metadata{Namespace: "default", Name: "original"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: f.work}}, InitialInput: &first})
@@ -469,7 +474,7 @@ func TestTicket20StructuredCLIAndDurableRecoveryNeverReplay(t *testing.T) {
 
 			// Import actual native saved history into a new durable MASS authority.
 			f.data = t.TempDir()
-			f.vault = t.TempDir()
+
 			ticket20Open(t, f, true)
 			_, err = f.svc.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "default", Name: "imported"}, RuntimeRef: "agent", Cwd: f.work, SessionID: f.ref.SessionID})
 			require.NoError(t, err)
@@ -559,12 +564,16 @@ func TestTicket20ResumeCallerAbandonRetainsStopOwnership(t *testing.T) {
 // supports ordinary restoration. Embedding only Driver deliberately does not
 // grant it.
 type (
-	ticket20OrdinaryDriver  struct{ runtime.Driver }
-	ticket20OrdinaryFactory struct{ runtime.Factory }
+	ticket20OrdinaryDriver  struct{ runtime.Core }
+	ticket20OrdinaryFactory struct{ runtime.CoreFactory }
 )
 
-func (f ticket20OrdinaryFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	driver, err := f.Factory.New(name, config)
+func (ticket20OrdinaryDriver) ValidateInitialInput(runtime.Input, bool) error {
+	return runtime.Unsupported()
+}
+
+func (f ticket20OrdinaryFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	driver, err := f.CoreFactory.New(name, config)
 	return ticket20OrdinaryDriver{driver}, err
 }
 
@@ -573,7 +582,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			f := ticket20Setup(t, kind, "")
 			f.close()
-			f.wrapFactory = func(factory runtime.Factory) runtime.Factory { return ticket20OrdinaryFactory{factory} }
+			f.wrapFactory = func(factory runtime.CoreFactory) runtime.CoreFactory { return ticket20OrdinaryFactory{factory} }
 			ticket20Open(t, f, false)
 			before, err := f.svc.GetSession(f.ref)
 			require.NoError(t, err)
@@ -598,7 +607,7 @@ func TestTicket20UnsupportedCapabilityHasNoNativeSideEffects(t *testing.T) {
 }
 
 func TestTicket20ClaudeZeroInputResumeUsesNativeIdentity(t *testing.T) {
-	f := ticket20Setup(t, "claude", "")
+	f := ticket20Setup(t, "claude", "identity-only")
 	before, err := os.ReadFile(filepath.Join(f.native, "wire.jsonl"))
 	require.NoError(t, err)
 	resumed, err := f.svc.ResumeSession(fixture.Context(t), f.ref)
@@ -659,8 +668,8 @@ func TestTicket20ResumeCommitGatesFactsAndReceipt(t *testing.T) {
 				gate := &ticket20ResumeCommit{entered: make(chan struct{}), release: make(chan struct{}), fail: fail}
 				release := sync.OnceFunc(func() { close(gate.release) })
 				seen := make(chan events.SessionEvent, 2)
-				f.wrapFactory = func(factory runtime.Factory) runtime.Factory {
-					return ticket20TerminalFactory{Factory: factory, seen: seen}
+				f.wrapFactory = func(factory runtime.CoreFactory) runtime.CoreFactory {
+					return ticket20TerminalFactory{CoreFactory: factory, seen: seen}
 				}
 				f.wrapMetadata = func(meta metastore.MetaStore) metastore.MetaStore { gate.MetaStore = meta; return gate }
 				ticket20Open(t, f, false)

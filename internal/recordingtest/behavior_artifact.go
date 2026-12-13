@@ -485,8 +485,20 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	if plan.Provider == "codex" && strings.HasPrefix(plan.Case, "decision.") {
 		permissionReceipt = filepath.Join(scratch, "permission-receipt")
 	}
+	legacyCodexOpen := plan.Provider == "codex" && index.SDKVersion != h.sdkVersion
 	for _, phase := range phases {
 		programs[phase] = h.behaviorMockLauncher(index.Plan, plan.Project, filepath.Join(root, phase), sessions[phase], permissionReceipt)
+		if legacyCodexOpen && phase == "open" {
+			session := sessions[phase]
+			adapter := filepath.Join(session, "codex-replay")
+			h.buildFixture(adapter, "codex-replay", "../internal/recordingtest/cmd/codexreplay")
+			launcher := filepath.Join(session, "codex-adapter")
+			require.NotEmpty(t, index.Facts.SessionID)
+			script := "#!/bin/sh\nexec " + quote(adapter) + " --behavior " + quote(index.Facts.SessionID) + " " +
+				quote(filepath.Join(session, codexReplayReceipt)) + " " + quote(programs[phase]) + " \"$@\"\n"
+			require.NoError(t, os.WriteFile(launcher, []byte(script), 0o700))
+			programs[phase] = launcher
+		}
 		if plan.observesClaudeEffort() {
 			programs[phase] = h.claudeEffortLauncher(sessions[phase], programs[phase])
 		}
@@ -506,6 +518,9 @@ func (h *harness) replayBehavior(root string, selection replay.BehaviorSelection
 	require.Equal(t, index.Facts, observed)
 	for _, phase := range phases {
 		require.NoError(t, verifyExecution(sessions[phase], filepath.Join(root, phase), false), "strict replay phase %s", phase)
+		if legacyCodexOpen && phase == "open" {
+			require.FileExists(t, filepath.Join(sessions[phase], codexReplayReceipt))
+		}
 		if plan.Provider == "claude" {
 			require.FileExists(t, filepath.Join(sessions[phase], claudeReplayReceipt))
 		}

@@ -16,6 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -24,7 +25,7 @@ import (
 )
 
 type sessionWorkRPCDriver struct {
-	pipe   *events.EventPipe
+	pipe   *runtimefixture.Outputs
 	source events.Source
 
 	mu             sync.Mutex
@@ -45,13 +46,13 @@ type sessionWorkRPCDriver struct {
 	promptFinished chan struct{}
 }
 
-func (d *sessionWorkRPCDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *sessionWorkRPCDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*sessionWorkRPCDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{
+func (d *sessionWorkRPCDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{
 		SessionID:    "work/session ?#",
 		Capabilities: agent.Capabilities{},
 		Source:       d.source,
@@ -68,11 +69,11 @@ func (d *sessionWorkRPCDriver) PendingInteractions(_ string, source events.Sourc
 	return pending()
 }
 
-func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected resume")
+func (*sessionWorkRPCDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected resume")
 }
 
-func (*sessionWorkRPCDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (*sessionWorkRPCDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	return nil
 }
 
@@ -182,8 +183,8 @@ func (d *sessionWorkRPCDriver) promptChannels() (<-chan struct{}, chan struct{},
 type sessionWorkRPCFactory struct{ driver *sessionWorkRPCDriver }
 
 func (sessionWorkRPCFactory) Validate(runtime.Config) error { return nil }
-func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f sessionWorkRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 type sessionWorkRPCFixture struct {
@@ -198,12 +199,12 @@ func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	driver := &sessionWorkRPCDriver{
-		pipe:          events.NewEventPipe(32),
+		pipe:          runtimefixture.NewOutputs(32),
 		source:        events.NewSource(),
 		cancelReceipt: runtime.CancelReceipt{Result: "noActiveWork"},
 	}
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": sessionWorkRPCFactory{driver: driver},
 		}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -282,8 +283,8 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	}, nil)
 	fixture.driver.setAnswerResult(runtime.Acceptance{NativeRecorded: runtime.Bool(true)}, nil)
 	fixture.driver.setCancelResult(runtime.CancelReceipt{
-		Target: "work-1",
-		Result: "controlAcknowledged",
+		Target:     "work-1",
+		Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged",
 	}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
 	nameRef := sessionWorkRefJSON(t, resource.SessionRef{Namespace: "demo", Name: "work"})
@@ -340,13 +341,13 @@ func TestRPCSessionWorkReceiptsAndOpenNullAnswer(t *testing.T) {
 	sendCall(t, conn, "cancel", "session.cancel", fmt.Sprintf(`{"session":%s}`, nameRef))
 	canceled := readRPC(t, conn)
 	require.Nil(t, canceled.Error)
-	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged"}`, string(canceled.Result))
+	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged","acceptance":{"sent":true}}`, string(canceled.Result))
 
-	fixture.driver.setCancelResult(runtime.CancelReceipt{Result: "noActiveWork"}, nil)
+	fixture.driver.setCancelResult(runtime.CancelReceipt{Result: "noActiveWork", Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, nil)
 	sendCall(t, conn, "cancel-empty", "session.cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
 	emptyCancel := readRPC(t, conn)
 	require.Nil(t, emptyCancel.Error)
-	require.JSONEq(t, `{"result":"noActiveWork"}`, string(emptyCancel.Result))
+	require.JSONEq(t, `{"result":"noActiveWork","acceptance":{"sent":false}}`, string(emptyCancel.Result))
 	require.NotContains(t, string(emptyCancel.Result), `"target"`)
 
 	prompts, answers, cancels, _ := fixture.driver.workState()
@@ -410,12 +411,27 @@ func TestRPCSessionWorkInvalidParamsDoNotDispatch(t *testing.T) {
 	requireRPCError(t, readRPC(t, conn), -32601, `"unknown"`, "")
 }
 
+func TestRPCSessionWorkOfflineCancelNotSent(t *testing.T) {
+	fixture := newSessionWorkRPCFixture(t)
+	_, err := fixture.svc.CloseSession(t.Context(), fixture.ref)
+	require.NoError(t, err)
+	conn := sessionWorkRPCConn(t, fixture)
+	sendCall(t, conn, "cancel", "session.cancel", fmt.Sprintf(`{"session":%s}`, sessionWorkRefJSON(t, fixture.ref)))
+	response := readRPC(t, conn)
+	requireServiceRPCError(t, response, "conflict", "session_resume_required")
+	var data struct{ Receipt runtime.CancelReceipt }
+	require.NoError(t, json.Unmarshal(response.Error.Data, &data))
+	require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, data.Receipt.Acceptance)
+	_, _, cancels, _ := fixture.driver.workState()
+	require.Zero(t, cancels)
+}
+
 func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 	fixture := newSessionWorkRPCFixture(t)
 	fixture.driver.setPromptBlock()
 	fixture.driver.setPromptResult(runtime.InputReceipt{Submission: "late-input"}, nil)
 	fixture.driver.setAnswerResult(runtime.Acceptance{Sent: runtime.Bool(true)}, nil)
-	fixture.driver.setCancelResult(runtime.CancelReceipt{Target: "work-1", Result: "controlAcknowledged"}, nil)
+	fixture.driver.setCancelResult(runtime.CancelReceipt{Target: "work-1", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Result: "controlAcknowledged"}, nil)
 	conn := sessionWorkRPCConn(t, fixture)
 	entered, release, finished := fixture.driver.promptChannels()
 	ref := sessionWorkRefJSON(t, fixture.ref)
@@ -442,7 +458,7 @@ func TestRPCSessionWorkLongPromptAllowsConcurrentCancelAndAnswer(t *testing.T) {
 		responses[string(response.ID)] = response
 	}
 	require.Nil(t, responses[`"cancel"`].Error)
-	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged"}`, string(responses[`"cancel"`].Result))
+	require.JSONEq(t, `{"target":"work-1","result":"controlAcknowledged","acceptance":{"sent":true}}`, string(responses[`"cancel"`].Result))
 	require.Nil(t, responses[`"answer"`].Error)
 	require.JSONEq(t, `{"interaction":"interaction-1","evidence":{"sent":true}}`, string(responses[`"answer"`].Result))
 
@@ -547,4 +563,11 @@ func TestRPCSessionWorkConnectionCloseDoesNotCancelAdmittedPrompt(t *testing.T) 
 	}
 	prompts, _, _, _ := fixture.driver.workState()
 	require.Equal(t, 1, prompts, "disconnect must not cause an automatic retry")
+}
+
+func (d *sessionWorkRPCDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

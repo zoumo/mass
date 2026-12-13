@@ -47,7 +47,10 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 	sibling := &lane{}
 	run := &runBinding{done: make(chan struct{}), lanes: map[string]*lane{"failed": l, "healthy": sibling}}
 	s := &Service{meta: st.Meta, runs: map[string]*runBinding{"agent": run}, sessionOps: map[string]*sessionOperation{}}
-	s.watchObservation(t.Context(), run, l, runtime.DriverSession{SessionID: "failed", Source: source, Observation: relay})
+
+	<-relay.Done()
+	l.binding = &sessionBinding{}
+	s.streamEnded(t.Context(), run, l.binding, relay.Err())
 	require.Eventually(t, func() bool { s.mu.Lock(); defer s.mu.Unlock(); return l.err != nil }, time.Second, time.Millisecond)
 	require.Eventually(t, func() bool {
 		current, readErr := s.GetSession(resource.SessionRef{SessionID: "failed"})
@@ -70,7 +73,7 @@ func TestUnexpectedRelayEOFIsolatesOriginalSession(t *testing.T) {
 }
 
 func TestStateObservationIsBoundToItsOriginalSource(t *testing.T) {
-	svc, _, lane, native := turnReconciliationFixture(t, &turnReconciliationDriver{})
+	svc, _, lane, native := exitFixture(t, &exitFixtureDriver{})
 	handler := svc.newStateHandler(lane.session, 1, time.Second)
 	t.Cleanup(func() { require.NoError(t, handler.Close()) })
 	ref := resource.SessionRef{SessionID: native.SessionID}
@@ -115,7 +118,7 @@ func TestObservationLossCannotOverwriteCloseOrReplacement(t *testing.T) {
 		if state == events.Idle {
 			run.lanes["original"] = &lane{source: events.NewSource(), session: saved}
 		}
-		svc.observationLost(run, original, runtime.DriverSession{SessionID: "original", Source: source})
+		svc.observationLost(run, original, runtime.SessionInfo{SessionID: "original", Source: source})
 		current, err = st.Meta.GetSession(resource.SessionRef{SessionID: "original"})
 		require.NoError(t, err)
 		require.Equal(t, state, current.Status.State)

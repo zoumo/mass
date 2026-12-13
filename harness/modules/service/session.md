@@ -5,7 +5,7 @@ description: 展开 sessionManager 对全量会话目录、实例归属、路由
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-09T23:17:01+08:00"
+  at: "2026-12-13T06:25:34+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -19,7 +19,7 @@ sources:
 
 ## 职责与所有权
 
-本文是 [应用服务模块](design.md) 内部 sessionManager 的职责展开。它统一管理全部 Runtime 实例的持久 Session，负责会话目录、名称预留、Runtime 名称归属、命令路由、创建发布、close 和恢复编排。调用者使用独立的 SessionService 公共接口。SessionService 实现通过运行时模块提供的 RuntimeDriver 协调原生控制与会话历史。[^direction]
+本文是 [应用服务模块](design.md) 内部 sessionManager 的职责展开。它统一管理全部 Runtime 实例的持久 Session，负责会话目录、名称预留、Runtime 名称归属、命令路由、创建发布、close 和恢复编排。调用者使用独立的 SessionService 公共接口。SessionService 实现通过 RuntimeCore 与 RuntimeSession 协调原生控制与会话历史。[^direction]
 
 Agent 生成 sessionId，MASS 校验其合法性后原样保存；用户命名 sessionName 与它独立。sessionId 在本模块管理的全部 Runtime 和 namespace 中唯一；Runtime 名称归属仍用于路由与恢复验证。内部存储定位符不成为第二个公共会话 ID。
 
@@ -43,9 +43,9 @@ sessionId 的完整原始值不得等于 `.` 或 `..`。这是身份合法性规
 
 ## 对 RuntimeService 的内部依赖
 
-SessionService 通过 Service 模块维护的运行绑定取得运行时模块提供的 RuntimeDriver；公共 getRuntime 只返回信息。名称引用先解析为 sessionId，再调用 Driver。Service 持有当前运行绑定，Driver 管理原生句柄、运行来源及私有恢复材料；关闭与事实排空确认完成后，Service 模块结算在途操作。
+Service 按 Runtime 名称取得 RuntimeCore，预留名称后创建 RuntimeSession。公开查询只返回资源信息。Session 引用解析到当前绑定后，输入、注入、取消、回答、待答查询、配置、标题和关闭均直接调用原对象，不向运行时再次传递 ID 寻址。旧对象不得控制恢复后的新绑定。
 
-停止 Runtime 时，由 Service 内部的同一停止操作结算目标实例下全部会话及打开预留，并协调原 Driver 的释放和最终事件结算；不要求组装层在 RuntimeService 与 SessionService 之间驱动多步协议。单会话操作不自行停止共享资源。完成条件与未知结果规则由 [Service 停止协调](design.md#停止-runtime-的协调职责)统一维护，内部调用结构由 Implementation 决定。
+停止 Runtime 时，由 Service 内部的同一停止操作结算目标实例下全部会话及打开预留，并协调原 Runtime 的释放和最终事件结算；不要求组装层在 RuntimeService 与 SessionService 之间驱动多步协议。单会话操作不自行停止共享资源。完成条件与未知结果规则由 [Service 停止协调](design.md#停止-runtime-的协调职责)统一维护，内部调用结构由 Implementation 决定。
 
 ## 列表查询与目标解析
 
@@ -53,23 +53,17 @@ SessionService 按持久 SessionRef 解析已有会话，包括已归档记录�
 
 ## 事件路由
 
-每个 Driver 的全部 Session 共用 RuntimeDriver.events() 返回的一条事件流，Service 是唯一消费者；Service 在 open/resume 时传入 DriverSessionAddress，adapter 按原运行绑定补齐 namespace/name；接收循环按 sessionId 定位已有会话绑定，核对名称后投递到对应会话的历史提交逻辑和观察通道，不要求每条事件查询 MetaStore。Driver 不负责按名称选通道，也不维护完整资源目录。
+Service 在创建、显式恢复和导入时都先登记对象并启动[独立读取](../runtime/events.md#session-事件流)，再打开原生会话。早到事实有界暂存，核对对象、来源、名称、ID 并提交目录后，按原顺序交给本会话的队列。暂停时保留首条待交接事实。旧来源不能修改当前状态或历史。
 
-Service 按持久 sessionId 定位唯一 Broadcast；恢复沿用同一对象。事实的提交与发布按[会话历史](history.md#提交与发布)结算。
-
-事件路由还验证内部固定的 Runtime 名称、原 Driver 与运行来源。sessionId 只标识持久会话，不能证明事件来自本次运行；恢复后的旧事件在 Service 交付前由原操作核验和结算；这不形成 Broadcast 的逐事件运行上下文。Driver 的共享流内部事件关联保留原运行来源，不能收到事件后读取“当前运行”并重新归属。
-
-adapter 在获得真实 sessionId 前暂存原生早期通知，补齐名称和身份后才交给 Driver.events()；创建返回前或目录提交前到达 Service 的完整事件由原创建操作暂存，目录提交成功才向外发布。暂存有界，完整事实不能静默丢弃；超限需背压或明确失败。未知 ID、重复 ID 冲突及已失效来源不得猜测目标通道；失败由原操作结算，不能误投其他会话。
-
-流的方法、顺序、背压和生命周期见[Driver 事件流](../runtime/events.md#driver-事件流)。Service 在启动 Driver 前取得并持续读取流，按 Session 分别处理以保留单会话顺序、隔离慢会话；关闭单 Session 不关闭共享流。Driver 级流失败通过 OperationError 处理，不伪造 sessionId。外部 Session 订阅由 Service 解析身份和准入后委托同一个 Broadcast 的队列 Handler，不能直接消费或再次取得 Driver 流。
+SDK 自愈期间保留原对象、来源和订阅，不生成 recovering 状态。未发送的请求不缓存，结果未知时保留原操作证据，不自动补发。过期交互与新引用分别处理。流异常只影响本绑定的观察，不能作为释放证明。
 
 ## 创建与公开成功
 
-1. 校验名称（包括下述禁止 UUID 形式的规则）、实例、会话参数和已知能力；预留 namespace/name 唯一键及实例引用，固定 Runtime 名称、原 Driver 与配置。
+1. 校验名称（包括下述禁止 UUID 形式的规则）、实例、会话参数和已知能力；预留 namespace/name 唯一键及实例引用，固定 Runtime 名称、原 Runtime 与配置。
 2. 在产生副作用前分配本次操作关联。此时尚无 sessionId，也不伪造一个。所属 Runtime 尚未启动时，由 Service 按名称串行协调并按需启动；并发创建、恢复与显式 start 共用同一次启动，不要求调用者预先启动。
-3. 启动成功后通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入，再由 RuntimeDriver 接收 namespace/name 并请求 adapter 打开会话。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
+3. 启动成功后通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入，再调用 RuntimeCore.newSession 绑定 namespace/name，开始消费该对象的事件流后调用 RuntimeSession.open。启动失败不调用原生打开；未知释放不能按需重建。原生打开期间不阻止所有其他名称的操作。
 4. 收到真实 sessionId 和能力后，先校验 [Session ID 合法性](#session-id-合法性)，再从 Service 侧运行绑定取得生效配置修订，原子检查并登记 sessionId 全局唯一索引，与 namespace/name、spec.runtimeRef 和会话配置一起持久保存。保存不能覆盖其他操作或实例的记录；冲突时不公开成功，并只清理本次取得的运行资源。
-5. 保存成功后安装连接、接受消费者并公开会话成功。原生连接建立不等于已经完成这一步。
+5. 保存成功后接管早到事件，开放在线操作并公开会话成功。原生连接建立不等于已经完成这一步。
 
 会话创建不隐式发送输入。SessionCreate 可显式提供顶层 initialInput，使用既有 SessionInput 语义。输入内容与 provider 支持在原生打开或提交前校验并快照；显式空输入拒绝，省略则零提交。initialInput 不属于 SessionSpec、持久资源或恢复材料，resume/load/restart 绝不重放。
 
@@ -114,7 +108,7 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 
 快照以当前服务进程的本地绑定和 stream 状态核对归属。只有当前绑定已成功投影观测时才返回 `fresh`；close、stream EOF、服务重启或换绑后保留原读数和 `observedAt`，但只返回 `stale`。新绑定首次保存与旧值相同的读数也恢复为 `fresh` 并更新观测时间。`unknown` 作废旧读数，不携带 token、窗口、百分比或模型；没有观测时省略该字段，不显示为零。
 
-`session.get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 Driver、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
+`session.get` 返回最近一次成功保存的快照和读取时计算的新鲜度，不调用 Runtime、不启动 Runtime，也不查询原生 Agent。来源、绑定顺序和投影内部字段不暴露于 RPC。公开广播、Replay、旧绑定、子 Agent、`turn` 和 `totals` 都不能修改该快照。
 
 ## Session 归档
 
@@ -131,7 +125,7 @@ closeSession 可带可选 `SessionClosePrecondition.resourceVersion`。省略时
 | close 接纳或显式重试时的证据 | Service 的处理 |
 |---|---|
 | 已经 `offline` | 直接返回成功。 |
-| 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Driver 将 close 交给底层 SDK。若已确认所属进程意外退出，Driver 用 SDK 释放证据结算。释放或交付无法确认时保留关闭栅栏和 `closing`，返回脱敏原因。显式重试继续结算同一绑定。 |
+| 有当前 SDK Session 句柄，包括 `unknown`、仍在工作或发送输入的 Session | Runtime 将 close 交给底层 SDK。若已确认所属进程意外退出，Runtime 用 SDK 释放证据结算。释放或交付无法确认时保留关闭栅栏和 `closing`，返回脱敏原因。显式重试继续结算同一绑定。 |
 | open、resume 或 load 尚在进行且没有句柄 | 保持 `closing`，接管原操作结果。取得句柄后调用 SDK close；明确证明原操作未产生原生资源时转入 MASS 清理。原操作失败或结果仍未知且无法证明未产生资源时保持 `closing`。不得另起 open 或 resume。 |
 | 接纳时为无句柄的 `unknown`，或原操作已证明未产生原生资源 | 只完成 MASS 清理，终结可归属的未完成 open、resume 和 load 责任，保留已提交的部分事实及真实错误，禁止重放或继续输入。这是无句柄的 `unknown` 可以转为 `offline` 的条件。 |
 | 已确认 SDK close 成功，或已证明无需 SDK 目标 | 继续未完成的 MASS 清理，即使句柄已释放也可重试。 |
@@ -141,9 +135,13 @@ MASS 清理须结算已接纳业务操作、delivery、history commit 和实时�
 
 SDK close 成功表示 MASS 接受该原生结果。Codex provider 仍可能继续处理 thread，Claude SDK 自行管理进程结束。MASS 不额外 interrupt、等待工作终止、强杀、按 PID 清理或探测后端健康；`offline` 只表示当前 MASS 无运行绑定且已结算自己的责任。
 
+### Session 终态
+
+RuntimeSession.wait 返回终态时只封闭对应绑定，沿用显式 close 的收尾步骤。确认原生释放、本地进程释放、流尾部、WAL 落盘和必要发布后才提交 `offline/session_owner_released`。失败保留原责任，重试复用已确认的释放结果。终态不证明工作成功或停止。
+
 ### Claude Session 进程意外退出
 
-Service 从 [Driver](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，未完成的历史加载保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
+Service 从 [Runtime](../runtime/design.md#生命周期与失败) 收到进程退出证据后，核对当前运行和 Session 事件来源，封闭该绑定的准入。清理沿用同一 Session 的关闭流程。已接纳的操作保留原有结果，未完成的历史加载保留已提交的事实和错误。Service 不推断 Turn 已终止。旧输入不重放，旧交互不能转交给新绑定。
 
 Service 在确认 SDK 释放并完成本地交付后写入 `offline` 和 `session_owner_released`，移除旧绑定。调用方可用原 Session ID 显式 resume。释放或交付尚未确认时，已接纳的关闭保持 `closing`，允许后续显式清理推进。所属 Runtime 保持运行，同级 Session 可继续工作。意外退出不会触发自动恢复或启动。
 
@@ -164,7 +162,7 @@ Prompt 接受证据能关联到具体工作时，必须观察到该工作已结�
 sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入不能只看持久状态字符串，必须同时核对当前运行绑定及其状态观察：
 
 - 没有当前 live Session 绑定，或当前绑定已经处理过任一状态观察且最新观察为 `unknown` 时，拒绝输入；失败发生在任何派发副作用前，错误包含当前状态并要求显式 resume。
-- 绑定刚由成功的显式 createSession 或 resumeSession 建立，且 Service 尚未处理该运行的首个状态观察时，允许后续 sendPrompt。该例外只证明显式建立的原生连接可由当前 Driver 接受输入，不启动 Runtime、不重新 resume，也不把持久 `unknown` 解释为可恢复成功。首个观察一旦被处理为 `unknown`，后续输入重新要求显式 resume。
+- 绑定刚由成功的显式 createSession 或 resumeSession 建立，且 Service 尚未处理该运行的首个状态观察时，允许后续 sendPrompt。该例外只证明显式建立的原生连接可由当前 RuntimeSession 接受输入，不启动 Runtime、不重新 resume，也不把持久 `unknown` 解释为可恢复成功。首个观察一旦被处理为 `unknown`，后续输入重新要求显式 resume。
 - `offline`、`opening`、`closing` 仍严格拒绝；`idle`、`running` 和 `requires_action` 按当前有效绑定准入。
 
 上述拒绝均在产生任何派发副作用前完成。answer 和 cancel 对无有效运行的 Session 同样在派发前失败，返回当前状态并要求先显式 resume，不存在隐含恢复路径。
@@ -177,8 +175,8 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 1. 读取并校验未被替换的持久元信息、Runtime 名称归属及配置绑定。
 2. 先校验持久 sessionId 的合法性，再由会话历史验证全部已提交公共记录的格式、身份和连续顺序。
-3. 由 adapter 校验公共记录所需的私有事实证据；验证通过后才处理未提交尾部。
-4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Driver，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同原会话的 namespace/name 调用 resumeSession；Driver 在内部验证稳定恢复材料，再连接原会话。恢复材料验证失败不得连接或新建会话。
+3. 公共记录验证通过后才处理未提交尾部。恢复不读取 MASS 私有原生快照。
+4. 所属 Runtime 尚未启动时，按[按需启动规则](design.md#状态与配置生效)启动；启动失败不继续恢复，旧运行责任未结算时拒绝冲突激活。通过 Service 模块的运行绑定取得 Runtime，重新确认停止栅栏及业务准入。读取当前 Runtime spec，把 tools 按字段、mcpServers 按名称与 Session 显式值合并，连同持久 ID、目录与权限交给原对象打开。SDK 恢复成功且返回相同 ID 才可接管，失败不新建替代。
 5. 验证返回的 sessionId 合法且与保存身份相同，再启用本次会话运行，保留历史顺序与已存事件的 UUID，同步位置从完整文件恢复。
 
 失败不新建替代会话，不将旧输入、工具动作或处理器动作重新执行，不把原生旧内容自动导入为新历史。返回不同 ID 的运行资源要按原操作所有权清理，不能替换持久身份。
@@ -194,7 +192,7 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 | `conflict` | `resume_capacity_exhausted` | 已确认容量不足，未开始本次原生恢复，也未派发输入。 |
 | `conflict` | `resume_runtime_temporarily_unavailable` | 已确认 Runtime 当前不能接纳恢复，未开始本次原生恢复，也未派发输入。 |
 | `conflict` | `resume_owner_conflict` | 已有控制者、close 已接纳或原打开操作尚未结算。 |
-| `conflict` | `session_recovery_material_missing` | 原 Session 仍为 `unknown`。Driver 以结构化证据确认同一 Session 的恢复材料缺失，Service 确认本次恢复未派发输入且责任已结算。 |
+| `conflict` | `session_recovery_material_missing` | 原 Session 仍为 `unknown`。Runtime 以结构化证据确认同一 Session 的恢复材料缺失，Service 确认本次恢复未派发输入且责任已结算。 |
 | `conflict` | `session_recovery_missing` | 已有 `offline/session_owner_released`，且本次确认材料缺失并结算。保留既有状态原因与释放语义。 |
 | `outcome_unknown` | `operation_unconfirmed` 或更具体的未知原因 | 无法确认恢复副作用、可能已派发的输入、身份提交或清理结果。 |
 | `conflict` | `native_open_failed` | 本次打开已确认失败且资源已释放，无法判定为暂态或缺件。 |
@@ -211,21 +209,21 @@ resumeSession 从 `offline` 或重启后的 `unknown` 接纳。成功后按当�
 
 输入在本次绑定提交前可能已经产生不可回滚的业务效果。此后的身份/cwd 不符、提交失败、取消或资源释放确认均不能声称 NotSent 或撤销效果；失败不返回成功回执，不替换持久身份，不发布未经验证的事实，只清理原恢复操作的资源。资源释放与业务执行结果分别表达，不确定执行返回 outcome_unknown 且不自动重发；清理未知保留责任并阻止冲突恢复。调用者放弃等待不撤销原所有者；Stop/Shutdown 继续拥有取消、迟到结算与已接纳事实排空责任。
 
-不支持恢复的类型应在修尾和激活前明确失败。Runtime 按 spec.runtimeRef 名称定位，不比较其 uid；Driver 必须验证原生恢复材料，远端原生会话归属不能仅凭相同 URL 推定。
+不支持恢复的类型应在修尾和激活前明确失败。Runtime 按 spec.runtimeRef 名称定位，不比较其 uid；由 SDK 确认原生会话身份，远端原生会话归属不能仅凭相同 URL 推定。
 
 服务启动不调用本节的恢复流程。启动前先按[服务重启与状态校正](design.md#服务重启与状态校正)校验并校正持久状态。查询不隐式启动或恢复，输入也不替代显式 resume；恢复一个 Session 不自动恢复同 Runtime 的其他 Session。
 
 ## 资源结构与版本
 
-Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Driver 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
+Session 名称遵循 DNS subdomain 规则，namespace 遵循 DNS label 规则；namespace/name 唯一。创建时 metadata.name 还必须通过[名称校验](#创建名称校验)。namespace 用于分组寻址，不替代权限隔离。createdAt 在首次持久创建时写入，之后不因恢复或 close 修改。查询默认跨 namespace，可显式筛选。Session 的 Runtime 归属仅使用 spec.runtimeRef 名称。接纳操作时固定原 Runtime 和具体运行/工作目标，名称复用不会改变已接纳操作的目标。
 
 `ObjectMetadata` 为 Runtime 与 Session 共用，可选 `annotations` 和 `labels` 字符串映射。annotations 不参与身份、筛选或索引；labels 采用 Kubernetes label 字符规则，但本版没有 selector 或索引。spec 保存 Runtime 名称 runtimeRef、cwd、systemPrompt、additionalDirs、初始 config、工具请求 tools 与显式 MCP 覆盖 mcpServers。status 保存原生 sessionId、运行状态、能力和实际生效的工具值 effectiveTools。顶层 `archived` 保存 MASS 的归档标记。离线与归档均保留原生 sessionId。
 
-Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Driver 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
+Session.status.appliedGeneration 表示本次会话运行应用的 Session spec 版本，runtimeGeneration 表示它使用的 Runtime 类型配置快照版本。后者来自 Service 模块保存的 Core 配置快照，不能复制 Runtime 的最新期望 generation；Session 默认值不属于该快照。打开或恢复成功后，Service 保存这两个版本、SDK Session 的 `capabilities` 快照与 SDK 的 `effectiveTools` 结果。快照可以为空对象。确认关闭后清除快照和工具结果。未知状态按 [Session close](#session-close) 结算并保留最后确认的事实。[工具选项合并规则](../runtime/session-defaults.md#tools)
 
 当前未增加 updateSession，也没有启动后的通用 metadata 更新。close、恢复、输入、交互与状态变化不改变 Session spec 或 generation。`session.setConfig` 是唯一的在线配置入口：model 和 effort 在原生接受后写 spec.config，实际改变时递增 generation；title 在原生接受后写 annotation，不改变 generation。Runtime 更新不自动改变 Session spec；create、resume 和 load 在每次打开时重新读取当前 Runtime 的 tools/mcpServers 默认值并合并，已打开且仍有效的 Session 不热更新。重新启动 Runtime 后恢复 Session 仍须验证新的类型 config 与原会话兼容。
 
-路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 和私有恢复材料由 Driver 管理；公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
+路径按 Agent 所在环境解释；additionalDirs 不授予权限。systemPrompt 只用于配置，创建与恢复只有显式 initialInput 才发送业务输入。bundleDir 由 Runtime 管理。公共 spec 不接收无约束的 _meta、permissions 或任意 MCP 透传 map。字段声明见 [SessionSpec](models.tsp)，初始配置和在线单项更新见[配置合同](../runtime/session-config.md)。
 
 ## Session annotation 与标题
 
@@ -245,7 +243,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
 ```
 
-该规则由 SessionService 在名称预留、持久写入与调用 RuntimeDriver 之前执行，JSON-RPC、CLI 和进程内调用采用相同约束。拒绝时返回 code=invalid_argument、reason=session_name_is_uuid；远程入口保留业务错误分类。此限制仅针对 Session 创建名称，不改变 Runtime 名称约束，也不把原生 sessionId 限制为 UUID。
+该规则由 SessionService 在名称预留、持久写入与调用 RuntimeCore 之前执行，JSON-RPC、CLI 和进程内调用采用相同约束。拒绝时返回 code=invalid_argument、reason=session_name_is_uuid；远程入口保留业务错误分类。此限制仅针对 Session 创建名称，不改变 Runtime 名称约束，也不把原生 sessionId 限制为 UUID。
 
 创建名称限制保持独立于传输；原生 ID 仍可能是其他字符串。[显式 SessionRef](../../bindings/jsonrpc.md#方法与寻址) 区分名称与 ID，不使用 nameOrID 解析。查询、resume、close 和历史读取不重新应用创建名称校验，既有持久身份不因此失去可访问性。
 
@@ -260,7 +258,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 | 场景 | 应观察到的行为 |
 |---|---|
 | 不同 namespace 使用同名 Session | 分别创建与查询，按 namespace/name 隔离寻址 |
-| 创建 UUID 形式的名称（含全零值） | invalid_argument / session_name_is_uuid；不预留名称、不写入资源、不调用 Driver；各调用入口一致 |
+| 创建 UUID 形式的名称（含全零值） | invalid_argument / session_name_is_uuid；不预留名称、不写入资源、不调用 Runtime；各调用入口一致 |
 | 同一 namespace 重复创建同名 Session | 唯一键冲突，不覆盖已有资源 |
 | 原始 sessionId 为 `.` 或 `..` | ID 引用在查询或副作用前拒绝；原生返回时不公开成功或登记身份，并结算该操作的资源责任 |
 | 两实例返回相同 sessionId | 拒绝第二次登记，不覆盖已有记录；按原操作清理本次运行资源 |
@@ -275,7 +273,7 @@ annotation 记录调用者请求的值，不是原生写回执。Service 不回�
 | 冷恢复成功 | 保持原 ID、已提交历史前缀、已存 UUID 与同步位置；不重演业务动作 |
 | Runtime 默认值已更新后的恢复 | 使用 Session 保存的初始权限与最新 tools 和 mcpServers 合并结果建立连接。Session spec 不写回合并结果 |
 | Session 显式 MCP 与 Runtime 默认同名 | 用 Session server 整体替换默认项并保持默认顺序；Session 新名称追加，空列表不删除默认项 |
-| 同名 Runtime 的资源 uid 改变 | 按名称定位并由 Driver 验证恢复，不因 uid 不同拒绝 |
+| 同名 Runtime 的资源 uid 改变 | 按名称定位并由 Runtime 验证恢复，不因 uid 不同拒绝 |
 
 ## 待决事项
 

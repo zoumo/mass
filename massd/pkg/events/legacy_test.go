@@ -30,7 +30,7 @@ func TestLegacyEventSchemaIsClassifiedBeforeUnionDecode(t *testing.T) {
 }
 
 func TestCurrentToolIdentityIsNotClassifiedAsLegacy(t *testing.T) {
-	raw := `{"eventId":"01234567-89ab-4cde-8fab-0123456789ab","namespace":"one","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"id":"tool","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`
+	raw := `{"eventId":"01234567-89ab-4cde-8fab-0123456789ab","namespace":"one","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"toolCallId":"tool","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`
 	var event events.SessionEvent
 	require.NoError(t, events.DecodeSessionEvent([]byte(raw), &event))
 	require.NotErrorIs(t, events.CheckLegacyEventSchema(json.RawMessage(raw)), events.ErrLegacyEventSchema)

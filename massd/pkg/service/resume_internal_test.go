@@ -9,6 +9,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -69,22 +70,32 @@ func TestResumeAdmissionTraceRecordsDecidingCheck(t *testing.T) {
 }
 
 type resumeFaultDriver struct {
-	runtime.Driver
+	runtime.Core
 	resume func() error
 }
 
-func (d resumeFaultDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, d.resume()
+type resumeFaultSession struct {
+	runtime.Session
+	resume func() error
+}
+
+func (d resumeFaultDriver) NewSession(address runtime.Address) runtime.Session {
+	return resumeFaultSession{Session: d.Core.NewSession(address), resume: d.resume}
+}
+
+func (d resumeFaultSession) Open(context.Context, runtime.OpenRequest) (runtime.SessionInfo, error) {
+	d.Events().(*events.EventPipe).End(nil)
+	return runtime.SessionInfo{}, d.resume()
 }
 
 func TestResumeDeliveryFaultKeepsPendingProtection(t *testing.T) {
-	svc, driver, ref := newResumeFixture(t)
+	svc, _, ref := newResumeFixture(t)
 	recorder := recordResumeSpans(t, svc)
 	address := runtime.Address{Namespace: "one", SessionName: "pending"}
 	run := svc.runs["agent"]
 	nativeResumes := 0
 	svc.mu.Lock()
-	run.driver = resumeFaultDriver{Driver: driver, resume: func() error {
+	run.core = resumeFaultDriver{Core: run.core, resume: func() error {
 		nativeResumes++
 		svc.mu.Lock()
 		run.err = errors.New("synthetic unresolved stream delivery")
@@ -116,7 +127,7 @@ func TestFailedResumeSettlementLeavesAnotherOpeningRegistered(t *testing.T) {
 	original, other := &opening{}, &opening{}
 	key := addressKey(runtime.Address{Namespace: "one", SessionName: "pending"})
 	run := &runBinding{pending: map[string]*opening{key: other}}
-	require.Error(t, svc.settleFailedRestore(t.Context(), run, original, key))
+	require.Error(t, svc.settleFailedRestore(run, original, key))
 	require.Same(t, other, run.pending[key])
 }
 

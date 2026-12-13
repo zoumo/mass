@@ -23,29 +23,36 @@ func newCodexTurnObservation() *codexTurnObservation {
 func (o *codexTurnObservation) releaseFacts() { o.releaseEvents.Do(func() { close(o.release) }) }
 
 type observedCodexFactory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	observation *codexTurnObservation
 }
 
-func (f observedCodexFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	driver, err := f.Factory.New(name, config)
+func (f observedCodexFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	driver, err := f.CoreFactory.New(name, config)
 	if err != nil {
 		return nil, err
 	}
-	return observedCodexDriver{Driver: driver, observation: f.observation}, nil
+	return observedCodexCore{Core: driver, observation: f.observation}, nil
 }
 
-type observedCodexDriver struct {
-	runtime.Driver
+type observedCodexCore struct {
+	runtime.Core
 	observation *codexTurnObservation
 }
 
-func (d observedCodexDriver) Events() (events.Stream, error) {
-	stream, err := d.Driver.Events()
-	if err != nil {
-		return nil, err
-	}
-	return observedCodexStream{Stream: stream, observation: d.observation}, nil
+func (d observedCodexCore) NewSession(address runtime.Address) runtime.Session {
+	return &observedCodexSession{d.Core.NewSession(address), d}
+}
+
+type observedCodexSession struct {
+	runtime.Session
+	owner observedCodexCore
+}
+
+func (session *observedCodexSession) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return observedCodexStream{Stream: stream, observation: d.observation}
 }
 
 type observedCodexStream struct {

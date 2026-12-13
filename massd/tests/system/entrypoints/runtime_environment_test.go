@@ -70,7 +70,7 @@ exec "$MASS_AGENT" "$@"
 	const name = "file-env"
 	r := resource.Runtime{
 		Metadata: resource.Metadata{Name: name},
-		Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{
 			"executable": launcher, "scenario": scenario, "contextSampling": runtime.ContextSamplingDisabled,
 			"env": []any{
 				map[string]any{"name": "MASS_SOURCE", "value": source},
@@ -85,7 +85,7 @@ exec "$MASS_AGENT" "$@"
 				map[string]any{"fileRef": map[string]any{"path": defaults}},
 				map[string]any{"fileRef": map[string]any{"path": overrides}},
 			},
-		}},
+		}}},
 	}
 	s.call("runtime.create", workflowParams{Runtime: &r}, nil)
 	s.call("runtime.update", workflowParams{Name: name, Spec: &r.Spec}, nil)

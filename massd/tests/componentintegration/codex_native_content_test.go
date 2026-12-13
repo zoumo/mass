@@ -42,8 +42,8 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	recorder := tracetest.NewSpanRecorder()
 	traceProvider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 	s.T().Cleanup(func() { s.NoError(traceProvider.Shutdown(context.Background())) })
-	s.reg = runtime.NewRegistry(map[string]runtime.Factory{
-		"codex": codex.Factory{RecoveryDir: s.T().TempDir(), TracerProvider: traceProvider},
+	s.reg = runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"codex": codex.Factory{TracerProvider: traceProvider},
 	})
 	s.start("codex", scenario, s.st.Events)
 	ref := s.open("unsupported")
@@ -57,7 +57,7 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	defer observer.Close()
 	s.Require().NoError(c.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
 	var diagnostics []events.SessionEvent
-	var answered bool
+	var answerID string
 	for {
 		e, err := observer.Next(fixture.Context(s.T()))
 		s.Require().NoError(err)
@@ -72,7 +72,7 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 			s.FailNow("native fallback was surfaced as a Session error", "%+v", problem)
 		case events.AgentMessage:
 			s.Equal([]events.ContentBlock{events.Text("complete answer")}, problem.Content)
-			answered = true
+			answerID = e.EventID
 		case events.StateUpdate:
 			meta, _ := e.Meta["codex"].(map[string]any)
 			if meta["method"] == "turn/completed" {
@@ -84,7 +84,7 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	}
 settled:
 	s.Require().Len(diagnostics, len(wantDiagnostics))
-	s.True(answered)
+	s.Require().NotEmpty(answerID)
 	s.Require().Eventually(func() bool {
 		var current resource.Session
 		return c.GetSession(fixture.Context(s.T()), ref, &current) == nil &&
@@ -101,7 +101,7 @@ settled:
 	s.Require().Len(diagnosticSpans, len(wantDiagnostics))
 	for i, want := range wantDiagnostics {
 		event := diagnostics[i]
-		s.Equal(want.itemID, event.ItemID)
+		s.Empty(event.ItemID)
 		meta := event.Meta["codex"].(map[string]any)
 		s.Equal("item/completed", meta["method"])
 		s.NotContains(meta, "raw")
@@ -109,6 +109,7 @@ settled:
 			Method string `json:"method"`
 			Params struct {
 				Item struct {
+					ID   string `json:"id"`
 					Type string `json:"type"`
 				} `json:"item"`
 			} `json:"params"`
@@ -116,6 +117,7 @@ settled:
 		s.Require().NoError(json.Unmarshal(event.Payload().(events.UnsupportedNativeEvent).Raw, &notification))
 		s.Equal("item/completed", notification.Method)
 		s.Equal(want.nativeType, notification.Params.Item.Type)
+		s.Equal(want.itemID, notification.Params.Item.ID)
 
 		wantAttrs := []attribute.KeyValue{
 			attribute.String("provider", "codex"),
@@ -130,8 +132,8 @@ settled:
 		s.Empty(diagnosticSpans[i].Events())
 	}
 
-	var history store.HistoryPage
-	s.Require().NoError(c.History(fixture.Context(s.T()), ref, store.HistoryQuery{}, &history))
+	history := awaitRPCHistory(s.T(), c, ref, store.HistoryQuery{}, answerID)
+	s.Require().NotEmpty(history.Events)
 	for _, e := range history.Events {
 		s.NotEqual("user.message", e.Type(), "no lossy partial text in public history")
 		s.NotEqual("session.unsupported_native_event", e.Type())

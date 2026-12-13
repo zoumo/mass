@@ -1,7 +1,6 @@
 package componentintegration_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,11 +50,11 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
 	defer release()
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
 	svc := service.NewWithOptions(gate, st.Events, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
 	path, work := fixture.CodexScenario(t)
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	started := make(chan error, 1)
 	go func() { _, e := svc.StartRuntime(fixture.Context(t), "agent"); started <- e }()
@@ -69,7 +68,7 @@ func (lifecycleSuite *LifecycleSuite) TestConcurrentDesiredSpecAndStartStatus() 
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, e := svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": filepath.Join(dir, fmt.Sprintf("desired-%d.json", i))}})
+			_, e := svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": filepath.Join(dir, fmt.Sprintf("desired-%d.json", i))}}})
 			if e != nil {
 				t.Errorf("update failed: %v", e)
 			}
@@ -99,7 +98,7 @@ func lifecycleService(t *testing.T, dir string) (*service.Service, *massdtest.Fi
 	t.Helper()
 	st, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, reg,
 		service.Options{
@@ -118,6 +117,11 @@ func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, in
 	defer sub.Close()
 	_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(input)}})
 	require.NoError(t, err)
+	return awaitInputIdle(t, sub)
+}
+
+func awaitInputIdle(t *testing.T, sub *events.Subscription) string {
+	t.Helper()
 	message := false
 	var lastID string
 	forwardingGaps := 0
@@ -152,10 +156,10 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	resumePath, _ := fixture.NativeScenario(t, "codex", "lifecycle-resume")
 	// Both phases use the original workspace. Nothing is copied from personal data.
 	resumePath = fixture.ReplaceWorkspace(t, resumePath, work)
-	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+	spec := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 		"executable": mock, "scenario": createPath,
 		"env": testpeer.RuntimeEnv(map[string]string{"MASS_TESTPEER_UNSUBSCRIBE_GATE": gate}),
-	}}
+	}}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "unused"}, Spec: spec})
 	require.NoError(t, err)
 	require.NoError(t, svc.DeleteRuntime("unused"))
@@ -180,12 +184,19 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.Len(t, history.Events, 4)
 	// Desired type and config are mutable, even with live references.
-	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": claudeMock, "scenario": resumePath}})
+	_, err = svc.UpdateRuntime("agent", resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": claudeMock, "scenario": resumePath}}})
 	require.NoError(t, err)
-	spec.Config = runtime.Config{"executable": mock, "scenario": resumePath}
+	for _, endpoint := range []string{"unix:///tmp/unused.sock", "wss://example.invalid/agent"} {
+		connected := resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"connect": map[string]any{"url": endpoint}}}
+		desired, updateErr := svc.UpdateRuntime("agent", connected)
+		require.NoError(t, updateErr)
+		require.Equal(t, connected, desired.Spec)
+		require.EqualValues(t, 1, desired.Status.AppliedGeneration)
+	}
+	spec.Config = runtime.Config{"launch": map[string]any{"executable": mock, "scenario": resumePath}}
 	updated, err := svc.UpdateRuntime("agent", spec)
 	require.NoError(t, err)
-	require.EqualValues(t, 3, updated.Metadata.Generation)
+	require.EqualValues(t, 5, updated.Metadata.Generation)
 	require.EqualValues(t, 1, updated.Status.AppliedGeneration)
 	again, err := svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -263,40 +274,6 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	r, err = cold.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.EqualValues(t, 1, r.Status.AppliedGeneration)
-	// Missing material must fail without consuming the native resume frame.
-	files, err := filepath.Glob(filepath.Join(dir, "private", "codex", "*", "*.json"))
-	require.NoError(t, err)
-	require.Len(t, files, 2)
-	for _, p := range files {
-		require.NoError(t, os.Rename(p, p+".saved"))
-	}
-	_, err = cold.ResumeSession(fixture.Context(t), ref)
-	var missing *runtime.OperationError
-	require.ErrorAs(t, err, &missing)
-	require.Equal(t, "conflict", missing.Code)
-	require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Reason)
-	recorded, err := cold.GetSession(ref)
-	require.NoError(t, err)
-	require.Equal(t, resource.SessionReasonRecoveryMissing, recorded.Status.Reason)
-	for _, p := range files {
-		require.NoError(t, os.Rename(p+".saved", p))
-	}
-	for _, p := range files {
-		original, e := os.ReadFile(p)
-		require.NoError(t, e)
-		var m map[string]any
-		require.NoError(t, json.Unmarshal(original, &m))
-		if m["id"] != "codex-session" {
-			continue
-		}
-		m["owner"] = "another-runtime"
-		bad, e := json.Marshal(m)
-		require.NoError(t, e)
-		require.NoError(t, os.WriteFile(p, bad, 0o600))
-		_, e = cold.ResumeSession(fixture.Context(t), ref)
-		require.ErrorContains(t, e, "context mismatch")
-		require.NoError(t, os.WriteFile(p, original, 0o600))
-	}
 	resumed, err := cold.ResumeSession(fixture.Context(t), resource.SessionRef{Namespace: "z", Name: "same"})
 	require.NoError(t, err)
 	require.Equal(t, first.Metadata.UID, resumed.Metadata.UID)
@@ -315,7 +292,7 @@ func (lifecycleSuite *LifecycleSuite) TestCodexConfigurationStopAndColdResume() 
 	stopped, err = cold.StopRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.Equal(t, "stopped", stopped.Status.State)
-	t.Log("PASS actual SDK/fake: desired type/config, old Driver, new-session snapshot, native release gate, stop, cold material validation, original ID/ownership/history, no replay")
+	t.Log("PASS actual SDK/fake: desired type/config, previous Core, new-session snapshot, native release gate, stop, cold resume without private records, original ID/ownership/history, no replay")
 }
 
 func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
@@ -333,7 +310,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	// dynamic caller UUID while preserving every retained baseline frame.
 	bin := filepath.Join(t.TempDir(), "claude-linked-replay")
 	linkFixture(t, bin, "claude-linked-replay")
-	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
+	spec := resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}}
 	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: spec})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
@@ -344,7 +321,7 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	fixture.PrepareClaudeSavedSession(t, configDir, work, ref.SessionID)
 	history := awaitServiceHistory(t, svc, ref, finishInput(t, svc, ref, "hello"))
 	require.NotEmpty(t, history.Events)
-	spec.Config = runtime.Config{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}
+	spec.Config = runtime.Config{"launch": map[string]any{"executable": bin, "scenario": resumePath, "contextSampling": runtime.ContextSamplingDisabled, "env": testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": configDir})}}
 	_, err = svc.UpdateRuntime("agent", spec)
 	require.NoError(t, err)
 	_, err = svc.StopRuntime(fixture.Context(t), "agent")
@@ -355,25 +332,27 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	r, err := cold.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.EqualValues(t, 2, r.Status.AppliedGeneration)
+	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, history, before)
+	sub, err := cold.SubscribeEvents(ref)
+	require.NoError(t, err)
+	defer sub.Close()
 	resumed, err := cold.ResumeSessionWithInput(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 	require.NoError(t, err)
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
 	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
 	require.EqualValues(t, 2, resumed.Status.RuntimeGeneration)
-	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Equal(t, history, before)
-	var after store.HistoryPage
+	after := awaitServiceHistory(t, cold, ref, awaitInputIdle(t, sub))
 	require.Eventually(t, func() bool {
-		after, err = cold.ListHistoryEvents(ref, store.HistoryQuery{})
-		if err != nil || len(after.Events) <= len(history.Events) {
-			return false
-		}
 		current, e := cold.GetSession(ref)
 		return e == nil && current.Status.State == events.Idle
 	}, 5*time.Second, 10*time.Millisecond, "resume input must complete and settle")
 	require.Greater(t, len(after.Events), len(history.Events))
 	require.Equal(t, history.Events, after.Events[:len(history.Events)])
+	for _, event := range after.Events[len(history.Events):] {
+		require.Nil(t, event.Replay)
+	}
 	_, err = cold.CloseSession(fixture.Context(t), ref)
 	require.NoError(t, err)
 	t.Log("PASS actual SDK/fake Claude ResumeID startup, observed init same ID/cwd, durable history prefix and separate new input; synthetic linked replay, not real native persistence")
@@ -383,7 +362,7 @@ func (lifecycleSuite *LifecycleSuite) TestCloseResumeKeepsObserversAndIdentity()
 	t := lifecycleSuite.T()
 	svc, _ := lifecycleService(t, t.TempDir())
 	path, work := fixture.NativeScenario(t, "codex", "close-resume")
-	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)

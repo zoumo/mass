@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -24,7 +25,7 @@ import (
 )
 
 type sessionRPCDriver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu              sync.Mutex
 	next            int
@@ -40,18 +41,18 @@ type sessionRPCDriver struct {
 
 func newSessionRPCDriver() *sessionRPCDriver {
 	return &sessionRPCDriver{
-		pipe:        events.NewEventPipe(32),
+		pipe:        runtimefixture.NewOutputs(32),
 		loadEntry:   make(chan struct{}, 1),
 		loadRelease: make(chan struct{}),
 	}
 }
 
-func (d *sessionRPCDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *sessionRPCDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *sessionRPCDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *sessionRPCDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *sessionRPCDriver) OpenSession(_ context.Context, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainOpens++
 	d.mu.Unlock()
@@ -63,10 +64,10 @@ func (d *sessionRPCDriver) ValidateInitialInput(input runtime.Input) error {
 	return err
 }
 
-func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
 	copied, err := runtime.CopyInput(input)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	d.mu.Lock()
 	d.openInputs = append(d.openInputs, &copied)
@@ -79,23 +80,23 @@ func (d *sessionRPCDriver) OpenSessionWithInput(_ context.Context, _ runtime.Add
 	return session, nil
 }
 
-func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *sessionRPCDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.plainResumes++
 	err := d.resumeErr
 	d.mu.Unlock()
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	session := d.nativeSession(spec)
 	session.SessionID = id
 	return session, nil
 }
 
-func (d *sessionRPCDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+func (d *sessionRPCDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
 	copied, err := runtime.CopyInput(input)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	d.mu.Lock()
 	d.resumeInputs = append(d.resumeInputs, &copied)
@@ -109,12 +110,12 @@ func (d *sessionRPCDriver) ResumeSessionWithInput(_ context.Context, id string, 
 	return session, nil
 }
 
-func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.DriverSession {
+func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.SessionInfo {
 	d.mu.Lock()
 	d.next++
 	id := fmt.Sprintf("native/%d ?#", d.next)
 	d.mu.Unlock()
-	return runtime.DriverSession{
+	return runtime.SessionInfo{
 		SessionID:      id,
 		Capabilities:   agent.Capabilities{},
 		EffectiveTools: agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()},
@@ -122,7 +123,7 @@ func (d *sessionRPCDriver) nativeSession(spec runtime.SessionSpec) runtime.Drive
 	}
 }
 
-func (d *sessionRPCDriver) LoadSession(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ string) error {
+func (d *sessionRPCDriver) Replay(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ string) error {
 	if d.blockNativeLoad {
 		select {
 		case d.loadEntry <- struct{}{}:
@@ -157,8 +158,8 @@ func (d *sessionRPCDriver) Stop(context.Context) error {
 type sessionRPCFactory struct{ driver *sessionRPCDriver }
 
 func (sessionRPCFactory) Validate(runtime.Config) error { return nil }
-func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f sessionRPCFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 type sessionRPCFixture struct {
@@ -175,7 +176,7 @@ func newSessionRPCFixture(t *testing.T, blockLoad bool) *sessionRPCFixture {
 	driver := newSessionRPCDriver()
 	driver.blockNativeLoad = blockLoad
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 			"fixture": sessionRPCFactory{driver: driver},
 		}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -387,7 +388,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	for i := range facts {
 		facts[i], err = events.NewEvent(events.EventBase{
 			EventID: uuid.NewString(), Namespace: "demo", SessionName: "history", SessionID: "history",
-			ItemID: "history", Time: time.Unix(100, 0).UTC(),
+			ItemID: fmt.Sprintf("history-%d", i), Time: time.Unix(100, 0).UTC(),
 		}, events.AgentMessage{MessageID: "history", Content: []events.ContentBlock{events.Text("stored")}}, events.NewSource())
 		require.NoError(t, err)
 	}
@@ -409,9 +410,20 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	require.Equal(t, facts[1].EventID, desc.Events[0].EventID)
 	require.Equal(t, asc.ResumeAfter, desc.ResumeAfter)
 	require.NotEmpty(t, desc.Next)
+	revision := facts[0]
+	revision.EventID = uuid.NewString()
+	_, err = fixture.store.Events.Append("history", []events.SessionEvent{revision})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		progress, err := fixture.store.Events.GetSyncProgress("history")
+		return err == nil && progress != nil && *progress == revision.EventID
+	}, 3*time.Second, 10*time.Millisecond)
+	tail := readPage(fmt.Sprintf(`{"order":"asc","after":%q}`, asc.ResumeAfter))
+	require.Empty(t, tail.Events)
+	require.Equal(t, &revision.EventID, tail.SyncedEventID)
 	older := readPage(fmt.Sprintf(`{"order":"desc","after":%q}`, desc.Next))
 	require.Len(t, older.Events, 1)
-	require.Equal(t, facts[0].EventID, older.Events[0].EventID)
+	require.Equal(t, revision.EventID, older.Events[0].EventID)
 	require.Empty(t, older.ResumeAfter)
 
 	sendCall(t, conn, "wrong-direction", "session.history",
@@ -714,4 +726,17 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	require.Equal(t, "canceled", status.Phase)
 
 	closeSignal(fixture.driver.loadRelease)
+}
+
+func (d *sessionRPCDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" && request.InitialInput != nil {
+		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

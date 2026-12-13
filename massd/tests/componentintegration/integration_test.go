@@ -2,7 +2,6 @@ package componentintegration_test
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -45,7 +44,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	st, err := massdtest.OpenFileStores(dir, false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	registry := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}})
+	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
 	gate := &identityGate{MetaStore: st.Meta, entered: make(chan struct{}), release: make(chan struct{})}
 	var releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(gate.release) }) }
@@ -55,7 +54,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
-	r, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	r, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "codex"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, r.Metadata.Generation)
 	require.Equal(t, "stopped", r.Status.State)
@@ -117,6 +116,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	receipt, err := svc.SendPrompt(c, id, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	require.Equal(t, "turn-1", receipt.Submission)
+	require.Equal(t, "turn-1", receipt.WorkID)
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	persisted := []events.SessionEvent{}
 	chunks := []string{}
@@ -126,11 +126,27 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		require.NoError(t, err)
 		require.Equal(t, "default", event.Namespace)
 		require.Equal(t, "demo", event.SessionName)
-		require.Equal(t, events.Source{}, event.Source(), "realtime consumers receive no Runtime work association")
+		require.Equal(t, events.Source{}, event.Source(), "runtime source stays private")
 		wire, err := json.Marshal(event)
 		require.NoError(t, err)
 		var envelope map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(wire, &envelope))
+		expectedWork := map[string]string{"id": receipt.WorkID}
+		if state, ok := event.Payload().(events.StateUpdate); ok {
+			require.NotNil(t, state.State)
+			switch *state.State {
+			case events.Running:
+				expectedWork["status"] = "active"
+			case events.Idle:
+				expectedWork["status"] = "terminal"
+			default:
+				t.Fatalf("unexpected state %q", *state.State)
+			}
+		}
+		workJSON, err := json.Marshal(expectedWork)
+		require.NoError(t, err)
+		require.JSONEq(t, string(workJSON), string(envelope["work"]))
+		delete(envelope, "work")
 		var meta map[string]json.RawMessage
 		if raw, ok := envelope["_meta"]; ok {
 			require.NoError(t, json.Unmarshal(raw, &meta))
@@ -158,7 +174,8 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 			persisted = append(persisted, event)
 		}
 		if chunk, ok := event.Payload().(events.MessageChunk); ok {
-			require.Equal(t, "message-1", event.ItemID)
+			require.Equal(t, "message-1", chunk.MessageID)
+			require.NotEmpty(t, event.ItemID)
 			require.NotNil(t, chunk.Content[0].Text)
 			chunks = append(chunks, chunk.Content[0].Text.Text)
 		}

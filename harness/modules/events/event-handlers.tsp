@@ -15,6 +15,6 @@ interface EventHandler {
   handle(event: SessionEvent): void | OperationError;
 
   /** 幂等结束自身处理并释放资源；队列终止唤醒读取者，失败如实报告。
-   * 不关闭共享存储或 Driver。 */
+   * 不关闭共享存储或 RuntimeCore。 */
   close(): void | OperationError;
 }

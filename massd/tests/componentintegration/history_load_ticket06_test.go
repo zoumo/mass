@@ -6,12 +6,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	nativecodex "github.com/zoumo/agent-sdk-go/client/codex"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
 	"github.com/zoumo/mass/internal/massdtest"
@@ -30,6 +32,20 @@ func ticket06Service(t *testing.T, mode string, extraEnv ...map[string]string) (
 	return ticket06ServiceWithPeer(t, fixtureBinary(t, "history-load-peer"), mode, extraEnv...)
 }
 
+func lostAttachmentOutput(mode string) bool {
+	return mode == "resume-drift" || strings.Contains(mode, ":resume:") || strings.HasPrefix(mode, "cold-materialized:pre:") || strings.HasPrefix(mode, "cold-materialized-direct:pre:") && !strings.HasSuffix(mode, "directString") && !strings.HasSuffix(mode, "directNumber") || mode == "cold:pre:directTrue"
+}
+
+func requireLoadRelease(t *testing.T, svc *service.Service, mode string) {
+	t.Helper()
+	_, err := svc.StopRuntime(fixture.Context(t), "agent")
+	if lostAttachmentOutput(mode) {
+		require.ErrorIs(t, err, nativecodex.ErrAttachmentOutputLost)
+		return
+	}
+	require.NoError(t, err)
+}
+
 func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[string]string) (*service.Service, string) {
 	t.Helper()
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
@@ -38,19 +54,27 @@ func ticket06ServiceWithPeer(t *testing.T, bin, mode string, extraEnv ...map[str
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: t.TempDir()}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		assert.NoError(t, svc.Shutdown(c))
+		shutdownErr := svc.Shutdown(c)
+		if lostAttachmentOutput(mode) {
+			assert.ErrorIs(t, shutdownErr, nativecodex.ErrAttachmentOutputLost)
+			current, err := svc.GetRuntime("agent")
+			assert.NoError(t, err)
+			assert.Equal(t, "stopping", current.Status.State)
+			return
+		}
+		assert.NoError(t, shutdownErr)
 	})
 	env := map[string]string{"LOAD_CWD": cwd, "LOAD_MODE": mode}
 	for _, extra := range extraEnv {
 		maps.Copy(env, extra)
 	}
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -70,7 +94,7 @@ func TestTicket06CodexPagedLoadAndSameConnectionInput(t *testing.T) {
 	}, 5*time.Second, time.Millisecond, "load %s never completed", receipt.LoadID)
 	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 3)
-	require.Equal(t, []string{"first", "answer", "last"}, []string{page.Events[0].ItemID, page.Events[1].ItemID, page.Events[2].ItemID})
+	require.Equal(t, []string{"first", "answer", "last"}, []string{page.Events[0].Replay.NativeRecordID, page.Events[1].Replay.NativeRecordID, page.Events[2].Replay.NativeRecordID})
 	require.Equal(t, "turn-z", page.Events[0].Replay.NativeParentID)
 	require.Equal(t, "item/+:next", page.Events[1].Meta["pagination"].(map[string]any)["itemCursor"])
 	require.Equal(t, "turn/+:next", page.Events[2].Meta["pagination"].(map[string]any)["turnCursor"])
@@ -149,9 +173,9 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 		kinds[e.Type()] = true
 		switch p := e.Payload().(type) {
 		case events.ToolCall:
-			calls[p.ID] = p
+			calls[p.ToolCallID] = p
 		case events.ToolResult:
-			results[p.ID] = p
+			results[p.ToolCallID] = p
 		}
 	}
 	require.Len(t, kinds, 5)
@@ -167,7 +191,7 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	require.Contains(t, results, "mcp")
 	require.Equal(t, json.Number("9007199254740993"), calls["mcp"].RawInput.(map[string]any)["number"])
 	for _, event := range page.Events {
-		if event.ItemID == "mcp" {
+		if event.Replay.NativeRecordID == "mcp" {
 			native := event.Meta["native"].(map[string]any)["item"].(map[string]any)
 			require.Equal(t, json.Number("9007199254740993"), native["arguments"].(map[string]any)["number"])
 		}
@@ -177,11 +201,28 @@ func TestTicket06RetainsFiveContentKindsAndToolOutputPresence(t *testing.T) {
 	require.Equal(t, []any{"separate summary"}, page.Events[2].Meta["native"].(map[string]any)["item"].(map[string]any)["summary"])
 }
 
+func requireLoadHistory(t *testing.T, svc *service.Service, ref resource.SessionRef, load *resource.HistoryLoadStatus, count int) store.HistoryPage {
+	t.Helper()
+	var page store.HistoryPage
+	if count == 0 {
+		require.Empty(t, load.LastCommittedEventID)
+		var err error
+		page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
+		require.NoError(t, err)
+		require.Nil(t, page.SyncedEventID)
+	} else {
+		page = awaitServiceHistory(t, svc, ref, load.LastCommittedEventID)
+	}
+	require.Len(t, page.Events, count)
+	require.Empty(t, page.Next)
+	return page
+}
+
 func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 	for _, tc := range []struct {
 		mode     string
 		retained int
-	}{{"identity", 0}, {"resume-drift", 0}, {"summary", 0}, {"valid-unsupported", 2}, {"unsupported", 2}, {"parent", 2}, {"drift", 3}, {"omitted", 3}, {"loop", 4}, {"cursor-missing-boundary", 1}} {
+	}{{"identity", 0}, {"resume-drift", 0}, {"summary", 0}, {"valid-unsupported", 2}, {"unsupported", 2}, {"parent", 2}, {"drift", 3}, {"omitted", 3}, {"loop", 3}, {"cursor-missing-boundary", 1}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			svc, cwd := ticket06Service(t, tc.mode)
 			ref := resource.SessionRef{SessionID: "native-thread"}
@@ -196,14 +237,7 @@ func TestTicket06HistoryFaultsNeverAuthorizeInputOrRetry(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.NotNil(t, r.Status.HistoryLoad.Error)
-			var page store.HistoryPage
-			if tc.retained > 0 {
-				page = awaitServiceHistory(t, svc, ref, r.Status.HistoryLoad.LastCommittedEventID)
-			} else {
-				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
-			}
-			require.Len(t, page.Events, tc.retained)
+			requireLoadHistory(t, svc, ref, r.Status.HistoryLoad, tc.retained)
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("must reject")}})
 			require.Error(t, err)
 			input.Metadata.Name = "replacement"
@@ -226,8 +260,9 @@ func TestTicket06PreservesRepeatedNativeIDsInSourceOrder(t *testing.T) {
 	}, 5*time.Second, time.Millisecond)
 	page := awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
 	require.Len(t, page.Events, 3)
-	require.Equal(t, []string{"first", "answer", "first"}, []string{page.Events[0].ItemID, page.Events[1].ItemID, page.Events[2].ItemID})
+	require.Equal(t, []string{"first", "answer", "first"}, []string{page.Events[0].Replay.NativeRecordID, page.Events[1].Replay.NativeRecordID, page.Events[2].Replay.NativeRecordID})
 	require.NotEqual(t, page.Events[0].EventID, page.Events[2].EventID)
+	require.NotEqual(t, page.Events[0].ItemID, page.Events[2].ItemID)
 	require.Equal(t, "turn-a", page.Events[2].Replay.NativeParentID)
 }
 
@@ -240,23 +275,26 @@ func TestTicket06CodexResumeCursorBoundsHistory(t *testing.T) {
 				Metadata: resource.Metadata{Namespace: "one", Name: mode}, RuntimeRef: "agent", Cwd: cwd, SessionID: ref.SessionID,
 			})
 			require.NoError(t, err)
+			var loaded resource.Session
 			require.Eventually(t, func() bool {
-				r, err := svc.GetSession(ref)
-				return err == nil && r.Status.HistoryLoad.DeliveryCompleted
+				var err error
+				loaded, err = svc.GetSession(ref)
+				return err == nil && loaded.Status.HistoryLoad != nil && loaded.Status.HistoryLoad.DeliveryCompleted
 			}, 5*time.Second, time.Millisecond)
-			page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
-			require.NoError(t, err)
+			load := loaded.Status.HistoryLoad
+			require.Equal(t, receipt.LoadID, load.LoadID)
 			if mode == "cursor-bounded" {
-				require.Len(t, page.Events, 2)
-				require.Equal(t, "first", page.Events[0].ItemID)
+				page := requireLoadHistory(t, svc, ref, load, 2)
+				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 				last := page.Events[1]
-				require.Equal(t, "last", last.ItemID)
+				require.Equal(t, load.LastCommittedEventID, last.EventID)
+				require.Equal(t, "last", last.Replay.NativeRecordID)
 				require.Equal(t, &events.ReplaySource{LoadID: receipt.LoadID, NativeRecordID: "last", NativeParentID: "turn-a"}, last.Replay)
 				require.Equal(t, "resume/+:boundary", last.Meta["pagination"].(map[string]any)["itemsBackwardsCursor"])
 				require.Equal(t, "completedAtMs", last.Meta["timeSource"])
 				require.True(t, time.UnixMilli(17).Equal(last.Time))
 			} else {
-				require.Empty(t, page.Events)
+				requireLoadHistory(t, svc, ref, load, 0)
 			}
 			_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 			require.NoError(t, err)
@@ -332,8 +370,12 @@ func TestCodexLoadOrdersEarlyNativeLiveAfterReplay(t *testing.T) {
 			page := awaitServiceHistory(t, svc, ref, published[len(published)-1].EventID)
 			require.Len(t, page.Events, len(tc.want))
 			for i, item := range tc.want {
-				require.Equal(t, item, published[i].ItemID)
-				require.Equal(t, item, page.Events[i].ItemID)
+				require.Equal(t, published[i].ItemID, page.Events[i].ItemID)
+				if published[i].Replay != nil {
+					require.Equal(t, item, published[i].Replay.NativeRecordID)
+				} else {
+					require.Equal(t, item, published[i].Payload().(events.AgentMessage).MessageID)
+				}
 				require.Equal(t, published[i].EventID, page.Events[i].EventID)
 				if item == "early-live" {
 					require.Nil(t, published[i].Replay)

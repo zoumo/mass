@@ -9,7 +9,7 @@ sources:
     title: 资源与操作采用 subcommand，并在 harness 中定义 CLI 能力
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-06T02:43:15+08:00"
+  at: "2026-12-13T06:25:34+08:00"
 ---
 
 # massctl 模块设计
@@ -22,7 +22,7 @@ generated:
 
 massctl 是面向终端用户和脚本的客户端模块，提供 `massctl <resource> <operation> [target] [flags]` 形式的 interface。模块隐藏请求构造、Session 引用转换、WebSocket 认证与连接、JSON-RPC 响应及订阅通知，使调用者无需理解内部操作字符串或调用 envelope。
 
-massctl 通过 [JSON-RPC over WebSocket](../../bindings/websocket.md) 调用 [RuntimeService](../service/runtime-service.tsp) 与 [SessionService](../service/session-service.tsp)。业务入口为 `/jsonrpc`。Service 拥有业务校验、生命周期、持久化和操作编排；massctl 不直接访问 Store、Registry、Driver、原生 Agent 或服务端数据目录，不维护另一套资源状态。
+massctl 通过 [JSON-RPC over WebSocket](../../bindings/websocket.md) 调用 [RuntimeService](../service/runtime-service.tsp) 与 [SessionService](../service/session-service.tsp)。业务入口为 `/jsonrpc`。Service 拥有业务校验、生命周期、持久化和操作编排；massctl 不直接访问 Store、Registry、RuntimeCore、原生 Agent 或服务端数据目录，不维护另一套资源状态。
 
 模块拥有命令发现、参数校验、输入读取、请求等待、终端输出与进程退出行为。session create/resume 由 Service 在业务校验后按需启动所属 Runtime，CLI 不额外发送 runtime start。查询、历史和 watch 不触发启动；prompt 不隐式恢复离线 Session。不隐式发送初始 prompt、不重试副作用请求，不通过停止共享 Runtime 处理单 Session 错误。
 
@@ -37,7 +37,7 @@ massctl 通过 [JSON-RPC over WebSocket](../../bindings/websocket.md) 调用 [Ru
 | `runtime create NAME` | `--type TYPE`、常用配置 flag；补充输入支持 `--config-file FILE` 或 `--config-json JSON`；可选 `--tools-json`、`--mcp-servers-json`、`--permission-preset` | 创建命名资源并设置 Session 默认值，返回 Runtime；不启动 |
 | `runtime get NAME` | 无业务请求体 | 查询资源、期望配置、当前状态与已协商能力 |
 | `runtime list` | 无筛选参数 | 查询全部 Runtime，不分页；首版不提供筛选（已确认） |
-| `runtime update NAME` | 配置 flag、`--config-file FILE` 或 `--config-json JSON`；可选 `--tools-json`、`--mcp-servers-json`、`--permission-preset`；不提供 --type | CLI 先获取当前 spec，保留 type 与未修改的 Session 默认值；flag 更新对应字段，完整 config 替换原配置，再提交完整 RuntimeSpec；不热更新、不重启（流程已确认） |
+| `runtime update NAME` | 可选 `--type TYPE`、配置 flag、`--config-file FILE` 或 `--config-json JSON`、`--tools-json`、`--mcp-servers-json`、`--permission-preset` | CLI 获取当前 spec，保留未指定的类型和 Session 默认值，更新后提交完整 RuntimeSpec。当前运行不重启。 |
 | `runtime start NAME` | 无业务请求体 | 启动或取得当前运行状态，不隐式重启已运行实例 |
 | `runtime stop NAME` | 无业务请求体 | 通过 Service 排空并释放所属运行资源 |
 | `runtime delete NAME` | 无业务请求体 | 删除实例记录，保留 Service 的引用和释放检查 |
@@ -48,7 +48,7 @@ delete 无专属参数或交互确认。CLI 不自动 stop，也不通过本地�
 
 Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，也不把类型名当作 Runtime 实例名。
 
-已确认的创建输入形式为 `massctl runtime create NAME --type TYPE [配置参数]`，不将类型增加为 create 下的子命令。首版提供 --executable PATH，映射 config.executable；其他配置字段使用 --config-file 或 --config-json 输入完整 RuntimeConfig。测试专用 scenario 不作为正式 CLI flag。此首版字段清单不限制后续扩展。
+创建使用 `massctl runtime create NAME --type TYPE [配置参数]`。`--executable PATH` 写入 `config.launch.executable`。其他字段用 `--config-file` 或 `--config-json` 输入完整 [RuntimeConfig](../runtime/design.md#配置与恢复)。
 
 `--tools-json` 接收带可选 `elicitation`、`restrictLocal` 和 `disableSubagents` 布尔字段的 JSON 对象或 `null`，`--mcp-servers-json` 接收 MCPServer 数组或 `null`。它们写入 RuntimeSpec 顶层，不进入 RuntimeConfig，也不替代配置输入。Runtime 只保存和校验公共结构，不启动 MCP 或改变 Runtime 运行；后续创建、恢复和加载 Session 时按字段合并。Session 的显式 `false` 覆盖 Runtime 的 `true`。参见[工具选项](../runtime/session-defaults.md#tools)。
 
@@ -56,15 +56,15 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 
 创建必填项与默认行为已确认：NAME 与 --type 必填，不默认选择 Runtime 类型。配置参数可省略，全部省略时提交空配置 `{}`，由对应 Runtime 类型校验并应用其默认值；CLI 不自行填充类型专属默认配置。Runtime 创建只登记资源，不启动运行资源；后续 session create/resume 由 Service 按需启动，也可提前使用独立的 runtime start 命令。
 
-更新流程已确认：runtime update NAME 先获取 Runtime，使用当前 spec.type 解释配置参数，不要求或提供 --type。配置输入分为两种语义：
+`runtime update NAME` 先获取 Runtime。`--type` 指定新的期望类型，省略时保留当前类型。
 
-- 显式配置 flag（首版为 --executable）直接写入或覆盖对应配置字段，其余字段保留。只有用户实际传入的 flag 参与更新，不以 flag 默认值覆盖旧配置。
+- `--executable` 切换为本地启动，移除 `connect`，保留其他 `launch` 字段。
 - --config-file 或 --config-json 输入完整 RuntimeConfig，直接替换原 spec.config；未出现在新 config 中的旧字段不保留。CLI 不将此输入解释为递归合并或 JSON Merge Patch，null 的有效性由配置合同判断。
 - `--tools-json` 与 `--mcp-servers-json` 是独立的 Session 默认值输入，可与上述任一配置输入组合。更新时未传对应 flag 保留当前默认值，显式 `null` 清除；create 未传则不写该默认值。
 
-两种方式都保留原 type，最终调用 updateRuntime 提交完整 RuntimeSpec。获取失败时不提交更新；不将部分配置直接发送为 runtime.update 的 spec。此处为 CLI 的读取、构造、写回能力，不改变 Service 的完整替换合同。更新不自动重启或热更新当前运行。
+获取失败时不提交更新。更新类型、配置或 Session 默认值时均提交完整 RuntimeSpec。
 
-输入组合规则已确认：配置 flag、--config-file、--config-json 三种方式互斥；多个配置 flag 可组合。Session 默认值 flag 不属于这三种配置方式，可与其中任意一种组合。runtime update 未提供任何配置或 Session 默认值输入时为参数错误，不发起更新。create 的类型配置全部省略时仍按已确认规则提交 `{}`。首版不提供 -f resource.json 等完整资源文件创建入口。
+`--executable`、`--config-file`、`--config-json` 三者互斥。类型和 Session 默认值可与其中任意一种组合。更新时须至少指定类型、配置或一项 Session 默认值。
 
 协议当前不提供条件更新，读取与提交之间不是原子事务；并发更新可能覆盖其他调用方的变更，CLI 不能声称这是受资源版本保护的修改。
 
@@ -89,7 +89,7 @@ Runtime 类型由配置合同决定；CLI 不自行增加类型发现操作，�
 | `session history TARGET` | 只保留分页参数 `--limit`、`--after` | 查询已提交历史及同步进度；首版不提供类型筛选（已确认） |
 | `session watch TARGET` | 无专属参数、无业务请求体 | 建立独立实时订阅，观察订阅建立后的事件；不补历史、不自动重连，Ctrl-C 只关闭观察（已确认） |
 
-Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--tools-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 tools/mcpServers，与当前 Runtime 默认值合并后交给 Driver；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
+Session 创建参数已确认：NAME、-n/--namespace、--runtime 与 --cwd 必填；可选 --system-prompt TEXT 或 --system-prompt-file FILE（二者互斥），以及可重复 --additional-dir PATH，分别对应 systemPrompt 和 additionalDirs。`--tools-json` 与 `--mcp-servers-json` 写入 Session spec 的显式 tools/mcpServers，由 Service 与当前 Runtime 默认值合并后交给 RuntimeSession.open；CLI 不回写合并结果。创建省略输入时不发送 prompt；可选互斥 --text TEXT 与 --input-file FILE，后者读取 UTF-8 SessionInput JSON 并保留内容块结构。输入不进入 spec 或恢复配置，receipt 不代表完成；不支持字段在副作用前拒绝。文件 - 读取 stdin，两个文件参数不得同时读 stdin。cwd 与额外目录按 Agent 所在环境解释，不以本机路径是否存在决定有效性；额外目录不授予权限。
 
 `session close`、`session archive` 和 `session unarchive` 只接收 TARGET，以 params.session 发送引用并输出返回的 Session 快照。close 失败或结果未知时非零退出；用户可显式重试。重复操作的结果由 [Session close](../service/session.md#session-close) 和[归档合同](../service/session.md#session-归档)决定。
 

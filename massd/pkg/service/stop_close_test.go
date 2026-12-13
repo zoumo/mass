@@ -12,6 +12,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -129,7 +130,7 @@ func TestCloseSharesOwnedStopSessionResult(t *testing.T) {
 type stopCloseDriver struct {
 	*sharedProcessDriver
 	exposeExit atomic.Bool
-	open       func(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error)
+	open       func(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error)
 	close      func(context.Context, string) error
 }
 
@@ -137,7 +138,7 @@ func (d *stopCloseDriver) LocalProcess() (agent.LocalProcess, bool) {
 	return d.sharedProcessDriver, d.exposeExit.Load()
 }
 
-func (d *stopCloseDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *stopCloseDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if d.open != nil {
 		return d.open(ctx, address, spec)
 	}
@@ -177,7 +178,7 @@ func TestStopSharesInFlightCloseRelease(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &stopCloseDriver{sharedProcessDriver: &sharedProcessDriver{
-				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 			}}
 			svc, ctx := newProcessService(t, d, nil)
 			entered, release := make(chan struct{}), make(chan struct{})
@@ -285,18 +286,18 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	commitErr := errors.New("opening write acknowledgement unavailable")
 	siblingErr := errors.New("sibling release result unconfirmed")
 	d := &stopCloseDriver{sharedProcessDriver: &sharedProcessDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
 		exit:               make(chan struct{}), release: make(chan struct{}),
 	}}
 	fact := acceptedExitFact(t, "target", "target", events.NewSource())
-	d.open = func(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+	d.open = func(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 		if address.SessionName != "target" {
 			return d.sharedProcessDriver.OpenSession(ctx, address, spec)
 		}
 		if err := d.pipe.Send(ctx, fact); err != nil {
-			return runtime.DriverSession{}, err
+			return runtime.SessionInfo{}, err
 		}
-		return runtime.DriverSession{SessionID: "target", Source: fact.Source()}, d.pipe.Flush(ctx)
+		return runtime.SessionInfo{SessionID: "target", Source: fact.Source()}, d.pipe.Flush(ctx)
 	}
 	var targetCalls, siblingCalls atomic.Int32
 	d.close = func(_ context.Context, id string) error {
@@ -320,6 +321,10 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	original, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, targetCalls.Load())
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	entered := make(chan struct{})
+	require.NoError(t, broadcast.AddHandler(&firstFactGate{first: fact.EventID, wait: d.release, entered: entered}))
 	svc.mu.Lock()
 	run := svc.runs["agent"]
 	svc.mu.Unlock()
@@ -329,11 +334,15 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	d.exposeExit.Store(true)
 	stopDone := make(chan error, 1)
 	go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		return run.stopInProgressLocked() && run.stop.ownsSessions
-	}, time.Second, time.Millisecond)
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("Stop did not reach the retained opening fact")
+	}
+	svc.mu.Lock()
+	ownsSessions := run.stopInProgressLocked() && run.stop.ownsSessions
+	svc.mu.Unlock()
+	require.True(t, ownsSessions)
 
 	type result struct {
 		session resource.Session
@@ -366,4 +375,11 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	sibling, err := svc.GetSession(resource.SessionRef{SessionID: "sibling"})
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", sibling.Status.State)
+}
+
+func (d *stopCloseDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.sharedProcessDriver.Open(ctx, address, request)
 }

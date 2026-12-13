@@ -107,7 +107,7 @@ func TestInitialSessionConfigurationCodexCreateResume(t *testing.T) {
 			fixture.EnsureReadyObservation(scenario, "codex")
 			path, cwd := fixture.WriteNativeScenario(t, scenario)
 			svc, dir := setup(t, nil)
-			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+			_, err := svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 			require.NoError(t, err)
 			handler, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))
 			require.NoError(t, err)

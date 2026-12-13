@@ -32,7 +32,7 @@ func decodeProcessEnvList[T any](field string, value any) ([]T, error) {
 	return decoded, nil
 }
 
-// ResolveEnvironment asks the SDK to freeze the environment for a new Driver.
+// ResolveEnvironment asks the SDK to freeze the environment for a new Core.
 // The Runtime resource configuration retains its references.
 func (o ProcessConfig) ResolveEnvironment() (processenv.Snapshot, error) {
 	snapshot, err := o.environment.Resolve(nil)

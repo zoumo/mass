@@ -27,7 +27,7 @@ type Config struct {
 	Sink         Sink
 	Interactions *Interactions
 	Replay       *ReplayConfig
-	// ExpectedEOF identifies a transport EOF requested by the Driver owner.
+	// ExpectedEOF identifies a transport EOF requested by the Session owner.
 	// A nil predicate treats EOF as a normal end of observation.
 	ExpectedEOF func() bool
 }
@@ -246,23 +246,23 @@ func (r *Relay) Err() error {
 	return r.err
 }
 
+func (r *Relay) StreamError() error {
+	if r == nil {
+		return nil
+	}
+	if err := r.DeliveryErr(); err != nil {
+		return err
+	}
+	if err := r.Err(); err != nil {
+		return &runtime.ObservationError{Cause: err}
+	}
+	return nil
+}
+
 func (r *Relay) DeliveryErr() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.deliveryErr
-}
-
-// ReplayDeliveryErr reports a delivery failure before the internal replay marker.
-// Call it after Done when deciding whether an unfinished load can release its binding.
-func (r *Relay) ReplayDeliveryErr() error {
-	select {
-	case <-r.replayDone:
-		if r.replayErr != nil {
-			return r.DeliveryErr()
-		}
-	default:
-	}
-	return nil
 }
 
 func (r *Relay) Close() {
@@ -333,6 +333,16 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 		ItemID:      event.ItemID,
 	}
 	meta := event.Meta
+	if event.Work != nil {
+		work := *event.Work
+		base.Work = &work
+		if !work.Child {
+			source = source.WithWork(work.ID)
+			if work.Status == agent.WorkTerminal {
+				source = source.WithTerminalWork(work.ID)
+			}
+		}
+	}
 	if native := event.Replay; native != nil {
 		if replay == nil {
 			return events.SessionEvent{}, runtime.FailedPrecondition("agent history lacks a load binding")
@@ -440,6 +450,7 @@ func MapAcceptance(acceptance agent.Acceptance) runtime.Acceptance {
 func MapInputReceipt(receipt agent.InputReceipt) runtime.InputReceipt {
 	return runtime.InputReceipt{
 		Submission: receipt.Submission,
+		WorkID:     receipt.WorkID,
 		Result:     receipt.Result,
 		Acceptance: MapAcceptance(receipt.Acceptance),
 	}
@@ -452,6 +463,12 @@ func MapInteractionReceipt(receipt agent.InteractionReceipt) runtime.Interaction
 	}
 }
 
+func SessionEnded(parent context.Context, session agent.Session) bool {
+	ctx, cancel := context.WithCancel(parent)
+	cancel()
+	return !errors.Is(session.Wait(ctx), context.Canceled)
+}
+
 func MapCancelReceipt(receipt agent.InterruptReceipt) runtime.CancelReceipt {
 	result := string(receipt.Result)
 	switch receipt.Result {
@@ -461,8 +478,9 @@ func MapCancelReceipt(receipt agent.InterruptReceipt) runtime.CancelReceipt {
 		result = "controlAcknowledged"
 	}
 	return runtime.CancelReceipt{
-		Target: receipt.Target,
-		Result: result,
+		Acceptance: MapAcceptance(receipt.Acceptance),
+		Target:     receipt.Target,
+		Result:     result,
 	}
 }
 
@@ -477,7 +495,7 @@ func copyBool(value *bool) *bool {
 // are terminal and must be retained instead of retrying provider release.
 func StopRejected(err error) bool {
 	var native *agent.Error
-	return errors.As(err, &native) && native.Reason == "provider_has_open_sessions"
+	return errors.As(err, &native) && native.Reason == agent.ErrorReasonCoreHasOpenSessions
 }
 
 // MapConfigError preserves the SDK error in the Go chain while keeping unknown

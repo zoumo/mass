@@ -18,14 +18,14 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
   })
   const content = (text: string) => [{ type: 'text', text }]
   const issue = binding.role === 'issue'
-  const tool = { id: 'demo-read', kind: 'read', provider: 'agent', toolName: 'read', title: '读取 README.md' }
+  const tool = { toolCallId: 'demo-read', kind: 'read', provider: 'agent', toolName: 'read', title: '读取 README.md' }
   const history = [
     event('user.message', { messageId: 'demo-prompt', content: content(issue
       ? '帮我看下这次发布还有什么需要确认。' : '检查一下 README，新同事能照着跑起来吗？') }, 'demo-prompt'),
     event('agent.thinking', { messageId: 'demo-thinking', content: content(issue
       ? '先核对 README 的启动步骤，再整理发布前需要确认的事项。' : '按新同事第一次启动的路径检查依赖、命令和预期输出。') }, 'demo-thinking'),
-    event('agent.tool_call', { ...tool, rawInput: { path: 'README.md' }, status: 'in_progress' }, tool.id),
-    event('agent.tool_result', { ...tool, content: content('## 本地开发\nnpm install\nnpm run dev'), status: 'completed' }, tool.id),
+    event('agent.tool_call', { ...tool, rawInput: { path: 'README.md' }, status: 'in_progress' }, 'read-item'),
+    event('agent.tool_result', { ...tool, content: content('## 本地开发\nnpm install\nnpm run dev'), status: 'completed' }, 'read-item'),
     event('agent.message', { messageId: 'demo-reply', content: content(issue
       ? '发布前还需要确认两项：\n\n1. **环境配置**。README 有启动命令，需要补上必填环境变量和示例值。\n2. **回滚路径**。确认上一版产物可用，以及回滚后如何检查服务状态。'
       : 'README 已经列出 `npm install` 和 `npm run dev`。新同事还需要两条信息：\n\n- **运行环境**。写明 Node.js 版本和必填环境变量。\n- **启动结果**。给出默认地址和启动成功时的输出，方便确认服务可用。') }, 'demo-reply'),
@@ -40,7 +40,7 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
     emit(event('session.state_update', { previousState: 'running', state: 'idle', stopReason: cancelled ? 'cancelled' : 'end_turn' }))
   }
   function reply() {
-    emit(event('agent.message_chunk', { messageId: item, content: [{ type: 'text', text: '已收到。' }] }, item))
+    emit(event('agent.message_chunk', { messageId: item, content: [{ type: 'text', text: '已收到。' }] }, crypto.randomUUID()))
     timer = setTimeout(() => {
       const message = binding.role === 'issue' ? '已收到。我会以 Issue Session 的上下文处理这条消息。' : '已收到。我会以当前 Ticket Session 的上下文处理这条消息。'
       emit(event('agent.message', { messageId: item, content: [{ type: 'text', text: message }] }, item))
@@ -52,11 +52,14 @@ export function demoSession(binding: Binding, emit: (event: SessionEvent) => voi
     for (const sample of examples.events) {
       // The diagnostic below includes the active binding and this run’s revision.
       if (sample.type === 'session.unsupported_native_event') continue
-      const payload = { ...sample.payload }
-      for (const key of ['id', 'messageId', 'interaction'] as const) {
-        if (key in payload && typeof payload[key] === 'string') Object.assign(payload, { [key]: `${run}-${payload[key]}` })
+      const payload: SessionEvent['payload'] = { ...sample.payload }
+      for (const key of ['toolCallId', 'messageId', 'interaction']) {
+        if (typeof payload[key] === 'string') payload[key] = `${run}-${payload[key]}`
       }
-      const row = event(sample.type, payload, 'itemId' in sample ? `${run}-${sample.itemId}` : undefined)
+      const request = sample.payload.request
+      if (request?.toolCallId) payload.request = { ...request, toolCallId: `${run}-${request.toolCallId}` }
+      const itemId = sample.type.endsWith('_chunk') ? crypto.randomUUID() : sample.itemId && `${run}-${sample.itemId}`
+      const row = event(sample.type, payload, itemId)
       if (sample.replay) {
         row.replay = { ...sample.replay, loadId: `${run}-${sample.replay.loadId}` }
       }

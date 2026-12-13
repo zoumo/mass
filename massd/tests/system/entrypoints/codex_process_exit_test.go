@@ -32,12 +32,12 @@ func TestCodexProcessExitDuringSessionOperation(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, client.CreateRuntime(ctx, resource.Runtime{
 				Metadata: resource.Metadata{Name: "exit"},
-				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 					"executable": fixtureBinary(t, "lifecycle-peer"),
 					"env": testpeer.RuntimeEnv(map[string]string{
 						"PEER_PID": pidPath, "PEER_CONTROL": "exit-on-" + test.method,
 					}),
-				}},
+				}}},
 			}, nil))
 			require.NoError(t, client.StartRuntime(ctx, "exit", nil))
 			session := resource.Session{

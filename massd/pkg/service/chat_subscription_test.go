@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -23,12 +24,12 @@ type chatTestDriver struct {
 	query func(string, events.Source) ([]events.SessionEvent, bool, error)
 }
 
-func (*chatTestDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: address.Namespace + "/" + address.SessionName, Source: events.NewSource()}, nil
+func (*chatTestDriver) OpenSession(_ context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: address.Namespace + "/" + address.SessionName, Source: events.NewSource()}, nil
 }
 
-func (*chatTestDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: id, Source: events.NewSource()}, nil
+func (*chatTestDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: id, Source: events.NewSource()}, nil
 }
 
 func (*chatTestDriver) ValidateInitialInput(runtime.Input) error { return nil }
@@ -37,8 +38,8 @@ func (*chatTestDriver) Cancel(context.Context, string) (runtime.CancelReceipt, e
 	return runtime.CancelReceipt{Result: "noActiveWork"}, nil
 }
 
-func (*chatTestDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
-	return runtime.DriverSession{
+func (*chatTestDriver) ResumeSessionWithInput(_ context.Context, id string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{
 		SessionID: id, Source: events.NewSource(),
 		InitialInputReceipt: &runtime.InputReceipt{Result: agent.InputAppliedNewWork, Submission: "resume", Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}},
 	}, nil
@@ -48,6 +49,9 @@ func (d *chatTestDriver) PendingInteractions(id string, source events.Source) ([
 	d.mu.Lock()
 	query := d.query
 	d.mu.Unlock()
+	if query == nil {
+		return nil, false, nil
+	}
 	return query(id, source)
 }
 
@@ -58,7 +62,7 @@ func (d *chatTestDriver) setQuery(query func(string, events.Source) ([]events.Se
 }
 
 func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
-	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}}
+	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
 	svc, ctx := newProcessService(t, driver, nil)
 	create := func(namespace string) resource.SessionRef {
 		created, err := svc.CreateSession(ctx, resource.Session{
@@ -80,7 +84,7 @@ func TestChatSubscriptionFencesPendingInteractions(t *testing.T) {
 		t.Helper()
 		event, err := events.NewEvent(events.EventBase{
 			Namespace: "one", SessionName: "same-name", SessionID: "one/same-name",
-			EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "request-item",
+			EventID: uuid.NewString(), Time: time.Now().UTC(),
 		}, events.InteractionRequested{Interaction: ref, Request: agent.InteractionRequest{
 			Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
 		}}, source)
@@ -201,7 +205,7 @@ func chatTestRequest(t *testing.T, session resource.Session, ref agent.Interacti
 	t.Helper()
 	event, err := events.NewEvent(events.EventBase{
 		Namespace: session.Metadata.Namespace, SessionName: session.Metadata.Name, SessionID: session.Status.SessionID,
-		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "request-item",
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.InteractionRequested{Interaction: ref, Request: agent.InteractionRequest{
 		Kind: agent.InteractionPermission, Options: []agent.PermissionOption{{OptionID: "allow", Name: "Allow", Kind: agent.PermissionAllow, Scope: agent.PermissionScopeOnce}},
 	}}, source)
@@ -239,7 +243,7 @@ type chatLoadDriver struct {
 	source events.Source
 }
 
-func (d *chatLoadDriver) LoadSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *chatLoadDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	route := events.StreamRoute{SessionID: id, Namespace: address.Namespace, SessionName: address.SessionName, Source: d.source}
 	if err := d.pipe.SendLoadControl(ctx, events.LoadControl{
 		StreamRoute: route, LoadID: loadID, Phase: "started", ResumedSession: &events.ResumedSession{SessionID: id},
@@ -253,7 +257,7 @@ func (d *chatLoadDriver) LoadSession(ctx context.Context, id string, address run
 
 func TestChatSubscriptionDeliversForCompletedLoad(t *testing.T) {
 	driver := &chatLoadDriver{
-		chatTestDriver: &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}},
+		chatTestDriver: &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}},
 		source:         events.NewSource(),
 	}
 	svc, ctx := newProcessService(t, driver, nil)
@@ -294,7 +298,7 @@ func TestChatSubscriptionDeliversForCompletedLoad(t *testing.T) {
 
 func TestChatSubscriptionPassesLiveRequestsWithoutPendingDriver(t *testing.T) {
 	// Expose the base Driver interface only, without the optional query.
-	driver := struct{ runtime.Driver }{&chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}}}
+	driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
 	svc, ctx := newProcessService(t, driver, nil)
 	session, ref, active := chatTestSession(t, ctx, svc)
 	sub, err := svc.SubscribeChatEvents(ref)
@@ -313,7 +317,7 @@ func TestChatSubscriptionPassesLiveRequestsWithoutPendingDriver(t *testing.T) {
 func TestChatSubscriptionRejectsSessionIdentityChange(t *testing.T) {
 	for _, phase := range []string{"before query", "during query", "before delivery"} {
 		t.Run(phase, func(t *testing.T) {
-			driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}}
+			driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
 			svc, ctx := newProcessService(t, driver, nil)
 			session, ref, active := chatTestSession(t, ctx, svc)
 			request := chatTestRequest(t, session, "original", active.source)
@@ -362,7 +366,7 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 		{name: "query failure", err: errors.New("unexpected query failure"), wantEnd: true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
-			driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}}
+			driver := &chatTestDriver{pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}}
 			svc, ctx := newProcessService(t, driver, nil)
 			session, ref, active := chatTestSession(t, ctx, svc)
 			request := chatTestRequest(t, session, "old-run", active.source)
@@ -414,4 +418,17 @@ func TestChatSubscriptionDropsRequestsFromRunThatBecomesUnavailable(t *testing.T
 			require.True(t, delivered)
 		})
 	}
+}
+
+func (d *chatTestDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.pendingCloseDriver.Open(ctx, address, request)
 }

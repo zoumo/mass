@@ -45,12 +45,12 @@ func TestClaudeProcessExitSettlesOnlyOriginalSession(t *testing.T) {
 			const runtimeName = "claude-exit"
 			require.NoError(t, client.CreateRuntime(ctx, resource.Runtime{
 				Metadata: resource.Metadata{Name: runtimeName},
-				Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+				Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 					"executable": peer,
 					"env": testpeer.RuntimeEnv(map[string]string{
 						"PEER_EVIDENCE": evidence, "PEER_RECORD_STARTS": "1", "CLAUDE_CONFIG_DIR": config,
 					}),
-				}},
+				}}},
 			}, nil))
 			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))
 			open := func(name string) resource.Session {

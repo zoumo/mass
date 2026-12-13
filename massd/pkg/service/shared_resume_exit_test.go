@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -18,7 +19,7 @@ import (
 
 type sharedFailedResumeDriver struct {
 	*sharedProcessDriver
-	native          runtime.DriverSession
+	native          runtime.SessionInfo
 	fact            events.SessionEvent
 	closeBeforeExit bool
 	resumeSucceeds  bool
@@ -26,7 +27,7 @@ type sharedFailedResumeDriver struct {
 
 func (*sharedFailedResumeDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *sharedFailedResumeDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	if err := d.pipe.Send(ctx, d.fact); err != nil {
 		return d.native, err
 	}
@@ -86,9 +87,9 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 	const id = "thread-original"
 	d := &sharedFailedResumeDriver{
 		sharedProcessDriver: &sharedProcessDriver{
-			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)}, exit: make(chan struct{}), release: make(chan struct{}),
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)}, exit: make(chan struct{}), release: make(chan struct{}),
 		},
-		native:          runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		native:          runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		closeBeforeExit: closeBeforeExit,
 		resumeSucceeds:  bindingWriteFails,
 	}
@@ -146,4 +147,11 @@ func testStopRuntimeRetriesSharedExitPendingResumeHistory(t *testing.T, closeBef
 	require.Equal(t, events.SessionState("offline"), current.Status.State)
 	require.EqualValues(t, 1, d.closes.Load())
 	awaitOnlyProjectedFact(t, svc, ref, d.fact.EventID)
+}
+
+func (d *sharedFailedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	return d.sharedProcessDriver.Open(ctx, address, request)
 }

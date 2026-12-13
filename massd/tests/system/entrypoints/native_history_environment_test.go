@@ -87,10 +87,10 @@ func testNativeHistoryEnvironment(t *testing.T, kind string, defaultClaudeHome b
 				},
 			})
 			config := resource.Runtime{Metadata: resource.Metadata{Name: runtimeName}, Spec: resource.RuntimeSpec{
-				Type: kind, Config: runtime.Config{
+				Type: kind, Config: runtime.Config{"launch": map[string]any{
 					"executable": peer,
 					"env":        entries,
-				},
+				}},
 			}}
 			require.NoError(t, client.CreateRuntime(ctx, config, nil))
 			require.NoError(t, client.StartRuntime(ctx, runtimeName, nil))

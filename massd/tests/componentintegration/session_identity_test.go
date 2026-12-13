@@ -2,7 +2,6 @@ package componentintegration_test
 
 import (
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -23,7 +22,7 @@ func TestIllegalNativeIdentityNeverBecomesPersistentSession(t *testing.T) {
 			svc, _ := lifecycleService(t, t.TempDir())
 			path, work := fixture.CodexIdentityScenario(t, id)
 			var err error
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -48,12 +47,12 @@ func TestRPCCreateWaitsForIdentityAndReturnsRawID(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	gate := &identityGate{MetaStore: st.Meta, entered: make(chan struct{}), release: make(chan struct{})}
 	svc := service.NewWithOptions(
-		gate, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "private")}}),
+		gate, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() { require.NoError(t, svc.Shutdown(fixture.Context(t))) })
 	path, work := fixture.CodexIdentityScenario(t, "a/b %空间")
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": mock, "scenario": path}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(c, "agent")
 	require.NoError(t, err)

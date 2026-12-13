@@ -245,13 +245,13 @@ func (c *Client) Inject(ctx context.Context, ref resource.SessionRef, input runt
 	}
 	var raw json.RawMessage
 	err = c.callWork(ctx, "session.inject", sessionPromptParams{Session: ref, Input: copied}, &raw)
-	if decodeErr := decodeInjectReceipt(raw, out); decodeErr != nil {
+	if decodeErr := decodeWorkReceipt(raw, out); decodeErr != nil {
 		return errors.Join(err, decodeErr)
 	}
 	return err
 }
 
-func decodeInjectReceipt(raw json.RawMessage, out any) error {
+func decodeWorkReceipt(raw json.RawMessage, out any) error {
 	if out == nil {
 		return nil
 	}
@@ -320,7 +320,12 @@ func (c *Client) Cancel(ctx context.Context, ref resource.SessionRef, out any) e
 	if err := validateSessionRef(ref); err != nil {
 		return err
 	}
-	return c.callWork(ctx, "session.cancel", sessionRefParams{Session: ref}, out)
+	var raw json.RawMessage
+	err := c.callWork(ctx, "session.cancel", sessionRefParams{Session: ref}, &raw)
+	if decodeErr := decodeWorkReceipt(raw, out); decodeErr != nil {
+		return errors.Join(err, decodeErr)
+	}
+	return err
 }
 
 // LoadSession returns only the Service acceptance result.

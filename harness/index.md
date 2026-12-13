@@ -19,7 +19,7 @@ license: Apache-2.0
 
 - [总体架构](architecture.md)说明模块依赖、资源所有权和端到端协作。
 - [Service](modules/service/design.md)负责 Runtime 协调、启动校正和查询。专门合同包括 [Session 生命周期与归档](modules/service/session.md)、[原生历史导入](modules/service/load.md)和[历史提交与发布](modules/service/history.md)。
-- [Runtime](modules/runtime/design.md)规定 Registry 与 Driver 的职责。实时事件源自 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。参见 [MASS 事件转发与历史映射](modules/runtime/events.md)、[Session 初始配置与在线单项更新](modules/runtime/session-config.md)和[默认值合并](modules/runtime/session-defaults.md)。
+- [Runtime](modules/runtime/design.md)规定 Registry、[RuntimeCore 与 RuntimeSession](modules/runtime/runtime-core.tsp) 的职责及[启动与连接配置](modules/runtime/design.md#配置与恢复)。实时事件源自 [Agent SDK 主干事件合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。参见 [MASS 事件转发与历史映射](modules/runtime/events.md)、[Session 初始配置与在线单项更新](modules/runtime/session-config.md)和[默认值合并](modules/runtime/session-defaults.md)。
 - [Events](modules/events/design.md)规定实时分发、订阅及 Handler 失败的处理。
 - [MetaStore](modules/metastore/design.md)管理资源和并发版本。[EventStore](modules/eventstore/design.md)管理事件追加、查询及查询副本的同步。
 - [massctl](modules/massctl/design.md)规定客户端的命令、寻址、输出和请求等待。该页标明已确认的命令和待决的交互行为。
@@ -39,6 +39,8 @@ license: Apache-2.0
 - [ADR-0003：启动时登记默认 Claude 和 Codex Runtime](adr/0003-register-default-runtimes.md)。
 - [ADR-0004：massd 的测试分层与验收边界](adr/0004-massd-test-layers.md)。
 - [ADR-0005：Superagent 的测试分层与验收边界](adr/0005-superagent-test-layers.md)。
+- [ADR-0006：按 SDK 对象管理运行与会话，按持久身份恢复](adr/0006-runtime-core.md)。
+- [ADR-0007：保留每次交付，历史按条目原位更新](adr/0007-history-revisions.md)。
 
 ## 设计历史
 

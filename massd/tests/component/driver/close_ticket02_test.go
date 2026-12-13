@@ -15,7 +15,9 @@ import (
 func TestTicket02ActiveCloseCallsSDKAndIsRepeatable(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
-			d, stream, _ := lifecycleDriver(t, kind, "acknowledged")
+			d, _ := lifecycleCore(t, kind, "acknowledged")
+			session := d.NewSession(runtime.Address{Namespace: "default", SessionName: "active"})
+			stream := session.Events()
 			readCtx, stop := context.WithCancel(context.Background())
 			drained := make(chan struct{})
 			go func() {
@@ -29,14 +31,14 @@ func TestTicket02ActiveCloseCallsSDKAndIsRepeatable(t *testing.T) {
 			t.Cleanup(func() { stop(); <-drained })
 			work, err := filepath.EvalSymlinks(t.TempDir())
 			require.NoError(t, err)
-			opened, err := d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "active"}, runtime.SessionSpec{Cwd: work})
+			_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 			require.NoError(t, err)
-			_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("still running")}})
+			_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("still running")}})
 			require.NoError(t, err)
 
-			require.NoError(t, d.CloseSession(fixture.Context(t), opened.SessionID), "active/sending close must reach the SDK")
-			require.NoError(t, d.CloseSession(fixture.Context(t), opened.SessionID), "repeated SDK close must be idempotent")
-			_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("closed")}})
+			require.NoError(t, session.Close(fixture.Context(t)), "active/sending close must reach the SDK")
+			require.NoError(t, session.Close(fixture.Context(t)), "repeated SDK close must be idempotent")
+			_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("closed")}})
 			require.Error(t, err)
 		})
 	}

@@ -28,7 +28,7 @@ For a fresh rollout with independent state, set `dataDir` to a separate, empty d
 
 To initialize SQLite authority for a new instance, use an empty directory. If the directory contains a legacy `metadata.sqlite` projection, arrange a separate migration before reusing it.
 
-For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Keep Driver recovery records under `private/` with the data directory.
+For a consistent backup, stop the writer and copy the directory with its layout and recovery files. In the default SQLite MetaStore, preserve `metadata-authority.sqlite` and `.metadata-sqlite.json` together. For the file MetaStore, preserve the resource files and metadata recovery records. In either case, EventStore's event files and recovery materials are authoritative. `history.sqlite` is a rebuildable query database. Back up the native Agent store separately if you need to resume Sessions.
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
@@ -42,25 +42,37 @@ Use `bin/massctl runtime --help` and `bin/massctl session --help` to discover op
 
 Install and sign in to the native Agent CLI in the daemon environment. Use an absolute `--cwd` on the Agent host. To observe a newly created Session, start `massctl session watch` and wait for `subscription.ready` on stderr before sending input. Use `session history` to read committed events and `--after` to continue with the returned cursor. Closing a watch or ending an RPC wait leaves admitted work running.
 
-`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. If resume reports `session_recovery_missing`, restore the original recovery material in the selected Runtime's native store before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
+`session close` releases the Session connection and preserves its identity and history. Use `session resume` to reopen that Session. MASS supplies the saved ID, working directory, permissions and current options to the SDK. A successful result must match the saved ID. A failed resume never creates a replacement. After changing a Runtime, make sure the selected Agent can still access the original Session. If resume reports `session_recovery_missing`, restore the original recovery material in the selected Runtime's native store before retrying. Query `session get` for the saved reason if the response is lost. Use `runtime stop` to stop the Runtime and its remaining Sessions.
 
 Use the [Go client](pkg/client/README.md) to answer a current interaction. The [JSON-RPC contract](../harness/bindings/jsonrpc.md) defines transport, methods, and errors.
 
 ### Configure Runtime and Session defaults
 
-Use `massctl runtime create --help` and `massctl runtime update --help` for supported input flags. A `--config-file` contains `RuntimeConfig` itself. See [process configuration](pkg/runtime/process_config.go) for accepted keys. A complete configuration supplied to `runtime update` replaces the old configuration. Coordinate concurrent edits to the same Runtime. Updates leave the current native process running.
+An empty `RuntimeConfig` launches the selected CLI on the daemon host. Codex defaults to `app-server` over stdio. Both Codex and Claude accept a `launch` object with an absolute `executable`, optional absolute `dir`, `args`, `env` and `envFrom`. Omit `executable` to search the daemon's `PATH`. `--executable` selects launch mode and preserves other launch fields.
+
+Codex can also launch a listener or connect to an existing server. Use one mode per configuration. A listener accepts an absolute Unix socket URL or a loopback IP with a port and no path. Set `listen` directly and omit transport flags from `args`. Connections accept Unix sockets, loopback WS and verified WSS. Omit user information, queries and fragments. Stopping a connected Runtime closes its connection and leaves the external server running. Session paths refer to the Agent host.
+
+```sh
+massctl runtime create local --type codex --config-json '{"launch":{"listen":"unix:///tmp/mass-local.sock"}}'
+massctl runtime create shared --type codex --config-json '{"connect":{"url":"ws://127.0.0.1:8765"}}'
+massctl runtime update shared --type claude --config-json '{}'
+```
+
+`--config-file` and `--config-json` replace the complete configuration. Changes to type, mode or address take effect on the next start. The current run keeps its original snapshot. Coordinate concurrent edits to the same Runtime.
 
 Set `env` to an array of entries. Each entry has a `name` and exactly one of `value` or `valueFrom`. Use `value` for ordinary settings, including empty strings. Use `valueFrom.fileKeyRef` for a credential or `envFrom` to import an entire file.
 
 ```json
 {
-  "env": [
-    {"name": "OPENAI_BASE_URL", "value": "https://models.example.com/v1"},
-    {"name": "OPENAI_API_KEY", "valueFrom": {"fileKeyRef": {"path": "/run/secrets/agent.env", "key": "API_KEY"}}}
-  ],
-  "envFrom": [
-    {"fileRef": {"path": "/etc/mass/agent.env"}}
-  ]
+  "launch": {
+    "env": [
+      {"name": "OPENAI_BASE_URL", "value": "https://models.example.com/v1"},
+      {"name": "OPENAI_API_KEY", "valueFrom": {"fileKeyRef": {"path": "/run/secrets/agent.env", "key": "API_KEY"}}}
+    ],
+    "envFrom": [
+      {"fileRef": {"path": "/etc/mass/agent.env"}}
+    ]
+  }
 }
 ```
 

@@ -26,6 +26,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -269,7 +270,7 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "recovery")}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -305,11 +306,11 @@ func pendingNativeRestore(t *testing.T, mode string) {
 	configDir := filepath.Join(dir, "claude-config")
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "pending"},
-		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable":      peer,
 			"env":             testpeer.RuntimeEnv(map[string]string{"MASS_PENDING_RESTORE_PEER": dir, "CLAUDE_CONFIG_DIR": configDir}),
 			"contextSampling": runtime.ContextSamplingDisabled,
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -452,24 +453,24 @@ type pendingRestoreDriver struct {
 	resumeCalls, promptCalls   atomic.Int32
 }
 
-func (d *pendingRestoreDriver) ResumeSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *pendingRestoreDriver) ResumeSession(ctx context.Context, id string, a runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.resumeCalls.Add(1)
 	close(d.entered)
 	<-ctx.Done()
 	close(d.canceled)
 	<-d.release
 	if d.unknownOpening {
-		return runtime.DriverSession{}, errors.New("pending restore release remains unknown")
+		return runtime.SessionInfo{}, errors.New("pending restore release remains unknown")
 	}
 	source := events.NewSource()
 	fact, err := events.NewEvent(events.EventBase{EventID: "19191919-1919-4191-8191-191919191919", Namespace: a.Namespace, SessionName: a.SessionName, SessionID: id, ItemID: "late-answer", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "late-answer", Content: []events.ContentBlock{events.Text("accepted late restore fact")}}, source)
 	if err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
 	if err := d.pipe.Send(context.WithoutCancel(ctx), fact); err != nil {
-		return runtime.DriverSession{}, err
+		return runtime.SessionInfo{}, err
 	}
-	return runtime.DriverSession{SessionID: id, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
 func TestPendingRestoreCancellationIsNotReleaseProof(t *testing.T) {
@@ -480,10 +481,10 @@ func TestPendingRestoreCancellationIsNotReleaseProof(t *testing.T) {
 	// no prior delivery lane or native process in this release-unknown fixture.
 	original, err := st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "original"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, Status: resource.SessionStatus{SessionID: "original", State: "offline"}})
 	require.NoError(t, err)
-	d := &pendingRestoreDriver{recoveryDriver: &recoveryDriver{pipe: events.NewEventPipe(16)}, entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), unknownOpening: true}
+	d := &pendingRestoreDriver{recoveryDriver: &recoveryDriver{pipe: runtimefixture.NewOutputs(16)}, entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), unknownOpening: true}
 	release := sync.OnceFunc(func() { close(d.release) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fault": pendingRestoreFactory{d}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault": pendingRestoreFactory{d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -567,8 +568,8 @@ func (d *pendingRestoreDriver) SendPrompt(context.Context, string, runtime.Input
 type pendingRestoreFactory struct{ d *pendingRestoreDriver }
 
 func (f pendingRestoreFactory) Validate(runtime.Config) error { return nil }
-func (f pendingRestoreFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.d, nil
+func (f pendingRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
 }
 
 func TestPendingRestoreStopLateSuccessAndUnknownRelease(t *testing.T) {
@@ -577,11 +578,11 @@ func TestPendingRestoreStopLateSuccessAndUnknownRelease(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
-			d := &pendingRestoreDriver{recoveryDriver: &recoveryDriver{pipe: events.NewEventPipe(16)}, entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), unknown: unknown}
+			d := &pendingRestoreDriver{recoveryDriver: &recoveryDriver{pipe: runtimefixture.NewOutputs(16)}, entered: make(chan struct{}), canceled: make(chan struct{}), release: make(chan struct{}), unknown: unknown}
 			release := sync.OnceFunc(func() { close(d.release) })
 			t.Cleanup(func() { d.pipe.End(nil) })
 			svc := service.NewWithOptions(
-				st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fault": pendingRestoreFactory{d}}),
+				st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault": pendingRestoreFactory{d}}),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			t.Cleanup(func() {
@@ -686,4 +687,11 @@ func TestPendingRestoreStopLateSuccessAndUnknownRelease(t *testing.T) {
 			require.Zero(t, d.promptCalls.Load(), "no native input dispatch while stopping or stopped")
 		})
 	}
+}
+
+func (d *pendingRestoreDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.recoveryDriver.Open(ctx, address, request)
 }

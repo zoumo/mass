@@ -27,7 +27,7 @@ func TestSameNameNewIdentityKeepsBroadcastsIsolated(t *testing.T) {
 			require.NoError(t, err)
 			defer history.Close()
 			svc := service.NewWithOptions(
-				meta, history, runtime.NewRegistry(nil),
+				meta, history, runtime.NewCoreRegistry(nil),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			defer func() { require.NoError(t, svc.Shutdown(context.Background())) }()

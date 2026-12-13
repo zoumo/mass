@@ -104,7 +104,9 @@ func main() {
 		}
 		log("init", map[string]any{"sessionId": id, "cwd": work})
 		send(map[string]any{"type": "system", "subtype": "init", "session_id": id, "cwd": work})
-		send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": id, "state": "idle"})
+		if !resumed || mode != "identity-only" {
+			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": id, "state": "idle"})
+		}
 	}
 	thread := func() map[string]any {
 		return map[string]any{"id": sessionID, "sessionId": sessionID, "cliVersion": "synthetic", "createdAt": 1, "updatedAt": 2, "cwd": cwd, "ephemeral": false, "modelProvider": "synthetic", "preview": "", "projectId": nil, "source": "appServer", "status": map[string]any{"type": "idle"}, "turns": []any{}}

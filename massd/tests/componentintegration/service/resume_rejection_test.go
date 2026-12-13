@@ -44,12 +44,12 @@ func (m *resumeSettlementMeta) UpdateSession(session resource.Session) (resource
 }
 
 type resumePeerFactory struct {
-	runtime.Factory
-	created chan runtime.Driver
+	runtime.CoreFactory
+	created chan runtime.Core
 }
 
-func (f resumePeerFactory) New(name string, config runtime.Config) (runtime.Driver, error) {
-	driver, err := f.Factory.New(name, config)
+func (f resumePeerFactory) New(name string, config runtime.Config) (runtime.Core, error) {
+	driver, err := f.CoreFactory.New(name, config)
 	if err == nil {
 		f.created <- driver
 	}
@@ -114,11 +114,11 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			telemetry := newServiceTelemetryFixture(t)
 			options := service.Options{}
 			telemetry.configure(&options)
-			vault := filepath.Join(dir, "recovery")
+
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": dir, "WORK_DIR": work}
-			var provider runtime.Factory = codex.Factory{RecoveryDir: vault}
+			var provider runtime.CoreFactory = codex.Factory{}
 			if kind == "claude" {
-				provider = claude.Factory{RecoveryDir: vault}
+				provider = claude.Factory{}
 				config := t.TempDir()
 				project := filepath.Join(config, "projects", regexp.MustCompile(`[^a-zA-Z0-9]`).ReplaceAllString(work, "-"))
 				require.NoError(t, os.MkdirAll(project, 0o700))
@@ -127,8 +127,8 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			} else {
 				env["RESUME_REJECTION_MODE"] = tc.mode
 			}
-			factory := resumePeerFactory{Factory: provider, created: make(chan runtime.Driver, 3)}
-			svc := service.NewWithOptions(meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{kind: factory}), options)
+			factory := resumePeerFactory{CoreFactory: provider, created: make(chan runtime.Core, 3)}
+			svc := service.NewWithOptions(meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{kind: factory}), options)
 			wire := filepath.Join(dir, "wire.jsonl")
 			t.Cleanup(func() {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -157,9 +157,9 @@ func testResumeRejectionSettlementOverRPC(t *testing.T, kind string, cases []res
 			})
 			_, err = svc.CreateRuntime(resource.Runtime{
 				Metadata: resource.Metadata{Name: "agent"},
-				Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{
+				Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{
 					"executable": peer, "env": testpeer.RuntimeEnv(env),
-				}},
+				}}},
 			})
 			require.NoError(t, err)
 			_, endpoint := pendingRestoreRPCServer(t, svc)
@@ -265,9 +265,9 @@ func assertCodexResumeCalls(t *testing.T, wire, id string, retried bool) {
 			require.Equal(t, id, call.Params["threadId"])
 		}
 	}
-	want := []string{"thread/start", "thread/read", "turn/start", "thread/unsubscribe", "thread/resume", "thread/unsubscribe"}
+	want := []string{"thread/start", "turn/start", "thread/unsubscribe", "thread/resume", "thread/unsubscribe"}
 	if retried {
-		want = append(want, "thread/resume", "thread/read")
+		want = append(want, "thread/resume")
 	}
 	require.Equal(t, want, methods, "no replacement, replay or extra native attempt")
 }

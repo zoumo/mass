@@ -25,10 +25,6 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 	if expectedRun != nil && expectedRun != run {
 		return nil
 	}
-	driver, ok := run.driver.(runtime.SessionTitleDriver)
-	if !ok {
-		return nil
-	}
 	lane.configMu.Lock()
 	defer lane.configMu.Unlock()
 	current, err := s.GetSession(resource.SessionRef{SessionID: session.Status.SessionID})
@@ -38,7 +34,7 @@ func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Sessi
 	if !sameSessionIdentity(session.Metadata, current) || current.Metadata.Annotations[resource.SessionTitleAnnotation] != title {
 		return nil
 	}
-	err = driver.SetSessionTitle(ctx, session.Status.SessionID, title)
+	err = lane.binding.SetTitle(ctx, title)
 	var problem *runtime.OperationError
 	if errors.As(err, &problem) && problem.Code == "unsupported" {
 		return nil

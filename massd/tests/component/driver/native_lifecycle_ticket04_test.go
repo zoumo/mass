@@ -2,8 +2,6 @@ package drivercontract_test
 
 import (
 	"context"
-	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,18 +22,16 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime/codex"
 )
 
-func lifecycleDriver(t *testing.T, kind, control string) (runtime.Driver, events.Stream, string) {
+func lifecycleCore(t *testing.T, kind, control string) (runtime.Core, string) {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "lifecycle-peer")
 	linkFixture(t, bin, "lifecycle-peer")
 	pidFile := filepath.Join(t.TempDir(), "peer.pid")
-	var factory runtime.Factory = codex.Factory{RecoveryDir: t.TempDir()}
+	var factory runtime.CoreFactory = codex.Factory{}
 	if kind == "claude" {
-		factory = claude.Factory{RecoveryDir: t.TempDir()}
+		factory = claude.Factory{}
 	}
-	d, err := factory.New("test", runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": control})})
-	require.NoError(t, err)
-	stream, err := d.Events()
+	d, err := factory.New("test", runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": control})}})
 	require.NoError(t, err)
 	_, err = d.Start(fixture.Context(t))
 	require.NoError(t, err)
@@ -61,18 +57,22 @@ func lifecycleDriver(t *testing.T, kind, control string) (runtime.Driver, events
 			require.NoError(t, deadline.Err(), "owned peer was not reaped")
 		}
 	})
-	return d, stream, pidFile
+	return d, pidFile
 }
 
 func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
-	d, stream, _ := lifecycleDriver(t, "codex", "acknowledged")
+	d, _ := lifecycleCore(t, "codex", "acknowledged")
+	damaged := d.NewSession(runtime.Address{Namespace: "default", SessionName: "damaged"})
+	healthy := d.NewSession(runtime.Address{Namespace: "default", SessionName: "healthy"})
+	stream := damaged.Events()
+	go drainSession(healthy.Events())
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	for _, name := range []string{"healthy", "damaged"} {
-		_, err = d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: name}, runtime.SessionSpec{Cwd: work})
+	for _, session := range []runtime.Session{healthy, damaged} {
+		_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 		require.NoError(t, err)
 	}
-	_, err = d.SendPrompt(fixture.Context(t), "damaged", runtime.Input{Content: []events.ContentBlock{events.Text("finish then queue final facts")}})
+	_, err = damaged.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("finish then queue final facts")}})
 	require.NoError(t, err)
 	for {
 		e, err := stream.Next(fixture.Context(t))
@@ -83,12 +83,12 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 	}
 	// This response follows all damaged-session frames on the same wire. The
 	// SDK reader has admitted them even though the Driver consumer is withheld.
-	receipt, err := d.SendPrompt(fixture.Context(t), "healthy", runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+	receipt, err := healthy.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	require.Equal(t, "native-turn-healthy", receipt.Submission)
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	err = d.CloseSession(canceled, "damaged")
+	err = damaged.Close(canceled)
 	require.Error(t, err)
 	require.NotErrorIs(t, err, context.Canceled, "caller cancellation must not replace the SDK close result")
 	require.Contains(t, err.Error(), "close_failed", "the SDK cleanup failure is returned without native diagnostics")
@@ -121,7 +121,7 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 			}
 		}
 	}()
-	closeErr := d.CloseSession(fixture.Context(t), "damaged")
+	closeErr := damaged.Close(fixture.Context(t))
 	require.Error(t, closeErr)
 	require.NotErrorIs(t, closeErr, context.Canceled)
 	require.Contains(t, closeErr.Error(), "close_failed")
@@ -133,11 +133,11 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 	case <-fixture.Context(t).Done():
 		t.Fatalf("admitted final facts did not drain: %d", drained.Load())
 	}
-	_, err = d.SendPrompt(fixture.Context(t), "damaged", runtime.Input{Content: []events.ContentBlock{events.Text("rejected")}})
+	_, err = damaged.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("rejected")}})
 	require.Error(t, err)
-	first, err := d.Cancel(fixture.Context(t), "healthy")
+	first, err := healthy.Cancel(fixture.Context(t))
 	require.NoError(t, err)
-	second, err := d.Cancel(fixture.Context(t), "healthy")
+	second, err := healthy.Cancel(fixture.Context(t))
 	require.NoError(t, err, "same-work control must not be dispatched twice")
 	require.Equal(t, first, second)
 }
@@ -146,17 +146,18 @@ func TestTicket04DriverCloseWaitsForEventRouting(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		t.Run(kind, func(t *testing.T) {
 			bin := mock
-			var factory runtime.Factory = codex.Factory{RecoveryDir: t.TempDir()}
+			var factory runtime.CoreFactory = codex.Factory{}
 			if kind == "claude" {
 				bin = claudeMock
-				factory = claude.Factory{RecoveryDir: t.TempDir()}
+				factory = claude.Factory{}
 			}
 			path, work := fixture.NativeScenario(t, kind, "ticket04-close-drain")
-			d, err := factory.New("test", runtime.Config{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled})
+			d, err := factory.New("test", runtime.Config{"launch": map[string]any{"executable": bin, "scenario": path, "contextSampling": runtime.ContextSamplingDisabled}})
 			require.NoError(t, err)
-			stream, err := d.Events()
+			session := d.NewSession(runtime.Address{Namespace: "default", SessionName: "close"})
+			stream := session.Events()
 			require.NoError(t, err)
-			var opened runtime.DriverSession
+			var opened runtime.SessionInfo
 			drain := func() func() {
 				readCtx, stop := context.WithCancel(context.Background())
 				drained := make(chan struct{})
@@ -177,7 +178,7 @@ func TestTicket04DriverCloseWaitsForEventRouting(t *testing.T) {
 				stop := drain()
 				if opened.SessionID != "" {
 					cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-					if closeErr := d.CloseSession(cleanup, opened.SessionID); closeErr != nil {
+					if closeErr := session.Close(cleanup); closeErr != nil {
 						t.Errorf("close owned %s session: %v", kind, closeErr)
 					}
 					cancel()
@@ -191,22 +192,22 @@ func TestTicket04DriverCloseWaitsForEventRouting(t *testing.T) {
 			})
 			_, err = d.Start(fixture.Context(t))
 			require.NoError(t, err)
-			opened, err = d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "close"}, runtime.SessionSpec{Cwd: work})
+			opened, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 			require.NoError(t, err)
 
-			_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+			_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 			require.NoError(t, err)
 			_, err = stream.Next(fixture.Context(t))
 			require.NoError(t, err, "one admitted event is now awaiting its Next acknowledgement")
 
 			closeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
-			err = d.CloseSession(closeCtx, opened.SessionID)
+			err = session.Close(closeCtx)
 			require.ErrorIs(t, err, context.DeadlineExceeded, "close must not pass the EventPipe routing watermark")
 
 			stop := drain()
 			defer stop()
-			require.NoError(t, d.CloseSession(fixture.Context(t), opened.SessionID))
+			require.NoError(t, session.Close(fixture.Context(t)))
 			require.NoError(t, d.Stop(fixture.Context(t)))
 		})
 	}
@@ -216,17 +217,18 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 	path, work := fixture.NativeScenario(t, "codex", "native-unknown")
 	tracer := sdktrace.NewTracerProvider()
 	t.Cleanup(func() { require.NoError(t, tracer.Shutdown(context.Background())) })
-	d, err := (codex.Factory{RecoveryDir: t.TempDir(), TracerProvider: tracer}).New("test", runtime.Config{"executable": mock, "scenario": path})
+	d, err := (codex.Factory{TracerProvider: tracer}).New("test", runtime.Config{"launch": map[string]any{"executable": mock, "scenario": path}})
 	require.NoError(t, err)
-	stream, err := d.Events()
+	session := d.NewSession(runtime.Address{Namespace: "default", SessionName: "unsupported-item"})
+	stream := session.Events()
 	require.NoError(t, err)
 	readCtx, stopRead := context.WithCancel(context.Background())
 	readDone := make(chan struct{})
-	var opened runtime.DriverSession
+	var opened runtime.SessionInfo
 	t.Cleanup(func() {
 		if opened.SessionID != "" {
 			cleanup, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			if closeErr := d.CloseSession(cleanup, opened.SessionID); closeErr != nil {
+			if closeErr := session.Close(cleanup); closeErr != nil {
 				t.Errorf("close owned Codex session: %v", closeErr)
 			}
 			cancel()
@@ -264,10 +266,10 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 	}()
 	_, err = d.Start(fixture.Context(t))
 	require.NoError(t, err)
-	opened, err = d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "unsupported-item"}, runtime.SessionSpec{Cwd: work})
+	opened, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 	require.NoError(t, err)
 
-	_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+	_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	select {
 	case native := <-fallback:
@@ -277,15 +279,14 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 	}
 	select {
 	case <-completed:
-	case <-opened.Observation.Done():
-		t.Fatalf("observation ended before the Turn completed: %v", opened.Observation.Err())
+
 	case <-fixture.Context(t).Done():
 		t.Fatal("Turn completion was not surfaced")
 	}
 
 	closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	require.NoError(t, d.CloseSession(closeCtx, opened.SessionID))
+	require.NoError(t, session.Close(closeCtx))
 	require.NoError(t, d.Stop(closeCtx), "a settled session must not block provider stop")
 }
 
@@ -293,10 +294,12 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 	for _, kind := range []string{"codex", "claude"} {
 		for _, control := range []string{"acknowledged", "unknown", "rejected", "write-failure"} {
 			t.Run(kind+"/"+control, func(t *testing.T) {
-				d, stream, _ := lifecycleDriver(t, kind, control)
+				d, _ := lifecycleCore(t, kind, control)
+				session := d.NewSession(runtime.Address{Namespace: "default", SessionName: "healthy"})
+				stream := session.Events()
 				work, err := filepath.EvalSymlinks(t.TempDir())
 				require.NoError(t, err)
-				opened, err := d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "healthy"}, runtime.SessionSpec{Cwd: work})
+				_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 				require.NoError(t, err)
 				if kind == "claude" {
 					readyCtx := fixture.Context(t)
@@ -308,15 +311,16 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 						}
 					}
 				}
-				submitted, err := d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
+				submitted, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 				require.NoError(t, err)
 				require.NotEmpty(t, submitted.Submission)
 				require.Equal(t, runtime.Bool(true), submitted.Acceptance.Sent)
 				// Known non-dispatch must allow an explicit, fresh attempt.
 				canceled, stop := context.WithCancel(context.Background())
 				stop()
-				_, err = d.Cancel(canceled, opened.SessionID)
+				unsent, err := session.Cancel(canceled)
 				require.ErrorContains(t, err, "not_sent")
+				require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, unsent.Acceptance)
 				if control == "write-failure" {
 					for {
 						e, err := stream.Next(fixture.Context(t))
@@ -333,7 +337,7 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					err     error
 				}
 				done := make(chan result, 1)
-				go func() { r, e := d.Cancel(cancelCtx, opened.SessionID); done <- result{r, e} }()
+				go func() { r, e := session.Cancel(cancelCtx); done <- result{r, e} }()
 				if control == "unknown" {
 					for {
 						e, err := stream.Next(fixture.Context(t))
@@ -350,25 +354,29 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				case <-fixture.Context(t).Done():
 					t.Fatal("cancel did not settle")
 				}
-				second, secondErr := d.Cancel(fixture.Context(t), opened.SessionID)
+				second, secondErr := session.Cancel(fixture.Context(t))
+				require.Equal(t, first.receipt, second, "repeated cancel error %v", secondErr)
 				switch control {
 				case "acknowledged":
 					require.NoError(t, first.err)
 					require.NoError(t, secondErr)
 					require.Equal(t, "controlAcknowledged", first.receipt.Result)
-					require.Equal(t, first.receipt, second)
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, first.receipt.Acceptance)
 				case "unknown":
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true)}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "outcome_unknown")
 					require.ErrorIs(t, first.err, context.Canceled)
 					require.Equal(t, first.err, secondErr, "unknown controls must never be replayed")
 				case "rejected":
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "native_rejected")
 					require.Equal(t, first.err, secondErr)
 				case "write-failure":
+					require.Equal(t, runtime.Acceptance{}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "outcome_unknown")
 					require.Equal(t, first.err, secondErr, "failed writes must not be replayed")
 				}
-				receipt, err := d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("steer current work")}})
+				receipt, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("steer current work")}})
 				if control == "write-failure" {
 					require.Error(t, err)
 				} else {
@@ -378,19 +386,29 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 						expected = agent.InputAppliedBestEffort
 					}
 					require.Equal(t, expected, receipt.Result)
+					if kind == "claude" {
+						require.NotEmpty(t, submitted.WorkID)
+						require.Equal(t, submitted.WorkID, receipt.WorkID)
+						require.Equal(t, submitted.WorkID, first.receipt.Target)
+						again, retryErr := session.Cancel(fixture.Context(t))
+						require.Equal(t, first.receipt, again)
+						require.Equal(t, first.err, retryErr)
+					}
 				}
 			})
 		}
 	}
 }
 
-func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
-	d, stream, pidFile := lifecycleDriver(t, "claude", "eof")
+func TestTicket04ClaudeWaitReportsFailureWithBackloggedEOF(t *testing.T) {
+	d, pidFile := lifecycleCore(t, "claude", "eof")
+	session := d.NewSession(runtime.Address{Namespace: "default", SessionName: "healthy"})
+	stream := session.Events()
 	work, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
-	opened, err := d.OpenSession(fixture.Context(t), runtime.Address{Namespace: "default", SessionName: "healthy"}, runtime.SessionSpec{Cwd: work})
+	_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 	require.NoError(t, err)
-	_, err = d.SendPrompt(fixture.Context(t), opened.SessionID, runtime.Input{Content: []events.ContentBlock{events.Text("finish then EOF")}})
+	_, err = session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("finish then EOF")}})
 	require.NoError(t, err)
 	for {
 		e, err := stream.Next(fixture.Context(t))
@@ -411,10 +429,9 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	}
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	err = d.CloseSession(canceled, opened.SessionID)
-	var operation *runtime.OperationError
-	require.ErrorAs(t, err, &operation, "caller cancellation must not replace the SDK close result")
-	require.Contains(t, []string{"close_failed", "close_outcome_unknown"}, operation.Reason)
+	require.Error(t, session.Wait(deadline))
+	err = session.Close(canceled)
+	require.ErrorIs(t, err, context.Canceled)
 
 	require.NotErrorIs(t, err, runtime.ErrResourcesReleased)
 	require.Error(t, d.Stop(fixture.Context(t)), "backlogged events still belong to this runtime")
@@ -424,13 +441,18 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	stopped := make(chan error, 1)
 	closed := make(chan error, 1)
 	go func() {
-		closed <- d.CloseSession(drain, opened.SessionID)
+		closed <- session.Close(drain)
 		stopped <- d.Stop(drain)
 	}()
 	count := 0
 	for {
 		e, nextErr := stream.Next(drain)
-		if errors.Is(nextErr, io.EOF) {
+		if nextErr != nil {
+			var observation *runtime.ObservationError
+			require.ErrorAs(t, nextErr, &observation)
+			var operation *runtime.OperationError
+			require.ErrorAs(t, nextErr, &operation)
+			require.Equal(t, "session_terminated", operation.Reason)
 			break
 		}
 		require.NoError(t, nextErr)
@@ -440,6 +462,6 @@ func TestTicket04ClaudeCloseReturnsSDKFailureWithBackloggedEOF(t *testing.T) {
 	}
 	require.Equal(t, 160, count, "SDK close must not discard admitted facts")
 
-	require.ErrorIs(t, <-closed, runtime.ErrResourcesReleased)
+	require.NoError(t, <-closed)
 	require.NoError(t, <-stopped)
 }

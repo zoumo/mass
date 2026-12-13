@@ -32,12 +32,11 @@ import (
 )
 
 type ticket07Setup struct {
-	path, config       string
-	env                map[string]string
-	history            func(service.EventStore) service.EventStore
-	factory            func(runtime.Factory) runtime.Factory
-	allowShutdownError bool
-	fileStoreDir       string
+	path, config string
+	env          map[string]string
+	history      func(service.EventStore) service.EventStore
+	factory      func(runtime.CoreFactory) runtime.CoreFactory
+	fileStoreDir string
 }
 
 func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...func(*ticket07Setup)) (*service.Service, string, string, string) {
@@ -83,15 +82,15 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 	if setup.history != nil {
 		history = setup.history(history)
 	}
-	var factory runtime.Factory = claude.Factory{RecoveryDir: t.TempDir()}
+	var factory runtime.CoreFactory = claude.Factory{}
 	if setup.factory != nil {
 		factory = setup.factory(factory)
 	}
 	svc := service.NewWithOptions(
-		meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": factory}),
+		meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": factory}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(setup.env)}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -103,10 +102,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 		h.Shutdown()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		err := svc.Shutdown(c)
-		if !setup.allowShutdownError {
-			require.NoError(t, err)
-		}
+		require.NoError(t, svc.Shutdown(c))
 	})
 	return svc, server.URL, cwd, evidence
 }
@@ -132,8 +128,8 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 	var tail store.HistoryPage
 	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{After: page.Next}, &tail))
 	require.Len(t, tail.Events, 1)
-	require.Equal(t, "last:0", tail.Events[0].ItemID)
 	require.Equal(t, "last", tail.Events[0].Replay.NativeRecordID)
+	require.NotEqual(t, page.Events[0].ItemID, tail.Events[0].ItemID)
 	observer, err := c.Subscribe(fixture.Context(t), ref)
 	require.NoError(t, err)
 	defer observer.Close()
@@ -209,7 +205,8 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	require.Equal(t, "2026-10-01T01:02:03Z", page.Events[0].Time.Format(time.RFC3339))
 	require.Equal(t, "native_record", page.Events[0].Meta["timeSource"])
 	require.Equal(t, []string{"user.message", "agent.thinking", "agent.message", "agent.tool_call", "agent.message", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_call", "agent.tool_result", "agent.tool_result", "agent.tool_result", "agent.tool_result"}, eventKinds(page.Events))
-	require.Equal(t, []string{"first:0", "last:0", "last:1", "absent", "last:3", "null", "empty", "truncated", "no-result", "absent", "null", "empty", "truncated"}, eventItems(page.Events))
+	require.NotEqual(t, page.Events[1].ItemID, page.Events[4].ItemID)
+	require.Equal(t, page.Events[3].ItemID, page.Events[9].ItemID)
 	for _, event := range page.Events[1:9] {
 		require.Equal(t, "last", event.Replay.NativeRecordID)
 	}
@@ -220,7 +217,7 @@ func TestTicket07ClaudeOrderedFiveKindsAndOutputPresence(t *testing.T) {
 	for _, e := range page.Events {
 		require.NotEmpty(t, e.Meta["nativeRaw"])
 		if p, ok := e.Payload().(events.ToolResult); ok {
-			results[p.ID] = p
+			results[p.ToolCallID] = p
 		}
 	}
 	require.Nil(t, results["absent"].RawOutput)
@@ -332,7 +329,13 @@ func TestClaudeHistoryFallsBackToRecordAndContentOrdinalWithoutBlockCoordinate(t
 	_, url, cwd, _ := ticket07HTTP(t, "", rows)
 	page := ticket07History(t, url, cwd)
 
-	require.Equal(t, []string{"user-record:0", "user-record:1", "assistant-record:1", "assistant-record:2"}, eventItems(page.Events))
+	require.Len(t, page.Events, 4)
+	seen := map[string]bool{}
+	for _, item := range eventItems(page.Events) {
+		require.NotEmpty(t, item)
+		require.False(t, seen[item])
+		seen[item] = true
+	}
 	for _, event := range page.Events[:2] {
 		require.Equal(t, "user-record", event.Replay.NativeRecordID)
 		require.Empty(t, event.Replay.NativeParentID)
@@ -354,8 +357,12 @@ func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
 
 	require.False(t, status.Status.HistoryLoad.DeliveryCompleted)
 	c := fixture.NewRPCClient(t, url, "")
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+	require.Eventually(t, func() bool {
+		return c.GetSession(fixture.Context(t), ref, &status) == nil && status.Status.HistoryLoad.CleanupCompleted
+	}, 5*time.Second, time.Millisecond)
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	for _, event := range page.Events {
 		require.NotEqual(t, "agent.message", event.Type())
 	}
@@ -542,8 +549,11 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 				require.Len(t, page.Events, 1)
 				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 			} else {
+				require.Empty(t, r.Status.HistoryLoad.LastCommittedEventID)
 				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
 				require.Empty(t, page.Events)
+				require.Nil(t, page.SyncedEventID)
+				require.Empty(t, page.Next)
 			}
 			var input runtime.InputReceipt
 			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}, &input))
@@ -610,8 +620,6 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	require.Equal(t, page.Events, persisted.Events)
 }
 
-// Public Driver/Stream decorators control observation timing without consuming a
-// second stream or changing any event/source. Files are owned synthetic input.
 type ticket07Gate struct {
 	entered, release chan struct{}
 	once             sync.Once
@@ -628,37 +636,55 @@ func (g *ticket07Gate) wait(ctx context.Context) error {
 }
 
 type ticket07Factory struct {
-	runtime.Factory
-	streamGate *ticket07Gate
-	finished   chan error
+	runtime.CoreFactory
+	streamGate  *ticket07Gate
+	cleanupGate *ticket07Gate
+	finished    chan error
 }
 
-func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
-	d, err := f.Factory.New(name, c)
+func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Core, error) {
+	d, err := f.CoreFactory.New(name, c)
 	if err != nil {
 		return nil, err
 	}
-	return &ticket07Driver{Driver: d, gate: f.streamGate, finished: f.finished}, nil
+	return &ticket07Core{Core: d, gate: f.streamGate, cleanupGate: f.cleanupGate, finished: f.finished}, nil
 }
 
-type ticket07Driver struct {
-	runtime.Driver
-	gate     *ticket07Gate
-	finished chan error
+type ticket07Core struct {
+	runtime.Core
+	gate        *ticket07Gate
+	cleanupGate *ticket07Gate
+	finished    chan error
 }
 
-func (d *ticket07Driver) Events() (events.Stream, error) {
-	s, err := d.Driver.Events()
-	if err != nil {
-		return nil, err
-	}
-	return &ticket07Stream{Stream: s, gate: d.gate}, nil
+func (d *ticket07Core) NewSession(address runtime.Address) runtime.Session {
+	return &ticket07Session{d.Core.NewSession(address), d}
 }
 
-func (d *ticket07Driver) LoadSession(ctx context.Context, id string, a runtime.Address, spec runtime.SessionSpec, load string) error {
-	err := d.Driver.LoadSession(ctx, id, a, spec, load)
+type ticket07Session struct {
+	runtime.Session
+	owner *ticket07Core
+}
+
+func (session *ticket07Session) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return &ticket07Stream{Stream: stream, gate: d.gate}
+}
+
+func (session *ticket07Session) Open(ctx context.Context, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	d := session.owner
+	info, err := session.Session.Open(ctx, request)
 	if d.finished != nil {
 		d.finished <- err
+	}
+	return info, err
+}
+
+func (session *ticket07Session) CancelHistoryLoad(ctx context.Context) error {
+	err := session.Session.CancelHistoryLoad(ctx)
+	if err == nil && session.owner.cleanupGate != nil {
+		return session.owner.cleanupGate.wait(ctx)
 	}
 	return err
 }
@@ -712,7 +738,9 @@ func TestTicket07ClaudeCrossReadDriftOrPageCancellation(t *testing.T) {
 			var path string
 			_, url, cwd, _ := ticket07HTTP(t, "", ticket07Many(80), func(s *ticket07Setup) {
 				path = s.path
-				s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, streamGate: gate} }
+				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+					return ticket07Factory{CoreFactory: f, streamGate: gate}
+				}
 			})
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
@@ -773,7 +801,9 @@ func TestTicket07ClaudeNativeCompletedBeforeLocalDrainRemainsCancelable(t *testi
 		s.history = func(h service.EventStore) service.EventStore {
 			return &ticket07AppendGate{EventStore: h, gate: gate}
 		}
-		s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, finished: finished} }
+		s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+			return ticket07Factory{CoreFactory: f, finished: finished}
+		}
 	})
 	var once sync.Once
 	release := func() { once.Do(func() { close(gate.release) }) }
@@ -810,12 +840,16 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 	for _, mode := range []string{"startup", "init"} {
 		t.Run(mode, func(t *testing.T) {
 			gate := t.TempDir()
+			cleanup := ticket07NewGate(t)
 			finished := make(chan error, 1)
 			_, url, cwd, evidence := ticket07HTTP(t, mode, fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				s.env["LOAD_GATE"] = gate
-				s.allowShutdownError = mode == "startup"
-				s.factory = func(f runtime.Factory) runtime.Factory { return ticket07Factory{Factory: f, finished: finished} }
+				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
+					return ticket07Factory{CoreFactory: f, finished: finished, cleanupGate: cleanup}
+				}
 			})
+			release := sync.OnceFunc(func() { close(cleanup.release) })
+			t.Cleanup(release)
 			a, ref := ticket07Load(t, url, cwd)
 			require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(gate, "ready")); return err == nil }, 5*time.Second, time.Millisecond)
 			c := fixture.NewRPCClient(t, url, "")
@@ -823,25 +857,27 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
 			select {
 			case err := <-finished:
-				require.Error(t, err)
+				require.ErrorIs(t, err, runtime.ErrResourcesReleased)
 			case <-fixture.Context(t).Done():
 				t.Fatal("cancel did not settle original startup read")
 			}
+			ticket07Entered(t, cleanup)
 			r := ticket07Status(t, url, ref, "canceled")
+			require.False(t, r.Status.HistoryLoad.CleanupCompleted, "Service still awaits the cleanup acknowledgement")
 			require.False(t, r.Status.HistoryLoad.NativeVerified)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.Eventually(t, func() bool {
 				b, err := os.ReadFile(evidence)
 				return err == nil && strings.Contains(string(b), `"released"`)
 			}, 5*time.Second, time.Millisecond)
-			if mode == "init" {
-				require.Eventually(t, func() bool {
-					return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
-				}, 5*time.Second, time.Millisecond)
-			} else {
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &r))
-				require.False(t, r.Status.HistoryLoad.CleanupCompleted, "an Open error supplies no owned Session handle/release proof; retain original responsibility")
-			}
+			release()
+			require.Eventually(t, func() bool {
+				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted
+			}, 5*time.Second, time.Millisecond)
+			require.Equal(t, a.LoadID, r.Status.HistoryLoad.LoadID)
+			require.Equal(t, "canceled", r.Status.HistoryLoad.Phase)
+			require.False(t, r.Status.HistoryLoad.NativeVerified)
+			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			var receipt runtime.InputReceipt
 			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}, &receipt))
 		})

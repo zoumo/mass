@@ -45,10 +45,10 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	pidPath := filepath.Join(t.TempDir(), "codex")
 	require.NoError(t, rpc.CreateRuntime(ctx, resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{
 			"executable": peer,
 			"env":        testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidPath, "PEER_CONTROL": "external-resume"}),
-		}},
+		}}},
 	}, nil))
 	f, _ := corefixture.EventFixture(t, fixture.RPCEndpoint(server.URL))
 	f.Executable = coreBinary

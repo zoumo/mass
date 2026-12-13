@@ -6,6 +6,7 @@ export type SessionEvent = {
   type: string
   time: string
   itemId?: string
+  work?: { id?: string; child?: boolean }
   replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
   payload: Record<string, unknown>
 }
@@ -62,35 +63,195 @@ export const list = (value: unknown) => Array.isArray(value) ? value.map(record)
 const persistentTypes = new Set(['user.message', 'agent.message', 'agent.thinking', 'agent.tool_call', 'agent.tool_result'])
 export const isPersistentEvent = (event: SessionEvent) => persistentTypes.has(event.type)
 
+export function recordKey(event: SessionEvent) {
+  return isPersistentEvent(event) && event.itemId
+    ? JSON.stringify([event.sessionId, event.type, event.itemId])
+    : event.eventId
+}
+
 export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
-  return [...new Map([...history, ...live].map(event => [event.eventId, event])).values()]
+  const deliveries = new Set<string>()
+  const rows = new Map<string, SessionEvent>()
+  for (const event of [...history, ...live]) {
+    if (deliveries.has(event.eventId)) continue
+    deliveries.add(event.eventId)
+    rows.set(recordKey(event), event)
+  }
+  return [...rows.values()]
 }
 
-export function conversationEventKey(event: SessionEvent) {
-  const family = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
-  const item = family === 'tool' ? text(event.payload.id) : event.itemId || text(event.payload.messageId)
-  return item ? JSON.stringify([family, item]) : event.eventId
+function liveCorrelations() {
+  return { calls: new Map<string, string>(), chunks: new Map<string, SessionEvent[]>() }
 }
 
-export function conversationRows(events: SessionEvent[]) {
-  const rows: SessionEvent[][] = []
-  const groups = new Map<string, SessionEvent[]>()
-  for (const event of events) {
-    const key = conversationEventKey(event)
-    const group = groups.get(key)
-    if (group) group.push(event)
-    else {
-      const row = [event]
-      groups.set(key, row)
-      rows.push(row)
+export class SessionHistory {
+  private rows = new Map<string, SessionEvent>()
+  private pending = new Map<string, SessionEvent>()
+  private deliveries = new Map<string, 'page' | 'live'>()
+  private work = liveCorrelations()
+  private turn = liveCorrelations()
+  private previews: SessionEvent[] = []
+  private pendingPreviews = new WeakMap<SessionEvent, { announced?: boolean; candidate?: string }>()
+  readonly targets = new WeakMap<SessionEvent, string>()
+
+  reconnect() {
+    this.pending.clear()
+    this.work = liveCorrelations()
+    this.turn = liveCorrelations()
+    this.previews = []
+  }
+
+  preview(event: SessionEvent) {
+    this.previews = [...this.previews.slice(-49), event]
+    if (correlationKey(event)) this.pendingPreviews.set(event, {})
+    return this.previews
+  }
+
+  historyChanged(event?: SessionEvent) {
+    const correlation = event && correlationKey(event)
+    for (const preview of this.previews) {
+      const pending = this.pendingPreviews.get(preview)
+      if (!pending) continue
+      if (!event) {
+        pending.announced = true
+      } else if (event.type === 'user.message' && !preview.work?.id) {
+        this.targets.set(preview, JSON.stringify([event.eventId, correlationKey(preview)]))
+        this.pendingPreviews.delete(preview)
+      } else if (correlation && correlationKey(preview) === correlation) {
+        this.targets.set(preview, recordKey(event))
+        this.pendingPreviews.delete(preview)
+      }
     }
+    return [...this.previews]
+  }
+
+  hasPendingPreviewMatch() {
+    return this.previews.some(preview => {
+      const pending = this.pendingPreviews.get(preview)
+      return pending?.announced && pending.candidate
+    })
+  }
+
+  chunk(event: SessionEvent) {
+    const key = correlationKey(event)
+    if (!key) return
+    const scope = event.work?.id ? this.work : this.turn
+    const call = scope.calls.get(key)
+    if (call) this.targets.set(event, call)
+    else {
+      const chunks = scope.chunks.get(key) ?? []
+      chunks.push(event)
+      scope.chunks.set(key, chunks)
+    }
+  }
+
+  receive(event: SessionEvent) {
+    const delivery = this.deliveries.get(event.eventId)
+    if (delivery === 'live') return
+    this.deliveries.set(event.eventId, 'live')
+    const key = recordKey(event)
+    if (event.type === 'user.message') {
+      for (const [correlation, chunks] of this.turn.chunks) {
+        const target = JSON.stringify([event.eventId, correlation])
+        for (const chunk of chunks) this.targets.set(chunk, target)
+      }
+      this.turn = liveCorrelations()
+    }
+    const correlation = correlationKey(event)
+    if (correlation) {
+      const scope = event.work?.id ? this.work : this.turn
+      for (const chunk of scope.chunks.get(correlation) ?? []) this.targets.set(chunk, key)
+      scope.chunks.delete(correlation)
+      if (event.type === 'agent.tool_call') scope.calls.set(correlation, key)
+      if (event.type === 'agent.tool_result') scope.calls.delete(correlation)
+    }
+    if (delivery === 'page') return [...this.rows.values()]
+    if (!this.rows.has(key)) {
+      this.pending.set(key, event)
+      return
+    }
+    this.rows.set(key, event)
+    return [...this.rows.values()]
+  }
+
+  page(events: SessionEvent[], prepend = false) {
+    const rows = prepend ? new Map<string, SessionEvent>() : this.rows
+    for (const event of events) {
+      const key = recordKey(event)
+      if (this.rows.has(key) && (prepend || this.deliveries.has(event.eventId))) continue
+      const selected = this.pending.get(key) ?? event
+      if (!prepend && this.previews.length) {
+        const correlation = correlationKey(selected)
+        for (const preview of this.previews) {
+          const pending = this.pendingPreviews.get(preview)
+          if (pending && correlation && correlationKey(preview) === correlation) pending.candidate = key
+        }
+      }
+      if (!this.deliveries.has(selected.eventId)) this.deliveries.set(selected.eventId, 'page')
+      rows.set(key, selected)
+      this.pending.delete(key)
+    }
+    if (!prepend) {
+      for (const preview of this.previews) {
+        const pending = this.pendingPreviews.get(preview)
+        if (!pending?.announced || !pending.candidate) continue
+        this.targets.set(preview, pending.candidate)
+        this.pendingPreviews.delete(preview)
+      }
+    }
+    if (prepend) this.rows = new Map([...rows, ...this.rows])
+    return [...this.rows.values()]
+  }
+}
+
+function correlationKey(event: SessionEvent) {
+  const kind = event.type.startsWith('agent.tool_') ? 'tool' : event.type.replace(/_chunk$/, '')
+  const id = kind === 'tool' ? text(event.payload.toolCallId)
+    : kind === 'agent.message' || kind === 'agent.thinking' ? text(event.payload.messageId) : ''
+  return id ? JSON.stringify([event.sessionId, kind, id, event.work?.id, !!event.work?.child]) : undefined
+}
+
+function rowCorrelations() {
+  return { groups: new Map<string, SessionEvent[]>(), calls: new Map<string, SessionEvent[]>() }
+}
+
+export function conversationRows(events: SessionEvent[], targets?: WeakMap<SessionEvent, string>) {
+  const rows: SessionEvent[][] = []
+  const work = rowCorrelations()
+  let turn = rowCorrelations()
+  const records = new Map<string, SessionEvent[]>()
+  for (const event of events) {
+    const target = targets?.get(event)
+    const linked = target && records.get(target)
+    if (linked) {
+      linked.push(event)
+      continue
+    }
+    if (event.type === 'user.message') turn = rowCorrelations()
+    const { groups, calls } = event.work?.id ? work : turn
+    const key = target ?? correlationKey(event)
+    const callKey = key && event.itemId && JSON.stringify([key, event.itemId])
+    const result = event.type === 'agent.tool_result'
+    let group = key ? groups.get(key) : undefined
+    if (result && callKey) group = calls.get(callKey) ?? group
+    if (!group || (!event.type.endsWith('_chunk') && group.some(item => item.type === event.type))) {
+      group = []
+      rows.push(group)
+    }
+    group.push(event)
+    if (key && isPersistentEvent(event)) records.set(recordKey(event), group)
+    if (key) {
+      if (event.type === 'agent.message' || event.type === 'agent.thinking') groups.delete(key)
+      else groups.set(key, group)
+    }
+    if (callKey && event.type === 'agent.tool_call') calls.set(callKey, group)
   }
   return rows
 }
 
 type Frame = { kind: 'connected'; state: string } | { kind: 'event'; event: SessionEvent } | { kind: 'heartbeat' }
-type PreviewItem = { id: string; at: string; type: string; itemId?: string; text?: string; truncated?: boolean }
-type PreviewFrame = { kind: 'connected' | 'heartbeat' | 'history_changed' } | { kind: 'preview'; event: PreviewItem }
+type PreviewItem = { id: string; at: string; type: string; itemId?: string; messageId?: string; toolCallId?: string; workId?: string; childWork?: boolean; text?: string; truncated?: boolean }
+type PreviewFrame = { kind: 'connected' | 'heartbeat' } | { kind: 'history_changed'; event?: PreviewItem } | { kind: 'preview'; event: PreviewItem }
 type HistoryOrder = 'asc' | 'desc'
 type HistoryPage = { events: SessionEvent[]; next?: string; resumeAfter?: string }
 
@@ -194,16 +355,18 @@ export function liveSession(binding: Binding, onEvent: (event: SessionEvent) => 
 }
 
 export function readOnlySession(binding: Binding, live: boolean, onEvent: (event: SessionEvent) => void,
-  onEnd: (reason: string) => void, onHistoryChanged: () => void) {
+  onEnd: (reason: string) => void, onHistoryChanged: (event?: SessionEvent) => void) {
   const path = '/apis/core/v1/session-bindings/' + encodeURIComponent(binding.id)
   const controller = new AbortController()
   const { signal } = controller
   const project = (item: PreviewItem): SessionEvent => ({
     eventId: item.id, time: item.at, type: item.type, itemId: item.itemId,
+    work: item.workId || item.childWork ? { id: item.workId, child: item.childWork } : undefined,
     namespace: binding.namespace, sessionName: binding.name, sessionId: binding.sessionId!,
     payload: item.type === 'session.state_update' ? { state: item.text }
-      : item.type === 'agent.tool_call' ? { toolName: item.text }
-      : { content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
+      : item.type === 'agent.tool_call' ? { toolCallId: item.toolCallId, toolName: item.text }
+      : { messageId: item.messageId, toolCallId: item.toolCallId,
+        content: item.text ? [{ type: 'text', text: item.text + (item.truncated ? '\n\n（预览已截断）' : '') }] : [] },
   })
   async function request(view: 'history' | 'live', history?: URLSearchParams) {
     const query = new URLSearchParams({ view: 'workspace', sessionId: binding.sessionId!, sessionUid: binding.sessionUid! })
@@ -225,7 +388,7 @@ export function readOnlySession(binding: Binding, live: boolean, onEvent: (event
       for await (const frame of frames) {
         if (signal.aborted) return
         if (frame.kind === 'preview') onEvent(project(frame.event))
-        if (frame.kind === 'history_changed') onHistoryChanged()
+        if (frame.kind === 'history_changed') onHistoryChanged(frame.event && project(frame.event))
       }
     } catch (error) {
       if (error instanceof Error) reason = error.message

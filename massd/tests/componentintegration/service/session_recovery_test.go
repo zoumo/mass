@@ -16,7 +16,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -28,8 +28,7 @@ import (
 
 // Fault/timing fixture only. Native recovery evidence lives in vertical tests.
 type recoveryDriver struct {
-	runtime.Driver
-	pipe         *events.EventPipe
+	pipe         *runtimefixture.Outputs
 	closeEntered chan context.Context
 	closeRelease chan struct{}
 	closeErr     error
@@ -39,24 +38,24 @@ type recoveryDriver struct {
 	onResume     func() error
 	resumeSource events.Source
 	resumeID     string
-	failedResume runtime.DriverSession
+	failedResume runtime.SessionInfo
 }
 
-func (d *recoveryDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *recoveryDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *recoveryDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *recoveryDriver) OpenSession(_ context.Context, a runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.source = events.NewSource()
 	if a.SessionName == "slow" {
 		d.slowSource = d.source
 	}
 	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
-	return runtime.DriverSession{SessionID: a.SessionName, EffectiveTools: effective, Source: d.source}, nil
+	return runtime.SessionInfo{SessionID: a.SessionName, EffectiveTools: effective, Source: d.source}, nil
 }
 
-func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if d.onResume != nil {
 		if err := d.onResume(); err != nil {
 			return d.failedResume, err
@@ -70,18 +69,18 @@ func (d *recoveryDriver) ResumeSession(_ context.Context, id string, _ runtime.A
 		id = d.resumeID
 	}
 	effective := agent.EffectiveTools{Elicitation: spec.SDKOpenOptions().Tools.ElicitationEnabled()}
-	return runtime.DriverSession{SessionID: id, EffectiveTools: effective, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, EffectiveTools: effective, Source: source}, nil
 }
 
 func (*recoveryDriver) ValidateInitialInput(input runtime.Input) error {
 	return runtime.ValidateTextInput(input)
 }
 
-func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.DriverSession, error) {
-	return runtime.DriverSession{}, errors.New("unexpected initial input on create")
+func (d *recoveryDriver) OpenSessionWithInput(context.Context, runtime.Address, runtime.SessionSpec, runtime.Input) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{}, errors.New("unexpected initial input on create")
 }
 
-func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *recoveryDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	return d.ResumeSession(ctx, id, address, spec)
 }
 
@@ -110,8 +109,10 @@ func (d *recoveryDriver) Stop(context.Context) error { d.pipe.End(nil); return n
 
 type recoveryFactory struct{ d *recoveryDriver }
 
-func (f recoveryFactory) Validate(runtime.Config) error                      { return nil }
-func (f recoveryFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
+func (f recoveryFactory) Validate(runtime.Config) error { return nil }
+func (f recoveryFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
+}
 
 type recoveryHistory struct {
 	service.EventStore
@@ -180,13 +181,13 @@ func (s *RecoverySuite) SetupTest() {
 	st, err := massdtest.OpenFileStores(s.T().TempDir(), false)
 	s.Require().NoError(err)
 	s.T().Cleanup(func() { s.Require().NoError(st.Close()) })
-	s.d = &recoveryDriver{pipe: events.NewEventPipe(32), closeEntered: make(chan context.Context, 16), closeRelease: make(chan struct{})}
+	s.d = &recoveryDriver{pipe: runtimefixture.NewOutputs(32), closeEntered: make(chan context.Context, 16), closeRelease: make(chan struct{})}
 	var once sync.Once
 	s.release = func() { once.Do(func() { close(s.d.closeRelease) }) }
 	s.meta = &recoveryMeta{MetaStore: st.Meta}
 	s.history = &recoveryHistory{EventStore: st.Events, entered: make(chan struct{}), release: make(chan struct{})}
 	s.svc = service.NewWithOptions(
-		s.meta, s.history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": recoveryFactory{s.d}}),
+		s.meta, s.history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": recoveryFactory{s.d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	s.T().Cleanup(func() {
@@ -498,7 +499,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			s.Require().NoError(err)
 			s.d.onResume = func() error { return tc.result }
 			if tc.native {
-				s.d.failedResume = runtime.DriverSession{SessionID: name, Source: events.NewSource()}
+				s.d.failedResume = runtime.SessionInfo{SessionID: name, Source: events.NewSource()}
 			}
 			if tc.cleanup {
 				s.d.closeErr = errors.New("cleanup unconfirmed")
@@ -510,7 +511,7 @@ func (s *RecoverySuite) TestResumeOutcomeEvidence() {
 			}
 			result, err := s.svc.ResumeSessionWithOptions(ctx, ref, options)
 			s.d.closeErr = nil
-			s.d.failedResume = runtime.DriverSession{}
+			s.d.failedResume = runtime.SessionInfo{}
 			s.Require().Error(err)
 			public := transport.PublicError(err)
 			s.Equal(tc.code, public.Code)
@@ -574,7 +575,7 @@ func (s *RecoverySuite) TestLateReleasedEventDoesNotPoisonRuntime() {
 		s.Require().NoError(err)
 		return e
 	}
-	s.Require().NoError(s.d.pipe.Send(context.Background(), makeEvent("fast", old)))
+	s.Require().Error(s.d.pipe.Send(context.Background(), makeEvent("fast", old)))
 	s.Require().NoError(s.d.pipe.Send(context.Background(), makeEvent("slow", s.d.slowSource)))
 	c, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -662,7 +663,7 @@ func (s *RecoverySuite) TestSameSessionCloseAndResumeHaveOneController() {
 	s.NotZero(r.Status.AppliedGeneration)
 }
 
-func (s *RecoverySuite) TestLateOriginalFactsKeepIdentityWithoutGrantingRunControl() {
+func (s *RecoverySuite) TestLateOriginalFactsCannotEnterNewRun() {
 	ref := resource.SessionRef{SessionID: "fast"}
 	old := s.d.source
 	sub, err := s.svc.SubscribeEvents(ref)
@@ -679,15 +680,8 @@ func (s *RecoverySuite) TestLateOriginalFactsKeepIdentityWithoutGrantingRunContr
 	s.Require().NoError(err)
 	s.Require().NoError(s.d.pipe.Send(context.Background(), message))
 	s.Require().NoError(s.d.pipe.Send(context.Background(), update))
-	c, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	delivered, err := nextSubscription(sub, c)
-	s.Require().NoError(err)
-	s.Equal(message.EventBase, delivered.EventBase)
-	s.Equal(message.Payload(), delivered.Payload())
-	s.Equal(events.Source{}, delivered.Source())
-	_, err = nextSubscription(sub, c)
-	s.Require().NoError(err)
+	s.Require().NoError(s.d.pipe.Flush(s.T().Context()))
+	s.Empty(sub.Events())
 	saved, err := s.svc.GetSession(ref)
 	s.Require().NoError(err)
 	// Observations are Session-scoped and may lag across resume. They cannot
@@ -696,43 +690,32 @@ func (s *RecoverySuite) TestLateOriginalFactsKeepIdentityWithoutGrantingRunContr
 	s.Equal(current.Status.AppliedGeneration, saved.Status.AppliedGeneration)
 	s.Equal(current.Status.RuntimeGeneration, saved.Status.RuntimeGeneration)
 	s.Equal(current.Status.Capabilities, saved.Status.Capabilities)
-	page := fixture.AwaitHistory(s.T(), message.EventID, func(page *store.HistoryPage) error {
-		result, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
-		*page = result
-		return err
-	})
-	s.Require().Len(page.Events, 1)
-	s.Equal(message.EventID, page.Events[0].EventID)
-	s.Equal("fast", page.Events[0].SessionID)
+	page, err := s.svc.ListHistoryEvents(ref, store.HistoryQuery{})
+	s.Require().NoError(err)
+	s.Empty(page.Events)
 }
 
 func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 	ref := resource.SessionRef{SessionID: "fast"}
-	old := s.d.source
-	_, err := s.svc.CloseSession(context.Background(), ref)
+	_, err := s.svc.CloseSession(s.T().Context(), ref)
 	s.Require().NoError(err)
+	s.d.resumeSource = events.NewSource()
+	old := s.d.resumeSource
 	s.history.blocked.Store(true)
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "fast", SessionID: "fast", ItemID: "backlog", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "backlog", Content: []events.ContentBlock{events.Text("old complete fact")}}, old)
 	s.Require().NoError(err)
-	s.Require().NoError(s.d.pipe.Send(context.Background(), message))
-	select {
-	case <-s.history.entered:
-	case <-time.After(time.Second):
-		s.FailNow("history did not block")
-	}
 	state := events.Running
 	update := func(source events.Source) events.SessionEvent {
 		e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "fast", SessionID: "fast", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, source)
 		s.Require().NoError(err)
 		return e
 	}
-	for range 100 {
-		s.Require().NoError(s.d.pipe.Send(context.Background(), update(old)))
-	}
-	s.d.resumeSource = events.NewSource()
 	early := update(s.d.resumeSource)
 	entered := make(chan struct{})
 	s.d.onResume = func() error {
+		if err := s.d.pipe.Send(s.T().Context(), message); err != nil {
+			return err
+		}
 		for range 60 {
 			if err := s.d.pipe.Send(context.Background(), early); err != nil {
 				return err
@@ -747,6 +730,11 @@ func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 	case <-entered:
 	case <-time.After(time.Second):
 		s.FailNow("resume notifications not delivered")
+	}
+	select {
+	case <-s.history.entered:
+	case <-time.After(time.Second):
+		s.FailNow("history did not block")
 	}
 	s.release()
 	unrelated := make(chan error, 1)
@@ -772,13 +760,13 @@ func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 func (s *RecoverySuite) assertFailedRestoreKeepsOldFact(mode string) {
 	ref := resource.SessionRef{SessionID: "fast"}
 	old := s.d.source
-	original, err := s.svc.CloseSession(context.Background(), ref)
-	s.Require().NoError(err)
-	// A slow-Session subscriber supplies an ordered shared-stream barrier.
 	barrier, err := s.svc.SubscribeEvents(resource.SessionRef{SessionID: "slow"})
 	s.Require().NoError(err)
 	defer barrier.Close()
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "fast", SessionID: "fast", ItemID: "late-original", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "late-original", Content: []events.ContentBlock{events.Text("original accepted fact")}}, old)
+	s.Require().NoError(err)
+	s.Require().NoError(s.d.pipe.Send(s.T().Context(), message))
+	original, err := s.svc.CloseSession(s.T().Context(), ref)
 	s.Require().NoError(err)
 	state := events.Running
 	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "slow", SessionID: "slow", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, s.d.slowSource)
@@ -791,9 +779,6 @@ func (s *RecoverySuite) assertFailedRestoreKeepsOldFact(mode string) {
 		s.d.closeErr = errors.New("replacement release unknown")
 	}
 	s.d.onResume = func() error {
-		if err := s.d.pipe.Send(context.Background(), message); err != nil {
-			return err
-		}
 		if err := s.d.pipe.Send(context.Background(), update); err != nil {
 			return err
 		}
@@ -832,4 +817,17 @@ func (s *RecoverySuite) TestReplacementRestoreFailureKeepsOldFact() {
 
 func (s *RecoverySuite) TestReplacementCleanupSettlementKeepsOldFact() {
 	s.assertFailedRestoreKeepsOldFact("cleanup")
+}
+
+func (d *recoveryDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" && request.InitialInput != nil {
+		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

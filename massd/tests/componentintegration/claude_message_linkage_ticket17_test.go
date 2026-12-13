@@ -36,7 +36,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			st, err := massdtest.OpenFileStores(t.TempDir(), false)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, st.Close()) })
-			registry := runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: t.TempDir()}})
+			registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}})
 			svc := service.NewWithOptions(
 				st.Meta, st.Events, registry,
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -54,7 +54,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 			c := fixture.NewRPCClient(t, server.URL, "")
 			evidence := filepath.Join(t.TempDir(), "inputs.jsonl")
 			config := t.TempDir()
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)
@@ -104,7 +104,15 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 							if parent, ok := meta["parentToolUseId"].(string); ok && parent != "" {
 								item = parent + ":" + item
 							}
-							assert.Equal(t, item, e.ItemID)
+							require.NotEmpty(t, e.ItemID)
+							switch payload := e.Payload().(type) {
+							case events.MessageChunk:
+								assert.Equal(t, item, payload.MessageID)
+							case events.ThinkingChunk:
+								assert.Equal(t, item, payload.MessageID)
+							default:
+								assert.Equal(t, item, e.ItemID)
+							}
 							assert.NotContains(t, meta, "submission")
 							assert.NotContains(t, meta, "attribution")
 							raw, ok := meta["raw"].(map[string]any)

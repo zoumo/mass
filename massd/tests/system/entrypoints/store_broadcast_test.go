@@ -39,7 +39,7 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 	var runtimeBefore resource.Runtime
 	s.call("runtime.get", workflowParams{Name: "agent"}, &runtimeBefore)
 	spec := runtimeBefore.Spec
-	spec.Config["executable"] = probe
+	spec.Config["launch"].(map[string]any)["executable"] = probe
 	s.call("runtime.update", workflowParams{Name: "agent", Spec: &spec}, nil)
 	var before resource.Session
 	s.call("session.get", workflowParams{Session: ref}, &before)
@@ -83,7 +83,8 @@ func (s *entrypointSuite) TestMetadataRestartAndEventRebuild() {
 			var runtimeAfter resource.Runtime
 			s.call("runtime.get", workflowParams{Name: "agent"}, &runtimeAfter)
 			s.Equal(runtimeBefore, runtimeAfter)
-			s.Equal(history, s.history(ref))
+			s.Require().NotNil(history.SyncedEventID)
+			s.Equal(history, s.historyAt(ref, *history.SyncedEventID))
 			var remaining store.HistoryPage
 			s.call("session.history", workflowParams{Session: named, History: store.HistoryQuery{After: first.Next}}, &remaining)
 			s.Equal(rest, remaining, "public cursors and whole-session progress survive SQL rebuild")

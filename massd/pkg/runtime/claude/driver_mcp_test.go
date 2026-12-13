@@ -2,7 +2,6 @@ package claude
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -10,13 +9,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/mcp"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -101,7 +99,7 @@ func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 	authFile := filepath.Join(t.TempDir(), "auth.env")
 	const fileAuth = "Bearer fixture-from-file"
 	require.NoError(t, os.WriteFile(authFile, []byte("MCP_AUTH='"+fileAuth+"'\n"), 0o600))
-	driver, err := (Factory{RecoveryDir: t.TempDir()}).New("agent", runtime.Config{
+	core, err := (Factory{}).New("agent", runtime.Config{"launch": map[string]any{
 		"executable": script,
 		"env": testpeer.RuntimeEnv(map[string]string{
 			"MASS_CLAUDE_DRIVER_PEER":    "1",
@@ -111,40 +109,12 @@ func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 			"TMPDIR":                     t.TempDir(),
 			"TOKEN":                      "fixture-secret",
 		}),
-	})
+	}})
 	require.NoError(t, err)
-	stream, err := driver.Events()
-	require.NoError(t, err)
+	driver := runtimefixture.Start(t, core)
 	_, err = driver.Start(t.Context())
 	require.NoError(t, err)
-	// CloseSession flushes the event pipe during cleanup, after the test
-	// context has been canceled. Keep its consumer alive through Driver.Stop.
-	readCtx, stopRead := context.WithCancel(context.Background())
-	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		for {
-			if _, err := stream.Next(readCtx); err != nil {
-				return
-			}
-		}
-	}()
 	var sessionID string
-	t.Cleanup(func() {
-		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if sessionID != "" {
-			assert.NoError(t, driver.CloseSession(cleanup, sessionID), "close owned Claude Session")
-		}
-		assert.NoError(t, driver.Stop(cleanup), "stop owned Claude Runtime")
-		stopRead()
-		select {
-		case <-readDone:
-		case <-time.After(time.Second):
-			t.Error("owned Claude event consumer did not stop")
-		}
-	})
-
 	servers := []runtime.MCPServer{
 		{
 			Name:    "local",
@@ -170,7 +140,7 @@ func TestClaudeDriverPassesMCPConfigInNativeInitialize(t *testing.T) {
 		Tools:      &runtime.ToolOptions{RestrictLocal: runtime.Bool(true)},
 		MCPServers: &servers,
 	}
-	session, err := driver.OpenSession(t.Context(), runtime.Address{Namespace: "one", SessionName: "demo"}, spec)
+	session, err := driver.Open(t.Context(), runtime.Address{Namespace: "one", SessionName: "demo"}, runtime.OpenRequest{Spec: spec})
 	sessionID = session.SessionID
 	require.NoError(t, err)
 	require.NotEmpty(t, sessionID)

@@ -46,25 +46,24 @@ type sessionWorkOptions struct {
 
 // Admission pins the resolved identity and original run until dispatch settles.
 // Caller cancellation ends only the wait after dispatch begins.
-func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, dispatch func(context.Context, *runBinding, string) (T, error)) (T, error) {
-	var zero T
+func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef, opts sessionWorkOptions, rejected T, dispatch func(context.Context, *runBinding, *lane) (T, error)) (T, error) {
 	if err := ctx.Err(); err != nil {
-		return zero, err
+		return rejected, err
 	}
 	r, err := s.GetSession(ref)
 	if err != nil {
-		return zero, err
+		return rejected, err
 	}
 	run, l, err := s.controlWork(ctx, r, opts)
 	if err != nil {
-		return zero, err
+		return rejected, err
 	}
 	if err := ctx.Err(); err != nil {
 		// Admission paused the timer, but there is no native operation to
 		// produce the next idle observation.
 		opts.rearmIdle = true
 		s.settleWork(ctx, run, l, opts, err)
-		return zero, err
+		return rejected, err
 	}
 	type result struct {
 		value T
@@ -74,7 +73,7 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 	go func() {
 		owner, span := s.telemetry.start(context.WithoutCancel(ctx), opts.operation)
 		span.SetAttributes(providerAttribute(run.provider))
-		value, err := dispatch(owner, run, r.Status.SessionID)
+		value, err := dispatch(owner, run, l)
 		s.settleWork(owner, run, l, opts, err)
 		finishOperation(span, err, "")
 		done <- result{value, err}
@@ -88,7 +87,8 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 			return result.value, result.err
 		default:
 		}
-		return zero, &runtime.OperationError{Code: "outcome_unknown", Reason: "work_wait_abandoned", Message: "Operation remains owned by its original run; do not resend"}
+		var unknown T
+		return unknown, &runtime.OperationError{Code: "outcome_unknown", Reason: "work_wait_abandoned", Message: "Operation remains owned by its original run; do not resend"}
 	}
 }
 
@@ -135,25 +135,7 @@ func (s *Service) Inject(ctx context.Context, ref resource.SessionRef, input run
 	if err != nil {
 		return notSent, err
 	}
-	type dispatchResult struct {
-		receipt    runtime.InjectReceipt
-		dispatched bool
-	}
-	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true, rearmIdle: true}, func(owner context.Context, run *runBinding, id string) (dispatchResult, error) {
-		driver, ok := run.driver.(runtime.InjectDriver)
-		if !ok {
-			return dispatchResult{notSent, true}, runtime.UnsupportedOption("inject_unsupported", "Driver does not support context injection")
-		}
-		receipt, err := driver.Inject(owner, id, copied)
-		return dispatchResult{receipt, true}, err
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true, rearmIdle: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InjectReceipt, error) {
+		return lane.binding.Inject(owner, copied)
 	})
-	// Caller wait loss has no dispatch receipt and must retain unknown evidence.
-	var problem *runtime.OperationError
-	if !result.dispatched && errors.As(err, &problem) && problem.Code == "outcome_unknown" {
-		return runtime.InjectReceipt{}, err
-	}
-	if !result.dispatched {
-		return notSent, err
-	}
-	return result.receipt, err
 }

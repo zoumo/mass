@@ -31,10 +31,10 @@ func TestClaudeResumeSystemPromptChangesOnlyOneAttachment(t *testing.T) {
 	svc, _ := setup(t, nil)
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": bin,
 			"env":        testpeer.RuntimeEnv(map[string]string{"CLAUDE_CONFIG_DIR": config, "PEER_EVIDENCE": trace}),
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	handler, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))

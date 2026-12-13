@@ -12,6 +12,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -35,16 +36,19 @@ func (d *injectWorkDriver) Inject(ctx context.Context, _ string, _ runtime.Input
 	return d.receipt, d.err
 }
 
-type injectWorkFactory struct{ d runtime.Driver }
+type injectWorkFactory struct{ d runtimefixture.Scenario }
 
-func (injectWorkFactory) Validate(runtime.Config) error                        { return nil }
-func (f injectWorkFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.d, nil }
-func injectService(t *testing.T, d runtime.Driver, options ...service.Options) (*service.Service, resource.SessionRef) {
+func (injectWorkFactory) Validate(runtime.Config) error { return nil }
+func (f injectWorkFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.d), nil
+}
+
+func injectService(t *testing.T, d runtimefixture.Scenario, options ...service.Options) (*service.Service, resource.SessionRef) {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	registry := runtime.NewRegistry(map[string]runtime.Factory{"fixture": injectWorkFactory{d}})
+	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": injectWorkFactory{d}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, registry,
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -65,7 +69,7 @@ func injectService(t *testing.T, d runtime.Driver, options ...service.Options) (
 }
 
 func newInjectWorkDriver() *injectWorkDriver {
-	return &injectWorkDriver{WorkDriver: &fixture.WorkDriver{Pipe: events.NewEventPipe(16), Entered: make(chan context.Context, 8), Release: make(chan struct{})}}
+	return &injectWorkDriver{WorkDriver: &fixture.WorkDriver{Pipe: runtimefixture.NewOutputs(16), Entered: make(chan context.Context, 8), Release: make(chan struct{})}}
 }
 
 func TestInjectServiceEvidence(t *testing.T) {
@@ -112,7 +116,7 @@ func TestInjectServiceOptionalDriver(t *testing.T) {
 	d := newInjectWorkDriver()
 	close(d.Release)
 	// Expose only the mandatory Driver methods, hiding the optional capability.
-	svc, ref := injectService(t, struct{ runtime.Driver }{d})
+	svc, ref := injectService(t, d.WorkDriver)
 	r, err := svc.Inject(t.Context(), ref, runtime.Input{Content: []events.ContentBlock{events.Text("context")}})
 	var p *runtime.OperationError
 	require.ErrorAs(t, err, &p)

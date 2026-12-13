@@ -244,6 +244,7 @@ func claude(send func(any)) {
 		sessionID = uuid.NewString()
 	}
 	interrupts := 0
+	inputs := 0
 	scan := bufio.NewScanner(os.Stdin)
 	for scan.Scan() {
 		var v struct {
@@ -258,7 +259,14 @@ func claude(send func(any)) {
 			panic(err)
 		}
 		if v.Type == "user" {
+			inputs++
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"})
+			if os.Getenv("PEER_CONTROL") == "targets" {
+				if inputs == 3 || inputs == 5 {
+					send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
+				}
+				continue
+			}
 			send(map[string]any{"type": "stream_event", "session_id": sessionID, "event": map[string]any{"type": "message_start", "message": map[string]any{"id": "active", "role": "assistant", "content": []any{}}}})
 			if os.Getenv("PEER_CONTROL") == "write-failure" {
 				closedInput(func() {
@@ -304,6 +312,26 @@ func claude(send func(any)) {
 		}
 		if v.Request.Subtype == "interrupt" {
 			interrupts++
+			if os.Getenv("PEER_CONTROL") == "targets" {
+				expected := 1
+				if os.Getenv("PEER_CANCEL_A") == "true" {
+					if interrupts == 1 && inputs == 1 {
+						send(clipeer.StartupReply(v.Request.Subtype, v.ID))
+						continue
+					}
+					expected++
+				}
+				if interrupts != expected || inputs != 4 {
+					panic("unexpected interrupt target")
+				}
+				if err := os.WriteFile(os.Getenv("PEER_ADMITTED"), []byte("B"), 0o600); err != nil {
+					panic(err)
+				}
+				if os.Getenv("PEER_UNKNOWN") != "true" {
+					send(clipeer.StartupReply(v.Request.Subtype, v.ID))
+				}
+				continue
+			}
 			if interrupts == 1 && os.Getenv("PEER_CONTROL") == "unknown" {
 				send(map[string]any{"type": "assistant", "session_id": sessionID, "message": map[string]any{"id": "interrupt-admitted", "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "interrupt admitted; no acknowledgment", "apiBlockIndex": 0}}}})
 				continue

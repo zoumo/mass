@@ -53,12 +53,12 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	s.mu.Unlock()
 	if native.SessionID == "" {
 		if op.restoring && released {
-			return s.restoreReleasedOpening(ctx, run, op, key)
+			return s.restoreReleasedOpening(run, op, key)
 		}
 		return resource.Session{}, unknownOutcome("native_identity_unknown", "Native identity remains unknown; inspect state before further action")
 	}
 	if !released {
-		if err := run.driver.CloseSession(ctx, native.SessionID); err != nil {
+		if err := op.binding.release(ctx, false); err != nil {
 			return resource.Session{}, err
 		}
 		s.mu.Lock()
@@ -70,7 +70,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	// an existing persistent Session (on restore) remains untouched.
 	if resource.ValidateSessionID(native.SessionID) != nil || op.restoring && native.SessionID != op.requested.Status.SessionID {
 		if op.restoring {
-			return s.restoreReleasedOpening(ctx, run, op, key)
+			return s.restoreReleasedOpening(run, op, key)
 		}
 		s.mu.Lock()
 		delete(run.pending, key)
@@ -105,34 +105,29 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	l := run.lanes[native.SessionID]
 	if l == nil {
 		op.buffering = true
-		l = run.retiredSessionLane(r)
-		fresh := l == nil
-		if fresh {
-			l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
-		}
+		l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+		l.binding = op.binding
 		l.source = native.Source
-		l.nativeClosed = false
+		l.nativeClosed = true
 		l.nativeCloseErr = nil
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)
 		run.lanes[native.SessionID] = l
-		if fresh {
-			go s.process(context.WithoutCancel(ctx), run, l)
-		}
+		go s.process(context.WithoutCancel(ctx), run, l)
 	} else if l.session.Metadata.UID != r.Metadata.UID || !l.source.SameRun(native.Source) {
 		s.mu.Unlock()
 		return resource.Session{}, errors.New("original lane replaced")
 	}
 	s.mu.Unlock()
-	if err := s.flushOpening(ctx, run, l, op); err != nil {
+	if err := s.flushOpening(ctx, l, op); err != nil {
 		return resource.Session{}, err
 	}
 	if _, err = s.sessionStatus(resource.SessionRef{SessionID: native.SessionID}, func(r *resource.Session) { r.Status.State = "closing" }); err != nil {
 		return resource.Session{}, err
 	}
 	reason := ""
-	if runtime.ExitedRuntimeProcess(ctx, run.driver) != nil {
+	if runtime.ExitedRuntimeProcess(ctx, run.core) != nil {
 		reason = resource.SessionReasonOwnerReleased
 	} else if op.restoring && op.requested.Status.State == "offline" {
 		reason = op.requested.Status.Reason
@@ -146,7 +141,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	})
 }
 
-func (s *Service) restoreReleasedOpening(ctx context.Context, run *runBinding, op *opening, key string) (resource.Session, error) {
+func (s *Service) restoreReleasedOpening(run *runBinding, op *opening, key string) (resource.Session, error) {
 	r, err := s.updateSession(resource.SessionRef{SessionID: op.requested.Status.SessionID}, func(r *resource.Session) bool {
 		if r.Metadata.UID != op.requested.Metadata.UID {
 			return false
@@ -160,7 +155,7 @@ func (s *Service) restoreReleasedOpening(ctx context.Context, run *runBinding, o
 	if r.Metadata.UID != op.requested.Metadata.UID {
 		return resource.Session{}, errors.New("original restore identity changed")
 	}
-	if err := s.settleFailedRestore(ctx, run, op, key); err != nil {
+	if err := s.settleFailedRestore(run, op, key); err != nil {
 		return resource.Session{}, err
 	}
 	return r, nil
@@ -194,19 +189,15 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	key := addressKey(op.address)
 	s.mu.Lock()
 	native := op.native
-	exited := runtimeExited || run.processExited || op.processExited
+	exited := runtimeExited || run.processExited || op.processExited || op.released
 	eligible := run.pending[key] == op && op.hasFailedResumeBinding() && run.lanes[native.SessionID] == nil
 	s.mu.Unlock()
 	if !eligible {
 		return false, nil
 	}
-	if !exited {
-		observer, ok := run.driver.(runtime.SessionProcessLifecycle)
-		if !ok || !sessionExitKnown(ctx, observer, native) {
-			return false, nil
-		}
+	if !exited && !op.binding.terminal(ctx) {
+		return false, nil
 	}
-
 	s.mu.Lock()
 	op.processExited = true
 	s.mu.Unlock()
@@ -218,16 +209,17 @@ func (s *Service) adoptExitedResumeForStop(ctx context.Context, run *runBinding,
 	return err == nil, err
 }
 
-// Driver Close can wait for the shared reader to Flush facts from any Session.
-// Release Resume's admission gate if the reader pauses, so lifecycle
-// settlement can continue from the original owners and their retained facts.
-func (s *Service) tryCloseResumeBinding(ctx context.Context, run *runBinding, op *opening, native runtime.DriverSession) (bool, error) {
+func (s *Service) tryCloseResumeBinding(ctx context.Context, op *opening) (bool, error) {
+	return op.binding.terminal(ctx), s.releaseOpening(ctx, op)
+}
+
+func (s *Service) releaseOpening(ctx context.Context, op *opening) error {
 	owner, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
 	s.mu.Lock()
-	if run.blocked != nil {
+	if op.binding.blocked != nil {
 		s.mu.Unlock()
-		return false, errDeliveryCapacity
+		return errDeliveryCapacity
 	}
 	op.cancelClose = cancel
 	s.mu.Unlock()
@@ -236,7 +228,7 @@ func (s *Service) tryCloseResumeBinding(ctx context.Context, run *runBinding, op
 		op.cancelClose = nil
 		s.mu.Unlock()
 	}()
-	return runtime.CloseBoundSessionWithExit(owner, run.driver, native.SessionID, native.Source)
+	return op.binding.release(owner, false)
 }
 
 func (o *opening) hasFailedResumeBinding() bool {
@@ -245,19 +237,7 @@ func (o *opening) hasFailedResumeBinding() bool {
 		resource.ValidateSessionID(native.SessionID) == nil && native.Source.SameRun(native.Source)
 }
 
-func (run *runBinding) retiredSessionLane(r resource.Session) *lane {
-	for _, previous := range run.retired {
-		if previous.session.Status.SessionID == r.Status.SessionID && previous.session.Metadata.UID == r.Metadata.UID {
-			return previous
-		}
-	}
-	return nil
-}
-
-// Keep the admitted order for verified sources. An unrelated source cannot
-// poison a failed resume, but inconsistent routing from its own source stays
-// unresolved. A known retired source must still use its original owner's queue.
-func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
+func (o *opening) closingFacts(r resource.Session, retained *retainedDelivery) ([]events.StreamItem, error) {
 	count := len(o.events)
 	if retained != nil {
 		count++
@@ -273,12 +253,11 @@ func (o *opening) closingFacts(run *runBinding, previous *lane, r resource.Sessi
 		}
 		route := e.Route()
 		current := o.native.Source.SameRun(route.Source)
-		retired := run.retired[route.Source.WithWork("")]
 		matches := sessionRouteMatches(route, r)
 		switch {
-		case current && matches, !current && matches && retired != nil && retired == previous:
+		case current && matches:
 			facts = append(facts, e)
-		case current, !failedResume, matches && retired != nil && retired.session.Metadata.UID == r.Metadata.UID:
+		case current, !failedResume:
 			return nil, errors.New("pending event source mismatch")
 		}
 	}
@@ -292,10 +271,10 @@ func sessionRouteMatches(route events.StreamRoute, r resource.Session) bool {
 // A restoring Session keeps all arriving sources in its original bounded buffer
 // until the buffered prefix has entered the one delivery queue. Never wait for
 // queue capacity while holding the Service mutex: its consumer also needs it.
-func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op *opening) error {
+func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error {
 	for {
 		s.mu.Lock()
-		retained := run.blocked
+		retained := op.binding.blocked
 		if retained != nil && retained.opening != op {
 			retained = nil
 		}
@@ -319,7 +298,7 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 		for i, e := range batch {
 			s.mu.Lock()
 			route := e.Route()
-			valid := sessionRouteMatches(route, l.session) && (l.source.SameRun(route.Source) || run.retired[route.Source.WithWork("")] == l)
+			valid := sessionRouteMatches(route, l.session) && l.source.SameRun(route.Source)
 			var entry delivery
 			if valid {
 				entry = s.admitDeliveryLocked(l, e)
@@ -339,7 +318,7 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 				s.mu.Lock()
 				end := len(batch)
 				if retained != nil {
-					end-- // The paused fact is still held by run.blocked.
+					end-- // The paused fact is still held by op.binding.blocked.
 				}
 				op.events = append(batch[i:end], op.events...)
 				op.err = err
@@ -351,7 +330,7 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 		if retained != nil {
 			s.mu.Lock()
 			op.buffering = false
-			s.restartReaderLocked(ctx, run, retained)
+			retained.resumeLocked()
 			err := op.err
 			l.err = errors.Join(l.err, err)
 			s.mu.Unlock()
@@ -360,43 +339,21 @@ func (s *Service) flushOpening(ctx context.Context, run *runBinding, l *lane, op
 	}
 }
 
-// A failed restore does not own the retired run's already accepted facts. Return
-// those facts to its original queue before releasing the reservation. Facts from
-// an explicitly rejected identity are unpublished; an unproven source stays owned.
-func (s *Service) settleFailedRestore(ctx context.Context, run *runBinding, op *opening, key string) error {
-	for {
-		s.mu.Lock()
-		if run.pending[key] != op {
-			s.mu.Unlock()
-			return errors.New("original opening responsibility changed")
-		}
-		if err := run.admissionError(); err != nil {
-			s.mu.Unlock()
-			return err
-		}
-		if len(op.events) == 0 {
-			delete(run.pending, key)
-			s.mu.Unlock()
-			return nil
-		}
-		e := op.events[0]
-		route := e.Route()
-		original := run.retired[route.Source.WithWork("")]
-		rejected := op.native.SessionID != "" && op.native.SessionID != op.requested.Status.SessionID && op.native.Source.SameRun(route.Source) && route.SessionID == op.native.SessionID
-		if original == nil && !rejected {
-			s.mu.Unlock()
-			return &runtime.OperationError{Code: "outcome_unknown", Reason: "restore_facts_unsettled", Message: "Unpublished restore facts remain with the original operation"}
-		}
-		s.mu.Unlock()
-		if original != nil {
-			select {
-			case original.queue <- delivery{item: e}:
-			case <-ctx.Done():
-				return fmtUnknown(ctx.Err())
-			}
-		}
-		s.mu.Lock()
-		op.events = op.events[1:]
-		s.mu.Unlock()
+func (s *Service) settleFailedRestore(run *runBinding, op *opening, key string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if run.pending[key] != op {
+		return errors.New("original opening responsibility changed")
 	}
+	if err := run.admissionError(); err != nil {
+		return err
+	}
+	for _, item := range op.events {
+		route := item.Route()
+		if op.native.SessionID == "" || op.native.SessionID == op.requested.Status.SessionID || !op.native.Source.SameRun(route.Source) || route.SessionID != op.native.SessionID {
+			return unknownOutcome("restore_facts_unsettled", "Unpublished restore facts remain with the original operation")
+		}
+	}
+	delete(run.pending, key)
+	return nil
 }

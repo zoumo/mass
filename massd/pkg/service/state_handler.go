@@ -132,7 +132,7 @@ func (s *Service) currentStateSource(session resource.Session, source events.Sou
 	}
 	lane := run.lanes[session.Status.SessionID]
 	return lane != nil && lane.session.Metadata.UID == session.Metadata.UID &&
-		s.observationCurrentLocked(run, lane, runtime.DriverSession{SessionID: session.Status.SessionID, Source: source})
+		s.observationCurrentLocked(run, lane, runtime.SessionInfo{SessionID: session.Status.SessionID, Source: source})
 }
 
 func (h *stateHandler) idle() bool {

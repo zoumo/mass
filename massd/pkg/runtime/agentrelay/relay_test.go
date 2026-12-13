@@ -31,7 +31,7 @@ func TestPendingInteractionsMapsOriginalSDKEvent(t *testing.T) {
 	address := runtime.Address{Namespace: "one", SessionName: "demo"}
 	source := events.NewSource()
 	original := agent.Event{
-		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "original-item", SessionID: "original-session",
+		EventID: uuid.NewString(), Time: time.Now().UTC(), SessionID: "original-session",
 		Payload: agent.InteractionRequestedPayload{
 			Interaction: "original-ref", Request: agent.InteractionRequest{
 				Kind: agent.InteractionForm, Message: "Original question", RequestedSchema: map[string]any{"type": "object"},
@@ -433,7 +433,6 @@ func TestRelaySettlesReplayHandoff(t *testing.T) {
 			require.ErrorIs(t, relay.WaitReplay(), tc.wantErr)
 			require.ErrorIs(t, relay.Err(), tc.wantErr)
 			require.ErrorIs(t, relay.DeliveryErr(), tc.wantDeliveryErr)
-			require.ErrorIs(t, relay.ReplayDeliveryErr(), tc.wantDeliveryErr)
 			require.Equal(t, tc.wantOrder, order)
 		})
 	}
@@ -653,12 +652,7 @@ func (s *fakeSession) Interrupt(context.Context, agent.InterruptOptions) (agent.
 	return agent.InterruptReceipt{}, nil
 }
 func (s *fakeSession) Close(context.Context) error { return nil }
-func (s *fakeSession) Done() <-chan struct{} {
-	done := make(chan struct{})
-	close(done)
-	return done
-}
-func (s *fakeSession) Err() error { return nil }
+func (s *fakeSession) Wait(context.Context) error  { return nil }
 
 func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 	event := testEvent(t)

@@ -15,6 +15,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -41,7 +42,7 @@ type (
 	}
 )
 
-func (d *liveConfigDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *liveConfigDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if d.resumed != nil {
 		d.resumed <- spec
 	}
@@ -64,22 +65,24 @@ func (d *liveConfigDriver) SetSessionConfig(ctx context.Context, _ string, chang
 	}
 }
 
-type liveConfigFactory struct{ runtime.Driver }
+type liveConfigFactory struct{ runtimefixture.Scenario }
 
-func (liveConfigFactory) Validate(runtime.Config) error                        { return nil }
-func (f liveConfigFactory) New(string, runtime.Config) (runtime.Driver, error) { return f.Driver, nil }
+func (liveConfigFactory) Validate(runtime.Config) error { return nil }
+func (f liveConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.Scenario), nil
+}
 
 func newLiveConfigService(t *testing.T, optional bool, options ...service.Options) (*service.Service, *massdtest.FileStores, *liveConfigDriver, resource.SessionRef) {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
-	driver := &liveConfigDriver{closeDriver: &closeDriver{pipe: events.NewEventPipe(64)}, requests: make(chan configDispatch, 16)}
-	var selected runtime.Driver = driver
+	driver := &liveConfigDriver{closeDriver: &closeDriver{pipe: runtimefixture.NewOutputs(64)}, requests: make(chan configDispatch, 16)}
+	var selected runtimefixture.Scenario = driver
 	if !optional {
 		selected = driver.closeDriver
 	}
-	registry := runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{selected}})
+	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{selected}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, registry,
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -265,11 +268,11 @@ func TestLiveSessionConfigurationSurvivesReopenedStore(t *testing.T) {
 		st, err := massdtest.OpenFileStores(dir, false)
 		require.NoError(t, err)
 		driver := &liveConfigDriver{
-			closeDriver: &closeDriver{pipe: events.NewEventPipe(64)},
+			closeDriver: &closeDriver{pipe: runtimefixture.NewOutputs(64)},
 			requests:    make(chan configDispatch, 1),
 			resumed:     make(chan runtime.SessionSpec, 1),
 		}
-		registry := runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{driver}})
+		registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{driver}})
 		svc := service.NewWithOptions(st.Meta, st.Events, registry, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 		shutdown := sync.OnceFunc(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -370,4 +373,11 @@ func TestLiveSessionConfigurationRearmsIdle(t *testing.T) {
 	request.done <- configDispatchResult{receipt: acceptedConfig(change)}
 	require.NoError(t, <-result)
 	require.Equal(t, 1, clock.Active())
+}
+
+func (d *liveConfigDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return d.closeDriver.Open(ctx, address, request)
 }

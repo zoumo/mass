@@ -359,7 +359,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	require.NoError(t, err)
 	base := events.EventBase{
 		Namespace: "demo", SessionName: "work", SessionID: fixture.ref.SessionID,
-		EventID: uuid.NewString(), Time: time.Now().UTC(), ItemID: "approval-item",
+		EventID: uuid.NewString(), Time: time.Now().UTC(),
 		Meta: map[string]any{"fixture": "original metadata"},
 	}
 	pending, err := events.NewEvent(base, events.InteractionRequested{

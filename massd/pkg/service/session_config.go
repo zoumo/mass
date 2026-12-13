@@ -69,13 +69,8 @@ func (s *Service) SetSessionConfig(ctx context.Context, ref resource.SessionRef,
 	if err := runtime.ValidateConfigChange(change); err != nil {
 		return resource.ConfigUpdated{Receipt: notSent}, agentrelay.MapConfigError(notSent, err)
 	}
-	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.set_config", rearmIdle: true}, func(owner context.Context, run *runBinding, id string) (resource.ConfigUpdated, error) {
-		s.mu.Lock()
-		lane := run.lanes[id]
-		s.mu.Unlock()
-		if lane == nil {
-			return resource.ConfigUpdated{Receipt: notSent}, runtime.FailedPrecondition("original Session binding unavailable")
-		}
+	result, err := sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.set_config", rearmIdle: true}, resource.ConfigUpdated{}, func(owner context.Context, run *runBinding, lane *lane) (resource.ConfigUpdated, error) {
+		id := lane.session.Status.SessionID
 		lane.configMu.Lock()
 		defer lane.configMu.Unlock()
 		if !s.originalAttachment(run, lane, id) {
@@ -121,11 +116,7 @@ func (s *Service) setNativeConfig(ctx context.Context, run *runBinding, lane *la
 		Acceptance:  runtime.Acceptance{Sent: runtime.Bool(false)},
 		Persistence: runtime.ConfigPersistenceNotAttempted,
 	}
-	driver, ok := run.driver.(runtime.SessionConfigDriver)
-	if !ok {
-		return resource.ConfigUpdated{Session: session, Receipt: receipt}, runtime.UnsupportedOption("session_config_unsupported", "Driver does not support Session configuration")
-	}
-	native, err := driver.SetSessionConfig(ctx, session.Status.SessionID, change)
+	native, err := lane.binding.SetConfig(ctx, change)
 	receipt.Acceptance = native.Acceptance
 	if err != nil {
 		return resource.ConfigUpdated{Session: session, Receipt: receipt}, err
@@ -153,12 +144,7 @@ func (s *Service) setSessionTitle(ctx context.Context, run *runBinding, lane *la
 		Acceptance:  runtime.Acceptance{Sent: runtime.Bool(false)},
 		Persistence: runtime.ConfigPersistenceNotAttempted,
 	}
-	driver, ok := run.driver.(runtime.SessionTitleDriver)
-	if !ok {
-		receipt.Skipped = "unsupported"
-		return resource.ConfigUpdated{Session: session, Receipt: receipt}, nil
-	}
-	err := driver.SetSessionTitle(ctx, session.Status.SessionID, change.Value)
+	err := lane.binding.SetTitle(ctx, change.Value)
 	if err != nil {
 		switch configErrorCode(err) {
 		case "unsupported":

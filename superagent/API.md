@@ -308,7 +308,10 @@ admin token. With external MASS, Core returns `404` for `/apis/massd/*`. See
 - **Session preview**: `/history` reads up to 50 durable events (`cursor`,
   `observedAt`, `syncedEventId`); `/live` streams `application/x-ndjson`
   (`connected`, `heartbeat`, `preview`, and `history_changed` prompting a fresh
-  history read). Stored history spans binding generations, omits raw tool values,
+  history read). A `history_changed` frame carries the durable event's identity
+  without its text. Previews and notifications retain the delivery `id`, optional
+  `itemId`, work scope (`workId`, `childWork`) when available, and applicable
+  `messageId` or `toolCallId` for grouping. Stored history spans binding generations, omits raw tool values,
   Runtime config, and event metadata, and flags text previews longer than
   16 KiB. `HEAD` checks the SessionBinding without opening a `massd` connection.
 

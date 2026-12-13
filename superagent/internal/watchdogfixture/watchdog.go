@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,7 @@ func BuildSuperagent(t *testing.T) string {
 
 func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	t.Helper()
-	config, server, served := startCore(t, external)
+	config, server, served := startCore(t, external, nil)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
@@ -51,7 +52,7 @@ func StartCore(t *testing.T, external bool) (string, string, *sql.DB) {
 	return server.Endpoint(), config.AdminTokenPath(), db
 }
 
-func startCore(t *testing.T, external bool) (core.Config, *core.Server, <-chan error) {
+func startCore(t *testing.T, external bool, logger *slog.Logger) (core.Config, *core.Server, <-chan error) {
 	t.Helper()
 	dir := t.TempDir()
 	yaml := "dataDir: .\nlisten: 127.0.0.1:0\nexternalURL: http://127.0.0.1:24370\n"
@@ -60,10 +61,14 @@ func startCore(t *testing.T, external bool) (core.Config, *core.Server, <-chan e
 	}
 	config, err := core.LoadComposeConfig(filepath.Join(dir, "stack.yaml"), strings.NewReader(yaml))
 	require.NoError(t, err)
+	config.HTTPLogger = logger
 	server, err := core.StartWithContext(t.Context(), config, core.TelemetryOptions{})
 	require.NoError(t, err)
 	served := make(chan error, 1)
-	go func() { served <- server.Serve() }()
+	go func() {
+		defer close(served)
+		served <- server.Serve()
+	}()
 	return config, server, served
 }
 

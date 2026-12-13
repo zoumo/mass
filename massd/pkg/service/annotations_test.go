@@ -11,6 +11,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -73,7 +74,7 @@ func (d *metadataConfigDriver) ValidateInitialInput(input runtime.Input) error {
 	return runtime.ValidateInput(input)
 }
 
-func (d *metadataConfigDriver) OpenSessionWithInput(ctx context.Context, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *metadataConfigDriver) OpenSessionWithInput(ctx context.Context, address runtime.Address, spec runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	native, err := d.defaultsDriver.OpenSession(ctx, address, spec)
 	if err != nil {
 		return native, err
@@ -139,11 +140,11 @@ func (m *metadataStore) UpdateSession(session resource.Session) (resource.Sessio
 	return m.MetaStore.UpdateSession(session)
 }
 
-type metadataConfigFactory struct{ driver runtime.Driver }
+type metadataConfigFactory struct{ driver runtimefixture.Scenario }
 
 func (metadataConfigFactory) Validate(runtime.Config) error { return nil }
-func (f metadataConfigFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f metadataConfigFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func newConfigFixture(t *testing.T, features string) (*service.Service, *metadataConfigDriver, *metadataStore, *massdtest.FileStores) {
@@ -151,8 +152,8 @@ func newConfigFixture(t *testing.T, features string) (*service.Service, *metadat
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	meta := &metadataStore{MetaStore: stores.Meta}
-	driver := &metadataConfigDriver{defaultsDriver: &defaultsDriver{pipe: events.NewEventPipe(32)}}
-	var implementation runtime.Driver = driver.defaultsDriver
+	driver := &metadataConfigDriver{defaultsDriver: &defaultsDriver{pipe: runtimefixture.NewOutputs(32)}}
+	var implementation runtimefixture.Scenario = driver.defaultsDriver
 	switch features {
 	case "both":
 		implementation = driver
@@ -161,7 +162,7 @@ func newConfigFixture(t *testing.T, features string) (*service.Service, *metadat
 	case "config":
 		implementation = &recordingConfigDriver{defaultsDriver: driver.defaultsDriver, writer: driver}
 	}
-	svc := service.NewWithOptions(meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{
+	svc := service.NewWithOptions(meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
 		"fixture": metadataConfigFactory{driver: implementation},
 	}), service.Options{})
 	t.Cleanup(func() {
@@ -579,4 +580,11 @@ func TestSetConfigSerializesPerSessionAndRejectsOffline(t *testing.T) {
 	_, err = svc.SetSessionConfig(t.Context(), ref, runtime.ConfigChange{ID: agent.ConfigModel, Value: "offline"})
 	require.Error(t, err)
 	require.Len(t, driver.configs, 2)
+}
+
+func (d *metadataConfigDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" && request.InitialInput != nil {
+		return d.OpenSessionWithInput(ctx, address, request.Spec, *request.InitialInput)
+	}
+	return d.defaultsDriver.Open(ctx, address, request)
 }

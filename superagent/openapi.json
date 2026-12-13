@@ -304,6 +304,9 @@
       "CancelReceipt": {
         "additionalProperties": false,
         "properties": {
+          "acceptance": {
+            "$ref": "#/components/schemas/Acceptance"
+          },
           "result": {
             "type": "string"
           },
@@ -312,7 +315,7 @@
           }
         },
         "required": [
-          "result"
+          "acceptance"
         ],
         "type": "object"
       },
@@ -1038,6 +1041,9 @@
             "type": "string"
           },
           "submission": {
+            "type": "string"
+          },
+          "workId": {
             "type": "string"
           }
         },
@@ -4061,6 +4067,9 @@
           },
           "type": {
             "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkEvidence"
           }
         },
         "required": [
@@ -4099,10 +4108,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "childWork": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
           "itemId": {
+            "type": "string"
+          },
+          "messageId": {
             "type": "string"
           },
           "replayed": {
@@ -4111,10 +4126,16 @@
           "text": {
             "type": "string"
           },
+          "toolCallId": {
+            "type": "string"
+          },
           "truncated": {
             "type": "boolean"
           },
           "type": {
+            "type": "string"
+          },
+          "workId": {
             "type": "string"
           }
         },
@@ -5615,6 +5636,21 @@
           "at",
           "reason"
         ],
+        "type": "object"
+      },
+      "WorkEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "child": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "WorkObservation": {

@@ -64,7 +64,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 			var once sync.Once
 			release := func() { once.Do(func() { close(gate.release) }) }
 			defer release()
-			reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(ownedRoot, "private")}, "claude": claude.Factory{RecoveryDir: filepath.Join(ownedRoot, "private")}})
+			reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}})
 			svc := service.NewWithOptions(st.Meta, gate, reg, service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 			pidFile := filepath.Join(ownedRoot, "owned-pid")
 			expectProcesses := false
@@ -97,7 +97,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 					}
 				}
 			})
-			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}})
+			_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"PEER_PID": pidFile, "PEER_KIND": kind, "PEER_CONTROL": "overload"})}}}})
 			require.NoError(t, err)
 			_, err = svc.StartRuntime(fixture.Context(t), "agent")
 			require.NoError(t, err)

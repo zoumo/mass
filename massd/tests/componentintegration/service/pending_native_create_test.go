@@ -116,7 +116,7 @@ func TestPendingNativeCreateOwnerStop(t *testing.T) {
 				require.NoError(t, os.WriteFile(peer, fmt.Appendf(nil, "#!/bin/sh\nexec %q -test.run=^TestPendingNativeCreatePeer$ -- \"$@\"\n", binary), 0o700))
 				st, err := massdtest.OpenFileStores(filepath.Join(dir, "store"), false)
 				require.NoError(t, err)
-				reg := runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "recovery")}})
+				reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}})
 				svc := service.NewWithOptions(
 					st.Meta, st.Events, reg,
 					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -138,7 +138,7 @@ func TestPendingNativeCreateOwnerStop(t *testing.T) {
 					assert.NoError(t, svc.Shutdown(cleanup))
 					assert.NoError(t, st.Close())
 				})
-				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "pending"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer, "env": testpeer.RuntimeEnv(map[string]string{"MASS_PENDING_CREATE_PEER": dir, "MASS_PENDING_EXPLICIT": strconv.FormatBool(explicit)})}}})
+				_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "pending"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer, "env": testpeer.RuntimeEnv(map[string]string{"MASS_PENDING_CREATE_PEER": dir, "MASS_PENDING_EXPLICIT": strconv.FormatBool(explicit)})}}}})
 				require.NoError(t, err)
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()

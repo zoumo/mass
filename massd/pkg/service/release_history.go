@@ -25,7 +25,7 @@ func (b *closeBinding) currentLocked(run *runBinding, r resource.Session) bool {
 		run.lanes[r.Status.SessionID] == b.lane && b.lane.source == b.source && b.lane.nativeClosed
 }
 
-// A Driver can be waiting for Flush while the delivery lane is waiting for a
+// A Session can be waiting for Flush while the delivery lane is waiting for a
 // history retry. A second public lifecycle call can retry accepted history on
 // the in-flight owner, without taking over its native release or its locks.
 // Use the lifecycle owner context so a caller leaving cannot lose a drain handoff.
@@ -53,11 +53,6 @@ func (s *Service) retryStoppingHistory(ctx context.Context, run *runBinding, att
 			return nil
 		}
 		for _, l := range run.lanes {
-			if l.historyRetry != nil {
-				return l.historyRetry
-			}
-		}
-		for _, l := range run.retired {
 			if l.historyRetry != nil {
 				return l.historyRetry
 			}

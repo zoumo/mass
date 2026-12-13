@@ -33,13 +33,13 @@ func TestOpeningCleanupClaudeInitializeEOF(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "recovery")}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	cleanupOpeningService(t, svc, pidFile)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)
@@ -83,11 +83,11 @@ func TestOpeningCleanupRuntimeFailures(t *testing.T) {
 					}
 					require.NoError(t, os.WriteFile(peer, []byte("#!/bin/sh\n"+syntheticClaudeVersionShell()+"echo $$ > '"+pidFile+"'\nread -r request || exit 1\n"+ending), 0o700))
 				}
-				var factory runtime.Factory = claude.Factory{RecoveryDir: filepath.Join(dir, "recovery")}
+				var factory runtime.CoreFactory = claude.Factory{}
 				if kind == "codex" {
-					factory = codex.Factory{RecoveryDir: filepath.Join(dir, "recovery")}
+					factory = codex.Factory{}
 				}
-				driver, err := factory.New("agent", runtime.Config{"executable": peer})
+				driver, err := factory.New("agent", runtime.Config{"launch": map[string]any{"executable": peer}})
 				require.NoError(t, err)
 				t.Cleanup(func() { checkOpeningPeerReleased(t, pidFile) })
 				t.Cleanup(func() {
@@ -95,8 +95,7 @@ func TestOpeningCleanupRuntimeFailures(t *testing.T) {
 					defer cancel()
 					require.NoError(t, driver.Stop(cleanup))
 				})
-				stream, err := driver.Events()
-				require.NoError(t, err)
+				var stream events.Stream
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 				defer cancel()
 				if mode == "timeout" {
@@ -104,7 +103,9 @@ func TestOpeningCleanupRuntimeFailures(t *testing.T) {
 				}
 				_, failure := driver.Start(ctx)
 				if failure == nil {
-					_, failure = driver.OpenSession(ctx, runtime.Address{Namespace: "default", SessionName: "first"}, runtime.SessionSpec{Cwd: dir})
+					session := driver.NewSession(runtime.Address{Namespace: "default", SessionName: "first"})
+					stream = session.Events()
+					_, failure = session.Open(ctx, runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: dir}})
 				}
 				require.Error(t, failure)
 				if kind == "claude" {
@@ -119,8 +120,10 @@ func TestOpeningCleanupRuntimeFailures(t *testing.T) {
 				defer cleanupCancel()
 				require.NoError(t, driver.Stop(ctx))
 				require.NoError(t, driver.Stop(ctx))
-				_, err = stream.Next(ctx)
-				require.ErrorIs(t, err, io.EOF)
+				if stream != nil {
+					_, err = stream.Next(ctx)
+					require.ErrorIs(t, err, io.EOF)
+				}
 				if mode != "start-failure" {
 					text, err := os.ReadFile(pidFile)
 					require.NoError(t, err)
@@ -188,13 +191,13 @@ func TestOpeningCleanupConcurrentStopShutdown(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
 	svc := service.NewWithOptions(
-		st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: filepath.Join(dir, "recovery")}}),
+		st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	cleanupOpeningService(t, svc, pidFile)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"executable": peer}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{"executable": peer}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(ctx, "agent")
 	require.NoError(t, err)

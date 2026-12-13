@@ -134,15 +134,17 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	load.span.SetAttributes(providerAttribute(run.provider))
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
-	l := &lane{session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+	binding := &sessionBinding{Session: run.core.NewSession(address), readerDone: make(chan struct{})}
+	l := &lane{binding: binding, session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[input.SessionID] = l
 	delete(run.pending, key)
 	s.mu.Unlock()
 	go s.process(context.WithoutCancel(ctx), run, l)
+	go s.consume(loadCtx, run, binding, binding.Events())
 	go func() {
 		defer close(load.done)
-		err := run.driver.LoadSession(owner, input.SessionID, address, spec, load.id)
+		_, err := binding.Open(owner, runtime.OpenRequest{ResumeID: input.SessionID, LoadID: load.id, Spec: spec})
 		if err != nil {
 			s.failLoad(ctx, run, l, "failed", err)
 		}
@@ -249,23 +251,11 @@ func (s *Service) failLoad(ctx context.Context, run *runBinding, l *lane, phase 
 }
 
 func (s *Service) cancelBoundHistoryLoad(ctx context.Context, run *runBinding, l *lane) error {
-	id, h := l.session.Status.SessionID, l.load
-	if driver, ok := run.driver.(runtime.HistoryLoadProcessLifecycle); ok {
-		exited, err := driver.CancelHistoryLoadWithExit(ctx, id, h.id)
-		if exited {
-			s.recordLoadExit(run, l)
-		}
-		return err
+	err := l.binding.release(ctx, true)
+	if l.binding.exited(ctx) {
+		s.recordLoadExit(run, l)
 	}
-	if observer, ok := run.driver.(runtime.SessionProcessLifecycle); ok {
-		s.mu.Lock()
-		source := h.source
-		s.mu.Unlock()
-		if source.SameRun(source) && sessionExitKnown(ctx, observer, runtime.DriverSession{SessionID: id, Source: source}) {
-			s.recordLoadExit(run, l)
-		}
-	}
-	return run.driver.CancelHistoryLoad(ctx, id, h.id)
+	return err
 }
 
 func (s *Service) recordLoadExit(run *runBinding, l *lane) {
@@ -320,8 +310,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 		return
 	}
 	h.mu.Lock()
-	completed := false
-	var observation runtime.SessionObservation
 	err := p.Validate()
 	if err == nil && (p.LoadID != h.id || h.nativeTerminal) {
 		err = runtime.FailedPrecondition("history marker order or load identity mismatch")
@@ -358,10 +346,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 				if err = s.flushHistory(p.SessionID); err != nil {
 					break
 				}
-				observation, err = loadSessionObservation(run.driver, p.SessionID)
-				if err != nil {
-					break
-				}
 				h.status.Phase = "completed"
 				h.status.DeliveryCompleted = true
 			}
@@ -377,7 +361,6 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 			if h.status.Phase == "completed" {
 				if err == nil {
 					h.complete.Store(true)
-					completed = true
 				} else {
 					h.status.DeliveryCompleted = false
 				}
@@ -390,35 +373,10 @@ func (s *Service) loadMarker(ctx context.Context, run *runBinding, l *lane, p ev
 	}
 	failed := h.status.Error != nil
 	h.mu.Unlock()
-	if completed {
-		s.watchObservation(ctx, run, l, runtime.DriverSession{SessionID: p.SessionID, Source: p.Source, Observation: observation})
-	}
 	if err != nil {
 		s.failLoad(ctx, run, l, "failed", err)
 	} else if failed {
 		s.failLoad(ctx, run, l, "failed", errors.New("native history failed"))
-	}
-}
-
-func loadSessionObservation(driver runtime.Driver, id string) (runtime.SessionObservation, error) {
-	observer, ok := driver.(interface {
-		SessionObservation(string) runtime.SessionObservation
-	})
-	if !ok {
-		return nil, nil
-	}
-	observation := observer.SessionObservation(id)
-	if observation == nil {
-		return nil, runtime.FailedPrecondition("recovered session observation unavailable")
-	}
-	if err := observation.Err(); err != nil {
-		return nil, err
-	}
-	select {
-	case <-observation.Done():
-		return nil, runtime.FailedPrecondition("recovered session observation ended")
-	default:
-		return observation, nil
 	}
 }
 

@@ -38,8 +38,8 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	stores, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, stores.Close()) })
-	svc := service.NewWithOptions(stores.Meta, stores.Events, runtime.NewRegistry(map[string]runtime.Factory{
-		"claude": claude.Factory{RecoveryDir: t.TempDir()},
+	svc := service.NewWithOptions(stores.Meta, stores.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+		"claude": claude.Factory{},
 	}), service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout})
 	t.Cleanup(func() {
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -48,12 +48,12 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{
 		Metadata: resource.Metadata{Name: "agent"},
-		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{
+		Spec: resource.RuntimeSpec{Type: "claude", Config: runtime.Config{"launch": map[string]any{
 			"executable": peer.Executable,
 			"env": testpeer.RuntimeEnv(map[string]string{
 				"CONFIG_PEER_ADDR": peer.Listener.Addr().String(), "CLAUDE_CONFIG_DIR": t.TempDir(),
 			}),
-		}},
+		}}},
 	})
 	require.NoError(t, err)
 	endpoint, err := transport.New(svc, withTestWriteTimeout(transport.Options{}))

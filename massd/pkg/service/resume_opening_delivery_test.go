@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -21,7 +22,7 @@ import (
 // failed Resume has not yet handed the opening's buffered events to a lane.
 type resumeOpeningBurstDriver struct {
 	*sharedProcessDriver
-	native             runtime.DriverSession
+	native             runtime.SessionInfo
 	resumeErr          error
 	initial, onClose   []events.SessionEvent
 	sent, returnNative chan struct{}
@@ -33,7 +34,7 @@ type resumeOpeningBurstDriver struct {
 
 func (*resumeOpeningBurstDriver) ValidateInitialInput(runtime.Input) error { return nil }
 
-func (d *resumeOpeningBurstDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.DriverSession, error) {
+func (d *resumeOpeningBurstDriver) ResumeSessionWithInput(ctx context.Context, _ string, _ runtime.Address, _ runtime.SessionSpec, _ runtime.Input) (runtime.SessionInfo, error) {
 	for _, e := range d.initial {
 		if err := d.pipe.Send(ctx, e); err != nil {
 			return d.native, err
@@ -54,7 +55,7 @@ func (d *resumeOpeningBurstDriver) CloseSession(ctx context.Context, id string) 
 			}
 		}
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.pipe.Session("one", "original").Flush(ctx); err != nil {
 		return err
 	}
 	return d.pendingCloseDriver.CloseSession(ctx, id)
@@ -102,10 +103,10 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 			const id = "thread-original"
 			d := &resumeOpeningBurstDriver{
 				sharedProcessDriver: &sharedProcessDriver{
-					pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512)},
+					pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(512)},
 					exit:               make(chan struct{}), release: make(chan struct{}),
 				},
-				native: runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+				native: runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 				sent:   make(chan struct{}), returnNative: make(chan struct{}),
 				closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
 			}
@@ -180,7 +181,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
-					retained := svc.runs["agent"].blocked
+					retained := svc.runs["agent"].retained()
 					return retained != nil && retained.opening != nil && retained.entry.item.Event.EventID == facts[queueCapacity].EventID
 				}, time.Second, time.Millisecond)
 			}
@@ -230,7 +231,7 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 					defer svc.mu.Unlock()
 					run := svc.runs["agent"]
 					lane := run.lanes[id]
-					if lane == nil || lane.historyRetry == nil || run.blocked == nil || run.blocked.owner != lane {
+					if lane == nil || lane.historyRetry == nil || run.retained() == nil || run.retained().owner != lane {
 						return false
 					}
 					attempt = run.stop
@@ -272,10 +273,10 @@ func TestResumeOpeningBurstSettlesThroughPublicLifecycle(t *testing.T) {
 
 type resumeWithPeerDriver struct {
 	*resumeOpeningBurstDriver
-	peer runtime.DriverSession
+	peer runtime.SessionInfo
 }
 
-func (d *resumeWithPeerDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *resumeWithPeerDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
 	return d.peer, nil
 }
 
@@ -288,7 +289,7 @@ func (d *resumeWithPeerDriver) CloseSession(ctx context.Context, id string) erro
 	default:
 		return errors.New("peer release is not yet confirmed")
 	}
-	if err := d.pipe.Flush(ctx); err != nil {
+	if err := d.pipe.Session("one", "peer").Flush(ctx); err != nil {
 		return err
 	}
 	return d.pendingCloseDriver.CloseSession(ctx, id)
@@ -311,15 +312,15 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			d := &resumeWithPeerDriver{
 				resumeOpeningBurstDriver: &resumeOpeningBurstDriver{
 					sharedProcessDriver: &sharedProcessDriver{
-						pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(1024)},
+						pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(1024)},
 						exit:               make(chan struct{}), release: make(chan struct{}),
 					},
-					native: runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+					native: runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 					sent:   make(chan struct{}), returnNative: make(chan struct{}),
 					closeEntered: make(chan struct{}), continueClose: make(chan struct{}),
 					holdClose: test.pauseOnClose,
 				},
-				peer: runtime.DriverSession{SessionID: peer, Source: events.NewSource()},
+				peer: runtime.SessionInfo{SessionID: peer, Source: events.NewSource()},
 			}
 			if !test.bindingFails {
 				d.resumeErr = &runtime.OperationError{Code: "outcome_unknown", Reason: "resume_input_unverified"}
@@ -404,7 +405,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
 				run := svc.runs["agent"]
-				return run.blocked != nil && run.blocked.ownedBy(run, run.lanes[peer])
+				return run.retained() != nil && run.retained().ownedBy(run, run.lanes[peer])
 			}, time.Second, time.Millisecond)
 			require.Eventually(t, func() bool {
 				current, err := svc.GetSession(peerRef)
@@ -420,16 +421,12 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 			case <-ctx.Done():
 				t.Fatal("the peer pause kept Resume holding runtime admission")
 			}
-			if test.pauseOnClose {
-				require.EqualValues(t, 1, d.closeAttempts.Load())
-			} else {
-				require.Zero(t, d.closeAttempts.Load())
-			}
-			require.Zero(t, d.closes.Load())
+			require.EqualValues(t, 1, d.closeAttempts.Load())
+			require.EqualValues(t, 1, d.closes.Load(), "another Session must not block native cleanup")
 			releasePeer()
 			if test.faultsHistory {
 				_, err = svc.StopRuntime(ctx, "agent")
-				require.ErrorContains(t, err, "runtime_stop_unsettled")
+				require.ErrorIs(t, err, historyErr)
 				require.Eventually(t, func() bool {
 					svc.mu.Lock()
 					defer svc.mu.Unlock()
@@ -443,7 +440,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				current, err := svc.GetRuntime("agent")
 				require.NoError(t, err)
 				require.Equal(t, "stopping", current.Status.State)
-				require.Zero(t, d.closes.Load())
+				require.EqualValues(t, 1, d.closes.Load())
 				historyFault.Store(false)
 			}
 			for range 2 {
@@ -472,4 +469,18 @@ func awaitPeerResumeStep(t *testing.T, ctx context.Context, ready <-chan struct{
 	case <-ctx.Done():
 		t.Fatal(message)
 	}
+}
+
+func (d *resumeOpeningBurstDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	return d.sharedProcessDriver.Open(ctx, address, request)
+}
+
+func (d *resumeWithPeerDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.resumeOpeningBurstDriver.Open(ctx, address, request)
 }

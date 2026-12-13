@@ -45,7 +45,8 @@ type ticket08Gate struct {
 func (g *ticket08Gate) Append(id string, batch []events.SessionEvent) (*string, error) {
 	var appendErr error
 	for i, e := range batch {
-		if e.ItemID != g.item && (e.Replay == nil || e.Replay.NativeRecordID != g.item) {
+		message, _ := e.Payload().(events.AgentMessage)
+		if message.MessageID != g.item && (e.Replay == nil || e.Replay.NativeRecordID != g.item) {
 			continue
 		}
 		g.once.Do(func() {
@@ -69,47 +70,58 @@ func (g *ticket08Gate) Append(id string, batch []events.SessionEvent) (*string, 
 }
 
 type ticket08Factory struct {
-	runtime.Factory
+	runtime.CoreFactory
 	requests  chan events.InteractionRequested
-	configure func(*ticket08Driver)
+	configure func(*ticket08Core)
 }
 
-func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Driver, error) {
-	d, err := f.Factory.New(name, c)
+func (f ticket08Factory) New(name string, c runtime.Config) (runtime.Core, error) {
+	d, err := f.CoreFactory.New(name, c)
 	if err != nil {
 		return nil, err
 	}
-	wrapped := &ticket08Driver{Driver: d, requests: f.requests}
+	wrapped := &ticket08Core{Core: d, requests: f.requests}
 	if f.configure != nil {
 		f.configure(wrapped)
 	}
 	return wrapped, nil
 }
 
-type ticket08Driver struct {
-	runtime.Driver
-	requests      chan events.InteractionRequested
-	cancelEntered chan struct{}
-	cancelOnce    sync.Once
-	unknown       atomic.Bool
-	injected      atomic.Bool
+type ticket08Core struct {
+	runtime.Core
+	requests       chan events.InteractionRequested
+	cancelEntered  chan struct{}
+	cancelOnce     sync.Once
+	loseCleanupAck bool
+	injected       atomic.Bool
 }
 
-func (d *ticket08Driver) CancelHistoryLoad(ctx context.Context, id, load string) error {
+type ticket08Binding struct {
+	runtime.Session
+	owner *ticket08Core
+}
+
+func (session *ticket08Binding) CancelHistoryLoad(ctx context.Context) error {
+	d := session.owner
 	if d.cancelEntered != nil {
 		d.cancelOnce.Do(func() { close(d.cancelEntered) })
 	}
-	err := d.Driver.CancelHistoryLoad(ctx, id, load)
-	if err == nil && d.unknown.Load() {
+	err := session.Session.CancelHistoryLoad(ctx)
+	if err == nil && d.loseCleanupAck {
 		d.injected.Store(true)
 		return runtime.Unavailable("injected cleanup acknowledgement lost")
 	}
 	return err
 }
 
-func (d *ticket08Driver) Events() (events.Stream, error) {
-	s, err := d.Driver.Events()
-	return ticket08Stream{s, d.requests}, err
+func (d *ticket08Core) NewSession(address runtime.Address) runtime.Session {
+	return &ticket08Binding{d.Core.NewSession(address), d}
+}
+
+func (session *ticket08Binding) Events() events.Stream {
+	d := session.owner
+	stream := session.Session.Events()
+	return ticket08Stream{stream, d.requests}
 }
 
 type ticket08Stream struct {
@@ -125,7 +137,7 @@ func (s ticket08Stream) Next(c context.Context) (events.StreamItem, error) {
 	return e, err
 }
 
-func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...func(*ticket08Driver)) (*client.Client, chan events.InteractionRequested, string) {
+func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...func(*ticket08Core)) (*client.Client, chan events.InteractionRequested, string) {
 	t.Helper()
 	bin := fixtureBinary(t, "ticket08-lifecycle-peer")
 	binary, err := os.ReadFile(bin)
@@ -135,24 +147,24 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	gate.EventStore = st.Events
-	var native runtime.Factory = codex.Factory{RecoveryDir: t.TempDir()}
+	var native runtime.CoreFactory = codex.Factory{}
 	if kind == "claude" {
-		native = claude.Factory{RecoveryDir: t.TempDir()}
+		native = claude.Factory{}
 	}
 	requests := make(chan events.InteractionRequested, 8)
-	var option func(*ticket08Driver)
+	var option func(*ticket08Core)
 	if len(configure) > 0 {
 		option = configure[0]
 	}
-	var owned *ticket08Driver
-	wrappedOption := func(d *ticket08Driver) {
+	var owned *ticket08Core
+	wrappedOption := func(d *ticket08Core) {
 		owned = d
 		if option != nil {
 			option(d)
 		}
 	}
 	svc := service.NewWithOptions(
-		st.Meta, gate, runtime.NewRegistry(map[string]runtime.Factory{kind: ticket08Factory{native, requests, wrappedOption}}),
+		st.Meta, gate, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{kind: ticket08Factory{native, requests, wrappedOption}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	project, err := filepath.EvalSymlinks(t.TempDir())
@@ -172,7 +184,7 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 		require.NoError(t, json.NewEncoder(f).Encode(map[string]any{"type": "assistant", "uuid": id, "parentUuid": parent, "sessionId": "11111111-1111-4111-8111-111111111111", "cwd": project, "message": map[string]any{"id": id, "role": "assistant", "content": []any{map[string]any{"type": "text", "text": "retained " + id}}}}))
 	}
 	require.NoError(t, f.Close())
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"KIND": kind, "PROJECT": project, "EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"KIND": kind, "PROJECT": project, "EVIDENCE": evidence, "CLAUDE_CONFIG_DIR": config})}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
@@ -184,9 +196,10 @@ func ticket08HTTP(t *testing.T, kind string, gate *ticket08Gate, configure ...fu
 		server.Close()
 		h.Shutdown()
 		shutdownErr := svc.Shutdown(fixture.Context(t))
-		if owned.injected.Load() {
+		if owned.loseCleanupAck {
+			require.True(t, owned.injected.Load(), "native cleanup must have succeeded before its acknowledgement was lost")
 			require.ErrorContains(t, shutdownErr, "injected cleanup acknowledgement lost", "the Service still owns unresolved cleanup")
-			require.NoError(t, owned.Driver.Stop(fixture.Context(t)), "explicit teardown releases underlying native resources; not proof the earlier Service stop succeeded")
+			require.NoError(t, owned.Core.Stop(fixture.Context(t)), "explicit teardown releases underlying native resources; not proof the earlier Service stop succeeded")
 		} else {
 			require.NoError(t, shutdownErr)
 		}
@@ -351,9 +364,10 @@ func TestTicket08StopDuringLoadPreservesFactsAndCleanupResponsibility(t *testing
 			t.Run(fmt.Sprintf("%s/unknown=%t", kind, unknown), func(t *testing.T) {
 				gate := &ticket08Gate{item: "saved-last", entered: make(chan struct{}), release: make(chan struct{})}
 				entered := make(chan struct{})
-				var driver *ticket08Driver
-				c, _, project := ticket08HTTP(t, kind, gate, func(d *ticket08Driver) { driver = d; d.cancelEntered = entered; d.unknown.Store(unknown) })
-				defer driver.unknown.Store(false)
+				c, _, project := ticket08HTTP(t, kind, gate, func(core *ticket08Core) {
+					core.cancelEntered = entered
+					core.loseCleanupAck = unknown
+				})
 				ref := resource.SessionRef{SessionID: "11111111-1111-4111-8111-111111111111"}
 				var accepted resource.SessionLoadAccepted
 				require.NoError(t, c.LoadSession(fixture.Context(t), resource.SessionLoad{Metadata: resource.Metadata{Namespace: "one", Name: "imported"}, RuntimeRef: "agent", Cwd: project, SessionID: ref.SessionID}, &accepted))

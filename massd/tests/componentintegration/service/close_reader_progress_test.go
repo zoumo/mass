@@ -11,6 +11,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	massfixture "github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -62,9 +63,9 @@ func (stream readerProgressStream) Next(ctx context.Context) (events.StreamItem,
 	return item, err
 }
 
-func (driver *readerProgressDriver) Events() (events.Stream, error) {
-	stream, err := driver.overloadDriver.Events()
-	return readerProgressStream{stream, &driver.factsRead, driver.firstAppendStarted}, err
+func (driver *readerProgressDriver) Observe(pipe *events.EventPipe) events.Stream {
+	stream := driver.overloadDriver.Observe(pipe)
+	return readerProgressStream{stream, &driver.factsRead, driver.firstAppendStarted}
 }
 
 func (history *readerProgressStore) Append(id string, batch []events.SessionEvent) (*string, error) {
@@ -82,11 +83,11 @@ func (history *readerProgressStore) Append(id string, batch []events.SessionEven
 	return history.EventStore.Append(id, batch)
 }
 
-func (driver *readerProgressDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.DriverSession, error) {
+func (driver *readerProgressDriver) OpenSession(ctx context.Context, address runtime.Address, spec runtime.SessionSpec) (runtime.SessionInfo, error) {
 	if address.SessionName == "opening" && driver.opening != nil {
 		close(driver.opening.entered)
 		<-ctx.Done()
-		return runtime.DriverSession{SessionID: address.SessionName, Source: events.NewSource()}, nil
+		return runtime.SessionInfo{SessionID: address.SessionName, Source: events.NewSource()}, nil
 	}
 	return driver.overloadDriver.OpenSession(ctx, address, spec)
 }
@@ -105,7 +106,7 @@ func (driver *readerProgressDriver) CloseSession(ctx context.Context, id string)
 			case <-flushCtx.Done():
 			}
 		}()
-		err := driver.pipe.Flush(flushCtx)
+		err := driver.pipe.Session("one", "opening").Flush(flushCtx)
 		select {
 		case <-driver.opening.unblockCleanup:
 			return nil
@@ -156,7 +157,7 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	firstAppendStarted := make(chan struct{})
 	driver := &readerProgressDriver{
-		overloadDriver:     &overloadDriver{pipe: events.NewEventPipe(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
+		overloadDriver:     &overloadDriver{pipe: runtimefixture.NewOutputs(1024), source: events.NewSource(), peerSource: events.NewSource(), count: 320},
 		closing:            make(chan struct{}),
 		release:            make(chan struct{}),
 		pauseAtStop:        pauseAtStop,
@@ -173,7 +174,7 @@ func newReaderProgressFixture(t *testing.T, ctx context.Context, pauseAtStop boo
 		EventStore: st.Events, first: first, second: second,
 		markFirstAppendStarted: sync.OnceFunc(func() { close(firstAppendStarted) }),
 	}
-	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewRegistry(map[string]runtime.Factory{"fixture": liveConfigFactory{driver}}), service.Options{})
+	fixture.service = service.NewWithOptions(st.Meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": liveConfigFactory{driver}}), service.Options{})
 	t.Cleanup(func() {
 		fixture.openFirst()
 		fixture.openSecond()
@@ -207,19 +208,11 @@ func TestCloseReaderProgress(t *testing.T) {
 			recovering := scenario == "pause after handoff"
 			stopping := scenario == "stop before pause" || driver.pauseAtStop
 			peerAccepted := 0
-			waitForPeerPause := func() {
+			checkPeer := func() {
 				t.Helper()
-				var paused error
-				require.Eventually(t, func() bool {
-					_, paused = svc.SendPrompt(ctx, fast, input)
-					if paused == nil {
-						peerAccepted++
-					}
-					return paused != nil
-				}, time.Second, 5*time.Millisecond, "the shared reader cannot deliver this probe yet")
-				var public *runtime.OperationError
-				require.ErrorAs(t, paused, &public)
-				require.Equal(t, "session_resume_required", public.Reason)
+				_, err := svc.SendPrompt(ctx, fast, input)
+				require.NoError(t, err)
+				peerAccepted++
 			}
 			if recovering {
 				driver.unknown.Store(true)
@@ -229,7 +222,7 @@ func TestCloseReaderProgress(t *testing.T) {
 					current, err := svc.GetSession(slow)
 					return err == nil && current.Status.Reason == "session_close_failed"
 				}, time.Second, time.Millisecond)
-				waitForPeerPause()
+				checkPeer()
 				driver.unknown.Store(false)
 			}
 			wait, abandon := context.WithCancel(ctx)
@@ -254,6 +247,12 @@ func TestCloseReaderProgress(t *testing.T) {
 			}
 			if !recovering {
 				_, err := driver.SendPrompt(ctx, "slow", input)
+				if driver.pauseAtStop {
+					require.Error(t, err)
+					fixture.allowClose()
+					require.NoError(t, <-result)
+					return
+				}
 				require.NoError(t, err)
 			}
 			fixture.allowClose()
@@ -277,7 +276,7 @@ func TestCloseReaderProgress(t *testing.T) {
 				}
 			} else {
 				require.ErrorContains(t, <-result, "lifecycle_wait_abandoned")
-				waitForPeerPause()
+				checkPeer()
 			}
 			fixture.openFirst()
 			fixture.openSecond()
@@ -295,7 +294,7 @@ func TestCloseReaderProgress(t *testing.T) {
 				require.Equal(t, "accepted", receipt.Submission)
 				require.Eventually(t, func() bool {
 					page, err := svc.ListHistoryEvents(fast, store.HistoryQuery{Limit: 400})
-					return err == nil && len(page.Events) == peerAccepted+1
+					return err == nil && len(page.Events) == 1 && peerAccepted > 0
 				}, time.Second, time.Millisecond)
 			}
 			fixture.checkHistory(t)
@@ -362,10 +361,9 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 				current, err := svc.GetSession(slow)
 				return err == nil && current.Status.Reason == "session_close_failed"
 			}, time.Second, time.Millisecond)
-			require.Eventually(t, func() bool {
-				_, err := svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
-				return err != nil
-			}, time.Second, time.Millisecond, "the reader must already be paused before Stop")
+			require.Eventually(t, func() bool { return driver.factsRead.Load() >= 257 }, time.Second, time.Millisecond)
+			_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+			require.NoError(t, err)
 			driver.unknown.Store(false)
 			readAtPause := driver.factsRead.Load()
 			require.Less(t, readAtPause, int32(driver.count))
@@ -378,17 +376,13 @@ func TestRuntimeStopWithPausedReader(t *testing.T) {
 			}
 
 			if created == nil {
-				_, err := svc.StopRuntime(ctx, "agent")
-				require.ErrorContains(t, err, "runtime_stop_unsettled")
-				require.Zero(t, driver.stops.Load())
 				fixture.openFirst()
 				fixture.openSecond()
-				_, err = svc.CloseSession(ctx, slow)
+				_, err := svc.StopRuntime(ctx, "agent")
 				require.NoError(t, err)
 				fixture.checkHistory(t)
 				return
 			}
-
 			type stopResult struct {
 				value resource.Runtime
 				err   error
@@ -447,7 +441,11 @@ func (fixture readerProgressFixture) checkHistory(t *testing.T) {
 		require.Equal(t, fixture.driver.sent[index].ItemID, fact.ItemID)
 		require.Equal(t, fixture.driver.sent[index].Payload(), fact.Payload())
 	}
-	require.EqualValues(t, 1, fixture.driver.streamReads.Load())
+	wantStreams := 2
+	if fixture.driver.opening != nil {
+		wantStreams++
+	}
+	require.EqualValues(t, wantStreams, fixture.driver.streamReads.Load())
 }
 
 func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
@@ -469,10 +467,9 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	input := runtime.Input{Content: []events.ContentBlock{events.Text("probe")}}
 	_, err := driver.SendPrompt(ctx, "slow", input)
 	require.NoError(t, err)
-	require.Eventually(t, func() bool {
-		_, err := svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
-		return err != nil
-	}, time.Second, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return driver.factsRead.Load() >= 129 }, time.Second, time.Millisecond)
+	_, err = svc.SendPrompt(ctx, resource.SessionRef{SessionID: "fast"}, input)
+	require.NoError(t, err)
 	driver.unknown.Store(true)
 	fixture.allowClose()
 	require.ErrorContains(t, <-result, "session_close_failed")
@@ -508,4 +505,11 @@ func TestFailedCloseLeavesRetainedDelivery(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, "offline", current.Status.State)
 	fixture.checkHistory(t)
+}
+
+func (driver *readerProgressDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return driver.OpenSession(ctx, address, request.Spec)
+	}
+	return driver.overloadDriver.Open(ctx, address, request)
 }

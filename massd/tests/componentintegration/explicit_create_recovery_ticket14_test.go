@@ -49,7 +49,7 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 			var id string
 			var ref resource.SessionRef
 			env := map[string]string{"PEER_KIND": kind, "PEER_DIR": native, "WORK_DIR": work, "CLAUDE_CONFIG_DIR": config, "SAVED_TRANSCRIPT_DIR": project}
-			runtimeResource := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}
+			runtimeResource := resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: kind, Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(env)}}}}
 			// Close and reopen BOTH file authorities and the Service, not just a
 			// driver in the same registry. Native saved history survives separately.
 			open := func(dir string, create bool) (*service.Service, func()) {
@@ -61,9 +61,9 @@ func TestTicket14ExplicitInputDurableReopenAndNativeLoadNeverReplay(t *testing.T
 				require.NoError(t, e)
 				closeHistory := sync.OnceFunc(func() { assert.NoError(t, history.Close(), "close event authority") })
 				t.Cleanup(closeHistory)
-				vault := filepath.Join(dir, "private")
+
 				svc := service.NewWithOptions(
-					meta, history, runtime.NewRegistry(map[string]runtime.Factory{"claude": claude.Factory{RecoveryDir: vault}, "codex": codex.Factory{RecoveryDir: vault}}),
+					meta, history, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"claude": claude.Factory{}, "codex": codex.Factory{}}),
 					service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 				)
 				closeService := sync.OnceFunc(func() {

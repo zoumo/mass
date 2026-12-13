@@ -47,15 +47,19 @@ func (s *Store) readRebuildClaims(path string) (_ map[string]uint64, result erro
 
 func (s *Store) readTableClaims(q sqlQueryer, table string, claims map[string]uint64) error {
 	ctx := context.Background()
-	var hasID, hasPosition bool
+	var hasID, hasPosition, hasLatest bool
 	err := q.QueryRowContext(ctx, `SELECT coalesce(max(name='session_id'),0),
-		coalesce(max(name='position'),0) FROM pragma_table_info(?)`, table).Scan(&hasID, &hasPosition)
+		coalesce(max(name='position'),0),coalesce(max(name='latest_position'),0)
+		FROM pragma_table_info(?)`, table).Scan(&hasID, &hasPosition, &hasLatest)
 	if err != nil || !hasID {
 		return err
 	}
 	positionColumn := "0"
 	if hasPosition {
 		positionColumn = "position"
+	}
+	if hasLatest {
+		positionColumn = "max(" + positionColumn + ",latest_position)"
 	}
 	rows, err := q.QueryContext(ctx, "SELECT session_id,"+positionColumn+" FROM "+table+" NOT INDEXED")
 	if err != nil {

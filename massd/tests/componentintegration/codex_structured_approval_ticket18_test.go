@@ -123,7 +123,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 	st, err := massdtest.OpenFileStores(filepath.Join(dir, "store"), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, st.Close()) })
-	reg := runtime.NewRegistry(map[string]runtime.Factory{"codex": codex.Factory{RecoveryDir: filepath.Join(dir, "recovery")}})
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
 	svc := service.NewWithOptions(
 		st.Meta, st.Events, reg,
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
@@ -155,7 +155,7 @@ func ticket18RoundtripCase(t *testing.T, bin, choices, decision, name string, ki
 			assert.NoError(t, os.WriteFile(filepath.Join(dir, receipt), nil, 0o600))
 		}
 	})
-	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir, "CHOICES": choices})}}})
+	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{"launch": map[string]any{"executable": bin, "env": testpeer.RuntimeEnv(map[string]string{"EVIDENCE": dir, "CHOICES": choices})}}}})
 	require.NoError(t, err)
 	_, err = svc.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)

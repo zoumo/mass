@@ -14,6 +14,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -23,7 +24,7 @@ import (
 )
 
 type closeDriver struct {
-	pipe *events.EventPipe
+	pipe *runtimefixture.Outputs
 
 	mu          sync.Mutex
 	source      events.Source
@@ -53,36 +54,36 @@ type closeDriver struct {
 	stops     atomic.Int32
 }
 
-func (d *closeDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *closeDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *closeDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *closeDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *closeDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.source = events.NewSource()
 	source := d.source
 	d.mu.Unlock()
 	if d.emitOpenIdle {
 		if err := d.emitIdle(ctx, address, "native-close", source); err != nil {
-			return runtime.DriverSession{}, err
+			return runtime.SessionInfo{}, err
 		}
 	}
-	return runtime.DriverSession{SessionID: "native-close", Source: source}, nil
+	return runtime.SessionInfo{SessionID: "native-close", Source: source}, nil
 }
 
-func (d *closeDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec) (runtime.DriverSession, error) {
+func (d *closeDriver) ResumeSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.resumes.Add(1)
 	if d.resumeEntered != nil {
 		select {
 		case d.resumeEntered <- struct{}{}:
 		case <-ctx.Done():
-			return runtime.DriverSession{}, ctx.Err()
+			return runtime.SessionInfo{}, ctx.Err()
 		}
 		select {
 		case <-d.resumeRelease:
 		case <-ctx.Done():
-			return runtime.DriverSession{}, ctx.Err()
+			return runtime.SessionInfo{}, ctx.Err()
 		}
 	}
 	d.mu.Lock()
@@ -91,10 +92,10 @@ func (d *closeDriver) ResumeSession(ctx context.Context, id string, address runt
 	d.mu.Unlock()
 	if d.emitOpenIdle {
 		if err := d.emitIdle(ctx, address, id, source); err != nil {
-			return runtime.DriverSession{}, err
+			return runtime.SessionInfo{}, err
 		}
 	}
-	return runtime.DriverSession{SessionID: id, Source: source}, nil
+	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
 func (d *closeDriver) emitIdle(ctx context.Context, address runtime.Address, id string, source events.Source) error {
@@ -112,7 +113,7 @@ func (d *closeDriver) emitIdle(ctx context.Context, address runtime.Address, id 
 	return d.pipe.Send(ctx, event)
 }
 
-func (d *closeDriver) LoadSession(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
+func (d *closeDriver) Replay(context.Context, string, runtime.Address, runtime.SessionSpec, string) error {
 	d.loads.Add(1)
 	return nil
 }
@@ -135,7 +136,7 @@ func (d *closeDriver) SendPrompt(ctx context.Context, _ string, _ runtime.Input)
 	if d.promptErr != nil {
 		return runtime.InputReceipt{}, d.promptErr
 	}
-	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, Work: d.promptWork}, nil
+	return runtime.InputReceipt{Submission: "close-test", Result: agent.InputAppliedNewWork, Acceptance: runtime.Acceptance{Sent: runtime.Bool(true)}, WorkID: d.promptWork}, nil
 }
 
 func (d *closeDriver) Cancel(context.Context, string) (runtime.CancelReceipt, error) {
@@ -203,8 +204,8 @@ func (d *closeDriver) releaseClose() {
 type closeFactory struct{ driver *closeDriver }
 
 func (f closeFactory) Validate(runtime.Config) error { return nil }
-func (f closeFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f closeFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 type closeFixture struct {
@@ -219,12 +220,16 @@ func newCloseFixture(t *testing.T) *closeFixture {
 }
 
 func newCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore) metastore.MetaStore) *closeFixture {
+	return newCloseFixtureWithShutdown(t, wrap, nil)
+}
+
+func newCloseFixtureWithShutdown(t *testing.T, wrap func(metastore.MetaStore) metastore.MetaStore, shutdownErr error) *closeFixture {
 	t.Helper()
 	st, err := massdtest.OpenFileStores(t.TempDir(), false)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	d := &closeDriver{
-		pipe:          events.NewEventPipe(64),
+		pipe:          runtimefixture.NewOutputs(64),
 		promptEntered: make(chan context.Context, 4),
 		promptRelease: make(chan struct{}),
 		resumeEntered: make(chan struct{}, 4),
@@ -238,7 +243,7 @@ func newCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore) metast
 		meta = wrap(meta)
 	}
 	svc := service.NewWithOptions(
-		meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": closeFactory{d}}),
+		meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": closeFactory{d}}),
 		service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 	)
 	t.Cleanup(func() {
@@ -247,7 +252,7 @@ func newCloseFixtureWithMeta(t *testing.T, wrap func(metastore.MetaStore) metast
 		d.releaseClose()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		require.NoError(t, svc.Shutdown(ctx))
+		require.ErrorIs(t, svc.Shutdown(ctx), shutdownErr)
 	})
 	_, err = svc.CreateRuntime(resource.Runtime{Metadata: resource.Metadata{Name: "agent"}, Spec: resource.RuntimeSpec{Type: "fixture", Config: runtime.Config{}}})
 	require.NoError(t, err)
@@ -621,7 +626,8 @@ func TestCloseWaitsForAcceptedPublicationBeforeOffline(t *testing.T) {
 }
 
 func TestCloseRequiredPublicationFailureRemainsClosing(t *testing.T) {
-	f := newCloseFixture(t)
+	publicationErr := errors.New("required publication failed")
+	f := newCloseFixtureWithShutdown(t, nil, publicationErr)
 	event, err := events.NewEvent(events.EventBase{
 		EventID:   "10000000-0000-4000-8000-000000000104",
 		Namespace: "one", SessionName: "demo", SessionID: "native-close",
@@ -635,7 +641,7 @@ func TestCloseRequiredPublicationFailureRemainsClosing(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, broadcast.AddHandler(&observingHandler{required: true, handle: func(got events.SessionEvent) error {
 		if got.EventID == event.EventID {
-			return errors.New("required publication failed")
+			return publicationErr
 		}
 		return nil
 	}}))
@@ -754,4 +760,11 @@ func TestCloseRetriesHistoryCleanupStatusWithoutSDKTarget(t *testing.T) {
 	require.True(t, closed.Status.HistoryLoad.CleanupCompleted)
 	require.EqualValues(t, 1, f.driver.loadExits.Load())
 	require.Zero(t, f.driver.closes.Load())
+}
+
+func (d *closeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }

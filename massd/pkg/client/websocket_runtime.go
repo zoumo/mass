@@ -27,7 +27,7 @@ type runtimeListParams struct {
 	Query *resource.RuntimeQuery `json:"query,omitempty"`
 }
 
-// CreateRuntime registers Runtime metadata and spec without starting a Driver.
+// CreateRuntime registers Runtime metadata and spec without starting a Core.
 func (c *Client) CreateRuntime(ctx context.Context, v resource.Runtime, out any) error {
 	if resource.ValidateLabels(v.Metadata.Labels) != nil {
 		return invalid()

@@ -60,7 +60,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 			s.Contains(string(encoded), "9007199254740993")
 			s.Contains(string(encoded), "futureQuestion")
 		}
-		if e.ItemID == waitingItem {
+		if message, ok := e.Payload().(events.AgentMessage); ok && message.MessageID == waitingItem {
 			progressed = true
 		}
 		if request != nil && progressed && !answered {

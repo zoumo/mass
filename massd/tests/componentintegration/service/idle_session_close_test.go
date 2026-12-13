@@ -14,6 +14,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -96,7 +97,7 @@ func newIdleFixture(t *testing.T, timeout time.Duration, configure ...func(*serv
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	clock := newManualClock()
 	d := &closeDriver{
-		pipe:          events.NewEventPipe(64),
+		pipe:          runtimefixture.NewOutputs(64),
 		promptEntered: make(chan context.Context, 4),
 		promptRelease: make(chan struct{}),
 		resumeEntered: make(chan struct{}, 4),
@@ -108,7 +109,7 @@ func newIdleFixture(t *testing.T, timeout time.Duration, configure ...func(*serv
 	for _, apply := range configure {
 		apply(&options)
 	}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": closeFactory{d}}), options)
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": closeFactory{d}}), options)
 	t.Cleanup(func() {
 		d.releasePrompt()
 		d.releaseResume()
@@ -148,13 +149,18 @@ func (f *idleFixture) emitWork(t *testing.T, payload events.Payload, work string
 		source = source.WithTerminalWork(work)
 	}
 	f.driver.mu.Unlock()
+	var itemID string
+	switch payload.(type) {
+	case events.AgentMessage, events.ToolCall, events.ToolResult, events.ToolChunk:
+		itemID = uuid.NewString()
+	}
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   "one",
 		SessionName: "demo",
 		SessionID:   f.ref.SessionID,
 		Time:        time.Now().UTC(),
-		ItemID:      "idle-test",
+		ItemID:      itemID,
 	}, payload, source)
 	require.NoError(t, err)
 	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
@@ -347,14 +353,14 @@ func TestIdleWaitsForKnownToolWorkToFinish(t *testing.T) {
 	subscription, err := f.svc.SubscribeEvents(f.ref)
 	require.NoError(t, err)
 	defer subscription.Close()
-	f.emit(t, events.ToolChunk{ID: "tool-1", Content: []events.ContentBlock{events.Text("working")}})
+	f.emit(t, events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}})
 	select {
 	case <-subscription.Events():
 	case <-time.After(time.Second):
 		t.Fatal("tool chunk was not processed")
 	}
 	require.Eventually(t, func() bool { return f.clock.Active() == 0 }, time.Second, time.Millisecond)
-	f.emit(t, events.ToolCall{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "unknown", RawInput: map[string]any{"command": "sleep"}})
+	f.emit(t, events.ToolCall{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "unknown", RawInput: map[string]any{"command": "sleep"}})
 	select {
 	case <-subscription.Events():
 	case <-time.After(time.Second):
@@ -368,7 +374,7 @@ func TestIdleWaitsForKnownToolWorkToFinish(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 
-	f.emit(t, events.ToolResult{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"})
+	f.emit(t, events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"})
 	require.Eventually(t, func() bool { return f.clock.Active() == 1 }, time.Second, time.Millisecond)
 	f.clock.Advance(time.Second)
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
@@ -730,8 +736,8 @@ func TestIdlePromptSettlementWithQueuedNativeEvents(t *testing.T) {
 		},
 		{
 			name:     "tool work",
-			queued:   events.ToolChunk{ID: "tool-1", Content: []events.ContentBlock{events.Text("working")}},
-			finished: events.ToolResult{ID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"},
+			queued:   events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}},
+			finished: events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"},
 		},
 		{
 			name:     "interaction",
@@ -888,7 +894,7 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 
 	clock := newManualClock()
 	factory := &ticket03Factory{}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": factory}), service.Options{
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": factory}), service.Options{
 		SessionIdleTimeout: time.Second,
 		Clock:              clock,
 	})
@@ -912,19 +918,18 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 }
 
 type idleReplayDriver struct {
-	runtime.Driver
-	pipe   *events.EventPipe
+	pipe   *runtimefixture.Outputs
 	mu     sync.Mutex
 	source events.Source
 	closes atomic.Int32
 }
 
-func (d *idleReplayDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *idleReplayDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (*idleReplayDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
+func (d *idleReplayDriver) Replay(ctx context.Context, id string, address runtime.Address, _ runtime.SessionSpec, loadID string) error {
 	source := events.NewSource()
 	d.mu.Lock()
 	d.source = source
@@ -934,7 +939,7 @@ func (d *idleReplayDriver) LoadSession(ctx context.Context, id string, address r
 	if err := d.pipe.SendLoadControl(ctx, control); err != nil {
 		return err
 	}
-	payload := events.ToolCall{ID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
+	payload := events.ToolCall{ToolCallID: "old-tool", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "in_progress", RawInput: map[string]any{"command": "old"}}
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   address.Namespace,
@@ -967,8 +972,8 @@ func (d *idleReplayDriver) Stop(context.Context) error {
 type idleReplayFactory struct{ driver *idleReplayDriver }
 
 func (idleReplayFactory) Validate(runtime.Config) error { return nil }
-func (f idleReplayFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f idleReplayFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
@@ -976,8 +981,8 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, st.Close()) })
 	clock := newManualClock()
-	driver := &idleReplayDriver{pipe: events.NewEventPipe(64)}
-	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fixture": idleReplayFactory{driver: driver}}), service.Options{
+	driver := &idleReplayDriver{pipe: runtimefixture.NewOutputs(64)}
+	svc := service.NewWithOptions(st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fixture": idleReplayFactory{driver: driver}}), service.Options{
 		SessionIdleTimeout: time.Second,
 		Clock:              clock,
 	})

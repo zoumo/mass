@@ -70,7 +70,7 @@ func (s *Store) readProjectedPrefixes() ([]projectedPrefix, error) {
 		}
 		var terminal walPosition
 		err = tx.QueryRowContext(context.Background(),
-			"SELECT position,event_id FROM event WHERE session_id=? ORDER BY position DESC LIMIT 1", id).
+			"SELECT latest_position,event_id FROM event WHERE session_id=? ORDER BY latest_position DESC LIMIT 1", id).
 			Scan(&terminal.index, &terminal.eventID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
@@ -246,37 +246,46 @@ func (s *Store) scanSession(session *historySession, tx *sql.Tx) (result error) 
 }
 
 func verifyStartupRows(tx *sql.Tx, id string, log *sessionWAL, position uint64, checkpoint *string) error {
-	rows, err := tx.QueryContext(context.Background(),
-		"SELECT position,event_id,type,payload FROM event WHERE session_id=? ORDER BY position", id)
+	ctx := context.Background()
+	lookup, err := tx.PrepareContext(ctx, `SELECT position,latest_position,event_id,
+		CASE WHEN latest_position=? THEN payload END FROM event WHERE session_id=? AND type=? AND item_id=?`)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var index uint64
-	var last string
-	for rows.Next() {
-		var got uint64
-		var kind string
-		var payload []byte
-		if err := rows.Scan(&got, &last, &kind, &payload); err != nil {
-			return err
-		}
-		index++
-		if got != index || got > position {
-			return fmt.Errorf("%w: unexpected row position %d", errProjectionMismatch, got)
-		}
-		e, raw, err := log.read(got)
+	defer lookup.Close()
+	var starts, ends, count uint64
+	for index := uint64(1); index <= position; index++ {
+		event, raw, err := log.read(index)
 		if err != nil {
 			return err
 		}
-		if last != e.EventID || kind != e.Type() || !bytes.Equal(payload, raw) {
-			return fmt.Errorf("%w: row %d differs from WAL", errProjectionMismatch, got)
+		var first, latest uint64
+		var eventID string
+		var payload []byte
+		err = lookup.QueryRowContext(ctx, index, id, event.Type(), event.ItemID).Scan(&first, &latest, &eventID, &payload)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errProjectionMismatch
+		}
+		if err != nil {
+			return err
+		}
+		if first > index || latest < index || index == position && (checkpoint == nil || *checkpoint != event.EventID) {
+			return fmt.Errorf("%w: inconsistent positions at WAL index %d", errProjectionMismatch, index)
+		}
+		if first == index {
+			starts++
+		}
+		if latest == index {
+			ends++
+			if eventID != event.EventID || !bytes.Equal(payload, raw) {
+				return fmt.Errorf("%w: row %d differs from WAL", errProjectionMismatch, first)
+			}
 		}
 	}
-	if err := rows.Err(); err != nil {
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM event WHERE session_id=?", id).Scan(&count); err != nil {
 		return err
 	}
-	if index != position || checkpoint != nil && last != *checkpoint {
+	if starts != count || ends != count {
 		return fmt.Errorf("%w: checkpoint does not match projected rows", errProjectionMismatch)
 	}
 	return nil

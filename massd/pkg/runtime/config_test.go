@@ -19,15 +19,15 @@ var _ interface {
 } = runtime.ProcessConfig{}
 
 func TestRealRuntimeConfigurationDoesNotRequireSyntheticScenario(t *testing.T) {
-	for name, factory := range map[string]runtime.Factory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
+	for name, factory := range map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
 		t.Run(name, func(t *testing.T) {
-			require.NoError(t, factory.Validate(runtime.Config{"executable": "/opt/agents/" + name, "env": testpeer.RuntimeEnv(map[string]string{"MASS_TEST": "explicit"})}))
+			require.NoError(t, factory.Validate(runtime.Config{"launch": map[string]any{"executable": "/opt/agents/" + name, "env": testpeer.RuntimeEnv(map[string]string{"MASS_TEST": "explicit"})}}))
 		})
 	}
 }
 
 func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
-	for name, factory := range map[string]runtime.Factory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
+	for name, factory := range map[string]runtime.CoreFactory{"codex": codex.Factory{}, "claude": claude.Factory{}} {
 		for _, config := range []runtime.Config{
 			{"executable": "relative"},
 			{"executable": "/agent", "scenario": "/scenario\x00.json"},
@@ -48,21 +48,49 @@ func TestRuntimeConfigurationRejectsInvalidLaunchInputs(t *testing.T) {
 			{"executable": "/agent", "args": []string{"bad\x00arg"}},
 			{"executable": "/agent", "unknown": true},
 		} {
-			t.Run(name, func(t *testing.T) { require.Error(t, factory.Validate(config)) })
+			t.Run(name, func(t *testing.T) {
+				require.Error(t, factory.Validate(runtime.Config{"launch": map[string]any(config)}))
+			})
 		}
 	}
-	require.Error(t, (claude.Factory{}).Validate(runtime.Config{"executable": "/agent", "args": []string{"--ignored"}}))
+	require.NoError(t, (claude.Factory{}).Validate(runtime.Config{"launch": map[string]any{"executable": "/agent", "args": []string{"--ignored"}}}))
+}
+
+func TestRuntimeConnectionValidation(t *testing.T) {
+	factory := codex.Factory{}
+	for _, address := range []string{"unix:///tmp/agent.sock", "ws://localhost:3425", "wss://example.org/rpc"} {
+		config := runtime.Config{"connect": map[string]any{"url": address}}
+		require.NoError(t, factory.Validate(config))
+		require.Error(t, (claude.Factory{}).Validate(config))
+		config["launch"] = map[string]any{}
+		require.Error(t, factory.Validate(config))
+	}
+	for _, address := range []string{"", "unix://relative", "ws://remote:1234", "ws://localhost:0", "wss://user@example.org", "ws://localhost?token", "https://example.org"} {
+		require.Error(t, factory.Validate(runtime.Config{"connect": map[string]any{"url": address}}))
+	}
+	for _, address := range []string{"", "ws://localhost:1234", "ws://127.0.0.1", "ws://127.0.0.1:1234/path", "wss://example.org"} {
+		require.Error(t, factory.Validate(runtime.Config{"launch": map[string]any{"listen": address}}))
+	}
+	for _, arg := range []string{"--listen=x", "--stdio", "--ws-port"} {
+		require.Error(t, factory.Validate(runtime.Config{"launch": map[string]any{"args": []string{arg}}}))
+	}
+	for _, provider := range []runtime.CoreFactory{factory, claude.Factory{}} {
+		require.NoError(t, provider.Validate(runtime.Config{}))
+		require.Error(t, provider.Validate(runtime.Config{"executable": "/agent"}))
+		require.Error(t, provider.Validate(runtime.Config{"launch": nil}))
+	}
+	require.Error(t, (claude.Factory{}).Validate(runtime.Config{"launch": map[string]any{"listen": "unix:///tmp/agent.sock"}}))
 }
 
 func TestContextSamplingAcceptsOnlyDisabled(t *testing.T) {
-	config, err := runtime.ParseProcessConfig(runtime.Config{
+	config, err := runtime.ParseProcessConfig(runtime.Config{"launch": map[string]any{
 		"executable":      "/agent",
 		"contextSampling": runtime.ContextSamplingDisabled,
-	})
+	}})
 	require.NoError(t, err)
 	require.Equal(t, runtime.ContextSamplingDisabled, config.ContextSampling)
 
-	config, err = runtime.ParseProcessConfig(runtime.Config{"executable": "/agent"})
+	config, err = runtime.ParseProcessConfig(runtime.Config{"launch": map[string]any{"executable": "/agent"}})
 	require.NoError(t, err)
 	require.Empty(t, config.ContextSampling)
 }
@@ -71,11 +99,11 @@ func TestRuntimeEnvironmentUsesSDKSnapshot(t *testing.T) {
 	t.Setenv("MASS_CONFIG_INHERITED", "parent")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "synthetic-daemon-header")
 	scenario := filepath.Join(t.TempDir(), "peer.json")
-	config, err := runtime.ParseProcessConfig(runtime.Config{
+	config, err := runtime.ParseProcessConfig(runtime.Config{"launch": map[string]any{
 		"executable": "/agent",
 		"scenario":   scenario,
 		"env":        testpeer.RuntimeEnv(map[string]string{"MASS_CONFIG_OVERRIDE": "configured", "CLAUDE_MOCK_SCENARIO": "earlier"}),
-	})
+	}})
 	require.NoError(t, err)
 	snapshot, err := config.ResolveEnvironment()
 	require.NoError(t, err)

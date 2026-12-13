@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -24,8 +25,8 @@ type mixedResumeDriver struct {
 	buffered []events.SessionEvent
 }
 
-func (d *mixedResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: d.native.SessionID, Source: d.retired}, nil
+func (d *mixedResumeDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: d.native.SessionID, Source: d.retired}, nil
 }
 
 func (d *mixedResumeDriver) CloseSession(ctx context.Context, id string) error {
@@ -35,7 +36,7 @@ func (d *mixedResumeDriver) CloseSession(ctx context.Context, id string) error {
 	return d.failedInputResumeDriver.CloseSession(ctx, id)
 }
 
-func (d *mixedResumeDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.DriverSession, error) {
+func (d *mixedResumeDriver) ResumeSessionWithInput(ctx context.Context, id string, address runtime.Address, spec runtime.SessionSpec, input runtime.Input) (runtime.SessionInfo, error) {
 	for _, fact := range d.buffered {
 		if err := d.pipe.Send(ctx, fact); err != nil {
 			return d.native, err
@@ -64,19 +65,19 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	const id = "thread-original"
 	driver := &mixedResumeDriver{
 		failedInputResumeDriver: &failedInputResumeDriver{
-			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-			native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+			native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 			exit:               make(chan struct{}),
 			watcherEntered:     make(chan struct{}),
 			watcherReady:       make(chan struct{}),
 		},
 		retired: events.NewSource(),
 	}
-	head := acceptedExitFact(t, id, "original", driver.retired)
+	head := acceptedExitFact(t, id, "original", driver.native.Source)
 	current := acceptedExitFact(t, id, "original", driver.native.Source)
 	retired := acceptedExitFact(t, id, "original", driver.retired)
 	stale := acceptedExitFact(t, id, "original", events.NewSource())
-	driver.buffered = []events.SessionEvent{current, stale, retired}
+	driver.buffered = []events.SessionEvent{head, current, stale, retired}
 	var fault atomic.Bool
 	fault.Store(true)
 	writeErr := errors.New("original history append failed")
@@ -113,13 +114,6 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, subscription.Close()) })
-	require.NoError(t, driver.pipe.Send(ctx, head))
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		return svc.runs["agent"].retired[driver.retired].historyRetry != nil
-	}, 2*time.Second, time.Millisecond)
-
 	_, err = svc.ResumeSessionWithInput(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("one input")}})
 	require.ErrorContains(t, err, "outcome_unknown")
 	exit()
@@ -150,21 +144,18 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	require.Equal(t, events.SessionState("offline"), currentSession.Status.State)
 	require.EqualValues(t, 1, driver.releases.Load())
 	require.EqualValues(t, 1, driver.inputs.Load())
-	page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 3)
-	require.Len(t, subscription.Events(), 3)
-	for i, eventID := range []string{head.EventID, current.EventID, retired.EventID} {
-		require.Equal(t, eventID, page.Events[i].EventID)
+	require.Len(t, subscription.Events(), 2)
+	for _, eventID := range []string{head.EventID, current.EventID} {
 		require.Equal(t, eventID, (<-subscription.Events()).EventID)
 	}
+	awaitServiceHistory(t, svc, ref, head, current)
 }
 
 func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
 	const id = "thread-original"
 	driver := &failedInputResumeDriver{
-		pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(8)},
-		native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+		pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(8)},
+		native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 		exit:               make(chan struct{}),
 		watcherEntered:     make(chan struct{}),
 		watcherReady:       make(chan struct{}),
@@ -208,14 +199,13 @@ func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
 
 type failedResumeBurstDriver struct {
 	*failedInputResumeDriver
-	burst       []events.SessionEvent
-	retired     events.Source
-	firstTaken  <-chan struct{}
-	burstOnStop bool
+	burst      []events.SessionEvent
+	retired    events.Source
+	firstTaken <-chan struct{}
 }
 
-func (d *failedResumeBurstDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: d.native.SessionID, Source: d.retired}, nil
+func (d *failedResumeBurstDriver) OpenSession(context.Context, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: d.native.SessionID, Source: d.retired}, nil
 }
 
 func (d *failedResumeBurstDriver) CloseSession(ctx context.Context, id string) error {
@@ -225,30 +215,16 @@ func (d *failedResumeBurstDriver) CloseSession(ctx context.Context, id string) e
 	return d.failedInputResumeDriver.CloseSession(ctx, id)
 }
 
-func (d *failedResumeBurstDriver) ReleaseExitedSession(ctx context.Context, id string, source events.Source) (bool, error) {
+func (d *failedResumeBurstDriver) Release(ctx context.Context, id string, source events.Source) (bool, error) {
 	select {
 	case <-d.exit:
 	default:
 		return false, nil
 	}
-	if !d.burstOnStop {
-		if err := d.sendBurst(ctx); err != nil {
-			return true, err
-		}
+	if err := d.sendBurst(ctx); err != nil {
+		return true, err
 	}
-	return d.failedInputResumeDriver.ReleaseExitedSession(ctx, id, source)
-}
-
-func (d *failedResumeBurstDriver) Stop(ctx context.Context) error {
-	if d.burstOnStop {
-		if err := d.sendBurst(ctx); err != nil {
-			return err
-		}
-		if err := d.pipe.Flush(ctx); err != nil {
-			return err
-		}
-	}
-	return d.pendingCloseDriver.Stop(ctx)
+	return d.failedInputResumeDriver.Release(ctx, id, source)
 }
 
 func (d *failedResumeBurstDriver) sendBurst(ctx context.Context) error {
@@ -287,7 +263,7 @@ func (*firstFactGate) Close() error   { return nil }
 
 func TestCloseFailedResumeRestartsPausedReader(t *testing.T) {
 	t.Run("current source", func(t *testing.T) { testCloseFailedResumeRestartsPausedReader(t, false) })
-	t.Run("retired source sharing the lane", func(t *testing.T) { testCloseFailedResumeRestartsPausedReader(t, true) })
+	t.Run("retired source cannot enter new lane", func(t *testing.T) { testCloseFailedResumeRestartsPausedReader(t, true) })
 }
 
 func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
@@ -296,8 +272,8 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	source := events.NewSource()
 	driver := &failedResumeBurstDriver{
 		failedInputResumeDriver: &failedInputResumeDriver{
-			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512)},
-			native:             runtime.DriverSession{SessionID: id, Source: source},
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(512)},
+			native:             runtime.SessionInfo{SessionID: id, Source: source},
 			exit:               make(chan struct{}), watcherEntered: make(chan struct{}), watcherReady: make(chan struct{}),
 		},
 		retired: events.NewSource(),
@@ -307,7 +283,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 	}
 	lastSource := source
 	if retired {
-		lastSource = driver.retired
+		driver.burst = append(driver.burst, acceptedExitFact(t, id, "original", driver.retired))
 	}
 	late := acceptedExitFact(t, id, "original", lastSource)
 	driver.burst = append(driver.burst, late)
@@ -343,7 +319,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
 		run := svc.runs["agent"]
-		return run.blocked != nil && run.blocked.entry.item.Event.EventID == late.EventID && run.blocked.destination(run) == run.lanes[id]
+		return run.retained() != nil && run.retained().entry.item.Event.EventID == late.EventID && run.retained().destination(run) == run.lanes[id]
 	}, time.Second, time.Millisecond)
 	unblock()
 	select {
@@ -354,7 +330,7 @@ func testCloseFailedResumeRestartsPausedReader(t *testing.T, retired bool) {
 		require.NoError(t, <-result)
 		t.Fatal("public Close failed to restart the paused reader")
 	}
-	require.EqualValues(t, len(driver.burst), handler.handled.Load())
+	require.EqualValues(t, queueCapacity+2, handler.handled.Load())
 	require.EqualValues(t, 1, driver.releases.Load())
 	awaitServiceHistory(t, svc, ref, late)
 }
@@ -368,8 +344,8 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			const id = "thread-original"
 			driver := &failedInputResumeDriver{
-				pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512), closeErr: errors.New("native binding still active")},
-				native:             runtime.DriverSession{SessionID: id, Source: events.NewSource()},
+				pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(512), closeErr: errors.New("native binding still active")},
+				native:             runtime.SessionInfo{SessionID: id, Source: events.NewSource()},
 				exit:               make(chan struct{}), watcherEntered: make(chan struct{}), watcherReady: make(chan struct{}),
 			}
 			svc, ctx := newProcessService(t, driver, nil)
@@ -391,7 +367,7 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 			require.Eventually(t, func() bool {
 				svc.mu.Lock()
 				defer svc.mu.Unlock()
-				return svc.runs["agent"].blocked != nil
+				return svc.runs["agent"].retained() != nil
 			}, time.Second, time.Millisecond)
 			close(driver.exit)
 			for range 2 {
@@ -404,19 +380,18 @@ func TestFailedResumeAdoptsPausedOpeningDelivery(t *testing.T) {
 }
 
 func TestFailedResumePublicRetryRecoversHistoryDuringRelease(t *testing.T) {
-	t.Run("close Session", func(t *testing.T) { testFailedResumeRetriesLateHistoryFailure(t, false, false) })
-	t.Run("stop releasing Session", func(t *testing.T) { testFailedResumeRetriesLateHistoryFailure(t, true, false) })
-	t.Run("stop flushing the Driver stream", func(t *testing.T) { testFailedResumeRetriesLateHistoryFailure(t, true, true) })
+	t.Run("close Session", func(t *testing.T) { testFailedResumeRetriesLateHistoryFailure(t, false) })
+	t.Run("stop releasing Session", func(t *testing.T) { testFailedResumeRetriesLateHistoryFailure(t, true) })
 }
 
-func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop, burstOnStop bool) {
+func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop bool) {
 	t.Helper()
 	const id = "thread-original"
 	source := events.NewSource()
 	driver := &failedResumeBurstDriver{
 		failedInputResumeDriver: &failedInputResumeDriver{
-			pendingCloseDriver: &pendingCloseDriver{pipe: events.NewEventPipe(512), closeErr: errors.New("native binding still active")},
-			native:             runtime.DriverSession{SessionID: id, Source: source},
+			pendingCloseDriver: &pendingCloseDriver{pipe: runtimefixture.NewOutputs(512), closeErr: errors.New("native binding still active")},
+			native:             runtime.SessionInfo{SessionID: id, Source: source},
 			exit:               make(chan struct{}), watcherEntered: make(chan struct{}), watcherReady: make(chan struct{}),
 		},
 	}
@@ -457,7 +432,7 @@ func testFailedResumeRetriesLateHistoryFailure(t *testing.T, stop, burstOnStop b
 		svc.mu.Lock()
 		defer svc.mu.Unlock()
 		run := svc.runs["agent"]
-		return run != nil && run.blocked != nil && run.lanes[id] != nil && run.lanes[id].historyRetry != nil
+		return run != nil && run.retained() != nil && run.lanes[id] != nil && run.lanes[id].historyRetry != nil
 	}, time.Second, time.Millisecond)
 	page, err := svc.ListHistoryEvents(ref, store.HistoryQuery{})
 	require.NoError(t, err)
@@ -513,4 +488,21 @@ func awaitServiceHistory(t *testing.T, svc *Service, ref resource.SessionRef, wa
 			require.Equal(c, fact.EventID, page.Events[i].EventID)
 		}
 	}, time.Second, time.Millisecond)
+}
+
+func (d *mixedResumeDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" && request.InitialInput != nil {
+		return d.ResumeSessionWithInput(ctx, request.ResumeID, address, request.Spec, *request.InitialInput)
+	}
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.failedInputResumeDriver.Open(ctx, address, request)
+}
+
+func (d *failedResumeBurstDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID == "" {
+		return d.OpenSession(ctx, address, request.Spec)
+	}
+	return d.failedInputResumeDriver.Open(ctx, address, request)
 }

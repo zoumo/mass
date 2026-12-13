@@ -1,7 +1,7 @@
 {
   "version": 1,
   "provenance": "synthetic",
-  "source": "Ticket04 synthetic cancellation drain; no models or tools",
+  "source": "Ticket04 synthetic runtime stop drain with an unfinished turn; no models or tools",
   "frames": [
     {
       "ordinal": 1,
@@ -149,30 +149,6 @@
       "ordinal": 8
     },
     {
-      "direction": "c2s",
-      "epoch": 1,
-      "channel": "protocol",
-      "wire": {
-        "id": 200,
-        "method": "turn/interrupt",
-        "params": {
-          "threadId": "codex-session",
-          "turnId": "turn-1"
-        }
-      },
-      "ordinal": 9
-    },
-    {
-      "direction": "s2c",
-      "epoch": 1,
-      "channel": "protocol",
-      "wire": {
-        "id": 200,
-        "result": {}
-      },
-      "ordinal": 10
-    },
-    {
       "channel": "protocol",
       "direction": "s2c",
       "epoch": 1,
@@ -189,28 +165,11 @@
           }
         }
       },
-      "ordinal": 11
+      "ordinal": 9
     },
     {
       "channel": "protocol",
-      "direction": "s2c",
-      "epoch": 1,
-      "wire": {
-        "method": "turn/completed",
-        "params": {
-          "threadId": "codex-session",
-          "turn": {
-            "id": "turn-1",
-            "status": "completed",
-            "items": []
-          }
-        }
-      },
-      "ordinal": 12
-    },
-    {
       "direction": "c2s",
-      "channel": "protocol",
       "epoch": 1,
       "wire": {
         "id": 190,
@@ -219,7 +178,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 13
+      "ordinal": 10
     },
     {
       "direction": "s2c",
@@ -231,7 +190,7 @@
           "status": "unsubscribed"
         }
       },
-      "ordinal": 14
+      "ordinal": 11
     },
     {
       "direction": "s2c",
@@ -243,7 +202,7 @@
           "threadId": "codex-session"
         }
       },
-      "ordinal": 15
+      "ordinal": 12
     }
   ]
 }

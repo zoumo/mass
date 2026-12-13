@@ -10,7 +10,7 @@ import (
 	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/internal/massdtest"
-	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -19,19 +19,18 @@ import (
 // Contract fault fixture, not native Agent evidence: a Driver returns an illegal
 // restore identity and fails its first release. Observe settlement via Service.
 type invalidRestoreDriver struct {
-	runtime.Driver
-	pipe          *events.EventPipe
+	pipe          *runtimefixture.Outputs
 	id            string
 	releaseFailed bool
 }
 
-func (d *invalidRestoreDriver) Events() (events.Stream, error) { return d.pipe, nil }
+func (d *invalidRestoreDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
 func (d *invalidRestoreDriver) Start(context.Context) (agent.Capabilities, error) {
 	return agent.Capabilities{}, nil
 }
 
-func (d *invalidRestoreDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.DriverSession, error) {
-	return runtime.DriverSession{SessionID: d.id}, nil
+func (d *invalidRestoreDriver) ResumeSession(context.Context, string, runtime.Address, runtime.SessionSpec) (runtime.SessionInfo, error) {
+	return runtime.SessionInfo{SessionID: d.id}, nil
 }
 
 func (d *invalidRestoreDriver) CloseSession(_ context.Context, id string) error {
@@ -53,8 +52,8 @@ func (d *invalidRestoreDriver) Stop(context.Context) error { d.pipe.End(nil); re
 type invalidRestoreFactory struct{ driver *invalidRestoreDriver }
 
 func (f invalidRestoreFactory) Validate(runtime.Config) error { return nil }
-func (f invalidRestoreFactory) New(string, runtime.Config) (runtime.Driver, error) {
-	return f.driver, nil
+func (f invalidRestoreFactory) New(string, runtime.Config) (runtime.Core, error) {
+	return runtimefixture.New(f.driver), nil
 }
 
 func TestInvalidRestoreIdentityRetainsRetryableCleanup(t *testing.T) {
@@ -67,9 +66,9 @@ func TestInvalidRestoreIdentityRetainsRetryableCleanup(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, st.Close()) })
 			original, err := st.Meta.CreateSession(resource.Session{Metadata: resource.Metadata{Namespace: "one", Name: "demo"}, Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{Cwd: "/remote"}}, Status: resource.SessionStatus{SessionID: "original", State: "offline"}})
 			require.NoError(t, err)
-			driver := &invalidRestoreDriver{pipe: events.NewEventPipe(1), id: id}
+			driver := &invalidRestoreDriver{pipe: runtimefixture.NewOutputs(1), id: id}
 			svc := service.NewWithOptions(
-				st.Meta, st.Events, runtime.NewRegistry(map[string]runtime.Factory{"fault": invalidRestoreFactory{driver}}),
+				st.Meta, st.Events, runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"fault": invalidRestoreFactory{driver}}),
 				service.Options{SessionIdleTimeout: service.DefaultSessionIdleTimeout},
 			)
 			t.Cleanup(func() {
@@ -99,4 +98,11 @@ func TestInvalidRestoreIdentityRetainsRetryableCleanup(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func (d *invalidRestoreDriver) Open(ctx context.Context, address runtime.Address, request runtime.OpenRequest) (runtime.SessionInfo, error) {
+	if request.ResumeID != "" {
+		return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
+	}
+	return runtime.SessionInfo{}, runtime.Unsupported()
 }

@@ -110,8 +110,8 @@ func (s *CommandSuite) TestWatchJSONOutputRemainsOneEventPerLine() {
 
 func (s *CommandSuite) TestWatchJSONPreservesToolIdentityAcrossFrames() {
 	events := []string{
-		`{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"id":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"in_progress","rawInput":{"path":"README.md"}}}`,
-		`{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:01Z","itemId":"tool_1","type":"agent.tool_result","payload":{"id":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"completed","rawInput":{"path":"README.md"},"content":[{"type":"text","text":"hello"}]}}`,
+		`{"eventId":"10000000-0000-4000-8000-000000000001","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:00Z","itemId":"tool_1","type":"agent.tool_call","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"in_progress","rawInput":{"path":"README.md"}}}`,
+		`{"eventId":"10000000-0000-4000-8000-000000000002","namespace":"demo","sessionName":"test","sessionId":"test","time":"2026-10-20T00:00:01Z","itemId":"tool_1","type":"agent.tool_result","payload":{"toolCallId":"tool_1","kind":"read","toolName":"Read","provider":"agent","status":"completed","rawInput":{"path":"README.md"},"content":[{"type":"text","text":"hello"}]}}`,
 	}
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		s.Equal("session.subscribe", call.Method)
@@ -177,7 +177,7 @@ func (s *CommandSuite) TestWatchRejectsLegacyEventSchemaDistinctly() {
 }
 
 func (s *CommandSuite) TestUpdatePreservesTypeAndConfigFlagsOrReplacesCompleteConfig() {
-	for _, input := range [][]string{{"--executable", "new"}, {"--config-json", `{"executable":"new","large":9007199254740993}`}} {
+	for _, input := range [][]string{{"--executable", "new"}, {"--config-json", `{"launch":{"executable":"new","large":9007199254740993}}`}} {
 		s.Run(strings.Join(input, " "), func() {
 			methods := []string{}
 			endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
@@ -185,11 +185,11 @@ func (s *CommandSuite) TestUpdatePreservesTypeAndConfigFlagsOrReplacesCompleteCo
 				switch call.Method {
 				case "runtime.get":
 					s.JSONEq(`{"runtimeRef":"agent"}`, string(call.Params))
-					call.respond(json.RawMessage(`{"spec":{"type":"claude","config":{"executable":"old","retained":true},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`))
+					call.respond(json.RawMessage(`{"spec":{"type":"claude","config":{"launch":{"executable":"old","retained":true}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`))
 				case "runtime.update":
-					expected := `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","retained":true},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+					expected := `{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"new","retained":true}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					if input[0] == "--config-json" {
-						expected = `{"runtimeRef":"agent","spec":{"type":"claude","config":{"executable":"new","large":9007199254740993},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
+						expected = `{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"new","large":9007199254740993}},"tools":{"elicitation":false},"mcpServers":[{"name":"default","type":"http","url":"https://example.invalid/default"}]}}`
 					}
 					s.JSONEq(expected, string(call.Params))
 					call.respond(json.RawMessage(`{"status":{"state":"running"}}`))
@@ -239,13 +239,30 @@ func (s *CommandSuite) TestRuntimeAndSessionCLIForwardSessionOptions() {
 	s.JSONEq(`{"input":{"metadata":{"namespace":"demo","name":"task"},"runtimeRef":"agent","cwd":"/remote","sessionId":"native","tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"remote","type":"http","url":"https://example.invalid/load","headers":[{"name":"Authorization","value":"Bearer fixture"}]}]}}`, string(params["session.load"]))
 }
 
+func (s *CommandSuite) TestRuntimeUpdateChangesTypeAndSwitchesToLaunch() {
+	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
+		switch call.Method {
+		case "runtime.get":
+			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"connect":{"url":"unix:///tmp/agent.sock"}},"permissionPreset":"manualReview"}}`))
+		case "runtime.update":
+			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"claude","config":{"launch":{"executable":"/opt/claude"}},"permissionPreset":"manualReview"}}`, string(call.Params))
+			call.respond(json.RawMessage(`{"status":{"state":"running"}}`))
+		default:
+			s.Fail("unexpected method", call.Method)
+		}
+	})
+	var out, stderr bytes.Buffer
+	args := []string{"--url", endpoint, "runtime", "update", "agent", "--type", "claude", "--executable", "/opt/claude"}
+	s.Equal(0, subcommand.Run(s.T().Context(), args, strings.NewReader(""), &out, &stderr), stderr.String())
+}
+
 func (s *CommandSuite) TestRuntimeDefaultsOnlyUpdatePreservesConfiguration() {
 	endpoint := newRPCService(s.T(), "", func(call *rpcTestCall) {
 		switch call.Method {
 		case "runtime.get":
-			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"executable":"/agent","retained":true},"tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"old","type":"stdio","command":"/old"}]}}`))
+			call.respond(json.RawMessage(`{"spec":{"type":"codex","config":{"launch":{"executable":"/agent","retained":true}},"tools":{"elicitation":false,"disableSubagents":true},"mcpServers":[{"name":"old","type":"stdio","command":"/old"}]}}`))
 		case "runtime.update":
-			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"codex","config":{"executable":"/agent","retained":true},"tools":{"elicitation":true,"disableSubagents":false},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
+			s.JSONEq(`{"runtimeRef":"agent","spec":{"type":"codex","config":{"launch":{"executable":"/agent","retained":true}},"tools":{"elicitation":true,"disableSubagents":false},"mcpServers":[{"name":"old","type":"stdio","command":"/new"}]}}`, string(call.Params))
 			call.respond(json.RawMessage(`{"status":{"state":"stopped"}}`))
 		default:
 			s.Fail("unexpected method", call.Method)
