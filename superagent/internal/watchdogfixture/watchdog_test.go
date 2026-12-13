@@ -4,11 +4,11 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,16 +18,30 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
+type requestCompletionHandler struct {
+	slog.Handler
+	finish func()
+}
+
+func (requestCompletionHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (handler requestCompletionHandler) Handle(_ context.Context, record slog.Record) error {
+	record.Attrs(func(attr slog.Attr) bool {
+		if attr.Key == "phase" && attr.Value.String() == "finished" {
+			handler.finish()
+			return false
+		}
+		return true
+	})
+	return nil
+}
+
 func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	finished := make(chan struct{})
-	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
-		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
-			if attr.Key == "phase" && attr.Value.String() == "finished" {
-				close(finished)
-			}
-			return attr
-		},
-	}))
+	logger := slog.New(requestCompletionHandler{
+		Handler: slog.DiscardHandler,
+		finish:  sync.OnceFunc(func() { close(finished) }),
+	})
 	config, server, served := startCore(t, true, logger)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
