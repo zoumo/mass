@@ -3,10 +3,6 @@
     {
       "namespace": "default",
       "sessionName": "demo",
-      "replay": {
-        "loadId": "load-1",
-        "nativeRecordId": "user_1"
-      },
       "sessionId": "s1",
       "itemId": "user_1",
       "type": "user.message",
@@ -21,6 +17,15 @@
         ]
       },
       "eventId": "c89c43a2-5f95-48da-b992-40515585c101",
+      "native": {
+        "agentType": "codex",
+        "raw": {
+          "method": "item/completed",
+          "params": {
+            "additionalValue": 9007199254740991
+          }
+        }
+      },
       "_meta": {
         "labels": [
           "example"
@@ -33,6 +38,10 @@
     {
       "namespace": "default",
       "sessionName": "demo",
+      "replay": {
+        "loadId": "load-1",
+        "nativeRecordId": "msg_1"
+      },
       "sessionId": "s1",
       "itemId": "msg_1",
       "type": "agent.message",
@@ -198,9 +207,12 @@
       "namespace": "default",
       "sessionName": "demo",
       "sessionId": "s1",
-      "type": "session.unsupported_native_event",
+      "type": "session.native_event",
       "time": "2026-10-16T10:00:00Z",
       "payload": {
+        "reason": "unsupported"
+      },
+      "native": {
         "agentType": "codex",
         "raw": {
           "method": "hook/completed",

@@ -1,0 +1,187 @@
+package componentintegration_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/wal"
+	"github.com/zoumo/agent-sdk-go/agent"
+
+	"github.com/zoumo/mass/internal/massdtest"
+	"github.com/zoumo/mass/internal/massdtest/fixture"
+	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/runtime"
+	"github.com/zoumo/mass/massd/pkg/runtime/codex"
+	"github.com/zoumo/mass/massd/pkg/service"
+	"github.com/zoumo/mass/massd/pkg/store"
+	"github.com/zoumo/mass/massd/pkg/transport"
+)
+
+const (
+	standaloneNativeMarker = "standalone-live-native-marker"
+	attachedNativeMarker   = "attached-live-native-marker"
+)
+
+func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
+	for _, mode := range []struct {
+		name     string
+		disabled bool
+	}{{name: "default"}, {name: "disabled", disabled: true}} {
+		t.Run(mode.name, func(t *testing.T) {
+			root := t.TempDir()
+			peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, nativeMarkers: true}
+			address, _ := peer.listen(t, "tcp", "127.0.0.1:0", false)
+			cwd := filepath.Join(peer.work, "native-live")
+			require.NoError(t, os.Mkdir(cwd, 0o700))
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+
+			c, closeFirst := nativeLiveClient(t, root)
+			require.NoError(t, c.CreateRuntime(ctx, resource.Runtime{
+				Metadata: resource.Metadata{Name: "agent"},
+				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
+					"connect": map[string]any{"url": "ws://" + address},
+				}},
+			}, nil))
+			var session resource.Session
+			require.NoError(t, c.CreateSession(ctx, resource.Session{
+				Metadata: resource.Metadata{Namespace: "default", Name: "native-live"},
+				Spec: resource.SessionSpec{RuntimeRef: "agent", SessionSpec: runtime.SessionSpec{
+					Cwd: cwd, DisableNativeEvents: mode.disabled,
+				}},
+			}, &session))
+			ref := resource.SessionRef{SessionID: session.Status.SessionID}
+			wantIDs := observeNativePrompt(t, ctx, c, ref, mode.disabled)
+			awaitRPCHistory(t, c, ref, store.HistoryQuery{}, wantIDs[len(wantIDs)-1])
+			closeFirst()
+
+			c, closeSecond := nativeLiveClient(t, root)
+			require.NoError(t, c.GetSession(ctx, ref, &session))
+			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
+			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
+			require.NoError(t, c.ResumeSession(ctx, ref, &session))
+			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
+			wantIDs = append(wantIDs, observeNativePrompt(t, ctx, c, ref, mode.disabled)...)
+			awaitRPCHistory(t, c, ref, store.HistoryQuery{}, wantIDs[len(wantIDs)-1])
+			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
+			closeSecond()
+
+			bindings, err := filepath.Glob(filepath.Join(root, "sessions", "default", "native-live", "eventlogs", "*"))
+			require.NoError(t, err)
+			require.Len(t, bindings, 1)
+			log, err := wal.Open(bindings[0], &wal.Options{LogFormat: wal.Binary, NoSync: true})
+			require.NoError(t, err)
+			defer func() { require.NoError(t, log.Close()) }()
+			last, err := log.LastIndex()
+			require.NoError(t, err)
+			require.EqualValues(t, len(wantIDs), last, "standalone observations never advance the WAL")
+			for i, id := range wantIDs {
+				raw, readErr := log.Read(uint64(i + 1))
+				require.NoError(t, readErr)
+				var event events.SessionEvent
+				require.NoError(t, events.DecodeSessionEvent(raw, &event))
+				require.Equal(t, id, event.EventID)
+				require.Nil(t, event.Native)
+				require.NotContains(t, string(raw), standaloneNativeMarker)
+				require.NotContains(t, string(raw), attachedNativeMarker)
+			}
+		})
+	}
+}
+
+func nativeLiveClient(t *testing.T, root string) (*client.Client, func()) {
+	t.Helper()
+	st, err := massdtest.OpenFileStores(root, false)
+	require.NoError(t, err)
+	reg := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{"codex": codex.Factory{}})
+	svc := service.NewWithOptions(st.Meta, st.Events, reg, service.Options{})
+	const token = "native-live-test"
+	handler, err := transport.New(svc, withTestWriteTimeout(transport.Options{Token: token}))
+	require.NoError(t, err)
+	server := httptest.NewServer(handler)
+	c := fixture.NewRPCClient(t, server.URL, token)
+	closeAll := sync.OnceFunc(func() {
+		handler.Shutdown()
+		server.Close()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		require.NoError(t, svc.Shutdown(ctx))
+		require.NoError(t, st.Close())
+	})
+	t.Cleanup(closeAll)
+	return c, closeAll
+}
+
+func observeNativePrompt(t *testing.T, ctx context.Context, c *client.Client, ref resource.SessionRef, disabled bool) []string {
+	t.Helper()
+	first, err := c.Subscribe(ctx, ref)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, first.Close()) }()
+	second, err := c.Subscribe(ctx, ref)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, second.Close()) }()
+	require.NoError(t, c.SendPrompt(ctx, ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
+	ids := readNativePrompt(t, ctx, first, ref, disabled)
+	require.Equal(t, ids, readNativePrompt(t, ctx, second, ref, disabled))
+	return ids
+}
+
+func readNativePrompt(t *testing.T, ctx context.Context, sub *client.Subscription, ref resource.SessionRef, disabled bool) []string {
+	t.Helper()
+	var ids, markers []string
+	for {
+		e, err := sub.Next(ctx)
+		require.NoError(t, err)
+		require.Equal(t, ref.SessionID, e.SessionID)
+		if disabled {
+			require.Nil(t, e.Native)
+			require.NotEqual(t, string(agent.EventSessionNativeEvent), e.Type())
+		} else if e.Native != nil {
+			require.Equal(t, "codex", e.Native.AgentType)
+			if strings.Contains(string(e.Native.Raw), standaloneNativeMarker) {
+				require.False(t, e.Persistent())
+				require.Equal(t, agent.NativeEventUnsupported, e.Payload().(events.NativeEventPayload).Reason)
+				markers = append(markers, standaloneNativeMarker)
+			}
+		}
+		if message, ok := e.Payload().(events.AgentMessage); ok {
+			if !disabled {
+				require.NotNil(t, e.Native)
+				require.Contains(t, string(e.Native.Raw), attachedNativeMarker)
+				markers = append(markers, attachedNativeMarker)
+			}
+			want := []string{"message 0", "message 1"}
+			require.Less(t, len(ids), len(want))
+			require.Equal(t, []events.ContentBlock{events.Text(want[len(ids)])}, message.Content)
+			ids = append(ids, e.EventID)
+		}
+		if e.Work != nil && e.Work.Status == agent.WorkTerminal {
+			break
+		}
+	}
+	require.Len(t, ids, 2)
+	if !disabled {
+		require.Equal(t, []string{standaloneNativeMarker, attachedNativeMarker, attachedNativeMarker}, markers)
+	}
+	return ids
+}
+
+func assertNativeFreeHistory(t *testing.T, ctx context.Context, c *client.Client, ref resource.SessionRef, want []string) {
+	t.Helper()
+	var page store.HistoryPage
+	require.NoError(t, c.History(ctx, ref, store.HistoryQuery{}, &page))
+	require.Len(t, page.Events, len(want))
+	for i, event := range page.Events {
+		require.Equal(t, want[i], event.EventID)
+		require.Nil(t, event.Native)
+	}
+}

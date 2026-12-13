@@ -7,6 +7,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -62,11 +64,15 @@ func stopIdleTimerLocked(l *lane) {
 }
 
 // A queued state or pending-work change can supersede the lane's idle facts
-// before the delivery owner reaches it. All events still reset the deadline.
+// before the delivery owner reaches it. Standalone native observations do not
+// reset the idle deadline.
 func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery {
-	s.invalidateIdleLocked(l)
 	entry := delivery{item: item}
 	e := item.Event
+	if e.Type() == string(agent.EventSessionNativeEvent) {
+		return entry
+	}
+	s.invalidateIdleLocked(l)
 	if item.Control != nil || e.Replay != nil || !l.source.SameRun(e.Source()) {
 		return entry
 	}

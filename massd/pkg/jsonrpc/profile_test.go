@@ -50,6 +50,28 @@ func TestParseRequestProfile(t *testing.T) {
 	}
 }
 
+func TestParseDuplicateKeysInNativeNotification(t *testing.T) {
+	const prefix = `{"jsonrpc":"2.0","method":"session.event","params":`
+	const raw = `{"params":{"option":"first","option":"second"}}`
+	const params = `{"event":{"native":{"agentType":"codex","raw":` + raw + `}}}`
+	message, err := Parse([]byte(prefix+params+`}`), RoleClient)
+	require.Nil(t, err)
+	require.Equal(t, Notification, message.Kind)
+	require.Equal(t, params, string(message.Params))
+
+	_, err = Parse([]byte(prefix+params+`}`), RoleServer)
+	require.NotNil(t, err)
+	require.Equal(t, int64(-32600), err.Code)
+	for _, input := range []string{
+		`{"event":{"native":{"agentType":"codex","agentType":"claude","raw":` + raw + `}}}`,
+		`{"event":{"native":{"agentType":"codex","raw":` + raw + `},"_meta":{"x":1,"x":2}}}`,
+	} {
+		_, err := Parse([]byte(prefix+input+`}`), RoleClient)
+		require.NotNil(t, err)
+		require.Equal(t, int64(-32600), err.Code)
+	}
+}
+
 func TestParseNotificationErrorsAreSuppressed(t *testing.T) {
 	_, err := Parse([]byte(`{"jsonrpc":"2.0","method":"initialize","params":[]}`), RoleServer)
 	require.NotNil(t, err)

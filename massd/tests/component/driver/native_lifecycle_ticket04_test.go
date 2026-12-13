@@ -241,7 +241,7 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 		stopRead()
 		<-readDone
 	})
-	fallback := make(chan events.UnsupportedNativeEvent, 1)
+	fallback := make(chan *agent.NativeEvent, 1)
 	completed := make(chan struct{}, 1)
 	go func() {
 		defer close(readDone)
@@ -250,9 +250,9 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 			if nextErr != nil {
 				return
 			}
-			if native, ok := event.Event.Payload().(events.UnsupportedNativeEvent); ok {
+			if native, ok := event.Event.Payload().(events.NativeEventPayload); ok && native.Reason == agent.NativeEventUnsupported {
 				select {
-				case fallback <- native:
+				case fallback <- event.Event.Native:
 				default:
 				}
 			}
@@ -273,6 +273,7 @@ func TestTicket04CodexCloseAndStopAfterUnsupportedItem(t *testing.T) {
 	require.NoError(t, err)
 	select {
 	case native := <-fallback:
+		require.NotNil(t, native)
 		require.Equal(t, "codex", native.AgentType)
 	case <-fixture.Context(t).Done():
 		t.Fatal("unsupported native item diagnostic was not surfaced")

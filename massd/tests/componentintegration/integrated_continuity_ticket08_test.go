@@ -92,7 +92,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 					if p, ok := e.Payload().(events.AgentMessage); ok {
 						require.Equal(t, []events.ContentBlock{events.Text(fmt.Sprintf("complete-%d", n))}, p.Content)
 						require.Nil(t, e.Replay)
-						observed = append(observed, e)
+						observed = append(observed, e.WithoutNative())
 						message = true
 					}
 					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && message {

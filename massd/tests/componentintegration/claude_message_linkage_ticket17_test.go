@@ -115,11 +115,14 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 							}
 							assert.NotContains(t, meta, "submission")
 							assert.NotContains(t, meta, "attribution")
-							raw, ok := meta["raw"].(map[string]any)
-							require.True(t, ok, "SDK native JSON metadata must survive SSE")
-							if raw["type"] == "assistant" {
-								assert.Equal(t, meta["responseId"], raw["message"].(map[string]any)["id"])
-								assert.Equal(t, fmt.Sprint(meta["blockIndex"]), fmt.Sprint(raw["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["apiBlockIndex"]))
+							require.NotContains(t, meta, "raw")
+							if e.Native != nil {
+								var raw map[string]any
+								require.NoError(t, json.Unmarshal(e.Native.Raw, &raw))
+								if raw["type"] == "assistant" {
+									assert.Equal(t, meta["responseId"], raw["message"].(map[string]any)["id"])
+									assert.Equal(t, fmt.Sprint(meta["blockIndex"]), fmt.Sprint(raw["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["apiBlockIndex"]))
+								}
 							}
 						}
 						assert.Equal(t, events.Source{}, e.Source())

@@ -4,8 +4,8 @@ title: Session 配置选项
 description: 主 Session 初始配置、在线单项更新与 ACP 配置观察。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex/gpt-6"
+  at: "2026-12-14T03:58:09+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -85,3 +85,7 @@ Go 调用者同时取得回执和错误。公开消息使用 [JSON-RPC 错误模
 ## 原生能力
 
 Runtime 把初始 model、effort 和权限预设交给原生打开或恢复操作。在线更新按请求项派发给对应原生能力。各 provider 的映射和限制见 [SDK Session 配置](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/session-options.md)。Claude CLI 版本门槛和恢复时的身份核对由 [SDK Claude 合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/claude/design.md#身份确认)规定。
+
+## 实时原文开关
+
+`SessionSpec.disableNativeEvents` 设为 `true` 时关闭实时原文。省略或 `false` 时透传 SDK 的全部实时原文，沿用 SDK 的类型与顺序。Service 保存该值并在加载、恢复和运行时重建时传入 SDK。该开关在建立附着时确定。[实时事件](events.md)

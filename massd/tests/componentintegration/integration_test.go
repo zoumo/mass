@@ -241,7 +241,7 @@ func requireCommittedFact(t *testing.T, history service.EventStore, live events.
 	require.Positive(t, position)
 	saved, err := history.ReadCommitted(live.SessionID, position)
 	require.NoError(t, err)
-	a, err := json.Marshal(live)
+	a, err := json.Marshal(live.WithoutNative())
 	require.NoError(t, err)
 	b, err := json.Marshal(saved)
 	require.NoError(t, err)

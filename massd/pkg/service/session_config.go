@@ -54,7 +54,7 @@ func (s *Service) resolveSessionSpec(run *runBinding, spec runtime.SessionSpec, 
 }
 
 func sameSessionOverrides(a, b runtime.SessionSpec) bool {
-	return reflect.DeepEqual(a.Config, b.Config) && reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.MCPServers, b.MCPServers)
+	return a.DisableNativeEvents == b.DisableNativeEvents && reflect.DeepEqual(a.Config, b.Config) && reflect.DeepEqual(a.Tools, b.Tools) && reflect.DeepEqual(a.MCPServers, b.MCPServers)
 }
 
 // SetSessionConfig updates the original live Session. Native acceptance and

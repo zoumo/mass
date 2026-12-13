@@ -74,13 +74,14 @@ type sessionLoadRPCParams struct {
 	Input json.RawMessage `json:"input"`
 }
 type sessionLoadRPCInput struct {
-	Metadata   json.RawMessage `json:"metadata"`
-	RuntimeRef json.RawMessage `json:"runtimeRef"`
-	Cwd        json.RawMessage `json:"cwd"`
-	SessionID  json.RawMessage `json:"sessionId"`
-	Config     json.RawMessage `json:"config"`
-	Tools      json.RawMessage `json:"tools"`
-	MCPServers json.RawMessage `json:"mcpServers"`
+	Metadata            json.RawMessage `json:"metadata"`
+	RuntimeRef          json.RawMessage `json:"runtimeRef"`
+	Cwd                 json.RawMessage `json:"cwd"`
+	SessionID           json.RawMessage `json:"sessionId"`
+	Config              json.RawMessage `json:"config"`
+	Tools               json.RawMessage `json:"tools"`
+	MCPServers          json.RawMessage `json:"mcpServers"`
+	DisableNativeEvents json.RawMessage `json:"disableNativeEvents"`
 }
 type sessionCancelLoadRPCParams struct {
 	Session json.RawMessage `json:"session"`
@@ -381,8 +382,10 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 	if json.Unmarshal(data, &fields) != nil {
 		return resource.SessionSpec{}, errInvalidRPCParams
 	}
-	if config, ok := fields["config"]; ok && bytes.Equal(bytes.TrimSpace(config), []byte("null")) {
-		return resource.SessionSpec{}, errInvalidRPCParams
+	for _, field := range []string{"config", "disableNativeEvents"} {
+		if value, ok := fields[field]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return resource.SessionSpec{}, errInvalidRPCParams
+		}
 	}
 	return spec, nil
 }
@@ -627,9 +630,14 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 	if err != nil {
 		return resource.SessionLoad{}, err
 	}
+	disabled, err := decodeOptionalValue[bool](wire.DisableNativeEvents)
+	if err != nil {
+		return resource.SessionLoad{}, err
+	}
 	return resource.SessionLoad{
 		Metadata: metadata, RuntimeRef: runtimeRef, Cwd: cwd, SessionID: sessionID,
 		Config: config, Tools: tools, MCPServers: servers,
+		DisableNativeEvents: disabled != nil && *disabled,
 	}, nil
 }
 
