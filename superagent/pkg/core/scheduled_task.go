@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
@@ -45,6 +46,22 @@ type CreateScheduledTaskRequest struct {
 	Content     []events.ContentBlock `json:"content" minItems:"1" nullable:"false"`
 }
 
+func (r *CreateScheduledTaskRequest) UnmarshalJSON(data []byte) error {
+	type request CreateScheduledTaskRequest
+	wire := struct {
+		*request
+		Content promptwire.Blocks `json:"content"`
+	}{
+		request: (*request)(r),
+		Content: r.Content,
+	}
+	if err := decodeStrict(data, &wire); err != nil {
+		return err
+	}
+	r.Content = wire.Content
+	return nil
+}
+
 type ScheduledTaskRevision struct {
 	OperationID      string `json:"operationId"`
 	ScheduledTaskID  string `json:"scheduledTaskId"`
@@ -63,13 +80,30 @@ type UpdateScheduledTaskRequest struct {
 }
 
 func (r *UpdateScheduledTaskRequest) UnmarshalJSON(data []byte) error {
-	type wire UpdateScheduledTaskRequest
-	return decodeScheduledTaskUpdate(data, (*wire)(r))
+	changes := scheduledTaskChangesInput{
+		ScheduledTaskChanges: &r.ScheduledTaskChanges,
+		Content:              (*promptwire.Blocks)(r.Content),
+	}
+	wire := struct {
+		*ScheduledTaskRevision
+		scheduledTaskChangesInput
+	}{
+		ScheduledTaskRevision:     &r.ScheduledTaskRevision,
+		scheduledTaskChangesInput: changes,
+	}
+	return decodeScheduledTaskUpdate(data, &wire, &wire.scheduledTaskChangesInput)
+}
+
+// Validate each content member during decoding, before any subsequent member
+// can overwrite it.
+type scheduledTaskChangesInput struct {
+	*ScheduledTaskChanges
+	Content *promptwire.Blocks `json:"content"`
 }
 
 var scheduledTaskChangeFields = []string{"schedule", "content", "status"}
 
-func decodeScheduledTaskUpdate(data []byte, request any) error {
+func decodeScheduledTaskUpdate(data []byte, request any, changes *scheduledTaskChangesInput) error {
 	if err := decodeStrict(data, request); err != nil {
 		return err
 	}
@@ -85,6 +119,7 @@ func decodeScheduledTaskUpdate(data []byte, request any) error {
 			return problem("invalid_argument", name+" must not be null")
 		}
 	}
+	changes.ScheduledTaskChanges.Content = (*[]events.ContentBlock)(changes.Content)
 	return nil
 }
 

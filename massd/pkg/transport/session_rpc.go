@@ -8,6 +8,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -28,23 +29,6 @@ type sessionPromptRPCParams struct {
 }
 type sessionPromptRPCInput struct {
 	Content json.RawMessage `json:"content"`
-}
-
-// The RPC profile keeps input fields closed. The SDK's decoder then validates
-// the selected content branch and its values.
-type sessionInputBlockFields struct {
-	Type        json.RawMessage          `json:"type"`
-	Text        json.RawMessage          `json:"text"`
-	Data        json.RawMessage          `json:"data"`
-	MIMEType    json.RawMessage          `json:"mimeType"`
-	URI         json.RawMessage          `json:"uri"`
-	Name        json.RawMessage          `json:"name"`
-	Title       json.RawMessage          `json:"title"`
-	Description json.RawMessage          `json:"description"`
-	Size        json.RawMessage          `json:"size"`
-	Icons       []events.ResourceIcon    `json:"icons"`
-	Resource    *events.EmbeddedResource `json:"resource"`
-	Annotations *events.Annotations      `json:"annotations"`
 }
 
 type sessionAnswerRPCParams struct {
@@ -295,9 +279,8 @@ func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	if len(content) == 0 || content[0] != '[' {
 		return runtime.Input{}, errInvalidRPCParams
 	}
-	var fields []sessionInputBlockFields
-	var blocks []events.ContentBlock
-	if rpcwire.DecodeStrict(content, &fields) != nil || json.Unmarshal(content, &blocks) != nil {
+	var blocks promptwire.Blocks
+	if json.Unmarshal(content, &blocks) != nil {
 		return runtime.Input{}, errInvalidRPCParams
 	}
 	return runtime.Input{Content: blocks}, nil
