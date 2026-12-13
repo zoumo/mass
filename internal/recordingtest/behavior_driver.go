@@ -200,8 +200,10 @@ func (d *behaviorDriver) events(ref resource.SessionRef) []events.SessionEvent {
 	var all []events.SessionEvent
 	var query store.HistoryQuery
 	for {
-		var page store.HistoryPage
-		require.NoError(d.t, d.api.History(d.ctx, ref, query, &page))
+		page, err := awaitReplayHistory(d.ctx, func(ctx context.Context, page *store.HistoryPage) error {
+			return d.api.History(ctx, ref, query, page)
+		}, nil)
+		require.NoError(d.t, err)
 		all = append(all, page.Events...)
 		if page.Next == "" {
 			return all
