@@ -262,7 +262,7 @@ func claude(send func(any)) {
 			inputs++
 			send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "running"})
 			if os.Getenv("PEER_CONTROL") == "targets" {
-				if inputs == 3 {
+				if inputs == 3 || inputs == 5 {
 					send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
 				}
 				continue
@@ -313,12 +313,22 @@ func claude(send func(any)) {
 		if v.Request.Subtype == "interrupt" {
 			interrupts++
 			if os.Getenv("PEER_CONTROL") == "targets" {
-				if !(interrupts == 1 && inputs == 1 || interrupts == 2 && inputs == 4) {
+				expected := 1
+				if os.Getenv("PEER_CANCEL_A") == "true" {
+					if interrupts == 1 && inputs == 1 {
+						send(clipeer.StartupReply(v.Request.Subtype, v.ID))
+						continue
+					}
+					expected++
+				}
+				if interrupts != expected || inputs != 4 {
 					panic("unexpected interrupt target")
 				}
-				send(clipeer.StartupReply(v.Request.Subtype, v.ID))
-				if interrupts == 2 {
-					send(map[string]any{"type": "system", "subtype": "session_state_changed", "session_id": sessionID, "state": "idle"})
+				if err := os.WriteFile(os.Getenv("PEER_ADMITTED"), []byte("B"), 0o600); err != nil {
+					panic(err)
+				}
+				if os.Getenv("PEER_UNKNOWN") != "true" {
+					send(clipeer.StartupReply(v.Request.Subtype, v.ID))
 				}
 				continue
 			}

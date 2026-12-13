@@ -144,7 +144,7 @@ func TestClaudeCancelLoadRetainsUnsettledReplayHandoff(t *testing.T) {
 	close(native.events)
 	driver := NewCore(&lifecycleProvider{}, Options{})
 	target := heldSession(driver, native)
-	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.send, Replay: &ReplayConfig{
+	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.pipe.Send, Replay: &ReplayConfig{
 		Context: load, LoadID: "load",
 		Complete: func(ctx context.Context) error {
 			cancel()
@@ -216,7 +216,7 @@ func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
 	}
 	driver := NewCore(&lifecycleProvider{}, Options{})
 	target := heldSession(driver, native)
-	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.send, Replay: &ReplayConfig{
+	relay, err := Start(t.Context(), Config{Session: native, Address: target.address, Sink: target.pipe.Send, Replay: &ReplayConfig{
 		Context: load, LoadID: "load",
 		Complete: func(context.Context) error {
 			t.Error("canceled replay must not enqueue a completion marker")

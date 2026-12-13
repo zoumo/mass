@@ -355,7 +355,7 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					t.Fatal("cancel did not settle")
 				}
 				second, secondErr := session.Cancel(fixture.Context(t))
-				require.Equal(t, first.receipt, second)
+				require.Equal(t, first.receipt, second, "repeated cancel error %v", secondErr)
 				switch control {
 				case "acknowledged":
 					require.NoError(t, first.err)

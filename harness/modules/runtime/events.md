@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-13T08:27:00+08:00"
+  at: "2026-12-13T09:15:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -24,11 +24,11 @@ SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目
 
 Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。Runtime.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
-Runtime 用 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)关联[输入回执](../../shared/models.tsp)的 `workId` 与 `work.id`。`submission` 仅标识提交。`active` 建立根工作中断目标，`inactive` 清除匹配目标或在无 ID 时清除当前目标，只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。迟到的输入或取消回复不能恢复已失活目标或覆盖后续工作。输入等待回复期间允许取消，同一工作的取消串行处理。
+Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)的 `workId`。`submission` 仅标识提交。只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。
 
-Claude 回执的 `workId` 标识 SDK 实际中断目标。同轮追加沿用该目标和已有取消结果。新目标可以立即取消，即使旧目标的 `inactive` 尚未送达。提交期间收到的失活只阻止匹配的回执恢复目标。Claude 尽力提交结算时若没有目标，不沿用上轮已具名目标的取消结果。未接纳的输入不恢复旧目标。
+取消由当前绑定的 Codex 或 Claude Session 使用 [SDK 按目标复用中断](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#中断回执)（`oncePerTarget=true`）。Runtime 不从事件与回执的到达顺序推断当前目标。输入等待回复期间允许取消。SDK 已选定新目标时，即使旧目标的 `inactive` 和新输入回执均未送达，也立即控制新目标。旧回执不能覆盖后续工作。
 
-仅有输入回执的 `workId`、尚未收到对应 `active` 时，迟到的无 ID 初始空闲不撤销新工作。缺少目标证据时由 SDK 判断能否中断，不能用 `submission` 补造工作 ID。无 ID 的根工作失活清除未具名工作的取消结果。
+同轮追加、未接纳的输入、迟到的初始空闲和迟到的旧工作失活不能导致重复控制。明确未发送允许重试。已发送或结果未知时，同一目标复用已有证据，包括写失败导致 SDK 关闭的情况。Runtime 开始关闭后拒绝新操作。控制确认不证明工作已停止。
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 
