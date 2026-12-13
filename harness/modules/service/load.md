@@ -4,8 +4,8 @@ title: 异步加载原生历史
 description: 导入已知原生会话，沿既有校验、提交和分发链异步回放。
 status: draft
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-12T21:09:55+00:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-21 授权 SDK 异步历史加载及相关 harness 更新
@@ -23,7 +23,7 @@ SessionLoad 还可在顶层携带可选的 `tools` 与 `mcpServers`，作为本�
 Runtime Session 默认值的显式覆盖。Service 在调用 Runtime 前读取当前 Runtime spec，
 按 [Runtime Session 默认配置](../runtime/session-defaults.md)合并。显式输入作为新
 Session spec 的显式值持久保存；合并后的 Runtime 默认结果只用于本次原生恢复，不复制
-进 Session spec 或恢复材料。
+进 Session spec。
 
 Codex 和 Claude Runtime 调用 SDK 的可选历史恢复能力。SDK 按[所选 Runtime 的进程环境](../runtime/design.md#配置与恢复)校验来源并返回同一原生会话。Claude 不要求显式 `CLAUDE_CONFIG_DIR`。
 Runtime 从返回时负责关闭该会话。Runtime 核对 SDK 返回的会话 ID、cwd 和主历史范围，不另行解析来源目录。RuntimeSession 保留当前附着，

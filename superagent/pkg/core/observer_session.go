@@ -267,6 +267,8 @@ func previewIdentity(e events.SessionEvent) sessionPreviewEvent {
 		record.WorkID, record.ChildWork = e.Work.ID, e.Work.Child
 	}
 	switch payload := e.Payload().(type) {
+	case events.UserMessage:
+		record.MessageID = payload.MessageID
 	case events.AgentMessage:
 		record.MessageID = payload.MessageID
 	case events.AgentThinking:
@@ -285,7 +287,6 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 	// configuration payloads may contain material unrelated to observation.
 	switch payload := e.Payload().(type) {
 	case events.UserMessage:
-		record.MessageID = payload.MessageID
 		record.Text = previewText(events.MessagePayload(payload))
 	case events.AgentMessage:
 		record.Text = previewText(events.MessagePayload(payload))

@@ -4,8 +4,8 @@ title: Runtime 模块设计
 description: 按类型校验配置，构造 Runtime 并管理实际运行资源。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T06:23:25+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -51,13 +51,13 @@ Session 按 Runtime 名称归属，同名资源的 uid 变化不影响解析。S
 | `launch.listen` | 仅 Codex，使用 `unix:///绝对路径` 或 `ws://回环IP:端口`，后者没有路径。SDK 管理监听子进程。`args` 禁止 `--listen`、`--stdio` 与 `--ws-*`。 |
 | `connect.url` | 仅 Codex，连接已有 Unix socket、回环 WS 或校验证书的 WSS。连接模式不查找可执行文件、不解析进程环境，不重写远端路径。停止只释放己方连接，外部服务继续运行。 |
 
-RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意混用。开放字段不表示所有 Runtime 都支持任意配置；具体类型自行决定支持项和透传规则。秘密使用引用，解析失败明确报错，公开结果不携带明文秘密。
+RuntimeRegistry 按类型负责配置校验，本地与远端参数不能任意混用。共享联合体中的字段不表示所有 Runtime 都支持全部字段；具体类型自行决定支持项和校验边界（例如仅 Codex 支持 `launch.listen` 和 `connect.url`，`contextSampling: "disabled"` 仅对 Claude 生效而 Codex 接受并忽略）。秘密使用引用，解析失败明确报错，公开结果不携带明文秘密。
 
 地址禁止用户信息、查询串和片段。显式端口为 1–65535。仅本地启动解析 `config.launch.executable`。省略时按 Runtime 类型名在 daemon 的 `PATH` 上查找绝对可执行路径。显式路径须为绝对路径。查找失败返回标识所需 CLI 的错误，本次操作未启动 Agent。
 
 本地启动时，MASS 将 `launch.env` 和 `launch.envFrom` 交给 [SDK 进程环境解析器](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/client/design.md#process-environment-declarations)。SDK 默认继承 daemon 环境，按顺序应用 `envFrom`，最后应用 `env`。MASS 不读取声明引用的文件，不采集和过滤宿主变量。MASS 将本次运行的 SDK 快照作为完整的 `Env` 交给 Agent。启动、历史定位和依赖进程环境的 MCP 模板检查复用该快照，不重新继承 daemon 环境。引用无效时不启动 Agent，资源配置仍保留声明，不保存解析值。
 
-旧 Claude 和 Codex 记录中的 `envPolicy` 在读取时忽略。公开响应和该 Runtime 后续的正常保存不包含旧键。没有批量迁移，其他配置键仍由所属 Runtime 校验。
+已废弃的 `envPolicy` 键（无论位于 `config` 顶层还是 `launch` 内）不再在读取或校验时自动剥离；MetaStore 仍可按只读记录读取既有条目，但配置校验和 Runtime 启动会明确拒绝包含 `envPolicy` 的配置。受影响的 Runtime 在启动前必须由操作员手动更新为不含 `envPolicy` 的完整配置，其他配置键仍由所属 Runtime 校验。
 
 Claude 启动原生进程和定位历史使用同一有效环境。SDK 使用非空 `CLAUDE_CONFIG_DIR`，否则使用有效 `HOME` 下的 `.claude`。相对路径按原生会话 cwd 解析。普通恢复和历史加载只在所选来源核对会话、cwd 与文件，不回查宿主目录。只有 SDK 明确确认所选来源缺少该会话的恢复材料时，Runtime 才标记材料缺失。权限、范围或身份验证失败不属于材料缺失。
 
@@ -67,7 +67,7 @@ Runtime spec 的 Session 默认值独立于类型专属 `config` 及其运行快
 
 显式恢复只使用持久会话 ID、目录、权限与生效选项。SDK 成功返回相同 ID 才能接管。失败不能新建替代，也不依据旧快照推断来源。关闭原对象只结束本次绑定，其他会话和 Core 继续运行。
 
-RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。工具的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#tools)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 的完整有效列表，nil 时保留 provider ambient。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并规则](session-defaults.md#mcpservers)排除 ambient MCP server 后配置原生会话。SDK 决定本次工具选项的生效值和错误。
+RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools 和 mcpServers。Service 模块 SessionSpec 复用同一组字段并增加 runtimeRef。工具的默认值、合并和生效规则见 [Runtime Session 默认配置](session-defaults.md#tools)。mcpServers 已由 Service 合并。非 nil 时是本次 Session 声明的有效列表，nil 时保留未声明状态。adapter 校验本类型支持的 transport、字段与名称约束，并按 [MCP 合并与隔离规则](session-defaults.md#mcpservers)配置原生会话。SDK 决定本次工具选项的生效值和错误。
 
 创建和恢复不隐式发送输入。RuntimeCore.newSession 接收 SessionAddress（namespace、sessionName）；Service 在副作用前传入名称，adapter 固定在原运行绑定中。地址不是 Session spec，不参与配置版本。RuntimeSession.open 接收独立于 spec 的显式 SessionInput，校验先于副作用，同一打开或恢复所有者登记工作后提交；不支持的内容拒绝，不丢字段或转换为隐藏 prompt。普通恢复、load 和重启不重放旧输入。SessionInfo 返回 sessionId、实际能力、实际功能值与仅本次显式输入的 initialInputReceipt，配置 generation 由 Service 模块的运行绑定记录。显式恢复的提交、真实身份门、早到事实与不可回滚失败语义见 [Service 恢复合同](../service/session.md#恢复)。原生身份由 [SDK 创建和恢复合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md)确认。
 
@@ -75,9 +75,9 @@ RuntimeSessionSpec 描述 cwd、systemPrompt、additionalDirs、config、tools �
 
 远端类型发送认证信息时必须使用安全传输；明文传输只允许回环地址。地址不得夹带凭据，认证秘密通过引用提供。引用缺失或解析失败时明确报错，不自动使用宿主上的其他凭据补齐。
 
-秘密只在取得运行资源所需的阶段解析，不进入公开状态、错误、事件、历史、恢复材料或测试证据。错误诊断同样不得包含展开后的秘密。
+秘密只在取得运行资源所需的阶段解析，不进入公开状态、错误、事件、历史或测试证据。错误诊断同样不得包含展开后的秘密。
 
-协议版本相同只证明协议准入，不证明服务、账号或数据身份。相同 URL、名称或会话 ID 不能替代恢复归属验证；具体归属要求见[配置与恢复](#配置与恢复)。
+协议版本相同只证明协议准入，不证明服务或账号边界。远端恢复不另做独立远端归属复核，仍由 SDK 按持久会话 ID 与当前环境确认返回同一身份；具体恢复边界见[配置与恢复](#配置与恢复)。
 
 远端 Runtime 只释放己方拥有的连接和任务，不得停止共享远端服务。己方连接结束不证明远端工作或其他客户端结束，也不能替代 Session 释放证据。
 
@@ -105,13 +105,13 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 ## 验收与待决
 
-类型查找与配置校验不启动 Agent；构造 Runtime 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Runtime 构造或 start，只有 open/resume/load 接收已合并的 RuntimeSessionSpec。验收还须覆盖 工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Runtime 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Runtime 实现中验证。closeSession 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证单消费者约束、各 Session 内部顺序、慢会话隔离、有界背压、关闭单会话不影响同伴、停止排空和异常终止。
+类型查找与配置校验不启动 Agent；构造 Runtime 不读取资源目录；运行时模块可独立编译。Runtime 的 Session 默认值不参与 Runtime 构造或 start，只有 `RuntimeSession.open`（涵盖创建、恢复与历史回放）接收已合并的 RuntimeSessionSpec。验收还须覆盖工具选项的继承和覆盖、MCP 同名整体替换且保持位置、新名称追加、Session 空列表不删除默认项，以及具体 Runtime 在原生副作用前拒绝不支持的 transport 或字段。重复启动、错误配置、恢复身份不一致、未知释放与旧事件隔离需要在具体 Runtime 实现中验证。`RuntimeSession.close` 还需验证 active/sending 仍调用 SDK、成功不停止共享 Runtime、重复调用和失败结果稳定，且没有额外 interrupt、kill 或自动重试。事件交付还需验证单消费者约束、各 Session 内部顺序、慢会话隔离、有界背压、关闭单会话不影响同伴、停止排空和异常终止。
 
-使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，加载和恢复都须失败。Claude 还须验证 `replace` 不继承 daemon 设置，省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 加载和恢复。
+使用隔离的原生协议对端，分别验证 Claude 和 Codex 在 daemon 与 Runtime 指向不同目录时使用 Runtime 的历史。只在 daemon 目录保存目标会话时，加载和恢复都须失败。Claude 还须验证省略 `CLAUDE_CONFIG_DIR` 时可从有效 `HOME` 的 `.claude` 加载和恢复；包含 `envPolicy` 的配置在校验与启动时须被明确拒绝。
 
-远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。协议握手成功不能代替账号与数据归属验证。
+远端类型还需验证认证传输限制、秘密脱敏、缺失引用拒绝且不回退其他凭据，以及停止己方连接不影响其他客户端或共享服务。连接成功或协议握手不代表远端工作结束，恢复仍以 SDK 返回的同一会话 ID 为准。
 
-共享类型已定义为开放字符串、配置 map、能力布尔 map、动态交互回答及接受证据，见[共享值说明](../../shared/types.md)。各类型具体配置键、能力名和交互内容由对应 Runtime 定义，不能把宽松声明当成已实现能力。接口版本见 [TypeSpec 入口](../../typespec/README.md)。
+共享类型已定义为开放字符串 `RuntimeType`、封闭联合体 `RuntimeConfig`、结构化 `AgentSDK.Capabilities`、动态交互回答及接受证据，见[共享值说明](../../shared/types.md)与 [TypeSpec 入口](../../typespec/README.md)。具体 Runtime 决定各自支持的分支与选项，能力字段存在或接口可见均不代表当前版本或该实例必然支持对应原生操作。
 
 [^direction]: 当前讨论要求运行时模块负责类型及实际运行能力，应用服务模块负责资源目录和操作编排；依赖单向。
 
@@ -125,13 +125,13 @@ Service 在每个 RuntimeSession.open 前分别接收[会话事件流](events.md
 
 ## Session 标题写入能力
 
-可选的 `RuntimeSession.setTitle` 对原在线附着写入显示标题。Codex 和 Claude Runtime 调用该 SDK Session 的可选 `TitleSetter`。原生方法和身份边界见 [SDK 标题合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#设置原生标题)。不支持时返回 `unsupported`，不使用 prompt 代替。
+`RuntimeSession.setTitle` 对原在线附着写入显示标题。Codex 和 Claude Runtime 调用该 SDK Session 的可选 `TitleSetter`。原生方法和身份边界见 [SDK 标题合同](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#设置原生标题)。不支持时在运行时返回 `unsupported`，不使用 prompt 代替。
 
 Runtime 保留原生拒绝或结果未知的分类，不重新派发或更换附着。成功只表示原生接受请求，不确认标题已读回，也不产生新的 MASS 标题事件。Service 负责 [annotation 的提交与错误处理](../service/session.md#session-annotation-与标题)。
 
 ## Context injection capability
 
-Optional `RuntimeSession.inject` adapts native context-only injection. Interface availability
+`RuntimeSession.inject` adapts native context-only injection. Interface availability
 and capability snapshots do not prove native version support; the actual operation can
 return unsupported. Codex uses `thread/inject_items`; Claude uses `shouldQuery:false`
 only after a confirmed supported CLI version. Neither path falls back to prompt.

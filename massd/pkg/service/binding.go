@@ -46,6 +46,11 @@ func (binding *sessionBinding) terminal(ctx context.Context) bool {
 	return !errors.Is(binding.Wait(probe), context.Canceled)
 }
 
+func (binding *sessionBinding) nativeCloseInitiated() bool {
+	state, ok := binding.Session.(interface{ NativeCloseInitiated() bool })
+	return ok && state.NativeCloseInitiated()
+}
+
 func (binding *sessionBinding) release(ctx context.Context, load bool) error {
 	binding.releaseMu.Lock()
 	defer binding.releaseMu.Unlock()
@@ -63,7 +68,9 @@ func (binding *sessionBinding) release(ctx context.Context, load bool) error {
 			err = binding.Close(ctx)
 		}
 		if err != nil && !errors.Is(err, runtime.ErrResourcesReleased) {
-			binding.releasing.Store(false)
+			if !errors.Is(err, runtime.ErrNativeCloseInitiated) && !binding.nativeCloseInitiated() {
+				binding.releasing.Store(false)
+			}
 			return err
 		}
 		binding.released = true

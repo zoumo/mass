@@ -7,14 +7,14 @@ namespace MASS.Design.Execution;
  * Service 串行协调同名实例的登记、启动、停止与移除。
  * Registry 不调用 Core.start/stop，也不访问 Store。 */
 interface RuntimeRegistry {
-  /** 校验类型和配置；不创建或登记 Core、不启动 Agent、不修改持久恢复数据。 */
+  /** 校验类型和配置；不创建或登记 Core、不启动 Agent、不访问 Store。 */
   validateConfig(type: RuntimeType, config: RuntimeConfig):
     | void
     | OperationError;
 
   /** 校验配置、构造并原子登记未启动 Core；同名已登记则报错，不能覆盖原 Core。
    * name 是 Runtime 的 metadata.name，不增加额外实例键。
-   * 失败不留下新登记；不启动 Agent、不修改持久恢复数据。 */
+   * 失败不留下新登记；不启动 Agent、不访问 Store。 */
   create(type: RuntimeType, name: string, config: RuntimeConfig):
     | RuntimeCore
     | OperationError;

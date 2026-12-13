@@ -199,7 +199,15 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 	var receipt runtime.CancelReceipt
 	err = c.Cancel(ctx, ref, &receipt)
 	if err != nil {
-		stop.Status, stop.ErrorCode = "unknown", errorCode(err)
+		if hasCancelReceipt(receipt) {
+			stop.Receipt = &receipt
+		}
+		stop.ErrorCode = errorCode(err)
+		if receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent {
+			stop.Status = "blocked"
+			return
+		}
+		stop.Status = "unknown"
 		if workResponseUnconfirmed(err) {
 			stop.ErrorCode = "stop_response_unconfirmed"
 		}
@@ -209,6 +217,11 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 	if !settleEndedStop(b, stop) && sub != nil {
 		recordStopObservation(ctx, sub, b, stop)
 	}
+}
+
+func hasCancelReceipt(receipt runtime.CancelReceipt) bool {
+	return receipt.Result != "" || receipt.Target != "" ||
+		receipt.Acceptance.Sent != nil || receipt.Acceptance.NativeAccepted != nil || receipt.Acceptance.NativeRecorded != nil
 }
 
 func settleEndedStop(b SessionBinding, stop *StopRequest) bool {

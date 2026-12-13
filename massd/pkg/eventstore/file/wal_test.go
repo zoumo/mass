@@ -340,3 +340,108 @@ func TestWALUnboundCreationResumesOnlyEmptySegment(t *testing.T) {
 		require.NoError(t, w.close())
 	}
 }
+
+func TestWALStartupClassifiesLegacyToolIDVsCorruptAndValid(t *testing.T) {
+	rawFrame := func(body []byte) []byte {
+		return append(binary.AppendUvarint(nil, uint64(len(body))), body...)
+	}
+	r := identity{Namespace: "default", Name: "demo", SessionID: "native"}
+
+	for _, tc := range []struct {
+		name       string
+		body       []byte
+		truncate   bool
+		wantLegacy bool
+	}{
+		{
+			name:       "legacy tool call with id and identity",
+			body:       []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"id":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`),
+			wantLegacy: true,
+		},
+		{
+			name:       "legacy tool result with id and identity",
+			body:       []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_result","payload":{"id":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","status":"completed"}}`),
+			wantLegacy: true,
+		},
+		{
+			name: "corrupt missing both id and toolCallId",
+			body: []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`),
+		},
+		{
+			name: "corrupt empty toolCallId",
+			body: []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"toolCallId":"","id":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`),
+		},
+		{
+			name: "corrupt numeric toolCallId",
+			body: []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_result","payload":{"toolCallId":42,"kind":"execute","toolName":"Bash","provider":"agent","status":"completed"}}`),
+		},
+		{
+			name:     "truncated frame",
+			truncate: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			st, err := Open(dir, false)
+			require.NoError(t, err)
+			require.NoError(t, st.Close())
+
+			w, err := createSessionWAL(dir, r, 0)
+			require.NoError(t, err)
+			valid := walFact(t, r, "before")
+			_, err = w.append([]events.SessionEvent{valid})
+			require.NoError(t, err)
+			require.NoError(t, w.close())
+
+			segment := filepath.Join(w.path, firstWALSegment)
+			data, err := os.ReadFile(segment)
+			require.NoError(t, err)
+			if tc.truncate {
+				data = append(data, 0x05, '{', '"')
+			} else {
+				data = append(data, rawFrame(tc.body)...)
+			}
+			require.NoError(t, os.WriteFile(segment, data, 0o600))
+
+			reopened, err := Open(dir, false)
+			if reopened != nil {
+				t.Cleanup(func() { _ = reopened.Close() })
+			}
+			require.Error(t, err)
+			require.Nil(t, reopened)
+			require.ErrorIs(t, err, errWALCorrupt)
+			if tc.wantLegacy {
+				require.ErrorIs(t, err, events.ErrLegacyEventSchema)
+			} else {
+				require.NotErrorIs(t, err, events.ErrLegacyEventSchema)
+			}
+		})
+	}
+
+	t.Run("valid new tool call and tool result read normally", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := Open(dir, false)
+		require.NoError(t, err)
+		require.NoError(t, st.Close())
+
+		w, err := createSessionWAL(dir, r, 0)
+		require.NoError(t, err)
+		var call, result events.SessionEvent
+		callBody := []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_call","payload":{"toolCallId":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","rawInput":{}}}`)
+		resultBody := []byte(`{"eventId":"` + uuid.NewString() + `","namespace":"default","sessionName":"demo","sessionId":"native","time":"2026-10-20T00:00:00Z","itemId":"tool","type":"agent.tool_result","payload":{"toolCallId":"tool-1","kind":"execute","toolName":"Bash","provider":"agent","status":"completed"}}`)
+		require.NoError(t, events.DecodeSessionEvent(callBody, &call))
+		require.NoError(t, events.DecodeSessionEvent(resultBody, &result))
+		_, err = w.append([]events.SessionEvent{call, result})
+		require.NoError(t, err)
+		require.NoError(t, w.close())
+
+		reopened, err := Open(dir, false)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, reopened.Close()) })
+		awaitProjected(t, reopened, r.SessionID, result.EventID)
+		page := readHistoryPage(t, reopened, r.SessionID, store.HistoryQuery{})
+		require.Len(t, page.Events, 2)
+		require.Equal(t, call.EventID, page.Events[0].EventID)
+		require.Equal(t, result.EventID, page.Events[1].EventID)
+	})
+}

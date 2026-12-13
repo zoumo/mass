@@ -39,4 +39,20 @@ func TestPreviewFrameIdentifiesAnswerWithoutStreamingText(t *testing.T) {
 		ID: base.EventID, At: base.Time, Type: "agent.message_chunk", ItemID: "delta",
 		MessageID: "42", WorkID: "turn", ChildWork: true, Text: "He",
 	}, live.Event)
+
+	base.EventID, base.ItemID = uuid.NewString(), "prompt-item"
+	prompt, err := events.NewEvent(base, events.UserMessage{
+		MessageID: "user-msg-7", Content: []events.ContentBlock{events.Text("Prompt text")},
+	}, events.NewSource())
+	require.NoError(t, err)
+	promptFrame := previewFrame(prompt)
+	require.Equal(t, "history_changed", promptFrame.Kind)
+	require.Equal(t, &sessionPreviewEvent{
+		ID: base.EventID, At: base.Time, Type: "user.message", ItemID: "prompt-item",
+		MessageID: "user-msg-7", WorkID: "turn", ChildWork: true,
+	}, promptFrame.Event)
+	promptRow := projectPreviewEvent(prompt)
+	require.Equal(t, "Prompt text", promptRow.Text)
+	promptRow.Text = ""
+	require.Equal(t, *promptFrame.Event, promptRow)
 }

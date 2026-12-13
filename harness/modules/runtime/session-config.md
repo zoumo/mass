@@ -4,8 +4,8 @@ title: Session 配置选项
 description: 主 Session 初始配置、在线单项更新与 ACP 配置观察。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-12T21:09:55+00:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
 - id: acp
   resource: https://agentclientprotocol.com/protocol/v1/session-config-options
@@ -38,15 +38,15 @@ load 保存和使用本次显式值。可变配置不属于恢复身份；
 
 ## 运行时单项更新
 
-SessionService.setSessionConfig 一次只设置一项。ConfigChange 的 id 为 `model`、`effort` 或 `title`。value 必须非空、UTF-8 有效且不含 NUL。保留原生字面值的大小写和空白，`default` 也只是字面值。model 和 effort 通过可选 RuntimeSession.setConfig 交给原 Session 的配置接口，title 通过可选 RuntimeSession.setTitle 写入。
-重复值仍派发。未实现接口返回 unsupported；SDK Capabilities map 没有配置项，不虚构能力。
+SessionService.setSessionConfig 一次只设置一项。ConfigChange 的 id 为 `model`、`effort` 或 `title`。value 必须非空、UTF-8 有效且不含 NUL。保留原生字面值的大小写和空白，`default` 也只是字面值。model 和 effort 通过 `RuntimeSession.setConfig` 交给原 Session 的配置接口，title 通过 `RuntimeSession.setTitle` 写入。
+重复值仍派发。原生未实现或当前运行不支持时返回 `unsupported`；结构化 `AgentSDK.Capabilities` 不额外虚构配置项，以实际调用结果为准。
 接口存在不保证每次原生更新可用；Codex experimental API 限制及 Claude effort 处理由 SDK 负责。
 title 能力缺失或明确不支持时静默跳过，不写 annotation；其他失败保持对应错误。
 
 setter 仅作用于当前主 Session 运行。原生接受 model 或 effort 后，Service 将其写入
 `spec.config`，只在持久值实际改变时递增 generation。原生接受 title 后，Service 写入
 `metadata.annotations["session.title"]`，不递增 generation。写入使用原资源的
-resourceVersion 条件更新，不修改 appliedGeneration 或恢复材料。后续 resume 请求已保存的
+resourceVersion 条件更新，不修改 appliedGeneration。后续 resume 请求已保存的
 model 和 effort。成功只表示原生接受和持久结算，不承诺当前 turn 切换。不从文本、耗时或
 ACK 推断生效，不制造配置事件或完整目录。ACP 完整观察仅在 SDK 提供完整原生观察时
 继续转发。

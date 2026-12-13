@@ -433,7 +433,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 			l.processExited = l.processExited || exited
 			l.nativeClosed = err == nil
 			if err != nil {
-				l.releasing = l.processExited
+				l.releasing = l.processExited || l.binding.releasing.Load()
 			}
 			s.mu.Unlock()
 			if err != nil {
@@ -649,7 +649,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 	}
 	initial := options.InitialInput
 	if initial != nil {
-		if err := run.core.ValidateInitialInput(*initial, true); err != nil {
+		if err := run.core.ValidateInitialInput(*initial); err != nil {
 			return resource.SessionResumed{Session: r}, err
 		}
 	}

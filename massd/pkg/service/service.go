@@ -572,7 +572,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			return resource.SessionCreated{}, err
 		}
 		initial = &copyInput
-		if err := run.core.ValidateInitialInput(*initial, false); err != nil {
+		if err := run.core.ValidateInitialInput(*initial); err != nil {
 			return resource.SessionCreated{}, err
 		}
 	}
@@ -689,6 +689,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
+			abandoned = op.abandoned || run.stopping && !run.processExited
 			if !abandoned {
 				s.bindContextLocked(run, l)
 			}
@@ -703,7 +704,6 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				}
 				l.queue <- s.admitDeliveryLocked(l, e)
 			}
-			abandoned = op.abandoned || run.stopping && !run.processExited
 			if !abandoned {
 				delete(run.pending, k)
 			}

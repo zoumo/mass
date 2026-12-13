@@ -77,7 +77,7 @@ interface SessionService {
    * offline。未知且当前无 SDK 句柄时完成 MASS 内部清理并进入 offline；opening 等尚无句柄时接管原
    * 操作，不新建 open/resume。offline 重试直接成功。失败或结果未知保持 closing；
    * 重复调用幂等，closing 可再次 close 显式重试。不隐式 resume、不停止 Runtime，
-   * 也不删除身份、历史、恢复材料、Broadcast 或订阅。
+   * 也不删除身份、历史、Broadcast 或订阅。
    * precondition 省略时行为不变；提供时在取得同一 Session 操作顺序后核对最新持久
    * metadata.resourceVersion。版本或身份已变化返回 conflict，且不得关闭已重新接管的 Session。
    */
@@ -120,7 +120,7 @@ interface SessionService {
 
   /**
    * 面向已绑定控制聊天的实时订阅，仅接受 sessionId 形式的 SessionRef。
-   * 先在唯一 Broadcast 上登记实时订阅，再通过可选 RuntimeSession.pendingInteractions 读取当前在线运行的待答请求。
+   * 先在唯一 Broadcast 上登记实时订阅，再调用 RuntimeSession.pendingInteractions 读取当前在线运行的待答请求（原生不支持时按无候选继续转发实时流）。
    * 仅向该订阅补发原 session.interaction_requested 事件并按当前运行与交互 ID 去重；
    * 离线或不支持查询时继续转发实时流；Session 身份或 UID 变化时终止该订阅。
    * 补发不进入共享 Broadcast 或 EventStore，不影响普通订阅、只读预览与历史。

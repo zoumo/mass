@@ -4,14 +4,6 @@ This guide collects version-to-version upgrade and migration steps for `massd`,
 Superagent Core, Telemetry, and Triggers. Stop active writers and back up data
 directories before performing any in-place upgrade.
 
-## Update Runtime launch settings
-
-Move process settings such as `executable`, `args`, `env` and `envFrom` under
-`launch` in the [Runtime configuration](../massd/README.md#configure-runtime-and-session-defaults).
-Replace each affected configuration with `massctl runtime update NAME --config-file FILE`
-before starting it. Empty configurations still use the CLI defaults. The daemon
-does not convert existing process settings automatically.
-
 ## Preserve Compose state when upgrading
 
 If your deployment used the previous Compose defaults, keep its existing
@@ -185,6 +177,86 @@ pending legacy write with its original tools and target.
 
 ## `massd` upgrades
 
+### Cut over to RuntimeCore, launch and connect config, and current WAL
+
+Before upgrading `massd` or an embedding Core process, stop all active writers
+and back up the entire `dataDir` (including `metadata-authority.sqlite` and
+`.metadata-sqlite.json` or file MetaStore records, EventStore WAL segments, and
+the native Agent store if you need to resume existing Sessions).
+
+#### Migrate Runtime configuration to `launch` and `connect` (config-only migration)
+
+Runtime configurations use `{}` (local CLI defaults), a `launch` object, or
+(for Codex only) a `connect` object:
+
+- Move local process settings (`executable`, `dir`, `args`, `env`, and
+  `envFrom`, plus Codex `launch.listen`) under `launch` in the
+  [Runtime configuration](../massd/README.md#configure-runtime-and-session-defaults).
+  For external Codex servers, use `connect.url`. `massd` does not convert
+  legacy top-level process settings automatically.
+- **Complete removal of `envPolicy` stripping:** PR #126 retired `envPolicy`,
+  and this release ends automatic stripping of `envPolicy` on read, list, and
+  save. Existing persisted Runtime records remain readable via
+  `massctl runtime get` and `massctl runtime list`, and unrelated Runtimes are
+  unaffected, but `massd` rejects any Runtime configuration containing
+  `envPolicy` (either at top level or under `launch`) on validation,
+  `runtime update`, and Runtime start (including on-demand Session creation or
+  resume) with `invalid_argument` before spawning the Agent process.
+- If your deployment only has legacy `envPolicy` or top-level launch fields
+  and does not hit incompatible WAL records:
+  1. Keep your existing `dataDir`.
+  2. If any Runtime previously used `envPolicy: "replace"`, review the daemon
+     process environment before starting Runtimes: the SDK inherits the daemon
+     environment, applies `launch.envFrom` imports in order, and then applies
+     `launch.env` entries as overrides (and MASS no longer filters `OTEL_*`
+     variables). Remove any variable from the daemon environment that must not
+     reach the Agent.
+  3. Read each affected Runtime config, remove `envPolicy` completely (**do NOT
+     move `envPolicy` under `launch`**), place process fields under `launch` (or
+     `connect.url` for external Codex), and replace the complete Runtime config
+     with `massctl runtime update NAME --config-file FILE`.
+  4. Verify the updated configuration with `massctl -o json runtime get NAME`
+     before starting the affected Runtime.
+
+#### Handle incompatible tool-event WAL records (`legacy_event_schema`)
+
+Live tool events (`agent.tool_call`, `agent.tool_call_chunk`, and
+`agent.tool_result`) now use `payload.toolCallId` instead of `payload.id`.
+On persisted EventStore WAL segments, startup decodes each record against the
+current event schema and separates incompatible legacy schemas from corrupt
+data:
+
+- Persisted legacy `agent.tool_call` and `agent.tool_result` records that use
+  `payload.id` without `toolCallId` (as well as records missing `provider` or
+  `toolName`, or removed `agent.plan` records) trigger `legacy_event_schema` on
+  startup (`unsupported: legacy_event_schema`).
+- Malformed or truncated WAL records (such as missing both `id` and
+  `toolCallId`, empty or non-string `toolCallId`, or incomplete binary frames)
+  are diagnosed separately as corrupt WAL rather than `legacy_event_schema`.
+
+If startup fails with `legacy_event_schema` against an existing `dataDir`, do not
+delete the original directory. Keep the original `dataDir` intact and start the
+new release with a fresh, empty `dataDir` (starting with a fresh `dataDir`
+loses direct access in MASS to previous Runtime/Session metadata and EventStore
+history; use [`massctl session load`](../massd/README.md#retained-history-load)
+with a new MASS Session name if you need to re-import retained native history
+from the Agent store). To roll back, stop the new process, preserve both
+directories, and restart the matching prior release using the pre-upgrade backup
+and original `dataDir` — never delete the original directory.
+
+#### Review API and recovery contract changes
+
+- **`session.cancel` receipt and error shape:** `CancelReceipt.acceptance` is
+  now required, and `session.cancel` business errors return
+  `error.data.receipt` (`CancelFailure`, carrying `acceptance` and optional
+  `target`). JSON-RPC and Go `Client.Cancel(ctx, ref, out)` callers should
+  inspect the receipt on both success and business failure.
+- **Native-only Session recovery:** MASS private recovery material has been
+  removed. `session.resume` and `session.load` now depend solely on the native
+  Agent store (resolved via the Runtime's effective `CLAUDE_CONFIG_DIR` or
+  `HOME` for Claude, or `CODEX_HOME` / shared app-server for Codex) and require
+  the returned native `sessionId` to match the persisted Session.
+
 ### Check for `archived` Sessions before reusing an older data directory
 
 Before reusing a data directory from an older release, check whether it contains
@@ -234,22 +306,33 @@ directory.
 
 ### Remove `envPolicy` from Runtime config files
 
-Remove `envPolicy` from config files and automation that create or update
-Codex or Claude Runtimes. Existing records can stay in place. MASS ignores the
-old key on read and omits it from the next normal save of that Runtime.
+PR #126 retired `envPolicy`, and the current release removes automatic
+stripping of `envPolicy` on read, list, and save. Existing records can still be
+read via `massctl runtime get` and `massctl runtime list`, but `massd` rejects
+`envPolicy` (both at top level and under `launch`) on configuration validation,
+`runtime update`, and Runtime start (`invalid_argument`).
 
-On the next Runtime start, the SDK inherits the daemon environment even if
-the old record used `replace`. MASS no longer filters `OTEL_*` variables.
-Before restarting, review which variables are available to the daemon. If a
-variable must not reach the Agent, remove it from the daemon environment
-before starting the daemon. Use `env` and `envFrom` for Runtime overrides.
+If an existing Runtime only has legacy `envPolicy` (and no incompatible WAL
+records), keep your existing `dataDir`, remove `envPolicy` from the complete
+Runtime config (do NOT move it under `launch`), update the Runtime with
+`massctl runtime update NAME --config-file FILE`, and verify with
+`massctl -o json runtime get NAME` before starting the affected Runtime.
+
+On Runtime start, the SDK inherits the daemon environment even if the old
+record used `replace` (and MASS no longer filters `OTEL_*` variables), then
+applies `launch.envFrom` imports and `launch.env` overrides. Before starting,
+review which variables are available to the daemon, remove any variable from the
+daemon environment that must not reach the Agent, and use `launch.env` and
+`launch.envFrom` for Runtime overrides.
 
 ### Convert Runtime `env` object to array format
 
-Runtime configuration requires `env` to be an array of `{name, value | valueFrom}`
-entries rather than a map/object. Convert an existing `env` object to the array
-format with `massctl runtime update` before starting the Runtime on the new
-version. See [Configure Runtime and Session defaults](../massd/README.md#configure-runtime-and-session-defaults).
+Runtime configuration requires `launch.env` to be an array of
+`{name, value | valueFrom}` entries rather than a map/object (with
+`launch.envFrom` for file imports). Convert an existing `env` object to the
+`launch.env` array format with `massctl runtime update` before starting the
+Runtime on the new version. See
+[Configure Runtime and Session defaults](../massd/README.md#configure-runtime-and-session-defaults).
 
 ## Superagent Core upgrades
 

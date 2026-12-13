@@ -17,6 +17,10 @@ import (
 
 var ErrResourcesReleased = errors.New("owned resources released")
 
+// ErrNativeCloseInitiated identifies a close or drain error after native
+// session release started so callers retain releasing state while retrying.
+var ErrNativeCloseInitiated = errors.New("native close initiated")
+
 var ErrRecoveryMaterialMissing = errors.New("session recovery material missing")
 
 var ErrWorkUnsettled = errors.New("work unsettled")

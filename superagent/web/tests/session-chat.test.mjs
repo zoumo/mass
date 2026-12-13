@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { queryObjects } from 'node:v8'
-import { conversationRows, mergeEvents, SessionHistory } from '../src/observe/session-chat/protocol.ts'
+import { conversationRows, mergeEvents, recordKey, SessionHistory } from '../src/observe/session-chat/protocol.ts'
 
 const original = {
   eventId: 'a1', sessionId: 'session', itemId: 'item', type: 'agent.message',
@@ -282,4 +282,60 @@ test('Tool call and result share an item but only toolCallId links their activit
   const legacy = { ...chunk, eventId: 'legacy', payload: { id: 'native' } }
   const rows = mergeEvents([call, result], [chunk, legacy])
   assert.deepEqual(conversationRows(rows), [[call, result, chunk], [legacy]])
+})
+
+test('SessionHistory.refresh updates earliest loaded page in place across 3+ pages without breaking older prepends', () => {
+  const make = (n, ver = 'v1') => ({
+    eventId: `evt-${n}-${ver}`,
+    sessionId: 'session',
+    itemId: `item-${n}`,
+    type: n % 2 === 1 ? 'user.message' : 'agent.message',
+    payload: { messageId: `msg-${n}`, content: [{ type: 'text', text: `msg ${n} ${ver}` }] },
+  })
+  const history = new SessionHistory()
+  // Load 3 pages: [21..30], then older [11..20], then older [1..10], keeping [0] unloaded
+  const page3 = Array.from({ length: 10 }, (_, i) => make(21 + i))
+  const page2 = Array.from({ length: 10 }, (_, i) => make(11 + i))
+  const page1 = Array.from({ length: 10 }, (_, i) => make(1 + i))
+  history.page(page3)
+  history.page(page2, true)
+  history.page(page1, true)
+  // Append >1 page via asc catch-up [31..45]
+  history.page(Array.from({ length: 10 }, (_, i) => make(31 + i)))
+  history.page(Array.from({ length: 5 }, (_, i) => make(41 + i)))
+
+  assert.equal(history.size, 45)
+  assert.equal(history.earliestKey(), recordKey(page1[0]))
+  assert.equal(history.has(page1[1]), true)
+  assert.equal(history.has(make(0)), false)
+
+  // Revise item 2 (in earliest loaded page [1..10]) and verify unloaded item 0 is ignored during refresh
+  const revised2 = make(2, 'v2')
+  const unloaded0 = make(0)
+  history.beginRefresh()
+  assert.deepEqual(history.refresh([page3[0]]), { events: undefined, changedKeys: [] })
+  const refreshed = history.refresh([revised2, unloaded0, page1[0]])
+  assert.deepEqual(refreshed.changedKeys, [recordKey(revised2)])
+  assert.equal(refreshed.events.length, 45)
+  assert.equal(refreshed.events[1].eventId, revised2.eventId)
+  assert.equal(refreshed.events[0].eventId, 'evt-1-v1')
+  assert.equal(refreshed.events[44].eventId, 'evt-45-v1')
+  assert.equal(history.hasDelivery(revised2.eventId), true)
+  assert.equal(history.has(unloaded0), false)
+
+  // Loading the older page afterwards prepends item 0 cleanly at index 0
+  const withOlder = history.page([unloaded0], true)
+  assert.equal(withOlder.length, 46)
+  assert.equal(withOlder[0].eventId, 'evt-0-v1')
+  assert.equal(withOlder[2].eventId, revised2.eventId)
+})
+
+test('SessionHistory.refresh does not roll back a live delivery received while refresh is in flight', () => {
+  const history = new SessionHistory()
+  history.page([original, following])
+  history.beginRefresh()
+  const latest = { ...original, eventId: 'a3' }
+  assert.deepEqual(history.receive(latest), [latest, following])
+  assert.deepEqual(history.refresh([revision]), { events: undefined, changedKeys: [] })
+  assert.deepEqual(history.page([]), [latest, following])
 })

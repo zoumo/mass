@@ -69,7 +69,7 @@ The six recording selectors are:
 - `tools.call-external-mcp[stdio]`
 - `tools.call-external-mcp[streamable-http]`
 
-Use `decision.cancel-command` for Codex command approval. The driver selects
+Use `decision.cancel-command` for Codex command approval. The behavior runner selects
 the offered cancel option, checks that the command leaves no marker, and
 verifies the interrupted turn and completed follow-up on the same session.
 Claude retains the `decision.deny-command` selector.

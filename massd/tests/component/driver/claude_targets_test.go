@@ -45,6 +45,10 @@ type delayedSession struct {
 	gate *delayedClaude
 }
 
+func (session *delayedSession) SetTitle(ctx context.Context, title string) error {
+	return session.Session.(agent.TitleSetter).SetTitle(ctx, title)
+}
+
 func (session *delayedSession) Interrupt(ctx context.Context, options agent.InterruptOptions) (agent.InterruptReceipt, error) {
 	if session.gate.cancelBeforeWrite {
 		session.gate.cancelBeforeWrite = false
@@ -269,6 +273,9 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 		close(provider.controlRelease)
 	}
 	if unknown {
+		// Serialize through the SDK write gate so the interrupt write has
+		// deregistered its cancellation AfterFunc before controlCtx cancels.
+		require.NoError(t, session.SetTitle(ctx, "interrupt-write-barrier"))
 		stop()
 	}
 	control := <-results

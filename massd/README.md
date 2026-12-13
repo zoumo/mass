@@ -32,9 +32,8 @@ For a consistent backup, stop the writer and copy the directory with its layout 
 
 Changing `metaStore.backend` requires a separately verified migration or a fresh data directory. A missing authority database with its marker still present requires restoration from verified backup. See the [storage contract](../harness/bindings/storage.md) for ownership and recovery rules and the [SQLite layout decision](docs/adr/0001-distinguish-sqlite-authority-from-legacy-projection.md) for the reason behind the separate formats.
 
-For this contract upgrade, follow [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools).
-See [earlier MASS upgrades](../docs/upgrading.md#massd-upgrades) for the
-`archived` Session check, the SQLite format upgrade, and the WebSocket route change.
+For the current RuntimeCore, `launch`/`connect` configuration, `envPolicy` removal, and WAL schema upgrade, follow [Cut over to RuntimeCore, launch and connect config, and current WAL](../docs/upgrading.md#cut-over-to-runtimecore-launch-and-connect-config-and-current-wal).
+See [Cut over to structured capabilities and tools](../docs/upgrading.md#cut-over-to-structured-capabilities-and-tools) and [earlier `massd` upgrades](../docs/upgrading.md#massd-upgrades) for the `archived` Session check, the SQLite format upgrade, and the WebSocket route change.
 
 ## Operate a Session
 
@@ -76,7 +75,7 @@ Set `env` to an array of entries. Each entry has a `name` and exactly one of `va
 }
 ```
 
-File references use absolute paths on the daemon host. Write `NAME='literal value'` assignments. The SDK starts with the daemon environment, then applies imports in order. Explicit `env` entries override imported values, including when the explicit value is empty. The SDK resolves files once per Runtime start. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. If you used `envPolicy` or the object form of `env`, see [remove `envPolicy`](../docs/upgrading.md#remove-envpolicy-from-runtime-config-files) or [convert `env` to an array](../docs/upgrading.md#convert-runtime-env-object-to-array-format).
+File references use absolute paths on the daemon host. Write `NAME='literal value'` assignments. The SDK starts with the daemon environment, then applies `launch.envFrom` imports in order. Explicit `launch.env` entries override imported values, including when the explicit value is empty. The SDK resolves files once per Runtime start. Runtime configuration stores references and explicit `value` entries. Keep credentials in the referenced files. `envPolicy` is no longer supported or stripped automatically; if your configuration still uses `envPolicy` or the object form of `env`, see [remove `envPolicy`](../docs/upgrading.md#remove-envpolicy-from-runtime-config-files) or [convert `env` to an array](../docs/upgrading.md#convert-runtime-env-object-to-array-format).
 
 See [Session defaults](../harness/modules/runtime/session-defaults.md) for how the daemon applies `tools`, `mcpServers`, and permission presets. See the [main Session configuration contract](../harness/modules/runtime/session-config.md) for initial `--model` and `--effort` and for transient `session set-config` calls. Wait for each configuration call before sending the next change or input when order matters.
 

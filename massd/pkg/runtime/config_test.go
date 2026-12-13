@@ -78,6 +78,13 @@ func TestRuntimeConnectionValidation(t *testing.T) {
 		require.NoError(t, provider.Validate(runtime.Config{}))
 		require.Error(t, provider.Validate(runtime.Config{"executable": "/agent"}))
 		require.Error(t, provider.Validate(runtime.Config{"launch": nil}))
+		for _, policy := range []string{"inherit", "replace"} {
+			require.Error(t, provider.Validate(runtime.Config{"envPolicy": policy}))
+			require.Error(t, provider.Validate(runtime.Config{
+				"envPolicy": policy,
+				"launch":    map[string]any{"executable": "/agent"},
+			}))
+		}
 	}
 	require.Error(t, (claude.Factory{}).Validate(runtime.Config{"launch": map[string]any{"listen": "unix:///tmp/agent.sock"}}))
 }

@@ -33,8 +33,8 @@ session history.
 ## What is MASS?
 
 `massd` is the mature runtime at the core of MASS. It manages Runtime and
-Session lifecycles and exposes JSON-RPC 2.0 over WebSocket. Its drivers use the
-Codex and Claude adapters in Agent SDK Go.
+Session lifecycles and exposes JSON-RPC 2.0 over WebSocket. Its `RuntimeCore`
+and `RuntimeSession` adapters integrate the Codex and Claude clients in Agent SDK Go.
 
 Connect an orchestrator, automation service, or agent interface directly to
 `massd`. The repository also includes the experimental Superagent application
@@ -45,12 +45,12 @@ for coordinating work across sessions.
 | | Capability | What it gives you |
 |:---:|---|---|
 | 🔌 | **Agent as a service** | A named Runtime you can configure, start, inspect, and stop. |
-| 💬 | **Session management** | Conversations with a working directory, input, cancellation, close, and resume through the runtime driver. |
+| 💬 | **Session management** | Conversations with a working directory, input, cancellation, close, and resume through `RuntimeSession`. |
 | 👁️ | **Live events & history** | Watch progress as it happens and query saved events when you return. |
 | 🤝 | **Interactive agents** | Permission requests and questions exposed to the calling application. |
 | ⚡ | **CLI + JSON-RPC API** | Use `massctl` at the terminal or connect your own application through JSON-RPC 2.0 over WebSocket. |
 
-See [current status](#current-status) for driver and client limits.
+See [current status](#current-status) for Runtime adapter and client limits.
 
 ## Architecture
 
@@ -58,7 +58,7 @@ See [current status](#current-status) for driver and client limits.
 
 `massctl` and API clients connect to `massd` over WebSocket JSON-RPC. The
 transport calls Service, which coordinates session operations and dispatches
-work to the Runtime drivers. MetaStore saves Runtime and Session resources in
+work to `RuntimeCore` and `RuntimeSession`. MetaStore saves Runtime and Session resources in
 SQLite by default, with a file backend available. EventStore appends Session
 events to files and maintains a rebuildable SQLite query database.
 
@@ -66,7 +66,7 @@ Runtime and Session are the two main resources.
 
 | Concept | Meaning |
 |---|---|
-| 🔌 **Runtime** | A named agent backend and its configuration, such as a Codex or Claude driver. |
+| 🔌 **Runtime** | A named agent backend and its configuration, such as a Codex or Claude Runtime adapter. |
 | 💬 **Session** | A conversation owned by a Runtime, with a working directory, state, and event history. |
 
 Subscriptions deliver new events on separate WebSocket connections. History
@@ -142,7 +142,7 @@ Superagent is experimental.
 | Area | Available today | Current limit |
 |---|---|---|
 | 🛠️ Service | WebSocket JSON-RPC API, CLI, and persistent resources and history | Direct remote access requires TLS and a token file. |
-| 🧩 Agent drivers | Codex and Claude SDK adapters | The Agent CLI must be on the daemon's `PATH` or configured by absolute path. |
+| 🧩 Runtime adapters | Codex and Claude SDK adapters | The Agent CLI must be on the daemon's `PATH` or configured by absolute path. |
 | 🧪 Demonstration | Isolated end-to-end runtime scenarios | Uses mock CLIs. Real-agent checks run separately. |
 | 💬 Claude input | Text input, close, and resume | Each input uses one text block. Resume requires an absolute `CLAUDE_CONFIG_DIR`. |
 | 🤝 Permissions & questions | JSON-RPC `session.answer` | Answer through the API. |

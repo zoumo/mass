@@ -4,8 +4,8 @@ title: harness 工作与文档维护规则
 description: 规定设计合同的权威、harness 写入授权与 OKF 文档维护规则。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-11-30T15:19:28Z"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 明确的 harness 定位与写入授权规则
@@ -74,6 +74,6 @@ OKF 消费者应容忍断链。内部断链属于文档质量问题。[^okf] 不
 
 模块正文和 TypeSpec 描述语言无关的逻辑能力、输入输出、顺序、失败及生命周期，不把 channel、迭代器、goroutine 或锁作为通用接口。属性读取和异步接收操作不强制各语言复制方法名或一对一方法形状。语言映射放在 bindings/ 并链接通用合同，不得削弱其语义。
 
-未决结构须显式标记，合同明确允许的开放值不算占位。事件 `_meta`、工具 `rawInput`/`rawOutput` 见 [SessionEvent](modules/runtime/events.md)，RuntimeConfig、InteractionAnswer 见[共享类型](shared/types.tsp)，ContentBlock 见[内容块](shared/content-blocks.md)。JSON 不可承载的语言值须按 [JSON-RPC 编码](bindings/jsonrpc.md#基础规则)转换或报错，持久化编码遵循[存储合同](bindings/storage.md)。
+未决结构须显式标记，合同明确允许的开放值不算占位。事件 `_meta`、工具 `rawInput`/`rawOutput` 见 [SessionEvent](modules/runtime/events.md)，`InteractionAnswer` 见[共享类型](shared/types.tsp)，`ContentBlock` 见[内容块](shared/content-blocks.md)；`RuntimeConfig` 为[共享类型](shared/types.tsp)定义的封闭联合体。JSON 不可承载的语言值须按 [JSON-RPC 编码](bindings/jsonrpc.md#基础规则)转换或报错，持久化编码遵循[存储合同](bindings/storage.md)。
 
 [^okf]: 官方 SPEC.md 的 concept、来源、生命周期、索引和符合性规则；采用 v0.3。

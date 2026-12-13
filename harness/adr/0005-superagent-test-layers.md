@@ -4,8 +4,8 @@ title: Superagent 的测试分层与验收边界
 description: 定义 Superagent 的测试归属、离线门禁和真实依赖验收所需的证据。
 status: draft
 generated:
-  by: "process:codex"
-  at: 2026-12-04T17:02:06+00:00
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: istqb-test-levels
     resource: https://istqb.org/wp-content/uploads/2024/11/ISTQB_CTFL_Syllabus_v4.0.1.pdf#page=29
@@ -26,11 +26,11 @@ sources:
 
 ## 离线业务闭环
 
-运行真实 Core 和 massd，由 massd 使用生产 Driver 启动可执行的假 Agent。假 Agent 用原生协议接收实际输入，依据输入、运行时 ID 和工具响应，通过注入的 MCP URL 与角色凭据发出角色动作。测试控制器负责提交渠道输入、模拟渠道响应和读回结果。Trigger 夹具通过公开入口收发消息，通过公开 Outbox 接口观察并提供渠道回执。
+运行真实 Core 和 massd，由 massd 使用生产 Runtime adapter 启动可执行的假 Agent。假 Agent 用原生协议接收实际输入，依据输入、运行时 ID 和工具响应，通过注入的 MCP URL 与角色凭据发出角色动作。测试控制器负责提交渠道输入、模拟渠道响应和读回结果。Trigger 夹具通过公开入口收发消息，通过公开 Outbox 接口观察并提供渠道回执。
 
 同一个 Core 到 massd 的交接在这里把业务输入送达 Agent 进程。Router Session 中的 Agent 收到消息后分派给 Issue。Issue Session 中的 Agent 创建 Ticket，并根据 Ticket Session 提交的阻塞 Report 向渠道发送问题。Trigger 夹具提交引用回复后，Issue Session 中的 Agent 用工具查得引用关系，结算对应的待答事项并通知当前 Ticket Session。Ticket Session 中的 Agent 继续执行并提交结果 Report，Issue Session 中的 Agent 验收并完成 Ticket。通过公开接口用实际 ID 核对引用与待答事项、Ticket 与当前 SessionBinding、继续执行、最终 Report、Ticket 状态和出站回执。
 
-场景使用回环服务、临时存储和测试凭据。记录实际 Driver、原生协议、进程实例、公开结果和己方进程与监听器的释放证据。由假 Agent 根据现场输入和工具结果发起角色调用，才能验证这条业务链。
+场景使用回环服务、临时存储和测试凭据。记录实际 Runtime adapter、原生协议、进程实例、公开结果和己方进程与监听器的释放证据。由假 Agent 根据现场输入和工具结果发起角色调用，才能验证这条业务链。
 
 ## 真实外部接点
 
@@ -40,9 +40,9 @@ sources:
 
 ## 候选产物与目标部署
 
-边界由候选产物的发布条件与所选业务场景确定。真实冒烟验证最小发布闭环。例如，运行候选 Core 和 massd，由生产 Driver 启动真实 Agent CLI 并调用目标模型。Trigger 夹具提交一条消息，核对 Core 接纳、Session 执行、结果可读和资源释放。其他发布条件可以要求真实 Trigger 或渠道参与。
+边界由候选产物的发布条件与所选业务场景确定。真实冒烟验证最小发布闭环。例如，运行候选 Core 和 massd，由生产 Runtime adapter 启动真实 Agent CLI 并调用目标模型。Trigger 夹具提交一条消息，核对 Core 接纳、Session 执行、结果可读和资源释放。其他发布条件可以要求真实 Trigger 或渠道参与。
 
-最终 E2E 在目标部署组合中验证关键用户流程。运行候选 Core、真实 Trigger、massd、生产 Driver 和真实 Agent，使用授权的实际渠道及所需外部服务。用户从真实渠道发送消息，发布方核对 Core 接纳、Session 执行、最终业务结果和渠道确认，再核对用户侧收到的回复。
+最终 E2E 在目标部署组合中验证关键用户流程。运行候选 Core、真实 Trigger、massd、生产 Runtime adapter 和真实 Agent，使用授权的实际渠道及所需外部服务。用户从真实渠道发送消息，发布方核对 Core 接纳、Session 执行、最终业务结果和渠道确认，再核对用户侧收到的回复。
 
 候选产物就绪后，按发布或变更要求在授权环境执行真实冒烟。最终 E2E 还要求目标部署就绪。报告所测发布条件是否满足，记录候选产物、部署组合、实际使用的 Agent 和渠道、业务结果及清理证据。最终 E2E 另记录用户侧回执。
 
@@ -52,7 +52,7 @@ sources:
 
 单元和模块用例随代码放置，以包或用例标记为组件测试。跨组件用例由目录或清单标记。夹具可以跨层共用。正式执行入口可聚合或筛选层级，CI 按层级报告实际运行的用例。CI 选择一个完整入口，或用互不重叠的任务拆分。浏览器套件自行启动一次 Core 夹具，验证页面展示和操作。Core 的协议与持久化由 Go 用例验证。
 
-同一用例在一次标准 CI 运行中，每种配置只执行一次。按用例、入口、配置和主断言核对实际运行清单。不同存储后端、Driver、协议轨迹和故障条件各自提供证据。记录各套件和主要夹具的耗时。
+同一用例在一次标准 CI 运行中，每种配置只执行一次。按用例、入口、配置和主断言核对实际运行清单。不同存储后端、Runtime adapter、协议轨迹和故障条件各自提供证据。记录各套件和主要夹具的耗时。
 
 组件测试、组件集成测试和系统测试进入离线 GitHub CI。依赖准备完成后，默认 CI 使用本地资源，并显式关闭真实 Agent、真实 Trigger 和录制生成的开关。固定录制回放可随离线门禁运行。真实外部依赖的接点联调、录制生成、诊断、真实冒烟和最终 E2E 按需执行。耗时或资源消耗较高的离线规模、容量和长时压力验证由独立 CI 任务定时或按相关变更自动运行。PR 保留有界的并发、过载和恢复断言。
 
