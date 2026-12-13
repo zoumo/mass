@@ -568,7 +568,7 @@ type (
 	ticket20OrdinaryFactory struct{ runtime.CoreFactory }
 )
 
-func (ticket20OrdinaryDriver) ValidateInitialInput(runtime.Input, bool) error {
+func (ticket20OrdinaryDriver) ValidateInitialInput(runtime.Input) error {
 	return runtime.Unsupported()
 }
 

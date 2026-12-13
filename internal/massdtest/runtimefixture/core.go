@@ -106,7 +106,7 @@ func (core *Core) Wait(ctx context.Context) error {
 	}
 }
 
-func (core *Core) ValidateInitialInput(input runtime.Input, _ bool) error {
+func (core *Core) ValidateInitialInput(input runtime.Input) error {
 	if check, ok := core.Scenario.(interface{ ValidateInitialInput(runtime.Input) error }); ok {
 		return check.ValidateInitialInput(input)
 	}

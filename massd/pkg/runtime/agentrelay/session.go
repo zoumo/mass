@@ -16,21 +16,22 @@ import (
 )
 
 type Session struct {
-	core           *Core
-	address        runtime.Address
-	source         events.Source
-	pipe           *events.EventPipe
-	interactions   Interactions
-	started        atomic.Bool
-	closing        atomic.Bool
-	opened, ready  chan struct{}
-	native         agent.Session
-	relay          *Relay
-	unknown, owned bool
-	closeMu        sync.Mutex
-	closeOnce      sync.Once
-	closeErr       error
-	submitMu       sync.Mutex
+	core               *Core
+	address            runtime.Address
+	source             events.Source
+	pipe               *events.EventPipe
+	interactions       Interactions
+	started            atomic.Bool
+	closing            atomic.Bool
+	nativeCloseStarted atomic.Bool
+	opened, ready      chan struct{}
+	native             agent.Session
+	relay              *Relay
+	unknown, owned     bool
+	closeMu            sync.Mutex
+	closeOnce          sync.Once
+	closeErr           error
+	submitMu           sync.Mutex
 }
 
 func (session *Session) Events() events.Stream { return session.pipe }
@@ -226,6 +227,28 @@ func (session *Session) release() {
 
 func (session *Session) CancelHistoryLoad(ctx context.Context) error { return session.Close(ctx) }
 
+// NativeCloseInitiated reports whether native close/release succeeded and
+// subsequent stream EOF or Wait completion belongs to that shutdown.
+func (session *Session) NativeCloseInitiated() bool {
+	return session.nativeCloseStarted.Load()
+}
+
+type nativeCloseInitiatedError struct {
+	cause error
+}
+
+func (e nativeCloseInitiatedError) Error() string { return e.cause.Error() }
+func (e nativeCloseInitiatedError) Unwrap() []error {
+	return []error{runtime.ErrNativeCloseInitiated, e.cause}
+}
+
+func (session *Session) markCloseStage(err error) error {
+	if err != nil && session.nativeCloseStarted.Load() {
+		return nativeCloseInitiatedError{cause: err}
+	}
+	return err
+}
+
 func (session *Session) closeNative(ctx context.Context) error {
 	session.closing.Store(true)
 	process := runtime.ExitedRuntimeProcess(ctx, session.core)
@@ -234,7 +257,12 @@ func (session *Session) closeNative(ctx context.Context) error {
 		process = local
 	}
 	if process == nil && session.native != nil {
-		session.closeOnce.Do(func() { session.closeErr = MapError(session.native.Close(context.WithoutCancel(ctx))) })
+		session.closeOnce.Do(func() {
+			session.closeErr = MapError(session.native.Close(context.WithoutCancel(ctx)))
+			if session.closeErr == nil {
+				session.nativeCloseStarted.Store(true)
+			}
+		})
 		process = local
 		if process == nil && session.closeErr != nil {
 			process = runtime.ExitedRuntimeProcess(ctx, session.core)
@@ -247,10 +275,14 @@ func (session *Session) closeNative(ctx context.Context) error {
 		if local == nil {
 			session.closeErr = nil
 		}
+		session.nativeCloseStarted.Store(true)
 		return nil
 	}
 	if session.unknown {
 		return runtime.Unavailable("session_release_unconfirmed")
+	}
+	if session.closeErr == nil {
+		session.nativeCloseStarted.Store(true)
 	}
 	return session.closeErr
 }
@@ -267,13 +299,13 @@ func (session *Session) Close(ctx context.Context) error {
 		closetrace.NativeReleased(ctx, err == nil)
 		finish(err, attribute.Bool("native_released", err == nil))
 		if err != nil {
-			return err
+			return session.markCloseStage(err)
 		}
 		if session.relay != nil {
 			finish = closetrace.Start(ctx, "session_relay")
 			if err := await(ctx, session.relay.Done()); err != nil {
 				finish(err, attribute.String("relay_result", "unknown"))
-				return err
+				return session.markCloseStage(err)
 			}
 			result := "no_error_reported"
 			if session.relay.Err() != nil {
@@ -281,14 +313,14 @@ func (session *Session) Close(ctx context.Context) error {
 			}
 			finish(session.relay.Err(), attribute.String("relay_result", result))
 			if err := session.relay.DeliveryErr(); err != nil {
-				return err
+				return session.markCloseStage(err)
 			}
 		}
 		finish = closetrace.Start(ctx, "session_route_ack")
 		err = session.pipe.Flush(ctx)
 		finish(err)
 		if err != nil {
-			return err
+			return session.markCloseStage(err)
 		}
 		session.unknown = false
 		session.release()
