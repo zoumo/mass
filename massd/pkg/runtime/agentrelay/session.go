@@ -35,6 +35,7 @@ type Session struct {
 	mu             sync.Mutex
 	epoch          uint64
 	work           string
+	receiptOnly    bool
 	inactive       bool
 	submitting     bool
 	cached         *runtime.CancelReceipt

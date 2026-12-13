@@ -301,12 +301,14 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				require.NoError(t, err)
 				_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 				require.NoError(t, err)
-				readyCtx := fixture.Context(t)
-				for {
-					item, err := stream.Next(readyCtx)
-					require.NoError(t, err, "the startup idle event must precede the active submission")
-					if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
-						break
+				if kind == "claude" {
+					readyCtx := fixture.Context(t)
+					for {
+						item, err := stream.Next(readyCtx)
+						require.NoError(t, err, "the startup idle event must precede the active submission")
+						if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+							break
+						}
 					}
 				}
 				submitted, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})

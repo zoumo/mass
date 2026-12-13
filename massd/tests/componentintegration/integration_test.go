@@ -116,6 +116,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 	receipt, err := svc.SendPrompt(c, id, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
 	require.NoError(t, err)
 	require.Equal(t, "turn-1", receipt.Submission)
+	require.Equal(t, "turn-1", receipt.WorkID)
 	require.Equal(t, runtime.Bool(true), receipt.Acceptance.NativeAccepted)
 	persisted := []events.SessionEvent{}
 	chunks := []string{}
@@ -125,11 +126,27 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		require.NoError(t, err)
 		require.Equal(t, "default", event.Namespace)
 		require.Equal(t, "demo", event.SessionName)
-		require.Equal(t, events.Source{}, event.Source(), "realtime consumers receive no Runtime work association")
+		require.Equal(t, events.Source{}, event.Source(), "runtime source stays private")
 		wire, err := json.Marshal(event)
 		require.NoError(t, err)
 		var envelope map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(wire, &envelope))
+		expectedWork := map[string]string{"id": receipt.WorkID}
+		if state, ok := event.Payload().(events.StateUpdate); ok {
+			require.NotNil(t, state.State)
+			switch *state.State {
+			case events.Running:
+				expectedWork["status"] = "active"
+			case events.Idle:
+				expectedWork["status"] = "terminal"
+			default:
+				t.Fatalf("unexpected state %q", *state.State)
+			}
+		}
+		workJSON, err := json.Marshal(expectedWork)
+		require.NoError(t, err)
+		require.JSONEq(t, string(workJSON), string(envelope["work"]))
+		delete(envelope, "work")
 		var meta map[string]json.RawMessage
 		if raw, ok := envelope["_meta"]; ok {
 			require.NoError(t, json.Unmarshal(raw, &meta))

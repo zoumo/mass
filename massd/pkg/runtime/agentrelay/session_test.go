@@ -41,6 +41,53 @@ func (s *receiptSession) Interrupt(context.Context, agent.InterruptOptions) (age
 	return agent.InterruptReceipt{Target: "original-work", Result: agent.InterruptAcknowledged}, nil
 }
 
+func TestCancelAcrossStartupIdle(t *testing.T) {
+	for _, timing := range []string{"during submission", "after receipt", "after interrupt"} {
+		t.Run(timing, func(t *testing.T) {
+			const target = "original-work"
+			native := &receiptSession{receipt: agent.InputReceipt{WorkID: target, Result: agent.InputAppliedNewWork}}
+			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(3)}
+			observe := func(id string, status agent.WorkStatus) {
+				t.Helper()
+				event := testEvent(t)
+				event.ItemID = ""
+				event.Work = &agent.WorkEvidence{ID: id, Status: status}
+				state := agent.StateIdle
+				if status == agent.WorkActive {
+					state = agent.StateRunning
+				}
+				event.Payload = agent.StateUpdatePayload{State: &state}
+				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
+				require.NoError(t, err)
+				require.NoError(t, session.send(t.Context(), mapped))
+			}
+			if timing == "during submission" {
+				native.onStart = func() { observe("", agent.WorkInactive) }
+			}
+			_, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
+			require.NoError(t, err)
+			if timing == "after receipt" {
+				observe("", agent.WorkInactive)
+			}
+			first, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, target, first.Target)
+			if timing == "after interrupt" {
+				observe("", agent.WorkInactive)
+			}
+			observe(target, agent.WorkActive)
+			second, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, first, second)
+			observe("", agent.WorkInactive)
+			idle, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, "noActiveWork", idle.Result)
+			require.Equal(t, 1, native.interrupts)
+		})
+	}
+}
+
 func TestCancelDuringWorkConfirmation(t *testing.T) {
 	active := agent.WorkEvidence{ID: "original-work", Status: agent.WorkActive}
 	other := agent.WorkEvidence{ID: "other", Status: agent.WorkActive}
