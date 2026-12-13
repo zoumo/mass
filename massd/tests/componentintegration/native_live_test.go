@@ -37,7 +37,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 		disabled bool
 	}{{name: "default"}, {name: "disabled", disabled: true}} {
 		t.Run(mode.name, func(t *testing.T) {
-			root := t.TempDir()
+			storeRoot := t.TempDir()
 			peer := &restartPeer{work: t.TempDir(), requests: map[string][]string{}, nativeMarkers: true}
 			address, _ := peer.listen(t, "tcp", "127.0.0.1:0", false)
 			cwd := filepath.Join(peer.work, "native-live")
@@ -45,7 +45,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 
-			c, closeFirst := nativeLiveClient(t, root)
+			c, closeFirst := nativeLiveClient(t, storeRoot)
 			require.NoError(t, c.CreateRuntime(ctx, resource.Runtime{
 				Metadata: resource.Metadata{Name: "agent"},
 				Spec: resource.RuntimeSpec{Type: "codex", Config: runtime.Config{
@@ -64,7 +64,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			awaitRPCHistory(t, c, ref, store.HistoryQuery{}, wantIDs[len(wantIDs)-1])
 			closeFirst()
 
-			c, closeSecond := nativeLiveClient(t, root)
+			c, closeSecond := nativeLiveClient(t, storeRoot)
 			require.NoError(t, c.GetSession(ctx, ref, &session))
 			require.Equal(t, mode.disabled, session.Spec.DisableNativeEvents)
 			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
@@ -75,7 +75,7 @@ func TestNativeLiveSubscriptionAndHistoryAcrossRestart(t *testing.T) {
 			assertNativeFreeHistory(t, ctx, c, ref, wantIDs)
 			closeSecond()
 
-			bindings, err := filepath.Glob(filepath.Join(root, "sessions", "default", "native-live", "eventlogs", "*"))
+			bindings, err := filepath.Glob(filepath.Join(storeRoot, "sessions", "default", "native-live", "eventlogs", "*"))
 			require.NoError(t, err)
 			require.Len(t, bindings, 1)
 			log, err := wal.Open(bindings[0], &wal.Options{LogFormat: wal.Binary, NoSync: true})
