@@ -252,7 +252,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 						chunks++
 					}
 					if e.Persistent() {
-						persistent = append(persistent, e)
+						persistent = append(persistent, e.WithoutNative())
 					}
 					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && seen["agent.message"] > 0 {
 						break

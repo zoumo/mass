@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
@@ -606,7 +607,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			h.diagnostic.report.Boundaries["mass_relay_subscription"] = "observed"
 		}
 		if event.Persistent() {
-			persistent = append(persistent, event)
+			persistent = append(persistent, event.WithoutNative())
 		}
 		if request, ok := event.Payload().(events.InteractionRequested); ok {
 			require.True(t, c.expectPermission, "unexpected interaction")
@@ -779,22 +780,22 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 	require.Equal(h.t, events.InteractionPermission, request.Request.Kind)
 	require.NotEmpty(h.t, request.Request.Options)
 	if len(request.Request.Content) == 0 {
-		var history store.HistoryPage
-		if err := api.History(h.ctx, ref, store.HistoryQuery{}, &history); err != nil {
-			return err
-		}
-		visible := false
-		for _, event := range history.Events {
-			if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
-				command := commandText(tool.RawInput)
-				require.NotEmpty(h.t, command, "linked native tool input must be visible")
-				if c.expectedCommand != "" {
-					require.Contains(h.t, command, c.expectedCommand)
+		// The tool call can be published before the WAL prefix becomes durable.
+		require.EventuallyWithT(h.t, func(t *assert.CollectT) {
+			var history store.HistoryPage
+			require.NoError(t, api.History(h.ctx, ref, store.HistoryQuery{}, &history))
+			for _, event := range history.Events {
+				if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
+					command := commandText(tool.RawInput)
+					require.NotEmpty(t, command, "linked native tool input must be visible")
+					if c.expectedCommand != "" {
+						require.Contains(t, command, c.expectedCommand)
+					}
+					return
 				}
-				visible = true
 			}
-		}
-		require.True(h.t, visible, "permission request must bind a visible public tool call")
+			t.Errorf("permission request must bind a visible public tool call: %s", request.Request.ToolCallID)
+		}, 5*time.Second, 10*time.Millisecond)
 	}
 	if c.expectedPermission != "" {
 		require.Equal(h.t, c.expectedPermission, request.Request.Title)
@@ -909,6 +910,15 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		actual.StreamKinds = nil
 	} else if len(expected.StreamKinds) == 0 {
 		actual.StreamKinds = nil
+	} else {
+		// The recorded index captures the protocol at recording time. Compare
+		// the ordered business stream across SDK versions.
+		expected.StreamKinds = slices.DeleteFunc(slices.Clone(expected.StreamKinds), func(kind string) bool {
+			return kind == "session.unsupported_native_event"
+		})
+		actual.StreamKinds = slices.DeleteFunc(actual.StreamKinds, func(kind string) bool {
+			return kind == string(agent.EventSessionNativeEvent)
+		})
 	}
 	expectedForCompare := expected
 	if expected.Permission != nil {

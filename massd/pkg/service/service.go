@@ -994,13 +994,9 @@ func (s *Service) fail(l *lane, err error) {
 }
 
 func (s *Service) commitHistory(event events.SessionEvent) error {
-	return s.commitHistoryBatch([]events.SessionEvent{event})
-}
-
-func (s *Service) commitHistoryBatch(batch []events.SessionEvent) error {
-	id := batch[0].SessionID
+	batch := []events.SessionEvent{event.WithoutNative()}
 	return s.retryHistoryCommit(func() error {
-		_, err := s.history.Append(id, batch)
+		_, err := s.history.Append(event.SessionID, batch)
 		return err
 	})
 }
@@ -1205,7 +1201,9 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				delete(l.interactions, string(payload.Interaction))
 			}
 		}
-		s.scheduleIdleLocked(ctx, run, l)
+		if e.Type() != string(agent.EventSessionNativeEvent) {
+			s.scheduleIdleLocked(ctx, run, l)
+		}
 		s.mu.Unlock()
 		if !publicationFailed {
 			err := s.publish(l.session, e)

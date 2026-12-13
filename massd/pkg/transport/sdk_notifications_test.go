@@ -214,7 +214,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, string(expectedJSON), string(actualJSON))
 		if got.Persistent() {
-			persistent = append(persistent, got)
+			persistent = append(persistent, got.WithoutNative())
 			history := fixture.AwaitHistory(t, got.EventID, func(page *store.HistoryPage) error {
 				return rpcClient.History(ctx, ref, store.HistoryQuery{}, page)
 			})

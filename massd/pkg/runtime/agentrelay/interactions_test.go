@@ -14,12 +14,13 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-func TestUnsupportedNativeEventPreservesJSONOnTheWire(t *testing.T) {
+func TestNativeEventPreservesJSONOnTheWire(t *testing.T) {
 	raw := json.RawMessage(`{"method":"hook/completed","params":{"future":[null,9007199254740993]}}`)
 	source := events.NewSource()
 	native := agent.Event{
 		EventID: uuid.NewString(), Time: time.Now().UTC(), SessionID: "native",
-		Payload: agent.UnsupportedNativeEventPayload{AgentType: "codex", Raw: raw},
+		Payload: agent.NativeEventPayload{Reason: agent.NativeEventConsumed},
+		Native:  &agent.NativeEvent{AgentType: "codex", Raw: raw},
 	}
 	mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "chat"}, source, native)
 	require.NoError(t, err)
@@ -27,10 +28,14 @@ func TestUnsupportedNativeEventPreservesJSONOnTheWire(t *testing.T) {
 	require.Empty(t, mapped.Meta)
 	wire, err := json.Marshal(mapped)
 	require.NoError(t, err)
-	require.Contains(t, string(wire), `"payload":{"agentType":"codex","raw":`+string(raw)+`}`)
+	require.Contains(t, string(wire), `"native":{"agentType":"codex","raw":`+string(raw)+`}`)
 	cloned, err := mapped.Clone()
 	require.NoError(t, err)
 	require.Equal(t, native.Payload, cloned.Payload())
+	require.Equal(t, native.Native, cloned.Native)
+	cloned.Native.Raw[0] = '['
+	require.Equal(t, byte('{'), mapped.Native.Raw[0])
+	cloned.Native.Raw[0] = '{'
 	require.Equal(t, native.EventID, cloned.EventID)
 	require.Equal(t, source, cloned.Source())
 	cloned.Replay = &events.ReplaySource{LoadID: "replay"}

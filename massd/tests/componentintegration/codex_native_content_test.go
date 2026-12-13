@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"time"
 
+	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -57,17 +58,26 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 	defer observer.Close()
 	s.Require().NoError(c.SendPrompt(fixture.Context(s.T()), ref, runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}, nil))
 	var diagnostics []events.SessionEvent
-	var answerID string
+	var answerID, partialID string
 	for {
 		e, err := observer.Next(fixture.Context(s.T()))
 		s.Require().NoError(err)
 		s.Equal(ref.SessionID, e.SessionID)
-		s.Require().NotEqual("user.message", e.Type(), "a mixed supported/unsupported message must not be partially emitted")
 		switch problem := e.Payload().(type) {
-		case events.UnsupportedNativeEvent:
-			s.Equal("codex", problem.AgentType)
-			s.False(e.Persistent())
-			diagnostics = append(diagnostics, e)
+		case events.NativeEventPayload:
+			if problem.Reason == agent.NativeEventUnsupported {
+				s.Require().NotNil(e.Native)
+				s.Equal("codex", e.Native.AgentType)
+				s.False(e.Persistent())
+				diagnostics = append(diagnostics, e)
+			}
+		case events.UserMessage:
+			s.Require().NotEmpty(diagnostics, "the partial mapping must follow its original frame")
+			s.Equal("user-1", problem.MessageID)
+			s.Equal([]events.ContentBlock{events.Text("hello")}, problem.Content)
+			s.Nil(e.Native)
+			s.Empty(partialID)
+			partialID = e.EventID
 		case events.SessionError:
 			s.FailNow("native fallback was surfaced as a Session error", "%+v", problem)
 		case events.AgentMessage:
@@ -114,7 +124,7 @@ settled:
 				} `json:"item"`
 			} `json:"params"`
 		}
-		s.Require().NoError(json.Unmarshal(event.Payload().(events.UnsupportedNativeEvent).Raw, &notification))
+		s.Require().NoError(json.Unmarshal(event.Native.Raw, &notification))
 		s.Equal("item/completed", notification.Method)
 		s.Equal(want.nativeType, notification.Params.Item.Type)
 		s.Equal(want.itemID, notification.Params.Item.ID)
@@ -133,10 +143,13 @@ settled:
 	}
 
 	history := awaitRPCHistory(s.T(), c, ref, store.HistoryQuery{}, answerID)
-	s.Require().NotEmpty(history.Events)
+	s.Require().Len(history.Events, 2)
+	s.Require().NotEmpty(partialID)
+	s.Equal(partialID, history.Events[0].EventID)
+	s.Equal(answerID, history.Events[1].EventID)
 	for _, e := range history.Events {
-		s.NotEqual("user.message", e.Type(), "no lossy partial text in public history")
-		s.NotEqual("session.unsupported_native_event", e.Type())
+		s.True(e.Persistent())
+		s.Nil(e.Native)
 	}
 	_, err = s.svc.CloseSession(fixture.Context(s.T()), ref)
 	s.Require().NoError(err)

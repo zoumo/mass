@@ -3,6 +3,7 @@ package componentintegration_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -33,12 +34,14 @@ type restartPeer struct {
 	afterPrompt      chan struct{}
 	afterCancel      chan struct{}
 	releaseAfterIdle chan struct{}
+	nativeMarkers    bool
 }
 
-func (peer *restartPeer) record(method, id string) {
+func (peer *restartPeer) record(method, id string) int {
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	peer.requests[method] = append(peer.requests[method], id)
+	return len(peer.requests[method])
 }
 
 func (peer *restartPeer) listen(t *testing.T, network, address string, restarted bool) (string, func()) {
@@ -82,7 +85,7 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 		if frame.Method == "thread/start" {
 			id = filepath.Base(frame.Params.Cwd)
 		}
-		peer.record(frame.Method, id)
+		sequence := peer.record(frame.Method, id)
 		turn := object{"id": "turn-" + id, "items": []any{}, "status": "inProgress"}
 		notify := func(method string, params object) {
 			params["threadId"] = id
@@ -131,6 +134,19 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 				result["initialTurnsPage"] = object{"data": []object{turn}}
 			}
 		case "turn/start":
+			if peer.nativeMarkers {
+				turn["id"] = fmt.Sprintf("turn-%d", sequence)
+				notify("turn/started", object{"turn": turn})
+				notify("future/notification", object{"marker": standaloneNativeMarker})
+				for i := range 2 {
+					notify("item/completed", object{"turnId": turn["id"], "completedAtMs": 1234, "item": object{
+						"type": "agentMessage", "id": fmt.Sprintf("msg-%d-%d", sequence, i), "text": fmt.Sprintf("message %d", i),
+						"futureField": attachedNativeMarker,
+					}})
+				}
+				result["turn"] = turn
+				break
+			}
 			if nextTurn {
 				turn["id"] = "turn-next"
 				notify("turn/started", object{"turn": turn})
@@ -221,6 +237,9 @@ func (peer *restartPeer) serve(t *testing.T, conn *websocket.Conn, restarted boo
 		}
 		if conn.WriteJSON(object{"id": frame.ID, "result": result}) != nil {
 			return
+		}
+		if frame.Method == "turn/start" && peer.nativeMarkers {
+			notify("turn/completed", object{"turn": object{"id": turn["id"], "items": []any{}, "status": "completed"}})
 		}
 	}
 }

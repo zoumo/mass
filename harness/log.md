@@ -1,5 +1,9 @@
 # 设计知识包更新记录
 
+## 2026-12-14
+
+- **v0.3.31** [Session 事件](modules/runtime/events.md)采用 SDK 的实时原文字段与 `session.native_event`。新增持久化的 [`disableNativeEvents`](modules/runtime/session-config.md#实时原文开关)。历史仅保存业务事实和加载证据。
+
 ## 2026-12-13
 
 - **v0.3.30** 统一 [RuntimeConfig 与 Capabilities](shared/types.md) 合同；删除废弃的 `envPolicy` 读时忽略与 `replace` 验收条款，明确手动迁移要求；清除已删除的 MASS 私有恢复材料、`bundleDir` 与恢复期旧配置/远端归属复核要求；更新 [Codex MCP 与 `launch.env` / `connect` 边界](modules/runtime/session-defaults.md#mcpservers)、[旧事件 schema 分类与 `RuntimeSession.events()`](modules/runtime/events.md) 及 [Go `Cancel` 失败回执解包](bindings/go-jsonrpc.md)；对齐 [RuntimeCore.validateInitialInput 与 RuntimeSession.open](modules/runtime/runtime-core.tsp) 签名，消除“可选 `RuntimeSession` 接口”、“共享/公共读流循环”、[Registry 登记职责](architecture.md)与草稿测试 ADR 中的过期术语，并还原 `v0.2.17` 历史条目中的 `DriverSessionSpec`。

@@ -61,7 +61,7 @@ checkCoverage(getProperty(sdkModel, "contentBlocks").type.indexer.value, sdk.con
 const mass = example(domain.namespaces.get("Examples").models.get("SessionEventExamples"));
 const preview = {
   events: sdk.events.map((event) => ({
-    ...(event.type === "user.message" ? mass.replayAddress : mass.address),
+    ...(event.type === "agent.message" ? mass.replayAddress : mass.address),
     ...event,
   })),
   interactionRequests: sdk.interactionRequests,

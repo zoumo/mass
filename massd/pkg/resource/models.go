@@ -123,13 +123,14 @@ func (s SessionStatus) MarshalJSON() ([]byte, error) {
 }
 
 type SessionLoad struct {
-	Config     *runtime.InitialSessionConfig `json:"config,omitempty"`
-	Metadata   Metadata                      `json:"metadata"`
-	RuntimeRef string                        `json:"runtimeRef"`
-	Cwd        string                        `json:"cwd"`
-	SessionID  string                        `json:"sessionId"`
-	Tools      *runtime.ToolOptions          `json:"tools,omitempty"`
-	MCPServers *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
+	Config              *runtime.InitialSessionConfig `json:"config,omitempty"`
+	Metadata            Metadata                      `json:"metadata"`
+	RuntimeRef          string                        `json:"runtimeRef"`
+	Cwd                 string                        `json:"cwd"`
+	SessionID           string                        `json:"sessionId"`
+	DisableNativeEvents bool                          `json:"disableNativeEvents,omitempty"`
+	Tools               *runtime.ToolOptions          `json:"tools,omitempty"`
+	MCPServers          *[]runtime.MCPServer          `json:"mcpServers,omitempty"`
 }
 type HistoryLoadStatus struct {
 	LoadID               string                  `json:"loadId"`

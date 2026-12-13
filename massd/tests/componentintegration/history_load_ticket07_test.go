@@ -481,8 +481,9 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 				meta := e.Meta["claude"].(map[string]any)
 				require.NotContains(t, meta, "submission")
 				require.NotContains(t, meta, "attribution")
-				raw := meta["raw"].(map[string]any)
-				require.NotContains(t, raw, "user_message_uuid")
+				require.NotContains(t, meta, "raw")
+				require.NotNil(t, e.Native)
+				require.NotContains(t, string(e.Native.Raw), "user_message_uuid")
 			}
 			if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle {
 				require.True(t, sawMessage, "SDK must preserve the native message before settlement")

@@ -58,7 +58,7 @@ func Parse(data []byte, role Role) (Message, *ProfileError) {
 	if !utf8.Valid(data) {
 		return Message{}, &ProfileError{Code: -32700, Message: "Parse error"}
 	}
-	if err := validateJSON(data); err != nil {
+	if err := validateJSON(data, nil); err != nil && !validOpaqueNativeNotification(data, role, err) {
 		code := int64(-32700)
 		message := "Parse error"
 		if errors.Is(err, errDuplicateKey) {
@@ -331,10 +331,23 @@ func DecodeStrict(data []byte, out any) error {
 
 var errDuplicateKey = errors.New("duplicate object key")
 
-func validateJSON(data []byte) error {
+// Native raw is observed provider data. Duplicate keys inside it must not
+// invalidate the containing Session notification or any following events.
+func validOpaqueNativeNotification(data []byte, role Role, cause error) bool {
+	if role != RoleClient || !errors.Is(cause, errDuplicateKey) {
+		return false
+	}
+	var header struct {
+		Method string `json:"method"`
+	}
+	return json.Unmarshal(data, &header) == nil && header.Method == "session.event" &&
+		validateJSON(data, []string{"params", "event", "native", "raw"}) == nil
+}
+
+func validateJSON(data []byte, opaquePath []string) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if err := scanValue(decoder); err != nil {
+	if err := scanValue(decoder, opaquePath); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
@@ -343,7 +356,7 @@ func validateJSON(data []byte) error {
 	return nil
 }
 
-func scanValue(decoder *json.Decoder) error {
+func scanValue(decoder *json.Decoder, opaquePath []string) error {
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -368,7 +381,18 @@ func scanValue(decoder *json.Decoder) error {
 				return errDuplicateKey
 			}
 			fields[key] = struct{}{}
-			if err := scanValue(decoder); err != nil {
+			var nestedPath []string
+			if len(opaquePath) != 0 && opaquePath[0] == key {
+				if len(opaquePath) == 1 {
+					var raw json.RawMessage
+					if err := decoder.Decode(&raw); err != nil {
+						return err
+					}
+					continue
+				}
+				nestedPath = opaquePath[1:]
+			}
+			if err := scanValue(decoder, nestedPath); err != nil {
 				return err
 			}
 		}
@@ -376,7 +400,7 @@ func scanValue(decoder *json.Decoder) error {
 		return err
 	case '[':
 		for decoder.More() {
-			if err := scanValue(decoder); err != nil {
+			if err := scanValue(decoder, nil); err != nil {
 				return err
 			}
 		}
