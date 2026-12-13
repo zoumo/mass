@@ -2,7 +2,7 @@
 
 ## 2026-12-14
 
-- **v0.3.31** [RuntimeSession](modules/runtime/runtime-core.tsp)提供 SDK 当前状态快照。[会话事件](modules/runtime/events.md#状态投影)透传前台和后台工作。[会话空闲回收](modules/service/session.md#session-空闲自动-close)读取当前附着，等待前台空闲且后台清单为空。
+- **v0.3.31** [RuntimeSession](modules/runtime/runtime-core.tsp)提供 SDK 当前状态快照。[会话事件](modules/runtime/events.md#状态投影)透传前台和后台工作。[会话空闲回收](modules/service/session.md#session-空闲自动-close)读取当前附着，等待前台空闲且后台清单为空。按序处理非空闲通知以撤销此前期限，即使 SDK 已重新空闲。
 
 ## 2026-12-13
 

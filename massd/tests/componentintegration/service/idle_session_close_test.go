@@ -361,6 +361,34 @@ func TestIdleBackgroundWorkMustDrainBeforeFullTimeout(t *testing.T) {
 	}
 }
 
+func TestIdleQueuedBackgroundTransitionsRestartDeadline(t *testing.T) {
+	f := newIdleFixture(t, 5*time.Second)
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	f.clock.Advance(4 * time.Second)
+
+	busy := agent.SessionStatus{
+		State: agent.StateIdle,
+		Background: []agent.BackgroundWork{
+			{Type: agent.BackgroundTerminal, TerminalID: "a", Title: "CI"},
+		},
+	}
+	free := agent.SessionStatus{State: agent.StateIdle}
+	// Both transitions have already settled in the SDK when Service reads the
+	// ordered notifications. emit flushes each notification through routing.
+	f.driver.setStatus(busy)
+	f.driver.setStatus(free)
+	f.emit(t, events.StateUpdate{SessionStatus: busy, PreviousState: agent.StateIdle})
+	f.emit(t, events.StateUpdate{SessionStatus: free, PreviousState: agent.StateIdle})
+
+	f.clock.Advance(5*time.Second - time.Nanosecond)
+	require.Equal(t, 1, f.clock.Active(), "the timer must still be armed just before the new deadline")
+	require.Zero(t, f.driver.closes.Load())
+
+	f.clock.Advance(time.Nanosecond)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+}
+
 func TestIdleRechecksStatusBeforeRelease(t *testing.T) {
 	f := newIdleFixture(t, time.Second)
 	f.driver.releaseClose()
@@ -388,7 +416,9 @@ func TestIdleRechecksStatusBeforeRelease(t *testing.T) {
 		t.Fatal("close did not recheck SDK state before release")
 	}
 	require.Zero(t, f.driver.closes.Load())
+	f.driver.setStatus(agent.SessionStatus{State: agent.StateRunning})
 	f.emit(t, events.StateUpdate{State: agent.StateIdle})
+	require.Zero(t, f.clock.Active(), "stale idle event cannot arm a timer for a running attachment")
 	f.clock.Advance(2 * time.Second)
 	require.Zero(t, f.driver.closes.Load(), "stale idle event cannot close a running attachment")
 
