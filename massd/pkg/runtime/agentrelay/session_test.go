@@ -93,7 +93,7 @@ func TestCancelUsesSDKTargetAcrossWorkConfirmation(t *testing.T) {
 						if scenario.observed.Status == agent.WorkActive {
 							state = agent.StateRunning
 						}
-						event.Payload = agent.StateUpdatePayload{State: &state}
+						event.Payload = agent.StateUpdatePayload{State: state}
 					}
 					mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
 					require.NoError(t, err)
@@ -203,3 +203,7 @@ func (s *relaySession) Next(ctx context.Context) (agent.Event, error) {
 		return agent.Event{}, ctx.Err()
 	}
 }
+
+func (*receiptSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }
+
+func (*relaySession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

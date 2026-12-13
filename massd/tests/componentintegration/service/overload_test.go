@@ -287,7 +287,7 @@ func (d *overloadDriver) OpenSession(ctx context.Context, a runtime.Address, _ r
 		SessionName: a.SessionName,
 		SessionID:   a.SessionName,
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{State: &idle}, source)
+	}, events.StateUpdate{State: idle}, source)
 	if err != nil {
 		return runtime.SessionInfo{}, err
 	}

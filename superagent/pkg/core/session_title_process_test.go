@@ -284,7 +284,7 @@ func TestTicketTitleLatestWinsAndRetirement(t *testing.T) {
 	event, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), Namespace: ticket.Namespace,
 		SessionName: ticket.Name, SessionID: ticket.SessionID, Time: time.Now(),
-	}, events.StateUpdate{State: &state}, source)
+	}, events.StateUpdate{State: state}, source)
 	require.NoError(t, err)
 	require.NoError(t, f.Driver.Pipe.Send(t.Context(), event))
 	require.Eventually(t, func() bool { return f.session(t, ticket).Status.State == events.Idle }, 3*time.Second, 20*time.Millisecond)

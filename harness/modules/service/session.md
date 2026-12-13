@@ -4,8 +4,8 @@ title: 应用服务模块内的 Session 管理
 description: 展开 sessionManager 对全量会话目录、实例归属、路由和生命周期的管理职责。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-14T02:20:00+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -92,7 +92,7 @@ SessionStatus.state 使用 [SessionState](../../shared/states.tsp)。SessionQuer
 |---|---|
 | `offline` | 持久身份存在，MASS 当前无运行绑定且已结算其接纳的责任，可以恢复；不声称无法观测的 provider 工作已经停止 |
 | `opening` | 正在创建或恢复运行连接 |
-| `idle` | 连接可用，已确认当前没有执行中的工作 |
+| `idle` | 连接可用，当前前台空闲。SDK 状态可同时报告后台工作 |
 | `running` | 正在执行工作 |
 | `requires_action` | 当前工作需要用户采取行动后才能继续，例如回答问题或确认权限 |
 | `closing` | close 已接纳但尚未成功；本次尝试失败时也保持此值，并通过 reason 说明 |
@@ -149,13 +149,13 @@ Service 在确认 SDK 释放并完成本地交付后写入 `offline` 和 `sessio
 
 daemon 对所有 Session 使用单一 `sessionIdleTimeout` 配置，默认 `10m`。`0` 禁用自动 close；负数或无效 duration 在 daemon 启动时拒绝。配置遵循 daemon 的现有优先级和严格字段校验。实现不得设置阻止约 `5s` 值使用的最小值。首版不提供 per-Session 或 per-Runtime 覆盖。[^idle-session-close]
 
-只有当前运行绑定能够证明 Session 为 `idle`，且没有在途 open、resume 或 close，没有等待交互，也没有已知子 Agent 或工具工作时，才启动空闲计时。任何该 Session 已接纳的业务活动或已知运行事件都会重置计时；get、list、history 和 watch 本身不重置。计时器触发时必须基于当前状态、当前运行绑定和待办重新校验，不能依据可能落后的持久状态关闭已经活跃的 Session。
+当前绑定的 SDK 快照同时满足 `state == idle` 和 `background` 为空时，才具备自动回收资格。Service 还须确认当前运行及附着、待处理的生命周期操作、本地输入交接和关闭栅栏。首次具备资格时开始完整超时，失去资格时撤销。重复 Idle、相同快照、无关输出和读取操作均不刷新期限。
 
-Prompt 接受证据能关联到具体工作时，必须观察到该工作已结算并确认当前会话空闲，才能重新计时。单独的会话级 idle 不能证明该工作已经结算。原生 Prompt 派发结果未知时，该绑定由显式生命周期操作结算。调用者提前结束等待时，仍由原派发的实际结果决定计时资格。Inject 的计时规则见[上下文注入](#context-injection)。
+Service 将当前绑定的状态通知用作重读 SDK 快照的提示。SDK 负责跟踪前台接纳、交互及原生结算。原生 Prompt 派发结果未知时，由显式生命周期操作结算。调用者提前结束等待时，原操作继续持有输入交接，直至实际派发返回。到期后在关闭协调流程中再次核对 SDK 快照、附着、待办、输入和计时器有效性。
 
 到期后调用与人工 close 相同的 closeSession 路径，并采用相同的成功、失败和重试规则。自动 close 失败保持 `closing`，不自动重试。计时器只存在于当前应用进程，不持久化；服务重启后不为旧 Session 建立自动启动或回收责任。
 
-已知后台活动可以延长 Session 生命周期；无法观测的静默后台工作不承诺获得保活。`idle` 只表示当前已观察到没有前台工作或已知待办，不证明所有不可观测的后台任务已经结束。空闲调度不修改 Runtime 配置 generation，也不写入 Session generation。
+已知后台活动可以延长 Session 生命周期；无法观测的静默后台工作不承诺获得保活。`idle` 描述前台状态，回收另检查当前报告的后台工作清单。空闲调度不修改 Runtime 配置 generation，也不写入 Session generation。
 
 ## 显式恢复与输入准入
 
@@ -167,7 +167,7 @@ sendPrompt 不隐式 resume，也不启动 Runtime。`unknown` 的输入准入�
 
 上述拒绝均在产生任何派发副作用前完成。answer 和 cancel 对无有效运行的 Session 同样在派发前失败，返回当前状态并要求先显式 resume，不存在隐含恢复路径。
 
-状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 使用 SessionState 中 idle/running/requires_action 或 null 表达工作观察；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。查询状态允许落后，不保证最终追上；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
+状态只描述当前可证明的事实，不替代接受、历史提交、工作终止和 close 结果各自所需的证据。Reason 为字符串，各具体问题自行定义 reason 取值，不维护全局枚举或统一词表。运行时 state_update 携带 SDK 的前台状态与后台工作快照；Service 同步协调打开和 close 等业务生命周期；Agent 状态观察可由状态 Handler 自行异步投影，按 Session 身份、资源版本、当前运行身份及 closing 保护更新；Handler 不接收 Runtime/工作上下文，也不获得运行控制能力，失败记录诊断且不阻塞广播。查询状态允许落后，不保证最终追上；业务准入仍校验实际运行与操作证据。映射与终态保护见[事件状态投影](../runtime/events.md#状态投影)。
 
 ## 恢复
 

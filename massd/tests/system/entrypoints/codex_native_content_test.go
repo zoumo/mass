@@ -27,7 +27,7 @@ func (s *entrypointSuite) TestCodexNativeUserContent() {
 			s.Equal([]events.ContentBlock{events.Text("complete answer")}, p.Content)
 			answerID = e.EventID
 		case events.StateUpdate:
-			if p.State != nil && *p.State == events.Idle {
+			if p.State == events.Idle {
 				s.Require().NotEmpty(answerID, "observation must reach native output and completion")
 				goto settled
 			}

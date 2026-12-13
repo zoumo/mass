@@ -571,7 +571,7 @@ func (s *RecoverySuite) TestLateReleasedEventDoesNotPoisonRuntime() {
 	defer sub.Close()
 	state := events.Running
 	makeEvent := func(name string, source events.Source) events.SessionEvent {
-		e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: name, SessionID: name, Time: time.Now().UTC()}, events.StateUpdate{State: &state}, source)
+		e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: name, SessionID: name, Time: time.Now().UTC()}, events.StateUpdate{State: state}, source)
 		s.Require().NoError(err)
 		return e
 	}
@@ -676,7 +676,7 @@ func (s *RecoverySuite) TestLateOriginalFactsCannotEnterNewRun() {
 	state := events.Running
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "fast", SessionID: "fast", ItemID: "late-original", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "late-original", Content: []events.ContentBlock{events.Text("original fact")}}, old)
 	s.Require().NoError(err)
-	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "fast", SessionID: "fast", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, old)
+	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "fast", SessionID: "fast", Time: time.Now().UTC()}, events.StateUpdate{State: state}, old)
 	s.Require().NoError(err)
 	s.Require().NoError(s.d.pipe.Send(context.Background(), message))
 	s.Require().NoError(s.d.pipe.Send(context.Background(), update))
@@ -706,7 +706,7 @@ func (s *RecoverySuite) TestRestoreBacklogDoesNotBlockAnotherSession() {
 	s.Require().NoError(err)
 	state := events.Running
 	update := func(source events.Source) events.SessionEvent {
-		e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "fast", SessionID: "fast", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, source)
+		e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "fast", SessionID: "fast", Time: time.Now().UTC()}, events.StateUpdate{State: state}, source)
 		s.Require().NoError(err)
 		return e
 	}
@@ -769,7 +769,7 @@ func (s *RecoverySuite) assertFailedRestoreKeepsOldFact(mode string) {
 	original, err := s.svc.CloseSession(s.T().Context(), ref)
 	s.Require().NoError(err)
 	state := events.Running
-	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "slow", SessionID: "slow", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, s.d.slowSource)
+	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "slow", SessionID: "slow", Time: time.Now().UTC()}, events.StateUpdate{State: state}, s.d.slowSource)
 	s.Require().NoError(err)
 	if mode != "released" {
 		s.d.resumeID = "replacement"

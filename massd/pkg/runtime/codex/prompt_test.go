@@ -37,7 +37,7 @@ func TestCodexWorkEvidence(t *testing.T) {
 			original := events.NewSource()
 			native := agent.Event{
 				EventID: "01234567-89ab-4cde-8fab-0123456789ab", SessionID: "native",
-				Time: time.Now(), Work: tc.evidence, Payload: agent.StateUpdatePayload{State: &state},
+				Time: time.Now(), Work: tc.evidence, Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: state}},
 				Meta: map[string]any{"codex": map[string]any{"method": "turn/completed", "turnId": "legacy"}},
 			}
 			event, err := agentrelay.MapEvent(runtime.Address{Namespace: "one", SessionName: "prompt"}, original, native)

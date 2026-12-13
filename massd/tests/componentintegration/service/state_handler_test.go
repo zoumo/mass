@@ -99,7 +99,7 @@ func TestStateWritesDoNotBlockRealtimeOrOverwriteLifecycle(t *testing.T) {
 			require.NoError(t, err)
 			defer sub.Close()
 			state := events.Running
-			e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: r.Status.SessionID, Time: time.Now()}, events.StateUpdate{State: &state}, driver.Source)
+			e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: r.Status.SessionID, Time: time.Now()}, events.StateUpdate{State: state}, driver.Source)
 			require.NoError(t, err)
 			gate.armed.Store(true)
 			require.NoError(t, driver.Pipe.Send(context.Background(), e))
@@ -197,10 +197,10 @@ func TestFailedStateObservationContinuesWithoutReplayOrControl(t *testing.T) {
 				sub, err := b.Subscribe()
 				require.NoError(t, err)
 				for _, state := range []events.SessionState{events.Running, events.Idle} {
-					e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, driver.Source)
+					e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: state}, driver.Source)
 					require.NoError(t, err)
 					require.NoError(t, driver.Pipe.Send(t.Context(), e))
-					require.Equal(t, state, *(<-sub.Events()).Payload().(events.StateUpdate).State)
+					require.Equal(t, state, (<-sub.Events()).Payload().(events.StateUpdate).State)
 				}
 				select {
 				case state := <-observed.completed:
@@ -243,7 +243,7 @@ func TestActiveStateConflictRechecksLatestIdentityVersionAndTerminalState(t *tes
 				<-gate.reads // Broadcast identity resolution.
 				gate.armed.Store(true)
 				state := events.Running
-				e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, driver.Source)
+				e, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: state}, driver.Source)
 				require.NoError(t, err)
 				require.NoError(t, driver.Pipe.Send(t.Context(), e))
 				select {

@@ -202,7 +202,7 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 			require.Equal(t, []events.ContentBlock{events.Text("complete answer")}, payload.Content)
 			answer = event
 		case events.StateUpdate:
-			if answer.EventID != "" && payload.State != nil && *payload.State == events.Idle {
+			if answer.EventID != "" && payload.State == events.Idle {
 				page := fixture.AwaitHistory(t, answer.EventID, func(page *store.HistoryPage) error {
 					return c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, page)
 				})

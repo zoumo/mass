@@ -29,6 +29,24 @@ type sessionPromptRPCParams struct {
 type sessionPromptRPCInput struct {
 	Content json.RawMessage `json:"content"`
 }
+
+// The RPC profile keeps input fields closed. The SDK's decoder then validates
+// the selected content branch and its values.
+type sessionInputBlockFields struct {
+	Type        json.RawMessage          `json:"type"`
+	Text        json.RawMessage          `json:"text"`
+	Data        json.RawMessage          `json:"data"`
+	MIMEType    json.RawMessage          `json:"mimeType"`
+	URI         json.RawMessage          `json:"uri"`
+	Name        json.RawMessage          `json:"name"`
+	Title       json.RawMessage          `json:"title"`
+	Description json.RawMessage          `json:"description"`
+	Size        json.RawMessage          `json:"size"`
+	Icons       []events.ResourceIcon    `json:"icons"`
+	Resource    *events.EmbeddedResource `json:"resource"`
+	Annotations *events.Annotations      `json:"annotations"`
+}
+
 type sessionAnswerRPCParams struct {
 	Session     json.RawMessage `json:"session"`
 	Interaction json.RawMessage `json:"interaction"`
@@ -261,19 +279,39 @@ func decodeSessionPrompt(raw *json.RawMessage) (resource.SessionRef, runtime.Inp
 	if err != nil {
 		return resource.SessionRef{}, runtime.Input{}, err
 	}
+	input, err := decodeSessionInput(params.Input)
+	if err != nil {
+		return resource.SessionRef{}, runtime.Input{}, err
+	}
+	return ref, input, nil
+}
+
+func decodeSessionInput(raw json.RawMessage) (runtime.Input, error) {
 	var wire sessionPromptRPCInput
-	if decodeObject(params.Input, &wire) != nil || len(wire.Content) == 0 {
-		return resource.SessionRef{}, runtime.Input{}, errInvalidRPCParams
+	if decodeObject(raw, &wire) != nil {
+		return runtime.Input{}, errInvalidRPCParams
 	}
 	content := bytes.TrimSpace(wire.Content)
 	if len(content) == 0 || content[0] != '[' {
-		return resource.SessionRef{}, runtime.Input{}, errInvalidRPCParams
+		return runtime.Input{}, errInvalidRPCParams
 	}
+	var fields []sessionInputBlockFields
 	var blocks []events.ContentBlock
-	if rpcwire.DecodeStrict(content, &blocks) != nil {
-		return resource.SessionRef{}, runtime.Input{}, errInvalidRPCParams
+	if rpcwire.DecodeStrict(content, &fields) != nil || json.Unmarshal(content, &blocks) != nil {
+		return runtime.Input{}, errInvalidRPCParams
 	}
-	return ref, runtime.Input{Content: blocks}, nil
+	return runtime.Input{Content: blocks}, nil
+}
+
+func decodeOptionalSessionInput(raw json.RawMessage) (*runtime.Input, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	input, err := decodeSessionInput(raw)
+	if err != nil || input.Validate() != nil {
+		return nil, errInvalidRPCParams
+	}
+	return &input, nil
 }
 
 func decodeSessionAnswer(raw *json.RawMessage) (resource.SessionRef, string, any, error) {
@@ -358,7 +396,7 @@ func decodeSessionCreate(raw *json.RawMessage) (resource.SessionCreateInput, err
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
-	initial, err := decodeOptionalValue[runtime.Input](wire.InitialInput)
+	initial, err := decodeOptionalSessionInput(wire.InitialInput)
 	if err != nil {
 		return resource.SessionCreateInput{}, err
 	}
@@ -514,7 +552,7 @@ func decodeSessionResume(raw *json.RawMessage) (resource.SessionRef, *resource.S
 	if decodeObject(params.Input, &wire) != nil {
 		return resource.SessionRef{}, nil, errInvalidRPCParams
 	}
-	initial, err := decodeOptionalValue[runtime.Input](wire.InitialInput)
+	initial, err := decodeOptionalSessionInput(wire.InitialInput)
 	if err != nil {
 		return resource.SessionRef{}, nil, err
 	}

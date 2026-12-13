@@ -436,3 +436,5 @@ func TestResumeFailedFirstInputRetainsSessionUntilRelease(t *testing.T) {
 	require.NoError(t, session.Close(t.Context()))
 	require.Zero(t, core.owners)
 }
+
+func (*closeResultSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

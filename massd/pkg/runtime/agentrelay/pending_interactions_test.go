@@ -81,3 +81,7 @@ func TestDriverPendingInteractionsFencesRunAndObservation(t *testing.T) {
 	require.EqualError(t, err, "unavailable: test_relay_failure")
 	require.Empty(t, got)
 }
+
+func (*pendingInteractionSession) Status() agent.SessionStatus {
+	return (agent.SessionStatus{}).Clone()
+}

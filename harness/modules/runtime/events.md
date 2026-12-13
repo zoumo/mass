@@ -4,8 +4,8 @@ title: SessionEvent
 description: 实时、存储与历史读取共用的事件信封、按 type 绑定的 payload 与顶层扩展 map。
 status: stable
 generated:
-  by: "antigravity/gemini-4-neon"
-  at: "2026-12-13T18:42:00+08:00"
+  by: "codex"
+  at: "2026-12-14T02:20:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -77,14 +77,14 @@ relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收
 
 ## 状态投影
 
-Runtime 原样转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)的 payload。Service 将原生观察与打开、关闭等操作结合，投影为 [MASS Session 状态](../../shared/states.tsp)。
+Runtime 转发 [SDK 状态更新](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)的完整 payload，包括同一前台状态下变化的 `background`。读取旧事件时，SDK 将 `state: null` 解释为 `unknown`，将缺少的 `background` 解释为空数组。Service 将前台观察与打开、关闭等操作结合，投影为 [MASS Session 状态](../../shared/states.tsp)。[自动回收](../service/session.md#session-空闲自动-close)读取当前 RuntimeSession 快照。
 
 | 事实 | 状态投影与生命周期限制 |
 |---|---|
 | 打开/恢复接纳 | opening；成功后依据实际观察决定工作状态，缺少观察时 unknown |
 | 原生工作确实开始 | running；输入接受回执和消息 delta 不能单独替代开始证据 |
 | 当前工作有阻塞交互 | requires_action；多个请求独立结算 |
-| 原生工作结束 | 连接有效且无未结算工作/阻塞交互时为 idle；stopReason/error 解释结果，不等于成功 |
+| 原生工作结束 | 连接有效且前台已空闲时为 idle；stopReason/error 解释结果，不等于成功 |
 | 交互回答被接受 | 结算对应请求，不自动宣称工作开始或结束 |
 | 工作级错误 | 记录错误；只有工作结束证据才能结束该工作，不能直接宣告全会话失效 |
 | 原运行失联或原生状态未知 | unknown；不推断为 idle/offline，不解除原操作责任 |

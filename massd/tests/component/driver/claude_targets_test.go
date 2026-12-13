@@ -305,3 +305,5 @@ func testClaudeTarget(t *testing.T, cached, unknown bool, order string) {
 	require.Equal(t, "noActiveWork", idle.Result)
 	require.Equal(t, runtime.Bool(false), idle.Acceptance.Sent)
 }
+
+func (*delayedSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }
