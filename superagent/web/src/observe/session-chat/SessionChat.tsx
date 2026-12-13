@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button'
 import { observerHome, RefreshContext, sessionChatDemoHref, useRecord, viewHref, type ViewProps } from '../observer'
 import { demoBindings, demoSession } from './demo'
 import { Conversation, EventRows, json } from './EventRows'
-import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, SessionHistory, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
+import { eventLabels, isPersistentEvent, liveSession, mergeEvents, readOnlySession, record, recordKey, SessionHistory, SessionIdentityError, text, workLabels, type Binding, type SessionEvent } from './protocol'
 import './session-chat.css'
 
 const targetLabel = (role: string) => role === 'router' ? 'Router Session' : role === 'issue' ? 'Issue Session' : 'Ticket Session'
@@ -190,6 +190,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const locks = useRef(new Set<string>())
   const historyProgress = useRef<{ resumeAfter?: string }>(undefined)
   const timeline = useRef(new SessionHistory())
+  const refreshAll = useRef(false)
+  const refreshKeys = useRef(new Map<string, string>())
+  const announcements = useRef(new Map<string, string>())
   const verification = useRef<{ verified: boolean; resume?: () => void }>({ verified })
   const olderReading = useRef(false)
   const suspended = !verified && readOnly
@@ -212,6 +215,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     current.close()
     historyProgress.current = undefined
     timeline.current = new SessionHistory()
+    refreshAll.current = false
+    refreshKeys.current.clear()
+    announcements.current.clear()
     setHistory([])
     setLive([])
     setNext(undefined)
@@ -277,6 +283,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
     setReason('')
     setInitialWork('')
     timeline.current.reconnect()
+    if (historyProgress.current && !demo && access !== 'history' && timeline.current.size > 0) {
+      refreshAll.current = true
+    }
     setLive(previous => demo ? previous.filter(isPersistentEvent) : [])
     setPending({})
     setAnswered({})
@@ -320,11 +329,77 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       : readOnly ? readOnlySession(binding, access === 'observe', receive, end, event => {
         if (client.current !== current) return
         setLive(timeline.current.historyChanged(event))
+        if (event && event.eventId && isPersistentEvent(event) && event.itemId) {
+          const key = recordKey(event)
+          if (timeline.current.hasKey(key)) {
+            if (!timeline.current.hasDelivery(event.eventId)) refreshKeys.current.set(key, event.eventId)
+          } else {
+            if (announcements.current.size >= 50 && !announcements.current.has(key)) {
+              const oldest = announcements.current.keys().next().value
+              if (oldest !== undefined) announcements.current.delete(oldest)
+            }
+            announcements.current.set(key, event.eventId)
+          }
+        }
         requestSync()
       })
       : liveSession(binding, receive, end)
     client.current = current
     if (!readOnly) verification.current.resume = requestSync
+    function promoteAnnouncements() {
+      for (const [key, eventId] of announcements.current) {
+        if (timeline.current.hasDelivery(eventId)) {
+          announcements.current.delete(key)
+        } else if (timeline.current.hasKey(key)) {
+          refreshKeys.current.set(key, eventId)
+          announcements.current.delete(key)
+        }
+      }
+    }
+    async function refreshLoadedRange(): Promise<boolean> {
+      for (const [key, eventId] of [...refreshKeys.current]) {
+        if (timeline.current.hasDelivery(eventId)) refreshKeys.current.delete(key)
+      }
+      const needAll = refreshAll.current && timeline.current.size > 0
+      const passTargets = new Map<string, string>()
+      for (const [key, eventId] of refreshKeys.current) {
+        if (timeline.current.hasKey(key)) passTargets.set(key, eventId)
+      }
+      if (!needAll && passTargets.size === 0) {
+        if (refreshAll.current && timeline.current.size === 0) refreshAll.current = false
+        return false
+      }
+      const earliestKey = needAll ? timeline.current.earliestKey() : undefined
+      const remaining = new Set(passTargets.keys())
+      let coveredAll = !earliestKey
+      timeline.current.beginRefresh()
+      let cursor: string | undefined
+      const updatedKeys = new Set<string>()
+      for (;;) {
+        const page = await current.history('desc', cursor)
+        if (!canSync()) return false
+        if (page.next && page.next === cursor) throw new Error('历史翻页没有有效的游标')
+        const { events: updated, changedKeys } = timeline.current.refresh(page.events)
+        if (updated) setHistory(updated)
+        for (const key of changedKeys) updatedKeys.add(key)
+        for (const event of page.events) {
+          const key = recordKey(event)
+          remaining.delete(key)
+          if (earliestKey && key === earliestKey) coveredAll = true
+        }
+        if ((coveredAll && remaining.size === 0) || !page.next) break
+        if (!verification.current.verified) return false
+        cursor = page.next
+      }
+      if (needAll) refreshAll.current = false
+      for (const [key, eventId] of passTargets) {
+        if (refreshKeys.current.get(key) === eventId &&
+            (timeline.current.hasDelivery(eventId) || updatedKeys.has(key))) {
+          refreshKeys.current.delete(key)
+        }
+      }
+      return true
+    }
     async function syncHistory() {
       syncing = true
       try {
@@ -352,10 +427,13 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
             if (!canSync()) return
             if (!page.resumeAfter || (page.next && page.resumeAfter === checkpoint)) throw new Error('补读没有有效的游标')
             if (page.events.length || timeline.current.hasPendingPreviewMatch()) setHistory(timeline.current.page(page.events))
+            promoteAnnouncements()
             historyProgress.current = { resumeAfter: page.resumeAfter }
             setHistoryError('')
             more = page.next
           } while (more && verification.current.verified)
+          if (!canSync() || !verification.current.verified) return
+          if (await refreshLoadedRange()) setHistoryError('')
         }
       } catch (error) {
         if (!canSync()) return

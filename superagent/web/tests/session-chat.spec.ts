@@ -362,10 +362,15 @@ test('Live and snapshot revisions converge in either order and reconnect release
     const [order, cursor] = historyParameters(route.request().url())
     if (order === 'asc') return route.fulfill({ json: { events: [], resumeAfter: 'end' } })
     if (cursor) return route.fulfill({ json: { events: [reply(1, 'new')] } })
-    requested = true
-    await release.promise
+    if (!requested) {
+      requested = true
+      await release.promise
+      return route.fulfill({ json: {
+        events: [reply(3, 'old'), reply(2, 'new')], next: 'older', resumeAfter: 'end',
+      } })
+    }
     return route.fulfill({ json: {
-      events: [reply(3, 'old'), reply(2, 'new')], next: 'older', resumeAfter: 'end',
+      events: [reply(3, 'new'), reply(2, 'new')], next: 'older', resumeAfter: 'end',
     } })
   })
   await page.goto(`/console/?chat=issue&id=${id}`)
@@ -398,11 +403,23 @@ test('Reconnect drains more than two pages in order while an older page preserve
     calls.push([order, cursor])
     if (order === 'desc') {
       if (cursor) {
-        expect(cursor).toBe('older-13')
-        await releaseOlder.promise
-        return route.fulfill({ json: { events: committed.slice(0, 12).reverse() } })
+        if (cursor === 'older-13') {
+          await releaseOlder.promise
+          return route.fulfill({ json: { events: committed.slice(0, 12).reverse() } })
+        }
+        const before = Number(cursor.split('-').at(-1)) - 1
+        const start = Math.max(0, before - 12)
+        return route.fulfill({ json: {
+          events: committed.slice(start, before).reverse(),
+          next: start > 0 ? `older-${start + 1}` : undefined,
+        } })
       }
-      return route.fulfill({ json: { events: committed.slice(-12).reverse(), next: 'older-13', resumeAfter: 'checkpoint-24' } })
+      const start = Math.max(0, committed.length - 12)
+      return route.fulfill({ json: {
+        events: committed.slice(start).reverse(),
+        next: start > 0 ? `older-${start + 1}` : undefined,
+        resumeAfter: `checkpoint-${committed.length}`,
+      } })
     }
     const position = Number(cursor?.split('-').at(-1))
     const end = Math.min(position + 12, committed.length)
@@ -447,7 +464,9 @@ test('Reconnect drains more than two pages in order while an older page preserve
   await expectMessageIDs(page, id, 13, 49)
   await expect.poll(() => calls.slice()).toEqual([
     ['desc', null], ['asc', 'checkpoint-24'], ['asc', 'checkpoint-24'], ['desc', 'older-13'],
-    ['asc', 'checkpoint-36'], ['asc', 'checkpoint-48'], ['asc', 'checkpoint-49'],
+    ['asc', 'checkpoint-36'], ['asc', 'checkpoint-48'],
+    ['desc', null], ['desc', 'older-38'], ['desc', 'older-26'], ['desc', 'older-14'],
+    ['asc', 'checkpoint-49'],
   ])
   expect(Math.abs(await anchorOffset() - before)).toBeLessThan(2)
   releaseOlder.resolve()
@@ -463,7 +482,7 @@ test('Reconnect drains more than two pages in order while an older page preserve
   await send(message(id, 50))
   await expectMessageIDs(page, id, 1, 50)
   expect(calls.at(-1)).toEqual(['asc', 'checkpoint-49'])
-  expect(calls.filter(([order, cursor]) => order === 'desc' && cursor === null)).toHaveLength(1)
+  expect(calls.filter(([order, cursor]) => order === 'desc' && cursor === null)).toHaveLength(2)
   expect(await viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2)
 })
 
@@ -1056,4 +1075,193 @@ test('Session usage keeps context, turn, and totals independent', async ({ page 
 
   await expect(cards.nth(4).locator('[data-usage-block="totals"]')).toContainText('0 tokens')
   await expect(page.locator('.sc-usage progress')).toHaveCount(1)
+})
+
+test('Observe refreshes in-place revisions in the earliest loaded page across three pages and continues asc catch-up', async ({ page }) => {
+  const id = 'observe-revisions'
+  const pageSize = 10
+  const item = (n: number, version = 'v1') => ({
+    id: `${id}-${n}-${version}`,
+    at: '2026-12-13T10:00:00.000Z',
+    type: 'user.message',
+    itemId: `item-${n}`,
+    messageId: `msg-${n}`,
+    text: `${id} message ${n} ${version}`,
+  })
+  const committed = Array.from({ length: 40 }, (_, i) => item(i + 1))
+  const calls: ReturnType<typeof historyParameters>[] = []
+
+  await page.route('**/apis/core/v1/session-bindings?view=workspace*', route => route.fulfill({
+    json: { items: [{
+      id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: 'Observe Router',
+      sessionId: id, sessionUid: `${id}-uid`, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
+    }] },
+  }))
+  await page.route('**/apis/core/v1/session-avatar-statuses?*', route => route.fulfill({ json: [] }))
+  await page.route(`**/apis/core/v1/session-bindings/${id}?view=workspace*`, route => route.fulfill({
+    json: {
+      id, name: id, namespace: 'fixture', role: 'router', ownerId: id, ownerTitle: 'Observe Router',
+      sessionId: id, sessionUid: `${id}-uid`, state: 'ready', current: true, activityAt: '2026-12-13T10:00:00Z',
+    },
+  }))
+  await page.route(`**/apis/core/v1/session-bindings/${id}/history?*`, route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    calls.push([order, cursor])
+    if (order === 'desc') {
+      const end = cursor ? Number(cursor.split('-').at(-1)) - 1 : committed.length
+      const start = Math.max(0, end - pageSize)
+      return route.fulfill({ json: {
+        events: committed.slice(start, end).reverse(),
+        nextCursor: start > 0 ? `older-${start + 1}` : '',
+        syncedEventId: committed.at(-1)?.id ?? null,
+        observedAt: '2026-12-13T10:00:00Z',
+        ...(cursor ? {} : { resumeAfter: `checkpoint-${committed.length}` }),
+      } })
+    }
+    const position = Number(cursor?.split('-').at(-1))
+    const end = Math.min(position + pageSize, committed.length)
+    return route.fulfill({ json: {
+      events: committed.slice(position, end),
+      nextCursor: end < committed.length ? `checkpoint-${end}` : '',
+      syncedEventId: committed.at(-1)?.id ?? null,
+      observedAt: '2026-12-13T10:00:00Z',
+      resumeAfter: `checkpoint-${end}`,
+    } })
+  })
+
+  await mockSessionStream(page, { observeId: id })
+  await page.goto(`/console/sessions?id=${encodeURIComponent(id)}`)
+  await expect.poll(() => streamCount(page)).toBe(1)
+  const promptIds = () => page.locator('.sc-prompt[data-event-id]').evaluateAll(rows =>
+    rows.map(row => ({ id: row.getAttribute('data-event-id'), text: row.textContent })))
+  await expect.poll(async () => (await promptIds()).length).toBe(10)
+
+  const more = page.getByRole('button', { name: '加载更早记录' })
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(20)
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(30)
+  // Now 3 pages (11..40) are loaded, and page 1 (1..10) remains unloaded.
+  expect((await promptIds())[0].id).toBe(`${id}-11-v1`)
+  expect((await promptIds())[29].id).toBe(`${id}-40-v1`)
+
+  // Revise item 12 (in the earliest loaded page 11..20) and append item 41
+  committed[11] = item(12, 'v2')
+  const appended = item(41, 'v1')
+  committed.push(appended)
+  await sendFrame(page, {
+    kind: 'history_changed',
+    event: { id: committed[11].id, at: committed[11].at, type: committed[11].type, itemId: committed[11].itemId, messageId: committed[11].messageId },
+  })
+  await sendFrame(page, {
+    kind: 'history_changed',
+    event: { id: appended.id, at: appended.at, type: appended.type, itemId: appended.itemId, messageId: appended.messageId },
+  })
+
+  await expect.poll(async () => (await promptIds())[1]?.id).toBe(`${id}-12-v2`)
+  await expect.poll(async () => (await promptIds()).length).toBe(31)
+  const afterObserve = await promptIds()
+  expect(afterObserve.map(row => row.id)).toEqual([
+    ...Array.from({ length: 30 }, (_, i) => `${id}-${i + 11}-${i + 11 === 12 ? 'v2' : 'v1'}`),
+    `${id}-41-v1`,
+  ])
+  expect(afterObserve[1].text).toContain(`${id} message 12 v2`)
+  expect(calls.some(([order, cursor]) => order === 'asc' && cursor === 'checkpoint-40')).toBe(true)
+
+  // Loading the remaining older page (1..10) still works continuously without gaps
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(41)
+  await expect(more).toHaveCount(0)
+  const allRows = await promptIds()
+  expect(allRows.map(row => row.id)).toEqual(
+    Array.from({ length: 41 }, (_, i) => `${id}-${i + 1}-${i + 1 === 12 ? 'v2' : 'v1'}`),
+  )
+})
+
+test('Reconnect refreshes earliest loaded page revisions across three pages, drains multiple new asc pages, and retries failed refresh', async ({ page }) => {
+  const id = 'reconnect-revisions'
+  const pageSize = 10
+  const versioned = (n: number, version = 'v1') => ({
+    ...message(id, n),
+    eventId: `${id}-${n}-${version}`,
+    payload: { messageId: `msg-${n}`, content: [{ type: 'text', text: `${id} message ${n} ${version}` }] },
+  })
+  const committed = Array.from({ length: 40 }, (_, i) => versioned(i + 1))
+  const calls: ReturnType<typeof historyParameters>[] = []
+  let failDescOnce = true
+
+  await page.clock.install({ time: new Date('2026-12-13T10:00:00Z') })
+  await mockIssueBinding(page, id)
+  await mockSessionStream(page)
+  await page.route(historyPath(id), route => {
+    const [order, cursor] = historyParameters(route.request().url())
+    calls.push([order, cursor])
+    if (order === 'desc') {
+      if (cursor === 'older-46' && failDescOnce) {
+        failDescOnce = false
+        return route.fulfill({ status: 503, json: { error: { message: 'temporary refresh failure' } } })
+      }
+      const end = cursor ? Number(cursor.split('-').at(-1)) - 1 : committed.length
+      const start = Math.max(0, end - pageSize)
+      return route.fulfill({ json: {
+        events: committed.slice(start, end).reverse(),
+        next: start > 0 ? `older-${start + 1}` : undefined,
+        ...(cursor ? {} : { resumeAfter: `checkpoint-${committed.length}` }),
+      } })
+    }
+    const position = Number(cursor?.split('-').at(-1))
+    const end = Math.min(position + pageSize, committed.length)
+    return route.fulfill({ json: {
+      events: committed.slice(position, end),
+      next: end < committed.length ? `checkpoint-${end}` : undefined,
+      resumeAfter: `checkpoint-${end}`,
+    } })
+  })
+
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  const promptIds = () => page.locator('.sc-prompt[data-event-id]').evaluateAll(rows =>
+    rows.map(row => ({ id: row.getAttribute('data-event-id'), text: row.textContent })))
+  await expect.poll(async () => (await promptIds()).length).toBe(10)
+
+  const more = page.getByRole('button', { name: '加载更早记录' })
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(20)
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(30)
+  // 3 pages loaded (11..40), page 1 (1..10) unloaded
+
+  await disconnectStream(page)
+  committed[11] = versioned(12, 'v2')
+  for (let n = 41; n <= 55; n++) committed.push(versioned(n))
+
+  await page.getByRole('button', { name: '重新连接' }).click()
+  await expect.poll(() => streamCount(page)).toBe(2)
+  // asc catch-up drains >1 page (41..50, 51..55), then desc refresh hits temporary 503 on older-46
+  await expect.poll(async () => (await promptIds()).length).toBe(45)
+  await expect(page.getByRole('alert')).toContainText('temporary refresh failure')
+  // Item 12 is still v1 before retry
+  expect((await promptIds())[1].id).toBe(`${id}-12-v1`)
+
+  // Poll retry recovers desc refresh from checkpoint-55 and updates item 12 in place
+  await page.clock.fastForward(10_000)
+  await expect.poll(async () => (await promptIds())[1]?.id).toBe(`${id}-12-v2`)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  const afterReconnect = await promptIds()
+  expect(afterReconnect.map(row => row.id)).toEqual(
+    Array.from({ length: 45 }, (_, i) => `${id}-${i + 11}-${i + 11 === 12 ? 'v2' : 'v1'}`),
+  )
+  expect(afterReconnect[1].text).toContain(`${id} message 12 v2`)
+  // Verify old checkpoint was kept to drain >1 new page in asc order
+  expect(calls).toContainEqual(['asc', 'checkpoint-40'])
+  expect(calls).toContainEqual(['asc', 'checkpoint-50'])
+
+  // Loading older page 1 (1..10) remains continuous with no gaps or duplicates
+  await more.click()
+  await expect.poll(async () => (await promptIds()).length).toBe(55)
+  await expect(more).toHaveCount(0)
+  const finalRows = await promptIds()
+  expect(finalRows.map(row => row.id)).toEqual(
+    Array.from({ length: 55 }, (_, i) => `${id}-${i + 1}-${i + 1 === 12 ? 'v2' : 'v1'}`),
+  )
 })
