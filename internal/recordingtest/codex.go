@@ -779,22 +779,24 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 	require.Equal(h.t, events.InteractionPermission, request.Request.Kind)
 	require.NotEmpty(h.t, request.Request.Options)
 	if len(request.Request.Content) == 0 {
-		var history store.HistoryPage
-		if err := api.History(h.ctx, ref, store.HistoryQuery{}, &history); err != nil {
-			return err
-		}
-		visible := false
-		for _, event := range history.Events {
-			if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
-				command := commandText(tool.RawInput)
-				require.NotEmpty(h.t, command, "linked native tool input must be visible")
-				if c.expectedCommand != "" {
-					require.Contains(h.t, command, c.expectedCommand)
+		// The stream can deliver the request before SQL projects its tool call.
+		_, err := awaitReplayHistory(h.ctx, func(ctx context.Context, page *store.HistoryPage) error {
+			return api.History(ctx, ref, store.HistoryQuery{}, page)
+		}, func(page store.HistoryPage) bool {
+			visible := false
+			for _, event := range page.Events {
+				if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
+					command := commandText(tool.RawInput)
+					require.NotEmpty(h.t, command, "linked native tool input must be visible")
+					if c.expectedCommand != "" {
+						require.Contains(h.t, command, c.expectedCommand)
+					}
+					visible = true
 				}
-				visible = true
 			}
-		}
-		require.True(h.t, visible, "permission request must bind a visible public tool call")
+			return visible
+		})
+		require.NoError(h.t, err, "permission request must bind a visible public tool call %q", request.Request.ToolCallID)
 	}
 	if c.expectedPermission != "" {
 		require.Equal(h.t, c.expectedPermission, request.Request.Title)
