@@ -357,8 +357,12 @@ func TestClaudeHistoryRejectsInvalidNativeBlockCoordinate(t *testing.T) {
 
 	require.False(t, status.Status.HistoryLoad.DeliveryCompleted)
 	c := fixture.NewRPCClient(t, url, "")
-	var page store.HistoryPage
-	require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
+	require.Eventually(t, func() bool {
+		return c.GetSession(fixture.Context(t), ref, &status) == nil && status.Status.HistoryLoad.CleanupCompleted
+	}, 5*time.Second, time.Millisecond)
+	page := awaitRPCHistory(t, c, ref, store.HistoryQuery{}, status.Status.HistoryLoad.LastCommittedEventID)
+	require.Len(t, page.Events, 1)
+	require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 	for _, event := range page.Events {
 		require.NotEqual(t, "agent.message", event.Type())
 	}
@@ -545,8 +549,11 @@ func TestTicket07ClaudeInvalidSourcesAndPartialUnsupportedHistory(t *testing.T) 
 				require.Len(t, page.Events, 1)
 				require.Equal(t, "first", page.Events[0].Replay.NativeRecordID)
 			} else {
+				require.Empty(t, r.Status.HistoryLoad.LastCommittedEventID)
 				require.NoError(t, c.History(fixture.Context(t), ref, store.HistoryQuery{}, &page))
 				require.Empty(t, page.Events)
+				require.Nil(t, page.SyncedEventID)
+				require.Empty(t, page.Next)
 			}
 			var input runtime.InputReceipt
 			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("fenced")}}, &input))

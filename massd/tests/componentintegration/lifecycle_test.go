@@ -117,6 +117,11 @@ func finishInput(t *testing.T, svc *service.Service, ref resource.SessionRef, in
 	defer sub.Close()
 	_, err = svc.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text(input)}})
 	require.NoError(t, err)
+	return awaitInputIdle(t, sub)
+}
+
+func awaitInputIdle(t *testing.T, sub *events.Subscription) string {
+	t.Helper()
 	message := false
 	var lastID string
 	forwardingGaps := 0
@@ -327,25 +332,27 @@ func (lifecycleSuite *LifecycleSuite) TestClaudeStopAndColdResume() {
 	r, err := cold.StartRuntime(fixture.Context(t), "agent")
 	require.NoError(t, err)
 	require.EqualValues(t, 2, r.Status.AppliedGeneration)
+	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Equal(t, history, before)
+	sub, err := cold.SubscribeEvents(ref)
+	require.NoError(t, err)
+	defer sub.Close()
 	resumed, err := cold.ResumeSessionWithInput(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("continue")}})
 	require.NoError(t, err)
 	require.Equal(t, original.Status.SessionID, resumed.Status.SessionID)
 	require.Equal(t, original.Metadata.UID, resumed.Metadata.UID)
 	require.EqualValues(t, 2, resumed.Status.RuntimeGeneration)
-	before, err := cold.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Equal(t, history, before)
-	var after store.HistoryPage
+	after := awaitServiceHistory(t, cold, ref, awaitInputIdle(t, sub))
 	require.Eventually(t, func() bool {
-		after, err = cold.ListHistoryEvents(ref, store.HistoryQuery{})
-		if err != nil || len(after.Events) <= len(history.Events) {
-			return false
-		}
 		current, e := cold.GetSession(ref)
 		return e == nil && current.Status.State == events.Idle
 	}, 5*time.Second, 10*time.Millisecond, "resume input must complete and settle")
 	require.Greater(t, len(after.Events), len(history.Events))
 	require.Equal(t, history.Events, after.Events[:len(history.Events)])
+	for _, event := range after.Events[len(history.Events):] {
+		require.Nil(t, event.Replay)
+	}
 	_, err = cold.CloseSession(fixture.Context(t), ref)
 	require.NoError(t, err)
 	t.Log("PASS actual SDK/fake Claude ResumeID startup, observed init same ID/cwd, durable history prefix and separate new input; synthetic linked replay, not real native persistence")

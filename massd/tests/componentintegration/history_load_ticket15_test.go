@@ -14,7 +14,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/massd/pkg/store"
 )
 
 func TestTicket15CodexColdLoadMaterializesMetadata(t *testing.T) {
@@ -70,14 +69,7 @@ func TestTicket15CodexColdLoadMetadataBoundaries(t *testing.T) {
 				require.True(t, loaded.Status.HistoryLoad.NativeVerified)
 				require.True(t, loaded.Status.HistoryLoad.NativeResumed)
 			}
-			var page store.HistoryPage
-			if retained > 0 {
-				page = awaitServiceHistory(t, svc, ref, loaded.Status.HistoryLoad.LastCommittedEventID)
-			} else {
-				page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-				require.NoError(t, err)
-			}
-			require.Len(t, page.Events, retained)
+			requireLoadHistory(t, svc, ref, loaded.Status.HistoryLoad, retained)
 			requireLoadRelease(t, svc, mode)
 			calls := fixture.ReadNativeCalls(t, evidence)
 			counts := map[string]int{}
