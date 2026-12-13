@@ -321,6 +321,10 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	original, err := svc.GetSession(ref)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, targetCalls.Load())
+	broadcast, err := svc.EventBroadcast(ref)
+	require.NoError(t, err)
+	entered := make(chan struct{})
+	require.NoError(t, broadcast.AddHandler(&firstFactGate{first: fact.EventID, wait: d.release, entered: entered}))
 	svc.mu.Lock()
 	run := svc.runs["agent"]
 	svc.mu.Unlock()
@@ -330,11 +334,15 @@ func TestCloseSharesStopOpeningResultAfterSiblingFails(t *testing.T) {
 	d.exposeExit.Store(true)
 	stopDone := make(chan error, 1)
 	go func() { _, err := svc.StopRuntime(ctx, "agent"); stopDone <- err }()
-	require.Eventually(t, func() bool {
-		svc.mu.Lock()
-		defer svc.mu.Unlock()
-		return run.stopInProgressLocked() && run.stop.ownsSessions
-	}, time.Second, time.Millisecond)
+	select {
+	case <-entered:
+	case <-ctx.Done():
+		t.Fatal("Stop did not reach the retained opening fact")
+	}
+	svc.mu.Lock()
+	ownsSessions := run.stopInProgressLocked() && run.stop.ownsSessions
+	svc.mu.Unlock()
+	require.True(t, ownsSessions)
 
 	type result struct {
 		session resource.Session
