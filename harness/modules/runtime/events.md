@@ -4,8 +4,8 @@ title: SessionEvent
 description: 实时、存储与历史读取共用的事件信封、按 type 绑定的 payload 与顶层扩展 map。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T09:15:00+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -22,7 +22,7 @@ SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。Runtime.events() 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
 Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)的 `workId`。`submission` 仅标识提交。只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。
 
@@ -113,5 +113,5 @@ SDK 将原生记录转换为完整内容事件。MASS 沿用 SDK 的 `eventId`�
 MASS 在 `replay.nativeRecordId` 和 `replay.nativeParentId` 中保存原生记录身份，
 在 `_meta.native` 中保存原生记录。Claude 的原始 JSONL 行同时保存在 `_meta.nativeRaw`。
 Runtime 将 SDK 回放完成标记转换为内部加载信号。公共 SessionEvent 使用 SDK 的普通事件集合。
-旧事件日志按原格式读取。
+已废弃的旧事件格式（例如已移除的 `agent.plan`，以及缺失 `provider`/`toolName` 或使用 `payload.id` 且无 `toolCallId` 的旧 `agent.tool_call` / `agent.tool_result` 记录）不再按原格式兼容读取，而是在解码前分类为不支持的旧 schema（`legacy_event_schema`），与有效新格式记录及损坏 WAL 数据明确区分（不得仅因缺失或无效的 `toolCallId` 将其他合法结构误判为旧 schema）。
 [SDK 历史回放](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#恢复并读取历史)

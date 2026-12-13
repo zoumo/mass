@@ -4,8 +4,8 @@ title: Events 模块设计
 description: 每个 Session 一个实时 Broadcast，只接收统一 SessionEvent，统一管理 Handler 与队列订阅。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T06:25:34+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: realtime-direction
     resource: 项目负责人在 2026-10-21 要求移除 EventDelivery 和运行关联，按 Session 身份寻址，Broadcast 只管实时流并简化接口
@@ -47,7 +47,7 @@ required 的成功指本次 handle 完成；Handler 若仅入队，成功不代�
 
 Broadcast 不自动重试或暂停后续事件，也不维护恢复游标。publish 成功不证明外部读取、异步动作或历史成功；身份不匹配、对象关闭或无法开始分发时明确拒绝。事件在不同 Handler 间保持不可变，不由前一个 Handler 改写再交给后一个。
 
-加入、订阅取消与事件分发确定先后；取消之后不开始新的队列投递。回调、取消和关闭的同步不能使自身注销等待自己的当前 handle，也不能让用户回调阻塞其他 Session 的公共读流循环。慢业务可在 Handler 内使用自有有界待办，Broadcast 不加第二层转发队列。
+加入、订阅取消与事件分发确定先后；取消之后不开始新的队列投递。回调、取消和关闭的同步不能使自身注销等待自己的当前 handle，也不能让用户回调阻塞其他 Session 的事件消费与分发。慢业务可在 Handler 内使用自有有界待办，Broadcast 不加第二层转发队列。
 
 ## Subscription 的异步流合同
 

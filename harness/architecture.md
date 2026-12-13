@@ -4,8 +4,8 @@ title: MASS 总体架构
 description: MASS 整体逻辑架构：外部入口、模块职责与依赖、资源与运行、事件与持久化及跨模块生命周期。
 status: stable
 generated:
-  by: codex/gpt-6
-  at: "2026-12-12T21:08:03+00:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -49,14 +49,14 @@ Service 不引用传输对象，JSON-RPC 方法数据不依赖 WebSocket 帧或�
 
 ## 资源与运行的区别
 
-Runtime 资源保存期望 spec 与可观察状态，停止后仍可查询。RuntimeRegistry 校验类型配置，并按类型、实例名与配置构造 Core。Service 绑定原 Core、配置快照与在途操作。启动成功后，Service 记录 appliedGeneration。期望配置变化只影响后续运行；版本一致也不能证明健康。
+Runtime 资源保存期望 spec 与可观察状态，停止后仍可查询。RuntimeRegistry 校验类型配置，按类型、实例名与配置构造并原子登记未启动的 Core，并在确认释放后由 Service 调用 remove 移除登记。Service 独占当前运行绑定映射，保留原 Core、配置快照与在途操作。启动成功后，Service 记录 appliedGeneration。期望配置变化只影响后续运行；版本一致也不能证明健康。
 
 Session 以全局 sessionId 标识，或按 namespace/name 寻址。它通过 Runtime 名称确定归属。Session 初始值、当前运行的单项变更和打开时解析的默认值各有自己的生效时间。见[配置合同](modules/runtime/session-config.md)与[默认值合同](modules/runtime/session-defaults.md)。
 
 ## 创建与恢复
 
 1. Service 在开放业务接口前[校正持久状态并登记默认 Runtime](modules/service/design.md#服务重启与状态校正)。查询资源、历史或订阅只读已有身份。
-2. 创建或恢复 Session 时，Service 预留目标并协调 Runtime 启动，向确定的 RuntimeSession 提交本次打开配置。创建时由该对象返回原生 ID，Service 原子登记 ID、名称与归属后才公开成功。持久化失败由原操作清理自己的资源，结果未知时继续承担责任。
+2. 创建或恢复 Session 时，Service 预留目标并按需协调 Runtime 启动；启动成功后通过 RuntimeCore.newSession 构造本次附着的 RuntimeSession，先启动其唯一事件流消费，再调用 RuntimeSession.open 提交本次打开或恢复配置。打开时由该对象返回原生 ID，Service 原子登记 ID、名称与归属后才公开成功。持久化失败由原操作清理自己的资源，结果未知时继续承担责任。
 3. [恢复](modules/service/session.md#恢复)先验证持久身份、原归属、公共历史与 SDK 返回的会话身份，再连接同一原生会话。[显式 load](modules/service/load.md) 将已知原生会话的历史导入新空目标，调用时 Runtime 须已启动。
 
 ## 事件、历史与名称通道

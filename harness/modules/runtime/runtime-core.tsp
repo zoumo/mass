@@ -27,9 +27,7 @@ model OpenRequest {
 /** 启动后由 Service 观察终态，包括没有 Session 的运行。取消等待不停止对象。 */
 interface RuntimeCore {
   start(): AgentSDK.Capabilities | OperationError;
-  validateInitialInput(input: SessionInput, resume: boolean):
-    | void
-    | OperationError;
+  validateInitialInput(input: SessionInput): void | OperationError;
   newSession(address: SessionAddress): RuntimeSession;
   wait(): void | OperationError;
   stop(): void | OperationError;
@@ -39,9 +37,10 @@ interface RuntimeCore {
 interface RuntimeSession {
   /** 同一次附着始终返回同一条流，只允许一个消费者。观察中断不证明资源已释放。 */
   events(): EventStream<SessionEvent | LoadControl>;
-  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，异步交付加载进度，不能同时提交输入。
+  /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，不能同时提交输入；
+   * 通过 events() 异步交付加载进度与历史事件，open 等待本次回放结算并返回 SessionInfo。
    * 按持久 ID、目录、权限与本次选项请求 SDK。成功返回相同 ID 才可接管，失败不创建替代。 */
-  open(request: OpenRequest): SessionInfo | void | OperationError;
+  open(request: OpenRequest): SessionInfo | OperationError;
   wait(): void | OperationError;
   close(): void | OperationError;
   cancelHistoryLoad(): void | OperationError;

@@ -4,8 +4,8 @@ title: 会话历史
 description: 管理事实提交、历史读取、实时观察与恢复校验。
 status: stable
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T05:37:35+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: direction
     resource: "项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明"
@@ -32,7 +32,7 @@ MASS 不在内存跨事件保存或拼接 delta，只有 chunk 的 adapter 不�
 
 ## 提交与发布
 
-Service 在共享读取循环之外按 Session 串行协调：
+Service 按 Session 消费各自独立的 RuntimeSession.events() 流，并在该会话序列内串行协调：
 
 1. 完成 Session 及上游事件路由校验，保持 Runtime adapter 提供的统一 SessionEvent、原 eventId 与 time。
 2. 持久事件通过 [EventStore 的实时追加入口](../eventstore/design.md#追加查询与同步进度)按序写入 WAL，临时通知不进入历史。

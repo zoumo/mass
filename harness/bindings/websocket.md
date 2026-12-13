@@ -4,8 +4,8 @@ title: WebSocket 承载
 description: 定义 JSON-RPC 的 WebSocket 分帧、独立订阅连接、认证、服务实例与退出行为。
 status: draft
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T05:37:35+08:00"
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-11-12 确定只使用 WebSocket，并要求考虑多个事件流的慢消费者驱逐
@@ -70,7 +70,7 @@ Core 的 `/massd/jsonrpc` 要求专用 MASS token。该 token 与 Core Source、
 
 ## 服务实例与数据所有权
 
-MASS 可以在独立 massd 进程中运行，也可由 Superagent Core 在进程内启动。一个 MASS DataDir 包含元数据、事件和恢复材料，同一时刻仅允许一个实例拥有写入和运行管理权。多个客户端通过该实例操作资源。
+MASS 可以在独立 massd 进程中运行，也可由 Superagent Core 在进程内启动。一个 MASS DataDir 包含元数据与事件日志，同一时刻仅允许一个实例拥有写入和运行管理权。多个客户端通过该实例操作资源。
 
 复用存储已有的排他写入机制：全部必要 Store 打开成功并取得写入权后，才执行 Service 启动校正、启动 RuntimeCore 或公开 ready。启动失败逆序关闭本次资源；第二个实例使用同一实际目录时明确报告 data_directory_in_use，不因端口不同或路径别名绕过，不自动更换空目录。
 
