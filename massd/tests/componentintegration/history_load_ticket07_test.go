@@ -32,12 +32,11 @@ import (
 )
 
 type ticket07Setup struct {
-	path, config       string
-	env                map[string]string
-	history            func(service.EventStore) service.EventStore
-	factory            func(runtime.CoreFactory) runtime.CoreFactory
-	allowShutdownError bool
-	fileStoreDir       string
+	path, config string
+	env          map[string]string
+	history      func(service.EventStore) service.EventStore
+	factory      func(runtime.CoreFactory) runtime.CoreFactory
+	fileStoreDir string
 }
 
 func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...func(*ticket07Setup)) (*service.Service, string, string, string) {
@@ -103,10 +102,7 @@ func ticket07HTTP(t *testing.T, mode string, rows []map[string]any, options ...f
 		h.Shutdown()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		err := svc.Shutdown(c)
-		if !setup.allowShutdownError {
-			require.NoError(t, err)
-		}
+		require.NoError(t, svc.Shutdown(c))
 	})
 	return svc, server.URL, cwd, evidence
 }
@@ -617,8 +613,6 @@ func TestTicket07ClaudeSingleRetainedQueryPreservesFirstLastAndHiddenParent(t *t
 	require.Equal(t, page.Events, persisted.Events)
 }
 
-// Public Driver/Stream decorators control observation timing without consuming a
-// second stream or changing any event/source. Files are owned synthetic input.
 type ticket07Gate struct {
 	entered, release chan struct{}
 	once             sync.Once
@@ -636,8 +630,9 @@ func (g *ticket07Gate) wait(ctx context.Context) error {
 
 type ticket07Factory struct {
 	runtime.CoreFactory
-	streamGate *ticket07Gate
-	finished   chan error
+	streamGate  *ticket07Gate
+	cleanupGate *ticket07Gate
+	finished    chan error
 }
 
 func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Core, error) {
@@ -645,13 +640,14 @@ func (f ticket07Factory) New(name string, c runtime.Config) (runtime.Core, error
 	if err != nil {
 		return nil, err
 	}
-	return &ticket07Core{Core: d, gate: f.streamGate, finished: f.finished}, nil
+	return &ticket07Core{Core: d, gate: f.streamGate, cleanupGate: f.cleanupGate, finished: f.finished}, nil
 }
 
 type ticket07Core struct {
 	runtime.Core
-	gate     *ticket07Gate
-	finished chan error
+	gate        *ticket07Gate
+	cleanupGate *ticket07Gate
+	finished    chan error
 }
 
 func (d *ticket07Core) NewSession(address runtime.Address) runtime.Session {
@@ -676,6 +672,14 @@ func (session *ticket07Session) Open(ctx context.Context, request runtime.OpenRe
 		d.finished <- err
 	}
 	return info, err
+}
+
+func (session *ticket07Session) CancelHistoryLoad(ctx context.Context) error {
+	err := session.Session.CancelHistoryLoad(ctx)
+	if err == nil && session.owner.cleanupGate != nil {
+		return session.owner.cleanupGate.wait(ctx)
+	}
+	return err
 }
 
 type ticket07Stream struct {
@@ -829,14 +833,16 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 	for _, mode := range []string{"startup", "init"} {
 		t.Run(mode, func(t *testing.T) {
 			gate := t.TempDir()
+			cleanup := ticket07NewGate(t)
 			finished := make(chan error, 1)
 			_, url, cwd, evidence := ticket07HTTP(t, mode, fixture.ClaudeLoadRows(), func(s *ticket07Setup) {
 				s.env["LOAD_GATE"] = gate
-				s.allowShutdownError = mode == "startup"
 				s.factory = func(f runtime.CoreFactory) runtime.CoreFactory {
-					return ticket07Factory{CoreFactory: f, finished: finished}
+					return ticket07Factory{CoreFactory: f, finished: finished, cleanupGate: cleanup}
 				}
 			})
+			release := sync.OnceFunc(func() { close(cleanup.release) })
+			t.Cleanup(release)
 			a, ref := ticket07Load(t, url, cwd)
 			require.Eventually(t, func() bool { _, err := os.Stat(filepath.Join(gate, "ready")); return err == nil }, 5*time.Second, time.Millisecond)
 			c := fixture.NewRPCClient(t, url, "")
@@ -844,25 +850,27 @@ func TestTicket07ClaudeCancelStartupAndOwnedInit(t *testing.T) {
 			require.NoError(t, c.CancelHistoryLoad(fixture.Context(t), ref, a.LoadID, &status))
 			select {
 			case err := <-finished:
-				require.Error(t, err)
+				require.ErrorIs(t, err, runtime.ErrResourcesReleased)
 			case <-fixture.Context(t).Done():
 				t.Fatal("cancel did not settle original startup read")
 			}
+			ticket07Entered(t, cleanup)
 			r := ticket07Status(t, url, ref, "canceled")
+			require.False(t, r.Status.HistoryLoad.CleanupCompleted, "Service still awaits the cleanup acknowledgement")
 			require.False(t, r.Status.HistoryLoad.NativeVerified)
 			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			require.Eventually(t, func() bool {
 				b, err := os.ReadFile(evidence)
 				return err == nil && strings.Contains(string(b), `"released"`)
 			}, 5*time.Second, time.Millisecond)
-			if mode == "init" {
-				require.Eventually(t, func() bool {
-					return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad.CleanupCompleted
-				}, 5*time.Second, time.Millisecond)
-			} else {
-				require.NoError(t, c.GetSession(fixture.Context(t), ref, &r))
-				require.False(t, r.Status.HistoryLoad.CleanupCompleted, "an Open error supplies no owned Session handle/release proof; retain original responsibility")
-			}
+			release()
+			require.Eventually(t, func() bool {
+				return c.GetSession(fixture.Context(t), ref, &r) == nil && r.Status.HistoryLoad != nil && r.Status.HistoryLoad.CleanupCompleted
+			}, 5*time.Second, time.Millisecond)
+			require.Equal(t, a.LoadID, r.Status.HistoryLoad.LoadID)
+			require.Equal(t, "canceled", r.Status.HistoryLoad.Phase)
+			require.False(t, r.Status.HistoryLoad.NativeVerified)
+			require.False(t, r.Status.HistoryLoad.DeliveryCompleted)
 			var receipt runtime.InputReceipt
 			require.Error(t, c.SendPrompt(fixture.Context(t), ref, runtime.Input{Content: []events.ContentBlock{events.Text("not verified")}}, &receipt))
 		})

@@ -107,7 +107,8 @@ func main() {
 				send(reply)
 				continue
 			}
-			if r["subtype"] == "initialize" && os.Getenv("LOAD_MODE") == "startup" {
+			mode := os.Getenv("LOAD_MODE")
+			if (r["subtype"] == "initialize" && mode == "startup") || (r["subtype"] == "get_settings" && mode == "init") {
 				if !await() {
 					return
 				}
@@ -115,10 +116,8 @@ func main() {
 			send(clipeer.StartupReply(r["subtype"].(string), v["request_id"]))
 			switch r["subtype"] {
 			case "initialize":
-				if os.Getenv("LOAD_MODE") == "init" {
-					if !await() {
-						return
-					}
+				if mode == "init" {
+					continue
 				}
 				observed := id
 				if os.Getenv("LOAD_MODE") == "identity" {
