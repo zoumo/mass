@@ -36,14 +36,23 @@ func (session *Session) checkRelay() error {
 	}
 }
 
-func (session *Session) setWork(work string) {
+type workState uint8
+
+const (
+	workUnknown workState = iota
+	workInactive
+	workAnonymous
+	workReceiptOnly
+	workActive
+)
+
+func (session *Session) setWork(work string, state workState) {
+	session.workState = state
 	if work != "" && session.work == work {
 		return
 	}
 	session.epoch++
 	session.work = work
-	session.receiptOnly = false
-	session.inactive = work == ""
 	session.submitting = false
 	if work != "" && session.cached != nil && session.cached.Target == work {
 		return
@@ -52,20 +61,33 @@ func (session *Session) setWork(work string) {
 	session.cancelErr = nil
 }
 
+func (session *Session) deactivateWork(id string) {
+	if id != "" && session.work != "" && id != session.work {
+		return
+	}
+	if id == "" {
+		switch session.workState {
+		case workReceiptOnly:
+			return
+		case workUnknown, workInactive:
+			if session.submitting {
+				return
+			}
+		}
+	}
+	pending := id == "" && session.workState == workAnonymous && session.submitting
+	session.setWork("", workInactive)
+	session.submitting = pending
+}
+
 func (session *Session) send(ctx context.Context, event events.SessionEvent) error {
 	if work := event.Work; work != nil && !work.Child {
 		session.mu.Lock()
 		switch work.Status {
 		case agent.WorkActive:
-			session.setWork(work.ID)
-			session.receiptOnly = false
+			session.setWork(work.ID, workActive)
 		case agent.WorkInactive, agent.WorkTerminal:
-			if work.ID == "" && (session.receiptOnly || session.submitting && session.work == "") {
-				break
-			}
-			if work.ID == "" || session.work == "" || work.ID == session.work {
-				session.setWork("")
-			}
+			session.deactivateWork(work.ID)
 		}
 		session.mu.Unlock()
 	}
@@ -89,22 +111,20 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 		return runtime.InputReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}, err
 	}
 	session.mu.Lock()
-	epoch := session.epoch
 	session.submitting = true
 	session.mu.Unlock()
 	native, err := session.native.StartOrSteer(ctx, input)
 	session.mu.Lock()
-	session.submitting = false
-	if err == nil && session.epoch == epoch {
+	if err == nil && session.submitting {
 		if native.WorkID != "" {
 			if native.WorkID != session.work {
-				session.setWork(native.WorkID)
-				session.receiptOnly = true
+				session.setWork(native.WorkID, workReceiptOnly)
 			}
-		} else if native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedBestEffort {
-			session.inactive = false
+		} else if session.work == "" && (native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedBestEffort) {
+			session.workState = workAnonymous
 		}
 	}
+	session.submitting = false
 	session.mu.Unlock()
 	return MapInputReceipt(native), MapError(err)
 }
@@ -120,7 +140,7 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 		return unsent, fmt.Errorf("not_sent: interrupt: %w", err)
 	}
 	session.mu.Lock()
-	if epoch != session.epoch || session.inactive && !session.submitting {
+	if epoch != session.epoch || session.workState == workInactive && !session.submitting {
 		session.mu.Unlock()
 		unsent.Result = "noActiveWork"
 		return unsent, nil
@@ -140,7 +160,7 @@ func (session *Session) Cancel(ctx context.Context) (runtime.CancelReceipt, erro
 	if native.Result == agent.InterruptNoActiveWork && err == nil {
 		session.mu.Lock()
 		if epoch == session.epoch && !session.submitting {
-			session.setWork("")
+			session.setWork("", workInactive)
 		}
 		session.mu.Unlock()
 	}

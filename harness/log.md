@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- [会话事件](modules/runtime/events.md)明确无工作 ID 时同轮追加、跨轮失活与启动空闲对取消结果的影响。
+
 - **v0.3.29** [输入回执](shared/models.tsp)透传 SDK 的 `workId`，[会话事件](modules/runtime/events.md)透传 `work`。根工作失活后清除中断目标，只有匹配的终态才能确认完成。
 
 - **v0.3.28** [ADR-0006](adr/0006-runtime-core.md) 明确运行和附着的所有权。[显式恢复](modules/service/session.md#恢复)以持久会话和 SDK 返回身份为准，移除私有恢复记录及二次查询要求。[打开失败](modules/runtime/design.md#生命周期与失败)时分别核实释放与材料缺失证据。
