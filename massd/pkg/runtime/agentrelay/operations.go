@@ -42,6 +42,7 @@ func (session *Session) setWork(work string) {
 	}
 	session.epoch++
 	session.work = work
+	session.receiptOnly = false
 	session.inactive = work == ""
 	session.submitting = false
 	if work != "" && session.cached != nil && session.cached.Target == work {
@@ -57,7 +58,11 @@ func (session *Session) send(ctx context.Context, event events.SessionEvent) err
 		switch work.Status {
 		case agent.WorkActive:
 			session.setWork(work.ID)
+			session.receiptOnly = false
 		case agent.WorkInactive, agent.WorkTerminal:
+			if work.ID == "" && (session.receiptOnly || session.submitting && session.work == "") {
+				break
+			}
 			if work.ID == "" || session.work == "" || work.ID == session.work {
 				session.setWork("")
 			}
@@ -92,7 +97,10 @@ func (session *Session) submit(ctx context.Context, input runtime.Input) (runtim
 	session.submitting = false
 	if err == nil && session.epoch == epoch {
 		if native.WorkID != "" {
-			session.setWork(native.WorkID)
+			if native.WorkID != session.work {
+				session.setWork(native.WorkID)
+				session.receiptOnly = true
+			}
 		} else if native.Result == agent.InputAppliedNewWork || native.Result == agent.InputAppliedBestEffort {
 			session.inactive = false
 		}
