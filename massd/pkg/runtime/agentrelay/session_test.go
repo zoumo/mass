@@ -18,6 +18,7 @@ type receiptSession struct {
 	receipt          agent.InputReceipt
 	err              error
 	interrupts       int
+	interruptTarget  string
 	interruptFailure *agent.InterruptReceipt
 	onStart          func()
 	onInterrupt      func()
@@ -38,7 +39,94 @@ func (s *receiptSession) Interrupt(context.Context, agent.InterruptOptions) (age
 	if s.interruptFailure != nil {
 		return *s.interruptFailure, &agent.Error{Code: agent.ErrorUnavailable}
 	}
-	return agent.InterruptReceipt{Target: "original-work", Result: agent.InterruptAcknowledged}, nil
+	target := s.interruptTarget
+	if target == "" {
+		target = "original-work"
+	}
+	return agent.InterruptReceipt{Target: target, Result: agent.InterruptAcknowledged}, nil
+}
+
+func TestCancelAcrossAnonymousWork(t *testing.T) {
+	for _, scenario := range []struct {
+		name       string
+		idle       string
+		rejected   bool
+		wantTarget string
+		calls      int
+	}{
+		{"append", "", false, "first", 1},
+		{"rejected append", "", true, "first", 1},
+		{"child work", "child", false, "first", 1},
+		{"idle before submit", "before", false, "next", 2},
+		{"idle during submit", "during", false, "next", 2},
+		{"idle then cancel during submit", "early cancel", false, "next", 2},
+		{"idle during rejected submit", "during", true, "", 1},
+		{"idle after append", "after", false, "", 1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			native := &receiptSession{
+				receipt: agent.InputReceipt{
+					Submission: "input-1", Result: agent.InputAppliedBestEffort,
+					Acceptance: agent.Acceptance{Sent: runtime.Bool(true)},
+				},
+				interruptTarget: "first",
+			}
+			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(1)}
+			input := runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}}
+			_, err := session.SendPrompt(t.Context(), input)
+			require.NoError(t, err)
+			first, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, "first", first.Target)
+			idle := func() {
+				t.Helper()
+				event := testEvent(t)
+				event.ItemID = ""
+				event.Work = &agent.WorkEvidence{Status: agent.WorkInactive}
+				if scenario.idle == "child" {
+					event.Work = &agent.WorkEvidence{ID: "child", Child: true}
+				}
+				state := agent.StateIdle
+				event.Payload = agent.StateUpdatePayload{PreviousState: agent.StateRunning, State: &state}
+				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
+				require.NoError(t, err)
+				require.NoError(t, session.send(t.Context(), mapped))
+			}
+			native.receipt.Submission = "input-2"
+			native.interruptTarget = "next"
+			if scenario.rejected {
+				native.receipt = agent.InputReceipt{Result: agent.InputNotApplied, Acceptance: agent.Acceptance{Sent: runtime.Bool(false)}}
+			}
+			switch scenario.idle {
+			case "before":
+				idle()
+			case "child", "during":
+				native.onStart = idle
+			case "early cancel":
+				native.onStart = func() {
+					idle()
+					early, err := session.Cancel(t.Context())
+					require.NoError(t, err)
+					require.Equal(t, "next", early.Target)
+				}
+			}
+			_, err = session.SendPrompt(t.Context(), input)
+			require.NoError(t, err)
+			if scenario.idle == "after" {
+				idle()
+			}
+			for range 2 {
+				receipt, err := session.Cancel(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, scenario.wantTarget, receipt.Target)
+				if scenario.wantTarget == "" {
+					require.Equal(t, "noActiveWork", receipt.Result)
+					require.Equal(t, runtime.Bool(false), receipt.Acceptance.Sent)
+				}
+			}
+			require.Equal(t, scenario.calls, native.interrupts)
+		})
+	}
 }
 
 func TestCancelAcrossStartupIdle(t *testing.T) {
