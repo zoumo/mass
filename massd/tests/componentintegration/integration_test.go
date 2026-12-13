@@ -131,6 +131,16 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		require.NoError(t, err)
 		var envelope map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(wire, &envelope))
+		if event.Native != nil {
+			require.Equal(t, "codex", event.Native.AgentType)
+			delete(envelope, "native")
+		}
+		if _, ok := event.Payload().(events.NativeEventPayload); ok {
+			require.NotNil(t, event.Native)
+			require.NotContains(t, envelope, "work")
+			require.False(t, event.Persistent())
+			continue
+		}
 		expectedWork := map[string]string{"id": receipt.WorkID}
 		if state, ok := event.Payload().(events.StateUpdate); ok {
 			require.NotNil(t, state.State)
@@ -171,7 +181,7 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 			if event.Type() != "agent.tool_call" {
 				require.Equal(t, time.Date(2026, 10, 20, 1, 2, 3, 0, time.UTC), event.Time)
 			}
-			persisted = append(persisted, event)
+			persisted = append(persisted, event.WithoutNative())
 		}
 		if chunk, ok := event.Payload().(events.MessageChunk); ok {
 			require.Equal(t, "message-1", chunk.MessageID)
