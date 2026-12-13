@@ -369,7 +369,13 @@ cancellation does not undo external effects.
 Core serializes stop with the binding's current dispatch, verifies the original
 MASS Session identity, and invokes `session.cancel`. SessionBinding details show
 `stop.status` (`requested`, `dispatching`, `observed`, `blocked`, or `unknown`),
-timestamps, receipt/error, Session observation, and any gap. Stop control runs
+timestamps, receipt/error, Session observation, and any gap. Pre-cancel
+configuration or identity mismatches settle `stop.status` to `blocked`. When
+`session.cancel` fails, Core retains any decoded `receipt` (when `result`,
+`target`, or any `acceptance` field is present) and sets `stop.errorCode`: if
+`receipt.acceptance.sent` is `false`, `stop.status` settles to `blocked`;
+otherwise `stop.status` settles to `unknown` (with `stop_response_unconfirmed`
+when the RPC response is unconfirmed). Stop control runs
 ahead of the binding's next input without waiting for the aggregation window. An
 interrupted in-flight stop remains `unknown` across restart. The stop observer
 tracks Session state separately from input observation: if Core observed the

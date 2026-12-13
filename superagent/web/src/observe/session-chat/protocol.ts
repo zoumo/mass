@@ -92,10 +92,50 @@ export class SessionHistory {
   private turn = liveCorrelations()
   private previews: SessionEvent[] = []
   private pendingPreviews = new WeakMap<SessionEvent, { announced?: boolean; candidate?: string }>()
+  private liveDuringRefresh = new Set<string>()
   readonly targets = new WeakMap<SessionEvent, string>()
+
+  get size() {
+    return this.rows.size
+  }
+
+  has(event: SessionEvent) {
+    return this.rows.has(recordKey(event))
+  }
+
+  hasKey(key: string) {
+    return this.rows.has(key)
+  }
+
+  hasDelivery(eventId: string) {
+    return this.deliveries.has(eventId)
+  }
+
+  earliestKey(): string | undefined {
+    return this.rows.keys().next().value
+  }
+
+  beginRefresh() {
+    this.liveDuringRefresh.clear()
+  }
+
+  refresh(events: SessionEvent[]) {
+    let changed = false
+    const changedKeys: string[] = []
+    for (const event of events) {
+      const key = recordKey(event)
+      if (!this.rows.has(key) || this.deliveries.has(event.eventId) || this.liveDuringRefresh.has(key)) continue
+      this.deliveries.set(event.eventId, 'page')
+      this.rows.set(key, event)
+      changed = true
+      changedKeys.push(key)
+    }
+    return { events: changed ? [...this.rows.values()] : undefined, changedKeys }
+  }
 
   reconnect() {
     this.pending.clear()
+    this.liveDuringRefresh.clear()
     this.work = liveCorrelations()
     this.turn = liveCorrelations()
     this.previews = []
@@ -170,6 +210,7 @@ export class SessionHistory {
       this.pending.set(key, event)
       return
     }
+    this.liveDuringRefresh.add(key)
     this.rows.set(key, event)
     return [...this.rows.values()]
   }
