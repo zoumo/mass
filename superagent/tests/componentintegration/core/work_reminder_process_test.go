@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -65,7 +66,7 @@ func watchNative(t *testing.T, massd *client.Client, b core.SessionBinding) *cli
 	return sub
 }
 
-func nextNativeMethod(t *testing.T, sub *client.Subscription, method string) events.SessionEvent {
+func nextNativeMethod(t *testing.T, sub *client.Subscription, method string, kind agent.EventType) events.SessionEvent {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
@@ -73,7 +74,7 @@ func nextNativeMethod(t *testing.T, sub *client.Subscription, method string) eve
 		ev, err := sub.Next(ctx)
 		require.NoError(t, err, "waiting for %s", method)
 		m, _ := ev.Meta["codex"].(map[string]any)
-		if m["method"] == method {
+		if m["method"] == method && ev.Type() == string(kind) {
 			return ev
 		}
 	}
@@ -113,13 +114,13 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
 	first.idle()
-	nextNativeMethod(t, sub, "thread/status/changed")
+	nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
 	first.answer <- nativeSubmitAnswer{workID: "work-one"}
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	initial := waitTicketObservation(t, p, work.SessionBinding, "observing")
 	require.Equal(t, "work-one", initial.WorkObservation.WorkID)
 	require.True(t, initial.WorkObservation.Continuous)
-	nextNativeMethod(t, sub, "turn/started")
+	nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate)
 	require.Equal(t, "awaiting_correlated_end", corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID).ReminderEligibility)
 	peer.quiet(t, 300*time.Millisecond)
 
@@ -130,13 +131,13 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	// The older turn can still produce a real, eligible-shaped terminal fact
 	// while the new native submit is waiting for its response.
 	first.end("work-one")
-	ev := nextNativeMethod(t, sub, "turn/completed")
+	ev := nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	require.Equal(t, "completed", ev.Payload().(events.StateUpdate).StopReason)
 	require.Equal(t, "work-one", ev.Meta["codex"].(map[string]any)["turnId"])
 	require.Empty(t, corefixture.WorkEvents(t, p, reportReminder))
 	second.answer <- nativeSubmitAnswer{workID: "work-two"}
 	corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
-	nextNativeMethod(t, sub, "turn/started")
+	nextNativeMethod(t, sub, "turn/started", agent.EventSessionStateUpdate)
 	proof := waitTicketObservation(t, p, work.SessionBinding, "observing").WorkObservation
 	require.Equal(t, "work-two", proof.WorkID)
 	require.NotEqual(t, initial.WorkObservation.AttemptID, proof.AttemptID)
@@ -145,16 +146,16 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	child := second
 	child.session = "child"
 	child.end("child-work")
-	ev = nextNativeMethod(t, sub, "turn/completed")
-	childNative, ok := ev.Payload().(events.UnsupportedNativeEvent)
-	require.True(t, ok, "unexpected event type %s", ev.Type())
+	ev = nextNativeMethod(t, sub, "turn/completed", agent.EventSessionNativeEvent)
+	childNative := ev.Native
+	require.NotNil(t, childNative)
 	require.Equal(t, "codex", childNative.AgentType)
 	require.Equal(t, "child", ev.Meta["codex"].(map[string]any)["sourceThreadId"])
 	require.Contains(t, string(childNative.Raw), `"threadId":"child"`)
 	require.Contains(t, string(childNative.Raw), `"id":"child-work"`)
 	require.False(t, ev.Persistent())
 	first.end("work-one")
-	ev = nextNativeMethod(t, sub, "turn/completed")
+	ev = nextNativeMethod(t, sub, "turn/completed", agent.EventSessionError)
 	require.Equal(t, "stale_native_turn", ev.Payload().(events.SessionError).Reason)
 	require.Equal(t, "work-one", ev.Meta["codex"].(map[string]any)["turnId"])
 	peer.quiet(t, 300*time.Millisecond)
@@ -166,9 +167,10 @@ func TestReportReminderTicketIdle(t *testing.T) {
 		"completedAtMs": time.Now().UnixMilli(),
 		"item":          map[string]string{"type": "futureNativeItem", "id": "future-1"},
 	})
-	ev = nextNativeMethod(t, sub, "item/completed")
-	native, ok := ev.Payload().(events.UnsupportedNativeEvent)
-	require.True(t, ok, "unexpected event type %s", ev.Type())
+	ev = nextNativeMethod(t, sub, "item/completed", agent.EventSessionNativeEvent)
+	require.Equal(t, agent.NativeEventUnsupported, ev.Payload().(events.NativeEventPayload).Reason)
+	native := ev.Native
+	require.NotNil(t, native)
 	require.Equal(t, "codex", native.AgentType)
 	require.Contains(t, string(native.Raw), `"type":"futureNativeItem"`)
 	require.False(t, ev.Persistent())
@@ -177,7 +179,7 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	require.Equal(t, "work-two", ev.Meta["codex"].(map[string]any)["turnId"])
 
 	second.idle()
-	ev = nextNativeMethod(t, sub, "thread/status/changed")
+	ev = nextNativeMethod(t, sub, "thread/status/changed", agent.EventSessionStateUpdate)
 	require.Equal(t, events.Idle, *ev.Payload().(events.StateUpdate).State)
 	ended := waitTicketObservation(t, p, work.SessionBinding, "ended")
 	require.Equal(t, ev.EventID, ended.WorkObservation.End.EventID)
@@ -192,7 +194,7 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	reminder := checkReminderCall(t, peer, b, ended)
 	reminder.answer <- nativeSubmitAnswer{workID: "reminder-turn", complete: true}
 	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent")
-	ev = nextNativeMethod(t, sub, "turn/completed")
+	ev = nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	require.Equal(t, "reminder-turn", ev.Meta["codex"].(map[string]any)["turnId"])
 	peer.quiet(t, 300*time.Millisecond)
 	require.Len(t, corefixture.WorkEvents(t, p, reportReminder), 1)
@@ -224,7 +226,7 @@ func TestReportReminderAfterCrashAndDuplicate(t *testing.T) {
 	sub := watchNative(t, massd, b)
 	require.NoError(t, os.Remove(release))
 	first.answer <- nativeSubmitAnswer{workID: "early-finish", endBeforeReply: true}
-	ev := nextNativeMethod(t, sub, "turn/completed")
+	ev := nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	ended := waitTicketObservation(t, p, work.SessionBinding, "ended")
 	require.Equal(t, ev.EventID, ended.WorkObservation.End.EventID)
 	require.True(t, ended.ReminderScheduled)
@@ -281,7 +283,7 @@ func TestReportReminderObservationGaps(t *testing.T) {
 	require.Equal(t, "work-before-disconnect", disconnected.WorkObservation.WorkID)
 	require.False(t, disconnected.WorkObservation.Continuous)
 	first.end("work-before-disconnect")
-	nextNativeMethod(t, sub, "turn/completed")
+	nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	peer.quiet(t, 300*time.Millisecond)
 	require.Empty(t, corefixture.WorkEvents(t, p, reportReminder))
 	select {
@@ -298,7 +300,7 @@ func TestReportReminderObservationGaps(t *testing.T) {
 	require.Equal(t, "work-before-offline", live.WorkObservation.WorkID)
 	p.Stop(t, true)
 	second.end(live.WorkObservation.WorkID)
-	nextNativeMethod(t, sub, "turn/completed")
+	nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	p = f.Start()
 	corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
 	restarted := waitTicketObservation(t, p, work.SessionBinding, "unknown")
@@ -393,7 +395,7 @@ func submitConcurrentReport(t *testing.T, p *corefixture.Process, token string, 
 	}()
 	waitWorkGate(t, gate, "report_before_notification")
 	first.end("work-with-report-race")
-	nextNativeMethod(t, sub, "turn/completed")
+	nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	corefixture.WriteFile(t, release, "")
 	require.NoError(t, <-response)
 	return corefixture.RoleWork[core.Report](t, p, token, "submit_report", req)

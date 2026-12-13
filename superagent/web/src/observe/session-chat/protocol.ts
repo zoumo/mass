@@ -8,6 +8,7 @@ export type SessionEvent = {
   itemId?: string
   work?: { id?: string; child?: boolean }
   replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
+  native?: { agentType: string; raw: Record<string, unknown>; rawSource?: string }
   payload: Record<string, unknown>
 }
 
@@ -46,7 +47,7 @@ export const eventLabels: Record<string, string> = {
   'agent.tool_result': '工具结果',
   'session.state_update': '工作状态',
   'session.error': 'Session 错误',
-  'session.unsupported_native_event': '未映射的原生事件',
+  'session.native_event': '原生事件',
   'session.info_update': 'Session 信息',
   'session.config_option_update': '配置快照',
   'session.available_commands_update': '可用命令',
@@ -69,15 +70,21 @@ export function recordKey(event: SessionEvent) {
     : event.eventId
 }
 
-export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
+export function mergeEvents(history: SessionEvent[], live: SessionEvent[], key = recordKey) {
   const deliveries = new Set<string>()
   const rows = new Map<string, SessionEvent>()
   for (const event of [...history, ...live]) {
     if (deliveries.has(event.eventId)) continue
     deliveries.add(event.eventId)
-    rows.set(recordKey(event), event)
+    rows.set(key(event), event)
   }
   return [...rows.values()]
+}
+
+export function streamEvents(history: SessionEvent[], live: SessionEvent[]) {
+  const nativeDeliveries = new Set(live.filter(event => event.native).map(event => event.eventId))
+  return mergeEvents(history.filter(event => !nativeDeliveries.has(event.eventId)), live,
+    event => event.native ? event.eventId : recordKey(event))
 }
 
 function liveCorrelations() {
@@ -304,14 +311,30 @@ function historyQuery(order: HistoryOrder, cursor?: string) {
   return query
 }
 
-const rawJSON = (JSON as typeof JSON & { rawJSON?: (source: string) => object }).rawJSON
+// The frame has already been parsed. Locate a direct object member in its
+// source without parsing its numbers or collapsing duplicate members.
+function objectSource(source: string, key: string) {
+  let depth = 0
+  let start: number | undefined
+  for (const match of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/g)) {
+    const token = match[0]
+    if (token === '{' || token === '[') {
+      depth++
+    } else if (token === '}' || token === ']') {
+      if (--depth === 1 && start !== undefined) return source.slice(start, match.index + 1)
+    } else if (depth === 1 && JSON.parse(token) === key) {
+      const end = match.index + token.length
+      const separator = /^\s*:\s*(?=\{)/.exec(source.slice(end))
+      if (separator) start = end + separator[0].length
+    }
+  }
+  return ''
+}
 
 function readFrame(data: string): Frame {
   const frame = JSON.parse(data) as Frame
-  if (frame.kind === 'event' && frame.event.type === 'session.unsupported_native_event' && rawJSON) {
-    // Preserve numeric tokens across JSON.parse and the expanded JSON preview.
-    return JSON.parse(data, (_key, value: unknown, context?: { source?: string }) =>
-      typeof value === 'number' && context?.source ? rawJSON(context.source) : value)
+  if (frame.kind === 'event' && frame.event.native) {
+    frame.event.native.rawSource = objectSource(objectSource(objectSource(data, 'event'), 'native'), 'raw')
   }
   return frame
 }

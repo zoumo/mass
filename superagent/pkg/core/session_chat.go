@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -37,13 +38,20 @@ type sessionChatFrame struct {
 
 type sessionChatEventSchema struct {
 	events.EventBase
-	Type    string         `json:"type"`
-	Payload map[string]any `json:"payload"`
+	Type    string         `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
+	Payload map[string]any `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
+}
+
+type sessionChatNativeSchema struct {
+	AgentType string         `json:"agentType" minLength:"1"`
+	Raw       map[string]any `json:"raw" doc:"Original native JSON object after Core credential redaction."`
 }
 
 func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.Param) {
 	path := sessionBindingPath + "/chat"
-	api.huma.OpenAPI().Components.Schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas := api.huma.OpenAPI().Components.Schemas
+	schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[agent.NativeEvent](), reflect.TypeFor[sessionChatNativeSchema]())
 	responses := func(success *huma.Response) map[string]*huma.Response {
 		return map[string]*huma.Response{
 			"200": success,
@@ -67,7 +75,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 		Method: http.MethodGet, Path: path + "/live", OperationID: "streamSessionChat",
 		Summary: "Stream Issue or Ticket chat events", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam},
-		Responses: responses(&huma.Response{Description: "Connection state, Session events and heartbeats", Content: map[string]*huma.MediaType{
+		Responses: responses(&huma.Response{Description: "Connection state, live Session events (including native events when enabled) and heartbeats", Content: map[string]*huma.MediaType{
 			"application/x-ndjson": {Schema: &huma.Schema{Type: huma.TypeString, Extensions: map[string]any{
 				"x-frame-schema": api.schema(reflect.TypeFor[sessionChatFrame]()),
 			}}},

@@ -38,6 +38,9 @@ model and effort when those fields are omitted. Core creates the Router
 workspace at `<dataDir>/router-workspace` unless you specify a different path.
 Specify fields under `sessions` to override individual role settings.
 A custom template list supplies the complete set of Ticket templates.
+Set `disableNativeEvents: true` on a Router or Issue profile or a Ticket
+template to disable live native events for Sessions created with that profile.
+Sessions retain their creation setting when resumed.
 Use a fixed Core listen port or stable `externalURL` for the role MCP endpoint.
 When MASS runs on another host, set an HTTPS `externalURL` that the MASS host
 can reach. The MASS host must be able to read the Session workspaces and
