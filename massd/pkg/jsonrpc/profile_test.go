@@ -1,6 +1,7 @@
 package jsonrpc
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -57,7 +58,7 @@ func TestParseDuplicateKeysInNativeNotification(t *testing.T) {
 	message, err := Parse([]byte(prefix+params+`}`), RoleClient)
 	require.Nil(t, err)
 	require.Equal(t, Notification, message.Kind)
-	require.Equal(t, params, string(message.Params))
+	require.True(t, bytes.Equal([]byte(params), message.Params), "preserve both native keys in order")
 
 	_, err = Parse([]byte(prefix+params+`}`), RoleServer)
 	require.NotNil(t, err)

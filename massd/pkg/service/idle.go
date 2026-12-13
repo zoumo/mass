@@ -4,10 +4,9 @@ import (
 	"context"
 	"time"
 
+	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
-
-	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
