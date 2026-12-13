@@ -36,6 +36,17 @@ type Session struct {
 
 func (session *Session) Events() events.Stream { return session.pipe }
 
+func (session *Session) Status() agent.SessionStatus {
+	select {
+	case <-session.ready:
+		if session.native != nil {
+			return session.native.Status()
+		}
+	default:
+	}
+	return (agent.SessionStatus{}).Clone()
+}
+
 func (session *Session) LocalProcess() (agent.LocalProcess, bool) {
 	select {
 	case <-session.ready:

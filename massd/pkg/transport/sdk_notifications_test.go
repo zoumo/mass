@@ -225,7 +225,7 @@ func TestSDKNotificationsThroughRPCHistoryStateAndResume(t *testing.T) {
 
 	idle := agent.Event{
 		EventID: uuid.NewString(), SessionID: created.Status.SessionID, Time: time.Now().UTC(),
-		Payload: agent.StateUpdatePayload{State: new(agent.StateIdle)},
+		Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: agent.StateIdle}},
 	}
 	driver.send(idle)
 	state, err := observer.Next(ctx)
@@ -275,3 +275,5 @@ func (d *notificationDriver) Open(ctx context.Context, address runtime.Address, 
 	}
 	return d.ResumeSession(ctx, request.ResumeID, address, request.Spec)
 }
+
+func (*notificationSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

@@ -127,7 +127,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 				native.updates <- agent.Event{
 					EventID: uuid.NewString(), SessionID: native.ID(), Time: time.Now(),
 					Work:    &agent.WorkEvidence{ID: turn, Status: status},
-					Payload: agent.StateUpdatePayload{State: &state},
+					Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: state}},
 				}
 				item, err := stream.Next(ctx)
 				require.NoError(t, err)
@@ -139,7 +139,7 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 			for _, evidence := range []*agent.WorkEvidence{nil, {ID: originalTurn, Child: true}, {ID: originalTurn}} {
 				native.updates <- agent.Event{
 					EventID: uuid.NewString(), SessionID: native.ID(), Time: time.Now(),
-					Work: evidence, Payload: agent.StateUpdatePayload{State: &idle},
+					Work: evidence, Payload: agent.StateUpdatePayload{SessionStatus: agent.SessionStatus{State: idle}},
 				}
 				_, err := stream.Next(ctx)
 				require.NoError(t, err)
@@ -203,3 +203,5 @@ func TestCancelDoesNotReviveCompletedTurn(t *testing.T) {
 		})
 	}
 }
+
+func (*cancelSDKSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

@@ -149,9 +149,8 @@ func (o *opening) finish() {
 }
 
 type delivery struct {
-	item              events.StreamItem
-	barrier           chan struct{}
-	idleChangeVersion uint64
+	item    events.StreamItem
+	barrier chan struct{}
 }
 
 type historyCommitRetry struct {
@@ -169,46 +168,37 @@ func (failure *historyCommitFailure) Error() string {
 func (failure *historyCommitFailure) Unwrap() error { return failure.cause }
 
 type lane struct {
-	binding            *sessionBinding
-	inputInFlight      bool          // protected by Service.mu
-	unknownInputSource events.Source // protected by Service.mu; fences this native run
-	configMu           sync.Mutex
-	load               *historyLoad
-	admission          sync.RWMutex
-	releasing          bool
-	processExited      bool
-	nativeClosed       bool
-	nativeCloseErr     error // Explicit Close result when native release is proven.
-	observedState      events.SessionState
-	stateObserved      bool
-	session            resource.Session
-	source             events.Source
-	queue              chan delivery
-	historyLookahead   int // dequeued lookahead still charged to the queue, under Service.mu
-	done               chan struct{}
-	err                error
-	closing            bool
-	overloaded         bool
-	settlingDelivery   bool
-	closeAttempt       *laneClose
-	historyRetry       *historyCommitRetry
-	commitErr          error
-	deliveryFailed     chan struct{}
-	publicationErr     error
-	idleTimer          Timer
-	idleVersion        uint64
-	idleAfterAdmission bool // a pending rearm waits for the final admission reader
-	activeTools        map[string]struct{}
-	interactions       map[string]struct{}
-
-	idleObservationVersion uint64 // when the current native state was admitted for delivery
-	idleSettledWork        string // last work with explicit terminal evidence
-	idleSettledVersion     uint64
-	idlePrompt             promptIdleFence
-	idleChangeReceived     uint64 // newest queued state or pending-work change
-	idleChangeApplied      uint64 // newest such change reflected in this lane
-	contextBindingOrder    uint64 // protected by Service.mu
-	contextSequence        uint64 // protected by Service.mu
+	binding             *sessionBinding
+	inputInFlight       bool          // protected by Service.mu
+	unknownInputSource  events.Source // protected by Service.mu; fences this native run
+	configMu            sync.Mutex
+	load                *historyLoad
+	admission           sync.RWMutex
+	releasing           bool
+	processExited       bool
+	nativeClosed        bool
+	nativeCloseErr      error // Explicit Close result when native release is proven.
+	observedState       events.SessionState
+	stateObserved       bool
+	session             resource.Session
+	source              events.Source
+	queue               chan delivery
+	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
+	done                chan struct{}
+	err                 error
+	closing             bool
+	overloaded          bool
+	settlingDelivery    bool
+	closeAttempt        *laneClose
+	historyRetry        *historyCommitRetry
+	commitErr           error
+	deliveryFailed      chan struct{}
+	publicationErr      error
+	idleTimer           Timer
+	idleVersion         uint64
+	unresolvedPrompt    bool   // an uncertain Prompt requires explicit lifecycle settlement
+	contextBindingOrder uint64 // protected by Service.mu
+	contextSequence     uint64 // protected by Service.mu
 }
 type InteractionPolicy func(events.InteractionRequested) (map[string]any, bool)
 
@@ -706,6 +696,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 			}
 			if !abandoned {
 				delete(run.pending, k)
+				s.scheduleIdleLocked(owner, run, l)
 			}
 			creationErr := l.err
 			title := r.Metadata.Annotations[resource.SessionTitleAnnotation]
@@ -792,28 +783,7 @@ func (s *Service) SendPrompt(ctx context.Context, ref resource.SessionRef, input
 		return notSent, err
 	}
 	return sessionWork(ctx, s, resource.SessionRef{SessionID: r.Status.SessionID}, sessionWorkOptions{operation: "mass.session.prompt", input: true, prompt: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InputReceipt, error) {
-		// Admission holds the original lane through dispatch. A state event
-		// already queued at this point cannot settle the new prompt.
-		s.mu.Lock()
-		l := lane
-		previousIdlePrompt := l.idlePrompt
-		previousSettledWork, previousSettledVersion := l.idleSettledWork, l.idleSettledVersion
-		l.idlePrompt = promptIdleFence{dispatchFloor: l.idleVersion + 1}
-		s.mu.Unlock()
-
-		receipt, err := l.binding.SendPrompt(owner, input)
-		s.mu.Lock()
-		if promptNotApplied(receipt, err) {
-			l.idlePrompt = previousIdlePrompt
-			if l.idleSettledWork != previousIdlePrompt.work {
-				l.idleSettledWork, l.idleSettledVersion = previousSettledWork, previousSettledVersion
-			}
-			l.idleAfterAdmission = true
-		} else if receipt.WorkID != "" {
-			l.idlePrompt.work = receipt.WorkID
-		}
-		s.mu.Unlock()
-		return receipt, err
+		return lane.binding.SendPrompt(owner, input)
 	})
 }
 
@@ -917,6 +887,15 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			continue
 		}
 		entry := s.admitDeliveryLocked(l, e)
+		if update, ok := e.Event.Payload().(events.StateUpdate); e.Control == nil && ok && e.Event.Replay == nil && e.Event.Validate() == nil {
+			if sdkStatusIdle(update.SessionStatus) {
+				s.scheduleIdleLocked(ctx, run, l)
+			} else if l.idleTimer != nil {
+				// The ordered snapshot records a break in idleness even
+				// if the SDK has already returned to idle.
+				stopIdleTimerLocked(l)
+			}
+		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
 		// Retired/already-closing owners retain the pre-existing fallback policy.
@@ -1152,61 +1131,16 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			delete(publishFacts, e.EventID)
 		}
 		if duplicate {
-			// A duplicate consumed its queue slot but must not replay state
-			// transitions or Handler effects. Retire only its queue fence.
-			s.mu.Lock()
-			if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
-				l.idleChangeApplied = max(l.idleChangeApplied, entry.idleChangeVersion)
-				s.scheduleIdleLocked(ctx, run, l)
-			}
-			s.mu.Unlock()
 			continue
 		}
-		s.mu.Lock()
-		if entry.idleChangeVersion != 0 && !l.closing && l.source.SameRun(e.Source()) {
-			l.idleChangeApplied = max(l.idleChangeApplied, entry.idleChangeVersion)
-			switch payload := e.Payload().(type) {
-			case events.StateUpdate:
+		if update, ok := e.Payload().(events.StateUpdate); ok && e.Replay == nil {
+			s.mu.Lock()
+			if !l.closing && l.source.SameRun(e.Source()) {
 				l.stateObserved = true
-				l.observedState = events.Unknown
-				l.idleObservationVersion = entry.idleChangeVersion
-				if payload.State != nil {
-					l.observedState = *payload.State
-				}
-				source := e.Source()
-				if work := source.Work(); source.WorkTerminal() && (l.idlePrompt.work == "" || l.idlePrompt.work == work) {
-					l.idleSettledWork = work
-					l.idleSettledVersion = entry.idleChangeVersion
-				}
-			case events.ToolChunk:
-				if l.activeTools == nil {
-					l.activeTools = map[string]struct{}{}
-				}
-				l.activeTools[payload.ToolCallID] = struct{}{}
-			case events.ToolCall:
-				switch payload.Status {
-				case "completed", "failed", "declined":
-					delete(l.activeTools, payload.ToolCallID)
-				default:
-					if l.activeTools == nil {
-						l.activeTools = map[string]struct{}{}
-					}
-					l.activeTools[payload.ToolCallID] = struct{}{}
-				}
-			case events.ToolResult:
-				delete(l.activeTools, payload.ToolCallID)
-			case events.InteractionRequested:
-				// Admission stamps only blocking interaction requests.
-				if l.interactions == nil {
-					l.interactions = map[string]struct{}{}
-				}
-				l.interactions[string(payload.Interaction)] = struct{}{}
-			case events.InteractionClosed:
-				delete(l.interactions, string(payload.Interaction))
+				l.observedState = update.State
 			}
+			s.mu.Unlock()
 		}
-		s.scheduleIdleLocked(ctx, run, l)
-		s.mu.Unlock()
 		if !publicationFailed {
 			err := s.publish(l.session, e)
 			// A required handler may have partially delivered this UUID. Never
@@ -1248,7 +1182,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 					}
 				}
 				s.mu.Lock()
-				s.releaseLaneAdmissionLocked(ctx, run, l, false)
+				s.releaseLaneAdmissionLocked(ctx, run, l)
 				s.mu.Unlock()
 			}
 			run.admission.RUnlock()
@@ -1313,7 +1247,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 // records only dispatch/acknowledgment; native termination must still be observed.
 func (s *Service) Cancel(ctx context.Context, ref resource.SessionRef) (runtime.CancelReceipt, error) {
 	notSent := runtime.CancelReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(false)}}
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.cancel", canceling: true, rearmIdle: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.CancelReceipt, error) {
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.cancel", canceling: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.CancelReceipt, error) {
 		return lane.binding.Cancel(owner)
 	})
 }

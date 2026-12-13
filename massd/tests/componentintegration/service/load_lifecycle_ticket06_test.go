@@ -118,7 +118,7 @@ func (d *ticket06FaultDriver) state(ctx context.Context, b *ticket06FaultBinding
 		SessionName: b.address.SessionName,
 		SessionID:   b.id,
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{State: &state}, b.source)
+	}, events.StateUpdate{State: state}, b.source)
 	if err != nil {
 		return err
 	}

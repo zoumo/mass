@@ -303,8 +303,8 @@ func projectPreviewEvent(e events.SessionEvent) sessionPreviewEvent {
 	case events.ToolChunk:
 		record.ToolCallID = payload.ToolCallID
 	case events.StateUpdate:
-		if payload.State != nil {
-			record.Text = string(*payload.State)
+		if payload.State != events.Unknown {
+			record.Text = string(payload.State)
 		}
 	}
 	const limit = 16 * 1024

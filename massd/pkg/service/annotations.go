@@ -12,7 +12,7 @@ import (
 const sessionTitleTimeout = 5 * time.Second
 
 func (s *Service) trySetSessionTitle(ctx context.Context, session resource.Session, title string, expectedRun *runBinding) error {
-	options := sessionWorkOptions{rearmIdle: true, allowObservedUnknown: true}
+	options := sessionWorkOptions{allowObservedUnknown: true}
 	run, lane, err := s.controlWork(ctx, session, options)
 	if err != nil {
 		var problem *runtime.OperationError

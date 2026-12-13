@@ -180,7 +180,7 @@ func TestClaudeLiveAssistantFramesReviseCompletedContent(t *testing.T) {
 				diagnostics++
 			}
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}
@@ -293,7 +293,7 @@ func requireClaudeObservationFailure(t *testing.T, stream claudeDriverObservatio
 		for _, observe := range observe {
 			observe(event)
 		}
-		if payload, ok := event.Payload().(events.StateUpdate); ok && payload.State != nil && *payload.State == events.Idle {
+		if payload, ok := event.Payload().(events.StateUpdate); ok && payload.State == events.Idle {
 			t.Fatal("native observation failure reached idle")
 		}
 	}

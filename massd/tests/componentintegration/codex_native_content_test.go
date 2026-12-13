@@ -77,7 +77,7 @@ func (s *failureSuite) codexUnsupportedNativeContent(scenario string, wantDiagno
 			meta, _ := e.Meta["codex"].(map[string]any)
 			if meta["method"] == "turn/completed" {
 				s.Require().NotNil(problem.State)
-				s.Equal(events.Idle, *problem.State)
+				s.Equal(events.Idle, problem.State)
 				goto settled
 			}
 		}

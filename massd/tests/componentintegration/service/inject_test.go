@@ -3,6 +3,7 @@ package componentintegration_test
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +22,16 @@ import (
 
 type injectWorkDriver struct {
 	*fixture.WorkDriver
+	state   atomic.Pointer[agent.SessionStatus]
 	receipt runtime.InjectReceipt
 	err     error
+}
+
+func (d *injectWorkDriver) SessionStatus(string, events.Source) agent.SessionStatus {
+	if status := d.state.Load(); status != nil {
+		return status.Clone()
+	}
+	return agent.SessionStatus{State: agent.StateUnknown}
 }
 
 func (d *injectWorkDriver) Inject(ctx context.Context, _ string, _ runtime.Input) (runtime.InjectReceipt, error) {
@@ -219,7 +228,8 @@ func TestInjectServiceUnknownStillRearmsIdle(t *testing.T) {
 func waitForInjectIdleTimer(t *testing.T, svc *service.Service, d *injectWorkDriver, ref resource.SessionRef, clock *manualClock) {
 	t.Helper()
 	state := events.Idle
-	idle, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "context", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{State: &state}, d.Source)
+	d.state.Store(&agent.SessionStatus{State: state})
+	idle, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "context", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{State: state}, d.Source)
 	require.NoError(t, err)
 	require.NoError(t, d.Pipe.Send(t.Context(), idle))
 	require.Eventually(t, func() bool {
@@ -336,6 +346,9 @@ type idlePromptDriver struct {
 }
 
 func (d *idlePromptDriver) SendPrompt(context.Context, string, runtime.Input) (runtime.InputReceipt, error) {
+	if d.promptErr == nil && d.promptReceipt.Result == agent.InputAppliedNewWork {
+		d.state.Store(&agent.SessionStatus{State: agent.StateRunning})
+	}
 	return d.promptReceipt, d.promptErr
 }
 

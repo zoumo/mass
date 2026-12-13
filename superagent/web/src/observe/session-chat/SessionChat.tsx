@@ -200,7 +200,9 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
   const stateUpdate = [...live].reverse().find(event => event.type === 'session.state_update' && !event.replay)
   const work = stateUpdate ? text(stateUpdate.payload.state) : initialWork
   const ready = verified && connection === 'ready'
-  const workStateKey = stateUpdate?.eventId || `connection-${attempt}`
+  const foregroundUpdate = [...live].reverse().find(event => event.type === 'session.state_update' &&
+    !event.replay && event.payload.state !== event.payload.previousState)
+  const workStateKey = foregroundUpdate?.eventId || `connection-${attempt}`
   const canCancel = ready && work === 'running' && !pending.cancel && cancelAcknowledgedAt !== workStateKey
   const answers = Object.fromEntries(events.filter(event => event.type === 'session.interaction_closed').map(event =>
     [text(event.payload.interaction), { closed: true, answered: false, outcome: text(event.payload.outcome) }]))

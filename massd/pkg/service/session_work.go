@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/zoumo/agent-sdk-go/agent"
-
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -40,7 +38,6 @@ type sessionWorkOptions struct {
 	input                bool
 	prompt               bool
 	canceling            bool
-	rearmIdle            bool
 	allowObservedUnknown bool
 }
 
@@ -59,9 +56,6 @@ func sessionWork[T any](ctx context.Context, s *Service, ref resource.SessionRef
 		return rejected, err
 	}
 	if err := ctx.Err(); err != nil {
-		// Admission paused the timer, but there is no native operation to
-		// produce the next idle observation.
-		opts.rearmIdle = true
 		s.settleWork(ctx, run, l, opts, err)
 		return rejected, err
 	}
@@ -99,33 +93,13 @@ func (s *Service) settleWork(ctx context.Context, run *runBinding, l *lane, opts
 	if opts.input {
 		if uncertain {
 			l.unknownInputSource = l.source
-			l.idlePrompt.unresolved = opts.prompt
+			l.unresolvedPrompt = opts.prompt
 		}
 		l.inputInFlight = false
 	}
-	s.releaseLaneAdmissionLocked(ctx, run, l, opts.rearmIdle)
+	s.releaseLaneAdmissionLocked(ctx, run, l)
 	s.mu.Unlock()
 	run.admission.RUnlock()
-}
-
-// Supersede the idle observation only for an input that could have made native progress.
-func promptNotApplied(receipt runtime.InputReceipt, err error) bool {
-	var problem *runtime.OperationError
-	if errors.As(err, &problem) && problem.Code == string(agent.ErrorOutcomeUnknown) {
-		return false
-	}
-	if receipt.Result != "" {
-		return receipt.Result == agent.InputNotApplied
-	}
-	if problem != nil {
-		switch agent.ErrorCode(problem.Code) {
-		case agent.ErrorNativeRejected, agent.ErrorInvalidArgument, agent.ErrorUnsupported:
-			return true
-		}
-	}
-	return receipt.Acceptance.Sent != nil && !*receipt.Acceptance.Sent ||
-		receipt.Acceptance.NativeAccepted != nil && !*receipt.Acceptance.NativeAccepted ||
-		errors.Is(err, runtime.ErrInvalidArgument) || errors.Is(err, runtime.ErrFailedPrecondition)
 }
 
 // Inject appends context only to the currently bound native Session.
@@ -135,7 +109,7 @@ func (s *Service) Inject(ctx context.Context, ref resource.SessionRef, input run
 	if err != nil {
 		return notSent, err
 	}
-	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true, rearmIdle: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InjectReceipt, error) {
+	return sessionWork(ctx, s, ref, sessionWorkOptions{operation: "mass.session.inject", input: true}, notSent, func(owner context.Context, run *runBinding, lane *lane) (runtime.InjectReceipt, error) {
 		return lane.binding.Inject(owner, copied)
 	})
 }

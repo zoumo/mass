@@ -76,3 +76,43 @@ func TestSDKReplayCompletionIsNotPublic(t *testing.T) {
 }
 
 func TestEventsSuite(t *testing.T) { suite.Run(t, new(EventsSuite)) }
+
+func TestStateUpdateRoundTripsBackgroundAndReadsLegacyPayload(t *testing.T) {
+	base := events.EventBase{
+		EventID: uuid.NewString(), Namespace: "default", SessionName: "demo",
+		SessionID: "native", Time: time.Now().UTC(),
+	}
+	cancel, err := agent.NewBackgroundCancel(json.RawMessage(`{"taskId":"job"}`))
+	require.NoError(t, err)
+	update := events.StateUpdate{
+		PreviousState: agent.StateIdle,
+		State:         agent.StateIdle,
+		Background: []agent.BackgroundWork{
+			{Type: agent.BackgroundToolCall, ToolCallID: "job", Title: "CI", Cancel: cancel},
+		},
+	}
+	event, err := events.NewEvent(base, update, events.NewSource())
+	require.NoError(t, err)
+	wire, err := json.Marshal(event)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(wire, &fields))
+	require.JSONEq(t, `{"previousState":"idle","state":"idle","background":[{"type":"tool_call","toolCallId":"job","title":"CI","cancel":{"taskId":"job"}}]}`, string(fields["payload"]))
+	var decoded events.SessionEvent
+	require.NoError(t, json.Unmarshal(wire, &decoded))
+	require.Equal(t, update, decoded.Payload())
+
+	for _, legacyState := range []struct {
+		wire string
+		want agent.SessionState
+	}{{`null`, agent.StateUnknown}, {`"idle"`, agent.StateIdle}} {
+		fields["payload"] = json.RawMessage(`{"previousState":"running","state":` + legacyState.wire + `}`)
+		legacy, err := json.Marshal(fields)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(legacy, &decoded))
+		require.Equal(t, events.StateUpdate{
+			PreviousState: agent.StateRunning,
+			State:         legacyState.want, Background: []agent.BackgroundWork{},
+		}, decoded.Payload())
+	}
+}
