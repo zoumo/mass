@@ -129,8 +129,73 @@ func TestCancelAcrossAnonymousWork(t *testing.T) {
 	}
 }
 
+func TestCancelAcrossClaudeTargets(t *testing.T) {
+	for _, timing := range []string{"before", "during", "after", "no idle yet", "append", "append settled", "already idle", "no target"} {
+		t.Run(timing, func(t *testing.T) {
+			native := &receiptSession{interruptTarget: "A"}
+			session := &Session{native: native, relay: &Relay{done: make(chan struct{})}, pipe: events.NewEventPipe(4)}
+			idle := func(id string) {
+				t.Helper()
+				event := testEvent(t)
+				event.ItemID = ""
+				event.Work = &agent.WorkEvidence{ID: id, Status: agent.WorkInactive}
+				event.Payload = agent.StateUpdatePayload{PreviousState: agent.StateRunning, State: new(agent.StateIdle)}
+				mapped, err := MapEvent(runtime.Address{Namespace: "one", SessionName: "demo"}, events.NewSource(), event)
+				require.NoError(t, err)
+				require.NoError(t, session.send(t.Context(), mapped))
+			}
+			submit := func(submission, work string) {
+				t.Helper()
+				native.receipt = agent.InputReceipt{Submission: submission, WorkID: work, Result: agent.InputAppliedBestEffort}
+				got, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("prompt")}})
+				require.NoError(t, err)
+				require.Equal(t, work, got.WorkID)
+			}
+			submit("one", "A")
+			first, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, "A", first.Target)
+			work, want, calls := "B", "B", 2
+			switch timing {
+			case "before":
+				idle("A")
+			case "during":
+				native.onStart = func() { idle("A") }
+			case "append":
+				work, want, calls = "A", "A", 1
+			case "append settled":
+				work, want, calls = "A", "", 1
+				native.onStart = func() { idle("A") }
+			case "already idle":
+				want, calls = "", 1
+				native.onStart = func() { idle("A"); idle("B") }
+			case "no target":
+				work, want, calls = "", "", 1
+			}
+			native.interruptTarget = work
+			submit("two", work)
+			if timing == "after" {
+				idle("A")
+			}
+			for range 2 {
+				got, err := session.Cancel(t.Context())
+				require.NoError(t, err)
+				require.Equal(t, want, got.Target)
+			}
+			if want != "" {
+				idle(want)
+			}
+			got, err := session.Cancel(t.Context())
+			require.NoError(t, err)
+			require.Equal(t, "noActiveWork", got.Result)
+			require.Equal(t, runtime.Bool(false), got.Acceptance.Sent)
+			require.Equal(t, calls, native.interrupts)
+		})
+	}
+}
+
 func TestCancelAcrossStartupIdle(t *testing.T) {
-	for _, timing := range []string{"during submission", "after receipt", "after interrupt"} {
+	for _, timing := range []string{"during submission", "after receipt", "after interrupt", "after early interrupt"} {
 		t.Run(timing, func(t *testing.T) {
 			const target = "original-work"
 			native := &receiptSession{receipt: agent.InputReceipt{WorkID: target, Result: agent.InputAppliedNewWork}}
@@ -151,6 +216,14 @@ func TestCancelAcrossStartupIdle(t *testing.T) {
 			}
 			if timing == "during submission" {
 				native.onStart = func() { observe("", agent.WorkInactive) }
+			}
+			if timing == "after early interrupt" {
+				native.onStart = func() {
+					got, err := session.Cancel(t.Context())
+					require.NoError(t, err)
+					require.Equal(t, target, got.Target)
+					observe("", agent.WorkInactive)
+				}
 			}
 			_, err := session.SendPrompt(t.Context(), runtime.Input{Content: []events.ContentBlock{events.Text("work")}})
 			require.NoError(t, err)

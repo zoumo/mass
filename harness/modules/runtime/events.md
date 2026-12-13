@@ -26,7 +26,9 @@ Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转�
 
 Runtime 用 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)关联[输入回执](../../shared/models.tsp)的 `workId` 与 `work.id`。`submission` 仅标识提交。`active` 建立根工作中断目标，`inactive` 清除匹配目标或在无 ID 时清除当前目标，只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。迟到的输入或取消回复不能恢复已失活目标或覆盖后续工作。输入等待回复期间允许取消，同一工作的取消串行处理。
 
-若输入已接纳但没有工作 ID，同轮追加沿用已有取消结果。根工作无 ID 的 `inactive` 使旧取消结果失效，即使下一次提交正在等待回执。后续接纳的输入可再次取消，未接纳的输入不恢复旧目标。启动阶段尚无已接纳工作，或仅有输入回执的 `workId`、尚未收到对应 `active` 时，迟到的无 ID 初始空闲不撤销新工作。
+Claude 回执的 `workId` 标识 SDK 实际中断目标。同轮追加沿用该目标和已有取消结果。新目标可以立即取消，即使旧目标的 `inactive` 尚未送达。提交期间收到的失活只阻止匹配的回执恢复目标。Claude 尽力提交结算时若没有目标，不沿用上轮已具名目标的取消结果。未接纳的输入不恢复旧目标。
+
+仅有输入回执的 `workId`、尚未收到对应 `active` 时，迟到的无 ID 初始空闲不撤销新工作。缺少目标证据时由 SDK 判断能否中断，不能用 `submission` 补造工作 ID。无 ID 的根工作失活清除未具名工作的取消结果。
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 

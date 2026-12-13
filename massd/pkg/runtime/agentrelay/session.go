@@ -36,7 +36,7 @@ type Session struct {
 	epoch          uint64
 	work           string
 	workState      workState
-	submitting     bool
+	pending        *pendingInput
 	cached         *runtime.CancelReceipt
 	cancelErr      error
 }
