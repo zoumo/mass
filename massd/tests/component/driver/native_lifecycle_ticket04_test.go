@@ -346,6 +346,9 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 							break
 						}
 					}
+					if kind == "claude" {
+						require.NoError(t, session.SetTitle(fixture.Context(t), "interrupt-write-barrier"))
+					}
 					cancel() // Native evidence, not elapsed time, triggers abandonment.
 				}
 				var first result
