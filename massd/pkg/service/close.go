@@ -262,15 +262,25 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		l.closeAttempt = nil
+		if l.closeAttempt == attempt {
+			l.closeAttempt = nil
+		}
 		attempt.value, attempt.err = value, resultErr
 		close(attempt.done)
 		s.mu.Unlock()
 	}()
+	failLaneClose := func(cause error) error {
+		s.mu.Lock()
+		if l.closeAttempt == attempt {
+			l.closeAttempt = nil
+		}
+		s.mu.Unlock()
+		return s.failClose(ctx, ref, cause)
+	}
 
 	if guard == nil || adoptedPending {
 		if err := s.retryLaneHistory(ctx, l); err != nil {
-			return r, s.failClose(ctx, ref, err)
+			return r, failLaneClose(err)
 		}
 		s.mu.Lock()
 		retained := l.binding.blocked
@@ -284,13 +294,13 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}()
 		if retained != nil && retained.entry.item.Route().SessionID == id {
 			if !matches {
-				return r, s.failClose(ctx, ref, runtime.FailedPrecondition("retained delivery belongs to another owner"))
+				return r, failLaneClose(runtime.FailedPrecondition("retained delivery belongs to another owner"))
 			}
 			finish = closetrace.Start(ctx, "retained_delivery_handoff")
 			err = s.handoffDelivery(ctx, run, retained)
 			finish(err)
 			if err != nil {
-				return r, s.failClose(ctx, ref, err)
+				return r, failLaneClose(err)
 			}
 		}
 	}
@@ -298,14 +308,14 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	err = s.sealLane(ctx, l)
 	finish(err)
 	if err != nil {
-		return r, s.failClose(ctx, ref, err)
+		return r, failLaneClose(err)
 	}
 	loadClosed, err := s.closeHistoryLoad(ctx, run, l, true)
 	if err != nil {
 		l.load.mu.Lock()
 		nativeReleaseFailed = l.load.cleanupErr != nil
 		l.load.mu.Unlock()
-		return r, s.failClose(ctx, ref, err)
+		return r, failLaneClose(err)
 	}
 	if loadClosed {
 		s.mu.Lock()
@@ -334,7 +344,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 	closetrace.NativeReleased(ctx, nativeClosed)
 	if nativeCloseErr != nil {
 		nativeReleaseFailed = !nativeClosed
-		return r, s.failClose(ctx, ref, nativeCloseErr)
+		return r, failLaneClose(nativeCloseErr)
 	}
 	closed, err := s.settleReleasedLane(ctx, run, l, releasedLaneSettlement{
 		reason:             resource.SessionReasonOwnerReleased,
@@ -349,7 +359,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		if ctxErr := ctx.Err(); guard != nil && ctxErr != nil && errors.Is(err, ctxErr) {
 			attempt.drainRetry = &binding
 		}
-		return r, s.failClose(ctx, ref, err)
+		return r, failLaneClose(err)
 	}
 	return closed, nil
 }
