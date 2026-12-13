@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/zoumo/mass/internal/promptwire"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
@@ -119,8 +120,18 @@ func (s *Store) submitChannelMessage(ctx context.Context, source Source, body io
 		return Receipt{}, problem("invalid_argument", "exactly one JSON value is required")
 	}
 	var request SubmitTriggerMessageRequest
-	if err := decodeStrict(raw, &request); err != nil {
+	var wire struct {
+		*SubmitTriggerMessageRequest
+		Message struct {
+			*TriggerMessage
+			Content promptwire.Blocks `json:"content"`
+		} `json:"message"`
+	}
+	wire.SubmitTriggerMessageRequest = &request
+	wire.Message.TriggerMessage = &request.Message
+	if err := decodeStrict(raw, &wire); err != nil {
 		return Receipt{}, err
 	}
+	request.Message.Content = wire.Message.Content
 	return s.SubmitTriggerMessage(ctx, source, request)
 }
