@@ -5,7 +5,7 @@ description: 权限、结构化信息与外部流程的请求、回答和失效�
 status: stable
 generated:
   by: "antigravity/gemini-4-neon"
-  at: "2026-12-12T21:09:55+00:00"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
 - id: permission
   resource: https://agentclientprotocol.com/protocol/v1/tool-calls
@@ -43,4 +43,4 @@ blocking=true 的请求阻塞当前工作，Service 维护当前交互事实与�
 
 两种交互事件均为实时控制通知，当前不写入 EventStore，也不携带答案内容或秘密。普通 `subscribeEvents`、只读预览与历史查询不补发待决请求，也不从历史重放权限动作。
 
-支持只读查询的 Runtime（首批为 Codex 与 Claude）实现可选 `RuntimeSession.pendingInteractions`，调用 [SDK 待答交互查询](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#查询待答交互)读取当前附着内仍可回答的原 `session.interaction_requested` 事件，供显式请求补发的控制聊天订阅在建立连接时单独补发。补发不进入共享 Broadcast 或 EventStore。当用户对刚补发的请求作答而 Relay 尚未消费到同一原实时事件时，Runtime 可基于 SDK 实时查询完成类型校验而不破坏重复引用的冲突检测，最终回答资格仍由当前运行与 SDK 校验。进程重启后的交互恢复仍不属于本合同范围。
+`RuntimeSession.pendingInteractions` 提供当前附着待答交互的只读查询；支持该能力的 Runtime（首批为 Codex 与 Claude）调用 [SDK 待答交互查询](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/design.md#查询待答交互)读取当前附着内仍可回答的原 `session.interaction_requested` 事件（不支持该能力的 Runtime 在运行时返回不支持），供显式请求补发的控制聊天订阅在建立连接时单独补发。补发不进入共享 Broadcast 或 EventStore。当用户对刚补发的请求作答而 Relay 尚未消费到同一原实时事件时，Runtime 可基于 SDK 实时查询完成类型校验而不破坏重复引用的冲突检测，最终回答资格仍由当前运行与 SDK 校验。进程重启后的交互恢复仍不属于本合同范围。

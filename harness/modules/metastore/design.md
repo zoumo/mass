@@ -3,6 +3,9 @@ type: Module Design
 title: MetaStore 模块设计
 description: 独立管理 Runtime 与 Session 资源，配置选择唯一权威后端，默认 SQLite。
 status: stable
+generated:
+  by: "antigravity/gemini-4-neon"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
   - id: split-direction
     resource: 项目负责人在 2026-10-20 确认拆分 MetaStore 与 EventStore，并配置选择元数据权威后端
@@ -68,7 +71,7 @@ SQLite 在打开时校验全部资源，常规查询只读取匹配的行。精�
 
 Service 负责 Session 解析、运行绑定、业务许可与跨模块操作顺序，分别注入 MetaStore、EventStore 与 Runtime。MetaStore 不为每条事件提供目录查询，不更新事件 SQL，也不在资源事务中调用 EventStore。两个模块不提供跨模块事务，不共享权威或提交意图。
 
-Session 删除与事件保留/清理的跨模块失败策略需要单独明确；不得在拆分时引入隐式级联或宣称原子删除。close 继续保留身份、历史与恢复材料，同名重建使用独立身份。Runtime 名称归属不因后端选择改变。
+Session 删除与事件保留/清理的跨模块失败策略需要单独明确；不得在拆分时引入隐式级联或宣称原子删除。close 继续保留身份与历史，同名重建使用独立身份。Runtime 名称归属不因后端选择改变。
 
 ## 验收
 

@@ -81,7 +81,7 @@ model RuntimeSessionSpec {
   tools?: AgentSDK.ToolOptions;
 
   /** 本次 Session 的完整有效 MCP server 列表；Service 已按名称合并 Runtime 默认值与
-   * Session 显式项。省略表示未声明且保留 provider ambient，空数组表示明确没有 server。 */
+   * Session 显式项。省略表示未声明；空数组表示明确不额外声明 server（是否合并原生 ambient 配置取决于具体 provider 与运行模式）。 */
   mcpServers?: MCPServer[];
 }
 
@@ -99,7 +99,7 @@ model SessionInfo {
   initialInputReceipt?: InputReceipt;
 }
 
-/** Service 在 open/resume/load 接纳时传入；adapter 只保存当前运行绑定，不查询资源目录。 */
+/** Service 在构造并打开 RuntimeSession（对应创建、恢复与历史回放的 RuntimeSession.open）时传入；adapter 只保存当前运行绑定，不查询资源目录。 */
 model SessionAddress {
   @minLength(1)
   `namespace`: string;

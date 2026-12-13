@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- **v0.3.30** 统一 [RuntimeConfig 与 Capabilities](shared/types.md) 合同；删除废弃的 `envPolicy` 读时忽略与 `replace` 验收条款，明确手动迁移要求；清除已删除的 MASS 私有恢复材料、`bundleDir` 与恢复期旧配置/远端归属复核要求；更新 [Codex MCP 与 `launch.env` / `connect` 边界](modules/runtime/session-defaults.md#mcpservers)、[旧事件 schema 分类与 `RuntimeSession.events()`](modules/runtime/events.md) 及 [Go `Cancel` 失败回执解包](bindings/go-jsonrpc.md)；对齐 [RuntimeCore.validateInitialInput 与 RuntimeSession.open](modules/runtime/runtime-core.tsp) 签名，消除“可选 `RuntimeSession` 接口”、“共享/公共读流循环”、[Registry 登记职责](architecture.md)与草稿测试 ADR 中的过期术语，并还原 `v0.2.17` 历史条目中的 `DriverSessionSpec`。
+
 - [会话事件](modules/runtime/events.md)明确由 SDK 按实际工作目标复用控制证据，覆盖输入回执与旧工作失活迟到的场景。
 
 - [会话事件](modules/runtime/events.md)按 Claude 实际中断目标关联追加输入和迟到的失活事件。
@@ -156,7 +158,7 @@
 
 - **记录 Claude block 条目身份草案**：按负责人 2026-11-06 讨论，新增 draft 合同，明确 thinking/text 使用 `message.id` 与 content block 索引生成 `itemId`，tool 使用原生 `tool_use.id`；chunk 与完整事件共用 `itemId`，客户端按 item 闭合。未修改 TypeSpec 或实现。
 
-- **增加会话功能开关**：经负责人授权，RuntimeSessionSpec 增加可扩展的 features，首个开关 agentQuestions 默认 true；DriverSession 增加 effectiveFeatures，SessionStatus 增加实际生效值。请求开启但 Runtime 不支持时降级为 false，不返回错误；默认值与具体 Runtime 是否支持无关。两个 Driver 分别使用 Codex thread 级 config 与 Claude 的 AskUserQuestion 禁用参数实现，接口修订为 v0.2.17。
+- **增加会话功能开关**：经负责人授权，DriverSessionSpec 增加可扩展的 features，首个开关 agentQuestions 默认 true；DriverSession 增加 effectiveFeatures，SessionStatus 增加实际生效值。请求开启但 Runtime 不支持时降级为 false，不返回错误；默认值与具体 Runtime 是否支持无关。两个 Driver 分别使用 Codex thread 级 config 与 Claude 的 AskUserQuestion 禁用参数实现，接口修订为 v0.2.17。
 
 ## 2026-11-01
 

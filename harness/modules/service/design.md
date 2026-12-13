@@ -5,7 +5,7 @@ description: 管理 Runtime 与 Session 资源、目录查询、持久化和跨�
 status: stable
 generated:
   by: "antigravity/gemini-4-neon"
-  at: "2026-12-12T21:09:55+00:00"
+  at: "2026-12-13T18:42:00+08:00"
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 本次 Runtime 职责讨论中的说明
@@ -24,7 +24,7 @@ Service 是应用服务，不是通用 CRUD 仓库：创建 Session、恢复、c
 
 JSON-RPC、CLI 与进程内测试调用都进入 RuntimeService 或 SessionService。Service 的输入输出是语言无关业务合同，不使用 HTTP 请求、状态码、连接或传输流对象；协议入口负责解析、认证上下文及协议映射。
 
-Service 决定业务前置条件、操作顺序、资源状态与失败补偿。MetaStore 提供资源 CRUD、唯一性约束、筛选分页及内置 generation 维护，EventStore 提供历史批量追加、读取和 syncedEventId 同步进度；RuntimeRegistry 提供配置校验和 Core 构造，RuntimeCore 管理运行资源，RuntimeSession 提供在线操作；当前运行的查找、登记与移除统一由 Service 负责。Events 提供每 Session 一个 EventBroadcast，只管实时 Handler，Subscription 由队列 Handler 封装；历史直接由 Service 调用 EventStore，不进入 Broadcast；存储不启动 Agent，Runtime 不读取公共资源目录。
+Service 决定业务前置条件、操作顺序、资源状态与失败补偿。MetaStore 提供资源 CRUD、唯一性约束、筛选分页及内置 generation 维护，EventStore 提供历史批量追加、读取和 syncedEventId 同步进度；RuntimeRegistry 提供配置校验以及未启动 Core 的构造与登记，并在确认资源释放后由 Service 调用 remove 移除该登记；Service 独占当前进程内的 Runtime 名称 → 运行绑定映射（保留原 Core、配置快照与在途操作），RuntimeCore 管理运行资源，RuntimeSession 提供在线操作。Events 提供每 Session 一个 EventBroadcast，只管实时 Handler，Subscription 由队列 Handler 封装；历史直接由 Service 调用 EventStore，不进入 Broadcast；存储不启动 Agent，Runtime 不读取公共资源目录。
 
 Service 的 Runtime 配置写入使用完整替换。Session 的 setSessionConfig 遵循[在线单项更新合同](../runtime/session-config.md)。这两个接口都不提供 JSON Patch。
 
@@ -59,7 +59,7 @@ Session 列表默认跨全部 namespace 和 Runtime 返回未归档记录，包�
 
 Session 列表使用 PageRequest.after/limit 和 Page<Session>.items/next。limit 为正整数，默认 100。合同不设最大值，超出实现容量时明确报错。先筛选，再按 namespace、name 的字符串字典序升序分页。游标是排他位置，绑定有效筛选条件，允许调整 limit。翻页使用各页读取时的目录，因此归档或运行状态变化可能影响后续页。无效、条件不符或旧格式游标返回参数错误，调用者可从第一页重新查询。Session 列表和历史使用各自的游标。`archived` 作为 state 筛选值时，在查询前返回参数错误。
 
-Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 核实身份和准入后，将两种 SessionRef 解析到同一 Broadcast，调用其 subscribe。subscribeChatEvents 仅接受 sessionId，先在同一 Broadcast 上登记保留不透明来源令牌的实时订阅，再通过可选 `RuntimeSession.pendingInteractions` 读取当前在线运行（含已完成 `loadSession` 的活跃运行）的待答请求，按当前运行与 `InteractionRef` 去重并核对资格后交付；运行在查询期间退出或替换时丢弃旧运行候选而保持订阅存活，Session 身份或 UID 改变时终止该订阅，离线或不支持查询时保留正常实时流。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
+Service 解析 Session 身份，按[历史查询合同](history.md#统一历史查询)传递查询并返回完整页。subscribeEvents 核实身份和准入后，将两种 SessionRef 解析到同一 Broadcast，调用其 subscribe。subscribeChatEvents 仅接受 sessionId，先在同一 Broadcast 上登记保留不透明来源令牌的实时订阅，再调用 `RuntimeSession.pendingInteractions` 读取当前在线运行（含已完成 `loadSession` 的活跃运行）的待答请求，按当前运行与 `InteractionRef` 去重并核对资格后交付；运行在查询期间退出或替换时丢弃旧运行候选而保持订阅存活，Session 身份或 UID 改变时终止该订阅，离线或不支持查询时保留正常实时流。订阅的顺序、取消、缓冲与终止由 [Events](../events/design.md#subscription-的异步流合同) 定义。
 
 ## 统一资源结构
 
@@ -83,7 +83,7 @@ Service 以读取快照的 resourceVersion 提交完整资源；冲突后重新�
 
 ## RuntimeConfig 与实例登记
 
-Service 保存 spec.type 和 spec.config。资源创建与配置更新调用 RuntimeRegistry.validateConfig(type, config) 校验配置；校验失败直接返回错误，校验成功只保存资源，不创建 Core、不启动 Agent，也不修改当前运行实例。RuntimeType 为开放字符串，RuntimeConfig 为 Record<unknown>；配置字段按具体类型解释，当前不设置全局封闭字段列表，具体约定与校验责任见[运行时配置](../runtime/design.md#配置与恢复)。未知类型和不合法配置明确失败，不能任意透传原生参数。
+Service 保存 spec.type 和 spec.config。资源创建与配置更新调用 RuntimeRegistry.validateConfig(type, config) 校验配置；校验失败直接返回错误，校验成功只保存资源，不创建 Core、不启动 Agent，也不修改当前运行实例。RuntimeType 为开放字符串，RuntimeConfig 为 `{ launch?: RuntimeLaunch } | { connect: { url } }` 封闭联合体（空对象等价于 `{"launch":{}}`）；各具体类型在共享联合体内决定支持项与校验规则，具体约定与校验责任见[运行时配置](../runtime/design.md#配置与恢复)。未知类型和不合法配置明确失败，不能任意透传原生参数。
 
 应用入口在状态校正完成后、开放业务接口前，通过 RuntimeService 登记缺失的 `claude` 和 `codex`。两个实例的名称与类型相同，初始 `config` 为空对象，`permissionPreset` 为 `fullAccess`，状态为 `stopped`。按名称独立判断是否登记，同名存在则跳过。登记失败时中止启动，再次启动补齐缺项。登记后的实例使用相同的 Runtime CRUD、引用和释放检查。删除后的名称在下一次服务启动时补齐。决策见 [ADR-0003](../../adr/0003-register-default-runtimes.md)。
 
@@ -105,7 +105,7 @@ Session 默认值的生效独立于 Runtime 运行代际。createSession、resum
 
 Service 独占维护 Runtime 名称 → 当前运行绑定的映射，保留原 Core、配置快照与原操作关联；RuntimeRegistry 仅登记构造结果。Core 不接收 generation，也不返回资源状态；Session.status.runtimeGeneration 由 Service 模块从此绑定读取，不能取最新期望 generation。Session 自身 appliedGeneration 另行记录，二者不等同。
 
-例如期望版本为 4，而当前 Core 使用版本 3，则 Runtime 的 generation/appliedGeneration 为 4/3。版本一致不代表运行健康。RuntimeConfig 更新成功也不保证原 Session 可以在新类型配置上恢复；兼容性由对应 Core 验证。tools 与 mcpServers 的更新不进入该兼容性快照，而是在下一次 Session 打开时重新合并。
+例如期望版本为 4，而当前 Core 使用版本 3，则 Runtime 的 generation/appliedGeneration 为 4/3。版本一致不代表运行健康。RuntimeConfig 更新后按最新配置启动新运行，由 SDK 按持久会话 ID、目录与当前配置恢复原会话，MASS 不额外比较新旧类型配置快照；tools 与 mcpServers 的更新也不进入该运行快照，而是在下一次 Session 打开时重新合并。
 
 ## 资源状态
 
@@ -187,8 +187,8 @@ OperationError 共享 code、reason、message 三个字段。code=outcome_unknow
 - 启动校正和默认 Runtime 登记完成后开放业务接口。启动登记补齐缺项，保留同名资源的身份、spec 和 generation。
 - 运行中更新不替换 Core；停止使用原 Core 并保留未确定责任。
 - Runtime 更新 tools/mcpServers 不需要重启；下一次 create/resume/load 使用新默认值，已打开 Session 不变。
-- 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 与恢复材料省略每次打开时解析出的 tools 和 mcpServers。
-- Session 按 runtimeRef 名称定位 Runtime，不比较 Runtime uid；恢复由 Core 校验原生会话与配置，不重放业务动作。
+- 新建 Session 保存应用的权限预设，恢复使用保存的初始配置。Session spec 省略每次打开时合并的 Runtime 默认 tools 和 mcpServers。
+- Session 按 runtimeRef 名称定位 Runtime，不比较 Runtime uid；恢复由 SDK 按持久身份与当前配置接管同一原生会话，不重放业务动作。
 - 通过 RuntimeService 单独停止实例，仍执行完整排空与释放协调。
 
 ## 定稿清单
