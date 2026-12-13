@@ -510,7 +510,7 @@ func (s *RuntimeStopSuite) assertStopRetainsOverflow(recovered bool) {
 	state := events.Idle
 	message, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ab", Namespace: "one", SessionName: "demo", SessionID: "original", ItemID: "final", Time: time.Now().UTC()}, events.AgentMessage{MessageID: "final", Content: []events.ContentBlock{events.Text("final complete fact")}}, source)
 	s.Require().NoError(err)
-	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now().UTC()}, events.StateUpdate{State: &state}, source)
+	update, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now().UTC()}, events.StateUpdate{State: state}, source)
 	s.Require().NoError(err)
 	var once sync.Once
 	release := func() { once.Do(func() { close(s.history.release) }) }

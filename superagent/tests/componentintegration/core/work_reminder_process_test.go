@@ -178,7 +178,7 @@ func TestReportReminderTicketIdle(t *testing.T) {
 
 	second.idle()
 	ev = nextNativeMethod(t, sub, "thread/status/changed")
-	require.Equal(t, events.Idle, *ev.Payload().(events.StateUpdate).State)
+	require.Equal(t, events.Idle, ev.Payload().(events.StateUpdate).State)
 	ended := waitTicketObservation(t, p, work.SessionBinding, "ended")
 	require.Equal(t, ev.EventID, ended.WorkObservation.End.EventID)
 	require.Equal(t, "idle", ended.WorkObservation.End.Reason)

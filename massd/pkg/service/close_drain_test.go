@@ -549,3 +549,5 @@ func TestReleasePreCloseFailureSurfacesErrorAndPreservesUnexpectedExitDetection(
 		})
 	}
 }
+
+func (*drainTestNativeSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

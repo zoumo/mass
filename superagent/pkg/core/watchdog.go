@@ -208,10 +208,10 @@ func receiveWatchdogAssessment(ctx context.Context, sub *client.Subscription, se
 			}
 			return watchdogAssessment{}, errors.New("watchdog Session reported an error")
 		case events.StateUpdate:
-			if payload.State == nil || payload.Error != nil {
+			if payload.State == events.Unknown || payload.Error != nil {
 				return watchdogAssessment{}, errors.New("watchdog Session state is unconfirmed")
 			}
-			switch *payload.State {
+			switch payload.State {
 			case events.RequiresAction:
 				return watchdogAssessment{}, errors.New("watchdog Session requires interaction")
 			case events.Running:

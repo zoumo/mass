@@ -186,11 +186,11 @@ func (w *ticketWatch) consume(ctx context.Context, b SessionBinding) {
 		if !ok {
 			continue
 		}
-		if state.State == nil {
+		if state.State == events.Unknown {
 			o.loseContinuity("native_session_state_unknown")
 			return
 		}
-		switch *state.State {
+		switch state.State {
 		case events.Running, events.RequiresAction:
 			active = true
 		case events.Idle:

@@ -118,3 +118,5 @@ func TestLiveSessionConfigurationSDKReceipt(t *testing.T) {
 		})
 	}
 }
+
+func (*configSDKSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

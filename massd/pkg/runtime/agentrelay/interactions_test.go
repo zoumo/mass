@@ -73,6 +73,8 @@ type earlyAnswerSession struct {
 	request agent.Event
 }
 
+func (s *earlyAnswerSession) Status() agent.SessionStatus { return s.fakeSession.Status() }
+
 func (s *earlyAnswerSession) PendingInteractions() ([]agent.Event, error) {
 	return []agent.Event{s.request}, nil
 }
@@ -221,3 +223,5 @@ func TestFailedAnswerRetriesOnlyWhileStillPending(t *testing.T) {
 		})
 	}
 }
+
+func (*interactionAnswerer) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

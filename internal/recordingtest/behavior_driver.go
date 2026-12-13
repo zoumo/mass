@@ -662,10 +662,10 @@ func observePermissionTurnIdle(ctx context.Context, sessionID string, next func(
 		case events.InteractionRequested, events.InteractionClosed:
 			return fmt.Errorf("unexpected %s after the permission interaction closed", event.Type())
 		case events.StateUpdate:
-			if payload.State == nil {
+			if payload.State == events.Unknown {
 				continue
 			}
-			switch *payload.State {
+			switch payload.State {
 			case events.RequiresAction:
 				return errors.New("unexpected pending interaction after the permission interaction closed")
 			case events.Idle:

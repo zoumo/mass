@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/zoumo/agent-sdk-go/agent"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
@@ -40,12 +41,6 @@ type Options struct {
 	MeterProvider      metric.MeterProvider
 }
 
-type promptIdleFence struct {
-	dispatchFloor uint64 // all idle observations must be newer than the dispatch boundary
-	work          string // adapter-proven association for the latest accepted Prompt
-	unresolved    bool   // only explicit lifecycle operations can release an unknown native Prompt
-}
-
 func (s *Service) invalidateIdleLocked(l *lane) {
 	if l == nil {
 		return
@@ -61,46 +56,28 @@ func stopIdleTimerLocked(l *lane) {
 	}
 }
 
-// A queued state or pending-work change can supersede the lane's idle facts
-// before the delivery owner reaches it. All events still reset the deadline.
 func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery {
-	s.invalidateIdleLocked(l)
-	entry := delivery{item: item}
 	e := item.Event
-	if item.Control != nil || e.Replay != nil || !l.source.SameRun(e.Source()) {
-		return entry
+	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
+		s.captureContextUsageLocked(l, e)
 	}
-	s.captureContextUsageLocked(l, e)
-	switch payload := e.Payload().(type) {
-	case events.StateUpdate, events.ToolChunk, events.ToolCall, events.ToolResult, events.InteractionClosed:
-	case events.InteractionRequested:
-		if !payload.Blocking {
-			return entry
-		}
-	default:
-		return entry
-	}
-	entry.idleChangeVersion = l.idleVersion
-	l.idleChangeReceived = entry.idleChangeVersion
-	return entry
+	return delivery{item: item}
 }
 
 func (s *Service) scheduleIdleLocked(ctx context.Context, run *runBinding, l *lane) {
 	if l == nil {
 		return
 	}
-	stopIdleTimerLocked(l)
-	if !s.idleCurrentLocked(run, l, l.idleVersion) {
-		l.idleAfterAdmission = false
+	if !s.idleCurrentLocked(run, l) {
+		if l.idleTimer != nil {
+			stopIdleTimerLocked(l)
+		}
 		return
 	}
-	if !l.admission.TryLock() {
-		l.idleAfterAdmission = true
+	if l.idleTimer != nil || s.sessionCloseAcceptedLocked(l.session.Status.SessionID) {
 		return
 	}
-	l.admission.Unlock()
-	l.idleAfterAdmission = false
-
+	l.idleVersion++
 	version := l.idleVersion
 	timerCtx := context.WithoutCancel(ctx)
 	l.idleTimer = s.clock.AfterFunc(s.idleTimeout, func() {
@@ -108,40 +85,46 @@ func (s *Service) scheduleIdleLocked(ctx context.Context, run *runBinding, l *la
 	})
 }
 
-// An eligible rearm follows the lane until every admitted operation has
-// settled. Keep native state observations authoritative at each attempt.
-func (s *Service) releaseLaneAdmissionLocked(ctx context.Context, run *runBinding, l *lane, rearmIdle bool) {
+func (s *Service) releaseLaneAdmissionLocked(ctx context.Context, run *runBinding, l *lane) {
 	l.admission.RUnlock()
-	// Let input settle before processing any pending rearm. A Prompt
-	// that may have applied requires an observation from its dispatch.
-	if !l.inputInFlight && (rearmIdle || l.idleAfterAdmission) {
-		l.idleAfterAdmission = true
-		s.scheduleIdleLocked(ctx, run, l)
-	}
+	s.scheduleIdleLocked(ctx, run, l)
 }
 
 func (s *Service) expireIdle(ctx context.Context, run *runBinding, l *lane, version uint64) {
 	s.mu.Lock()
-	if !s.idleCurrentLocked(run, l, version) {
+	if l.idleVersion != version {
 		s.mu.Unlock()
 		return
 	}
-	l.idleTimer = nil
+	if !s.idleCurrentLocked(run, l) {
+		stopIdleTimerLocked(l)
+		s.mu.Unlock()
+		return
+	}
+	source := l.source
+	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
 	s.mu.Unlock()
 
-	ref := resource.SessionRef{SessionID: l.session.Status.SessionID}
-	// A rejected guard means newer activity won the race. Close failures are
-	// recorded as closing by the shared close path and are never retried here.
+	// Keep the timer's generation armed while close competes for ownership.
+	// The guard runs under Service.mu at close admission and before claiming release.
 	ctx = trace.ContextWithSpanContext(ctx, trace.SpanContext{})
 	ctx, span := s.telemetry.start(ctx, "mass.session.idle_close")
 	span.SetAttributes(providerAttribute(run.provider))
 	_, err := s.closeSessionWithGuard(ctx, ref, func(current resource.Session, queued bool) bool {
-		return !queued && current.Status.State == events.Idle && s.idleCurrentLocked(run, l, version)
+		return !queued && current.Metadata.UID == l.session.Metadata.UID &&
+			l.idleVersion == version && l.source.SameRun(source) && s.idleCurrentLocked(run, l)
 	})
 	finishOperation(span, err, "")
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.idleVersion == version {
+		stopIdleTimerLocked(l)
+		s.scheduleIdleLocked(ctx, run, l)
+	}
 }
 
-func (s *Service) idleCurrentLocked(run *runBinding, l *lane, version uint64) bool {
+func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 	if s.idleTimeout <= 0 || s.closing || run == nil || l == nil {
 		return false
 	}
@@ -150,27 +133,15 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane, version uint64) bo
 	if s.runs[l.session.Spec.RuntimeRef] != run || run.lanes[id] != l || run.pending[key] != nil {
 		return false
 	}
-	if run.stopping || run.admissionError() != nil || !run.started || l.idleVersion != version {
+	if run.stopping || run.admissionError() != nil || !run.started ||
+		l.closing || l.releasing || l.overloaded || l.err != nil ||
+		l.inputInFlight || l.unresolvedPrompt || (l.load != nil && !l.load.complete.Load()) {
 		return false
 	}
-	if l.closing || l.releasing || l.overloaded || !l.stateObserved || l.observedState != events.Idle {
+	if !l.admission.TryLock() {
 		return false
 	}
-	if l.idlePrompt.unresolved || l.idleObservationVersion < l.idlePrompt.dispatchFloor {
-		return false
-	}
-	if work := l.idlePrompt.work; work != "" &&
-		(l.idleSettledWork != work || l.idleSettledVersion < l.idlePrompt.dispatchFloor) {
-		return false
-	}
-	if l.idleChangeApplied < l.idleChangeReceived {
-		return false
-	}
-	if len(l.activeTools) != 0 || len(l.interactions) != 0 {
-		return false
-	}
-	if op := s.sessionOps[id]; op != nil && op.closing {
-		return false
-	}
-	return true
+	l.admission.Unlock()
+	status := l.binding.Status()
+	return status.State == agent.StateIdle && len(status.Background) == 0
 }

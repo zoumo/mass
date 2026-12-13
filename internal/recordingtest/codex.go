@@ -627,15 +627,15 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			require.Equal(t, result.Permission.Interaction, string(closed.Interaction))
 			result.Permission.Closed = true
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
 			if answered && result.Permission != nil && result.Permission.StateAfterAnswer == "" {
-				result.Permission.StateAfterAnswer = *state.State
+				result.Permission.StateAfterAnswer = state.State
 			}
-			if *state.State == events.Running {
+			if state.State == events.Running {
 				running = true
 			}
-			require.NotEqual(t, events.SessionState("failed"), *state.State)
-			if running && *state.State == events.Idle {
+			require.NotEqual(t, events.SessionState("failed"), state.State)
+			if running && state.State == events.Idle {
 				break
 			}
 		}

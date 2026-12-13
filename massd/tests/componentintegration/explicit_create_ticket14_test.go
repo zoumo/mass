@@ -313,7 +313,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 		if e.Type() == "agent.message" {
 			streamed = e
 		}
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}
@@ -346,7 +346,7 @@ func TestTicket14EarlyCompletionContinuedEventsAndResumeNoReplay(t *testing.T) {
 		if e.Type() == "agent.message" {
 			resumedMessage = true
 		}
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle && resumedMessage {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle && resumedMessage {
 			break
 		}
 	}

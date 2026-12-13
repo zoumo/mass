@@ -61,7 +61,7 @@ func (s *entrypointSuite) TestClaudeContinuousInputSameProcess() {
 			if e.Persistent() {
 				lastPersistedID = e.EventID
 			}
-			if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+			if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 				break
 			}
 		}
@@ -118,7 +118,7 @@ func (s *entrypointSuite) TestClaudeLateResultsAndCancelReadmission() {
 			}
 			if state, ok := e.Payload().(events.StateUpdate); ok {
 				s.Require().NotNil(state.State, "known old result must not make current work unknown")
-				if *state.State == events.Idle {
+				if state.State == events.Idle {
 					break
 				}
 			}
@@ -159,7 +159,7 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}
@@ -168,7 +168,7 @@ func (s *entrypointSuite) claudeResultUsesNativeState(prompt string) {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}
@@ -197,7 +197,7 @@ func (s *entrypointSuite) TestClaudeResumedFirstInputUsesSDKAuthority() {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}
@@ -220,8 +220,8 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 			root = e
 			break
 		}
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil {
-			s.NotEqual(events.Idle, *state.State, "child result must not settle root input")
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
+			s.NotEqual(events.Idle, state.State, "child result must not settle root input")
 		}
 	}
 	s.Require().Equal("child-tool:confirmed-child:0", child.ItemID)
@@ -248,7 +248,7 @@ func (s *entrypointSuite) TestClaudeConfirmedChildProvenance() {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}

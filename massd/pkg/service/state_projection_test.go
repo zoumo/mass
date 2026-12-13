@@ -25,14 +25,14 @@ func TestStateProjectionFollowsSessionReattachment(t *testing.T) {
 
 			assertProjection := func(state events.SessionState) {
 				t.Helper()
-				require.NoError(t, driver.send(t, ref, events.StateUpdate{State: &state}, driver.currentSource()))
+				require.NoError(t, driver.send(t, ref, events.StateUpdate{State: state}, driver.currentSource()))
 				select {
 				case event, ok := <-sub.Events():
 					require.True(t, ok)
 					require.Equal(t, "one", event.Namespace)
 					require.Equal(t, "demo", event.SessionName)
 					require.Equal(t, ref.SessionID, event.SessionID)
-					require.Equal(t, state, *event.Payload().(events.StateUpdate).State)
+					require.Equal(t, state, event.Payload().(events.StateUpdate).State)
 					require.Equal(t, events.Source{}, event.Source())
 				case <-time.After(time.Second):
 					t.Fatal("state notification not delivered")

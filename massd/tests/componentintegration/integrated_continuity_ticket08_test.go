@@ -95,7 +95,7 @@ func TestTicket08ContinuousInputWithApproval(t *testing.T) {
 						observed = append(observed, e)
 						message = true
 					}
-					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && message {
+					if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && message {
 						require.Equal(t, n == 2, answered, "middle work must wait for current native approval")
 						break
 					}

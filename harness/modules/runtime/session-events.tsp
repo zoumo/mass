@@ -21,10 +21,3 @@ alias SessionEventType = AgentSDK.EventType;
 
 /** 实时、持久化与查询使用相同的扁平信封。RuntimeSession 将 SDK 回放标记转换为内部加载进度，交由 Service 结算。 */
 alias SessionEvent = AgentSDK.Event<SessionEventAddress>;
-
-/** Service 将原生工作状态投影为会话状态，缺少当前观察时为 null。 */
-alias ObservedSessionState =
-  | SessionState.idle
-  | SessionState.running
-  | SessionState.requires_action
-  | null;
