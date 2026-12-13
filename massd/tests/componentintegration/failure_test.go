@@ -396,7 +396,7 @@ func (s *failureSuite) publishSlowSubscriberTurns(ref resource.SessionRef) []eve
 			event, err := nextSubscription(live, ctx)
 			s.Require().NoError(err)
 			if event.Persistent() {
-				facts = append(facts, event)
+				facts = append(facts, event.WithoutNative())
 			}
 			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
 				running = running || *state.State == events.Running
