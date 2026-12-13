@@ -386,6 +386,14 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 						expected = agent.InputAppliedBestEffort
 					}
 					require.Equal(t, expected, receipt.Result)
+					if kind == "claude" {
+						require.NotEmpty(t, submitted.WorkID)
+						require.Equal(t, submitted.WorkID, receipt.WorkID)
+						require.Equal(t, submitted.WorkID, first.receipt.Target)
+						again, retryErr := session.Cancel(fixture.Context(t))
+						require.Equal(t, first.receipt, again)
+						require.Equal(t, first.err, retryErr)
+					}
 				}
 			})
 		}

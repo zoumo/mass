@@ -2,6 +2,8 @@
 
 ## 2026-12-13
 
+- [会话事件](modules/runtime/events.md)按 Claude 实际中断目标关联追加输入和迟到的失活事件。
+
 - [会话事件](modules/runtime/events.md)明确无工作 ID 时同轮追加、跨轮失活与启动空闲对取消结果的影响。
 
 - **v0.3.29** [输入回执](shared/models.tsp)透传 SDK 的 `workId`，[会话事件](modules/runtime/events.md)透传 `work`。根工作失活后清除中断目标，只有匹配的终态才能确认完成。
