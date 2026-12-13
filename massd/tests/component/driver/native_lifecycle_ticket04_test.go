@@ -301,14 +301,12 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				require.NoError(t, err)
 				_, err = session.Open(fixture.Context(t), runtime.OpenRequest{Spec: runtime.SessionSpec{Cwd: work}})
 				require.NoError(t, err)
-				if kind == "claude" {
-					readyCtx := fixture.Context(t)
-					for {
-						item, err := stream.Next(readyCtx)
-						require.NoError(t, err, "the startup idle event must precede the active submission")
-						if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
-							break
-						}
+				readyCtx := fixture.Context(t)
+				for {
+					item, err := stream.Next(readyCtx)
+					require.NoError(t, err, "the startup idle event must precede the active submission")
+					if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+						break
 					}
 				}
 				submitted, err := session.SendPrompt(fixture.Context(t), runtime.Input{Content: []events.ContentBlock{events.Text("hello")}})
@@ -318,8 +316,9 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				// Known non-dispatch must allow an explicit, fresh attempt.
 				canceled, stop := context.WithCancel(context.Background())
 				stop()
-				_, err = session.Cancel(canceled)
+				unsent, err := session.Cancel(canceled)
 				require.ErrorContains(t, err, "not_sent")
+				require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(false)}, unsent.Acceptance)
 				if control == "write-failure" {
 					for {
 						e, err := stream.Next(fixture.Context(t))
@@ -354,20 +353,24 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 					t.Fatal("cancel did not settle")
 				}
 				second, secondErr := session.Cancel(fixture.Context(t))
+				require.Equal(t, first.receipt, second)
 				switch control {
 				case "acknowledged":
 					require.NoError(t, first.err)
 					require.NoError(t, secondErr)
 					require.Equal(t, "controlAcknowledged", first.receipt.Result)
-					require.Equal(t, first.receipt, second)
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}, first.receipt.Acceptance)
 				case "unknown":
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true)}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "outcome_unknown")
 					require.ErrorIs(t, first.err, context.Canceled)
 					require.Equal(t, first.err, secondErr, "unknown controls must never be replayed")
 				case "rejected":
+					require.Equal(t, runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(false)}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "native_rejected")
 					require.Equal(t, first.err, secondErr)
 				case "write-failure":
+					require.Equal(t, runtime.Acceptance{}, first.receipt.Acceptance)
 					require.ErrorContains(t, first.err, "outcome_unknown")
 					require.Equal(t, first.err, secondErr, "failed writes must not be replayed")
 				}
