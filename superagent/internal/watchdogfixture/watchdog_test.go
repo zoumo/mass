@@ -4,23 +4,35 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
 func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
-	config, server, served := startCore(t, true)
+	finished := make(chan struct{})
+	logger := slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == "phase" && attr.Value.String() == "finished" {
+				close(finished)
+			}
+			return attr
+		},
+	}))
+	config, server, served := startCore(t, true, logger)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 5*time.Second)
 		defer cancel()
-		require.NoError(t, server.Shutdown(ctx))
+		require.NoError(t, stopCore(ctx, server, served))
 	})
 	token, err := core.ReadOperatorToken(config.AdminTokenPath())
 	require.NoError(t, err)
@@ -38,6 +50,13 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, response.Body.Close())
 	require.Equal(t, http.StatusContinue, response.StatusCode)
+	t.Cleanup(func() {
+		select {
+		case <-finished:
+		case <-time.After(5 * time.Second):
+			t.Error("timed out waiting for the interrupted HTTP handler to finish")
+		}
+	})
 
 	ctx, cancel := context.WithDeadline(t.Context(), time.Now())
 	defer cancel()
@@ -45,5 +64,6 @@ func TestCoreCleanupReportsHTTPDrainTimeout(t *testing.T) {
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.ErrorContains(t, err, "drain Core HTTP requests: context deadline exceeded")
 	require.ErrorContains(t, err, "Serve")
+	assert.NotContains(t, err.Error(), "Core Serve returned:")
 	t.Log(err)
 }
