@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func watchNative(t *testing.T, massd *client.Client, b core.SessionBinding) *cli
 	return sub
 }
 
-func nextNativeMethod(t *testing.T, sub *client.Subscription, method string) events.SessionEvent {
+func nextNativeMethod(t *testing.T, sub *client.Subscription, method string, unexpected ...string) events.SessionEvent {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
 	defer cancel()
@@ -73,7 +74,9 @@ func nextNativeMethod(t *testing.T, sub *client.Subscription, method string) eve
 		ev, err := sub.Next(ctx)
 		require.NoError(t, err, "waiting for %s", method)
 		m, _ := ev.Meta["codex"].(map[string]any)
-		if m["method"] == method {
+		nativeMethod, _ := m["method"].(string)
+		require.False(t, slices.Contains(unexpected, nativeMethod), "received %s before %s", nativeMethod, method)
+		if nativeMethod == method {
 			return ev
 		}
 	}
@@ -112,14 +115,18 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	issue, issueBinding := startReminderIssue(t, f, p, peer)
 	work, b, first := startReminderWorker(t, f, p, peer, issue)
 	sub := watchNative(t, massd, b)
+	// These frames share a native connection. The first turn's start bounds
+	// the check that the earlier unscoped Idle was suppressed.
 	first.idle()
-	nextNativeMethod(t, sub, "thread/status/changed")
 	first.answer <- nativeSubmitAnswer{workID: "work-one"}
+	started := nextNativeMethod(t, sub, "turn/started", "thread/status/changed")
+	require.Equal(t, "work-one", started.Meta["codex"].(map[string]any)["turnId"])
+	require.Equal(t, events.Running, started.Payload().(events.StateUpdate).State)
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	initial := waitTicketObservation(t, p, work.SessionBinding, "observing")
 	require.Equal(t, "work-one", initial.WorkObservation.WorkID)
 	require.True(t, initial.WorkObservation.Continuous)
-	nextNativeMethod(t, sub, "turn/started")
+	require.Empty(t, corefixture.WorkEvents(t, p, reportReminder))
 	require.Equal(t, "awaiting_correlated_end", corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+work.SessionBinding.ID).ReminderEligibility)
 	peer.quiet(t, 300*time.Millisecond)
 
@@ -249,7 +256,7 @@ func TestReportReminderAfterCrashAndDuplicate(t *testing.T) {
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent").SentAt)
 	peer.quiet(t, 350*time.Millisecond)
 	require.Len(t, corefixture.WorkEvents(t, p, reportReminder), 1)
-	t.Log("The CLI sent idle before its prompt response. SIGKILL after scheduling preserved the pending Event. SIGKILL after native reminder acceptance retained the same Event and wire batch on retry.")
+	t.Log("The CLI sent turn completion before its prompt response. SIGKILL after scheduling preserved the pending Event. SIGKILL after native reminder acceptance retained the same Event and wire batch on retry.")
 }
 
 func TestReportReminderObservationGaps(t *testing.T) {
