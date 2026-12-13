@@ -144,14 +144,11 @@ func testFailedResumeCleanupPreservesSourceOrder(t *testing.T, stop bool) {
 	require.Equal(t, events.SessionState("offline"), currentSession.Status.State)
 	require.EqualValues(t, 1, driver.releases.Load())
 	require.EqualValues(t, 1, driver.inputs.Load())
-	page, err = svc.ListHistoryEvents(ref, store.HistoryQuery{})
-	require.NoError(t, err)
-	require.Len(t, page.Events, 2)
 	require.Len(t, subscription.Events(), 2)
-	for i, eventID := range []string{head.EventID, current.EventID} {
-		require.Equal(t, eventID, page.Events[i].EventID)
+	for _, eventID := range []string{head.EventID, current.EventID} {
 		require.Equal(t, eventID, (<-subscription.Events()).EventID)
 	}
+	awaitServiceHistory(t, svc, ref, head, current)
 }
 
 func TestStopFailedResumeRetainsMisroutedCurrentFact(t *testing.T) {
