@@ -142,6 +142,9 @@ func (s *Service) idleCurrentLocked(run *runBinding, l *lane) bool {
 		return false
 	}
 	l.admission.Unlock()
-	status := l.binding.Status()
+	return sdkStatusIdle(l.binding.Status())
+}
+
+func sdkStatusIdle(status agent.SessionStatus) bool {
 	return status.State == agent.StateIdle && len(status.Background) == 0
 }

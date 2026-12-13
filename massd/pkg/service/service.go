@@ -887,8 +887,14 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			continue
 		}
 		entry := s.admitDeliveryLocked(l, e)
-		if _, ok := e.Event.Payload().(events.StateUpdate); e.Control == nil && ok && e.Event.Replay == nil {
-			s.scheduleIdleLocked(ctx, run, l)
+		if update, ok := e.Event.Payload().(events.StateUpdate); e.Control == nil && ok && e.Event.Replay == nil && e.Event.Validate() == nil {
+			if sdkStatusIdle(update.SessionStatus) {
+				s.scheduleIdleLocked(ctx, run, l)
+			} else if l.idleTimer != nil {
+				// The ordered snapshot records a break in idleness even
+				// if the SDK has already returned to idle.
+				stopIdleTimerLocked(l)
+			}
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
