@@ -123,7 +123,7 @@ interface Methods {
 
 /** 服务端通知无 ID；没有要求客户端回执的反向业务请求。 */
 interface Notifications {
-  /** event.native.raw 保留 SDK 允许的原生 JSON，包括重复键与转义的孤立 UTF-16 代理项。 */
+  /** event.native.raw 遵守通用 JSON 校验，发送前可归一化重复键和孤立 UTF-16 代理项。 */
   `session.event`(subscriptionId: string, event: SessionEvent): void;
   `subscription.closed`(
     subscriptionId: string,

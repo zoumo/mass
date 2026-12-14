@@ -23,14 +23,10 @@ type losslessVisit struct {
 // ValidateLossless rejects string values that encoding/json would replace or
 // reinterpret instead of preserving the caller's value.
 func ValidateLossless(value any) error {
-	return checkLossless(value, true)
+	return validateLossless(reflect.ValueOf(value), map[losslessVisit]struct{}{})
 }
 
-func checkLossless(value any, checkRawEscapes bool) error {
-	return validateLossless(reflect.ValueOf(value), map[losslessVisit]struct{}{}, checkRawEscapes)
-}
-
-func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, checkRawEscapes bool) error {
+func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}) error {
 	if !value.IsValid() {
 		return nil
 	}
@@ -40,7 +36,7 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 		if value.IsNil() {
 			return nil
 		}
-		return validateLossless(value.Elem(), seen, checkRawEscapes)
+		return validateLossless(value.Elem(), seen)
 	case reflect.Pointer:
 		if value.IsNil() {
 			return nil
@@ -48,7 +44,7 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 		if alreadyVisited(value, seen) {
 			return nil
 		}
-		return validateLossless(value.Elem(), seen, checkRawEscapes)
+		return validateLossless(value.Elem(), seen)
 	case reflect.String:
 		if !utf8.ValidString(value.String()) {
 			return fmt.Errorf("%w: invalid UTF-8 string", ErrLossyJSON)
@@ -60,7 +56,7 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 		}
 		if value.Type() == rawMessageType {
 			data := value.Bytes()
-			if !utf8.Valid(data) || (checkRawEscapes && !validJSONStringEscapes(data)) {
+			if !utf8.Valid(data) || !validJSONStringEscapes(data) {
 				return fmt.Errorf("%w: invalid JSON raw message", ErrLossyJSON)
 			}
 			return nil
@@ -72,14 +68,14 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 			return nil
 		}
 		for i := range value.Len() {
-			if err := validateLossless(value.Index(i), seen, checkRawEscapes); err != nil {
+			if err := validateLossless(value.Index(i), seen); err != nil {
 				return err
 			}
 		}
 		return nil
 	case reflect.Array:
 		for i := range value.Len() {
-			if err := validateLossless(value.Index(i), seen, checkRawEscapes); err != nil {
+			if err := validateLossless(value.Index(i), seen); err != nil {
 				return err
 			}
 		}
@@ -93,10 +89,10 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 		}
 		iter := value.MapRange()
 		for iter.Next() {
-			if err := validateLossless(iter.Key(), seen, checkRawEscapes); err != nil {
+			if err := validateLossless(iter.Key(), seen); err != nil {
 				return err
 			}
-			if err := validateLossless(iter.Value(), seen, checkRawEscapes); err != nil {
+			if err := validateLossless(iter.Value(), seen); err != nil {
 				return err
 			}
 		}
@@ -108,7 +104,7 @@ func validateLossless(value reflect.Value, seen map[losslessVisit]struct{}, chec
 			if field.PkgPath != "" || field.Tag.Get("json") == "-" {
 				continue
 			}
-			if err := validateLossless(value.Field(i), seen, checkRawEscapes); err != nil {
+			if err := validateLossless(value.Field(i), seen); err != nil {
 				return err
 			}
 		}

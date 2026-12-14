@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"strconv"
 	"sync"
@@ -346,16 +347,25 @@ func (s *rpcSubscription) shutdownCause() error {
 }
 
 func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionEvent) error {
-	// The stream checks native.raw in the encoded notification. Preflight
-	// everything else before marshaling can replace invalid Go strings.
-	if event.Native != nil {
-		if err := rpcwire.ValidateLossless(event.Native.AgentType); err != nil {
+	if event.Native != nil && !jsontext.Value(event.Native.Raw).IsValid() {
+		native := *event.Native
+		if err := native.Validate(); err != nil {
+			return rpcwire.ErrLossyJSON
+		}
+		var object map[string]any
+		if err := rpcwire.DecodeStrict(native.Raw, &object); err != nil {
 			return err
 		}
+		raw, err := json.Marshal(object)
+		if err != nil {
+			return err
+		}
+		native.Raw = raw
+		event.Native = &native
 	}
 	params := sessionEventRPC{
 		SubscriptionID: s.id,
-		Event:          event.WithoutNative(),
+		Event:          event,
 	}
 	if err := rpcwire.ValidateLossless(params); err != nil {
 		return err
@@ -363,7 +373,6 @@ func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionE
 	if err := rpcwire.ValidateLossless(event.Payload()); err != nil {
 		return err
 	}
-	params.Event = event
 	return s.conn.Notify(ctx, "session.event", params)
 }
 
