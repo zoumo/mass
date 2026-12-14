@@ -75,7 +75,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			}}
 			svc := NewWithOptions(nil, wrapper, nil, Options{})
 			t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
-			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: "native"}}, source: src, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: "native"}}, source: src, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 			run := &runBinding{}
 			svc.mu.Lock()
 			owned, err := svc.sessionBroadcastLocked(l.session)
@@ -84,23 +84,27 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			sub, err := owned.broadcast.Subscribe()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Close()) })
-			push := func(e events.SessionEvent) { l.queue <- delivery{item: events.StreamItem{Event: e}} }
+			push := func(e events.SessionEvent) {
+				l.queue.push(svc.admitDeliveryLocked(l, events.StreamItem{Event: e}))
+			}
 			for _, e := range []events.SessionEvent{lead, a, middle, standalone, b, b} {
 				push(e)
 			}
 			barrier := make(chan struct{})
-			l.queue <- delivery{barrier: barrier}
+			l.queue.push(delivery{barrier: barrier})
 			push(revision)
 			push(a)
-			close(l.queue)
+			l.queue.close()
 			go svc.process(t.Context(), run, l)
 			require.Equal(t, []events.SessionEvent{a.WithoutNative(), b, b}, awaitBatch(t, calls))
 			require.Equal(t, lead.EventID, awaitBatch(t, sub.Events()).EventID)
 			require.Empty(t, sub.Events(), "later preview may not overtake an uncommitted fact")
 			svc.mu.Lock()
 			queued := l.queuedDelivery()
+			_, business := l.queue.depth()
 			svc.mu.Unlock()
 			require.Equal(t, 7, queued, "followers and the barrier still occupy queue slots")
+			require.Equal(t, 5, business, "only business followers and queued business events occupy the business budget")
 			close(unblock)
 			if unknown {
 				require.Eventually(t, func() bool { svc.mu.Lock(); defer svc.mu.Unlock(); return l.commitErr != nil }, time.Second, time.Millisecond)
@@ -119,6 +123,8 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			require.Equal(t, []events.SessionEvent{revision, a.WithoutNative()}, awaitBatch(t, calls))
 			require.Equal(t, revision.EventID, awaitBatch(t, sub.Events()).EventID)
 			awaitBatch(t, l.done)
+			_, business = l.queue.depth()
+			require.Zero(t, business, "all lookahead charges were released")
 			require.Empty(t, sub.Events(), "already published facts must not be emitted again")
 			require.NoError(t, history.Close())
 			reopened, err := eventfile.Open(path, false)

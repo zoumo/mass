@@ -184,9 +184,8 @@ type lane struct {
 	stateObserved       bool
 	session             resource.Session
 	source              events.Source
-	queue               chan delivery
+	queue               *deliveryQueue
 	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
-	queuedBusiness      int // admitted business deliveries, including lookahead, under Service.mu
 	done                chan struct{}
 	err                 error
 	closing             bool
@@ -678,7 +677,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
-			l := &lane{binding: binding, session: r, source: native.Source, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{binding: binding, session: r, source: native.Source, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
@@ -695,7 +694,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 					l.err = errors.New("creation event source mismatch")
 					break
 				}
-				l.queue <- s.admitDeliveryLocked(l, e)
+				l.queue.push(s.admitDeliveryLocked(l, e))
 			}
 			if !abandoned {
 				delete(run.pending, k)
@@ -903,8 +902,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		// further 128 for the original closing source, never a forwarding queue.
 		// Standalone observations occupy the ordered queue without consuming
 		// its business overload budget. The incoming entry is already charged.
-		businessOverload := entry.business && l.queuedBusiness > queueCapacity
-		if businessOverload && l.queuedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
+		queued, business := l.queue.depth()
+		businessOverload := entry.business && business > queueCapacity
+		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
 			l.overloaded = true
 			l.closing = true
 			s.clearContextBindingLocked(l)
@@ -913,7 +913,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				SessionID: route.SessionID, Time: time.Now(),
 			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, route.Source)
 			if diagnosticErr == nil {
-				l.queue <- delivery{item: events.StreamItem{Event: diagnostic}}
+				l.queue.push(delivery{item: events.StreamItem{Event: diagnostic}})
 			}
 			if l.load != nil && !l.load.complete.Load() {
 				go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
@@ -1026,7 +1026,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 			entry, deferred = *deferred, nil
 		default:
 			var ok bool
-			entry, ok = <-l.queue
+			entry, ok = l.queue.take()
 			if !ok {
 				return
 			}
@@ -1397,16 +1397,17 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 
 // queuedDelivery is called under Service.mu. The current event is not queued.
 func (l *lane) queuedDelivery() int {
-	return len(l.queue) + l.historyLookahead
+	return len(l.queue.items) + l.historyLookahead
 }
 
 func (l *lane) offer(entry delivery) bool {
 	queued := l.queuedDelivery()
-	if queued >= cap(l.queue) || !l.overloaded && queued >= queueCapacity {
+	if queued >= cap(l.queue.items) || !l.overloaded && queued >= queueCapacity {
 		return false
 	}
 	select {
-	case l.queue <- entry:
+	case l.queue.items <- entry:
+		l.queue.wake()
 		return true
 	default:
 		return false
@@ -1418,9 +1419,9 @@ func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane, entry delive
 	defer s.mu.Unlock()
 	if fromLookahead {
 		l.historyLookahead--
-	}
-	if entry.business {
-		l.queuedBusiness--
+		if entry.business {
+			l.queue.adjustBusiness(-1)
+		}
 	}
 	if l.binding == nil {
 		return
