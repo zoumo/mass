@@ -701,6 +701,67 @@ for (const visible of ['step heading', 'tool result'] as const) {
   })
 }
 
+test('The event stream keeps live expansion order across history refreshes and Session switches', async ({ page }) => {
+  const id = 'native-order'
+  const other = 'native-other'
+  const saved = [message(id, 1)]
+  const otherSaved = [message(other, 1)]
+  const expanded = {
+    ...message(id, 2), type: 'session.native_event', payload: { reason: 'expanded' },
+    native: { agentType: 'codex', raw: { method: 'fixture-expanded', extra: [null, '原文'] } },
+  }
+  const thinking = {
+    ...message(id, 3), type: 'agent.thinking',
+    payload: { messageId: 'thinking', content: [{ type: 'text', text: 'Thinking through the expansion' }] },
+  }
+  const reply = {
+    ...message(id, 4), type: 'agent.message',
+    payload: { messageId: 'answer', content: [{ type: 'text', text: 'Expanded reply' }] },
+  }
+  await page.clock.install()
+  await mockIssueBinding(page, id)
+  await mockIssueBinding(page, other)
+  await mockSavedHistory(page, id, saved)
+  await mockSavedHistory(page, other, otherSaved)
+  const send = await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expectMessageIDs(page, id, 1, 1)
+  await page.getByRole('button', { name: '查看事件流' }).click()
+
+  const rows = page.locator('.sc-events > [data-event-id]')
+  const expectOrder = (expected: { eventId: string }[]) => expect.poll(() =>
+    rows.evaluateAll(nodes => nodes.map(row => row.getAttribute('data-event-id')))).toEqual(expected.map(event => event.eventId))
+  await send(expanded)
+  await send(thinking)
+  await send(reply)
+  saved.push(thinking, reply)
+  const expected = [saved[0], expanded, thinking, reply]
+  for (let i = 0; i < 2; i++) {
+    const refresh = page.waitForResponse(response => response.url().includes(`/${id}/chat/history?order=asc`))
+    await page.clock.fastForward(10_000)
+    expect(await (await refresh).finished()).toBeNull()
+    await expectOrder(expected)
+  }
+  const native = page.locator('[data-native-event]')
+  await expect(native).toHaveCount(1)
+  await native.locator('summary').click()
+  await expect(native.locator('pre')).toContainText('"method": "fixture-expanded"')
+  await expect(native.locator('pre')).toContainText('null')
+  await expect(native.locator('pre')).toContainText('原文')
+  await page.getByRole('button', { name: '返回对话' }).click()
+  await expect(page.locator('.sc-response')).toHaveText([/Expanded reply/])
+  await expect(native).toHaveCount(0)
+
+  await page.evaluate(id => {
+    history.pushState(null, '', `?chat=issue&id=${id}`)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, other)
+  await expectMessageIDs(page, other, 1, 1)
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expectOrder(otherSaved)
+  await expect(native).toHaveCount(0)
+})
+
 test('A late history response for the previous binding cannot write into the selected Session', async ({ page }) => {
   const release = Promise.withResolvers<void>()
   await mockIssueBinding(page, 'previous')

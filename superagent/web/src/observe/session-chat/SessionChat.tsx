@@ -305,8 +305,8 @@ export function Chat({ binding, title, demo = false, access = 'control', verifie
       if (client.current !== current) return
       if (!demo && isPersistentEvent(event)) {
         const { native, ...business } = event
-        if (native) setLive(previous => [...previous, event])
-        const updated = timeline.current.receive(business)
+        setLive(previous => [...previous, event])
+        const updated = timeline.current.receive(native ? business : event)
         if (updated) setHistory(updated)
         requestSync()
       } else if (readOnly) {
