@@ -16,6 +16,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/internal/httpaddress"
+	"github.com/zoumo/mass/massd"
 )
 
 // Source identifies a Trigger account.
@@ -25,13 +26,14 @@ type Source struct {
 }
 
 type Config struct {
-	Massd            *MassdConfig          `mapstructure:"massd"`
-	Sessions         SessionsConfig        `mapstructure:"sessions"`
-	RemoteComputer   *RemoteComputerConfig `mapstructure:"-"`
-	DataDir          string                `mapstructure:"dataDir"`
-	Listen           string                `mapstructure:"listen"`
-	ExternalURL      string                `mapstructure:"externalURL"`
-	ReadAllowedHosts []string              `mapstructure:"readAllowedHosts"`
+	Runtimes         []massd.RuntimeDeclaration `mapstructure:"-"`
+	Massd            *MassdConfig               `mapstructure:"massd"`
+	Sessions         SessionsConfig             `mapstructure:"sessions"`
+	RemoteComputer   *RemoteComputerConfig      `mapstructure:"-"`
+	DataDir          string                     `mapstructure:"dataDir"`
+	Listen           string                     `mapstructure:"listen"`
+	ExternalURL      string                     `mapstructure:"externalURL"`
+	ReadAllowedHosts []string                   `mapstructure:"readAllowedHosts"`
 	// StorageMaxPages optionally bounds SQLite main database growth (4096-byte pages).
 	StorageMaxPages int                 `mapstructure:"storageMaxPages"`
 	MetricsQuery    *MetricsQueryConfig `mapstructure:"-"`
@@ -97,9 +99,16 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err != nil {
 		return c, err
 	}
-	massd, err := takeMassdConfig(fields)
+	external, err := takeMassdConfig(fields)
 	if err != nil {
 		return c, err
+	}
+	c.Runtimes, err = takeRuntimes(fields)
+	if err != nil {
+		return c, err
+	}
+	if external != nil && c.Runtimes != nil {
+		return c, problem("invalid_argument", "runtimes and external massd are mutually exclusive")
 	}
 	if err := v.MergeConfigMap(fields); err != nil {
 		return c, problem("invalid_argument", "cannot read YAML configuration")
@@ -150,7 +159,7 @@ func loadConfig(path string, section io.Reader) (Config, error) {
 	if err := c.Sessions.validate(); err != nil {
 		return c, err
 	}
-	c.Massd = massd
+	c.Massd = external
 	if c.Massd != nil {
 		if err := c.Massd.validateEndpoint(); err != nil {
 			return c, err
