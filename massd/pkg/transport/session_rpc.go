@@ -84,7 +84,7 @@ type sessionLoadRPCInput struct {
 	Config              json.RawMessage `json:"config"`
 	Tools               json.RawMessage `json:"tools"`
 	MCPServers          json.RawMessage `json:"mcpServers"`
-	DisableNativeEvents json.RawMessage `json:"disableNativeEvents"`
+	DisableNativeEvents bool            `json:"disableNativeEvents"`
 }
 type sessionCancelLoadRPCParams struct {
 	Session json.RawMessage `json:"session"`
@@ -401,22 +401,27 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 		return resource.SessionSpec{}, errInvalidRPCParams
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(data, &fields) != nil {
+	if json.Unmarshal(data, &fields) != nil || bytes.Equal(fields["config"], []byte("null")) {
 		return resource.SessionSpec{}, errInvalidRPCParams
 	}
-	const nativeSwitch = "disableNativeEvents"
-	for field, value := range fields {
-		// encoding/json accepts case-insensitive aliases for struct fields.
-		switch {
-		case field == "config", field == nativeSwitch:
-			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
-				return resource.SessionSpec{}, errInvalidRPCParams
-			}
-		case strings.EqualFold(field, nativeSwitch):
-			return resource.SessionSpec{}, errInvalidRPCParams
-		}
+	if err := validateDisableNativeEvents(fields); err != nil {
+		return resource.SessionSpec{}, err
 	}
 	return spec, nil
+}
+
+func validateDisableNativeEvents(fields map[string]json.RawMessage) error {
+	const name = "disableNativeEvents"
+	if bytes.Equal(fields[name], []byte("null")) {
+		return errInvalidRPCParams
+	}
+	// encoding/json accepts case-insensitive aliases for struct fields.
+	for field := range fields {
+		if field != name && strings.EqualFold(field, name) {
+			return errInvalidRPCParams
+		}
+	}
+	return nil
 }
 
 func decodeObjectMetadata(raw json.RawMessage) (resource.Metadata, error) {
@@ -631,6 +636,13 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 		len(wire.Metadata) == 0 || len(wire.RuntimeRef) == 0 || len(wire.Cwd) == 0 || len(wire.SessionID) == 0 {
 		return resource.SessionLoad{}, errInvalidRPCParams
 	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(params.Input, &fields) != nil {
+		return resource.SessionLoad{}, errInvalidRPCParams
+	}
+	if err := validateDisableNativeEvents(fields); err != nil {
+		return resource.SessionLoad{}, err
+	}
 	metadata, err := decodeObjectMetadata(wire.Metadata)
 	if err != nil {
 		return resource.SessionLoad{}, err
@@ -659,14 +671,10 @@ func decodeSessionLoad(raw *json.RawMessage) (resource.SessionLoad, error) {
 	if err != nil {
 		return resource.SessionLoad{}, err
 	}
-	disabled, err := decodeOptionalValue[bool](wire.DisableNativeEvents)
-	if err != nil {
-		return resource.SessionLoad{}, err
-	}
 	return resource.SessionLoad{
 		Metadata: metadata, RuntimeRef: runtimeRef, Cwd: cwd, SessionID: sessionID,
 		Config: config, Tools: tools, MCPServers: servers,
-		DisableNativeEvents: disabled != nil && *disabled,
+		DisableNativeEvents: wire.DisableNativeEvents,
 	}, nil
 }
 

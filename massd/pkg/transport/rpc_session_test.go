@@ -214,40 +214,65 @@ func closeSignal(ch chan struct{}) {
 	}
 }
 
-func TestRPCSessionCreateDisableNativeEvents(t *testing.T) {
-	fixture := newSessionRPCFixture(t, false)
-	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
-	require.Nil(t, readRPC(t, conn).Error)
-
-	for _, tc := range []struct {
-		name     string
-		fields   string
-		disabled bool
-		invalid  bool
-	}{
-		{name: "omitted"},
-		{name: "false", fields: `,"disableNativeEvents":false`},
-		{name: "true", fields: `,"disableNativeEvents":true`, disabled: true},
-		{name: "null", fields: `,"disableNativeEvents":null`, invalid: true},
-		{name: "string", fields: `,"disableNativeEvents":"true"`, invalid: true},
-		{name: "alias", fields: `,"DisableNativeEvents":true`, invalid: true},
-		{name: "alias-null", fields: `,"disablenativeevents":null`, invalid: true},
-		{name: "alias-conflict", fields: `,"disableNativeEvents":true,"DISABLENATIVEEVENTS":false`, invalid: true},
-		{name: "alias-first", fields: `,"DISABLENATIVEEVENTS":false,"disableNativeEvents":true`, invalid: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			params := fmt.Sprintf(`{"input":{"metadata":{"namespace":"demo","name":%q},"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, tc.name, tc.fields)
-			sendCall(t, conn, tc.name, "session.create", params)
-			response := readRPC(t, conn)
-			if tc.invalid {
-				requireRPCError(t, response, -32602, fmt.Sprintf("%q", tc.name), "")
-				return
+func TestRPCSessionDisableNativeEvents(t *testing.T) {
+	for _, method := range []string{"session.create", "session.load"} {
+		t.Run(method, func(t *testing.T) {
+			fixture := newSessionRPCFixture(t, false)
+			if method == "session.load" {
+				_, err := fixture.svc.StartRuntime(t.Context(), "agent")
+				require.NoError(t, err)
 			}
-			require.Nil(t, response.Error)
-			var created resource.SessionCreated
-			require.NoError(t, json.Unmarshal(response.Result, &created))
-			require.Equal(t, tc.disabled, created.Spec.DisableNativeEvents)
+			conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+			require.Nil(t, readRPC(t, conn).Error)
+
+			for _, tc := range []struct {
+				name     string
+				fields   string
+				disabled bool
+				code     int64
+			}{
+				{name: "omitted"},
+				{name: "false", fields: `,"disableNativeEvents":false`},
+				{name: "true", fields: `,"disableNativeEvents":true`, disabled: true},
+				{name: "null", fields: `,"disableNativeEvents":null`, code: -32602},
+				{name: "string", fields: `,"disableNativeEvents":"true"`, code: -32602},
+				{name: "alias", fields: `,"DisableNativeEvents":true`, code: -32602},
+				{name: "alias-null", fields: `,"disablenativeevents":null`, code: -32602},
+				{name: "alias-conflict", fields: `,"disableNativeEvents":true,"DISABLENATIVEEVENTS":false`, code: -32602},
+				{name: "alias-first", fields: `,"DISABLENATIVEEVENTS":false,"disableNativeEvents":true`, code: -32602},
+				{name: "duplicate", fields: `,"disableNativeEvents":true,"disableNativeEvents":false`, code: -32600},
+				{name: "escaped-duplicate", fields: `,"disableNativeEvents":true,"disableNativeEvent\u0073":false`, code: -32600},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					metadata := fmt.Sprintf(`"metadata":{"namespace":"demo","name":%q}`, tc.name)
+					params := fmt.Sprintf(`{"input":{%s,"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, metadata, tc.fields)
+					if method == "session.load" {
+						params = fmt.Sprintf(`{"input":{%s,"runtimeRef":"agent","cwd":"/work","sessionId":%q%s}}`, metadata, tc.name, tc.fields)
+					}
+					sendCall(t, conn, tc.name, method, params)
+					response := readRPC(t, conn)
+					if tc.code != 0 {
+						id := fmt.Sprintf("%q", tc.name)
+						if tc.code == -32600 {
+							id = "null"
+						}
+						requireRPCError(t, response, tc.code, id, "")
+						return
+					}
+					require.Nil(t, response.Error)
+					if method == "session.load" {
+						var accepted resource.SessionLoadAccepted
+						require.NoError(t, json.Unmarshal(response.Result, &accepted))
+						require.NotEmpty(t, accepted.LoadID)
+						require.Equal(t, tc.disabled, accepted.Session.Spec.DisableNativeEvents)
+						return
+					}
+					var created resource.SessionCreated
+					require.NoError(t, json.Unmarshal(response.Result, &created))
+					require.Equal(t, tc.disabled, created.Spec.DisableNativeEvents)
+				})
+			}
 		})
 	}
 }

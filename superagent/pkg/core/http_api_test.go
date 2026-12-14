@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -11,10 +12,51 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/go-chi/chi/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
+
+func TestSessionChatOpenAPISchemas(t *testing.T) {
+	api := OpenAPI()
+	registry := api.Components.Schemas
+	history := api.Paths[sessionBindingPath+"/chat/history"].Get.Responses["200"].Content["application/json"].Schema
+	live := api.Paths[sessionBindingPath+"/chat/live"].Get.Responses["200"].Content["application/x-ndjson"].Schema.Extensions["x-frame-schema"].(*huma.Schema)
+	const envelope = `"eventId":"1a67c676-d7c2-4589-90ef-acfd6e26d386","namespace":"demo","sessionName":"review","sessionId":"session","time":"2026-12-14T08:00:00Z"`
+	const message = envelope + `,"type":"agent.message","itemId":"message","payload":{"content":[{"type":"text","text":"hello"}]}`
+	const replay = `,"replay":{"loadId":"load","nativeRecordId":"record","nativeParentId":"parent"}`
+	const native = `,"native":{"agentType":"codex","raw":{"id":1}}`
+	const nativeOnly = envelope + `,"type":"session.native_event","payload":{"reason":"consumed"}`
+	const chunk = envelope + `,"type":"agent.message_chunk","itemId":"message","payload":{}`
+	for _, tc := range []struct {
+		name   string
+		schema *huma.Schema
+		body   string
+		valid  bool
+	}{
+		{"empty history", history, `{"events":[],"syncedEventId":null}`, true},
+		{"history message", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, message), true},
+		{"history replay source", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, replay), true},
+		{"history live native field", history, fmt.Sprintf(`{"events":[{%s%s}],"syncedEventId":null}`, message, native), false},
+		{"history standalone native event", history, fmt.Sprintf(`{"events":[{%s,"itemId":"message"}],"syncedEventId":null}`, nativeOnly), false},
+		{"history message chunk", history, fmt.Sprintf(`{"events":[{%s}],"syncedEventId":null}`, chunk), false},
+		{"live native message", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, message, native), true},
+		{"live standalone native event", live, fmt.Sprintf(`{"kind":"event","event":{%s%s}}`, nativeOnly, native), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var value any
+			require.NoError(t, json.Unmarshal([]byte(tc.body), &value))
+			result := &huma.ValidateResult{}
+			huma.Validate(registry, tc.schema, huma.NewPathBuffer(nil, 0), huma.ModeReadFromServer, value, result)
+			if tc.valid {
+				require.Empty(t, result.Errors)
+			} else {
+				require.NotEmpty(t, result.Errors)
+			}
+		})
+	}
+}
 
 func TestMCPHTTPRouteContract(t *testing.T) {
 	api := new(Server).newHTTPAPI()
