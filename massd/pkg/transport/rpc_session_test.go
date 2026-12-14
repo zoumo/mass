@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -216,7 +217,7 @@ func closeSignal(ch chan struct{}) {
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create-input", "session.create", `{
@@ -363,7 +364,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "legacy-empty", "session.history", `{"session":{"sessionId":"history"}}`)
@@ -443,7 +444,7 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "resume", "session.resume", `{"session":{"sessionId":"detached"}}`)
 	response := readRPC(t, conn)
@@ -468,7 +469,7 @@ func TestRPCSessionClosePrecondition(t *testing.T) {
 	require.NoError(t, err)
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "stale-close", "session.close", fmt.Sprintf(`{
@@ -496,7 +497,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 	requireRPCError(t, readRPC(t, beforeInit), -32001, `"before"`, "not_initialized")
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	for _, test := range []struct {
@@ -607,7 +608,7 @@ func TestRPCSlowSessionCallDoesNotBlockReadLoop(t *testing.T) {
 	t.Cleanup(httpServer.Close)
 
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
@@ -639,7 +640,7 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 	t.Cleanup(httpServer.Close)
 
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
@@ -679,7 +680,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	_, err := fixture.svc.StartRuntime(t.Context(), "agent")
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "load", "session.load", `{

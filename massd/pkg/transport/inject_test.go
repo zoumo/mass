@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -48,7 +49,7 @@ func TestRPCInjectEvidenceAndError(t *testing.T) {
 			server := httptest.NewServer(endpoint)
 			t.Cleanup(func() { endpoint.Shutdown(); server.Close() })
 			conn := dialRPC(t, server, nil)
-			sendText(t, conn, initializeMessage(`"init"`, "1"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 			require.Nil(t, readRPC(t, conn).Error)
 			sendCall(t, conn, "inject", "session.inject", `{"session":{"sessionId":"native"},"input":{"content":[{"type":"text","text":"context"}]}}`)
 			response := readRPC(t, conn)
@@ -80,7 +81,7 @@ func TestRPCInjectRejectsMalformedInput(t *testing.T) {
 	server := httptest.NewServer(endpoint)
 	t.Cleanup(func() { endpoint.Shutdown(); server.Close() })
 	conn := dialRPC(t, server, nil)
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	for i, params := range []string{
 		`{}`, `{"session":null,"input":{}}`,

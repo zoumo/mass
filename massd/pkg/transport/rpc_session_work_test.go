@@ -18,6 +18,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -254,7 +255,7 @@ func newSessionWorkRPCFixture(t *testing.T) *sessionWorkRPCFixture {
 func sessionWorkRPCConn(t *testing.T, fixture *sessionWorkRPCFixture) *websocket.Conn {
 	t.Helper()
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	return conn
 }

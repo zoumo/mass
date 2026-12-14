@@ -58,13 +58,16 @@ func Parse(data []byte, role Role) (Message, *ProfileError) {
 	if !utf8.Valid(data) {
 		return Message{}, &ProfileError{Code: -32700, Message: "Parse error"}
 	}
-	if err := validateJSON(data, nil); err != nil && !validOpaqueNativeNotification(data, role, err) {
-		code := int64(-32700)
-		message := "Parse error"
-		if errors.Is(err, errDuplicateKey) {
-			code, message = -32600, "Invalid Request"
+	opaqueNative := false
+	if err := validateJSON(data); err != nil {
+		duplicate := errors.Is(err, errDuplicateKey)
+		opaqueNative = duplicate && role == RoleClient && validOpaqueNativeNotification(data)
+		if !opaqueNative {
+			if duplicate {
+				return Message{}, &ProfileError{Code: -32600, Message: "Invalid Request"}
+			}
+			return Message{}, &ProfileError{Code: -32700, Message: "Parse error"}
 		}
-		return Message{}, &ProfileError{Code: code, Message: message}
 	}
 
 	var object map[string]json.RawMessage
@@ -93,7 +96,19 @@ func Parse(data []byte, role Role) (Message, *ProfileError) {
 	if profileErr != nil {
 		return Message{}, profileErr
 	}
-	if !validJSONStringEscapes(data) {
+	if !opaqueNative && !validJSONStringEscapes(data) {
+		if role == RoleClient && message.Kind == Notification && message.Method == "session.event" &&
+			validOpaqueNativeNotification(data) {
+			return message, nil
+		}
+		if !validJSONStringEscapes(message.Params) {
+			return Message{}, &ProfileError{
+				Code:     -32602,
+				Message:  "Invalid params",
+				ID:       message.ID,
+				Suppress: message.Kind == Notification,
+			}
+		}
 		if message.Kind == Response {
 			return Message{}, &ProfileError{
 				Code:     -32600,
@@ -147,9 +162,6 @@ func parseRequest(object map[string]json.RawMessage, role Role) (Message, *Profi
 	if len(params) > 0 {
 		trimmed := bytes.TrimSpace(params)
 		if len(trimmed) == 0 || trimmed[0] != '{' {
-			return Message{}, &ProfileError{Code: -32602, Message: "Invalid params", ID: id, Suppress: notification}
-		}
-		if !validJSONStringEscapes(trimmed) {
 			return Message{}, &ProfileError{Code: -32602, Message: "Invalid params", ID: id, Suppress: notification}
 		}
 	}
@@ -331,23 +343,33 @@ func DecodeStrict(data []byte, out any) error {
 
 var errDuplicateKey = errors.New("duplicate object key")
 
-// Native raw is observed provider data. Duplicate keys inside it must not
-// invalidate the containing Session notification or any following events.
-func validOpaqueNativeNotification(data []byte, role Role, cause error) bool {
-	if role != RoleClient || !errors.Is(cause, errDuplicateKey) {
+// Only server session.event notifications may carry opaque provider JSON.
+// Validate syntax throughout, and check duplicates and Unicode outside raw.
+func validOpaqueNativeNotification(data []byte) bool {
+	var envelope map[string]json.RawMessage
+	if json.Unmarshal(data, &envelope) != nil || len(envelope) != 3 ||
+		decodeString(envelope["jsonrpc"]) != EnvelopeVersion || decodeString(envelope["method"]) != "session.event" {
 		return false
 	}
-	var header struct {
-		Method string `json:"method"`
-	}
-	return json.Unmarshal(data, &header) == nil && header.Method == "session.event" &&
-		validateJSON(data, []string{"params", "event", "native", "raw"}) == nil
-}
 
-func validateJSON(data []byte, opaquePath []string) error {
+	path := []string{"params", "event", "native", "raw"}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if err := scanValue(decoder, opaquePath); err != nil {
+	var raw jsonSpan
+	if scanValue(decoder, path, &raw) != nil || raw.end == 0 {
+		return false
+	}
+	return validJSONStringEscapes(data[:raw.start]) && validJSONStringEscapes(data[raw.end:])
+}
+
+type jsonSpan struct {
+	start, end int64
+}
+
+func validateJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
+	if err := scanValue(decoder, nil, nil); err != nil {
 		return err
 	}
 	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
@@ -356,7 +378,7 @@ func validateJSON(data []byte, opaquePath []string) error {
 	return nil
 }
 
-func scanValue(decoder *json.Decoder, opaquePath []string) error {
+func scanValue(decoder *json.Decoder, opaquePath []string, opaque *jsonSpan) error {
 	token, err := decoder.Token()
 	if err != nil {
 		return err
@@ -384,15 +406,20 @@ func scanValue(decoder *json.Decoder, opaquePath []string) error {
 			var nestedPath []string
 			if len(opaquePath) != 0 && opaquePath[0] == key {
 				if len(opaquePath) == 1 {
+					opaque.start = decoder.InputOffset()
 					var raw json.RawMessage
 					if err := decoder.Decode(&raw); err != nil {
 						return err
 					}
+					if raw[0] != '{' {
+						return errors.New("native raw is not a JSON object")
+					}
+					opaque.end = decoder.InputOffset()
 					continue
 				}
 				nestedPath = opaquePath[1:]
 			}
-			if err := scanValue(decoder, nestedPath); err != nil {
+			if err := scanValue(decoder, nestedPath, opaque); err != nil {
 				return err
 			}
 		}
@@ -400,7 +427,7 @@ func scanValue(decoder *json.Decoder, opaquePath []string) error {
 		return err
 	case '[':
 		for decoder.More() {
-			if err := scanValue(decoder, nil); err != nil {
+			if err := scanValue(decoder, nil, nil); err != nil {
 				return err
 			}
 		}

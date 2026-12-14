@@ -19,6 +19,7 @@ import (
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -210,7 +211,7 @@ func readSubscriptionFrameError(conn *websocket.Conn, timeout time.Duration) (rp
 func subscriptionRPCConn(t *testing.T, fixture *subscriptionRPCFixture) *websocket.Conn {
 	t.Helper()
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	return conn
 }
@@ -236,7 +237,7 @@ func blockedRPCConn(t *testing.T, fixture *subscriptionRPCFixture) *websocket.Co
 	}
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	return conn
 }

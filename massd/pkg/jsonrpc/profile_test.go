@@ -73,6 +73,51 @@ func TestParseDuplicateKeysInNativeNotification(t *testing.T) {
 	}
 }
 
+func TestNativeNotificationUnicodeScope(t *testing.T) {
+	const prefix = `{"jsonrpc":"2.0","method":"session.event","params":`
+	const native = `"native":{"raw":{"text":"\uD800"},"agentType":"codex"}`
+	const params = `{"event":{` + native + `}}`
+	valid := []byte(prefix + params + `}`)
+	message, err := Parse(valid, RoleClient)
+	require.Nil(t, err)
+	require.Equal(t, params, string(message.Params))
+
+	server := Stream{role: RoleServer}
+	encoded, writeErr := server.encodeMessage(json.RawMessage(valid))
+	require.NoError(t, writeErr)
+	require.Equal(t, valid, encoded)
+
+	tests := map[string]string{
+		"agent type":       prefix + `{"event":{"native":{"agentType":"\uD800","raw":{"text":"\uD800"}}}}}`,
+		"business payload": prefix + `{"event":{` + native + `,"payload":{"text":"\uD800"}}}}`,
+		"metadata key":     prefix + `{"event":{"_meta":{"\uDC00":true},` + native + `}}}`,
+		"subscription id":  prefix + `{"event":{` + native + `},"subscriptionId":"\uD800"}}`,
+		"request id":       `{"jsonrpc":"2.0","method":"session.event","id":"1","params":` + params + `}`,
+		"other method":     `{"jsonrpc":"2.0","method":"subscription.closed","params":` + params + `}`,
+		"response":         `{"jsonrpc":"2.0","id":"1","result":` + params + `}`,
+		"array raw":        prefix + `{"event":{"native":{"raw":["\uD800"],"agentType":"codex"}}}}`,
+	}
+	for name, data := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse([]byte(data), RoleClient)
+			require.NotNil(t, err)
+			_, writeErr := server.encodeMessage(json.RawMessage(data))
+			require.ErrorIs(t, writeErr, ErrLossyJSON)
+		})
+	}
+	_, err = Parse(valid, RoleServer)
+	require.NotNil(t, err)
+	require.Equal(t, int64(-32602), err.Code)
+	client := Stream{role: RoleClient}
+	_, writeErr = client.encodeMessage(json.RawMessage(valid))
+	require.ErrorIs(t, writeErr, ErrLossyJSON)
+
+	badSyntax := []byte(prefix + `{"event":{"native":{"raw":{"text":"\u000G"},"agentType":"codex"}}}}`)
+	_, err = Parse(badSyntax, RoleClient)
+	require.NotNil(t, err)
+	require.Equal(t, int64(-32700), err.Code)
+}
+
 func TestParseNotificationErrorsAreSuppressed(t *testing.T) {
 	_, err := Parse([]byte(`{"jsonrpc":"2.0","method":"initialize","params":[]}`), RoleServer)
 	require.NotNil(t, err)
@@ -231,7 +276,7 @@ func TestParsePreservesLosslessUnicodeAcrossMessage(t *testing.T) {
 func TestParseResponseProfile(t *testing.T) {
 	valid := []string{
 		`{"jsonrpc":"2.0","id":"a","result":null}`,
-		`{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"1"}}`,
+		`{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2"}}`,
 		`{"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"Invalid Request"}}`,
 	}
 	for _, data := range valid {

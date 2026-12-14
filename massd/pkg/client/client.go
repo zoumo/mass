@@ -163,9 +163,13 @@ func (c *Client) initializeConnection(
 		_ = conn.Close()
 		return fmt.Errorf("invalid initialize result: %w", err)
 	}
-	if result.ProtocolVersion != rpcwire.Version || result.ServerInfo.Name == "" || result.ServerInfo.Version == "" {
+	if result.ProtocolVersion == "" || result.ServerInfo.Name == "" || result.ServerInfo.Version == "" {
 		_ = conn.Close()
 		return errors.New("invalid initialize result")
+	}
+	if result.ProtocolVersion != rpcwire.Version {
+		_ = conn.Close()
+		return fmt.Errorf("unsupported MASS protocol version %q (expected %q)", result.ProtocolVersion, rpcwire.Version)
 	}
 	if owned {
 		c.mu.Lock()

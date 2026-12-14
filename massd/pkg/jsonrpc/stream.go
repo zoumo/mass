@@ -132,7 +132,7 @@ func (s *Stream) WriteObject(object any) error {
 		}
 		return <-done
 	}
-	data, err := encodeMessage(object)
+	data, err := s.encodeMessage(object)
 	if err != nil {
 		return err
 	}
@@ -148,7 +148,7 @@ func (s *Stream) WriteResponseAsync(object any, done func(error)) error {
 	if s.writes == nil {
 		return errors.New("asynchronous writes require a server stream")
 	}
-	data, err := encodeMessage(object)
+	data, err := s.encodeMessage(object)
 	if err != nil {
 		return err
 	}
@@ -168,15 +168,17 @@ func (s *Stream) WriteResponseAsync(object any, done func(error)) error {
 	}
 }
 
-func encodeMessage(object any) ([]byte, error) {
-	if err := ValidateLossless(object); err != nil {
+func (s *Stream) encodeMessage(object any) ([]byte, error) {
+	// Marshaling preserves raw escapes, so check their location in the encoded message.
+	if err := checkLossless(object, s.role != RoleServer); err != nil {
 		return nil, err
 	}
 	data, err := json.Marshal(object)
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.Valid(data) || !validJSONStringEscapes(data) {
+	if !utf8.Valid(data) || (!validJSONStringEscapes(data) &&
+		!(s.role == RoleServer && validOpaqueNativeNotification(data))) {
 		return nil, ErrLossyJSON
 	}
 	return data, nil

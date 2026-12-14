@@ -2,8 +2,8 @@ import "../modules/service/main.tsp";
 
 namespace MASS.Design.RPC;
 
-/** MASS 方法集版本；与信封中的 JSON-RPC 2.0 分开表达。 */
-alias ProtocolVersion = "1";
+/** MASS 应用协议版本；与信封中的 JSON-RPC 2.0 分开表达。 */
+alias ProtocolVersion = "2";
 
 @minValue(0)
 @maxValue(9007199254740991)
@@ -123,6 +123,7 @@ interface Methods {
 
 /** 服务端通知无 ID；没有要求客户端回执的反向业务请求。 */
 interface Notifications {
+  /** event.native.raw 保留 SDK 允许的原生 JSON，包括重复键与转义的孤立 UTF-16 代理项。 */
   `session.event`(subscriptionId: string, event: SessionEvent): void;
   `subscription.closed`(
     subscriptionId: string,

@@ -2,6 +2,7 @@
 
 ## 2026-12-14
 
+- **v0.3.33** [JSON-RPC 应用协议](bindings/jsonrpc.md#初始化与版本)升级到 v2。仅服务端 `session.event` 的 `native.raw` 保留 SDK 原文中的重复键和转义的孤立 UTF-16 代理项。两端在初始化时拒绝旧版本。
 - **v0.3.32** [Session 事件](modules/runtime/events.md)采用 SDK 的实时原文字段与 `session.native_event`。新增持久化的 [`disableNativeEvents`](modules/runtime/session-config.md#实时原文开关)。历史仅保存业务事实和加载证据。
 
 - **v0.3.31** [RuntimeSession](modules/runtime/runtime-core.tsp)提供 SDK 当前状态快照。[会话事件](modules/runtime/events.md#状态投影)透传前台和后台工作。[会话空闲回收](modules/service/session.md#session-空闲自动-close)读取当前附着，等待前台空闲且后台清单为空。按序处理非空闲通知以撤销此前期限，即使 SDK 已重新空闲。

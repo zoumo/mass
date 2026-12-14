@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/transport"
@@ -56,7 +57,7 @@ func newLiveConfigRPCFixture(t *testing.T) (*liveConfigAPI, *httptest.Server) {
 func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	api, server := newLiveConfigRPCFixture(t)
 	conn := dialRPC(t, server, nil)
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	cases := []struct {
@@ -94,7 +95,7 @@ func TestLiveSessionConfigurationRPCValidation(t *testing.T) {
 	}
 
 	invalidUTF8 := dialRPC(t, server, nil)
-	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, "1"))
+	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, invalidUTF8).Error)
 	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session.setConfig","params":{"session":{"sessionId":"native"},"change":{"id":"model","value":"`+string([]byte{0xff})+`"}}}`)
 	_, _, err := invalidUTF8.ReadMessage()
@@ -111,7 +112,7 @@ func TestLiveSessionConfigurationRPCWireReceipt(t *testing.T) {
 		`{"namespace":"one","name":"name"}`,
 	} {
 		conn := dialRPC(t, server, nil)
-		sendText(t, conn, initializeMessage(`"init"`, "1"))
+		sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 		require.Nil(t, readRPC(t, conn).Error)
 		sendCall(t, conn, "set", "session.setConfig", fmt.Sprintf(`{
 			"session":%s,
@@ -144,7 +145,7 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 	api, server := newLiveConfigRPCFixture(t)
 	api.err = &runtime.OperationError{Code: "outcome_unknown", Reason: "native_outcome_unknown", Message: "do not resend"}
 	conn := dialRPC(t, server, nil)
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "set", "session.setConfig", `{
 		"session":{"sessionId":"native"},
@@ -167,7 +168,7 @@ func TestLiveSessionConfigurationRPCErrorReceipt(t *testing.T) {
 func TestRemovedSessionMetadataMethodsAreMethodNotFound(t *testing.T) {
 	_, server := newLiveConfigRPCFixture(t)
 	conn := dialRPC(t, server, nil)
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	for i, method := range []string{"session.patchAnnotations", "session.update"} {
 		sendCall(t, conn, fmt.Sprintf("removed-%d", i), method, `{"session":{"sessionId":"native"},"annotations":{"note":"x"}}`)
