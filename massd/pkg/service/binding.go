@@ -138,13 +138,12 @@ func (run *runBinding) retained() *retainedDelivery {
 	return nil
 }
 
-func (binding *sessionBinding) pauseLocked(entry delivery, owner *lane, op *opening) <-chan struct{} {
-	routed := make(chan struct{})
-	binding.blocked = &retainedDelivery{entry: entry, owner: owner, opening: op, routed: routed, binding: binding}
+func (binding *sessionBinding) pauseLocked(entry delivery, owner *lane, op *opening) *retainedDelivery {
+	binding.blocked = &retainedDelivery{entry: entry, owner: owner, opening: op, routed: make(chan struct{}), binding: binding}
 	if op != nil && op.cancelClose != nil {
 		op.cancelClose()
 	}
-	return routed
+	return binding.blocked
 }
 
 func (retained *retainedDelivery) resumeLocked() {

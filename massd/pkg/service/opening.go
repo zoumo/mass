@@ -316,6 +316,9 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 			}
 			if err != nil {
 				s.mu.Lock()
+				if entry.business {
+					l.queuedBusiness--
+				}
 				end := len(batch)
 				if retained != nil {
 					end-- // The paused fact is still held by op.binding.blocked.
