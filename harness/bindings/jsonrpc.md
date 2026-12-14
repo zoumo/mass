@@ -11,8 +11,8 @@ sources:
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-13T05:37:35+08:00"
+  by: "codex"
+  at: "2026-12-14T16:32:02+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -29,24 +29,25 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 ## 基础规则
 
-采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。以下的 MASS 方法集版本 `"1"` 不是 JSON-RPC 1.0。MASS 首版定义受限的应用 profile：
+采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"2"`。消息遵循以下应用规则。
 
 - 每条传输消息只承载一个 JSON 对象，不支持 batch；数组整体返回 Invalid Request，不执行其中任何元素。
 - 客户端业务调用必须带 `id`；接受字符串或 0 至 9007199254740991 的整数，拒绝 null、负数和小数。SDK 生成不重复的非空字符串 ID。同一连接内调用者不复用 ID；服务端发现同一在途 ID 被重复提交时关闭该连接，避免关联歧义。ID 不是幂等键。
 - `params` 为对象；零参数方法允许省略或 `{}`，不接受位置数组或 `null`。
 - 成功在 `result` 内直接放业务值；无返回值使用 `null`。失败只带 `error`，不把 OperationError 放进成功结果。
 - 字段使用 camelCase。日期、内容块、开放值、缺失与 null 的语义沿用业务类型。
-- 拒绝重复 JSON 键、非法 UTF-8、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
+- 拒绝重复 JSON 键、非法 UTF-8、转义的孤立 UTF-16 代理项、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
+- 服务端发送 `session.event` 前可归一化原生 JSON 对象中的重复键和孤立 UTF-16 代理项。业务事件附带的原文与独立原生事件均保留未知字段、显式 null、数组顺序、大整数精度和有效 Unicode，不保证对象成员顺序或转义拼写。每次收到的原生事件都按序交付，归一化不得丢弃事件或中断订阅。整条通知遵守同一套校验规则。
 - 不静默字符串化语言对象、丢字段或损失大整数精度。没有无损 JSON 表示时明确失败。
-- v1 不接受客户端通知作为业务命令。结构合法但没有 ID 的通知不执行、不回复，只记录脱敏诊断；不能因它没有响应而让副作用悄悄发生。
-- 服务端仅发响应和已定义的通知；v1 没有服务端发起、要求客户端回复的业务请求。
+- 不接受客户端通知作为业务命令。结构合法但没有 ID 的通知不执行、不回复，只记录脱敏诊断；不能因它没有响应而让副作用悄悄发生。
+- 服务端仅发响应和已定义的通知。
 - 畸形信封使用标准协议错误。正常运行中，合法但未知的方法返回 Method not found，不映射为业务 unsupported。
 
 本页基于 JSON-RPC 2.0，明确采用单消息、命名参数和上述 ID 范围的应用约束；不宣称 batch、null/负数/小数 ID 或任意 JSON-RPC 客户端的完整兼容。客户端业务方法必须请求回执，通知形式不接纳业务副作用；服务端事件使用标准 notification。Go 调用与错误处理见 [Go JSON-RPC 绑定](go-jsonrpc.md)。[^jsonrpc]
 
 ## 初始化与版本
 
-每条新连接首先调用 `initialize`，只用一次请求/响应，不另加 initialized 通知或协议 Session 资源。`protocolVersion` 专指 MASS 方法集版本；JSON-RPC 版本固定由顶层 `jsonrpc` 表达，两者分别校验。
+每条新连接首先调用 `initialize`，只用一次请求/响应，不另加 initialized 通知或协议 Session 资源。`protocolVersion` 专指 MASS 应用协议版本；JSON-RPC 版本固定由顶层 `jsonrpc` 表达，两者分别校验。
 
 ```json
 {
@@ -54,7 +55,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "1",
+    "protocolVersion": "2",
     "clientInfo": {"name": "massctl", "version": "example"}
   }
 }
@@ -65,18 +66,18 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "jsonrpc": "2.0",
   "id": "1",
   "result": {
-    "protocolVersion": "1",
+    "protocolVersion": "2",
     "serverInfo": {"name": "mass", "version": "example"}
   }
 }
 ```
 
 - `protocolVersion` 必填；clientInfo 可选，提供时 name/version 必填。serverInfo 必填。
-- v1 只接受精确版本 `"1"`。不支持时返回协议错误后关闭；客户端不得静默换协议重发业务请求。
+- 两端只接受精确版本 `"2"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v1 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- v2 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
 - Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session.load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 
@@ -127,6 +128,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 
 `runtime.create`、`session.create` 和 `session.load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session.setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
+
+`session.create` 的 `input.spec.disableNativeEvents` 和 `session.load` 的 `input.disableNativeEvents` 均可省略。提供时须使用该字段名和布尔值。其他大小写写法（包括与正名同时出现）和 `null` 返回 `-32602`。重复 JSON 键按[基础规则](#基础规则)返回 `-32600`。
 
 `session.resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 

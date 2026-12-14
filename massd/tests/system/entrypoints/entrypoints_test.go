@@ -286,7 +286,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
 		seen = append(seen, e)
 		if e.Persistent() {
-			persistent = append(persistent, e)
+			persistent = append(persistent, e.WithoutNative())
 		}
 		switch p := e.Payload().(type) {
 		case events.InteractionRequested:

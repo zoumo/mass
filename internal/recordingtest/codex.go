@@ -606,7 +606,7 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			h.diagnostic.report.Boundaries["mass_relay_subscription"] = "observed"
 		}
 		if event.Persistent() {
-			persistent = append(persistent, event)
+			persistent = append(persistent, event.WithoutNative())
 		}
 		if request, ok := event.Payload().(events.InteractionRequested); ok {
 			require.True(t, c.expectPermission, "unexpected interaction")
@@ -911,6 +911,15 @@ func (h *harness) replay(material string, expected facts, c flowCase) string {
 		actual.StreamKinds = nil
 	} else if len(expected.StreamKinds) == 0 {
 		actual.StreamKinds = nil
+	} else {
+		// The recorded index captures the protocol at recording time. Compare
+		// the ordered business stream across SDK versions.
+		expected.StreamKinds = slices.DeleteFunc(slices.Clone(expected.StreamKinds), func(kind string) bool {
+			return kind == "session.unsupported_native_event"
+		})
+		actual.StreamKinds = slices.DeleteFunc(actual.StreamKinds, func(kind string) bool {
+			return kind == string(agent.EventSessionNativeEvent)
+		})
 	}
 	expectedForCompare := expected
 	if expected.Permission != nil {

@@ -14,6 +14,7 @@ import (
 )
 
 type EventBase struct {
+	Native      *agent.NativeEvent  `json:"native,omitempty"`
 	Replay      *ReplaySource       `json:"replay,omitempty"`
 	EventID     string              `json:"eventId"`
 	Namespace   string              `json:"namespace"`
@@ -31,7 +32,7 @@ type ReplaySource struct {
 	NativeParentID string `json:"nativeParentId,omitempty"`
 }
 
-type UnsupportedNativeEvent = agent.UnsupportedNativeEventPayload
+type NativeEventPayload = agent.NativeEventPayload
 
 // Payload is the SDK content or live notification carried by a public event.
 type Payload = agent.Payload
@@ -86,10 +87,14 @@ func (e SessionEvent) Validate() error {
 	if e.Replay != nil && e.Work != nil {
 		return errors.New("replay cannot carry live work evidence")
 	}
-	if e.Replay != nil && e.Type() == string(agent.EventSessionUnsupportedNativeEvent) {
-		return errors.New("unsupported native events are live only")
+	if e.Replay != nil && e.Native != nil {
+		return errors.New("replay cannot carry live native evidence")
 	}
-	return (agent.Event{
+	return e.sdkEvent().Validate()
+}
+
+func (e SessionEvent) sdkEvent() agent.Event {
+	return agent.Event{
 		EventID:   e.EventID,
 		SessionID: e.SessionID,
 		Time:      e.Time,
@@ -97,22 +102,15 @@ func (e SessionEvent) Validate() error {
 		Work:      e.Work,
 		Payload:   e.payload,
 		Meta:      e.Meta,
-	}).Validate()
+		Native:    e.Native,
+	}
 }
 
 func (e SessionEvent) MarshalJSON() ([]byte, error) {
 	if err := e.Validate(); err != nil {
 		return nil, err
 	}
-	encoded, err := json.Marshal(agent.Event{
-		EventID:   e.EventID,
-		SessionID: e.SessionID,
-		Time:      e.Time,
-		ItemID:    e.ItemID,
-		Work:      e.Work,
-		Payload:   e.payload,
-		Meta:      e.Meta,
-	})
+	encoded, err := json.Marshal(e.sdkEvent())
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +118,11 @@ func (e SessionEvent) MarshalJSON() ([]byte, error) {
 	if err := json.Unmarshal(encoded, &object); err != nil {
 		return nil, err
 	}
-	baseJSON, err := json.Marshal(e.EventBase)
+	baseJSON, err := json.Marshal(struct {
+		Namespace   string        `json:"namespace"`
+		SessionName string        `json:"sessionName"`
+		Replay      *ReplaySource `json:"replay,omitempty"`
+	}{e.Namespace, e.SessionName, e.Replay})
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +142,7 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 		EventBase
 		Type    string          `json:"type"`
 		Payload json.RawMessage `json:"payload"`
+		Native  json.RawMessage `json:"native"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -158,6 +161,7 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 		Type      agent.EventType `json:"type"`
 		Payload   json.RawMessage `json:"payload"`
 		Meta      map[string]any  `json:"_meta"`
+		Native    json.RawMessage `json:"native,omitempty"`
 	}{
 		EventID:   raw.EventID,
 		SessionID: raw.SessionID,
@@ -166,6 +170,7 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 		Type:      agent.EventType(raw.Type),
 		Payload:   raw.Payload,
 		Meta:      raw.Meta,
+		Native:    raw.Native,
 	})
 	if err != nil {
 		return err
@@ -174,12 +179,20 @@ func (e *SessionEvent) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(liveJSON, &live); err != nil {
 		return err
 	}
+	raw.EventBase.Native = live.Native
 	event := SessionEvent{EventBase: raw.EventBase, payload: live.Payload}
 	if err := event.Validate(); err != nil {
 		return err
 	}
 	*e = event
 	return nil
+}
+
+// WithoutNative returns a value copy for history and its byte budgets.
+// The live delivery retains its original envelope.
+func (e SessionEvent) WithoutNative() SessionEvent {
+	e.Native = nil
+	return e
 }
 
 // Clone detaches slices/maps without changing the source association.
@@ -207,7 +220,7 @@ func ValidType(kind string) bool {
 		agent.EventAgentToolCallChunk,
 		agent.EventSessionStateUpdate,
 		agent.EventSessionError,
-		agent.EventSessionUnsupportedNativeEvent,
+		agent.EventSessionNativeEvent,
 		agent.EventSessionInfoUpdate,
 		agent.EventSessionConfigOptionUpdate,
 		agent.EventSessionCommandsUpdate,

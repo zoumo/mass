@@ -8,6 +8,7 @@ export type SessionEvent = {
   itemId?: string
   work?: { id?: string; child?: boolean }
   replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
+  native?: { agentType: string; raw: Record<string, unknown> }
   payload: Record<string, unknown>
 }
 
@@ -46,7 +47,7 @@ export const eventLabels: Record<string, string> = {
   'agent.tool_result': '工具结果',
   'session.state_update': '工作状态',
   'session.error': 'Session 错误',
-  'session.unsupported_native_event': '未映射的原生事件',
+  'session.native_event': '原生事件',
   'session.info_update': 'Session 信息',
   'session.config_option_update': '配置快照',
   'session.available_commands_update': '可用命令',
@@ -78,6 +79,40 @@ export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
     rows.set(recordKey(event), event)
   }
   return [...rows.values()]
+}
+
+export function streamEvents(history: SessionEvent[], live: SessionEvent[]) {
+  const historyVersions = new Map(history.map(event => [recordKey(event), event.eventId]))
+  const deliveries = new Map<string, SessionEvent>()
+  for (const event of live) {
+    // Keep the selected version of an ordinary business item, plus every
+    // delivery that carries live-only native details.
+    const version = historyVersions.get(recordKey(event))
+    if (!event.native && version !== undefined && version !== event.eventId) continue
+    deliveries.set(event.eventId, event)
+  }
+  const overlap = history.findIndex(event => deliveries.has(event.eventId))
+  if (overlap < 0) return [...history, ...deliveries.values()]
+
+  // Earlier history precedes the live stream. Within the overlap, shared
+  // IDs anchor history-only rows while the live stream supplies each event
+  // and its position, including native details that history cannot provide.
+  const merged = history.slice(0, overlap)
+  const beforeDelivery = new Map<string, SessionEvent[]>()
+  let historical: SessionEvent[] = []
+  for (const event of history.slice(overlap + 1)) {
+    if (deliveries.has(event.eventId)) {
+      beforeDelivery.set(event.eventId, historical)
+      historical = []
+    } else {
+      historical.push(event)
+    }
+  }
+  for (const [id, event] of deliveries) {
+    for (const row of beforeDelivery.get(id) ?? []) merged.push(row)
+    merged.push(event)
+  }
+  return [...merged, ...historical]
 }
 
 function liveCorrelations() {
@@ -308,10 +343,11 @@ const rawJSON = (JSON as typeof JSON & { rawJSON?: (source: string) => object })
 
 function readFrame(data: string): Frame {
   const frame = JSON.parse(data) as Frame
-  if (frame.kind === 'event' && frame.event.type === 'session.unsupported_native_event' && rawJSON) {
-    // Preserve numeric tokens across JSON.parse and the expanded JSON preview.
-    return JSON.parse(data, (_key, value: unknown, context?: { source?: string }) =>
-      typeof value === 'number' && context?.source ? rawJSON(context.source) : value)
+  if (frame.kind === 'event' && frame.event.native) {
+    frame.event.native.raw = JSON.parse(data, (_key, value: unknown, context?: { source?: string }) =>
+      typeof value === 'number' && !Number.isSafeInteger(value) && context?.source
+        ? rawJSON?.(context.source) ?? context.source : value,
+    ).event.native.raw
   }
   return frame
 }

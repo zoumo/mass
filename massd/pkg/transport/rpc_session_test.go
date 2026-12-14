@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -213,10 +214,73 @@ func closeSignal(ch chan struct{}) {
 	}
 }
 
+func TestRPCSessionDisableNativeEvents(t *testing.T) {
+	for _, method := range []string{"session.create", "session.load"} {
+		t.Run(method, func(t *testing.T) {
+			fixture := newSessionRPCFixture(t, false)
+			if method == "session.load" {
+				_, err := fixture.svc.StartRuntime(t.Context(), "agent")
+				require.NoError(t, err)
+			}
+			conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+			sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+			require.Nil(t, readRPC(t, conn).Error)
+
+			for _, tc := range []struct {
+				name     string
+				fields   string
+				disabled bool
+				code     int64
+			}{
+				{name: "omitted"},
+				{name: "false", fields: `,"disableNativeEvents":false`},
+				{name: "true", fields: `,"disableNativeEvents":true`, disabled: true},
+				{name: "null", fields: `,"disableNativeEvents":null`, code: -32602},
+				{name: "string", fields: `,"disableNativeEvents":"true"`, code: -32602},
+				{name: "alias", fields: `,"DisableNativeEvents":true`, code: -32602},
+				{name: "alias-null", fields: `,"disablenativeevents":null`, code: -32602},
+				{name: "alias-conflict", fields: `,"disableNativeEvents":true,"DISABLENATIVEEVENTS":false`, code: -32602},
+				{name: "alias-first", fields: `,"DISABLENATIVEEVENTS":false,"disableNativeEvents":true`, code: -32602},
+				{name: "duplicate", fields: `,"disableNativeEvents":true,"disableNativeEvents":false`, code: -32600},
+				{name: "escaped-duplicate", fields: `,"disableNativeEvents":true,"disableNativeEvent\u0073":false`, code: -32600},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					metadata := fmt.Sprintf(`"metadata":{"namespace":"demo","name":%q}`, tc.name)
+					params := fmt.Sprintf(`{"input":{%s,"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, metadata, tc.fields)
+					if method == "session.load" {
+						params = fmt.Sprintf(`{"input":{%s,"runtimeRef":"agent","cwd":"/work","sessionId":%q%s}}`, metadata, tc.name, tc.fields)
+					}
+					sendCall(t, conn, tc.name, method, params)
+					response := readRPC(t, conn)
+					if tc.code != 0 {
+						id := fmt.Sprintf("%q", tc.name)
+						if tc.code == -32600 {
+							id = "null"
+						}
+						requireRPCError(t, response, tc.code, id, "")
+						return
+					}
+					require.Nil(t, response.Error)
+					if method == "session.load" {
+						var accepted resource.SessionLoadAccepted
+						require.NoError(t, json.Unmarshal(response.Result, &accepted))
+						require.NotEmpty(t, accepted.LoadID)
+						require.Equal(t, tc.disabled, accepted.Session.Spec.DisableNativeEvents)
+						return
+					}
+					var created resource.SessionCreated
+					require.NoError(t, json.Unmarshal(response.Result, &created))
+					require.Equal(t, tc.disabled, created.Spec.DisableNativeEvents)
+				})
+			}
+		})
+	}
+}
+
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create-input", "session.create", `{
@@ -363,7 +427,7 @@ func TestRPCSessionHistoryDirection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "legacy-empty", "session.history", `{"session":{"sessionId":"history"}}`)
@@ -443,7 +507,7 @@ func TestRPCSessionResumeBusinessErrorShape(t *testing.T) {
 	})
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	sendCall(t, conn, "resume", "session.resume", `{"session":{"sessionId":"detached"}}`)
 	response := readRPC(t, conn)
@@ -468,7 +532,7 @@ func TestRPCSessionClosePrecondition(t *testing.T) {
 	require.NoError(t, err)
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "stale-close", "session.close", fmt.Sprintf(`{
@@ -496,7 +560,7 @@ func TestRPCSessionInvalidParamsBusinessErrorsAndKnownMethods(t *testing.T) {
 	requireRPCError(t, readRPC(t, beforeInit), -32001, `"before"`, "not_initialized")
 
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	for _, test := range []struct {
@@ -607,7 +671,7 @@ func TestRPCSlowSessionCallDoesNotBlockReadLoop(t *testing.T) {
 	t.Cleanup(httpServer.Close)
 
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
@@ -639,7 +703,7 @@ func TestRPCDrainWaitsForAdmittedCall(t *testing.T) {
 	t.Cleanup(httpServer.Close)
 
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "slow", "session.create", `{"input":{"metadata":{"namespace":"demo","name":"slow"},"spec":{"runtimeRef":"agent","cwd":"/work"},"initialInput":{"content":[{"type":"text","text":"slow"}]}}}`)
@@ -679,7 +743,7 @@ func TestRPCSessionLoadReturnsAcceptanceWhileNativeLoadContinues(t *testing.T) {
 	_, err := fixture.svc.StartRuntime(t.Context(), "agent")
 	require.NoError(t, err)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "load", "session.load", `{

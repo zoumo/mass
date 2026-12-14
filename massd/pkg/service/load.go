@@ -58,7 +58,11 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	if err := resource.ValidateSessionID(input.SessionID); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
-	if err := validateSessionConfig(runtime.SessionSpec{Cwd: input.Cwd, Config: input.Config, Tools: input.Tools, MCPServers: input.MCPServers}); err != nil {
+	requested := runtime.SessionSpec{
+		Cwd: input.Cwd, Config: input.Config, Tools: input.Tools, MCPServers: input.MCPServers,
+		DisableNativeEvents: input.DisableNativeEvents,
+	}
+	if err := validateSessionConfig(requested); err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
 	s.mu.Lock()
@@ -69,12 +73,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	}
 	run.admission.RLock()
 	defer run.admission.RUnlock()
-	spec, err := s.resolveSessionSpec(run, runtime.SessionSpec{
-		Config:     input.Config,
-		Cwd:        input.Cwd,
-		Tools:      input.Tools,
-		MCPServers: input.MCPServers,
-	}, false)
+	spec, err := s.resolveSessionSpec(run, requested, false)
 	if err != nil {
 		return resource.SessionLoadAccepted{}, err
 	}
@@ -117,7 +116,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	}
 	load.status = resource.HistoryLoadStatus{LoadID: load.id, Phase: "accepted"}
 	initial := load.status
-	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: runtime.SessionSpec{Config: input.Config, Cwd: input.Cwd, Tools: input.Tools, MCPServers: input.MCPServers}}, Status: resource.SessionStatus{SessionID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
+	r := resource.Session{Metadata: m, Spec: resource.SessionSpec{RuntimeRef: input.RuntimeRef, SessionSpec: requested}, Status: resource.SessionStatus{SessionID: input.SessionID, State: "opening", RuntimeGeneration: run.generation, HistoryLoad: &initial}}
 	r, err = s.meta.CreateSession(r)
 	if err != nil {
 		// A lost write acknowledgement is not permission to repeat acceptance.
@@ -135,7 +134,7 @@ func (s *Service) LoadSession(ctx context.Context, input resource.SessionLoad) (
 	owner, cancel := context.WithCancel(loadCtx)
 	load.cancel = cancel
 	binding := &sessionBinding{Session: run.core.NewSession(address), readerDone: make(chan struct{})}
-	l := &lane{binding: binding, session: r, load: load, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+	l := &lane{binding: binding, session: r, load: load, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 	s.mu.Lock()
 	run.lanes[input.SessionID] = l
 	delete(run.pending, key)

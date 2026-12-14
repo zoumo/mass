@@ -12,10 +12,10 @@ const address: SessionEventAddress = #{
   address: address,
   replayAddress: #{
     ...address,
-    replay: #{ loadId: "load-1", nativeRecordId: "user_1" },
+    replay: #{ loadId: "load-1", nativeRecordId: "msg_1" },
   },
 })
 model SessionEventExamples {
   address: SessionEventAddress;
-  replayAddress: SessionEventAddress;
+  replayAddress: HistoryEventAddress;
 }

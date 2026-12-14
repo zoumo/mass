@@ -198,7 +198,7 @@ func TestExitedSessionRetainsHistoryFailureUntilExplicitClose(t *testing.T) {
 		ItemID: uuid.NewString(), Time: time.Now().UTC(),
 	}, events.AgentMessage{MessageID: "accepted", Content: []events.ContentBlock{events.Text("already accepted")}}, native.Source)
 	require.NoError(t, err)
-	lane.queue <- delivery{item: events.StreamItem{Event: fact}}
+	lane.queue.push(delivery{item: events.StreamItem{Event: fact}})
 	t.Cleanup(func() {
 		fault.Store(false)
 		svc.mu.Lock()

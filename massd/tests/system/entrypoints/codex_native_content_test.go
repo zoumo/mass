@@ -39,8 +39,9 @@ settled:
 	s.Require().NotEmpty(user.EventID)
 	codexMeta, ok := user.Meta["codex"].(map[string]any)
 	s.Require().True(ok)
-	native, err := json.Marshal(codexMeta["raw"])
-	s.Require().NoError(err)
+	s.NotContains(codexMeta, "raw")
+	s.Require().NotNil(user.Native)
+	native := user.Native.Raw
 	s.Contains(string(native), `"text_elements":[{"byteRange":{"end":5,"start":0},"placeholder":"hello"}]`)
 	s.Contains(string(native), `"futureNative":{"big":9007199254740993,"nullable":null}`)
 	history := s.historyAt(ref, answerID)
@@ -49,7 +50,8 @@ settled:
 		if e.EventID == user.EventID {
 			found = true
 			s.Equal(user.Payload(), e.Payload())
-			s.Equal(user.Meta, e.Meta, "native provenance must survive persistence and public history")
+			s.Equal(user.Meta, e.Meta)
+			s.Nil(e.Native)
 		}
 	}
 	s.True(found, "live user fact must be available to late history readers")

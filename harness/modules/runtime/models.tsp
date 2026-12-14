@@ -77,6 +77,9 @@ model RuntimeSessionSpec {
   systemPrompt?: string;
   additionalDirs?: string[];
 
+  /** 省略或 false 时透传全部 SDK 实时原文。true 时关闭，适用于本次附着。 */
+  disableNativeEvents?: boolean;
+
   /** Service 已完成 Runtime 默认值与 Session 显式值的字段级合并；SDK 决定省略字段的默认值。 */
   tools?: AgentSDK.ToolOptions;
 

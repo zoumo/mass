@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T02:20:00+08:00"
+  at: "2026-12-14T15:24:50+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -16,13 +16,13 @@ sources:
 
 ## 权威声明与范围
 
-SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，历史导入时附加来源，交互结算时产生对应的 SDK 类型事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
+SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。SDK 生成交互结算事件。MASS 在转发时附加应用寻址，历史导入时附加来源。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。该联合直接使用 SDK 的事件类型，在每个分支平铺原运行的 namespace、sessionName 及可选历史来源。[^direction]
+实时订阅使用 [SessionEvent](session-events.tsp)，包含 SDK 实时事件及显式加载的历史事实。历史页使用同一扁平信封的 [HistoryEvent](session-events.tsp)，仅含五类完整业务事实。顶层 `native` 仅用于实时事件，`replay` 仅用于显式加载的历史事实。[^direction]
 
 ## 职责归属
 
-Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
+Runtime 定义 SessionEvent。每个 Session 有一个 relay。对接收并转发的原生实时事件，relay 保留 `eventId`、`sessionId`、`time`、`itemId`、`work`、`type`、`payload`、`native` 和 `_meta`。它使用打开或恢复时绑定的 SessionAddress 补充 namespace、sessionName 和 MASS Source。`RuntimeSession.events()` 交付身份完整的事件；Service 从已有绑定核对归属，协调持久提交与发布。Runtime 无需读取资源目录。
 
 Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)与[输入回执](../../shared/models.tsp)的 `workId`。`submission` 仅标识提交。只有匹配的 `terminal` 才确认工作完成。子线程、缺少状态的事件和显式回放均不改变根工作。
 
@@ -32,7 +32,7 @@ Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/mai
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 
-URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受时，Runtime 保持交互待决。原生完成观察能关联到原流程时，Runtime 发布独立的 `session.interaction_closed`，使用新 UUID 和支持该结算的 SDK 观察时间。Runtime 在内部消费已用于结算的 SDK 未映射诊断、URL 接受回复的关闭通知，以及同一已完成交互随后到达的 SDK 关闭通知。原生 Session 确认释放时，仍待完成的流程用独立事件报告 `expired`。其余 SDK 事件按原样交付。详见 [交互结算合同](interactions.md#请求与结束)。
+URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联到原流程，生成 `session.interaction_closed`，分配该事件的 UUID 和时间，并按实时事件合同交付相关原文。原生 Session 确认释放时，SDK 为仍待完成的流程生成 `expired` 结算事件。MASS 转发结算事件时保留 SDK 分配的 UUID 和时间。详见 [交互结算合同](interactions.md#请求与结束)。
 
 ## Session 事件流
 
@@ -45,6 +45,8 @@ URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受�
 ### 背压与公平性
 
 每个会话独立限流、排队和排空。队列满时，保留原会话已经取出的事实并等待交接，或明确报告失败并保留责任。完整事实不能静默丢弃。预览可按有界策略丢弃。慢会话不得暂停其他对象的读取或关闭。外部订阅由 Broadcast 隔离。
+
+独立原生观察与业务事件共用按序交付的有界队列。独立原生观察占用队列容量，业务过载只计入业务事件和加载控制。队列已满时，若下一条是独立原生观察，或队列中的业务事件和加载控制尚未达到过载阈值，原绑定暂存这一条事件并暂停读取。队列腾位后先按原顺序交付该事件，再继续读取。此规则也适用于没有订阅者的会话。关闭会话时由原绑定继续排空。
 
 ### 生命周期
 
@@ -68,10 +70,12 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | --- | --- |
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
 | `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
-| `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的交互结算事件使用独立 UUID 和对应的观察时间。 |
+| `eventId`、`time` | 转发时沿用 SDK 分配的事件 UUID 与时间，包括交互结算事件。 |
 | `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
-EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。所有其他类型只参与实时交付或内部结算，包括 `session.unsupported_native_event`。历史保存与发布时保留完整原始 payload 和条目身份，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
+EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。`session.native_event` 只参与实时交付，不改变工作状态、空闲截止时间或历史游标。完整事实带有 `native` 时，Service 在估算批次字节和追加前清除持久化副本中的该字段。实时订阅保留 SDK 原始顺序和每条原文。历史保留业务 payload、条目身份及显式加载的 Replay 证据，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)
+
+Chat 订阅按当前工作筛选可操作的交互。订阅开始时发送未结算交互的业务快照。实时交互经筛选后没有业务投影时，以 `session.native_event` 和 `consumed` 原因交付原文。
 
 relay 按序转发内容块和分块。MASS 使用有界交付队列，只有收到完整事实才写入历史。显示端可自行累积预览。工具身份、输出可用性、截断和诊断原始数据的解释见 [SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md)。
 

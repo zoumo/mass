@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -396,7 +397,7 @@ func (s *failureSuite) publishSlowSubscriberTurns(ref resource.SessionRef) []eve
 			event, err := nextSubscription(live, ctx)
 			s.Require().NoError(err)
 			if event.Persistent() {
-				facts = append(facts, event)
+				facts = append(facts, event.WithoutNative())
 			}
 			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
 				running = running || state.State == events.Running
@@ -749,7 +750,7 @@ func dialSubscriptionOverflow(t *testing.T, server *httptest.Server, ref resourc
 		"jsonrpc": "2.0",
 		"id":      "init",
 		"method":  "initialize",
-		"params":  map[string]string{"protocolVersion": "1"},
+		"params":  map[string]string{"protocolVersion": rpcwire.Version},
 	}))
 	readSubscriptionOverflowFrame(t, conn)
 	requireNoError(t, conn.WriteJSON(map[string]any{

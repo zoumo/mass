@@ -169,6 +169,9 @@ model SessionLoad {
   /** 保存为新目标的初始显式配置，直接传入同一原生恢复连接。 */
   config?: InitialSessionConfig;
 
+  /** 持久保存原文开关并用于本次及后续恢复。省略或 false 时开启。 */
+  disableNativeEvents?: boolean;
+
   metadata: ObjectMetadata;
   runtimeRef: string;
   cwd: string;

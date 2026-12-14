@@ -94,7 +94,7 @@ func (s *Server) prepareTicketWatch(ctx context.Context, b SessionBinding, a Att
 	defer cancel()
 	c, err := s.massClient()
 	if err == nil {
-		w.sub, err = c.Subscribe(setup, resource.SessionRef{SessionID: b.SessionID})
+		w.sub, err = c.SubscribeBusiness(setup, resource.SessionRef{SessionID: b.SessionID})
 		if err != nil {
 			_ = c.Close()
 		}

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/client"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 )
 
 func RPCEndpoint(serverURL string) string {
@@ -65,7 +66,7 @@ func CallRawRPCWithDialer(t *testing.T, dialer *websocket.Dialer, endpoint, toke
 	}
 	require.NoError(t, err)
 	defer conn.Close()
-	require.NoError(t, conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]string{"protocolVersion": "1"}}))
+	require.NoError(t, conn.WriteJSON(map[string]any{"jsonrpc": "2.0", "id": "init", "method": "initialize", "params": map[string]string{"protocolVersion": rpcwire.Version}}))
 	var initialized RawRPCResponse
 	require.NoError(t, conn.ReadJSON(&initialized))
 	require.Nil(t, initialized.Error)

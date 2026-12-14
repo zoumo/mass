@@ -242,10 +242,19 @@ function toolActivity(group: SessionEvent[]) {
   return { tool, title, status, details }
 }
 
+function NativeDetails({ native, reason }: { native: NonNullable<SessionEvent['native']>; reason: string }) {
+  const { raw } = native
+  const name = text(raw.method) || [text(raw.type), text(raw.subtype)].filter(Boolean).join(' / ')
+  return <details className="sc-event-json" data-native-event>
+    <summary>原生 JSON <code>{[native.agentType, name, reason].filter(Boolean).join(' · ')}</code></summary>
+    <pre>{json(raw)}</pre>
+  </details>
+}
+
 export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEvent[] }) {
   return <ol className="sc-events" data-mode="stream">
     {events.map(item => {
-      const { type, payload } = item
+      const { type, payload, native, ...envelope } = item
       const { icon: Icon, tone } = eventStyles[type] || { icon: Info, tone: 'info' }
       let body
       let status = ''
@@ -291,15 +300,8 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
           case 'session.error':
             body = <><p className="sc-event-title">{text(payload.message)}</p>{!!payload.reason && <code>{text(payload.reason)}</code>}</>
             break
-          case 'session.unsupported_native_event': {
-            const native = record(payload.raw)
-            const name = text(native.method) || [text(native.type), text(native.subtype)].filter(Boolean).join(' / ')
-            body = <details className="sc-event-json">
-              <summary><code>{[text(payload.agentType), name].filter(Boolean).join(' · ')}</code></summary>
-              <pre>{json(payload.raw)}</pre>
-            </details>
+          case 'session.native_event':
             break
-          }
           case 'session.usage_update': {
             body = <UsageBlocks payload={payload}/>
             break
@@ -333,8 +335,9 @@ export function EventRows({ events, ...reply }: ReplyProps & { events: SessionEv
           {item.replay && <span className="sc-event-chip"><Clock3 size={12}/>回放</span>}
           <time dateTime={item.time}>{clock.format(new Date(item.time))}</time>
         </div>
-        <div className="sc-event-body">{body}</div>
-        {type !== 'session.unsupported_native_event' && <details className="sc-event-json"><summary>原始字段 <code>{type}</code></summary><pre>{json(item)}</pre></details>}
+        {body && <div className="sc-event-body">{body}</div>}
+        {native && <NativeDetails native={native} reason={type === 'session.native_event' ? text(payload.reason) : ''}/>}
+        {type !== 'session.native_event' && <details className="sc-event-json"><summary>原始字段 <code>{type}</code></summary><pre>{json({ ...envelope, type, payload })}</pre></details>}
       </li>
     })}
   </ol>

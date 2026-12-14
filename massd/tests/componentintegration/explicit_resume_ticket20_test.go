@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
+	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -154,7 +155,11 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 			t.Cleanup(h.Shutdown)
 			server := httptest.NewServer(h)
 			t.Cleanup(server.Close)
-			c := fixture.NewRPCClient(t, server.URL, "")
+			c, err := client.New(fixture.RPCEndpoint(server.URL), "", client.Options{
+				WriteTimeout: time.Second, SubscriptionQueueCapacity: 32,
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, c.Close()) })
 			observer, err := c.Subscribe(fixture.Context(t), ref)
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, observer.Close()) })
@@ -217,7 +222,9 @@ func TestTicket20ExplicitResumeRPC(t *testing.T) {
 				}
 				persisted, e := json.Marshal(after.Events[1])
 				require.NoError(t, e)
-				wire, e := json.Marshal(streamed)
+				require.NotNil(t, streamed.Native)
+				require.Equal(t, kind, streamed.Native.AgentType)
+				wire, e := json.Marshal(streamed.WithoutNative())
 				require.NoError(t, e)
 				require.JSONEq(t, string(persisted), string(wire))
 				require.Equal(t, events.Source{}, streamed.Source())

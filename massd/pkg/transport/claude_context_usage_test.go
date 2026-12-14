@@ -17,6 +17,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/claude"
@@ -62,7 +63,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	server := httptest.NewServer(endpoint)
 	t.Cleanup(server.Close)
 	conn := dialRPC(t, server, rpcHeaders(""))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create", "session.create", fmt.Sprintf(`{
@@ -76,7 +77,7 @@ func TestClaudeContextUsageThroughSessionRPC(t *testing.T) {
 	require.NotEmpty(t, sessionID)
 	subscribeRPC(t, conn, "subscribe", sessionID)
 	getter := dialRPC(t, server, rpcHeaders(""))
-	sendText(t, getter, initializeMessage(`"init"`, "1"))
+	sendText(t, getter, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, getter).Error)
 	readSnapshot := func() *resource.ContextUsage {
 		sendCall(t, getter, "get", "session.get", fmt.Sprintf(`{"session":{"sessionId":%q}}`, sessionID))

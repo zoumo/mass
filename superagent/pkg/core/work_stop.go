@@ -189,7 +189,7 @@ func (s *Server) dispatchStop(ctx context.Context, b SessionBinding, spec resour
 	// Subscribe before interrupting; a fast live state transition can arrive before the RPC response.
 	// The public event envelope omits native work identity, so even observed idle is not correlated termination.
 	subCtx, cancelSub := context.WithTimeout(ctx, time.Second)
-	sub, subErr := c.Subscribe(subCtx, ref)
+	sub, subErr := c.SubscribeBusiness(subCtx, ref)
 	cancelSub()
 	if subErr != nil {
 		stop.ObservationGap = "stop_subscription_unavailable"

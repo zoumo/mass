@@ -143,7 +143,8 @@ func (s *Service) drainLane(ctx context.Context, l *lane) error {
 	s.mu.Unlock()
 	b := make(chan struct{})
 	select {
-	case l.queue <- delivery{barrier: b}:
+	case l.queue.items <- delivery{barrier: b}:
+		l.queue.wake()
 	case <-failed:
 		return runtime.FailedPrecondition("original history commit requires explicit reconciliation")
 	case <-ctx.Done():
@@ -492,7 +493,7 @@ func (s *Service) stopRuntime(ctx context.Context, run *runBinding, attempt *run
 		return r, err
 	}
 	for _, l := range lanes {
-		close(l.queue)
+		l.queue.close()
 	}
 	run.drained = true
 	if run.core != nil {
@@ -840,7 +841,7 @@ func (s *Service) resumeSession(ctx context.Context, ref resource.SessionRef, op
 		return resource.SessionResumed{Session: r}, unconfirmedResume(errors.Join(err, cleanup))
 	}
 	s.mu.Lock()
-	l := &lane{binding: binding, source: native.Source, session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{}), err: op.err}
+	l := &lane{binding: binding, source: native.Source, session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{}), err: op.err}
 	run.lanes[r.Status.SessionID] = l
 	s.bindContextLocked(run, l)
 	s.mu.Unlock()
@@ -1212,5 +1213,5 @@ func (s *Service) retireLane(run *runBinding, l *lane) {
 	stopIdleTimerLocked(l)
 	s.clearContextBindingLocked(l)
 	delete(run.lanes, l.session.Status.SessionID)
-	close(l.queue)
+	l.queue.close()
 }

@@ -17,8 +17,11 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/pkg/events"
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
 )
 
@@ -149,6 +152,102 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}'
 		require.Equal(t, expected, got.Event.Text)
 	})
 	require.EqualValues(t, 1, counter.queries.Load())
+}
+
+func TestSessionChatNativeRedactionPreservesJSONValues(t *testing.T) {
+	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	tx, err := store.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	role := insertRedactionBinding(t, store, tx, "native-frame")
+	require.NoError(t, tx.Commit())
+
+	const numericCredential = "12345678901234567890123456789012"
+	server := &Server{store: store, credentials: instanceCredentials{
+		triggerToken: "native-trigger\U0001f600\ufffd", adminToken: `native-"admin"<`,
+	}, config: Config{Massd: &MassdConfig{token: numericCredential}}}
+	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
+	const escapedTrigger = `native-\u0074rigger\uD83D\uDE00\ufffd`
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"trigger":"` + escapedTrigger + `","role":"` + escapedRole + `",` +
+		`"id":` + numericCredential + `,"amount":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<",` +
+		`"前` + escapedTrigger + `后":"leftnative-\"admin\"<\/\uD83D\uDE00right"}]}`
+	const expected = `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"trigger":"[redacted]","role":"[redacted]",` +
+		`"id":"[redacted]","amount":"[redacted]","[redacted]":"[redacted]","前[redacted]后":"left[redacted]/😀right"}]}`
+	for _, tc := range []struct {
+		name    string
+		itemID  string
+		payload events.Payload
+	}{
+		{name: "standalone", payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
+		{name: "attached", itemID: "msg", payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := events.EventBase{
+				EventID: uuid.NewString(), Time: time.Now().UTC(),
+				SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID,
+				Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
+			}
+			event, err := events.NewEvent(base, tc.payload, events.Source{})
+			require.NoError(t, err)
+			recorder := redactionFrameRecorder{httptest.NewRecorder()}
+			require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+			require.NotContains(t, recorder.Body.String(), numericCredential)
+			var decoded sessionChatFrame
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
+			require.JSONEq(t, expected, string(decoded.Event.Native.Raw))
+			require.Contains(t, string(decoded.Event.Native.Raw), "900719925474099312345")
+			require.Equal(t, event.Payload(), decoded.Event.Payload())
+			require.Equal(t, raw, string(event.Native.Raw))
+		})
+	}
+}
+
+func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
+	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	const raw = `{"enabled":true,"available":false,"detail":null,"nested":{"literal":[true,false,null]},"number":900719925474099312345}`
+	for _, tc := range []struct {
+		name     string
+		itemID   string
+		payload  events.Payload
+		metadata map[string]any
+	}{
+		{name: "standalone", payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
+		{
+			name: "attached", itemID: "msg",
+			payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}},
+			metadata: map[string]any{
+				"enabled": true, "available": false, "detail": nil,
+				"native": map[string]any{"raw": []any{true, false, nil}},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, literal := range []string{"true", "false", "null"} {
+				t.Run(literal, func(t *testing.T) {
+					server := &Server{store: store, credentials: instanceCredentials{triggerToken: literal}}
+					event, err := events.NewEvent(events.EventBase{
+						EventID: uuid.NewString(), Time: time.Now().UTC(),
+						SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID, Meta: tc.metadata,
+						Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
+					}, tc.payload, events.Source{})
+					require.NoError(t, err)
+
+					recorder := redactionFrameRecorder{httptest.NewRecorder()}
+					require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+					var got sessionChatFrame
+					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+					require.JSONEq(t, strings.ReplaceAll(raw, literal, `"[redacted]"`), string(got.Event.Native.Raw))
+					require.Equal(t, event.Payload(), got.Event.Payload())
+					require.Equal(t, tc.metadata, got.Event.Meta)
+					//nolint:testifylint // The input bytes must be preserved.
+					require.Equal(t, raw, string(event.Native.Raw))
+				})
+			}
+		})
+	}
 }
 
 func TestBindingRedactionRefreshWaitsForBindingTransaction(t *testing.T) {

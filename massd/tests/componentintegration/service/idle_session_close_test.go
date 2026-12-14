@@ -2,6 +2,7 @@ package componentintegration_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -215,6 +216,51 @@ func TestIdleSessionRepeatedStateAndOutputKeepDeadline(t *testing.T) {
 	f.clock.Advance(4 * time.Second)
 	f.waitIdle(t)
 	f.emit(t, events.AgentMessage{MessageID: "late", Content: []events.ContentBlock{events.Text("late output")}})
+	f.clock.Advance(time.Second)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+}
+
+func TestIdleNativeObservationKeepsDeadline(t *testing.T) {
+	f := newIdleFixture(t, 5*time.Second)
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	sub, err := f.svc.SubscribeEvents(f.ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sub.Close()) })
+	f.clock.Advance(4 * time.Second)
+
+	f.driver.mu.Lock()
+	source := f.driver.source.WithWork("")
+	f.driver.mu.Unlock()
+	native := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"thread/status/changed"}`)}
+	event, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Namespace: "one", SessionName: "demo",
+		SessionID: f.ref.SessionID, Time: time.Now().UTC(), Native: native,
+	}, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, source)
+	require.NoError(t, err)
+	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+delivered:
+	for {
+		select {
+		case observed, ok := <-sub.Events():
+			require.True(t, ok)
+			if observed.EventID == event.EventID {
+				require.Equal(t, native, observed.Native)
+				break delivered
+			}
+		case <-ctx.Done():
+			t.Fatal("native observation was not delivered")
+		}
+	}
+
+	current := mustSession(t, f.svc, f.ref)
+	require.Equal(t, events.Idle, current.Status.State)
+	history, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Empty(t, history.Events)
+
 	f.clock.Advance(time.Second)
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }

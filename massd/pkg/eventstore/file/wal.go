@@ -165,7 +165,7 @@ func (w *sessionWAL) prepare(records []events.SessionEvent) ([]walRecord, error)
 		if err := validateEvent(w.id, e); err != nil {
 			return nil, err
 		}
-		data, err := json.Marshal(e)
+		data, err := json.Marshal(e.WithoutNative())
 		if err != nil {
 			return nil, err
 		}

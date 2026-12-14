@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
@@ -40,6 +43,15 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				return build(id, events.AgentMessage{MessageID: id, Content: []events.ContentBlock{events.Text("complete")}})
 			}
 			lead, a, middle, b, revision := preview("a"), fact("a"), preview("b"), fact("b"), fact("a")
+			// The original frame is larger than one full history batch budget.
+			a.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"attached":"` + strings.Repeat("x", historyBatchBytes) + `"}`)}
+			standaloneBase := events.EventBase{
+				SessionID: a.SessionID, Namespace: a.Namespace, SessionName: a.SessionName,
+				EventID: uuid.NewString(), Time: a.Time,
+			}
+			standaloneBase.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"standalone":null}`)}
+			standalone, err := events.NewEvent(standaloneBase, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, src.WithWork(""))
+			require.NoError(t, err)
 			calls := make(chan []events.SessionEvent, 4)
 			unblock := make(chan struct{})
 			attempt := 0
@@ -63,7 +75,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			}}
 			svc := NewWithOptions(nil, wrapper, nil, Options{})
 			t.Cleanup(func() { require.NoError(t, svc.Shutdown(context.Background())) })
-			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: "native"}}, source: src, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{session: resource.Session{Metadata: resource.Metadata{Namespace: "default", Name: "demo"}, Status: resource.SessionStatus{SessionID: "native"}}, source: src, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 			run := &runBinding{}
 			svc.mu.Lock()
 			owned, err := svc.sessionBroadcastLocked(l.session)
@@ -72,23 +84,27 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			sub, err := owned.broadcast.Subscribe()
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, sub.Close()) })
-			push := func(e events.SessionEvent) { l.queue <- delivery{item: events.StreamItem{Event: e}} }
-			for _, e := range []events.SessionEvent{lead, a, middle, b, b} {
+			push := func(e events.SessionEvent) {
+				l.queue.push(svc.admitDeliveryLocked(l, events.StreamItem{Event: e}))
+			}
+			for _, e := range []events.SessionEvent{lead, a, middle, standalone, b, b} {
 				push(e)
 			}
 			barrier := make(chan struct{})
-			l.queue <- delivery{barrier: barrier}
+			l.queue.push(delivery{barrier: barrier})
 			push(revision)
 			push(a)
-			close(l.queue)
+			l.queue.close()
 			go svc.process(t.Context(), run, l)
-			require.Equal(t, []events.SessionEvent{a, b, b}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{a.WithoutNative(), b, b}, awaitBatch(t, calls))
 			require.Equal(t, lead.EventID, awaitBatch(t, sub.Events()).EventID)
 			require.Empty(t, sub.Events(), "later preview may not overtake an uncommitted fact")
 			svc.mu.Lock()
 			queued := l.queuedDelivery()
+			_, business := l.queue.depth()
 			svc.mu.Unlock()
-			require.Equal(t, 6, queued, "followers and the barrier still occupy queue slots")
+			require.Equal(t, 7, queued, "followers and the barrier still occupy queue slots")
+			require.Equal(t, 5, business, "only business followers and queued business events occupy the business budget")
 			close(unblock)
 			if unknown {
 				require.Eventually(t, func() bool { svc.mu.Lock(); defer svc.mu.Unlock(); return l.commitErr != nil }, time.Second, time.Millisecond)
@@ -96,16 +112,19 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 				require.NoError(t, svc.retryLaneHistory(ctx, l))
 				cancel()
-				require.Equal(t, []events.SessionEvent{a, b, b}, awaitBatch(t, calls))
+				require.Equal(t, []events.SessionEvent{a.WithoutNative(), b, b}, awaitBatch(t, calls))
 			}
-			for _, want := range []events.SessionEvent{a, middle, b} {
+			for _, want := range []events.SessionEvent{a, middle, standalone, b} {
 				e := awaitBatch(t, sub.Events())
 				require.Equal(t, want.EventID, e.EventID)
+				require.Equal(t, want.Native, e.Native)
 			}
 			awaitBatch(t, barrier)
-			require.Equal(t, []events.SessionEvent{revision, a}, awaitBatch(t, calls))
+			require.Equal(t, []events.SessionEvent{revision, a.WithoutNative()}, awaitBatch(t, calls))
 			require.Equal(t, revision.EventID, awaitBatch(t, sub.Events()).EventID)
 			awaitBatch(t, l.done)
+			_, business = l.queue.depth()
+			require.Zero(t, business, "all lookahead charges were released")
 			require.Empty(t, sub.Events(), "already published facts must not be emitted again")
 			require.NoError(t, history.Close())
 			reopened, err := eventfile.Open(path, false)
@@ -116,6 +135,7 @@ func TestHistoryBatchOrdersPublicationAndReconcilesOriginalIDs(t *testing.T) {
 			require.Len(t, page.Events, 2)
 			for i, e := range []events.SessionEvent{revision, b} {
 				require.Equal(t, e.EventID, page.Events[i].EventID)
+				require.Nil(t, page.Events[i].Native)
 			}
 			require.Equal(t, revision.EventID, *page.SyncedEventID)
 		})

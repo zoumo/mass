@@ -52,6 +52,10 @@
           "createdAt": {
             "type": "string"
           },
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -984,6 +988,10 @@
       "ExecutionProfile": {
         "additionalProperties": false,
         "properties": {
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -1000,17 +1008,74 @@
         ],
         "type": "object"
       },
+      "HistoryEventSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "_meta": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "itemId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ReplaySource"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionName": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "user.message",
+              "agent.message",
+              "agent.thinking",
+              "agent.tool_call",
+              "agent.tool_result"
+            ],
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkEvidence"
+          }
+        },
+        "required": [
+          "itemId",
+          "type",
+          "payload",
+          "eventId",
+          "namespace",
+          "sessionName",
+          "sessionId",
+          "time"
+        ],
+        "type": "object"
+      },
       "HistoryPage": {
         "additionalProperties": false,
         "properties": {
           "events": {
             "items": {
-              "$ref": "#/components/schemas/SessionChatEventSchema"
+              "$ref": "#/components/schemas/HistoryEventSchema"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "next": {
             "type": "string"
@@ -3862,6 +3927,10 @@
           "createdAt": {
             "type": "string"
           },
+          "disableNativeEvents": {
+            "description": "Disable live native events for new Sessions using this profile.",
+            "type": "boolean"
+          },
           "effort": {
             "type": "string"
           },
@@ -4048,8 +4117,12 @@
           "namespace": {
             "type": "string"
           },
+          "native": {
+            "$ref": "#/components/schemas/SessionChatNativeSchema"
+          },
           "payload": {
             "additionalProperties": {},
+            "description": "SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded.",
             "type": "object"
           },
           "replay": {
@@ -4066,6 +4139,7 @@
             "type": "string"
           },
           "type": {
+            "description": "SDK event type. session.native_event requires native and only carries a reason in payload.",
             "type": "string"
           },
           "work": {
@@ -4098,6 +4172,25 @@
         },
         "required": [
           "kind"
+        ],
+        "type": "object"
+      },
+      "SessionChatNativeSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "agentType": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "raw": {
+            "additionalProperties": {},
+            "description": "Original native JSON object after Core credential redaction.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "agentType",
+          "raw"
         ],
         "type": "object"
       },
@@ -9346,7 +9439,7 @@
                 }
               }
             },
-            "description": "Connection state, Session events and heartbeats"
+            "description": "Connection state, live Session events (including native events when enabled) and heartbeats"
           },
           "400": {
             "content": {

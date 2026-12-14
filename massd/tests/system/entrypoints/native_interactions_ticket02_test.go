@@ -42,23 +42,25 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 	_, scan := s.observer(ref)
 	s.call("session.input", workflowParams{Session: ref, Input: runtime.Input{Content: []events.ContentBlock{events.Text("hello")}}}, nil)
 	var request *events.InteractionRequested
+	var nativeQuestions int
 	answered, progressed := false, false
 	waitingItem := fixture.MessageItemID(kind, "waiting-message")
 	for scan.Scan() {
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
+		if e.Native != nil && bytes.Contains(e.Native.Raw, []byte(`"futureCounter"`)) {
+			nativeQuestions++
+			s.Equal(kind, e.Native.AgentType)
+			s.Require().Equal("session.native_event", e.Type())
+			s.Equal("expanded", string(e.Payload().(events.NativeEventPayload).Reason))
+			s.Contains(string(e.Native.Raw), "9007199254740993")
+			s.Contains(string(e.Native.Raw), "futureQuestion")
+		}
 		if p, ok := e.Payload().(events.InteractionRequested); ok {
 			request = &p
-			// Decode the raw public event notification to check exact extension data, not
-			// float64 values introduced by a test-side generic JSON decoder.
-			dec := json.NewDecoder(bytes.NewReader(scan.Bytes()))
-			dec.UseNumber()
-			var raw map[string]any
-			s.Require().NoError(dec.Decode(&raw))
-			encoded, err := json.Marshal(raw)
-			s.Require().NoError(err)
-			s.Contains(string(encoded), "9007199254740993")
-			s.Contains(string(encoded), "futureQuestion")
+			s.Equal(1, nativeQuestions)
+			s.Nil(e.Native)
+			s.Contains(string(scan.Bytes()), "futureQuestion")
 		}
 		if message, ok := e.Payload().(events.AgentMessage); ok && message.MessageID == waitingItem {
 			progressed = true
@@ -119,6 +121,7 @@ func (s *entrypointSuite) ticket02Question(kind string) {
 		}
 	}
 	s.Require().NoError(scan.Err())
+	s.Equal(1, nativeQuestions)
 	s.True(progressed, "waiting for the UI must not block Receive")
 	s.True(answered)
 	s.call("session.close", workflowParams{Session: ref}, nil)

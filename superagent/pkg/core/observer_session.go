@@ -95,7 +95,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	if view == "live" {
-		sub, subErr := c.Subscribe(setup, ref)
+		sub, subErr := c.SubscribeBusiness(setup, ref)
 		if subErr != nil {
 			s.fail(w, problem("unavailable", "massd live observation unavailable"))
 			return
@@ -208,8 +208,10 @@ func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter
 		}
 		closePreview(outcome)
 	}()
+	const heartbeatInterval = 10 * time.Second
+	nextHeartbeat := time.Now().Add(heartbeatInterval)
 	for ctx.Err() == nil {
-		wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+		wait, cancel := context.WithDeadline(ctx, nextHeartbeat)
 		event, err := sub.Next(wait)
 		cancel()
 		if workspace && ctx.Err() == nil {
@@ -221,23 +223,23 @@ func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter
 				return
 			}
 		}
-		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
-			if !send(sessionPreviewFrame{Kind: "heartbeat"}) {
-				outcome = "write_failed"
-				return
-			}
-			continue
-		}
-		if err != nil || !previewEventMatches(event, b) {
+		var frame sessionPreviewFrame
+		switch {
+		case ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded):
+			frame.Kind = "heartbeat"
+		case err != nil || !previewEventMatches(event, b):
 			if !errors.Is(err, io.EOF) {
 				outcome = "interrupted"
 			}
 			return
+		default:
+			frame = previewFrame(event)
 		}
-		if !send(previewFrame(event)) {
+		if !send(frame) {
 			outcome = "write_failed"
 			return
 		}
+		nextHeartbeat = time.Now().Add(heartbeatInterval)
 	}
 }
 

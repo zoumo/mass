@@ -63,7 +63,7 @@ func TestClientInitialize(t *testing.T) {
 
 	var result initialized
 	require.NoError(t, wsClient.Initialize(t.Context(), &client.ClientInfo{Name: "test", Version: "1"}, &result))
-	require.Equal(t, rpcwire.Version, result.ProtocolVersion)
+	require.Equal(t, "2", result.ProtocolVersion)
 	require.Equal(t, rpcwire.ServerName, result.ServerInfo.Name)
 	require.Equal(t, "test-version", result.ServerInfo.Version)
 
@@ -76,7 +76,7 @@ func TestClientInitialize(t *testing.T) {
 	require.Equal(t, "already_initialized", data.Reason)
 }
 
-func TestClientTraceContextWithLegacyPeer(t *testing.T) {
+func TestClientTraceContextWithoutAdvertisement(t *testing.T) {
 	requests := make(chan map[string]json.RawMessage, 1)
 	httpServer := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		var request map[string]json.RawMessage
@@ -84,7 +84,7 @@ func TestClientTraceContextWithLegacyPeer(t *testing.T) {
 			return
 		}
 		requests <- request
-		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"legacy"}}}`))
+		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"`+rpcwire.Version+`","serverInfo":{"name":"mass","version":"test"}}}`))
 	})
 	c := newTestClient(t, websocketURL(httpServer), "")
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
@@ -166,19 +166,31 @@ func TestClientRejectsMalformedServerMessage(t *testing.T) {
 	require.Equal(t, int64(-32600), profileErr.Code)
 }
 
-func TestClientRejectsInvalidInitializeResult(t *testing.T) {
+func TestClientRejectsV1InitializeResult(t *testing.T) {
+	peerRead := make(chan error, 1)
 	httpServer := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		if _, _, err := conn.ReadMessage(); err != nil {
+			peerRead <- err
 			return
 		}
-		_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"2","serverInfo":{"name":"mass","version":"x"}}}`))
+		if err := conn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+			peerRead <- err
+			return
+		}
+		if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"jsonrpc":"2.0","id":"0","result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"x"}}}`)); err != nil {
+			peerRead <- err
+			return
+		}
+		_, _, err := conn.ReadMessage()
+		peerRead <- err
 	})
 	wsClient := newTestClient(t, websocketURL(httpServer), "")
 	t.Cleanup(func() { _ = wsClient.Close() })
 
 	err := wsClient.Initialize(t.Context(), nil, nil)
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "invalid initialize result")
+	require.ErrorContains(t, err, `unsupported MASS protocol version "1" (expected "2")`)
+	err = <-peerRead
+	require.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
 }
 
 func newHangingWebSocketServer(t *testing.T) *httptest.Server {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -37,13 +38,36 @@ type sessionChatFrame struct {
 
 type sessionChatEventSchema struct {
 	events.EventBase
-	Type    string         `json:"type"`
+	Type    string         `json:"type" doc:"SDK event type. session.native_event requires native and only carries a reason in payload."`
+	Payload map[string]any `json:"payload" doc:"SDK event payload. For session.native_event, reason is consumed, unsupported, or expanded."`
+}
+
+type sessionChatNativeSchema struct {
+	AgentType string         `json:"agentType" minLength:"1"`
+	Raw       map[string]any `json:"raw" doc:"Original native JSON object after Core credential redaction."`
+}
+
+// historyPage describes the Core response using persisted business events.
+type historyPage struct {
+	Events        []historyEventSchema `json:"events" nullable:"false"`
+	Next          string               `json:"next,omitempty"`
+	SyncedEventID *string              `json:"syncedEventId"`
+	ResumeAfter   string               `json:"resumeAfter,omitempty"`
+}
+
+type historyEventSchema struct {
+	events.EventBase
+	Native  struct{}       `json:"-"` // Omit the embedded live-only field from OpenAPI.
+	ItemID  string         `json:"itemId" minLength:"1"`
+	Type    string         `json:"type" enum:"user.message,agent.message,agent.thinking,agent.tool_call,agent.tool_result"`
 	Payload map[string]any `json:"payload"`
 }
 
 func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.Param) {
 	path := sessionBindingPath + "/chat"
-	api.huma.OpenAPI().Components.Schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas := api.huma.OpenAPI().Components.Schemas
+	schemas.RegisterTypeAlias(reflect.TypeFor[events.SessionEvent](), reflect.TypeFor[sessionChatEventSchema]())
+	schemas.RegisterTypeAlias(reflect.TypeFor[agent.NativeEvent](), reflect.TypeFor[sessionChatNativeSchema]())
 	responses := func(success *huma.Response) map[string]*huma.Response {
 		return map[string]*huma.Response{
 			"200": success,
@@ -61,13 +85,13 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 		Method: http.MethodGet, Path: path + "/history", OperationID: "getSessionChatHistory",
 		Summary: "Read Issue or Ticket chat history", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque history cursor"), sessionHistoryOrder("Persistent append order")},
-		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[massstore.HistoryPage]()))),
+		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[historyPage]()))),
 	}, s.readSessionChatHistory)
 	register(huma.Operation{
 		Method: http.MethodGet, Path: path + "/live", OperationID: "streamSessionChat",
 		Summary: "Stream Issue or Ticket chat events", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam},
-		Responses: responses(&huma.Response{Description: "Connection state, Session events and heartbeats", Content: map[string]*huma.MediaType{
+		Responses: responses(&huma.Response{Description: "Connection state, live Session events (including native events when enabled) and heartbeats", Content: map[string]*huma.MediaType{
 			"application/x-ndjson": {Schema: &huma.Schema{Type: huma.TypeString, Extensions: map[string]any{
 				"x-frame-schema": api.schema(reflect.TypeFor[sessionChatFrame]()),
 			}}},

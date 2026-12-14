@@ -7,7 +7,9 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/google/uuid"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
@@ -259,7 +261,7 @@ func (s *rpcSubscription) forward(ctx context.Context) {
 				s.sendClosed(ctx, err)
 				return
 			}
-			if !s.forwardEvent(ctx, event) {
+			if !s.forwardEvent(ctx, event.WithoutNative()) {
 				return
 			}
 		}
@@ -305,7 +307,19 @@ func (s *rpcSubscription) forwardEvent(ctx context.Context, event events.Session
 			return false
 		}
 		if !deliver {
-			return true
+			if event.Native == nil {
+				return true
+			}
+			// Keep the live input observable if the interaction is already
+			// settled or was sent in the pending snapshot.
+			base := event.EventBase
+			base.EventID = uuid.NewString()
+			base.ItemID, base.Work = "", nil
+			event, err = events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, event.Source())
+			if err != nil {
+				s.sendClosed(ctx, err)
+				return false
+			}
 		}
 	}
 	if err := s.notifyEvent(ctx, event); err != nil {
@@ -332,6 +346,22 @@ func (s *rpcSubscription) shutdownCause() error {
 }
 
 func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionEvent) error {
+	if event.Native != nil && !event.Native.Raw.IsValid() {
+		native := *event.Native
+		if err := native.Validate(); err != nil {
+			return rpcwire.ErrLossyJSON
+		}
+		var object map[string]any
+		if err := rpcwire.DecodeStrict(native.Raw, &object); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(object)
+		if err != nil {
+			return err
+		}
+		native.Raw = raw
+		event.Native = &native
+	}
 	params := sessionEventRPC{
 		SubscriptionID: s.id,
 		Event:          event,

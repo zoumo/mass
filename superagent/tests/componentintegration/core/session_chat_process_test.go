@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	historyfixture "github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -257,6 +258,230 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), lateRequest))
 	var frameAfterChange frame
 	require.ErrorIs(t, stream.Decode(&frameAfterChange), io.EOF, "the changed binding must close before forwarding the request")
+}
+
+func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
+	for _, scenario := range []struct {
+		name           string
+		businessBurst  bool
+		changeIdentity bool
+	}{
+		{name: "native burst preserves business"},
+		{name: "business burst exhausts queue", businessBurst: true},
+		{name: "changed identity rejects stream", changeIdentity: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			boundary := corefixture.NewRouteBoundary(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			gate := &previewStartupGate{
+				API: boundary.Svc, entered: make(chan struct{}), release: make(chan struct{}),
+				done: ctx.Done(), changeIdentity: scenario.changeIdentity,
+			}
+			transportServer, err := transport.New(gate, transport.Options{WriteTimeout: time.Second, ServerVersion: "preview-startup-boundary"})
+			require.NoError(t, err)
+			server := httptest.NewServer(transportServer)
+			t.Cleanup(func() {
+				transportServer.Shutdown()
+				server.Close()
+			})
+			endpoint := "ws" + strings.TrimPrefix(server.URL, "http") + "/jsonrpc"
+			burstEnd := uuid.NewString()
+			forwarded := make(chan struct{}, 1)
+			proxy := corefixture.ObserveRPCNotifications(t, endpoint, func(method string, params json.RawMessage) {
+				if method == "session.event" && bytes.Contains(params, []byte(burstEnd)) {
+					select {
+					case forwarded <- struct{}{}:
+					default:
+					}
+				}
+			})
+			fixture, _ := corefixture.EventFixture(t, proxy)
+			process := fixture.Start()
+			router := corefixture.WaitBinding(t, process, "router", "", "ready")
+			ref := resource.SessionRef{SessionID: router.SessionID}
+
+			wait, finish := context.WithTimeout(ctx, 10*time.Second)
+			defer finish()
+			public, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 64})
+			require.NoError(t, err)
+			defer public.Close()
+			observer, err := public.Subscribe(wait, ref)
+			require.NoError(t, err)
+			defer observer.Close()
+
+			query := url.Values{"view": {"workspace"}, "sessionId": {router.SessionID}, "sessionUid": {router.SessionUID}}
+			path := "/apis/core/v1/session-bindings/" + router.ID + "/live?" + query.Encode()
+			req, err := http.NewRequestWithContext(wait, http.MethodGet, process.Endpoint+path, http.NoBody)
+			require.NoError(t, err)
+			response, httpErr := make(chan *http.Response), make(chan error, 1)
+			go func() {
+				reply, err := http.DefaultClient.Do(req)
+				if err != nil {
+					httpErr <- err
+					return
+				}
+				select {
+				case response <- reply:
+				case <-wait.Done():
+					_ = reply.Body.Close()
+				}
+			}()
+
+			select {
+			case <-gate.entered:
+			case err := <-httpErr:
+				t.Fatal(err)
+			case <-wait.Done():
+				t.Fatal("Core did not reach the post-subscribe identity check")
+			}
+
+			boundary.Driver.Mu.Lock()
+			source := boundary.Driver.Sources[router.SessionID]
+			boundary.Driver.Mu.Unlock()
+			decodeNative := func(raw json.RawMessage) any {
+				t.Helper()
+				decoder := json.NewDecoder(bytes.NewReader(raw))
+				decoder.UseNumber()
+				var value any
+				require.NoError(t, decoder.Decode(&value))
+				return value
+			}
+			send := func(id string, payload events.Payload, native *agent.NativeEvent) {
+				t.Helper()
+				base := events.EventBase{
+					EventID: id, Time: time.Now().UTC(), Native: native,
+					Namespace: router.Namespace, SessionName: router.Name, SessionID: router.SessionID,
+				}
+				if _, ok := payload.(events.MessageChunk); ok {
+					base.ItemID = uuid.NewString()
+				}
+				event, err := events.NewEvent(base, payload, source)
+				require.NoError(t, err)
+				require.NoError(t, boundary.Driver.Pipe.Send(wait, event))
+				seen, err := observer.Next(wait)
+				require.NoError(t, err)
+				require.Equal(t, event.EventID, seen.EventID)
+				require.Equal(t, event.Type(), seen.Type())
+				if native == nil {
+					require.Nil(t, seen.Native)
+					return
+				}
+				require.NotNil(t, seen.Native)
+				require.Equal(t, native.AgentType, seen.Native.AgentType)
+				require.Equal(t, decodeNative(native.Raw), decodeNative(seen.Native.Raw))
+			}
+
+			raw := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"fixture:hidden","extra":[null,900719925474099312345]}`)}
+			const capacity = 32
+			burst := make([]string, capacity+1)
+			chunk := events.MessageChunk{MessageID: "unfinished", Content: []events.ContentBlock{events.Text("Still working")}}
+			for i := range burst {
+				burst[i] = uuid.NewString()
+				if i == capacity {
+					burst[i] = burstEnd
+				}
+				if scenario.businessBurst {
+					send(burst[i], chunk, raw)
+				} else {
+					send(burst[i], events.NativeEventPayload{Reason: agent.NativeEventConsumed}, raw)
+				}
+			}
+			select {
+			case <-forwarded:
+			case <-wait.Done():
+				t.Fatal("the proxy did not forward all 33 frames during the identity check")
+			}
+			firstPreviewID := uuid.NewString()
+			if !scenario.businessBurst {
+				send(firstPreviewID, chunk, raw)
+			}
+			// Give Core's WebSocket reader time to process the forwarded burst
+			// while the preview handler is still waiting for the identity reply.
+			time.Sleep(100 * time.Millisecond)
+			close(gate.release)
+
+			var reply *http.Response
+			select {
+			case reply = <-response:
+			case err := <-httpErr:
+				t.Fatal(err)
+			case <-wait.Done():
+				t.Fatal("Core did not finish the identity check")
+			}
+			defer reply.Body.Close()
+			if scenario.changeIdentity {
+				body, err := io.ReadAll(reply.Body)
+				require.NoError(t, err)
+				errorCode(t, reply.StatusCode, body, http.StatusServiceUnavailable, "unavailable")
+				require.Contains(t, string(body), "MASS Session identity does not match the binding")
+				require.NotContains(t, string(body), "connected")
+				return
+			}
+
+			require.Equal(t, http.StatusOK, reply.StatusCode)
+			decoder := json.NewDecoder(reply.Body)
+			read := func(kind, id, text string) {
+				t.Helper()
+				var line json.RawMessage
+				require.NoError(t, decoder.Decode(&line), "expected %s for %s after the identity check", kind, id)
+				require.NotContains(t, string(line), `"native"`)
+				var frame struct {
+					Kind  string
+					Event struct{ ID, Text string }
+				}
+				require.NoError(t, json.Unmarshal(line, &frame))
+				require.Equal(t, kind, frame.Kind)
+				require.Equal(t, id, frame.Event.ID)
+				require.Equal(t, text, frame.Event.Text)
+			}
+			read("connected", "", "")
+			if scenario.businessBurst {
+				for _, id := range burst[:capacity] {
+					read("preview", id, "Still working")
+				}
+				require.ErrorIs(t, decoder.Decode(new(json.RawMessage)), io.EOF, "business events still exhaust the preview queue")
+				return
+			}
+			read("preview", firstPreviewID, "Still working")
+			marker := uuid.NewString()
+			send(marker, events.StateUpdate{State: events.Running}, nil)
+			read("preview", marker, "running")
+		})
+	}
+}
+
+type previewStartupGate struct {
+	transport.API
+	armed          atomic.Bool
+	entered        chan struct{}
+	release        chan struct{}
+	done           <-chan struct{}
+	changeIdentity bool
+}
+
+func (gate *previewStartupGate) SubscribeEvents(ref resource.SessionRef) (*service.Subscription, error) {
+	sub, err := gate.API.SubscribeEvents(ref)
+	if err == nil {
+		gate.armed.Store(true)
+	}
+	return sub, err
+}
+
+func (gate *previewStartupGate) GetSession(ref resource.SessionRef) (resource.Session, error) {
+	pause := gate.armed.CompareAndSwap(true, false)
+	if pause {
+		close(gate.entered)
+		select {
+		case <-gate.release:
+		case <-gate.done:
+		}
+	}
+	session, err := gate.API.GetSession(ref)
+	if pause && gate.changeIdentity {
+		session.Metadata.UID = "replacement-uid"
+	}
+	return session, err
 }
 
 func TestCurrentSessionChatReissuesPendingBurstDuringStartup(t *testing.T) {

@@ -701,6 +701,69 @@ for (const visible of ['step heading', 'tool result'] as const) {
   })
 }
 
+test('The event stream keeps live expansion order across history refreshes and Session switches', async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(JSON, 'rawJSON') })
+  const id = 'native-order'
+  const other = 'native-other'
+  const saved = [message(id, 1)]
+  const otherSaved = [message(other, 1)]
+  const expanded = {
+    ...message(id, 2), type: 'session.native_event', payload: { reason: 'expanded' },
+    native: { agentType: 'codex', raw: { method: 'fixture-expanded', extra: [null, '原文', 1e20] } },
+  }
+  const thinking = {
+    ...message(id, 3), type: 'agent.thinking',
+    payload: { messageId: 'thinking', content: [{ type: 'text', text: 'Thinking through the expansion' }] },
+  }
+  const reply = {
+    ...message(id, 4), type: 'agent.message',
+    payload: { messageId: 'answer', content: [{ type: 'text', text: 'Expanded reply' }] },
+  }
+  await page.clock.install()
+  await mockIssueBinding(page, id)
+  await mockIssueBinding(page, other)
+  await mockSavedHistory(page, id, saved)
+  await mockSavedHistory(page, other, otherSaved)
+  const send = await mockSessionStream(page)
+  await page.goto(`/console/?chat=issue&id=${id}`)
+  await expectMessageIDs(page, id, 1, 1)
+  await page.getByRole('button', { name: '查看事件流' }).click()
+
+  const rows = page.locator('.sc-events > [data-event-id]')
+  const expectOrder = (expected: { eventId: string }[]) => expect.poll(() =>
+    rows.evaluateAll(nodes => nodes.map(row => row.getAttribute('data-event-id')))).toEqual(expected.map(event => event.eventId))
+  await send(expanded)
+  await send(thinking)
+  await send(reply)
+  saved.push(thinking, reply)
+  const expected = [saved[0], expanded, thinking, reply]
+  for (let i = 0; i < 2; i++) {
+    const refresh = page.waitForResponse(response => response.url().includes(`/${id}/chat/history?order=asc`))
+    await page.clock.fastForward(10_000)
+    expect(await (await refresh).finished()).toBeNull()
+    await expectOrder(expected)
+  }
+  const native = page.locator('[data-native-event]')
+  await expect(native).toHaveCount(1)
+  await native.locator('summary').click()
+  await expect(native.locator('pre')).toContainText('"method": "fixture-expanded"')
+  await expect(native.locator('pre')).toContainText('null')
+  await expect(native.locator('pre')).toContainText('原文')
+  await expect(native.locator('pre')).toContainText('100000000000000000000')
+  await page.getByRole('button', { name: '返回对话' }).click()
+  await expect(page.locator('.sc-response')).toHaveText([/Expanded reply/])
+  await expect(native).toHaveCount(0)
+
+  await page.evaluate(id => {
+    history.pushState(null, '', `?chat=issue&id=${id}`)
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }, other)
+  await expectMessageIDs(page, other, 1, 1)
+  await page.getByRole('button', { name: '查看事件流' }).click()
+  await expectOrder(otherSaved)
+  await expect(native).toHaveCount(0)
+})
+
 test('A late history response for the previous binding cannot write into the selected Session', async ({ page }) => {
   const release = Promise.withResolvers<void>()
   await mockIssueBinding(page, 'previous')
@@ -1265,3 +1328,82 @@ test('Reconnect refreshes earliest loaded page revisions across three pages, dra
     Array.from({ length: 55 }, (_, i) => `${id}-${i + 1}-${i + 1 === 12 ? 'v2' : 'v1'}`),
   )
 })
+
+for (const mode of ['enabled', 'disabled'] as const) {
+  test(`Native chat is lossless and live-only when ${mode}`, async ({ page, request }) => {
+    const { endpoint, issueId, issueBindingId, ticketId, ticketBindingId } =
+      await (await request.get(`${audit}/native-chat`)).json()
+    const enabled = mode === 'enabled'
+    const binding = enabled ? issueBindingId : ticketBindingId
+    const path = `${endpoint}/apis/core/v1/session-bindings/${binding}/chat`
+    await page.clock.install()
+    await page.goto(`${endpoint}/console/?chat=${enabled ? 'issue' : 'ticket'}&id=${enabled ? issueId : ticketId}`)
+    await page.getByRole('textbox', { name: '消息' }).fill('Check live connection')
+    await expect(page.getByRole('button', { name: '发送' })).toBeEnabled()
+
+    const response = await fetch(`${path}/live`, { signal: AbortSignal.timeout(15_000) })
+    expect(response.ok).toBeTruthy()
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    let wire = ''
+    try {
+      expect((await request.post(`${audit}/native-chat/${mode}`)).status()).toBe(204)
+      while (!wire.includes('"type":"session.state_update"')) {
+        const next = await reader.read()
+        expect(next.done).toBe(false)
+        wire += next.value
+      }
+    } finally {
+      await reader.cancel()
+    }
+    const frames = wire.trim().split('\n').map(line => JSON.parse(line))
+    const events = frames.filter(frame => frame.kind === 'event').map(frame => frame.event)
+    expect(events.map(event => event.type)).toEqual(enabled
+      ? ['session.native_event', 'agent.message', 'session.interaction_requested', 'session.state_update']
+      : ['agent.message', 'session.interaction_requested', 'session.state_update'])
+    if (enabled) {
+      expect(events[0].payload).toEqual({ reason: 'unsupported' })
+      expect(events[0].native.agentType).toBe('codex')
+      expect(wire).toContain('"counter":900719925474099312345')
+      expect(events[0].native.raw.future).toEqual([null, { trigger: '[redacted]', role: '[redacted]' }, '原文😀'])
+      expect(wire).toContain('"sequence":9223372036854775807')
+    } else {
+      expect(events.every(event => !Object.hasOwn(event, 'native'))).toBe(true)
+    }
+
+    const { native: _liveOnly, ...business } = events.find(event => event.type === 'agent.message')
+    await expect.poll(async () => {
+      const history = await (await request.get(`${path}/history?order=desc`)).json()
+      expect(history.events.every((event: { type: string }) =>
+        event.type !== 'session.native_event' && !Object.hasOwn(event, 'native'))).toBe(true)
+      return history.events.filter((event: { eventId: string }) => event.eventId === business.eventId)
+    }).toEqual([business])
+    // A live delivery can precede its durable projection. Advance the normal
+    // history poll once the API confirms the append is readable.
+    await page.clock.fastForward(10_000)
+
+    const reply = page.locator('.sc-response').getByText('Native fixture reply', { exact: true })
+    await expect(reply).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'Approve native fixture' })).toBeEnabled()
+    await expect(page.locator('.sc-status[data-state="requires_action"]')).toHaveText('等待交互')
+    await expect(page.getByText('fixture-native-extension', { exact: false })).toHaveCount(0)
+    await page.getByRole('button', { name: '查看事件流' }).click()
+    const native = page.locator('[data-native-event]')
+    await expect(native).toHaveCount(enabled ? 2 : 0)
+    if (enabled) {
+      await expect(native.first().locator('summary')).toContainText('codex · fixture-native-extension · unsupported')
+      await expect(native.last().locator('summary')).toContainText('codex · text / completed')
+      await native.first().locator('summary').click()
+      await expect(native.first().locator('pre')).toContainText('"counter": 900719925474099312345')
+      await expect(native.first().locator('pre')).toContainText('null')
+      expect(JSON.parse(await native.first().locator('pre').innerText()).future).toEqual(events[0].native.raw.future)
+      await native.last().locator('summary').click()
+      await expect(native.last().locator('pre')).toContainText('"sequence": 9223372036854775807')
+    }
+    await expect(page.locator('[data-event-type="session.state_update"]')).toBeVisible()
+
+    await page.reload()
+    await expect(reply).toHaveCount(1)
+    await page.getByRole('button', { name: '查看事件流' }).click()
+    await expect(native).toHaveCount(0)
+  })
+}

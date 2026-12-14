@@ -45,9 +45,10 @@ type TicketSessionConfig struct {
 }
 
 type ExecutionProfile struct {
-	RuntimeRef string `mapstructure:"runtimeRef" json:"runtimeRef"`
-	Model      string `mapstructure:"model" json:"model"`
-	Effort     string `mapstructure:"effort" json:"effort,omitempty"`
+	RuntimeRef          string `mapstructure:"runtimeRef" json:"runtimeRef"`
+	Model               string `mapstructure:"model" json:"model"`
+	Effort              string `mapstructure:"effort" json:"effort,omitempty"`
+	DisableNativeEvents bool   `mapstructure:"disableNativeEvents" json:"disableNativeEvents,omitempty" doc:"Disable live native events for new Sessions using this profile."`
 }
 
 type TicketTemplate struct {
@@ -75,8 +76,8 @@ func (p ExecutionProfile) sessionConfig() *runtime.InitialSessionConfig {
 	return &runtime.InitialSessionConfig{Model: p.Model, Effort: p.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
 }
 
-func (p ExecutionProfile) sameModel(other ExecutionProfile) bool {
-	return p.RuntimeRef == other.RuntimeRef && p.Model == other.Model && p.Effort == other.Effort
+func (p ExecutionProfile) sameSessionProfile(other ExecutionProfile) bool {
+	return p == other
 }
 
 func (p ExecutionProfile) validate(field string) error {
@@ -239,7 +240,10 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		configured := c.Sessions.Router.ExecutionProfile
-		if !b.ExecutionProfile.sameModel(configured) || b.Workspace != c.Sessions.Router.Workspace || b.Namespace != c.Sessions.Namespace+"-router" {
+		// Existing Router bindings retain their saved setting. The configured
+		// default applies when creating a new binding.
+		configured.DisableNativeEvents = b.DisableNativeEvents
+		if !b.ExecutionProfile.sameSessionProfile(configured) || b.Workspace != c.Sessions.Router.Workspace || b.Namespace != c.Sessions.Namespace+"-router" {
 			return problem("failed_precondition", "sessions configuration differs from persisted Router binding")
 		}
 		expected, err := makeSpec(c, b)
@@ -300,7 +304,7 @@ func (s *Store) createTicketBinding(ctx context.Context, tx *sql.Tx, ticket Tick
 func usePreviousSession(ctx context.Context, tx *sql.Tx, next *SessionBinding, previous SessionBinding, expectedPrompt string, c Config) (*resource.SessionSpec, error) {
 	next.PreviousSessionBindingID = previous.ID
 	if previous.Close != nil && previous.Close.Reusable && next.Workspace == previous.Workspace &&
-		next.ExecutionProfile.sameModel(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
+		next.ExecutionProfile.sameSessionProfile(previous.ExecutionProfile) && next.Namespace == previous.Namespace && previous.SessionID != "" {
 		spec, err := readBindingSpec(ctx, tx, previous.ID)
 		if err != nil {
 			return nil, err
@@ -411,8 +415,8 @@ func makeSpec(c Config, b SessionBinding) (resource.SessionSpec, error) {
 		prompt += rolePromptTemplatesHeading + string(raw)
 	}
 	spec := resource.SessionSpec{
-		RuntimeRef: b.RuntimeRef,
-		Config:     b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
+		RuntimeRef: b.RuntimeRef, DisableNativeEvents: b.DisableNativeEvents,
+		Config: b.sessionConfig(), Cwd: b.Workspace, SystemPrompt: prompt,
 		Tools: &runtime.ToolOptions{Elicitation: new(false)},
 	}
 	if err := c.applySessionTools(b, &spec); err != nil {

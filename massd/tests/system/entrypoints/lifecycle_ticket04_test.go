@@ -58,7 +58,7 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	}
 	s.Require().NotEmpty(finalFact.EventID, "the final fact must reach the required subscription observer")
 	page := s.historyAt(ref, finalFact.EventID)
-	s.Equal(finalFact, page.Events[len(page.Events)-1])
+	s.Equal(finalFact.WithoutNative(), page.Events[len(page.Events)-1])
 	if !stop {
 		s.call("runtime.stop", workflowParams{Name: "agent"}, nil)
 	}

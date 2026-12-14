@@ -221,10 +221,10 @@ func TestRPCInitializeLifecycle(t *testing.T) {
 	sendText(t, conn, `{"jsonrpc":"2.0","id":"bad","method":"initialize","params":{}}`)
 	requireRPCError(t, readRPC(t, conn), -32602, `"bad"`, "")
 
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"bad-info","method":"initialize","params":{"protocolVersion":"1","clientInfo":{"name":"test"}}}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","id":"bad-info","method":"initialize","params":{"protocolVersion":"`+rpcwire.Version+`","clientInfo":{"name":"test"}}}`)
 	requireRPCError(t, readRPC(t, conn), -32602, `"bad-info"`, "")
 
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"1","clientInfo":{"name":"test","version":"1"}}}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"`+rpcwire.Version+`","clientInfo":{"name":"test","version":"1"}}}`)
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
 	require.Equal(t, `"init"`, string(response.ID))
@@ -249,11 +249,11 @@ func TestRPCEmptyStringRequestIDIsAcceptedAndEchoed(t *testing.T) {
 	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
-	sendText(t, conn, `{"jsonrpc":"2.0","id":"","method":"initialize","params":{"protocolVersion":"1"}}`)
+	sendText(t, conn, initializeMessage(`""`, rpcwire.Version))
 	response := readRPC(t, conn)
 	require.Nil(t, response.Error)
 	require.Equal(t, `""`, string(response.ID))
-	require.Contains(t, string(response.Result), `"protocolVersion":"1"`)
+	require.Contains(t, string(response.Result), `"protocolVersion":"`+rpcwire.Version+`"`)
 }
 
 func TestRPCDrainDoesNotWaitForUntouchedConnection(t *testing.T) {
@@ -418,15 +418,15 @@ func TestRPCCloseExternalAdmission(t *testing.T) {
 	require.Equal(t, `"internal"`, string(response.ID))
 }
 
-func TestRPCUnsupportedVersionClosesConnection(t *testing.T) {
+func TestRPCV1InitializeClosesConnection(t *testing.T) {
 	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
-	sendText(t, conn, initializeMessage(`"init"`, "2"))
+	sendText(t, conn, initializeMessage(`"init"`, "1"))
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"init"`, "unsupported_protocol_version")
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(3*time.Second)))
 	_, _, err := conn.ReadMessage()
-	require.Error(t, err)
+	require.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "%v", err)
 }
 
 func TestRPCStrictEnvelopeErrors(t *testing.T) {
@@ -463,7 +463,7 @@ func TestRPCStringAndNumericIDs(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
 			conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-			sendText(t, conn, `{"jsonrpc":"2.0","id":`+id+`,"method":"initialize","params":{"protocolVersion":"1"}}`)
+			sendText(t, conn, initializeMessage(id, rpcwire.Version))
 			response := readRPC(t, conn)
 			require.Nil(t, response.Error)
 			require.Equal(t, id, string(response.ID))
@@ -475,7 +475,7 @@ func TestRPCNotificationHasNoEffect(t *testing.T) {
 	_, httpServer := newRPCServer(t, transport.Options{Token: "test-token"})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
 
-	sendText(t, conn, `{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"1"}}`)
+	sendText(t, conn, `{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"`+rpcwire.Version+`"}}`)
 	sendText(t, conn, `{"jsonrpc":"2.0","id":"next","method":"runtime.get"}`)
 	requireRPCError(t, readRPC(t, conn), rpcwire.CodeProtocolState, `"next"`, "not_initialized")
 }

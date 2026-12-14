@@ -2,6 +2,18 @@
 
 ## 2026-12-14
 
+- **v0.3.36** [JSON-RPC 通知](bindings/jsonrpc.md#基础规则)统一校验所有字段。发送前可归一化原生对象中的重复键和孤立 UTF-16 代理项，订阅继续交付后续事件。应用协议保持 v2。
+
+- **v0.3.35** [JSON-RPC](bindings/jsonrpc.md#方法与寻址)统一创建和加载请求的原文开关字段规则。[Session 事件](modules/runtime/events.md#职责归属)明确交互结算的 UUID 与时间由 SDK 分配。Core OpenAPI 的聊天历史页使用独立的持久化事件 schema，保留显式加载来源。
+
+- **v0.3.34** [JSON-RPC 创建](bindings/jsonrpc.md#方法与寻址)要求原文开关使用正名和布尔值。[历史页](shared/history-models.tsp)只返回不含实时原文的完整业务事实，保留显式加载来源。
+
+- **v0.3.33** [JSON-RPC 应用协议](bindings/jsonrpc.md#初始化与版本)升级到 v2。仅服务端 `session.event` 的 `native.raw` 保留 SDK 原文中的重复键和转义的孤立 UTF-16 代理项。两端在初始化时拒绝旧版本。
+
+- [事件背压](modules/runtime/events.md#背压与公平性)明确独立原生观察占用按序队列容量，业务过载单独计数。原绑定在队列腾位后继续交付。
+
+- **v0.3.32** [Session 事件](modules/runtime/events.md)采用 SDK 的实时原文字段与 `session.native_event`。新增持久化的 [`disableNativeEvents`](modules/runtime/session-config.md#实时原文开关)。历史仅保存业务事实和加载证据。
+
 - **v0.3.31** [RuntimeSession](modules/runtime/runtime-core.tsp)提供 SDK 当前状态快照。[会话事件](modules/runtime/events.md#状态投影)透传前台和后台工作。[会话空闲回收](modules/service/session.md#session-空闲自动-close)读取当前附着，等待前台空闲且后台清单为空。按序处理非空闲通知以撤销此前期限，即使 SDK 已重新空闲。
 
 ## 2026-12-13

@@ -192,9 +192,15 @@ Commands are JSON objects with `action`: `prompt` takes `text` (an offline
 Session resumes with the prompt as initial input), `cancel` takes no other fields
 and requires a running Session, and `answer` takes `interaction` and `answer`.
 Inspect the stream before resubmitting a command with an unknown outcome.
-`session.unsupported_native_event` is live-only; `event` frames retain the MASS
-event envelope and SDK payload (`agentType`, `raw`). Core applies response
-credential redaction to chat responses.
+When native events are enabled, live `event` frames may contain a top-level
+`native` with `agentType` and the original JSON object in `raw`. A standalone
+`session.native_event` carries a payload with `reason` set to `consumed`,
+`unsupported`, or `expanded`. Business events can carry the same `native`
+shape alongside their usual payload. Core applies its response credential
+redaction to both forms. History and read-only previews omit the field.
+For read-only live previews, Core skips standalone native events before they
+enter the client queue. Set `disableNativeEvents: true` on the Session execution
+profile to omit native frames and fields for new Sessions using that profile.
 
 ### Telemetry and resource associations
 

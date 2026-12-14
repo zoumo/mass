@@ -206,7 +206,8 @@ func assertHealthyDaemonPrompt(t *testing.T, c *client.Client, ref resource.Sess
 				page := fixture.AwaitHistory(t, answer.EventID, func(page *store.HistoryPage) error {
 					return c.History(request, ref, store.HistoryQuery{Types: []string{"agent.message"}}, page)
 				})
-				require.Equal(t, []events.SessionEvent{answer}, page.Events)
+				require.NotNil(t, answer.Native)
+				require.Equal(t, []events.SessionEvent{answer.WithoutNative()}, page.Events)
 				require.NoError(t, c.CloseSession(request, ref, nil))
 				require.NoError(t, c.StopRuntime(request, healthyRuntimeName, nil))
 				t.Log("PASS healthy Session completed and its answer matched public history")

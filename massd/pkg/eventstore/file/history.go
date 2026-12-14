@@ -221,7 +221,7 @@ func estimateFirstBatch(records []events.SessionEvent) (uint64, int64, error) {
 	var size int64
 	seen := make(map[string][sha256.Size]byte, len(records))
 	for _, record := range records {
-		raw, err := json.Marshal(record)
+		raw, err := json.Marshal(record.WithoutNative())
 		if err != nil {
 			return 0, 0, err
 		}

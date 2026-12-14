@@ -7,13 +7,14 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 )
 
 func TestRPCSessionMetadataRoundTrip(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	annotations := map[string]string{
@@ -62,7 +63,7 @@ func TestRPCSessionMetadataRoundTrip(t *testing.T) {
 func TestRPCRuntimeMetadataRoundTrip(t *testing.T) {
 	server := newRPCRuntimeFixture(t, &rpcRuntimeDriver{})
 	conn := dialRPC(t, server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create", "runtime.create", `{"input":{
@@ -97,7 +98,7 @@ func TestRPCRuntimeMetadataRoundTrip(t *testing.T) {
 func TestRPCSessionMetadataRejectsMalformedRequests(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 	for _, metadata := range []string{
 		`{"namespace":"demo","name":"one","annotations":null}`,

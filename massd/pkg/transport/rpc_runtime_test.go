@@ -15,6 +15,7 @@ import (
 
 	"github.com/zoumo/mass/internal/massdtest"
 	"github.com/zoumo/mass/internal/massdtest/runtimefixture"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/service"
@@ -111,7 +112,7 @@ func sendCall(t *testing.T, conn *websocket.Conn, id, method, params string) {
 func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 	httpServer := newRPCRuntimeFixture(t, &rpcRuntimeDriver{})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "create", "runtime.create", `{
@@ -167,7 +168,7 @@ func TestRPCRuntimeCRUDAndLifecycle(t *testing.T) {
 func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 	httpServer := newRPCRuntimeFixture(t, &rpcRuntimeDriver{})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	for _, test := range []struct {
@@ -206,7 +207,7 @@ func TestRPCRuntimeInvalidParamsAndUnknownMethod(t *testing.T) {
 func TestRPCRuntimeBusinessErrorData(t *testing.T) {
 	httpServer := newRPCRuntimeFixture(t, &rpcRuntimeDriver{})
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "bad-type", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"missing","config":{}}}}`)
@@ -249,7 +250,7 @@ func TestRPCUnclassifiedServiceErrorIsRedactedInternal(t *testing.T) {
 	t.Cleanup(httpServer.Close)
 
 	conn := dialRPC(t, httpServer, rpcHeaders("test-token"))
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	sendCall(t, conn, "internal", "runtime.create", `{"input":{"metadata":{"name":"agent"},"spec":{"type":"fixture","config":{}}}}`)

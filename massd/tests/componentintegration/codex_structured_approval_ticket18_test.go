@@ -202,12 +202,11 @@ approvalLoop:
 	for {
 		e, err := watch.Next(fixture.Context(t))
 		require.NoError(t, err)
-		if p, ok := e.Payload().(events.UnsupportedNativeEvent); ok {
-			meta := codexMeta(e)
-			require.Equal(t, "codex", p.AgentType)
-			require.Equal(t, "thread/started", meta["method"])
-			require.Equal(t, "approval-child", meta["sourceThreadId"])
-			require.Contains(t, string(p.Raw), `"id":"approval-child"`)
+		meta := codexMeta(e)
+		if e.Type() == "session.native_event" && meta["method"] == "thread/started" && meta["sourceThreadId"] == "approval-child" {
+			require.NotNil(t, e.Native)
+			require.Equal(t, "codex", e.Native.AgentType)
+			require.Contains(t, string(e.Native.Raw), `"id":"approval-child"`)
 			require.False(t, e.Persistent())
 			require.False(t, childNotice)
 			childNotice = true

@@ -366,6 +366,13 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 	if s.config.Massd != nil {
 		configured = append(configured, s.config.Massd.token)
 	}
+	roleTokens, err := s.store.bindingTokens(ctx)
+	if err != nil {
+		return "", err
+	}
+	if frame, ok := v.(sessionChatFrame); ok && frame.Event != nil && frame.Event.Native != nil {
+		return redactNativeFrame(b, append(configured, roleTokens...))
+	}
 	for _, token := range configured {
 		if token == "" {
 			continue
@@ -384,10 +391,6 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 			body = strings.ReplaceAll(body, string(doubleEncoded[1:len(doubleEncoded)-1]), "[redacted]")
 		}
 		body = strings.ReplaceAll(body, needle, "[redacted]")
-	}
-	roleTokens, err := s.store.bindingTokens(ctx)
-	if err != nil {
-		return "", err
 	}
 	for _, token := range roleTokens {
 		if token != "" {

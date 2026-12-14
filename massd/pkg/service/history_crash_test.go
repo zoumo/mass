@@ -44,9 +44,9 @@ func TestHistorySurvivesKillBeforePublication(t *testing.T) {
 			return last, nil
 		}}
 		svc := NewWithOptions(nil, history, nil, Options{})
-		l := &lane{session: session, source: source, queue: make(chan delivery, 1), done: make(chan struct{})}
-		l.queue <- delivery{item: events.StreamItem{Event: event}}
-		close(l.queue)
+		l := &lane{session: session, source: source, queue: newDeliveryQueue(1), done: make(chan struct{})}
+		l.queue.push(delivery{item: events.StreamItem{Event: event}})
+		l.queue.close()
 		svc.process(t.Context(), &runBinding{}, l)
 		t.Fatal("the child must be killed before publication")
 	}

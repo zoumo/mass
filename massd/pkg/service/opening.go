@@ -105,7 +105,7 @@ func (s *Service) reconcileOpening(ctx context.Context, run *runBinding, op *ope
 	l := run.lanes[native.SessionID]
 	if l == nil {
 		op.buffering = true
-		l = &lane{session: r, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+		l = &lane{session: r, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 		l.binding = op.binding
 		l.source = native.Source
 		l.nativeClosed = true
@@ -309,13 +309,17 @@ func (s *Service) flushOpening(ctx context.Context, l *lane, op *opening) error 
 				err = errors.New("opening event source mismatch")
 			} else {
 				select {
-				case l.queue <- entry:
+				case l.queue.items <- entry:
+					l.queue.wake()
 				case <-ctx.Done():
 					err = ctx.Err()
 				}
 			}
 			if err != nil {
 				s.mu.Lock()
+				if entry.business {
+					l.queue.adjustBusiness(-1)
+				}
 				end := len(batch)
 				if retained != nil {
 					end-- // The paused fact is still held by op.binding.blocked.

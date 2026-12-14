@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 
+	"github.com/zoumo/agent-sdk-go/agent"
+
 	"github.com/zoumo/mass/massd/pkg/events"
 )
 
@@ -17,12 +19,13 @@ const (
 // A lookahead item that ends the prefix remains next in delivery order.
 func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent, []delivery, *delivery) {
 	event := first.item.Event
-	facts := []events.SessionEvent{event}
+	fact := event.WithoutNative()
+	facts := []events.SessionEvent{fact}
 	source := event.Source()
-	if len(l.queue) == 0 || !batchContent(first, source) {
+	if len(l.queue.items) == 0 || !batchContent(first, source) {
 		return facts, nil, nil
 	}
-	raw, err := json.Marshal(event)
+	raw, err := json.Marshal(fact)
 	if err != nil || len(raw) >= historyBatchBytes {
 		return facts, nil, nil
 	}
@@ -30,11 +33,11 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 	var followers []delivery
 	for len(facts) < historyBatchFacts && len(followers)+1 < historyBatchEvents {
 		s.mu.Lock()
-		if l.closing || !l.source.SameRun(source) || (l.load != nil && !l.load.complete.Load()) || len(l.queue) == 0 {
+		if l.closing || !l.source.SameRun(source) || (l.load != nil && !l.load.complete.Load()) || len(l.queue.items) == 0 {
 			s.mu.Unlock()
 			break
 		}
-		next := <-l.queue
+		next := <-l.queue.items
 		l.historyLookahead++
 		s.mu.Unlock()
 		if !batchContent(next, source) {
@@ -42,12 +45,16 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 		}
 		e := next.item.Event
 		if e.Persistent() {
-			raw, err := json.Marshal(e)
+			if e.Native != nil && e.Validate() != nil {
+				return facts, followers, &next
+			}
+			fact := e.WithoutNative()
+			raw, err := json.Marshal(fact)
 			if err != nil || len(raw) > historyBatchBytes-bytes {
 				return facts, followers, &next
 			}
 			bytes += len(raw)
-			facts = append(facts, e)
+			facts = append(facts, fact)
 		} else if err := e.Validate(); err != nil {
 			return facts, followers, &next
 		}
@@ -58,7 +65,13 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 
 func batchContent(entry delivery, source events.Source) bool {
 	e := entry.item.Event
-	if entry.barrier != nil || entry.item.Control != nil || e.Replay != nil || e.Source() != source {
+	if entry.barrier != nil || entry.item.Control != nil || e.Replay != nil {
+		return false
+	}
+	if e.Type() == string(agent.EventSessionNativeEvent) {
+		return e.Source().SameRun(source)
+	}
+	if e.Source() != source {
 		return false
 	}
 	switch e.Payload().(type) {
@@ -68,10 +81,4 @@ func batchContent(entry delivery, source events.Source) bool {
 	default:
 		return false
 	}
-}
-
-func (s *Service) releaseHistoryLookahead(l *lane) {
-	s.mu.Lock()
-	l.historyLookahead--
-	s.mu.Unlock()
 }

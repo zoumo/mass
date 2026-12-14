@@ -331,6 +331,7 @@ func mapEvent(address runtime.Address, source events.Source, event agent.Event, 
 		SessionID:   event.SessionID,
 		Time:        event.Time,
 		ItemID:      event.ItemID,
+		Native:      event.Native,
 	}
 	meta := event.Meta
 	if event.Work != nil {

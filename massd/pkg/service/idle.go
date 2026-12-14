@@ -61,7 +61,11 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	if item.Control == nil && e.Replay == nil && l.source.SameRun(e.Source()) {
 		s.captureContextUsageLocked(l, e)
 	}
-	return delivery{item: item}
+	business := item.Control != nil || e.Type() != string(agent.EventSessionNativeEvent)
+	if business {
+		l.queue.adjustBusiness(1)
+	}
+	return delivery{item: item, business: business}
 }
 
 func (s *Service) scheduleIdleLocked(ctx context.Context, run *runBinding, l *lane) {

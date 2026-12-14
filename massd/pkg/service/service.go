@@ -108,12 +108,13 @@ type runBinding struct {
 }
 
 type retainedDelivery struct {
-	binding *sessionBinding
-	entry   delivery
-	owner   *lane
-	opening *opening
-	waiters int
-	routed  chan struct{}
+	binding      *sessionBinding
+	entry        delivery
+	owner        *lane
+	opening      *opening
+	waiters      int
+	backpressure bool
+	routed       chan struct{}
 }
 
 func (retained *retainedDelivery) ownedBy(run *runBinding, l *lane) bool {
@@ -149,8 +150,9 @@ func (o *opening) finish() {
 }
 
 type delivery struct {
-	item    events.StreamItem
-	barrier chan struct{}
+	item     events.StreamItem
+	barrier  chan struct{}
+	business bool // charged by admitDeliveryLocked until processing begins
 }
 
 type historyCommitRetry struct {
@@ -182,7 +184,7 @@ type lane struct {
 	stateObserved       bool
 	session             resource.Session
 	source              events.Source
-	queue               chan delivery
+	queue               *deliveryQueue
 	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
 	done                chan struct{}
 	err                 error
@@ -675,7 +677,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 				// Metadata may already be committed: retain reservation until explicit readback.
 				return resource.Session{}, errors.Join(err, cleanup)
 			}
-			l := &lane{binding: binding, session: r, source: native.Source, queue: make(chan delivery, laneRetentionCapacity), done: make(chan struct{})}
+			l := &lane{binding: binding, session: r, source: native.Source, queue: newDeliveryQueue(laneRetentionCapacity), done: make(chan struct{})}
 			s.mu.Lock()
 			l.err = op.err
 			run.lanes[native.SessionID] = l
@@ -692,7 +694,7 @@ func (s *Service) createSession(ctx context.Context, r resource.Session, initial
 					l.err = errors.New("creation event source mismatch")
 					break
 				}
-				l.queue <- s.admitDeliveryLocked(l, e)
+				l.queue.push(s.admitDeliveryLocked(l, e))
 			}
 			if !abandoned {
 				delete(run.pending, k)
@@ -856,9 +858,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		l := run.lanes[route.SessionID]
 		if pending != nil && pending.binding == binding && (pending.buffering || l == nil) {
 			if len(pending.events) >= queueCapacity {
-				routed := binding.pauseLocked(delivery{item: e}, nil, pending)
+				retained := binding.pauseLocked(delivery{item: e}, nil, pending)
 				s.mu.Unlock()
-				<-routed
+				<-retained.routed
 				continue
 			}
 			pending.events = append(pending.events, e)
@@ -898,8 +900,11 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
-		// Retired/already-closing owners retain the pre-existing fallback policy.
-		if l.queuedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
+		// Standalone observations occupy the ordered queue without consuming
+		// its business overload budget. The incoming entry is already charged.
+		queued, business := l.queue.depth()
+		businessOverload := entry.business && business > queueCapacity
+		if businessOverload && queued+l.historyLookahead >= queueCapacity && !l.overloaded && !l.closing {
 			l.overloaded = true
 			l.closing = true
 			s.clearContextBindingLocked(l)
@@ -908,7 +913,7 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 				SessionID: route.SessionID, Time: time.Now(),
 			}, events.SessionError{Reason: sessionDeliveryOverloaded, Message: "Session delivery exceeded 128 queued events; owned close started; cleanup remains unsettled until confirmed"}, route.Source)
 			if diagnosticErr == nil {
-				l.queue <- delivery{item: events.StreamItem{Event: diagnostic}}
+				l.queue.push(delivery{item: events.StreamItem{Event: diagnostic}})
 			}
 			if l.load != nil && !l.load.complete.Load() {
 				go s.failLoad(ctx, run, l, "failed", runtime.Exhausted(sessionDeliveryOverloaded))
@@ -917,15 +922,17 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			}
 		}
 		if !l.offer(entry) {
-			routed := binding.pauseLocked(entry, l, nil)
+			retained := binding.pauseLocked(entry, l, nil)
+			backpressure := !businessOverload && !l.overloaded
+			retained.backpressure = backpressure
 			settling := run.lanes[route.SessionID] == l &&
 				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
-			if !settling {
+			if !backpressure && !settling {
 				slog.WarnContext(ctx, "Session delivery paused with a retained event",
 					"session_id", route.SessionID, "provider", providerAttribute(run.provider).Value.AsString(), "reason", "queue_capacity")
 			}
-			<-routed
+			<-retained.routed
 		} else {
 			s.mu.Unlock()
 		}
@@ -973,13 +980,9 @@ func (s *Service) fail(l *lane, err error) {
 }
 
 func (s *Service) commitHistory(event events.SessionEvent) error {
-	return s.commitHistoryBatch([]events.SessionEvent{event})
-}
-
-func (s *Service) commitHistoryBatch(batch []events.SessionEvent) error {
-	id := batch[0].SessionID
+	batch := []events.SessionEvent{event.WithoutNative()}
 	return s.retryHistoryCommit(func() error {
-		_, err := s.history.Append(id, batch)
+		_, err := s.history.Append(event.SessionID, batch)
 		return err
 	})
 }
@@ -1015,21 +1018,20 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	for {
 		var entry delivery
 		committed := len(ready) > 0
+		fromLookahead := committed || deferred != nil
 		switch {
 		case committed:
 			entry, ready = ready[0], ready[1:]
-			s.releaseHistoryLookahead(l)
 		case deferred != nil:
 			entry, deferred = *deferred, nil
-			s.releaseHistoryLookahead(l)
 		default:
 			var ok bool
-			entry, ok = <-l.queue
+			entry, ok = l.queue.take()
 			if !ok {
 				return
 			}
 		}
-		s.resumeDeliveryOnDequeue(run, l)
+		s.resumeDeliveryOnDequeue(run, l, entry, fromLookahead)
 		if entry.barrier != nil {
 			close(entry.barrier)
 			continue
@@ -1395,25 +1397,32 @@ func (retained *retainedDelivery) destination(run *runBinding) *lane {
 
 // queuedDelivery is called under Service.mu. The current event is not queued.
 func (l *lane) queuedDelivery() int {
-	return len(l.queue) + l.historyLookahead
+	return len(l.queue.items) + l.historyLookahead
 }
 
 func (l *lane) offer(entry delivery) bool {
 	queued := l.queuedDelivery()
-	if queued >= cap(l.queue) || !l.overloaded && queued >= queueCapacity {
+	if queued >= cap(l.queue.items) || !l.overloaded && queued >= queueCapacity {
 		return false
 	}
 	select {
-	case l.queue <- entry:
+	case l.queue.items <- entry:
+		l.queue.wake()
 		return true
 	default:
 		return false
 	}
 }
 
-func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane) {
+func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane, entry delivery, fromLookahead bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fromLookahead {
+		l.historyLookahead--
+		if entry.business {
+			l.queue.adjustBusiness(-1)
+		}
+	}
 	if l.binding == nil {
 		return
 	}
@@ -1422,7 +1431,8 @@ func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane) {
 		return
 	}
 	settling := l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery
-	if retained.waiters > 0 && retained.destination(run) == l || settling && retained.ownedBy(run, l) && run.lanes[l.session.Status.SessionID] == l {
+	if retained.waiters > 0 && retained.destination(run) == l ||
+		(settling || retained.backpressure) && retained.ownedBy(run, l) {
 		retained.tryHandoffLocked(l)
 	}
 }

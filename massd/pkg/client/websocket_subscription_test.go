@@ -16,6 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 	rpc2 "github.com/sourcegraph/jsonrpc2"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
@@ -163,7 +164,7 @@ func TestClientChatSubscriptionCompatibility(t *testing.T) {
 					received = append(received, req)
 					return conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil, `{"jsonrpc":"2.0","id":%s,%s}`, req.ID, body)) == nil
 				}
-				if !reply(`"result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"test"}}`) {
+				if !reply(`"result":{"protocolVersion":"` + rpcwire.Version + `","serverInfo":{"name":"mass","version":"test"}}`) {
 					return
 				}
 				subscribed := `"result":{"subscriptionId":"1"}`
@@ -288,6 +289,50 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 	require.Equal(t, 0, fixture.api.cancelCount())
 }
 
+func TestClientSubscriptionPreservesNativeJSONValues(t *testing.T) {
+	for _, carrier := range []string{"attached", "standalone"} {
+		for name, extra := range map[string]string{
+			"ordinary":  ``,
+			"duplicate": `,"option":1,"opti\u006fn":2`,
+			"surrogate": `,"text":"\uD800"`,
+		} {
+			t.Run(carrier+"/"+name, func(t *testing.T) {
+				fixture := newClientSubscriptionFixture(t)
+				event := clientSubscriptionEvent(t, "native message")
+				raw := `{"future":{"values":[null,9007199254740993,"中文\uD83D\uDE00"]` + extra + `}}`
+				event.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)}
+				if carrier == "standalone" {
+					base := event.EventBase
+					base.ItemID = ""
+					var err error
+					event, err = events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.Source{})
+					require.NoError(t, err)
+				}
+				next := clientSubscriptionEvent(t, "next message")
+				fixture.api.setPrePublish(event, next)
+
+				wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
+				t.Cleanup(func() { _ = wsClient.Close() })
+				sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+				require.NoError(t, err)
+				got := nextClientSubscription(t, sub)
+				require.Equal(t, event.EventID, got.EventID)
+				require.Equal(t, event.Payload(), got.Payload())
+				require.NotNil(t, got.Native)
+				require.Equal(t, "codex", got.Native.AgentType)
+				var received map[string]map[string]any
+				require.NoError(t, rpcwire.DecodeStrict(got.Native.Raw, &received))
+				require.Equal(t, []any{nil, json.Number("9007199254740993"), "中文😀"}, received["future"]["values"])
+				require.Equal(t, raw, string(event.Native.Raw))
+				got = nextClientSubscription(t, sub)
+				require.Equal(t, next.EventID, got.EventID)
+				require.Equal(t, next.Payload(), got.Payload())
+				require.Nil(t, got.Native)
+			})
+		}
+	}
+}
+
 func TestClientSubscriptionNaturalTermination(t *testing.T) {
 	fixture := newClientSubscriptionFixture(t)
 	wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
@@ -327,6 +372,44 @@ func TestClientSubscriptionLocalOverflowFailsObservation(t *testing.T) {
 	require.Equal(t, 0, fixture.api.cancelCount())
 }
 
+func TestClientBusinessSubscriptionPreservesBusinessOverflow(t *testing.T) {
+	fixture := newClientSubscriptionFixture(t)
+	const capacity = 32
+	c, err := client.New(websocketURL(fixture.http), "test-token", client.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: capacity,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
+
+	first := clientSubscriptionEvent(t, "business with native data")
+	first.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"item/completed"}`)}
+	base := first.EventBase
+	base.EventID = uuid.NewString()
+	base.ItemID = ""
+	native, err := events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.Source{})
+	require.NoError(t, err)
+
+	business := []events.SessionEvent{first}
+	for range capacity {
+		business = append(business, clientSubscriptionEvent(t, "business flood"))
+	}
+	fixture.api.setPrePublish(append([]events.SessionEvent{native}, business...)...)
+	sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{SessionID: "observed"})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return sub.Err() != nil }, 5*time.Second, 10*time.Millisecond)
+	for _, want := range business[:capacity] {
+		got := nextClientSubscription(t, sub)
+		require.Equal(t, want.EventID, got.EventID)
+		require.Equal(t, want.Native, got.Native)
+	}
+	_, err = sub.Next(t.Context())
+	var operation *runtime.OperationError
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "resource_exhausted", operation.Code)
+	require.Equal(t, "slow_subscriber", operation.Reason)
+	require.Zero(t, fixture.api.cancelCount())
+}
+
 func TestClientSubscriptionEOFWithoutClosedIsAbnormal(t *testing.T) {
 	httpServer := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		for range 2 {
@@ -344,7 +427,7 @@ func TestClientSubscriptionEOFWithoutClosedIsAbnormal(t *testing.T) {
 			switch request.Method {
 			case "initialize":
 				_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
-					`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"test"}}}`,
+					`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"`+rpcwire.Version+`","serverInfo":{"name":"mass","version":"test"}}}`,
 					request.ID,
 				))
 			case "session.subscribe":
@@ -385,7 +468,7 @@ func TestClientSubscriptionRejectsMalformedNotification(t *testing.T) {
 			}
 			if request.Method == "initialize" {
 				_ = conn.WriteMessage(websocket.TextMessage, fmt.Appendf(nil,
-					`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"1","serverInfo":{"name":"mass","version":"test"}}}`,
+					`{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"`+rpcwire.Version+`","serverInfo":{"name":"mass","version":"test"}}}`,
 					request.ID,
 				))
 			} else {

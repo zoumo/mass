@@ -32,12 +32,13 @@ type Address struct {
 	SessionName string `json:"sessionName"`
 }
 type SessionSpec struct {
-	Config         *InitialSessionConfig `json:"config,omitempty"`
-	Cwd            string                `json:"cwd"`
-	SystemPrompt   string                `json:"systemPrompt,omitempty"`
-	AdditionalDirs []string              `json:"additionalDirs,omitempty"`
-	Tools          *ToolOptions          `json:"tools,omitempty"`
-	MCPServers     *[]MCPServer          `json:"mcpServers,omitempty"`
+	Config              *InitialSessionConfig `json:"config,omitempty"`
+	Cwd                 string                `json:"cwd"`
+	SystemPrompt        string                `json:"systemPrompt,omitempty"`
+	AdditionalDirs      []string              `json:"additionalDirs,omitempty"`
+	Tools               *ToolOptions          `json:"tools,omitempty"`
+	MCPServers          *[]MCPServer          `json:"mcpServers,omitempty"`
+	DisableNativeEvents bool                  `json:"disableNativeEvents,omitempty"`
 }
 
 func ExitedRuntimeProcess(ctx context.Context, core any) agent.LocalProcess {

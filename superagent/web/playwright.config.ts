@@ -2,9 +2,7 @@ import { defineConfig } from '@playwright/test'
 import { audit, auditPort, corePort, main, routingPort } from './tests/endpoints.mjs'
 
 const offline = { GOWORK: 'off', GOPROXY: 'off', GOSUMDB: 'off' }
-const fixtureCommand = (name: string) => process.env.SUPERAGENT_BROWSER_FIXTURE
-  ? `exec "$SUPERAGENT_BROWSER_FIXTURE" -test.run ^${name}$ -test.count=1 -test.v -test.timeout=8m`
-  : `exec bash scripts/test-superagent-web.sh --fixture ${name}`
+const fixtureCommand = (name: string) => `exec bash scripts/test-superagent-web.sh --fixture ${name}`
 
 export default defineConfig({
  testDir: './tests', fullyParallel: false, workers: 1, timeout: 30000,
