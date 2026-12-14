@@ -82,9 +82,3 @@ func batchContent(entry delivery, source events.Source) bool {
 		return false
 	}
 }
-
-func (s *Service) releaseHistoryLookahead(l *lane) {
-	s.mu.Lock()
-	l.historyLookahead--
-	s.mu.Unlock()
-}

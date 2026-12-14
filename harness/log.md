@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- [事件背压](modules/runtime/events.md#背压与公平性)明确独立原生观察占用按序队列容量，业务过载单独计数。原绑定在队列腾位后继续交付。
+
 - **v0.3.32** [Session 事件](modules/runtime/events.md)采用 SDK 的实时原文字段与 `session.native_event`。新增持久化的 [`disableNativeEvents`](modules/runtime/session-config.md#实时原文开关)。历史仅保存业务事实和加载证据。
 
 - **v0.3.31** [RuntimeSession](modules/runtime/runtime-core.tsp)提供 SDK 当前状态快照。[会话事件](modules/runtime/events.md#状态投影)透传前台和后台工作。[会话空闲回收](modules/service/session.md#session-空闲自动-close)读取当前附着，等待前台空闲且后台清单为空。按序处理非空闲通知以撤销此前期限，即使 SDK 已重新空闲。

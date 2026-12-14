@@ -108,12 +108,13 @@ type runBinding struct {
 }
 
 type retainedDelivery struct {
-	binding *sessionBinding
-	entry   delivery
-	owner   *lane
-	opening *opening
-	waiters int
-	routed  chan struct{}
+	binding      *sessionBinding
+	entry        delivery
+	owner        *lane
+	opening      *opening
+	waiters      int
+	backpressure bool
+	routed       chan struct{}
 }
 
 func (retained *retainedDelivery) ownedBy(run *runBinding, l *lane) bool {
@@ -149,8 +150,9 @@ func (o *opening) finish() {
 }
 
 type delivery struct {
-	item    events.StreamItem
-	barrier chan struct{}
+	item     events.StreamItem
+	barrier  chan struct{}
+	business bool // charged by admitDeliveryLocked until processing begins
 }
 
 type historyCommitRetry struct {
@@ -184,6 +186,7 @@ type lane struct {
 	source              events.Source
 	queue               chan delivery
 	historyLookahead    int // dequeued lookahead still charged to the queue, under Service.mu
+	queuedBusiness      int // admitted business deliveries, including lookahead, under Service.mu
 	done                chan struct{}
 	err                 error
 	closing             bool
@@ -856,9 +859,9 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		l := run.lanes[route.SessionID]
 		if pending != nil && pending.binding == binding && (pending.buffering || l == nil) {
 			if len(pending.events) >= queueCapacity {
-				routed := binding.pauseLocked(delivery{item: e}, nil, pending)
+				retained := binding.pauseLocked(delivery{item: e}, nil, pending)
 				s.mu.Unlock()
-				<-routed
+				<-retained.routed
 				continue
 			}
 			pending.events = append(pending.events, e)
@@ -898,8 +901,10 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 		}
 		// Normal delivery has 128 queued slots. The same channel reserves a
 		// further 128 for the original closing source, never a forwarding queue.
-		// Retired/already-closing owners retain the pre-existing fallback policy.
-		if l.queuedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
+		// Standalone observations occupy the ordered queue without consuming
+		// its business overload budget. The incoming entry is already charged.
+		businessOverload := entry.business && l.queuedBusiness > queueCapacity
+		if businessOverload && l.queuedDelivery() >= queueCapacity && !l.overloaded && !l.closing {
 			l.overloaded = true
 			l.closing = true
 			s.clearContextBindingLocked(l)
@@ -917,15 +922,17 @@ func (s *Service) consume(ctx context.Context, run *runBinding, binding *session
 			}
 		}
 		if !l.offer(entry) {
-			routed := binding.pauseLocked(entry, l, nil)
+			retained := binding.pauseLocked(entry, l, nil)
+			backpressure := !businessOverload && !l.overloaded
+			retained.backpressure = backpressure
 			settling := run.lanes[route.SessionID] == l &&
 				(l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery)
 			s.mu.Unlock()
-			if !settling {
+			if !backpressure && !settling {
 				slog.WarnContext(ctx, "Session delivery paused with a retained event",
 					"session_id", route.SessionID, "provider", providerAttribute(run.provider).Value.AsString(), "reason", "queue_capacity")
 			}
-			<-routed
+			<-retained.routed
 		} else {
 			s.mu.Unlock()
 		}
@@ -1011,13 +1018,12 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 	for {
 		var entry delivery
 		committed := len(ready) > 0
+		fromLookahead := committed || deferred != nil
 		switch {
 		case committed:
 			entry, ready = ready[0], ready[1:]
-			s.releaseHistoryLookahead(l)
 		case deferred != nil:
 			entry, deferred = *deferred, nil
-			s.releaseHistoryLookahead(l)
 		default:
 			var ok bool
 			entry, ok = <-l.queue
@@ -1025,7 +1031,7 @@ func (s *Service) process(ctx context.Context, run *runBinding, l *lane) {
 				return
 			}
 		}
-		s.resumeDeliveryOnDequeue(run, l)
+		s.resumeDeliveryOnDequeue(run, l, entry, fromLookahead)
 		if entry.barrier != nil {
 			close(entry.barrier)
 			continue
@@ -1407,9 +1413,15 @@ func (l *lane) offer(entry delivery) bool {
 	}
 }
 
-func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane) {
+func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane, entry delivery, fromLookahead bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if fromLookahead {
+		l.historyLookahead--
+	}
+	if entry.business {
+		l.queuedBusiness--
+	}
 	if l.binding == nil {
 		return
 	}
@@ -1418,7 +1430,8 @@ func (s *Service) resumeDeliveryOnDequeue(run *runBinding, l *lane) {
 		return
 	}
 	settling := l.settlingDelivery || run.stop != nil && run.stop.settlingDelivery
-	if retained.waiters > 0 && retained.destination(run) == l || settling && retained.ownedBy(run, l) && run.lanes[l.session.Status.SessionID] == l {
+	if retained.waiters > 0 && retained.destination(run) == l ||
+		(settling || retained.backpressure) && retained.ownedBy(run, l) {
 		retained.tryHandoffLocked(l)
 	}
 }
