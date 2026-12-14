@@ -178,7 +178,7 @@ func (s *Stream) encodeMessage(object any) ([]byte, error) {
 		return nil, err
 	}
 	if !utf8.Valid(data) || (!validJSONStringEscapes(data) &&
-		!(s.role == RoleServer && validOpaqueNativeNotification(data))) {
+		(s.role != RoleServer || !validOpaqueNativeNotification(data))) {
 		return nil, ErrLossyJSON
 	}
 	return data, nil

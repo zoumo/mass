@@ -80,7 +80,7 @@ func TestNativeNotificationUnicodeScope(t *testing.T) {
 	valid := []byte(prefix + params + `}`)
 	message, err := Parse(valid, RoleClient)
 	require.Nil(t, err)
-	require.Equal(t, params, string(message.Params))
+	require.True(t, bytes.Equal([]byte(params), message.Params), "expected params %q, got %q", params, message.Params)
 
 	server := Stream{role: RoleServer}
 	encoded, writeErr := server.encodeMessage(json.RawMessage(valid))
@@ -101,8 +101,8 @@ func TestNativeNotificationUnicodeScope(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(data), RoleClient)
 			require.NotNil(t, err)
-			_, writeErr := server.encodeMessage(json.RawMessage(data))
-			require.ErrorIs(t, writeErr, ErrLossyJSON)
+			_, encodeErr := server.encodeMessage(json.RawMessage(data))
+			require.ErrorIs(t, encodeErr, ErrLossyJSON)
 		})
 	}
 	_, err = Parse(valid, RoleServer)
