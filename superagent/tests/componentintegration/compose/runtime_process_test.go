@@ -143,6 +143,9 @@ func TestComposeRuntimeRejections(t *testing.T) {
 		{"[{name: codex, type: unknown, config: {}}]", "runtimes[0].type"},
 		{"[{name: codex, type: codex, config: {connect: {url: unix://private}, launch: {}}}]", "launch and connect"},
 		{"[{name: codex, type: codex, config: {connect: {url: unix://private}}}]", "connect.url"},
+		{"[{name: codex, type: codex, config: {launch: {listen: unix://private}}}]", "runtimes[0].config.launch.listen: requires an absolute Unix socket or ws://loopback-IP:port"},
+		{"[{name: claude, type: claude, config: {connect: {url: unix:///tmp/private.sock}}}]", "runtimes[0].config.connect: claude does not support connect"},
+		{"[{name: worker, type: claude, config: {launch: {dir: private}}}]", "runtimes[0].config.launch.dir: absolute launch directory required"},
 		{"[{name: codex, type: codex, config: {launch: {private: true}}}]", "runtimes[0].config"},
 		{"[]\n  massd: {endpoint: ws://127.0.0.1:9090/jsonrpc}", "mutually exclusive"},
 	} {

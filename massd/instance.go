@@ -15,6 +15,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/internal/configerr"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
@@ -166,13 +167,10 @@ func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, f
 		}
 		spec := declaration.spec()
 		if err := svc.ValidateRuntimeSpec(spec); err != nil {
-			if _, connect := spec.Config["connect"]; connect {
-				if _, launch := spec.Config["launch"]; launch {
-					return fmt.Errorf("runtimes[%d].config: launch and connect are mutually exclusive", index)
-				}
-				return fmt.Errorf("runtimes[%d].config.connect: expected only a valid Codex connect.url", index)
+			if field, ok := errors.AsType[configerr.Field](err); ok {
+				return fmt.Errorf("runtimes[%d].config.%w", index, field)
 			}
-			return fmt.Errorf("runtimes[%d].config: expected {} or a valid launch object", index)
+			return fmt.Errorf("runtimes[%d].config: invalid runtime configuration", index)
 		}
 		stored, err := svc.GetRuntime(name)
 		switch {

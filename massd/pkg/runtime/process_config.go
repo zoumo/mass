@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/zoumo/agent-sdk-go/processenv"
+
+	"github.com/zoumo/mass/massd/internal/configerr"
 )
 
 const ContextSamplingDisabled = "disabled"
@@ -33,24 +35,24 @@ func ParseProcessConfig(input Config) (ProcessConfig, error) {
 	}
 	config, ok := input["launch"].(map[string]any)
 	if !ok || config == nil || len(input) != 1 {
-		return o, errors.New("expected a single launch object")
+		return o, configerr.Field("launch: expected a single launch object")
 	}
 	for key, value := range config {
 		switch key {
 		case "executable", "scenario", "contextSampling", "dir", "listen":
 			s, ok := value.(string)
 			if !ok {
-				return o, fmt.Errorf("%s must be a string", key)
+				return o, configerr.Field("launch." + key + ": must be a string")
 			}
 			switch key {
 			case "dir":
 				if !filepath.IsAbs(s) || strings.ContainsRune(s, 0) {
-					return o, errors.New("absolute launch directory required")
+					return o, configerr.Field("launch.dir: absolute launch directory required")
 				}
 				o.Dir = s
 			case "listen":
 				if s == "" {
-					return o, errors.New("listen address required")
+					return o, configerr.Field("launch.listen: listen address required")
 				}
 				o.Listen = s
 			case "executable":
@@ -69,23 +71,23 @@ func ParseProcessConfig(input Config) (ProcessConfig, error) {
 				for _, arg := range args {
 					s, ok := arg.(string)
 					if !ok {
-						return o, errors.New("args must contain strings")
+						return o, configerr.Field("launch.args: must contain strings")
 					}
 					o.Args = append(o.Args, s)
 				}
 			default:
-				return o, errors.New("args must be an array of strings")
+				return o, configerr.Field("launch.args: must be an array of strings")
 			}
 		case "env":
 			entries, err := decodeProcessEnvList[processenv.NamedValue](key, value)
 			if err != nil {
-				return o, err
+				return o, configerr.Field("launch.env: expected an array of valid environment entries")
 			}
 			o.environment.Env = entries
 		case "envFrom":
 			sources, err := decodeProcessEnvList[processenv.ImportSource](key, value)
 			if err != nil {
-				return o, err
+				return o, configerr.Field("launch.envFrom: expected an array of valid environment sources")
 			}
 			o.environment.EnvFrom = sources
 		default:
@@ -93,17 +95,17 @@ func ParseProcessConfig(input Config) (ProcessConfig, error) {
 		}
 	}
 	if _, explicit := config["executable"]; explicit && (!filepath.IsAbs(o.Executable) || strings.ContainsRune(o.Executable, 0)) {
-		return o, errors.New("explicit absolute executable required")
+		return o, configerr.Field("launch.executable: explicit absolute executable required")
 	}
 	if o.Scenario != "" && (!filepath.IsAbs(o.Scenario) || strings.ContainsRune(o.Scenario, 0)) {
-		return o, errors.New("synthetic scenario must be absolute")
+		return o, configerr.Field("launch.scenario: synthetic scenario must be absolute")
 	}
 	if o.ContextSampling != "" && o.ContextSampling != ContextSamplingDisabled {
-		return o, errors.New("contextSampling must be disabled when set")
+		return o, configerr.Field("launch.contextSampling: must be disabled when set")
 	}
 	for _, arg := range o.Args {
 		if strings.ContainsRune(arg, 0) {
-			return o, errors.New("invalid process argument")
+			return o, configerr.Field("launch.args: invalid process argument")
 		}
 	}
 	if err := o.environment.Validate(); err != nil {
