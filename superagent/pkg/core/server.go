@@ -78,6 +78,9 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 		}
 	}()
 	if c.Massd != nil {
+		if c.Runtimes != nil {
+			return nil, problem("invalid_argument", "runtimes and external massd are mutually exclusive")
+		}
 		if c.WatchdogInterval > 0 {
 			return nil, problem("invalid_argument", "Watchdog requires Core embedded MASS")
 		}
@@ -122,7 +125,7 @@ func StartWithContext(ctx context.Context, c Config, options TelemetryOptions) (
 	}
 	var instance *massd.Instance
 	if c.Massd == nil {
-		instance, err = startEmbeddedMassd(ctx, c.DataDir, options, credentials.adminToken)
+		instance, err = c.startEmbeddedMassd(ctx, options, credentials.adminToken)
 		if err != nil {
 			return nil, err
 		}

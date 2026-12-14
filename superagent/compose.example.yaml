@@ -8,7 +8,19 @@ core:
   listen: 127.0.0.1:24370
   # Core creates credentials/admin.token and credentials/triggers.token in dataDir.
   # Core starts embedded MASS in dataDir/massd by default.
-  # Optional external MASS, with its own RPC address and private token file.
+  # Optional embedded Runtime declarations. Use the names in sessions.*.runtimeRef below.
+  # runtimes:
+  #   - name: codex
+  #     type: codex
+  #     config:
+  #       connect:
+  #         url: unix:///run/codex/app-server-control.sock
+  #   - name: worker
+  #     type: codex
+  #     config:
+  #       launch:
+  #         executable: /opt/bin/codex
+  # For external MASS, omit runtimes and supply its RPC address and private token file.
   # massd:
   #   endpoint: wss://massd.example.com/jsonrpc
   #   tokenFile: ./secrets/external-massd.token

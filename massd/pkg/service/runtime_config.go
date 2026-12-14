@@ -16,7 +16,7 @@ func (s *Service) CreateRuntime(r resource.Runtime) (resource.Runtime, error) {
 	if err := validateMetadata(r.Metadata, false); err != nil {
 		return r, err
 	}
-	if err := s.validateRuntimeSpec(r.Spec); err != nil {
+	if err := s.ValidateRuntimeSpec(r.Spec); err != nil {
 		return r, err
 	}
 	r.Status = resource.RuntimeStatus{State: "stopped"}
@@ -34,7 +34,7 @@ func (s *Service) UpdateRuntime(name string, spec resource.RuntimeSpec) (resourc
 	if !validName(name) {
 		return resource.Runtime{}, runtime.InvalidArgument("invalid runtime name")
 	}
-	if err := s.validateRuntimeSpec(spec); err != nil {
+	if err := s.ValidateRuntimeSpec(spec); err != nil {
 		return resource.Runtime{}, err
 	}
 	for {
@@ -59,8 +59,8 @@ func (s *Service) ListRuntimes(q resource.RuntimeQuery) ([]resource.Runtime, err
 	return s.meta.ListRuntimes(q)
 }
 
-// Validate the public JSON value before any type-specific factory or Store call.
-func (s *Service) validateRuntimeSpec(spec resource.RuntimeSpec) error {
+// ValidateRuntimeSpec checks the public JSON value and provider configuration without writing to the Store.
+func (s *Service) ValidateRuntimeSpec(spec resource.RuntimeSpec) error {
 	if spec.Config == nil {
 		return runtime.InvalidArgument("config must be a JSON object")
 	}

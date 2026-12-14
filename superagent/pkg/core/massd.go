@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
@@ -77,9 +78,46 @@ func (c *MassdConfig) loadToken() error {
 	return nil
 }
 
-func startEmbeddedMassd(ctx context.Context, dataDir string, options TelemetryOptions, adminToken string) (*massd.Instance, error) {
+func takeRuntimes(fields map[string]any) ([]massd.RuntimeDeclaration, error) {
+	var declarations []massd.RuntimeDeclaration
+	for key, value := range fields {
+		if !strings.EqualFold(key, "runtimes") {
+			continue
+		}
+		delete(fields, key)
+		entries, ok := value.([]any)
+		if !ok || declarations != nil {
+			return nil, problem("invalid_argument", "runtimes must be a single list")
+		}
+		declarations = make([]massd.RuntimeDeclaration, len(entries))
+		for index, entry := range entries {
+			fields, ok := entry.(map[string]any)
+			if !ok {
+				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d] must be a mapping", index))
+			}
+			name, _ := fields["name"].(string)
+			kind, _ := fields["type"].(string)
+			config, _ := fields["config"].(map[string]any)
+			switch {
+			case name == "":
+				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].name must be a nonempty string", index))
+			case kind == "":
+				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].type must be a nonempty string", index))
+			case config == nil:
+				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d].config must be an object", index))
+			case len(fields) != 3:
+				return nil, problem("invalid_argument", fmt.Sprintf("runtimes[%d] contains unknown fields", index))
+			}
+			declarations[index] = massd.RuntimeDeclaration{Name: name, Type: kind, Config: config}
+		}
+	}
+	return declarations, nil
+}
+
+func (c Config) startEmbeddedMassd(ctx context.Context, options TelemetryOptions, adminToken string) (*massd.Instance, error) {
 	return massd.Start(ctx, massd.Options{
-		DataDir:            filepath.Join(dataDir, embeddedMassdDir),
+		DataDir:            filepath.Join(c.DataDir, embeddedMassdDir),
+		Runtimes:           c.Runtimes,
 		SessionIdleTimeout: service.DefaultSessionIdleTimeout,
 		Transport: transport.Options{
 			Token: adminToken, WriteTimeout: massd.DefaultWriteTimeout,
