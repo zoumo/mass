@@ -197,9 +197,10 @@ When native events are enabled, live `event` frames may contain a top-level
 `session.native_event` carries a payload with `reason` set to `consumed`,
 `unsupported`, or `expanded`. Business events can carry the same `native`
 shape alongside their usual payload. Core applies its response credential
-redaction to both forms. History and read-only workspace previews omit the
-field. Set `disableNativeEvents: true` on the Session execution profile to
-omit native frames and fields for new Sessions using that profile.
+redaction to both forms. History and read-only previews omit the field.
+Read-only live previews also skip standalone native events. Set
+`disableNativeEvents: true` on the Session execution profile to omit native
+frames and fields for new Sessions using that profile.
 
 ### Telemetry and resource associations
 

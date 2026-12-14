@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	historyfixture "github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/massd/pkg/client"
@@ -257,6 +258,85 @@ func TestCurrentSessionChatReissuesOriginalPendingInteraction(t *testing.T) {
 	require.NoError(t, boundary.Driver.RequestInteraction(t.Context(), lateRequest))
 	var frameAfterChange frame
 	require.ErrorIs(t, stream.Decode(&frameAfterChange), io.EOF, "the changed binding must close before forwarding the request")
+}
+
+func TestReadOnlyRouterPreviewSkipsNativeOnlyEvents(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	fixture, _ := corefixture.EventFixture(t, boundary.URL)
+	process := fixture.Start()
+	router := corefixture.WaitBinding(t, process, "router", "", "ready")
+	boundary.Driver.Mu.Lock()
+	source := boundary.Driver.Sources[router.SessionID]
+	boundary.Driver.Mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	c, err := client.New(boundary.URL, "", client.Options{WriteTimeout: time.Second, SubscriptionQueueCapacity: 128})
+	require.NoError(t, err)
+	defer c.Close()
+	observer, err := c.Subscribe(ctx, resource.SessionRef{SessionID: router.SessionID})
+	require.NoError(t, err)
+	defer observer.Close()
+
+	query := url.Values{"view": {"workspace"}, "sessionId": {router.SessionID}, "sessionUid": {router.SessionUID}}
+	path := "/apis/core/v1/session-bindings/" + router.ID + "/live?" + query.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, process.Endpoint+path, http.NoBody)
+	require.NoError(t, err)
+	response, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+
+	decoder := json.NewDecoder(response.Body)
+	type frame struct {
+		Kind  string
+		Event struct {
+			ID   string
+			Type string
+			Text string
+		}
+	}
+	read := func() frame {
+		t.Helper()
+		var result frame
+		require.NoError(t, decoder.Decode(&result))
+		return result
+	}
+	require.Equal(t, "connected", read().Kind)
+
+	send := func(payload events.Payload, native *agent.NativeEvent) events.SessionEvent {
+		t.Helper()
+		base := events.EventBase{
+			EventID: uuid.NewString(), Time: time.Now().UTC(), Native: native,
+			Namespace: router.Namespace, SessionName: router.Name, SessionID: router.SessionID,
+		}
+		if _, ok := payload.(events.MessageChunk); ok {
+			base.ItemID = uuid.NewString()
+		}
+		event, err := events.NewEvent(base, payload, source)
+		require.NoError(t, err)
+		require.NoError(t, boundary.Driver.Pipe.Send(ctx, event))
+		observed, err := observer.Next(ctx)
+		require.NoError(t, err)
+		require.Equal(t, event.EventID, observed.EventID)
+		return observed
+	}
+
+	chunk := send(events.MessageChunk{MessageID: "unfinished", Content: []events.ContentBlock{events.Text("Still working")}}, nil)
+	first := read()
+	require.Equal(t, "preview", first.Kind)
+	require.Equal(t, chunk.EventID, first.Event.ID)
+	require.Equal(t, "Still working", first.Event.Text)
+	raw := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"fixture:hidden","extra":[null,900719925474099312345]}`)}
+	for range 51 {
+		event := send(events.NativeEventPayload{Reason: agent.NativeEventConsumed}, raw)
+		require.Equal(t, raw, event.Native)
+	}
+	marker := send(events.StateUpdate{State: events.Running}, nil)
+	next := read()
+	require.Equal(t, "preview", next.Kind)
+	require.Equal(t, marker.EventID, next.Event.ID, "read-only preview emitted %s after the unfinished reply", next.Event.Type)
+	require.Equal(t, "running", next.Event.Text)
 }
 
 func TestCurrentSessionChatReissuesPendingBurstDuringStartup(t *testing.T) {

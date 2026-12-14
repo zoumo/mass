@@ -70,21 +70,49 @@ export function recordKey(event: SessionEvent) {
     : event.eventId
 }
 
-export function mergeEvents(history: SessionEvent[], live: SessionEvent[], key = recordKey) {
+export function mergeEvents(history: SessionEvent[], live: SessionEvent[]) {
   const deliveries = new Set<string>()
   const rows = new Map<string, SessionEvent>()
   for (const event of [...history, ...live]) {
     if (deliveries.has(event.eventId)) continue
     deliveries.add(event.eventId)
-    rows.set(key(event), event)
+    rows.set(recordKey(event), event)
   }
   return [...rows.values()]
 }
 
 export function streamEvents(history: SessionEvent[], live: SessionEvent[]) {
-  const nativeDeliveries = new Set(live.filter(event => event.native).map(event => event.eventId))
-  return mergeEvents(history.filter(event => !nativeDeliveries.has(event.eventId)), live,
-    event => event.native ? event.eventId : recordKey(event))
+  const historyVersions = new Map(history.map(event => [recordKey(event), event.eventId]))
+  const deliveries = new Map<string, SessionEvent>()
+  for (const event of live) {
+    // Keep the selected version of an ordinary business item, plus every
+    // delivery that carries live-only native details.
+    const version = historyVersions.get(recordKey(event))
+    if (!event.native && version !== undefined && version !== event.eventId) continue
+    deliveries.set(event.eventId, event)
+  }
+  const overlap = history.findIndex(event => deliveries.has(event.eventId))
+  if (overlap < 0) return [...history, ...deliveries.values()]
+
+  // Earlier history precedes the live stream. Within the overlap, shared
+  // IDs anchor history-only rows while the live stream supplies each event
+  // and its position, including native details that history cannot provide.
+  const merged = history.slice(0, overlap)
+  const beforeDelivery = new Map<string, SessionEvent[]>()
+  let historical: SessionEvent[] = []
+  for (const event of history.slice(overlap + 1)) {
+    if (deliveries.has(event.eventId)) {
+      beforeDelivery.set(event.eventId, historical)
+      historical = []
+    } else {
+      historical.push(event)
+    }
+  }
+  for (const [id, event] of deliveries) {
+    for (const row of beforeDelivery.get(id) ?? []) merged.push(row)
+    merged.push(event)
+  }
+  return [...merged, ...historical]
 }
 
 function liveCorrelations() {
