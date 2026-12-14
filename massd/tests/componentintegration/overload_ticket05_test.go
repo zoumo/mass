@@ -140,7 +140,7 @@ func TestTicket05NativeProvidersIsolateSaturatedSession(t *testing.T) {
 				if e.Persistent() {
 					healthyID = e.EventID
 				}
-				if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && healthyID != "" {
+				if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && healthyID != "" {
 					break
 				}
 			}

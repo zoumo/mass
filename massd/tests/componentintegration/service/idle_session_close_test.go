@@ -2,6 +2,7 @@ package componentintegration_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"sync/atomic"
@@ -132,7 +133,13 @@ func newIdleFixture(t *testing.T, timeout time.Duration, configure ...func(*serv
 
 func (f *idleFixture) emitState(t *testing.T, state events.SessionState) {
 	t.Helper()
-	f.emit(t, events.StateUpdate{State: &state})
+	f.emitStatus(t, agent.SessionStatus{State: state})
+}
+
+func (f *idleFixture) emitStatus(t *testing.T, status agent.SessionStatus) {
+	t.Helper()
+	f.driver.setStatus(status)
+	f.emit(t, events.StateUpdate{SessionStatus: status})
 }
 
 func (f *idleFixture) emit(t *testing.T, payload events.Payload) {
@@ -202,23 +209,89 @@ func TestIdleSessionAutoClosesWithoutStoppingRuntime(t *testing.T) {
 	require.Equal(t, beforeRuntime.Status.AppliedGeneration, afterRuntime.Status.AppliedGeneration)
 }
 
-func TestIdleSessionKnownEventResetsDeadline(t *testing.T) {
+func TestIdleSessionRepeatedStateAndOutputKeepDeadline(t *testing.T) {
+	f := newIdleFixture(t, 5*time.Second)
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	f.clock.Advance(4 * time.Second)
+	f.waitIdle(t)
+	f.emit(t, events.AgentMessage{MessageID: "late", Content: []events.ContentBlock{events.Text("late output")}})
+	f.clock.Advance(time.Second)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+}
+
+func TestIdleNativeObservationKeepsDeadline(t *testing.T) {
+	f := newIdleFixture(t, 5*time.Second)
+	f.driver.releaseClose()
+	f.waitIdle(t)
+	sub, err := f.svc.SubscribeEvents(f.ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sub.Close()) })
+	f.clock.Advance(4 * time.Second)
+
+	f.driver.mu.Lock()
+	source := f.driver.source.WithWork("")
+	f.driver.mu.Unlock()
+	native := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"thread/status/changed"}`)}
+	event, err := events.NewEvent(events.EventBase{
+		EventID: uuid.NewString(), Namespace: "one", SessionName: "demo",
+		SessionID: f.ref.SessionID, Time: time.Now().UTC(), Native: native,
+	}, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, source)
+	require.NoError(t, err)
+	require.NoError(t, f.driver.pipe.Send(t.Context(), event))
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+delivered:
+	for {
+		select {
+		case observed, ok := <-sub.Events():
+			require.True(t, ok)
+			if observed.EventID == event.EventID {
+				require.Equal(t, native, observed.Native)
+				break delivered
+			}
+		case <-ctx.Done():
+			t.Fatal("native observation was not delivered")
+		}
+	}
+
+	current := mustSession(t, f.svc, f.ref)
+	require.Equal(t, events.Idle, current.Status.State)
+	history, err := f.svc.ListHistoryEvents(f.ref, store.HistoryQuery{})
+	require.NoError(t, err)
+	require.Empty(t, history.Events)
+
+	f.clock.Advance(time.Second)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+}
+
+func TestIdleExpiredCallbackCannotReleaseReplacementAttachment(t *testing.T) {
 	f := newIdleFixture(t, 5*time.Second)
 	f.driver.releaseClose()
 	f.waitIdle(t)
 
-	f.clock.Advance(4 * time.Second)
-	f.waitIdle(t)
-	f.clock.Advance(4 * time.Second)
-	select {
-	case <-f.driver.closeEntered:
-		t.Fatal("idle timer was not reset by a known runtime event")
-	case <-time.After(50 * time.Millisecond):
+	f.clock.mu.Lock()
+	var expiredCallback func()
+	for timer := range f.clock.timers {
+		expiredCallback = timer.callback
 	}
-	require.Equal(t, events.Idle, mustSession(t, f.svc, f.ref).Status.State)
+	f.clock.mu.Unlock()
+	require.NotNil(t, expiredCallback)
 
-	f.clock.Advance(time.Second)
-	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+	_, err := f.svc.CloseSession(t.Context(), f.ref)
+	require.NoError(t, err)
+	f.clock.Advance(2 * time.Second)
+	f.driver.releaseResume()
+	_, err = f.svc.ResumeSession(t.Context(), f.ref)
+	require.NoError(t, err)
+	f.waitIdle(t)
+
+	expiredCallback()
+	f.clock.Advance(3 * time.Second)
+	require.EqualValues(t, 1, f.driver.closes.Load())
+	require.Equal(t, events.Idle, mustSession(t, f.svc, f.ref).Status.State)
+	f.clock.Advance(2 * time.Second)
+	require.Eventually(t, func() bool { return f.driver.closes.Load() == 2 }, time.Second, time.Millisecond)
 }
 
 func TestIdleReadsDoNotResetDeadline(t *testing.T) {
@@ -280,102 +353,122 @@ func TestIdleSessionUnknownWithoutObservationDoesNotAutoClose(t *testing.T) {
 	require.Zero(t, f.driver.closes.Load())
 }
 
-func TestIdleExpiryRevalidatesPersistedState(t *testing.T) {
-	for _, state := range []events.SessionState{"opening", events.Running, events.RequiresAction, "closing", "offline", events.Unknown} {
-		t.Run(string(state), func(t *testing.T) {
+func TestIdleBackgroundWorkMustDrainBeforeFullTimeout(t *testing.T) {
+	for _, provider := range []struct {
+		name string
+		work []agent.BackgroundWork
+	}{
+		{"Claude", []agent.BackgroundWork{
+			{Type: agent.BackgroundToolCall, ToolCallID: "shell", Title: "CI"},
+			{Type: agent.BackgroundSubagent, SessionID: "child", Title: "Review"},
+		}},
+		{"Codex", []agent.BackgroundWork{
+			{Type: agent.BackgroundTerminal, TerminalID: "one", Title: "CI"},
+			{Type: agent.BackgroundTerminal, TerminalID: "two", Title: "Build"},
+		}},
+	} {
+		t.Run(provider.name, func(t *testing.T) {
 			f := newIdleFixture(t, time.Second)
 			f.driver.releaseClose()
 			f.waitIdle(t)
-
-			current := mustSession(t, f.svc, f.ref)
-			current.Status.State = state
-			_, err := f.store.Meta.UpdateSession(current)
+			subscription, err := f.svc.SubscribeEvents(f.ref)
 			require.NoError(t, err)
+			defer subscription.Close()
 
-			f.clock.Advance(time.Second)
-			select {
-			case <-f.driver.closeEntered:
-				t.Fatalf("expired idle observation closed a Session persisted as %s", state)
-			case <-time.After(50 * time.Millisecond):
+			for _, background := range [][]agent.BackgroundWork{provider.work, provider.work[1:], {}} {
+				status := agent.SessionStatus{State: agent.StateIdle, Background: background}
+				f.emitStatus(t, status)
+				event, err := nextSubscription(subscription, t.Context())
+				require.NoError(t, err)
+				require.Equal(t, status, event.Payload().(events.StateUpdate).SessionStatus)
+				require.False(t, event.Source().WorkTerminal())
+				if len(background) != 0 {
+					if provider.name == "Codex" {
+						f.emitWork(t, events.ToolResult{
+							ToolCallID: "old-command", Kind: events.ToolKindExecute, ToolName: "Bash",
+							Provider: events.ToolProviderAgent, Status: "completed",
+						}, "previous-turn", false)
+						late, err := nextSubscription(subscription, t.Context())
+						require.NoError(t, err)
+						require.IsType(t, events.ToolResult{}, late.Payload())
+					}
+					require.Zero(t, f.clock.Active())
+					f.clock.Advance(2 * time.Second)
+					require.Zero(t, f.driver.closes.Load())
+				}
 			}
+			f.clock.Advance(time.Second - time.Nanosecond)
 			require.Zero(t, f.driver.closes.Load())
+			f.clock.Advance(time.Nanosecond)
+			require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
+			f.clock.Advance(2 * time.Second)
+			require.EqualValues(t, 1, f.driver.closes.Load())
 		})
 	}
 }
 
-func blockingPermissionEvent() events.InteractionRequested {
-	return events.InteractionRequested{
-		Interaction: "ask",
-		Blocking:    true,
-		Request: events.InteractionRequest{
-			Kind: events.InteractionPermission, ToolCallID: "tool", Title: "Allow?",
-			Options: []events.PermissionOption{
-				{OptionID: "allow-once", Name: "Allow once", Kind: events.PermissionAllow, Scope: events.PermissionScopeOnce},
-				{OptionID: "reject-once", Name: "Reject once", Kind: events.PermissionReject, Scope: events.PermissionScopeOnce},
-			},
-		},
-	}
-}
-
-func TestIdleWaitsForBlockingInteractionToClose(t *testing.T) {
-	f := newIdleFixture(t, time.Second)
+func TestIdleQueuedBackgroundTransitionsRestartDeadline(t *testing.T) {
+	f := newIdleFixture(t, 5*time.Second)
 	f.driver.releaseClose()
 	f.waitIdle(t)
+	f.clock.Advance(4 * time.Second)
 
-	subscription, err := f.svc.SubscribeEvents(f.ref)
-	require.NoError(t, err)
-	defer subscription.Close()
-	f.emit(t, blockingPermissionEvent())
-	select {
-	case <-subscription.Events():
-	case <-time.After(time.Second):
-		t.Fatal("interaction event was not processed")
+	busy := agent.SessionStatus{
+		State: agent.StateIdle,
+		Background: []agent.BackgroundWork{
+			{Type: agent.BackgroundTerminal, TerminalID: "a", Title: "CI"},
+		},
 	}
-	require.Eventually(t, func() bool { return f.clock.Active() == 0 }, time.Second, time.Millisecond)
-	f.clock.Advance(time.Hour)
-	select {
-	case <-f.driver.closeEntered:
-		t.Fatal("Session with a waiting interaction was automatically closed")
-	case <-time.After(50 * time.Millisecond):
-	}
+	free := agent.SessionStatus{State: agent.StateIdle}
+	// Both transitions have already settled in the SDK when Service reads the
+	// ordered notifications. emit flushes each notification through routing.
+	f.driver.setStatus(busy)
+	f.driver.setStatus(free)
+	f.emit(t, events.StateUpdate{SessionStatus: busy, PreviousState: agent.StateIdle})
+	f.emit(t, events.StateUpdate{SessionStatus: free, PreviousState: agent.StateIdle})
 
-	f.emit(t, events.InteractionClosed{Interaction: "ask", Outcome: "answered"})
-	require.Eventually(t, func() bool { return f.clock.Active() == 1 }, time.Second, time.Millisecond)
-	f.clock.Advance(time.Second)
+	f.clock.Advance(5*time.Second - time.Nanosecond)
+	require.Equal(t, 1, f.clock.Active(), "the timer must still be armed just before the new deadline")
+	require.Zero(t, f.driver.closes.Load())
+
+	f.clock.Advance(time.Nanosecond)
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
-func TestIdleWaitsForKnownToolWorkToFinish(t *testing.T) {
+func TestIdleRechecksStatusBeforeRelease(t *testing.T) {
 	f := newIdleFixture(t, time.Second)
 	f.driver.releaseClose()
 	f.waitIdle(t)
 
-	subscription, err := f.svc.SubscribeEvents(f.ref)
-	require.NoError(t, err)
-	defer subscription.Close()
-	f.emit(t, events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}})
-	select {
-	case <-subscription.Events():
-	case <-time.After(time.Second):
-		t.Fatal("tool chunk was not processed")
+	rechecked := make(chan struct{})
+	f.driver.mu.Lock()
+	reads := 0
+	f.driver.statusRead = func(status agent.SessionStatus) agent.SessionStatus {
+		reads++
+		if reads == 3 {
+			status.State = agent.StateRunning
+		}
+		if reads == 4 {
+			close(rechecked)
+		}
+		return status
 	}
-	require.Eventually(t, func() bool { return f.clock.Active() == 0 }, time.Second, time.Millisecond)
-	f.emit(t, events.ToolCall{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "unknown", RawInput: map[string]any{"command": "sleep"}})
-	select {
-	case <-subscription.Events():
-	case <-time.After(time.Second):
-		t.Fatal("tool event was not processed")
-	}
-	require.Eventually(t, func() bool { return f.clock.Active() == 0 }, time.Second, time.Millisecond)
-	f.clock.Advance(time.Hour)
-	select {
-	case <-f.driver.closeEntered:
-		t.Fatal("Session with known tool work was automatically closed")
-	case <-time.After(50 * time.Millisecond):
-	}
+	f.driver.mu.Unlock()
 
-	f.emit(t, events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"})
-	require.Eventually(t, func() bool { return f.clock.Active() == 1 }, time.Second, time.Millisecond)
+	f.clock.Advance(time.Second)
+	select {
+	case <-rechecked:
+	case <-time.After(time.Second):
+		t.Fatal("close did not recheck SDK state before release")
+	}
+	require.Zero(t, f.driver.closes.Load())
+	f.driver.setStatus(agent.SessionStatus{State: agent.StateRunning})
+	f.emit(t, events.StateUpdate{State: agent.StateIdle})
+	require.Zero(t, f.clock.Active(), "stale idle event cannot arm a timer for a running attachment")
+	f.clock.Advance(2 * time.Second)
+	require.Zero(t, f.driver.closes.Load(), "stale idle event cannot close a running attachment")
+
+	f.waitIdle(t)
 	f.clock.Advance(time.Second)
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
@@ -541,7 +634,8 @@ func testIdleObservationAtPromptSettlement(t *testing.T, queuedBefore bool) {
 			t.Fatal("barrier message was not published")
 		}
 	} else {
-		f.emitState(t, events.Idle)
+		f.driver.setStatus(agent.SessionStatus{State: agent.StateIdle})
+		f.emit(t, events.StateUpdate{State: agent.StateIdle})
 	}
 	select {
 	case event := <-subscription.Events():
@@ -564,109 +658,6 @@ func testIdleObservationAtPromptSettlement(t *testing.T, queuedBefore bool) {
 	require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 }
 
-func TestIdlePromptSettlementUsesNativeWorkAssociation(t *testing.T) {
-	const newWork = "close-test"
-	const oldWork = "earlier-turn"
-	type observation struct {
-		state     events.SessionState
-		work      string
-		terminal  bool
-		wantRearm bool
-	}
-	oldIdle := observation{state: events.Idle, work: oldWork}
-	untaggedIdle := observation{state: events.Idle}
-	matchingIdle := observation{state: events.Idle, work: newWork, terminal: true, wantRearm: true}
-	matchingWithoutTerminal := observation{state: events.Idle, work: newWork}
-	for _, scenario := range []struct {
-		name         string
-		during       []observation
-		after        []observation
-		wantAtReturn bool
-	}{
-		{
-			name:   "old work during dispatch",
-			during: []observation{oldIdle},
-			after:  []observation{oldIdle, untaggedIdle, matchingIdle},
-		},
-		{
-			name:   "untagged during dispatch",
-			during: []observation{untaggedIdle},
-			after:  []observation{untaggedIdle, matchingIdle},
-		},
-		{
-			name:         "matching idle during dispatch",
-			during:       []observation{matchingIdle},
-			wantAtReturn: true,
-		},
-		{
-			name:         "matching then untagged idle during dispatch",
-			during:       []observation{matchingIdle, untaggedIdle},
-			wantAtReturn: true,
-		},
-		{
-			name:   "child settlement shares the root turn ID",
-			during: []observation{untaggedIdle, matchingWithoutTerminal},
-			after:  []observation{matchingWithoutTerminal, matchingIdle},
-		},
-		{
-			name:   "matching completion with a pending child interaction",
-			during: []observation{{state: events.RequiresAction, work: newWork, terminal: true}},
-			after:  []observation{{state: events.Idle, work: "child-turn", wantRearm: true}},
-		},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			f := newIdleFixture(t, time.Second)
-			f.driver.promptWork = newWork
-			f.driver.releaseClose()
-			f.waitIdle(t)
-
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			subscription, err := f.svc.SubscribeEvents(f.ref)
-			require.NoError(t, err)
-			defer subscription.Close()
-			emitState := func(observed observation) {
-				t.Helper()
-				f.emitWork(t, events.StateUpdate{State: &observed.state}, observed.work, observed.terminal)
-				event, err := nextSubscription(subscription, ctx)
-				require.NoError(t, err)
-				require.Equal(t, events.StateUpdate{PreviousState: events.Unknown, State: &observed.state}, event.Payload())
-				require.Eventually(t, func() bool {
-					current, err := f.svc.GetSession(f.ref)
-					return err == nil && current.Status.State == observed.state
-				}, time.Second, time.Millisecond)
-			}
-
-			promptDone := make(chan error, 1)
-			go func() {
-				_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("accepted")}})
-				promptDone <- err
-			}()
-			select {
-			case <-f.driver.promptEntered:
-			case <-ctx.Done():
-				t.Fatal("Prompt did not reach the native submit gate")
-			}
-
-			for _, observed := range scenario.during {
-				emitState(observed)
-				require.Zero(t, f.clock.Active(), "the Prompt still holds admission")
-			}
-			f.driver.releasePrompt()
-			require.NoError(t, <-promptDone)
-			require.Equal(t, scenario.wantAtReturn, f.clock.Active() == 1, "timer eligibility when the receipt settles")
-
-			for _, observed := range scenario.after {
-				emitState(observed)
-				require.Equal(t, observed.wantRearm, f.clock.Active() == 1, "timer eligibility after the native state")
-			}
-			require.Equal(t, 1, f.clock.Active())
-			f.clock.Advance(time.Second)
-			require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
-		})
-	}
-}
-
 func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
 	for _, work := range []string{"earlier-turn", ""} {
 		name := "tagged"
@@ -686,7 +677,8 @@ func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
 			emitIdle := func() {
 				t.Helper()
 				idle := events.Idle
-				f.emitWork(t, events.StateUpdate{State: &idle}, work, false)
+				f.driver.setStatus(agent.SessionStatus{State: idle})
+				f.emitWork(t, events.StateUpdate{State: idle}, work, false)
 				event, err := nextSubscription(subscription, ctx)
 				require.NoError(t, err)
 				require.IsType(t, events.StateUpdate{}, event.Payload())
@@ -717,114 +709,6 @@ func TestIdlePromptUnknownRequiresExplicitRelease(t *testing.T) {
 			_, err = f.svc.ResumeSession(ctx, f.ref)
 			require.NoError(t, err)
 			f.waitIdle(t)
-		})
-	}
-}
-
-func TestIdlePromptSettlementWithQueuedNativeEvents(t *testing.T) {
-	running := events.Running
-	idle := events.Idle
-	for _, scenario := range []struct {
-		name     string
-		queued   events.Payload
-		finished events.Payload
-	}{
-		{
-			name:     "running state",
-			queued:   events.StateUpdate{State: &running},
-			finished: events.StateUpdate{State: &idle},
-		},
-		{
-			name:     "tool work",
-			queued:   events.ToolChunk{ToolCallID: "tool-1", Content: []events.ContentBlock{events.Text("working")}},
-			finished: events.ToolResult{ToolCallID: "tool-1", Kind: events.ToolKindExecute, ToolName: "Bash", Provider: events.ToolProviderAgent, Status: "completed"},
-		},
-		{
-			name:     "interaction",
-			queued:   blockingPermissionEvent(),
-			finished: events.InteractionClosed{Interaction: "ask", Outcome: "answered"},
-		},
-		{
-			name:   "message",
-			queued: events.AgentMessage{MessageID: "idle-test", Content: []events.ContentBlock{events.Text("follow-up output")}},
-		},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			f := newIdleFixture(t, time.Second)
-			f.driver.releaseClose()
-			f.waitIdle(t)
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-			defer cancel()
-			subscription, err := f.svc.SubscribeEvents(f.ref)
-			require.NoError(t, err)
-			defer subscription.Close()
-			broadcast, err := f.svc.EventBroadcast(f.ref)
-			require.NoError(t, err)
-			publishing := make(chan struct{})
-			release := make(chan struct{})
-			releasePublication := sync.OnceFunc(func() { close(release) })
-			t.Cleanup(releasePublication)
-			holdPublication := sync.OnceFunc(func() {
-				close(publishing)
-				<-release
-			})
-			require.NoError(t, broadcast.AddHandler(&observingHandler{required: true, handle: func(e events.SessionEvent) error {
-				if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
-					holdPublication()
-				}
-				return nil
-			}}))
-
-			promptDone := make(chan error, 1)
-			go func() {
-				_, err := f.svc.SendPrompt(t.Context(), f.ref, runtime.Input{Content: []events.ContentBlock{events.Text("accepted")}})
-				promptDone <- err
-			}()
-			select {
-			case <-f.driver.promptEntered:
-			case <-ctx.Done():
-				t.Fatal("Prompt did not reach the driver")
-			}
-			f.emitState(t, events.Idle)
-			select {
-			case <-publishing:
-			case <-ctx.Done():
-				t.Fatal("required handler did not hold idle publication")
-			}
-			f.emit(t, scenario.queued)
-			f.driver.releasePrompt()
-			require.NoError(t, <-promptDone)
-
-			if scenario.finished == nil {
-				require.Equal(t, 1, f.clock.Active(), "a queued message does not supersede the native idle observation")
-			} else {
-				require.Zero(t, f.clock.Active(), "queued activity must be processed before idle close can be armed")
-				f.clock.Advance(time.Second)
-				require.Zero(t, f.driver.closes.Load())
-			}
-			releasePublication()
-			first, err := nextSubscription(subscription, ctx)
-			require.NoError(t, err)
-			require.IsType(t, events.StateUpdate{}, first.Payload())
-			second, err := nextSubscription(subscription, ctx)
-			require.NoError(t, err)
-			require.IsType(t, scenario.queued, second.Payload())
-			if scenario.finished != nil {
-				require.Zero(t, f.clock.Active())
-				if state, ok := scenario.queued.(events.StateUpdate); ok {
-					require.Eventually(t, func() bool {
-						current, err := f.svc.GetSession(f.ref)
-						return err == nil && current.Status.State == *state.State
-					}, time.Second, time.Millisecond)
-				}
-				f.emit(t, scenario.finished)
-			}
-			require.Eventually(t, func() bool {
-				current, err := f.svc.GetSession(f.ref)
-				return err == nil && current.Status.State == events.Idle && f.clock.Active() == 1
-			}, time.Second, time.Millisecond)
-			f.clock.Advance(time.Second)
-			require.Eventually(t, func() bool { return f.driver.closes.Load() == 1 }, time.Second, time.Millisecond)
 		})
 	}
 }
@@ -918,10 +802,18 @@ func TestRestartDoesNotCreateIdleTimersForHistoricalSessions(t *testing.T) {
 }
 
 type idleReplayDriver struct {
+	idle   atomic.Bool
 	pipe   *runtimefixture.Outputs
 	mu     sync.Mutex
 	source events.Source
 	closes atomic.Int32
+}
+
+func (d *idleReplayDriver) SessionStatus(string, events.Source) agent.SessionStatus {
+	if d.idle.Load() {
+		return agent.SessionStatus{State: agent.StateIdle}
+	}
+	return agent.SessionStatus{State: agent.StateUnknown}
 }
 
 func (d *idleReplayDriver) Outputs() *runtimefixture.Outputs { return d.pipe }
@@ -1012,13 +904,14 @@ func TestIdleHistoryReplayToolWorkDoesNotSuppressClose(t *testing.T) {
 	source := driver.source
 	driver.mu.Unlock()
 	state := events.Idle
+	driver.idle.Store(true)
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   "one",
 		SessionName: "imported",
 		SessionID:   "native-idle",
 		Time:        time.Now(),
-	}, events.StateUpdate{State: &state}, source)
+	}, events.StateUpdate{State: state}, source)
 	require.NoError(t, err)
 	require.NoError(t, driver.pipe.Send(context.Background(), event))
 	require.NoError(t, driver.pipe.Flush(context.Background()))

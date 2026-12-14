@@ -84,7 +84,7 @@ func (d *ticket03Driver) ResumeSession(ctx context.Context, id string, a runtime
 			SessionName: a.SessionName,
 			SessionID:   id,
 			Time:        time.Now().UTC(),
-		}, events.StateUpdate{State: &state}, d.source)
+		}, events.StateUpdate{State: state}, d.source)
 		if err != nil {
 			return runtime.SessionInfo{}, err
 		}
@@ -140,7 +140,7 @@ func observeTicket03Idle(t *testing.T, svc *service.Service, d *ticket03Driver, 
 		SessionName: r.Metadata.Name,
 		SessionID:   r.Status.SessionID,
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{State: &idle}, d.source)
+	}, events.StateUpdate{State: idle}, d.source)
 	require.NoError(t, err)
 	require.NoError(t, d.pipe.Send(context.Background(), event))
 	require.Eventually(t, func() bool {
@@ -721,7 +721,7 @@ func TestTicket03ObservedUnknownRejectsWorkWithoutDispatchSideEffects(t *testing
 		SessionName: created.Metadata.Name,
 		SessionID:   created.Status.SessionID,
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{}, driver.source)
+	}, events.StateUpdate{State: events.Unknown}, driver.source)
 	require.NoError(t, err)
 	require.NoError(t, driver.pipe.Send(context.Background(), event))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

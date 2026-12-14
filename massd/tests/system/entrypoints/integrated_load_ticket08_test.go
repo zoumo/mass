@@ -147,7 +147,7 @@ func ticket08ApprovalContinuation(t *testing.T, kind string) {
 				s.Equal(runtime.Bool(true), answer.Evidence.Sent)
 				answered = true
 			}
-			if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+			if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 				if kind == "claude" {
 					meta, _ := e.Meta["claude"].(map[string]any)
 					s.Equal("idle", meta["nativeState"])
@@ -203,7 +203,7 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 				continue
 			}
 			s.Require().NotNil(state.State, "the peer supplies explicit native state after the result")
-			s.Equal(events.Running, *state.State, "an unlinked result cannot override native running state")
+			s.Equal(events.Running, state.State, "an unlinked result cannot override native running state")
 			s.NotEqual("work_attribution_unknown", state.StopReason)
 			meta := e.Meta["claude"].(map[string]any)
 			s.Equal("running", meta["nativeState"])
@@ -229,7 +229,7 @@ func TestTicket08ClaudeLoadUnlinkedResultUsesNativeState(t *testing.T) {
 		s.Require().True(scan.Scan())
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			s.Equal("idle", e.Meta["claude"].(map[string]any)["nativeState"])
 			break
 		}

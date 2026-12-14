@@ -336,7 +336,7 @@ func TestStopSettlesFailedResumeBehindPausedPeer(t *testing.T) {
 				idle := events.Idle
 				e, err := events.NewEvent(events.EventBase{
 					EventID: uuid.NewString(), SessionID: peer, Namespace: "one", SessionName: peer, Time: time.Now(),
-				}, events.StateUpdate{State: &idle}, d.peer.Source)
+				}, events.StateUpdate{State: idle}, d.peer.Source)
 				require.NoError(t, err)
 				burst = append(burst, e)
 			}

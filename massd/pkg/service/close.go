@@ -120,7 +120,7 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		}
 		return r, closeOperationError()
 	}
-	if run != nil {
+	if run != nil && guard == nil {
 		s.invalidateIdleLocked(run.lanes[id])
 	}
 	s.mu.Unlock()
@@ -177,7 +177,13 @@ func (s *Service) closeResolvedSession(ctx context.Context, r resource.Session, 
 		s.mu.Unlock()
 		return r, runtime.FailedPrecondition("runtime ownership changed during close")
 	}
+	if guard != nil && !guard(r, false) {
+		s.mu.Unlock()
+		keepCloseFence = false
+		return r, errSessionOperationGuardRejected
+	}
 	if l != nil {
+		stopIdleTimerLocked(l)
 		l.closing = true
 		l.releasing = true
 		s.clearContextBindingLocked(l)

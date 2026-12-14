@@ -79,7 +79,7 @@ type ticket20TerminalStream struct {
 func (s ticket20TerminalStream) Next(ctx context.Context) (events.StreamItem, error) {
 	e, err := s.Stream.Next(ctx)
 	state, ok := e.Event.Payload().(events.StateUpdate)
-	terminal := ok && state.State != nil && *state.State == events.Idle
+	terminal := ok && state.State == events.Idle
 	observe := e.Event.Type() == "agent.message"
 	if s.release != "" {
 		observe = e.Event.Source().Work() == "turn-2" && (terminal || observe)

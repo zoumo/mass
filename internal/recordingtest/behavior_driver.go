@@ -200,8 +200,10 @@ func (d *behaviorDriver) events(ref resource.SessionRef) []events.SessionEvent {
 	var all []events.SessionEvent
 	var query store.HistoryQuery
 	for {
-		var page store.HistoryPage
-		require.NoError(d.t, d.api.History(d.ctx, ref, query, &page))
+		page, err := awaitReplayHistory(d.ctx, func(ctx context.Context, page *store.HistoryPage) error {
+			return d.api.History(ctx, ref, query, page)
+		}, nil)
+		require.NoError(d.t, err)
 		all = append(all, page.Events...)
 		if page.Next == "" {
 			return all
@@ -662,10 +664,10 @@ func observePermissionTurnIdle(ctx context.Context, sessionID string, next func(
 		case events.InteractionRequested, events.InteractionClosed:
 			return fmt.Errorf("unexpected %s after the permission interaction closed", event.Type())
 		case events.StateUpdate:
-			if payload.State == nil {
+			if payload.State == events.Unknown {
 				continue
 			}
-			switch *payload.State {
+			switch payload.State {
 			case events.RequiresAction:
 				return errors.New("unexpected pending interaction after the permission interaction closed")
 			case events.Idle:

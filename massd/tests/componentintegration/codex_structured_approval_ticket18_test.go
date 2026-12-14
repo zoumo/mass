@@ -318,7 +318,7 @@ approvalLoop:
 			require.Error(t, client.Answer(fixture.Context(t), ref, string(p.Interaction), valid, nil), "consumed authority cannot answer twice")
 			answered = true
 		}
-		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && answered {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && answered {
 			terminal = true
 		}
 	}

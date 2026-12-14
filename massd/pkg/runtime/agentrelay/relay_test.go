@@ -658,7 +658,7 @@ func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 	event := testEvent(t)
 	event.SessionID = "other-session"
 	event.ItemID = ""
-	event.Payload = agent.StateUpdatePayload{State: new(agent.StateIdle)}
+	event.Payload = agent.StateUpdatePayload{State: agent.StateIdle}
 	session := &fakeSession{stream: &fakeStream{events: []agent.Event{event}}}
 	relay, err := Start(t.Context(), Config{
 		Session: session,
@@ -677,4 +677,12 @@ func TestRelayRejectsAnotherSessionNotification(t *testing.T) {
 	}
 	require.ErrorIs(t, relay.Err(), runtime.ErrFailedPrecondition)
 	require.ErrorIs(t, relay.DeliveryErr(), runtime.ErrFailedPrecondition)
+}
+
+func (pendingReaderSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }
+
+func (*fakeSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }
+
+func (*fakeSession) CancelBackground(context.Context, *agent.BackgroundCancel) error {
+	return errors.New("background cancellation is unsupported by the fake Session")
 }

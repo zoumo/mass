@@ -129,7 +129,7 @@ func newContextUsageService(t *testing.T, meta metastore.MetaStore, history serv
 	})
 	require.NoError(t, err)
 	ref := resource.SessionRef{SessionID: session.Status.SessionID}
-	require.NoError(t, driver.send(t, ref, events.StateUpdate{State: new(events.Idle)}, driver.currentSource()))
+	require.NoError(t, driver.send(t, ref, events.StateUpdate{State: events.Idle}, driver.currentSource()))
 	require.Eventually(t, func() bool {
 		current, readErr := svc.GetSession(ref)
 		return readErr == nil && current.Status.State == events.Idle

@@ -103,7 +103,7 @@ func (s *failureSuite) until(sub *service.Subscription, state events.SessionStat
 		if e.Persistent() {
 			lastPersistentID = e.EventID
 		}
-		if p, ok := e.Payload().(events.StateUpdate); ok && ((p.State == nil && state == events.Unknown) || (p.State != nil && *p.State == state)) {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == state {
 			return lastPersistentID
 		}
 	}
@@ -398,9 +398,9 @@ func (s *failureSuite) publishSlowSubscriberTurns(ref resource.SessionRef) []eve
 			if event.Persistent() {
 				facts = append(facts, event.WithoutNative())
 			}
-			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
-				running = running || *state.State == events.Running
-				if running && *state.State == events.Idle {
+			if state, ok := event.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
+				running = running || state.State == events.Running
+				if running && state.State == events.Idle {
 					break
 				}
 			}

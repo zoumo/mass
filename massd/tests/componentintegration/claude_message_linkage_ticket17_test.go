@@ -130,7 +130,7 @@ func TestTicket17ClaudeProvenMessageLinkage(t *testing.T) {
 							live = append(live, e)
 						}
 					}
-					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && sawContent {
+					if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && sawContent {
 						break
 					}
 				}

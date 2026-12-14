@@ -28,6 +28,8 @@ type closeDriver struct {
 
 	mu          sync.Mutex
 	source      events.Source
+	status      agent.SessionStatus
+	statusRead  func(agent.SessionStatus) agent.SessionStatus
 	closeErrors []error
 	closeEvent  *events.SessionEvent
 
@@ -62,6 +64,7 @@ func (d *closeDriver) Start(context.Context) (agent.Capabilities, error) {
 func (d *closeDriver) OpenSession(ctx context.Context, address runtime.Address, _ runtime.SessionSpec) (runtime.SessionInfo, error) {
 	d.mu.Lock()
 	d.source = events.NewSource()
+	d.status = agent.SessionStatus{}
 	source := d.source
 	d.mu.Unlock()
 	if d.emitOpenIdle {
@@ -88,6 +91,7 @@ func (d *closeDriver) ResumeSession(ctx context.Context, id string, address runt
 	}
 	d.mu.Lock()
 	d.source = events.NewSource()
+	d.status = agent.SessionStatus{}
 	source := d.source
 	d.mu.Unlock()
 	if d.emitOpenIdle {
@@ -98,15 +102,34 @@ func (d *closeDriver) ResumeSession(ctx context.Context, id string, address runt
 	return runtime.SessionInfo{SessionID: id, Source: source}, nil
 }
 
+func (d *closeDriver) SessionStatus(_ string, source events.Source) agent.SessionStatus {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.source.SameRun(source) {
+		return (agent.SessionStatus{}).Clone()
+	}
+	if d.statusRead != nil {
+		d.status = d.statusRead(d.status)
+	}
+	return d.status.Clone()
+}
+
+func (d *closeDriver) setStatus(status agent.SessionStatus) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.status = status.Clone()
+}
+
 func (d *closeDriver) emitIdle(ctx context.Context, address runtime.Address, id string, source events.Source) error {
 	idle := events.Idle
+	d.setStatus(agent.SessionStatus{State: idle})
 	event, err := events.NewEvent(events.EventBase{
 		EventID:     uuid.NewString(),
 		Namespace:   address.Namespace,
 		SessionName: address.SessionName,
 		SessionID:   id,
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{State: &idle}, source)
+	}, events.StateUpdate{State: idle}, source)
 	if err != nil {
 		return err
 	}
@@ -125,6 +148,7 @@ func (d *closeDriver) CancelHistoryLoad(context.Context, string, string) error {
 
 func (d *closeDriver) SendPrompt(ctx context.Context, _ string, _ runtime.Input) (runtime.InputReceipt, error) {
 	d.prompts.Add(1)
+	d.setStatus(agent.SessionStatus{State: agent.StateRunning})
 	if d.promptEntered != nil {
 		d.promptEntered <- ctx
 		select {

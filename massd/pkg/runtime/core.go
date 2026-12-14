@@ -25,6 +25,8 @@ type OpenRequest struct {
 }
 
 type Session interface {
+	// Status returns the current attachment snapshot without native I/O.
+	Status() agent.SessionStatus
 	Events() events.Stream
 	Open(context.Context, OpenRequest) (SessionInfo, error)
 	Wait(context.Context) error

@@ -78,6 +78,10 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	mcpWorkError(t, issue, "create_scheduled_task", "invalid_argument", map[string]any{
 		"operationId": r.OperationID, "schedule": r.Schedule, "content": []events.ContentBlock{},
 	})
+	invalidContent := json.RawMessage(`[{"type":"text","text":"Check again.","extra":true}]`)
+	mcpWorkError(t, issue, "create_scheduled_task", "invalid_argument", map[string]any{
+		"operationId": r.OperationID, "schedule": r.Schedule, "content": invalidContent,
+	})
 	mcpWorkError(t, router, "create_scheduled_task", "forbidden", r)
 
 	task := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", r)
@@ -102,6 +106,9 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	mcpWorkError(t, issue, "update_scheduled_task", "invalid_argument", map[string]any{
 		"operationId": "null-update", "scheduledTaskId": task.ID, "expectedRevision": task.Revision,
 		"schedule": nil, "status": "paused",
+	})
+	mcpWorkError(t, issue, "update_scheduled_task", "invalid_argument", map[string]any{
+		"operationId": "invalid-content", "scheduledTaskId": task.ID, "expectedRevision": task.Revision, "content": invalidContent,
 	})
 	require.Empty(t, listIssueScheduledTasks(t, foreign))
 	foreignTask := mcpWork[core.ScheduledTask](t, foreign, "create_scheduled_task", r)

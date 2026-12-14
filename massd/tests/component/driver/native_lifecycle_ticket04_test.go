@@ -77,7 +77,7 @@ func TestTicket04CodexCloseReturnsSDKFailureAndKeepsSharedClient(t *testing.T) {
 	for {
 		e, err := stream.Next(fixture.Context(t))
 		require.NoError(t, err)
-		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Running {
+		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State == events.Running {
 			break
 		}
 	}
@@ -306,7 +306,7 @@ func TestTicket04CancelDispatchEvidence(t *testing.T) {
 				for {
 					item, err := stream.Next(readyCtx)
 					require.NoError(t, err, "the startup idle event must precede the active submission")
-					if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+					if state, ok := item.Event.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 						break
 					}
 				}
@@ -415,7 +415,7 @@ func TestTicket04ClaudeWaitReportsFailureWithBackloggedEOF(t *testing.T) {
 	for {
 		e, err := stream.Next(fixture.Context(t))
 		require.NoError(t, err)
-		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle {
+		if state, ok := e.Event.Payload().(events.StateUpdate); ok && state.State == events.Idle {
 			break
 		}
 	}

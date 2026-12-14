@@ -473,7 +473,7 @@ func failedResumeStateFact(t *testing.T, id string, source events.Source) events
 	idle := events.Idle
 	e, err := events.NewEvent(events.EventBase{
 		EventID: uuid.NewString(), SessionID: id, Namespace: "one", SessionName: "original", Time: time.Now(),
-	}, events.StateUpdate{State: &idle}, source)
+	}, events.StateUpdate{State: idle}, source)
 	require.NoError(t, err)
 	return e
 }

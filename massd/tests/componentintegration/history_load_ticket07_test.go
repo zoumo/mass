@@ -147,7 +147,7 @@ func TestTicket07ClaudeLoadHTTPAndTwoRetainedProcessWrites(t *testing.T) {
 			if e.Type() == "agent.message" {
 				messageObserved = true
 			}
-			if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && messageObserved {
+			if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && messageObserved {
 				break
 			}
 		}
@@ -387,7 +387,7 @@ func TestClaudeHistoryMatchesLiveNativeBlockItemIdentity(t *testing.T) {
 			liveItems[event.ItemID] = true
 		case events.StateUpdate:
 			state := event.Payload().(events.StateUpdate)
-			if state.State != nil && *state.State == events.Idle && len(liveItems) > 0 {
+			if state.State == events.Idle && len(liveItems) > 0 {
 				goto liveObserved
 			}
 		}
@@ -482,7 +482,7 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 		require.NoError(t, err)
 		if state, ok := event.Payload().(events.StateUpdate); ok {
 			require.Equal(t, events.Unknown, state.PreviousState)
-			require.Equal(t, new(events.Idle), state.State)
+			require.Equal(t, events.Idle, state.State)
 			require.NotNil(t, event.Native)
 			require.Contains(t, string(event.Native.Raw), `"session_state_changed"`)
 			break
@@ -507,7 +507,7 @@ func TestTicket07ClaudeUnlinkedNativeResultUsesSDKState(t *testing.T) {
 				require.NotNil(t, e.Native)
 				require.NotContains(t, string(e.Native.Raw), "user_message_uuid")
 			}
-			if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle {
+			if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle {
 				require.True(t, sawMessage, "SDK must preserve the native message before settlement")
 				require.NotEqual(t, "work_attribution_unknown", p.StopReason, "MASS must not recreate its removed attribution state machine")
 				break
