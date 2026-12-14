@@ -3,7 +3,6 @@ package transport
 import (
 	"context"
 	"encoding/json"
-	"encoding/json/jsontext"
 	"errors"
 	"strconv"
 	"sync"
@@ -347,7 +346,7 @@ func (s *rpcSubscription) shutdownCause() error {
 }
 
 func (s *rpcSubscription) notifyEvent(ctx context.Context, event events.SessionEvent) error {
-	if event.Native != nil && !jsontext.Value(event.Native.Raw).IsValid() {
+	if event.Native != nil && !event.Native.Raw.IsValid() {
 		native := *event.Native
 		if err := native.Validate(); err != nil {
 			return rpcwire.ErrLossyJSON
