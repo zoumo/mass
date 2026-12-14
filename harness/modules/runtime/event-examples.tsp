@@ -17,5 +17,5 @@ const address: SessionEventAddress = #{
 })
 model SessionEventExamples {
   address: SessionEventAddress;
-  replayAddress: SessionEventAddress;
+  replayAddress: HistoryEventAddress;
 }

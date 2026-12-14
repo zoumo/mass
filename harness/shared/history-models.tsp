@@ -30,7 +30,7 @@ model HistoryQuery {
 
 model HistoryPage {
   /** 每个 (sessionId, type, itemId) 的最新完整投影。修订不移动条目。 */
-  events: SessionEvent[];
+  events: HistoryEvent[];
 
   /** 本次读取视图沿同方向还有匹配事件时提供。
    * 续页保持 Session、过滤条件和方向不变。 */

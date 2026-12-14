@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/zoumo/agent-sdk-go/agent"
@@ -403,8 +404,15 @@ func decodeSessionSpec(raw json.RawMessage) (resource.SessionSpec, error) {
 	if json.Unmarshal(data, &fields) != nil {
 		return resource.SessionSpec{}, errInvalidRPCParams
 	}
-	for _, field := range []string{"config", "disableNativeEvents"} {
-		if value, ok := fields[field]; ok && bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+	const nativeSwitch = "disableNativeEvents"
+	for field, value := range fields {
+		// encoding/json accepts case-insensitive aliases for struct fields.
+		switch {
+		case field == "config", field == nativeSwitch:
+			if bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+				return resource.SessionSpec{}, errInvalidRPCParams
+			}
+		case strings.EqualFold(field, nativeSwitch):
 			return resource.SessionSpec{}, errInvalidRPCParams
 		}
 	}

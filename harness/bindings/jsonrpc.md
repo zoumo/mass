@@ -11,8 +11,8 @@ sources:
     resource: https://www.jsonrpc.org/specification
     title: JSON-RPC 2.0 Specification
 generated:
-  by: "codex/gpt-6"
-  at: "2026-12-14T11:24:00+08:00"
+  by: "codex"
+  at: "2026-12-14T14:20:53+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -128,6 +128,8 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 runtime.update 仍完整替换 spec；create/resume/load 仍使用 Runtime Session 默认配置合并规则。create 与 load 的显式 `config` 保存在 Session spec；create/resume 的 initialInput 仅在调用者明确提供时发送，receipt 不持久化。session.load 的结果只表示接纳，之后查询 status.historyLoad；不因为没有 HTTP 202 就改变异步语义。
 
 `runtime.create`、`session.create` 和 `session.load` 接受 `input.metadata.annotations` 与 `input.metadata.labels` 中的字符串值。启动后没有通用 metadata 更新。标题修改使用 `session.setConfig` 的 `title` 项。参见 [Session annotation 合同](../modules/service/session.md#session-annotation-与标题)。
+
+`session.create` 的 `input.spec.disableNativeEvents` 可省略。提供时须使用该字段名和布尔值。大小写变体和 `null` 返回 `-32602`。
 
 `session.resume` 保留 `SessionResumed`，成功可以先于首次在线观察。[恢复失败](../modules/service/session.md#恢复失败)的 `code` 和 `reason` 经 `-32000` 的 `error.data` 返回，不增加新的 JSON-RPC 错误码。请求可能已发出却没有可靠响应时，调用者按结果未确认处理，不将断线或超时视为未派发。
 
