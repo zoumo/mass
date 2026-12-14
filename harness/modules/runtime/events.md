@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T11:24:59+08:00"
+  at: "2026-12-14T14:20:53+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -18,7 +18,7 @@ sources:
 
 SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，历史导入时附加来源，交互结算时产生对应的 SDK 类型事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
-实时发布、EventStore 存储与历史读取共用 [MASS SessionEvent](session-events.tsp)。该联合直接使用 SDK 的事件类型，在每个分支平铺原运行的 namespace、sessionName 及可选历史来源。[^direction]
+实时订阅使用 [SessionEvent](session-events.tsp)，包含 SDK 实时事件及显式加载的历史事实。历史页使用同一扁平信封的 [HistoryEvent](session-events.tsp)，仅含五类完整业务事实。顶层 `native` 仅用于实时事件，`replay` 仅用于显式加载的历史事实。[^direction]
 
 ## 职责归属
 

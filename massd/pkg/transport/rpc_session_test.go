@@ -214,6 +214,44 @@ func closeSignal(ch chan struct{}) {
 	}
 }
 
+func TestRPCSessionCreateDisableNativeEvents(t *testing.T) {
+	fixture := newSessionRPCFixture(t, false)
+	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
+	require.Nil(t, readRPC(t, conn).Error)
+
+	for _, tc := range []struct {
+		name     string
+		fields   string
+		disabled bool
+		invalid  bool
+	}{
+		{name: "omitted"},
+		{name: "false", fields: `,"disableNativeEvents":false`},
+		{name: "true", fields: `,"disableNativeEvents":true`, disabled: true},
+		{name: "null", fields: `,"disableNativeEvents":null`, invalid: true},
+		{name: "string", fields: `,"disableNativeEvents":"true"`, invalid: true},
+		{name: "alias", fields: `,"DisableNativeEvents":true`, invalid: true},
+		{name: "alias-null", fields: `,"disablenativeevents":null`, invalid: true},
+		{name: "alias-conflict", fields: `,"disableNativeEvents":true,"DISABLENATIVEEVENTS":false`, invalid: true},
+		{name: "alias-first", fields: `,"DISABLENATIVEEVENTS":false,"disableNativeEvents":true`, invalid: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := fmt.Sprintf(`{"input":{"metadata":{"namespace":"demo","name":%q},"spec":{"runtimeRef":"agent","cwd":"/work"%s}}}`, tc.name, tc.fields)
+			sendCall(t, conn, tc.name, "session.create", params)
+			response := readRPC(t, conn)
+			if tc.invalid {
+				requireRPCError(t, response, -32602, fmt.Sprintf("%q", tc.name), "")
+				return
+			}
+			require.Nil(t, response.Error)
+			var created resource.SessionCreated
+			require.NoError(t, json.Unmarshal(response.Result, &created))
+			require.Equal(t, tc.disabled, created.Spec.DisableNativeEvents)
+		})
+	}
+}
+
 func TestRPCSessionLifecycleHistoryAndExplicitReferences(t *testing.T) {
 	fixture := newSessionRPCFixture(t, false)
 	conn := dialRPC(t, fixture.server, rpcHeaders("test-token"))

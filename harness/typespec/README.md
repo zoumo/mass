@@ -5,8 +5,8 @@ description: MASS 的当前接口版本、模块声明、共享数据类型与�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T11:24:00+08:00"
-interface_version: v0.3.33
+  at: "2026-12-14T14:20:53+08:00"
+interface_version: v0.3.34
 sources:
 - id: direction
   resource: 项目负责人在 2026-10-19 关于应用服务与运行时拆分的讨论
@@ -32,4 +32,4 @@ sources:
 
 [输入回执](../shared/models.tsp)采用 [SDK InputReceipt](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/core.tsp)，保留 SDK 对提交身份和结果组合的约束。
 
-[SessionEvent](../modules/runtime/session-events.tsp) 将 MASS 的寻址字段加到 [SDK 普通事件联合](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)并保留历史内容的回放来源。参见 [SDK 实时示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)和 [MASS 寻址和回放来源示例](../modules/runtime/event-examples.tsp)。
+[SessionEvent](../modules/runtime/session-events.tsp) 将 MASS 寻址加到 [SDK 普通事件联合](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)。[HistoryPage](../shared/history-models.tsp) 使用 `HistoryEvent`，只返回完整业务事实并保留回放来源。参见 [SDK 实时示例](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/event-examples.tsp)和 [MASS 寻址和回放来源示例](../modules/runtime/event-examples.tsp)。
