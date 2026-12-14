@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -220,6 +221,54 @@ func TestReportReminderTicketIdle(t *testing.T) {
 	require.Equal(t, update.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
 	t.Log("Ticket observation continued after the unsupported item. Current Session idle scheduled one reminder.")
+}
+
+func TestReportReminderNativeBurstBeforeReceipt(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	p := f.Start()
+	issue, _ := startReminderIssue(t, f, p, peer)
+	work, b, first := startReminderWorker(t, f, p, peer, issue)
+	sub := watchNative(t, massd, b)
+	const workID = "burst-turn"
+	for i := range 33 {
+		delta := fmt.Sprintf("step-%02d", i)
+		first.notify("item/plan/delta", map[string]any{
+			"threadId": b.SessionID,
+			"turnId":   workID,
+			"itemId":   "work-plan",
+			"delta":    delta,
+		})
+		ev := nextNativeMethod(t, sub, "item/plan/delta", agent.EventSessionNativeEvent)
+		require.NotNil(t, ev.Native)
+		require.Equal(t, "codex", ev.Native.AgentType)
+		require.Equal(t, agent.NativeEventConsumed, ev.Payload().(events.NativeEventPayload).Reason)
+		require.Contains(t, string(ev.Native.Raw), `"delta":"`+delta+`"`)
+	}
+	before := corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID)
+	require.NotNil(t, before.WorkObservation)
+	require.Equal(t, "awaiting_receipt", before.WorkObservation.State)
+	first.answer <- nativeSubmitAnswer{workID: workID, endBeforeReply: true}
+	ev := nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
+	require.Equal(t, events.Idle, ev.Payload().(events.StateUpdate).State)
+	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
+	var observed bindingObservation
+	require.Eventually(t, func() bool {
+		observed = corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+b.ID)
+		return observed.WorkObservation != nil &&
+			(observed.WorkObservation.State == "ended" || observed.WorkObservation.State == "unknown")
+	}, 5*time.Second, 20*time.Millisecond)
+	require.Equal(t, "ended", observed.WorkObservation.State, "work observation: %+v", *observed.WorkObservation)
+	require.True(t, observed.WorkObservation.Continuous)
+	require.Equal(t, workID, observed.WorkObservation.WorkID)
+	require.NotNil(t, observed.WorkObservation.End)
+	require.Equal(t, ev.EventID, observed.WorkObservation.End.EventID)
+	reminder := checkReminderCall(t, peer, b, observed)
+	reminder.answer <- nativeSubmitAnswer{workID: "reminder-turn", complete: true}
+	corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
+	require.Len(t, corefixture.WorkEvents(t, p, reportReminder), 1)
 }
 
 func TestReportReminderAfterCrashAndDuplicate(t *testing.T) {

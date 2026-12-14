@@ -361,6 +361,44 @@ func TestClientSubscriptionLocalOverflowFailsObservation(t *testing.T) {
 	require.Equal(t, 0, fixture.api.cancelCount())
 }
 
+func TestClientBusinessSubscriptionPreservesBusinessOverflow(t *testing.T) {
+	fixture := newClientSubscriptionFixture(t)
+	const capacity = 32
+	c, err := client.New(websocketURL(fixture.http), "test-token", client.Options{
+		WriteTimeout: time.Second, SubscriptionQueueCapacity: capacity,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, c.Close()) })
+
+	first := clientSubscriptionEvent(t, "business with native data")
+	first.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"item/completed"}`)}
+	base := first.EventBase
+	base.EventID = uuid.NewString()
+	base.ItemID = ""
+	native, err := events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.Source{})
+	require.NoError(t, err)
+
+	business := []events.SessionEvent{first}
+	for range capacity {
+		business = append(business, clientSubscriptionEvent(t, "business flood"))
+	}
+	fixture.api.setPrePublish(append([]events.SessionEvent{native}, business...)...)
+	sub, err := c.SubscribeBusiness(t.Context(), resource.SessionRef{SessionID: "observed"})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return sub.Err() != nil }, 5*time.Second, 10*time.Millisecond)
+	for _, want := range business[:capacity] {
+		got := nextClientSubscription(t, sub)
+		require.Equal(t, want.EventID, got.EventID)
+		require.Equal(t, want.Native, got.Native)
+	}
+	_, err = sub.Next(t.Context())
+	var operation *runtime.OperationError
+	require.ErrorAs(t, err, &operation)
+	require.Equal(t, "resource_exhausted", operation.Code)
+	require.Equal(t, "slow_subscriber", operation.Reason)
+	require.Zero(t, fixture.api.cancelCount())
+}
+
 func TestClientSubscriptionEOFWithoutClosedIsAbnormal(t *testing.T) {
 	httpServer := newFakeWebSocketServer(t, func(conn *websocket.Conn) {
 		for range 2 {

@@ -327,9 +327,10 @@ Core opens a live Session subscription before dispatching a Ticket Session
 StartOrSteer. Both Codex and Claude emit the unified `session.state_update`
 event. A transition to `idle` after activity in the dispatch window qualifies
 once the input receipt confirms delivery (steering receipts can use that work's
-subsequent `idle` transition). Events arriving before the receipt stay buffered;
-replay and initial/stale `idle` observations do not qualify, and a newer admitted
-prompt supersedes the prior observation.
+subsequent `idle` transition). Core buffers business events arriving before the
+receipt and skips standalone native observations for this watcher. Replay and
+initial/stale `idle` observations do not qualify, and a newer admitted prompt
+supersedes the prior observation.
 
 Core copies the receipt's optional `workId` into `workObservation` and the
 stored `report_reminder` body. Claude can supply a work ID even when delivery
