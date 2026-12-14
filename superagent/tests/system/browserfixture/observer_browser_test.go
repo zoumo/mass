@@ -232,7 +232,7 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 			audit.cutWorkRead.Store(true)
 		case events.Running, events.RequiresAction, events.Idle:
 			audit.cutWorkRead.Store(false)
-			if err := emitObserverEvent(r.Context(), boundary.Driver, router, "", events.StateUpdate{State: &state}); err != nil {
+			if err := emitObserverEvent(r.Context(), boundary.Driver, router, "", events.StateUpdate{State: state}); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -383,7 +383,7 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 	if err := driver.RequestInteraction(ctx, approval); err != nil {
 		return err
 	}
-	return send(events.StateUpdate{State: new(events.RequiresAction)})
+	return send(events.StateUpdate{State: events.RequiresAction})
 }
 
 func emitObserverMessage(ctx context.Context, driver *corefixture.RouteDriver, binding core.SessionBinding, text string, stored bool) error {
@@ -441,7 +441,7 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	original := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, original.StartEventID, "sent")
 	state := events.Idle
-	require.NoError(t, emitObserverEvent(t.Context(), boundary.Driver, original, "", events.StateUpdate{State: &state}))
+	require.NoError(t, emitObserverEvent(t.Context(), boundary.Driver, original, "", events.StateUpdate{State: state}))
 	require.Eventually(t, func() bool {
 		session, err := boundary.Svc.GetSession(resource.SessionRef{SessionID: original.SessionID})
 		return err == nil && session.Status.State == events.Idle

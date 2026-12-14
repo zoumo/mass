@@ -86,11 +86,11 @@ func TestExplicitEnvironmentLaunchWithoutScenarioConfig(t *testing.T) {
 				if e.Persistent() {
 					finalID = e.EventID
 				}
-				if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil {
-					if kind == "claude" && *state.State == events.Running {
+				if state, ok := e.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
+					if kind == "claude" && state.State == events.Running {
 						claudeRunning = true
 					}
-					if *state.State != events.Idle {
+					if state.State != events.Idle {
 						continue
 					}
 					if observation != nil {
@@ -254,7 +254,7 @@ func (claudeSuite *ClaudeSuite) TestBothAgentsInteractions() {
 					if e.Persistent() {
 						persistent = append(persistent, e.WithoutNative())
 					}
-					if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && seen["agent.message"] > 0 {
+					if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && seen["agent.message"] > 0 {
 						break
 					}
 				}
@@ -389,7 +389,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeAssignedSessionsAndEarlyExitIsolation(
 			_, err = svc.AnswerInteraction(fixture.Context(t), ref, string(p.Interaction), map[string]any{"action": "accept", "content": map[string]any{"answers": map[string]any{"Which format?": "json"}}})
 			require.NoError(t, err)
 		}
-		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle {
 			break
 		}
 	}
@@ -494,7 +494,7 @@ func (claudeSuite *ClaudeSuite) TestClaudeLiveBlockItemIdentity() {
 			workObserved = true
 			tools[p.ToolCallID] = append(tools[p.ToolCallID], e.EventID)
 		case events.StateUpdate:
-			if workObserved && p.State != nil && *p.State == events.Idle {
+			if workObserved && p.State == events.Idle {
 				goto observed
 			}
 		}

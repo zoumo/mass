@@ -46,7 +46,7 @@ func TestNativeInteractionAnswerCorrection(t *testing.T) {
 					require.Error(t, err)
 					answered = true
 				}
-				if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && answered {
+				if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && answered {
 					break
 				}
 			}
@@ -97,7 +97,7 @@ func TestNativePermissionDecisions(t *testing.T) {
 					require.Nil(t, receipt.Evidence.NativeAccepted)
 					answered = true
 				}
-				if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle && answered {
+				if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Idle && answered {
 					break
 				}
 			}

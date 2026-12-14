@@ -259,3 +259,5 @@ func TestClaudeCancelLoadRetriesReplayHandoffWithEmptyTail(t *testing.T) {
 
 	require.NoError(t, driver.Stop(ctx))
 }
+
+func (*loadCleanupSession) Status() agent.SessionStatus { return (agent.SessionStatus{}).Clone() }

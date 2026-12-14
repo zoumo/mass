@@ -133,6 +133,9 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[]}}`,
 		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"resource_link","uri":"file:///log"}]}}`,
 		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"text","text":"ok","group":true}]}}`,
+		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"text","text":"ok","annotations":{"extra":true}}]}}`,
+		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"resource","resource":{"uri":"file:///log","text":"ok","extra":true}}]}}`,
+		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"resource_link","uri":"file:///log","name":"log","icons":[{"src":"file:///icon","extra":true}]}]}}`,
 		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"text","text":"ok"}],"_meta":null}}`,
 		`{"operationId":"o","message":{"sourceMessageId":"m","threadId":"x","content":[{"type":"text","text":"ok"}],"source":"spoofed"}}`,
 	} {

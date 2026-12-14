@@ -271,13 +271,13 @@ func (r *Report) observeCompletion(ctx context.Context, observation *client.Subs
 			if payload.Error != nil {
 				return errors.New("native turn reported a state error")
 			}
-			if payload.State == nil {
+			if payload.State == events.Unknown {
 				continue
 			}
-			if *payload.State == events.Running {
+			if payload.State == events.Running {
 				running = true
 			}
-			if *payload.State == events.Idle && running {
+			if payload.State == events.Idle && running {
 				if r.AssistantEventID == "" {
 					return errors.New("completed turn lacked the expected assistant marker")
 				}

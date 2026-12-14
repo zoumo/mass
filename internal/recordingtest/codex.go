@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/zoumo/agent-sdk-go/agent"
 	nativeclaude "github.com/zoumo/agent-sdk-go/client/claude"
@@ -628,15 +627,15 @@ func (h *harness) flow(route route, executable string, c flowCase) facts {
 			require.Equal(t, result.Permission.Interaction, string(closed.Interaction))
 			result.Permission.Closed = true
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
 			if answered && result.Permission != nil && result.Permission.StateAfterAnswer == "" {
-				result.Permission.StateAfterAnswer = *state.State
+				result.Permission.StateAfterAnswer = state.State
 			}
-			if *state.State == events.Running {
+			if state.State == events.Running {
 				running = true
 			}
-			require.NotEqual(t, events.SessionState("failed"), *state.State)
-			if running && *state.State == events.Idle {
+			require.NotEqual(t, events.SessionState("failed"), state.State)
+			if running && state.State == events.Idle {
 				break
 			}
 		}
@@ -780,22 +779,24 @@ func (h *harness) answerPermissionWithState(api *client.Client, ref resource.Ses
 	require.Equal(h.t, events.InteractionPermission, request.Request.Kind)
 	require.NotEmpty(h.t, request.Request.Options)
 	if len(request.Request.Content) == 0 {
-		// The tool call can be published before the WAL prefix becomes durable.
-		require.EventuallyWithT(h.t, func(t *assert.CollectT) {
-			var history store.HistoryPage
-			require.NoError(t, api.History(h.ctx, ref, store.HistoryQuery{}, &history))
-			for _, event := range history.Events {
+		// The stream can deliver the request before SQL projects its tool call.
+		_, err := awaitReplayHistory(h.ctx, func(ctx context.Context, page *store.HistoryPage) error {
+			return api.History(ctx, ref, store.HistoryQuery{}, page)
+		}, func(page store.HistoryPage) bool {
+			visible := false
+			for _, event := range page.Events {
 				if tool, ok := event.Payload().(events.ToolCall); ok && tool.ToolCallID == request.Request.ToolCallID {
 					command := commandText(tool.RawInput)
-					require.NotEmpty(t, command, "linked native tool input must be visible")
+					require.NotEmpty(h.t, command, "linked native tool input must be visible")
 					if c.expectedCommand != "" {
-						require.Contains(t, command, c.expectedCommand)
+						require.Contains(h.t, command, c.expectedCommand)
 					}
-					return
+					visible = true
 				}
 			}
-			t.Errorf("permission request must bind a visible public tool call: %s", request.Request.ToolCallID)
-		}, 5*time.Second, 10*time.Millisecond)
+			return visible
+		})
+		require.NoError(h.t, err, "permission request must bind a visible public tool call %q", request.Request.ToolCallID)
 	}
 	if c.expectedPermission != "" {
 		require.Equal(h.t, c.expectedPermission, request.Request.Title)

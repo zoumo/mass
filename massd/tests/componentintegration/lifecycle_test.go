@@ -139,7 +139,7 @@ func awaitInputIdle(t *testing.T, sub *events.Subscription) string {
 		if e.Persistent() {
 			lastID = e.EventID
 		}
-		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && message {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && message {
 			break
 		}
 	}
@@ -387,7 +387,7 @@ func (lifecycleSuite *LifecycleSuite) TestCloseResumeKeepsObserversAndIdentity()
 			require.Equal(t, events.Text("new answer"), p.Content[0])
 			message = true
 		}
-		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Idle && message {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Idle && message {
 			break
 		}
 	}

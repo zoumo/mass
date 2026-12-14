@@ -27,11 +27,11 @@ func TestObservePermissionTurnIdle(t *testing.T) {
 	}{
 		{
 			name:     "running before idle",
-			payloads: []events.Payload{events.StateUpdate{State: new(events.Running)}, events.StateUpdate{State: new(events.Idle)}},
+			payloads: []events.Payload{events.StateUpdate{State: events.Running}, events.StateUpdate{State: events.Idle}},
 		},
 		{
 			name:     "requires action after close",
-			payloads: []events.Payload{events.StateUpdate{State: new(events.RequiresAction)}, events.StateUpdate{State: new(events.Idle)}},
+			payloads: []events.Payload{events.StateUpdate{State: events.RequiresAction}, events.StateUpdate{State: events.Idle}},
 			wantErr:  "unexpected pending interaction",
 		},
 		{
@@ -41,7 +41,7 @@ func TestObservePermissionTurnIdle(t *testing.T) {
 		},
 		{
 			name:     "subscription ends before idle",
-			payloads: []events.Payload{events.StateUpdate{State: new(events.Running)}},
+			payloads: []events.Payload{events.StateUpdate{State: events.Running}},
 			wantErr:  "wait for the settled permission turn to become idle",
 		},
 	} {

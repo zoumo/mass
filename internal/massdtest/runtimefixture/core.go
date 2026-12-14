@@ -139,6 +139,16 @@ type Session struct {
 	source   events.Source
 }
 
+// Status returns the fixture peer's independently controlled live snapshot.
+func (session *Session) Status() agent.SessionStatus {
+	if peer, ok := session.scenario.(interface {
+		SessionStatus(string, events.Source) agent.SessionStatus
+	}); ok {
+		return peer.SessionStatus(session.id, session.source)
+	}
+	return (agent.SessionStatus{}).Clone()
+}
+
 func (session *Session) Events() events.Stream {
 	return session.stream
 }

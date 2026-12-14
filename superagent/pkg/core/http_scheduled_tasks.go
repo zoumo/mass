@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/zoumo/mass/internal/promptwire"
 )
 
 const scheduledTasksPath = coreResourcePrefix + "scheduled-tasks"
@@ -144,8 +146,22 @@ type scheduledTaskPatch struct {
 }
 
 func (r *scheduledTaskPatch) UnmarshalJSON(data []byte) error {
-	type wire scheduledTaskPatch
-	return decodeScheduledTaskUpdate(data, (*wire)(r))
+	changes := scheduledTaskChangesInput{
+		ScheduledTaskChanges: &r.ScheduledTaskChanges,
+		Content:              (*promptwire.Blocks)(r.Content),
+	}
+	wire := struct {
+		ExpectedRevision int `json:"expectedRevision"`
+		scheduledTaskChangesInput
+	}{
+		ExpectedRevision:          r.ExpectedRevision,
+		scheduledTaskChangesInput: changes,
+	}
+	if err := decodeScheduledTaskUpdate(data, &wire, &wire.scheduledTaskChangesInput); err != nil {
+		return err
+	}
+	r.ExpectedRevision = wire.ExpectedRevision
+	return nil
 }
 
 func (*scheduledTaskPatch) TransformSchema(_ huma.Registry, schema *huma.Schema) *huma.Schema {

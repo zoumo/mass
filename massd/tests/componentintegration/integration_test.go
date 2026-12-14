@@ -144,13 +144,13 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 		expectedWork := map[string]string{"id": receipt.WorkID}
 		if state, ok := event.Payload().(events.StateUpdate); ok {
 			require.NotNil(t, state.State)
-			switch *state.State {
+			switch state.State {
 			case events.Running:
 				expectedWork["status"] = "active"
 			case events.Idle:
 				expectedWork["status"] = "terminal"
 			default:
-				t.Fatalf("unexpected state %q", *state.State)
+				t.Fatalf("unexpected state %q", state.State)
 			}
 		}
 		workJSON, err := json.Marshal(expectedWork)
@@ -189,11 +189,11 @@ func (integrationSuite *IntegrationSuite) TestCodexIntegration() {
 			require.NotNil(t, chunk.Content[0].Text)
 			chunks = append(chunks, chunk.Content[0].Text.Text)
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil {
-			if *state.State == events.Running {
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != events.Unknown {
+			if state.State == events.Running {
 				running = true
 			}
-			if running && *state.State == events.Idle {
+			if running && state.State == events.Idle {
 				break
 			}
 		}

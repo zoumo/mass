@@ -471,7 +471,7 @@ func (f *fixture) turn(ctx context.Context, s session, job workload, turn string
 			result.Observed++
 			metrics.trackEvent(time.Since(id.sent))
 		case events.StateUpdate:
-			if payload.State != nil && *payload.State == events.Idle && result.Observed == len(result.eventIDs) {
+			if payload.State == events.Idle && result.Observed == len(result.eventIDs) {
 				result.Completed = true
 				return nil
 			}

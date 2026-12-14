@@ -342,7 +342,7 @@ func TestLiveSessionConfigurationIncompleteLoadAndObservedUnknown(t *testing.T) 
 	_, err = svc.CloseSession(t.Context(), resource.SessionRef{SessionID: loaded.Status.SessionID})
 	require.NoError(t, err)
 	// An explicit unknown observation removes the pre-observation live exception.
-	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "configured", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{}, d.source)
+	event, err := events.NewEvent(events.EventBase{EventID: uuid.NewString(), Namespace: "one", SessionName: "configured", SessionID: ref.SessionID, Time: time.Now()}, events.StateUpdate{State: events.Unknown}, d.source)
 	require.NoError(t, err)
 	subscription, err := svc.SubscribeEvents(ref)
 	require.NoError(t, err)

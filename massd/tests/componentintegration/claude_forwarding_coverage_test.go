@@ -129,7 +129,7 @@ func TestClaudeAssignedRootForwardingGapSurvivesRPCNotifications(t *testing.T) {
 		if event.Type() == "agent.message" {
 			answered = true
 		}
-		if state, ok := event.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Idle && answered {
+		if state, ok := event.Payload().(events.StateUpdate); ok && state.State == events.Idle && answered {
 			break
 		}
 	}

@@ -159,16 +159,21 @@ func TestScheduledTaskRequestValidationMatchesOpenAPI(t *testing.T) {
 	t.Run("null create content", func(t *testing.T) {
 		call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":null}`, http.StatusBadRequest)
 	})
+	t.Run("unknown create content field", func(t *testing.T) {
+		call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release.","extra":true}]}`, http.StatusBadRequest)
+	})
 	var task core.ScheduledTask
 	data := call(t, http.MethodPost, tasks, `{"operationId":"create","schedule":{"type":"interval","every":"24h"},"content":[{"type":"text","text":"Check the release."}]}`, http.StatusOK)
 	require.NoError(t, json.Unmarshal(data, &task))
 	path := tasks + "/" + task.ID
 	for name, body := range map[string]string{
-		"empty patch":   `{"expectedRevision":1}`,
-		"null schedule": `{"expectedRevision":1,"schedule":null,"status":"paused"}`,
-		"null content":  `{"expectedRevision":1,"content":null,"status":"paused"}`,
-		"null status":   `{"expectedRevision":1,"status":null,"schedule":{"type":"interval","every":"2h"}}`,
-		"unknown field": `{"expectedRevision":1,"status":"paused","extra":true}`,
+		"empty patch":                 `{"expectedRevision":1}`,
+		"null schedule":               `{"expectedRevision":1,"schedule":null,"status":"paused"}`,
+		"null content":                `{"expectedRevision":1,"content":null,"status":"paused"}`,
+		"null status":                 `{"expectedRevision":1,"status":null,"schedule":{"type":"interval","every":"2h"}}`,
+		"unknown field":               `{"expectedRevision":1,"status":"paused","extra":true}`,
+		"unknown content field":       `{"expectedRevision":1,"content":[{"type":"text","text":"Check again.","extra":true}]}`,
+		"overwritten invalid content": `{"expectedRevision":1,"content":[{"type":"text","text":"Check again.","extra":true}],"content":[{"type":"text","text":"Check again."}]}`,
 	} {
 		t.Run(name, func(t *testing.T) { call(t, http.MethodPatch, path, body, http.StatusBadRequest) })
 	}

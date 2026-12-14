@@ -236,7 +236,7 @@ func (s *SessionWorkSuite) TestCancelAcknowledgmentDoesNotTerminateObservedWork(
 	s.Require().NoError(err)
 	defer observation.Close()
 	state := events.Running
-	event, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: &state}, s.driver.Source.WithWork("native-work"))
+	event, err := events.NewEvent(events.EventBase{EventID: "01234567-89ab-4cde-8fab-0123456789ac", Namespace: "one", SessionName: "demo", SessionID: "original", Time: time.Now()}, events.StateUpdate{State: state}, s.driver.Source.WithWork("native-work"))
 	s.Require().NoError(err)
 	s.Require().NoError(s.driver.Pipe.Send(context.Background(), event))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

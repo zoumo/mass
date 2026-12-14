@@ -304,7 +304,7 @@ func (s *entrypointSuite) readWork(ref resource.SessionRef, text string, questio
 		case events.MessageChunk:
 			chunks++
 		case events.StateUpdate:
-			if p.State != nil && *p.State == events.Idle {
+			if p.State == events.Idle {
 				if chunks == 0 {
 					continue // Resume may publish its initial idle before input output.
 				}
@@ -461,7 +461,7 @@ func (s *entrypointSuite) cancel(kind string) {
 	for scan.Scan() {
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if p, ok := e.Payload().(events.StateUpdate); ok && p.State != nil && *p.State == events.Running {
+		if p, ok := e.Payload().(events.StateUpdate); ok && p.State == events.Running {
 			break
 		}
 	}

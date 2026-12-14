@@ -109,7 +109,7 @@ func OpenWorkSession(t *testing.T, options service.Options) (*service.Service, *
 		SessionName: "demo",
 		SessionID:   "original",
 		Time:        time.Now().UTC(),
-	}, events.StateUpdate{State: &idle}, d.Source)
+	}, events.StateUpdate{State: idle}, d.Source)
 	require.NoError(t, err)
 	require.NoError(t, d.Pipe.Send(context.Background(), event))
 	require.Eventually(t, func() bool {

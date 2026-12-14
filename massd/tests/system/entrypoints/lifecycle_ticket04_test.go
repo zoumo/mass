@@ -31,7 +31,7 @@ func (s *entrypointSuite) ticket04Drain(kind string, stop bool) {
 	for scan.Scan() {
 		var e events.SessionEvent
 		s.Require().NoError(json.Unmarshal(scan.Bytes(), &e))
-		if state, ok := e.Payload().(events.StateUpdate); ok && state.State != nil && *state.State == events.Running {
+		if state, ok := e.Payload().(events.StateUpdate); ok && state.State == events.Running {
 			running = true
 			break
 		}

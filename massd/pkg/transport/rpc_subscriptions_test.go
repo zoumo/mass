@@ -372,7 +372,7 @@ func TestRPCChatSubscribeResponsePrecedesOriginalPendingAndRealtime(t *testing.T
 	base.EventID = uuid.NewString()
 	base.ItemID = ""
 	base.Native = nil
-	marker, err := events.NewEvent(base, events.StateUpdate{PreviousState: events.Unknown}, fixture.driver.source)
+	marker, err := events.NewEvent(base, events.StateUpdate{PreviousState: events.Unknown, SessionStatus: (agent.SessionStatus{}).Clone()}, fixture.driver.source)
 	require.NoError(t, err)
 	var once sync.Once
 	var publishErr error

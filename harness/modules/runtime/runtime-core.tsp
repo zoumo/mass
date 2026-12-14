@@ -35,6 +35,8 @@ interface RuntimeCore {
 
 /** 每次附着独占一个对象。控制只作用于该对象，不得按持久 ID 重新选择目标。 */
 interface RuntimeSession {
+  /** 读取当前附着的前台状态与明确报告的后台工作。不派发原生请求，可独立于事件流读取。 */
+  status(): AgentSDK.SessionStatus;
   /** 同一次附着始终返回同一条流，只允许一个消费者。观察中断不证明资源已释放。 */
   events(): EventStream<SessionEvent | LoadControl>;
   /** 缺省创建，提供 resumeId 时只恢复原会话。loadId 要求 resumeId，不能同时提交输入；
