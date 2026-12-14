@@ -10,6 +10,7 @@ import (
 	"time"
 
 	rpc2 "github.com/sourcegraph/jsonrpc2"
+	"github.com/zoumo/agent-sdk-go/agent"
 
 	"github.com/zoumo/mass/massd/pkg/events"
 	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
@@ -31,6 +32,14 @@ type subscriptionClosedNotification struct {
 	Error          *runtime.OperationError `json:"error,omitempty"`
 }
 
+type subscriptionMode uint8
+
+const (
+	subscriptionAll subscriptionMode = iota
+	subscriptionChat
+	subscriptionBusiness
+)
+
 // Subscription is one dedicated WebSocket observation with a bounded local
 // queue. Next is the only consumer of that queue.
 type Subscription struct {
@@ -38,6 +47,7 @@ type Subscription struct {
 	conn   *rpc2.Conn
 	stream *rpcStream
 	cancel context.CancelFunc
+	mode   subscriptionMode
 
 	idReady  chan struct{}
 	ready    sync.Once
@@ -60,14 +70,20 @@ type Subscription struct {
 // Subscribe opens a new authenticated, initialized WebSocket and waits for the
 // subscribe response before returning the observation.
 func (c *Client) Subscribe(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
-	return c.subscribe(ctx, ref, false)
+	return c.subscribe(ctx, ref, subscriptionAll)
 }
 
 func (c *Client) SubscribeChat(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
-	return c.subscribe(ctx, ref, true)
+	return c.subscribe(ctx, ref, subscriptionChat)
 }
 
-func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, pending bool) (_ *Subscription, resultErr error) {
+// SubscribeBusiness excludes standalone native observations from the local
+// queue and retains native data attached to business events.
+func (c *Client) SubscribeBusiness(ctx context.Context, ref resource.SessionRef) (*Subscription, error) {
+	return c.subscribe(ctx, ref, subscriptionBusiness)
+}
+
+func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, mode subscriptionMode) (_ *Subscription, resultErr error) {
 	if err := validateSessionRef(ref); err != nil {
 		return nil, err
 	}
@@ -77,10 +93,12 @@ func (c *Client) subscribe(ctx context.Context, ref resource.SessionRef, pending
 
 	subscription := &Subscription{
 		client:  c,
+		mode:    mode,
 		idReady: make(chan struct{}),
 		queue:   make(chan events.SessionEvent, c.subscriptionQueueCapacity),
 		done:    make(chan struct{}),
 	}
+	pending := mode == subscriptionChat
 	if pending && c.chatSubscriptionQueueWait > 0 {
 		subscription.queueWait = c.chatSubscriptionQueueWait
 		subscription.queueSpace = make(chan struct{}, 1)
@@ -253,6 +271,9 @@ func (s *Subscription) handle(req *rpc2.Request) {
 		}
 		if notification.SubscriptionID != s.id {
 			s.protocolFailure("invalid session.event notification")
+			return
+		}
+		if s.mode == subscriptionBusiness && notification.Event.Type() == string(agent.EventSessionNativeEvent) {
 			return
 		}
 		s.enqueue(notification.Event)
