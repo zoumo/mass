@@ -5,7 +5,7 @@ description: 实时、存储与历史读取共用的事件信封、按 type 绑�
 status: stable
 generated:
   by: "codex"
-  at: "2026-12-14T14:20:53+08:00"
+  at: "2026-12-14T15:24:50+08:00"
 sources:
   - id: direction
     resource: 项目负责人在 2026-10-20 确认统一 SessionEvent、直接保存名称、按 type 绑定 payload 与顶层任意值扩展 map
@@ -16,7 +16,7 @@ sources:
 
 ## 权威声明与范围
 
-SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。MASS 在转发时附加应用寻址，历史导入时附加来源，交互结算时产生对应的 SDK 类型事件。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
+SDK 定义单 Session 实时事件的信封、类型、payload、顺序和条目身份。SDK 生成交互结算事件。MASS 在转发时附加应用寻址，历史导入时附加来源。[SDK 实时事件](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.md) · [SDK 事件类型](https://github.com/zoumo/agent-sdk-go/blob/main/harness/modules/agent/events.tsp)
 
 实时订阅使用 [SessionEvent](session-events.tsp)，包含 SDK 实时事件及显式加载的历史事实。历史页使用同一扁平信封的 [HistoryEvent](session-events.tsp)，仅含五类完整业务事实。顶层 `native` 仅用于实时事件，`replay` 仅用于显式加载的历史事实。[^direction]
 
@@ -32,7 +32,7 @@ Runtime 透传 [SDK 工作证据](https://github.com/zoumo/agent-sdk-go/blob/mai
 
 同一事件在发布、持久保存与失败重试时沿用原 UUID。MASS 透传 SDK 的条目身份与业务关联。每个增量有独立 `itemId`，会话级事件省略该字段。客户端可按 `payload.messageId` 和 `payload.toolCallId` 关联消息与工具活动。审批中的 `request.toolCallId` 只引用工具，回答仍使用当前 `interaction`。
 
-URL 交互的外部流程由 Runtime 维护。SDK 仅确认已回复 URL 接受时，Runtime 保持交互待决。原生完成观察能关联到原流程时，Runtime 发布独立的 `session.interaction_closed`，使用新 UUID 和支持该结算的 SDK 观察时间。SDK 负责结合原生观察结算交互，并按实时事件合同交付相关原文。原生 Session 确认释放时，仍待完成的流程用独立事件报告 `expired`。其余 SDK 事件按原样交付。详见 [交互结算合同](interactions.md#请求与结束)。
+URL 接受回执送达后，交互保持待决。SDK 将原生完成观察关联到原流程，生成 `session.interaction_closed`，分配该事件的 UUID 和时间，并按实时事件合同交付相关原文。原生 Session 确认释放时，SDK 为仍待完成的流程生成 `expired` 结算事件。MASS 转发结算事件时保留 SDK 分配的 UUID 和时间。详见 [交互结算合同](interactions.md#请求与结束)。
 
 ## Session 事件流
 
@@ -70,7 +70,7 @@ EventStore 使用不透明游标分页，getSyncProgress 返回最后同步的 s
 | --- | --- |
 | `namespace`、`sessionName` | 使用原运行绑定中的名称，随事件发布和保存。 |
 | `replay` | 显式 load 的来源，包含 loadId 和可证明的原生记录身份。 |
-| `eventId`、`time` | 转发时沿用 SDK 身份与时间。MASS 产生的交互结算事件使用独立 UUID 和对应的观察时间。 |
+| `eventId`、`time` | 转发时沿用 SDK 分配的事件 UUID 与时间，包括交互结算事件。 |
 | `_meta` | 实时及历史内容分支使用 SDK 的 JSON 对象。编码遵循 [JSON-RPC 编码](../../bindings/jsonrpc.md#基础规则)和[存储绑定](../../bindings/storage.md)。Store 将元数据与事件一起读写。 |
 
 EventStore 接收五种完整事实：`user.message`、`agent.message`、`agent.thinking`、`agent.tool_call`、`agent.tool_result`。`session.native_event` 只参与实时交付，不改变工作状态、空闲截止时间或历史游标。完整事实带有 `native` 时，Service 在估算批次字节和追加前清除持久化副本中的该字段。实时订阅保留 SDK 原始顺序和每条原文。历史保留业务 payload、条目身份及显式加载的 Replay 证据，一次工具调用和结果可有相同的 itemId，仍按各自的 eventId 追加。[历史提交与发布](../service/history.md)

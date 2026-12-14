@@ -47,6 +47,22 @@ type sessionChatNativeSchema struct {
 	Raw       map[string]any `json:"raw" doc:"Original native JSON object after Core credential redaction."`
 }
 
+// historyPage describes the Core response using persisted business events.
+type historyPage struct {
+	Events        []historyEventSchema `json:"events" nullable:"false"`
+	Next          string               `json:"next,omitempty"`
+	SyncedEventID *string              `json:"syncedEventId"`
+	ResumeAfter   string               `json:"resumeAfter,omitempty"`
+}
+
+type historyEventSchema struct {
+	events.EventBase
+	Native  struct{}       `json:"-"` // Omit the embedded live-only field from OpenAPI.
+	ItemID  string         `json:"itemId" minLength:"1"`
+	Type    string         `json:"type" enum:"user.message,agent.message,agent.thinking,agent.tool_call,agent.tool_result"`
+	Payload map[string]any `json:"payload"`
+}
+
 func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.Param) {
 	path := sessionBindingPath + "/chat"
 	schemas := api.huma.OpenAPI().Components.Schemas
@@ -69,7 +85,7 @@ func (s *Server) registerSessionChatOperations(api *httpAPI, bindingParam *huma.
 		Method: http.MethodGet, Path: path + "/history", OperationID: "getSessionChatHistory",
 		Summary: "Read Issue or Ticket chat history", Tags: []string{"Core"},
 		Parameters: []*huma.Param{bindingParam, queryString("cursor", "Opaque history cursor"), sessionHistoryOrder("Persistent append order")},
-		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[massstore.HistoryPage]()))),
+		Responses:  responses(jsonResponse("Session chat history", api.schema(reflect.TypeFor[historyPage]()))),
 	}, s.readSessionChatHistory)
 	register(huma.Operation{
 		Method: http.MethodGet, Path: path + "/live", OperationID: "streamSessionChat",

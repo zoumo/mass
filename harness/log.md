@@ -2,6 +2,8 @@
 
 ## 2026-12-14
 
+- **v0.3.35** [JSON-RPC](bindings/jsonrpc.md#方法与寻址)统一创建和加载请求的原文开关字段规则。[Session 事件](modules/runtime/events.md#职责归属)明确交互结算的 UUID 与时间由 SDK 分配。Core OpenAPI 的聊天历史页使用独立的持久化事件 schema，保留显式加载来源。
+
 - **v0.3.34** [JSON-RPC 创建](bindings/jsonrpc.md#方法与寻址)要求原文开关使用正名和布尔值。[历史页](shared/history-models.tsp)只返回不含实时原文的完整业务事实，保留显式加载来源。
 
 - **v0.3.33** [JSON-RPC 应用协议](bindings/jsonrpc.md#初始化与版本)升级到 v2。仅服务端 `session.event` 的 `native.raw` 保留 SDK 原文中的重复键和转义的孤立 UTF-16 代理项。两端在初始化时拒绝旧版本。

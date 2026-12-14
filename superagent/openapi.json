@@ -1008,17 +1008,74 @@
         ],
         "type": "object"
       },
+      "HistoryEventSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "_meta": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "eventId": {
+            "type": "string"
+          },
+          "itemId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "namespace": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "replay": {
+            "$ref": "#/components/schemas/ReplaySource"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "sessionName": {
+            "type": "string"
+          },
+          "time": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "user.message",
+              "agent.message",
+              "agent.thinking",
+              "agent.tool_call",
+              "agent.tool_result"
+            ],
+            "type": "string"
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkEvidence"
+          }
+        },
+        "required": [
+          "itemId",
+          "type",
+          "payload",
+          "eventId",
+          "namespace",
+          "sessionName",
+          "sessionId",
+          "time"
+        ],
+        "type": "object"
+      },
       "HistoryPage": {
         "additionalProperties": false,
         "properties": {
           "events": {
             "items": {
-              "$ref": "#/components/schemas/SessionChatEventSchema"
+              "$ref": "#/components/schemas/HistoryEventSchema"
             },
-            "type": [
-              "array",
-              "null"
-            ]
+            "type": "array"
           },
           "next": {
             "type": "string"
