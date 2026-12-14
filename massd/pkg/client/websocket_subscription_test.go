@@ -289,36 +289,47 @@ func TestClientSubscriptionConnectionsAndOwnership(t *testing.T) {
 	require.Equal(t, 0, fixture.api.cancelCount())
 }
 
-func TestClientSubscriptionPreservesNativeJSONMembers(t *testing.T) {
+func TestClientSubscriptionPreservesNativeJSONValues(t *testing.T) {
 	for _, carrier := range []string{"attached", "standalone"} {
-		t.Run(carrier, func(t *testing.T) {
-			fixture := newClientSubscriptionFixture(t)
-			event := clientSubscriptionEvent(t, "native message")
-			raw := json.RawMessage(`{"params":[null,{"count":9007199254740993,"count":9007199254740995,"text":"\uD800"}]}`)
-			event.Native = &agent.NativeEvent{AgentType: "codex", Raw: raw}
-			if carrier == "standalone" {
-				base := event.EventBase
-				base.ItemID = ""
-				var err error
-				event, err = events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.Source{})
-				require.NoError(t, err)
-			}
-			next := clientSubscriptionEvent(t, "next message")
-			fixture.api.setPrePublish(event, next)
+		for name, extra := range map[string]string{
+			"ordinary":  ``,
+			"duplicate": `,"option":1,"opti\u006fn":2`,
+			"surrogate": `,"text":"\uD800"`,
+		} {
+			t.Run(carrier+"/"+name, func(t *testing.T) {
+				fixture := newClientSubscriptionFixture(t)
+				event := clientSubscriptionEvent(t, "native message")
+				raw := `{"future":{"values":[null,9007199254740993,"中文\uD83D\uDE00"]` + extra + `}}`
+				event.Native = &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)}
+				if carrier == "standalone" {
+					base := event.EventBase
+					base.ItemID = ""
+					var err error
+					event, err = events.NewEvent(base, events.NativeEventPayload{Reason: agent.NativeEventConsumed}, events.Source{})
+					require.NoError(t, err)
+				}
+				next := clientSubscriptionEvent(t, "next message")
+				fixture.api.setPrePublish(event, next)
 
-			wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
-			t.Cleanup(func() { _ = wsClient.Close() })
-			sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
-			require.NoError(t, err)
-			got := nextClientSubscription(t, sub)
-			require.Equal(t, event.EventID, got.EventID)
-			require.Equal(t, event.Payload(), got.Payload())
-			require.Equal(t, event.Native, got.Native)
-			got = nextClientSubscription(t, sub)
-			require.Equal(t, next.EventID, got.EventID)
-			require.Equal(t, next.Payload(), got.Payload())
-			require.Nil(t, got.Native)
-		})
+				wsClient := newTestClient(t, websocketURL(fixture.http), "test-token")
+				t.Cleanup(func() { _ = wsClient.Close() })
+				sub, err := wsClient.Subscribe(t.Context(), resource.SessionRef{SessionID: "observed"})
+				require.NoError(t, err)
+				got := nextClientSubscription(t, sub)
+				require.Equal(t, event.EventID, got.EventID)
+				require.Equal(t, event.Payload(), got.Payload())
+				require.NotNil(t, got.Native)
+				require.Equal(t, "codex", got.Native.AgentType)
+				var received map[string]map[string]any
+				require.NoError(t, rpcwire.DecodeStrict(got.Native.Raw, &received))
+				require.Equal(t, []any{nil, json.Number("9007199254740993"), "中文😀"}, received["future"]["values"])
+				require.Equal(t, raw, string(event.Native.Raw))
+				got = nextClientSubscription(t, sub)
+				require.Equal(t, next.EventID, got.EventID)
+				require.Equal(t, next.Payload(), got.Payload())
+				require.Nil(t, got.Native)
+			})
+		}
 	}
 }
 

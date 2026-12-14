@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
-	rpc2 "github.com/sourcegraph/jsonrpc2"
 )
 
 // Stream implements jsonrpc2.ObjectStream with MASS validation.
@@ -24,9 +23,6 @@ type Stream struct {
 	closeOnce sync.Once
 	errMu     sync.Mutex
 	lastErr   *ProfileError
-
-	// The client connection read goroutine owns eventParams.
-	eventParams json.RawMessage
 }
 
 // NewStream adapts a WebSocket to the shared validated JSON-RPC stream.
@@ -105,21 +101,7 @@ func (s *Stream) ReadObject(out any) error {
 			}
 			continue
 		}
-		if s.role == RoleClient && message.Kind == Notification && message.Method == "session.event" {
-			s.eventParams = message.Params
-		}
 		return nil
-	}
-}
-
-// RestoreEventParams runs as the client connection's OnRecv hook, on the
-// same goroutine as ReadObject. jsonrpc2 decodes request params into maps,
-// which would collapse duplicate members inside an opaque native event.
-func (s *Stream) RestoreEventParams(req *rpc2.Request, response *rpc2.Response) {
-	if response == nil && req != nil && req.Notif && req.Method == "session.event" && s.eventParams != nil {
-		params := s.eventParams
-		s.eventParams = nil
-		req.Params = &params
 	}
 }
 
@@ -132,7 +114,7 @@ func (s *Stream) WriteObject(object any) error {
 		}
 		return <-done
 	}
-	data, err := s.encodeMessage(object)
+	data, err := encodeMessage(object)
 	if err != nil {
 		return err
 	}
@@ -148,7 +130,7 @@ func (s *Stream) WriteResponseAsync(object any, done func(error)) error {
 	if s.writes == nil {
 		return errors.New("asynchronous writes require a server stream")
 	}
-	data, err := s.encodeMessage(object)
+	data, err := encodeMessage(object)
 	if err != nil {
 		return err
 	}
@@ -168,17 +150,15 @@ func (s *Stream) WriteResponseAsync(object any, done func(error)) error {
 	}
 }
 
-func (s *Stream) encodeMessage(object any) ([]byte, error) {
-	// Marshaling preserves raw escapes, so check their location in the encoded message.
-	if err := checkLossless(object, s.role != RoleServer); err != nil {
+func encodeMessage(object any) ([]byte, error) {
+	if err := ValidateLossless(object); err != nil {
 		return nil, err
 	}
 	data, err := json.Marshal(object)
 	if err != nil {
 		return nil, err
 	}
-	if !utf8.Valid(data) || (!validJSONStringEscapes(data) &&
-		(s.role != RoleServer || !validOpaqueNativeNotification(data))) {
+	if !utf8.Valid(data) || !validJSONStringEscapes(data) {
 		return nil, ErrLossyJSON
 	}
 	return data, nil
