@@ -339,6 +339,14 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 			boundary.Driver.Mu.Lock()
 			source := boundary.Driver.Sources[router.SessionID]
 			boundary.Driver.Mu.Unlock()
+			decodeNative := func(raw json.RawMessage) any {
+				t.Helper()
+				decoder := json.NewDecoder(bytes.NewReader(raw))
+				decoder.UseNumber()
+				var value any
+				require.NoError(t, decoder.Decode(&value))
+				return value
+			}
 			send := func(id string, payload events.Payload, native *agent.NativeEvent) {
 				t.Helper()
 				base := events.EventBase{
@@ -355,7 +363,13 @@ func TestReadOnlyRouterPreviewDuringIdentityCheck(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, event.EventID, seen.EventID)
 				require.Equal(t, event.Type(), seen.Type())
-				require.Equal(t, event.Native, seen.Native)
+				if native == nil {
+					require.Nil(t, seen.Native)
+					return
+				}
+				require.NotNil(t, seen.Native)
+				require.Equal(t, native.AgentType, seen.Native.AgentType)
+				require.Equal(t, decodeNative(native.Raw), decodeNative(seen.Native.Raw))
 			}
 
 			raw := &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(`{"method":"fixture:hidden","extra":[null,900719925474099312345]}`)}
