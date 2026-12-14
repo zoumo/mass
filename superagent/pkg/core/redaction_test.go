@@ -156,6 +156,7 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}'
 
 func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	tx, err := store.db.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
 	defer func() { _ = tx.Rollback() }()
@@ -164,12 +165,17 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 
 	const numericCredential = "12345678901234567890123456789012"
 	server := &Server{store: store, credentials: instanceCredentials{
-		triggerToken: "native-trigger", adminToken: `native-"admin"<`,
+		triggerToken: "native-trigger\U0001f600\ufffd", adminToken: `native-"admin"<`,
 	}, config: Config{Massd: &MassdConfig{token: numericCredential}}}
 	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
-	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"` + escapedRole + `",` +
-		`"id":` + numericCredential + `,"id":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<"}]}`
-	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","id":"[redacted]","id":"[redacted]","[redacted]":"[redacted]"}]}`
+	const escapedTrigger = `native-\u0074rigger\uD83D\uDE00\ufffd`
+	const nearMatch = `native-trigger\uD83D\uDE00\uD800`
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"` + escapedTrigger + `","key":"` + escapedRole + `",` +
+		`"id":` + numericCredential + `,"id":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<",` +
+		`"\uD800` + escapedTrigger + `\uDC00":"left\uD800native-\"admin\"<\uDC00\/\uD83D\uDE00right",` +
+		`"nearMatch":"` + nearMatch + ` ` + escapedTrigger + `"}]}`
+	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","id":"[redacted]","id":"[redacted]","[redacted]":"[redacted]",` +
+		`"\uD800[redacted]\uDC00":"left\uD800[redacted]\uDC00\/\uD83D\uDE00right","nearMatch":"` + nearMatch + ` [redacted]"}]}`
 	for _, tc := range []struct {
 		name    string
 		itemID  string
@@ -194,6 +200,54 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 			require.Equal(t, expected, string(decoded.Event.Native.Raw))
 			require.Equal(t, event.Payload(), decoded.Event.Payload())
 			require.Equal(t, raw, string(event.Native.Raw))
+		})
+	}
+}
+
+func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
+	store := openRedactionStore(t)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	const raw = `{"literal":true,"literal":false,"literal":null,"nested":{"literal":[true,false,null]},"number":900719925474099312345}`
+	for _, tc := range []struct {
+		name     string
+		itemID   string
+		payload  events.Payload
+		metadata map[string]any
+	}{
+		{name: "standalone", payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
+		{
+			name: "attached", itemID: "msg",
+			payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}},
+			metadata: map[string]any{
+				"enabled": true, "available": false, "detail": nil,
+				"native": map[string]any{"raw": []any{true, false, nil}},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, literal := range []string{"true", "false", "null"} {
+				t.Run(literal, func(t *testing.T) {
+					server := &Server{store: store, credentials: instanceCredentials{triggerToken: literal}}
+					event, err := events.NewEvent(events.EventBase{
+						EventID: uuid.NewString(), Time: time.Now().UTC(),
+						SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID, Meta: tc.metadata,
+						Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
+					}, tc.payload, events.Source{})
+					require.NoError(t, err)
+
+					recorder := redactionFrameRecorder{httptest.NewRecorder()}
+					require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+					var got sessionChatFrame
+					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+					//nolint:testifylint // JSONEq would collapse the repeated literal keys.
+					require.Equal(t, strings.ReplaceAll(raw, literal, `"[redacted]"`), string(got.Event.Native.Raw))
+					require.Equal(t, event.Payload(), got.Event.Payload())
+					require.Equal(t, tc.metadata, got.Event.Meta)
+					//nolint:testifylint // The input bytes must be preserved.
+					require.Equal(t, raw, string(event.Native.Raw))
+				})
+			}
 		})
 	}
 }
