@@ -63,7 +63,7 @@ func (s *Service) admitDeliveryLocked(l *lane, item events.StreamItem) delivery 
 	}
 	business := item.Control != nil || e.Type() != string(agent.EventSessionNativeEvent)
 	if business {
-		l.queuedBusiness++
+		l.queue.adjustBusiness(1)
 	}
 	return delivery{item: item, business: business}
 }

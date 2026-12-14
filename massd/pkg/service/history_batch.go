@@ -22,7 +22,7 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 	fact := event.WithoutNative()
 	facts := []events.SessionEvent{fact}
 	source := event.Source()
-	if len(l.queue) == 0 || !batchContent(first, source) {
+	if len(l.queue.items) == 0 || !batchContent(first, source) {
 		return facts, nil, nil
 	}
 	raw, err := json.Marshal(fact)
@@ -33,11 +33,11 @@ func (s *Service) collectHistory(l *lane, first delivery) ([]events.SessionEvent
 	var followers []delivery
 	for len(facts) < historyBatchFacts && len(followers)+1 < historyBatchEvents {
 		s.mu.Lock()
-		if l.closing || !l.source.SameRun(source) || (l.load != nil && !l.load.complete.Load()) || len(l.queue) == 0 {
+		if l.closing || !l.source.SameRun(source) || (l.load != nil && !l.load.complete.Load()) || len(l.queue.items) == 0 {
 			s.mu.Unlock()
 			break
 		}
-		next := <-l.queue
+		next := <-l.queue.items
 		l.historyLookahead++
 		s.mu.Unlock()
 		if !batchContent(next, source) {

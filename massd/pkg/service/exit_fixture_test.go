@@ -63,7 +63,7 @@ func exitFixture(t *testing.T, d interface {
 	})
 	require.NoError(t, err)
 	source := events.NewSource()
-	l := &lane{binding: pendingBinding(d, saved.Status.SessionID), source: source, session: saved, queue: make(chan delivery, 2), done: make(chan struct{})}
+	l := &lane{binding: pendingBinding(d, saved.Status.SessionID), source: source, session: saved, queue: newDeliveryQueue(2), done: make(chan struct{})}
 	run := &runBinding{started: true, done: make(chan struct{}), lanes: map[string]*lane{saved.Status.SessionID: l}}
 	s := NewWithOptions(st.Meta, st.Events, nil, Options{})
 	s.runs["agent"] = run
@@ -73,7 +73,7 @@ func exitFixture(t *testing.T, d interface {
 		select {
 		case <-l.done:
 		default:
-			close(l.queue)
+			l.queue.close()
 		}
 		<-l.done
 		for _, owned := range s.broadcasts {
