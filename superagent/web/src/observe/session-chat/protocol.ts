@@ -8,7 +8,7 @@ export type SessionEvent = {
   itemId?: string
   work?: { id?: string; child?: boolean }
   replay?: { loadId: string; nativeRecordId?: string; nativeParentId?: string }
-  native?: { agentType: string; raw: Record<string, unknown>; rawSource?: string }
+  native?: { agentType: string; raw: Record<string, unknown> }
   payload: Record<string, unknown>
 }
 
@@ -339,30 +339,15 @@ function historyQuery(order: HistoryOrder, cursor?: string) {
   return query
 }
 
-// The frame has already been parsed. Locate a direct object member in its
-// source without parsing its numbers or collapsing duplicate members.
-function objectSource(source: string, key: string) {
-  let depth = 0
-  let start: number | undefined
-  for (const match of source.matchAll(/"(?:[^"\\]|\\.)*"|[{}\[\]]/g)) {
-    const token = match[0]
-    if (token === '{' || token === '[') {
-      depth++
-    } else if (token === '}' || token === ']') {
-      if (--depth === 1 && start !== undefined) return source.slice(start, match.index + 1)
-    } else if (depth === 1 && JSON.parse(token) === key) {
-      const end = match.index + token.length
-      const separator = /^\s*:\s*(?=\{)/.exec(source.slice(end))
-      if (separator) start = end + separator[0].length
-    }
-  }
-  return ''
-}
+const rawJSON = (JSON as typeof JSON & { rawJSON?: (source: string) => object }).rawJSON
 
 function readFrame(data: string): Frame {
   const frame = JSON.parse(data) as Frame
   if (frame.kind === 'event' && frame.event.native) {
-    frame.event.native.rawSource = objectSource(objectSource(objectSource(data, 'event'), 'native'), 'raw')
+    frame.event.native.raw = JSON.parse(data, (_key, value: unknown, context?: { source?: string }) =>
+      typeof value === 'number' && !Number.isSafeInteger(value) && context?.source
+        ? rawJSON?.(context.source) ?? context.source : value,
+    ).event.native.raw
   }
   return frame
 }

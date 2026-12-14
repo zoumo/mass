@@ -355,7 +355,7 @@ func emitNativeChat(ctx context.Context, boundary *corefixture.RouteBoundary, bi
 	}
 	if !session.Spec.DisableNativeEvents {
 		base.Native = &agent.NativeEvent{AgentType: "codex", Raw: fmt.Appendf(nil,
-			`{"method":"%s","counter":900719925474099312345,"future":[null,{"field":"\u0061%s","field":"%s"}]}`,
+			`{"method":"%s","counter":900719925474099312345,"future":[null,{"trigger":"\u0061%s","role":"%s"},"原文\uD83D\uDE00"]}`,
 			nativeChatMarker, trigger[1:], role)}
 		if err := send(events.NativeEventPayload{Reason: agent.NativeEventUnsupported}); err != nil {
 			return err

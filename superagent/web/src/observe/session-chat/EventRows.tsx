@@ -242,26 +242,12 @@ function toolActivity(group: SessionEvent[]) {
   return { tool, title, status, details }
 }
 
-function formatNativeJSON(source: string) {
-  let depth = 0
-  const line = () => '\n' + '  '.repeat(depth)
-  return source.replace(/"(?:[^"\\]|\\.)*"|\{\s*\}|\[\s*\]|[{}\[\],:]|\s+/g, token => {
-    switch (token) {
-      case '{': case '[': depth++; return token + line()
-      case '}': case ']': depth--; return line() + token
-      case ',': return token + line()
-      case ':': return ': '
-      default: return token.trim()
-    }
-  })
-}
-
 function NativeDetails({ native, reason }: { native: NonNullable<SessionEvent['native']>; reason: string }) {
   const { raw } = native
   const name = text(raw.method) || [text(raw.type), text(raw.subtype)].filter(Boolean).join(' / ')
   return <details className="sc-event-json" data-native-event>
     <summary>原生 JSON <code>{[native.agentType, name, reason].filter(Boolean).join(' · ')}</code></summary>
-    <pre>{native.rawSource ? formatNativeJSON(native.rawSource) : json(raw)}</pre>
+    <pre>{json(raw)}</pre>
   </details>
 }
 

@@ -702,13 +702,14 @@ for (const visible of ['step heading', 'tool result'] as const) {
 }
 
 test('The event stream keeps live expansion order across history refreshes and Session switches', async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(JSON, 'rawJSON') })
   const id = 'native-order'
   const other = 'native-other'
   const saved = [message(id, 1)]
   const otherSaved = [message(other, 1)]
   const expanded = {
     ...message(id, 2), type: 'session.native_event', payload: { reason: 'expanded' },
-    native: { agentType: 'codex', raw: { method: 'fixture-expanded', extra: [null, '原文'] } },
+    native: { agentType: 'codex', raw: { method: 'fixture-expanded', extra: [null, '原文', 1e20] } },
   }
   const thinking = {
     ...message(id, 3), type: 'agent.thinking',
@@ -748,6 +749,7 @@ test('The event stream keeps live expansion order across history refreshes and S
   await expect(native.locator('pre')).toContainText('"method": "fixture-expanded"')
   await expect(native.locator('pre')).toContainText('null')
   await expect(native.locator('pre')).toContainText('原文')
+  await expect(native.locator('pre')).toContainText('100000000000000000000')
   await page.getByRole('button', { name: '返回对话' }).click()
   await expect(page.locator('.sc-response')).toHaveText([/Expanded reply/])
   await expect(native).toHaveCount(0)
@@ -1362,7 +1364,7 @@ for (const mode of ['enabled', 'disabled'] as const) {
       expect(events[0].payload).toEqual({ reason: 'unsupported' })
       expect(events[0].native.agentType).toBe('codex')
       expect(wire).toContain('"counter":900719925474099312345')
-      expect(wire).toContain('[null,{"field":"[redacted]","field":"[redacted]"}]')
+      expect(events[0].native.raw.future).toEqual([null, { trigger: '[redacted]', role: '[redacted]' }, '原文😀'])
       expect(wire).toContain('"sequence":9223372036854775807')
     } else {
       expect(events.every(event => !Object.hasOwn(event, 'native'))).toBe(true)
@@ -1393,7 +1395,7 @@ for (const mode of ['enabled', 'disabled'] as const) {
       await native.first().locator('summary').click()
       await expect(native.first().locator('pre')).toContainText('"counter": 900719925474099312345')
       await expect(native.first().locator('pre')).toContainText('null')
-      expect((await native.first().locator('pre').textContent())?.match(/"field": "\[redacted\]"/g)).toHaveLength(2)
+      expect(JSON.parse(await native.first().locator('pre').innerText()).future).toEqual(events[0].native.raw.future)
       await native.last().locator('summary').click()
       await expect(native.last().locator('pre')).toContainText('"sequence": 9223372036854775807')
     }

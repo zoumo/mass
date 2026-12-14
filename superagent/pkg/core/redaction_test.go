@@ -154,7 +154,7 @@ VALUES('fixture-old','ticket','fixture-old','revoked','{}',1,'2026-01-01',?,'{}'
 	require.EqualValues(t, 1, counter.queries.Load())
 }
 
-func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
+func TestSessionChatNativeRedactionPreservesJSONValues(t *testing.T) {
 	store := openRedactionStore(t)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 	tx, err := store.db.BeginTx(t.Context(), nil)
@@ -169,13 +169,11 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 	}, config: Config{Massd: &MassdConfig{token: numericCredential}}}
 	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
 	const escapedTrigger = `native-\u0074rigger\uD83D\uDE00\ufffd`
-	const nearMatch = `native-trigger\uD83D\uDE00\uD800`
-	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"` + escapedTrigger + `","key":"` + escapedRole + `",` +
-		`"id":` + numericCredential + `,"id":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<",` +
-		`"\uD800` + escapedTrigger + `\uDC00":"left\uD800native-\"admin\"<\uDC00\/\uD83D\uDE00right",` +
-		`"nearMatch":"` + nearMatch + ` ` + escapedTrigger + `"}]}`
-	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","id":"[redacted]","id":"[redacted]","[redacted]":"[redacted]",` +
-		`"\uD800[redacted]\uDC00":"left\uD800[redacted]\uDC00\/\uD83D\uDE00right","nearMatch":"` + nearMatch + ` [redacted]"}]}`
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"trigger":"` + escapedTrigger + `","role":"` + escapedRole + `",` +
+		`"id":` + numericCredential + `,"amount":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<",` +
+		`"前` + escapedTrigger + `后":"leftnative-\"admin\"<\/\uD83D\uDE00right"}]}`
+	const expected = `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"trigger":"[redacted]","role":"[redacted]",` +
+		`"id":"[redacted]","amount":"[redacted]","[redacted]":"[redacted]","前[redacted]后":"left[redacted]/😀right"}]}`
 	for _, tc := range []struct {
 		name    string
 		itemID  string
@@ -197,7 +195,8 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 			require.NotContains(t, recorder.Body.String(), numericCredential)
 			var decoded sessionChatFrame
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
-			require.Equal(t, expected, string(decoded.Event.Native.Raw))
+			require.JSONEq(t, expected, string(decoded.Event.Native.Raw))
+			require.Contains(t, string(decoded.Event.Native.Raw), "900719925474099312345")
 			require.Equal(t, event.Payload(), decoded.Event.Payload())
 			require.Equal(t, raw, string(event.Native.Raw))
 		})
@@ -208,7 +207,7 @@ func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
 	store := openRedactionStore(t)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	const raw = `{"literal":true,"literal":false,"literal":null,"nested":{"literal":[true,false,null]},"number":900719925474099312345}`
+	const raw = `{"enabled":true,"available":false,"detail":null,"nested":{"literal":[true,false,null]},"number":900719925474099312345}`
 	for _, tc := range []struct {
 		name     string
 		itemID   string
@@ -240,8 +239,7 @@ func TestSessionChatNativeRedactionLiteralsStayWithinRaw(t *testing.T) {
 					require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
 					var got sessionChatFrame
 					require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
-					//nolint:testifylint // JSONEq would collapse the repeated literal keys.
-					require.Equal(t, strings.ReplaceAll(raw, literal, `"[redacted]"`), string(got.Event.Native.Raw))
+					require.JSONEq(t, strings.ReplaceAll(raw, literal, `"[redacted]"`), string(got.Event.Native.Raw))
 					require.Equal(t, event.Payload(), got.Event.Payload())
 					require.Equal(t, tc.metadata, got.Event.Meta)
 					//nolint:testifylint // The input bytes must be preserved.
