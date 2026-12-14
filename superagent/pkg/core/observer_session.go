@@ -10,8 +10,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/zoumo/agent-sdk-go/agent"
-
 	"github.com/zoumo/mass/massd/pkg/client"
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
@@ -97,7 +95,7 @@ func (s *Server) previewSessionBinding(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	if view == "live" {
-		sub, subErr := c.Subscribe(setup, ref)
+		sub, subErr := c.SubscribeBusiness(setup, ref)
 		if subErr != nil {
 			s.fail(w, problem("unavailable", "massd live observation unavailable"))
 			return
@@ -234,12 +232,6 @@ func (s *Server) streamSessionPreview(ctx context.Context, w http.ResponseWriter
 				outcome = "interrupted"
 			}
 			return
-		case event.Type() == string(agent.EventSessionNativeEvent):
-			// A steady stream of hidden events must still allow heartbeats.
-			if time.Now().Before(nextHeartbeat) {
-				continue
-			}
-			frame.Kind = "heartbeat"
 		default:
 			frame = previewFrame(event)
 		}
