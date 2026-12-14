@@ -237,6 +237,7 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			fixture, _ := routerClaudeFixture(t, proxy, workspace)
 			process := fixture.Start()
 			original := corefixture.WaitBinding(t, process, "router", "", "ready")
+			require.False(t, original.DisableNativeEvents)
 			delivered := corefixture.SubmitTriggerInput(t, process, fixture, corefixture.TriggerInput("router-before-restart"))
 			corefixture.WaitRouteStatus(t, process, delivered.EventID, "sent")
 			transcript := filepath.Join(project, original.SessionID+".jsonl")
@@ -255,11 +256,21 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 			require.Equal(t, resource.SessionReasonRecoveryMissing, missing.Reason)
 			require.NoError(t, mass.GetSession(t.Context(), ref, &stale))
 			require.Equal(t, resource.SessionReasonRecoveryMissing, stale.Status.Reason)
+			require.False(t, stale.Spec.DisableNativeEvents)
+			raw, err := os.ReadFile(fixture.Config)
+			require.NoError(t, err)
+			restartConfig := strings.Replace(string(raw), "  router:\n", "  router:\n    disableNativeEvents: true\n", 1)
+			require.NotEqual(t, string(raw), restartConfig)
 			if scenario.restore {
+				conflict := strings.Replace(restartConfig, "    model: router-model\n", "    model: conflicting-model\n", 1)
+				require.NotEqual(t, restartConfig, conflict)
+				corefixture.WriteFile(t, fixture.Config, conflict)
+				fixture.Fails("sessions configuration differs from persisted Router binding")
 				require.NoError(t, os.Rename(transcript+".saved", transcript))
 			}
 
 			holdResume.Store(true)
+			corefixture.WriteFile(t, fixture.Config, restartConfig)
 			process = fixture.Start()
 			var waitingBinding core.SessionBinding
 			require.Eventually(t, func() bool {
@@ -274,6 +285,10 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 
 			holdResume.Store(false)
 			ready := corefixture.WaitBinding(t, process, "router", "", "ready")
+			require.Equal(t, !scenario.restore, ready.DisableNativeEvents)
+			var active resource.Session
+			require.NoError(t, mass.GetSession(t.Context(), resource.SessionRef{SessionID: ready.SessionID}, &active))
+			require.Equal(t, !scenario.restore, active.Spec.DisableNativeEvents)
 			if scenario.restore {
 				require.Equal(t, original.ID, ready.ID)
 				require.Equal(t, original.SessionID, ready.SessionID)
@@ -286,12 +301,14 @@ func TestRouterPreparationRechecksRecoveryEvidenceAfterRestart(t *testing.T) {
 				require.Len(t, corefixture.Bindings(t, process), 2)
 				retired := corefixture.ReadRecord[core.SessionBinding](t, process, "session-bindings/"+original.ID)
 				require.Equal(t, "revoked", retired.State)
+				require.False(t, retired.DisableNativeEvents)
 				require.NotNil(t, retired.Close)
 				var released resource.Session
 				require.NoError(t, mass.GetSession(t.Context(), ref, &released))
 				require.Equal(t, original.SessionUID, released.Metadata.UID)
 				require.Equal(t, "offline", string(released.Status.State))
 				require.Equal(t, resource.SessionReasonRecoveryMissing, released.Status.Reason)
+				require.False(t, released.Spec.DisableNativeEvents)
 				require.Equal(t, released.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 				require.NotEqual(t, stale.Metadata.ResourceVersion, retired.Close.ResourceVersion)
 			}

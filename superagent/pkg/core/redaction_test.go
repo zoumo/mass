@@ -162,33 +162,39 @@ func TestSessionChatNativeRedactionPreservesJSONTokens(t *testing.T) {
 	role := insertRedactionBinding(t, store, tx, "native-frame")
 	require.NoError(t, tx.Commit())
 
+	const numericCredential = "12345678901234567890123456789012"
 	server := &Server{store: store, credentials: instanceCredentials{
 		triggerToken: "native-trigger", adminToken: `native-"admin"<`,
-	}, config: Config{Massd: &MassdConfig{token: "native-massd"}}}
+	}, config: Config{Massd: &MassdConfig{token: numericCredential}}}
 	escapedRole := fmt.Sprintf(`\u%04x%s`, role[0], role[1:])
-	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"` + escapedRole + `","native-massd":"native-\"admin\"<"}]}`
-	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","[redacted]":"[redacted]"}]}`
+	raw := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"native-\u0074rigger","key":"` + escapedRole + `",` +
+		`"id":` + numericCredential + `,"id":-` + numericCredential + `.5e+2,"` + numericCredential + `":"native-\"admin\"<"}]}`
+	expected := `{"method":"extension/update","number":900719925474099312345,"unknown":[null,{"key":"[redacted]","key":"[redacted]","id":"[redacted]","id":"[redacted]","[redacted]":"[redacted]"}]}`
 	for _, tc := range []struct {
+		name    string
 		itemID  string
 		payload events.Payload
 	}{
-		{payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
-		{itemID: "msg", payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}}},
+		{name: "standalone", payload: events.NativeEventPayload{Reason: agent.NativeEventUnsupported}},
+		{name: "attached", itemID: "msg", payload: events.AgentMessage{MessageID: "msg", Content: []events.ContentBlock{events.Text("business text")}}},
 	} {
-		base := events.EventBase{
-			EventID: uuid.NewString(), Time: time.Now().UTC(),
-			SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID,
-			Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
-		}
-		event, err := events.NewEvent(base, tc.payload, events.Source{})
-		require.NoError(t, err)
-		recorder := redactionFrameRecorder{httptest.NewRecorder()}
-		require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
-		var decoded sessionChatFrame
-		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
-		require.Equal(t, expected, string(decoded.Event.Native.Raw))
-		require.Equal(t, event.Payload(), decoded.Event.Payload())
-		require.Equal(t, raw, string(event.Native.Raw))
+		t.Run(tc.name, func(t *testing.T) {
+			base := events.EventBase{
+				EventID: uuid.NewString(), Time: time.Now().UTC(),
+				SessionID: "session", Namespace: "default", SessionName: "chat", ItemID: tc.itemID,
+				Native: &agent.NativeEvent{AgentType: "codex", Raw: json.RawMessage(raw)},
+			}
+			event, err := events.NewEvent(base, tc.payload, events.Source{})
+			require.NoError(t, err)
+			recorder := redactionFrameRecorder{httptest.NewRecorder()}
+			require.True(t, server.writeSessionFrame(t.Context(), recorder, http.NewResponseController(recorder), sessionChatFrame{Kind: "event", Event: &event}))
+			require.NotContains(t, recorder.Body.String(), numericCredential)
+			var decoded sessionChatFrame
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &decoded))
+			require.Equal(t, expected, string(decoded.Event.Native.Raw))
+			require.Equal(t, event.Payload(), decoded.Event.Payload())
+			require.Equal(t, raw, string(event.Native.Raw))
+		})
 	}
 }
 

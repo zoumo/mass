@@ -401,22 +401,23 @@ func (s *Server) responseJSON(ctx context.Context, v any) (string, error) {
 	return body, nil
 }
 
-// RawMessage can contain escaped credentials in any key or value. Walk every
-// JSON string in wire order so duplicate members and number spellings survive.
+// Walk JSON tokens in wire order so duplicate members and unrelated numbers
+// survive credential redaction.
 func redactNativeFrame(body []byte, tokens []string) (string, error) {
+	const marker = "[redacted]"
 	var replacements []string
 	for _, token := range tokens {
 		if token == "" {
 			continue
 		}
-		replacements = append(replacements, token, "[redacted]")
+		replacements = append(replacements, token, marker)
 		encoded, err := json.Marshal(token)
 		if err != nil {
 			return "", err
 		}
 		escaped := string(encoded[1 : len(encoded)-1])
 		if escaped != token {
-			replacements = append(replacements, escaped, "[redacted]")
+			replacements = append(replacements, escaped, marker)
 		}
 	}
 	if len(replacements) == 0 {
@@ -438,22 +439,31 @@ func redactNativeFrame(body []byte, tokens []string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		value, ok := token.(string)
-		if !ok {
-			continue
-		}
-		redacted := replace.Replace(value)
-		if redacted == value {
-			continue
-		}
 		end := decoder.InputOffset()
-		// Between token offsets, the decoder may have skipped a comma or colon.
-		quote := start + int64(bytes.IndexByte(body[start:end], '"'))
+		var redacted string
+		switch value := token.(type) {
+		case string:
+			redacted = replace.Replace(value)
+			if redacted == value {
+				continue
+			}
+			// Between token offsets, the decoder may have skipped a comma or colon.
+			start += int64(bytes.IndexByte(body[start:end], '"'))
+		case json.Number:
+			if replace.Replace(value.String()) == value.String() {
+				continue
+			}
+			// Replacing part of a number in place would produce invalid JSON.
+			start = end - int64(len(value))
+			redacted = marker
+		default:
+			continue
+		}
 		encoded, err := json.Marshal(redacted)
 		if err != nil {
 			return "", err
 		}
-		output.Write(body[offset:quote])
+		output.Write(body[offset:start])
 		output.Write(encoded)
 		offset = end
 	}
