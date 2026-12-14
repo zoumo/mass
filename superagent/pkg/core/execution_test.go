@@ -276,6 +276,7 @@ func TestSessionReuseRequiresMatchingProfileAndLocation(t *testing.T) {
 		{name: "runtime", modify: func(b *SessionBinding) { b.RuntimeRef = "other" }},
 		{name: "model", modify: func(b *SessionBinding) { b.Model = "other" }},
 		{name: "effort", modify: func(b *SessionBinding) { b.Effort = "" }},
+		{name: "native events", modify: func(b *SessionBinding) { b.DisableNativeEvents = true }},
 		{name: "workspace", modify: func(b *SessionBinding) { b.Workspace = "/other" }},
 		{name: "namespace", modify: func(b *SessionBinding) { b.Namespace = "other" }},
 		{name: "matching remote computer", savedRemote: remote, wantedRemote: remote, reuse: true},

@@ -240,6 +240,9 @@ func (s *Store) initializeRouter(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		configured := c.Sessions.Router.ExecutionProfile
+		// Existing Router bindings retain their saved setting. The configured
+		// default applies when creating a new binding.
+		configured.DisableNativeEvents = b.DisableNativeEvents
 		if !b.ExecutionProfile.sameSessionProfile(configured) || b.Workspace != c.Sessions.Router.Workspace || b.Namespace != c.Sessions.Namespace+"-router" {
 			return problem("failed_precondition", "sessions configuration differs from persisted Router binding")
 		}
