@@ -144,7 +144,7 @@ func (s *Server) judgeWithWatchdogSession(ctx context.Context, prompt string) (_
 
 	observation, cancel := context.WithCancel(ctx)
 	defer cancel()
-	sub, err := c.Subscribe(observation, ref)
+	sub, err := c.SubscribeBusiness(observation, ref)
 	if err != nil {
 		return watchdogAssessment{}, err, false
 	}
