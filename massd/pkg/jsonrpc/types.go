@@ -14,8 +14,8 @@ const (
 	// field in JSON-RPC request meta.
 	TraceContextFormat = "traceparent"
 
-	// Version is the MASS method-set version.
-	Version = "1"
+	// Version is the MASS application protocol version.
+	Version = "2"
 
 	// EnvelopeVersion is the JSON-RPC protocol version.
 	EnvelopeVersion = "2.0"

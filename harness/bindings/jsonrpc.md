@@ -12,7 +12,7 @@ sources:
     title: JSON-RPC 2.0 Specification
 generated:
   by: "codex/gpt-6"
-  at: "2026-12-14T03:58:09+08:00"
+  at: "2026-12-14T11:24:00+08:00"
 ---
 
 # JSON-RPC 业务协议
@@ -29,24 +29,25 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
 
 ## 基础规则
 
-采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。以下的 MASS 方法集版本 `"1"` 不是 JSON-RPC 1.0。MASS 首版定义受限的应用 profile：
+采用 JSON-RPC **2.0** 的请求、响应和通知信封，所有消息带 `"jsonrpc":"2.0"`。MASS 应用协议版本为 `"2"`。消息遵循以下应用规则。
 
 - 每条传输消息只承载一个 JSON 对象，不支持 batch；数组整体返回 Invalid Request，不执行其中任何元素。
 - 客户端业务调用必须带 `id`；接受字符串或 0 至 9007199254740991 的整数，拒绝 null、负数和小数。SDK 生成不重复的非空字符串 ID。同一连接内调用者不复用 ID；服务端发现同一在途 ID 被重复提交时关闭该连接，避免关联歧义。ID 不是幂等键。
 - `params` 为对象；零参数方法允许省略或 `{}`，不接受位置数组或 `null`。
 - 成功在 `result` 内直接放业务值；无返回值使用 `null`。失败只带 `error`，不把 OperationError 放进成功结果。
 - 字段使用 camelCase。日期、内容块、开放值、缺失与 null 的语义沿用业务类型。
-- 拒绝重复 JSON 键、非法 UTF-8、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。服务端 `session.event` 通知的 `params.event.native.raw` 保留原生对象中的重复键。通知信封及业务字段仍执行重复键校验。
+- 拒绝重复 JSON 键、非法 UTF-8、转义的孤立 UTF-16 代理项、非有限数值、固定结构的未知字段和只读字段写入。明确开放的 config、answer、`_meta` 仍允许合同规定的 JSON 值。
+- 服务端 `session.event` 通知的 `params.event.native.raw` 接受 SDK 合同允许的 UTF-8 JSON 对象，保留重复键、转义的孤立 UTF-16 代理项、显式 null 与大整数。通知信封和其他字段仍执行上述校验。
 - 不静默字符串化语言对象、丢字段或损失大整数精度。没有无损 JSON 表示时明确失败。
-- v1 不接受客户端通知作为业务命令。结构合法但没有 ID 的通知不执行、不回复，只记录脱敏诊断；不能因它没有响应而让副作用悄悄发生。
-- 服务端仅发响应和已定义的通知；v1 没有服务端发起、要求客户端回复的业务请求。
+- 不接受客户端通知作为业务命令。结构合法但没有 ID 的通知不执行、不回复，只记录脱敏诊断；不能因它没有响应而让副作用悄悄发生。
+- 服务端仅发响应和已定义的通知。
 - 畸形信封使用标准协议错误。正常运行中，合法但未知的方法返回 Method not found，不映射为业务 unsupported。
 
 本页基于 JSON-RPC 2.0，明确采用单消息、命名参数和上述 ID 范围的应用约束；不宣称 batch、null/负数/小数 ID 或任意 JSON-RPC 客户端的完整兼容。客户端业务方法必须请求回执，通知形式不接纳业务副作用；服务端事件使用标准 notification。Go 调用与错误处理见 [Go JSON-RPC 绑定](go-jsonrpc.md)。[^jsonrpc]
 
 ## 初始化与版本
 
-每条新连接首先调用 `initialize`，只用一次请求/响应，不另加 initialized 通知或协议 Session 资源。`protocolVersion` 专指 MASS 方法集版本；JSON-RPC 版本固定由顶层 `jsonrpc` 表达，两者分别校验。
+每条新连接首先调用 `initialize`，只用一次请求/响应，不另加 initialized 通知或协议 Session 资源。`protocolVersion` 专指 MASS 应用协议版本；JSON-RPC 版本固定由顶层 `jsonrpc` 表达，两者分别校验。
 
 ```json
 {
@@ -54,7 +55,7 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "1",
+    "protocolVersion": "2",
     "clientInfo": {"name": "massctl", "version": "example"}
   }
 }
@@ -65,18 +66,18 @@ Service 仍拥有资源、当前运行、操作接纳与结算、历史及事件
   "jsonrpc": "2.0",
   "id": "1",
   "result": {
-    "protocolVersion": "1",
+    "protocolVersion": "2",
     "serverInfo": {"name": "mass", "version": "example"}
   }
 }
 ```
 
 - `protocolVersion` 必填；clientInfo 可选，提供时 name/version 必填。serverInfo 必填。
-- v1 只接受精确版本 `"1"`。不支持时返回协议错误后关闭；客户端不得静默换协议重发业务请求。
+- 两端只接受精确版本 `"2"`。服务端收到其他版本时返回 `-32001`，附带 `unsupported_protocol_version`，随后关闭连接。客户端收到其他版本的成功响应时拒绝初始化并关闭连接。客户端不得静默换协议重发业务请求。
 - 未初始化的业务请求返回协议错误，不调用 Service。重复 initialize 返回协议错误，不重置连接或已有订阅。
 - 初始化成功响应必须先完成本地发送排序，连接才允许业务派发。客户端必须等到成功响应后再发业务请求，不流水发送初始化和业务。
 - initialize 不创建 Session、不启动 Runtime、不补历史。成功只证明协议入口已就绪。
-- v1 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
+- v2 方法集固定且必须完整实现。Runtime 和 Session 状态使用 SDK 的结构化 `capabilities`。建立快照后可以返回 `{}`。
 - Runtime spec 的 `tools` 提供默认工具选项。Session spec 和 `session.load` 的 `tools` 提供显式覆盖。Session 在附着成功后提供 `effectiveTools`，同时返回 `elicitation` 和 `restrictLocal` 两个布尔字段。
 - 破坏性协议变更升级 protocolVersion；软件版本、业务合同版本与原生 Agent 版本不能替代它。
 

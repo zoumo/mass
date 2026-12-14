@@ -21,6 +21,7 @@ import (
 	"github.com/zoumo/mass/internal/massdtest/fixture"
 	"github.com/zoumo/mass/internal/testpeer"
 	"github.com/zoumo/mass/massd/pkg/events"
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
@@ -749,7 +750,7 @@ func dialSubscriptionOverflow(t *testing.T, server *httptest.Server, ref resourc
 		"jsonrpc": "2.0",
 		"id":      "init",
 		"method":  "initialize",
-		"params":  map[string]string{"protocolVersion": "1"},
+		"params":  map[string]string{"protocolVersion": rpcwire.Version},
 	}))
 	readSubscriptionOverflowFrame(t, conn)
 	requireNoError(t, conn.WriteJSON(map[string]any{

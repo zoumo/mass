@@ -8,6 +8,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
+	rpcwire "github.com/zoumo/mass/massd/pkg/jsonrpc"
 	"github.com/zoumo/mass/massd/pkg/transport"
 )
 
@@ -20,7 +21,7 @@ func TestInitialSessionConfigurationRPCRejectsInvalidBeforeEffects(t *testing.T)
 		server.Close()
 	})
 	conn := dialRPC(t, server, nil)
-	sendText(t, conn, initializeMessage(`"init"`, "1"))
+	sendText(t, conn, initializeMessage(`"init"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, conn).Error)
 
 	cases := []string{`null`, `1`, `"model"`, `[]`, `{"model":null}`, `{"effort":null}`, `{"model":true}`, `{"effort":42}`, `{"model":"x\u0000y"}`, `{"effort":"\ud800"}`, `{"model":"\udc00"}`, `{"future":"x"}`}
@@ -43,7 +44,7 @@ func TestInitialSessionConfigurationRPCRejectsInvalidBeforeEffects(t *testing.T)
 	}
 
 	invalidUTF8 := dialRPC(t, server, nil)
-	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, "1"))
+	sendText(t, invalidUTF8, initializeMessage(`"init-invalid-utf8"`, rpcwire.Version))
 	require.Nil(t, readRPC(t, invalidUTF8).Error)
 	sendText(t, invalidUTF8, `{"jsonrpc":"2.0","id":"invalid-utf8","method":"session.create","params":{"input":{"metadata":{"namespace":"one","name":"configured"},"spec":{"runtimeRef":"missing","cwd":"/work","config":{"model":"`+string([]byte{0xff})+`"}}}}`)
 	_, _, err = invalidUTF8.ReadMessage()
