@@ -99,15 +99,15 @@ func TestObserverPerformanceScopesOpenTelemetryQueries(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	const total = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_issue"}[5m]))`
-	const failed = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="update_issue",superagent_outcome!="ok"}[5m]))`
+	const total = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="retitle_issue"}[5m]))`
+	const failed = `sum by (superagent_role) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_tool="retitle_issue",superagent_outcome!="ok"}[5m]))`
 	cases := []struct {
 		name, query, expression, id string
 		dimensions                  map[string]string
 	}{
 		{"cpu by service", "metric=cpu&groupBy=service&service=massd&instance=first", `sum by (service_name) (rate(process_cpu_time{service_name="massd",service_instance_id="first"}[5m]))`, "cpu", map[string]string{"service": "massd"}},
-		{"action rate", "metric=mcp_rate&groupBy=action&role=issue&tool=update_issue&outcome=ok", `sum by (superagent_action) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_role="issue",superagent_tool="update_issue",superagent_outcome="ok"}[5m]))`, "mcp_rate", map[string]string{"action": "edit"}},
-		{"failure denominator", "metric=mcp_failure_rate&groupBy=role&tool=update_issue", "(" + failed + " or (0 * " + total + ")) / (" + total + " > 0)", "mcp_failure_rate", map[string]string{"role": "issue"}},
+		{"action rate", "metric=mcp_rate&groupBy=action&role=issue&tool=retitle_issue&outcome=ok", `sum by (superagent_action) (rate(superagent_mcp_tool_duration_count{service_name="superagent-core",superagent_role="issue",superagent_tool="retitle_issue",superagent_outcome="ok"}[5m]))`, "mcp_rate", map[string]string{"action": "edit"}},
+		{"failure denominator", "metric=mcp_failure_rate&groupBy=role&tool=retitle_issue", "(" + failed + " or (0 * " + total + ")) / (" + total + " > 0)", "mcp_failure_rate", map[string]string{"role": "issue"}},
 		{"histogram P95", "metric=mcp_p95&groupBy=outcome&action=edit", `histogram_quantile(0.95, sum by (le, superagent_outcome) (rate(superagent_mcp_tool_duration_bucket{service_name="superagent-core",superagent_action="edit"}[5m])))`, "mcp_p95", map[string]string{"outcome": "ok"}},
 		{"total", "metric=mcp_rate&groupBy=all", `sum(rate(superagent_mcp_tool_duration_count{service_name="superagent-core"}[5m]))`, "mcp_rate", map[string]string{}},
 	}

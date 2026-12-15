@@ -15,7 +15,7 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-func TestTicketMarkdownThroughNativePeer(t *testing.T) {
+func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	t.Parallel()
 	peer := newNativeSubmitPeer(t)
 	endpoint, massd := startEventTestMassd(t, peer)

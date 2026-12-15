@@ -10,22 +10,18 @@ import (
 )
 
 type Issue struct {
-	ID                  string           `json:"id"`
-	Title               string           `json:"title"`
-	Description         string           `json:"description,omitempty"`
-	Goal                string           `json:"goal"`
-	PullRequests        []PullRequest    `json:"pullRequests,omitempty"`
-	Workspace           string           `json:"workspace"`
-	Status              string           `json:"status"`
-	Revision            int              `json:"revision"`
-	SessionBindingID    string           `json:"sessionBindingId"`
-	CreatedAt           string           `json:"createdAt"`
-	UpdatedAt           string           `json:"updatedAt"`
-	Completion          *Completion      `json:"completion,omitempty"`
-	LifecycleGeneration int              `json:"lifecycleGeneration,omitempty"`
-	Cancellation        *LifecycleChange `json:"cancellation,omitempty"`
-	Reopening           *LifecycleChange `json:"reopening,omitempty"`
-	Stop                *StopRequest     `json:"stop,omitempty"`
+	ID                  string             `json:"id"`
+	Title               string             `json:"title"`
+	Summary             *StructuredContent `json:"summary,omitempty"`
+	PullRequests        []PullRequest      `json:"pullRequests,omitempty"`
+	Workspace           string             `json:"workspace"`
+	Status              string             `json:"status"`
+	Revision            int                `json:"revision"`
+	SessionBindingID    string             `json:"sessionBindingId"`
+	CreatedAt           string             `json:"createdAt"`
+	UpdatedAt           string             `json:"updatedAt"`
+	StatusContent       *StructuredContent `json:"statusContent,omitempty"`
+	LifecycleGeneration int                `json:"lifecycleGeneration,omitempty"`
 }
 type SessionBinding struct {
 	ID         string `json:"id"`
@@ -72,10 +68,8 @@ func (b SessionBinding) eventRecipientID() string {
 }
 
 type NewIssue struct {
-	Title       string `json:"title"`
-	Description string `json:"description,omitempty"`
-	Goal        string `json:"goal,omitempty"`
-	Workspace   string `json:"workspace"`
+	Title     string `json:"title"`
+	Workspace string `json:"workspace"`
 }
 type RouteTarget struct {
 	IssueID    string            `json:"issueId,omitempty"`

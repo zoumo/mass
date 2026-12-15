@@ -87,6 +87,9 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	if len(refs) > 0 {
 		event["refs"] = refs
 	}
+	if d.checkReplyRequired {
+		event["checkReplyRequired"] = true
+	}
 	if d.truncated {
 		event["truncated"] = true
 		return event, nil
@@ -100,9 +103,6 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	}
 	if len(d.quotedReply) != 0 {
 		event["quotedReply"] = d.quotedReply
-	}
-	if d.issue != nil {
-		event["issue"] = issuePromptFields(d.issue)
 	}
 	if d.ticket != nil {
 		ticket := *d.ticket
@@ -174,6 +174,11 @@ var eventModes = map[eventRoute]eventMode{
 	{contextSupplement, "core", "router"}:          injectContext,
 	{reportSubmittedKind, "ticket", "issue"}:       notifyRole,
 	{reportReminderKind, "core", "ticket"}:         notifyRole,
+	{"issue_retitled", "issue", "issue"}:           recordOnly,
+	{"issue_summary_updated", "issue", "issue"}:    recordOnly,
+	{"issue_completed", "issue", "issue"}:          recordOnly,
+	{"issue_canceled", "issue", "issue"}:           recordOnly,
+	{"issue_reopened", "issue", "issue"}:           recordOnly,
 	{"ticket_created", "issue", "ticket"}:          recordOnly,
 	{"ticket_blocked", "issue", "ticket"}:          recordOnly,
 	{"ticket_completed", "issue", "ticket"}:        recordOnly,

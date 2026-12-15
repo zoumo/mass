@@ -141,7 +141,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	updates := corefixture.WorkEvents(t, p, "ticket_session_update")
 	require.Len(t, updates, 1)
 	update := corefixture.WaitWorkEvent(t, p, updates[0].ID, "sent")
-	require.Equal(t, ticket.TicketID, update.Recipient.TicketID)
+	require.Equal(t, blocked.ID, update.Recipient.TicketID)
 	corefixture.WaitWorkEvent(t, p, ready.EventID, "sent")
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
 	corefixture.WaitBinding(t, p, "ticket", ticket.ID, "revoked")

@@ -42,9 +42,8 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 		issue = corefixture.ReadRecord[core.Issue](t, sys.p, "issues/"+issue.ID)
 		return issue.Status == "completed"
 	}, 20*time.Second, 50*time.Millisecond)
-	require.Equal(t, input.Message.Content[0].Text.Text, issue.Goal)
-	require.NotNil(t, issue.Completion)
-	require.Equal(t, binding.ID, issue.Completion.SessionBindingID)
+	require.NotNil(t, issue.StatusContent)
+	require.Equal(t, binding.ID, issue.SessionBindingID)
 	require.Equal(t, issue.Workspace, binding.Workspace)
 	data, err := os.ReadFile(filepath.Join(binding.Workspace, "release-note.txt"))
 	require.NoError(t, err)
@@ -61,15 +60,14 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	require.NoError(t, json.Unmarshal(linked.Items[0], &observed))
 	require.Equal(t, reply.ID, observed.ID)
 	deliverSystemReply(t, sys.p, sys.f, reply, first, input, "publish-note")
-	t.Logf("Issue=%s Session=%s file=release-note.txt content=%q completion=%v source=%s outbox=%s", issue.ID, binding.SessionID, data, issue.Completion.Evidence, first.MessageID, reply.ID)
+	t.Logf("Issue=%s Session=%s file=release-note.txt content=%q completion=%v source=%s outbox=%s", issue.ID, binding.SessionID, data, issue.StatusContent, first.MessageID, reply.ID)
 	return publishedNote{issue, binding, event, reply}
 }
 
 func TestSystemIssueDirectCompletion(t *testing.T) {
 	sys := startPeerSystem(t)
 	result := sys.publish(t, "Publish note: ")
-	require.Equal(t, []string{"release-note.txt"}, result.issue.Completion.Evidence)
-	require.Equal(t, "Published "+note, result.issue.Completion.Reason)
+	require.Equal(t, corefixture.MarkdownReply("Published "+note), *result.issue.StatusContent)
 	require.Equal(t, corefixture.MarkdownReply(note), result.reply.Content)
 	require.Empty(t, corefixture.Page(t, sys.p, "tickets").Items)
 	require.Len(t, corefixture.Bindings(t, sys.p), 2)
@@ -102,9 +100,8 @@ func TestSystemIssueMixedDelegation(t *testing.T) {
 	require.NotNil(t, ticket.Completion)
 	require.Equal(t, result.binding.ID, ticket.Completion.SessionBindingID)
 	require.Equal(t, []string{final.ID}, ticket.Completion.Evidence)
-	require.Equal(t, []string{"release-note.txt", final.ID}, result.issue.Completion.Evidence)
 	reason := fmt.Sprintf("Published %s (%s)", note, digest)
-	require.Equal(t, reason, result.issue.Completion.Reason)
+	require.Equal(t, corefixture.MarkdownReply(reason), *result.issue.StatusContent)
 	require.Equal(t, corefixture.MarkdownReply(reason), result.reply.Content)
 	binding := corefixture.WaitBinding(t, sys.p, "ticket", final.SessionBindingID, "revoked")
 	require.Equal(t, binding.ID, first.SessionBindingID)

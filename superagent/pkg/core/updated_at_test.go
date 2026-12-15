@@ -84,7 +84,7 @@ func TestChangeWriteReceiptsMatchCoreReadsDuringClockRollback(t *testing.T) {
 		return record.UpdatedAt
 	}
 
-	issueResponse, err := store.updateMCPIssue(ctx, binding, []byte(`{"operationId":"rename","expectedRevision":1,"title":"Renamed"}`))
+	issueResponse, err := store.mutateIssue(ctx, binding, "retitle_issue", []byte(`{"operationId":"rename","expectedRevision":1,"title":"Renamed"}`))
 	require.NoError(t, err)
 	var issueReceipt Issue
 	require.NoError(t, json.Unmarshal(issueResponse.(json.RawMessage), &issueReceipt))

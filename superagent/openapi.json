@@ -1226,19 +1226,7 @@
       "Issue": {
         "additionalProperties": false,
         "properties": {
-          "cancellation": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
-          "completion": {
-            "$ref": "#/components/schemas/Completion"
-          },
           "createdAt": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "goal": {
             "type": "string"
           },
           "id": {
@@ -1257,9 +1245,6 @@
               "null"
             ]
           },
-          "reopening": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
           "revision": {
             "format": "int64",
             "type": "integer"
@@ -1270,8 +1255,11 @@
           "status": {
             "type": "string"
           },
-          "stop": {
-            "$ref": "#/components/schemas/StopRequest"
+          "statusContent": {
+            "$ref": "#/components/schemas/StructuredContent"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/StructuredContent"
           },
           "title": {
             "type": "string"
@@ -1286,7 +1274,6 @@
         "required": [
           "id",
           "title",
-          "goal",
           "workspace",
           "status",
           "revision",
@@ -6248,19 +6235,7 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "cancellation": {
-                                "$ref": "#/components/schemas/LifecycleChange"
-                              },
-                              "completion": {
-                                "$ref": "#/components/schemas/Completion"
-                              },
                               "createdAt": {
-                                "type": "string"
-                              },
-                              "description": {
-                                "type": "string"
-                              },
-                              "goal": {
                                 "type": "string"
                               },
                               "id": {
@@ -6269,9 +6244,6 @@
                               "lifecycleGeneration": {
                                 "format": "int64",
                                 "type": "integer"
-                              },
-                              "reopening": {
-                                "$ref": "#/components/schemas/LifecycleChange"
                               },
                               "revision": {
                                 "format": "int64",
@@ -6283,8 +6255,11 @@
                               "status": {
                                 "type": "string"
                               },
-                              "stop": {
-                                "$ref": "#/components/schemas/StopRequest"
+                              "statusContent": {
+                                "$ref": "#/components/schemas/StructuredContent"
+                              },
+                              "summary": {
+                                "$ref": "#/components/schemas/StructuredContent"
                               },
                               "title": {
                                 "type": "string"
@@ -6299,7 +6274,6 @@
                             "required": [
                               "id",
                               "title",
-                              "goal",
                               "workspace",
                               "status",
                               "revision",

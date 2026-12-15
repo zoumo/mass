@@ -212,8 +212,6 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	return batch, tx.Commit()
 }
 
-// loadStructuredTriggerMessage uses the same role scope as get_trigger_message. It
-// loads complete block groups that fit and leaves larger Messages as references.
 func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	scope, args, err := scopeSQL("messages", &b)
 	if err != nil {
@@ -224,8 +222,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	params := []any{inlineMessageBytes}
 	var content, routing, quote []byte
 	var source string
-	var replyableDWS bool
-	targets := []any{&content, &source, &d.threadID, &replyableDWS}
+	targets := []any{&content, &source, &d.threadID, &d.checkReplyRequired}
 	if b.Role == "router" {
 		columns += "," + agentRouting
 		scope += " AND " + routingState + "='pending'"
@@ -247,7 +244,6 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	d.routing = routing
-	d.checkReplyRequired = replyableDWS
 	if len(quote) != 0 {
 		if _, err := d.attachQuotedReply(ctx, tx, b, quote); err != nil {
 			return err
@@ -257,7 +253,6 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		if err := d.attachMessageContent(source, content); err != nil {
 			return err
 		}
-
 	}
 	return nil
 }
@@ -271,7 +266,6 @@ func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage)
 		return err
 	}
 	if len(blocks) != 0 {
-
 		d.messageContent = append(d.messageContent, eventMessageContent{Source: source, Blocks: blocks})
 	}
 	return nil

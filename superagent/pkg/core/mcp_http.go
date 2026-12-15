@@ -297,7 +297,7 @@ func prepareMCPTool(params *json.RawMessage, b SessionBinding) (mcpToolCall, err
 	if !slices.ContainsFunc(mcpToolsByRole[b.Role], func(tool mcp.Tool) bool { return tool.Name == p.Name }) {
 		return call, problem("forbidden", "tool is outside current role capability")
 	}
-	if b.State == "revoked" && (b.Role != "ticket" || p.Name != "submit_report") {
+	if b.State == "revoked" && !(b.Role == "ticket" && p.Name == "submit_report") && !(b.Role == "issue" && p.Name == "cancel_issue") {
 		return call, problem("stale_binding", "binding was revoked")
 	}
 	call.arguments = bytes.TrimSpace(p.Arguments)

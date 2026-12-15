@@ -60,6 +60,13 @@ func TestIssueSessionOwnerRecovery(t *testing.T) {
 		err := mass.GetSession(t.Context(), ref, &session)
 		return err == nil && session.Status.State == "idle"
 	}, 5*time.Second, 25*time.Millisecond)
+	restoredTools, ok := peer.nativeConfigs.Load(issue.SessionID)
+	require.True(t, ok)
+	require.Equal(t, new(false), restoredTools.(nativeSubmitConfig).MultiAgent)
+	require.Equal(t, new(false), restoredTools.(nativeSubmitConfig).MultiAgentV2)
+	resumedPrompt, ok := peer.resumePrompts.Load(issue.SessionID)
+	require.True(t, ok)
+	require.Equal(t, original.Spec.SystemPrompt, resumedPrompt)
 	atIdle := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+issue.ID)
 	setIssueOwnerRecheckFence(t, db, issue.ID, false)
 	require.Eventually(t, func() bool {
@@ -1100,7 +1107,7 @@ func TestIssueSessionOwnerRecoveryDoesNotReviveRetiredBinding(t *testing.T) {
 
 	issue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+b.OwnerID)
 	role := startRoleMCP(t, f, b)
-	canceled := mcpWork[core.Issue](t, role, "issue_cancel", corefixture.Lifecycle("cancel-during-recovery", issue.Revision))
+	canceled := mcpWork[core.Issue](t, role, "cancel_issue", corefixture.CancelIssue("cancel-during-recovery", issue.Revision))
 	require.Equal(t, "canceled", canceled.Status)
 	// Return from native resume after retirement committed. The coordinator
 	// must keep the retired binding fenced and proceed to its queued stop.

@@ -330,16 +330,16 @@ func TestScheduledTaskIssueLifecycleFence(t *testing.T) {
 			waitWorkGate(t, gate, "issue_before_rpc")
 			var terminal core.Issue
 			if action == "complete" {
-				terminal = corefixture.RoleWork[core.Issue](t, p, token, "issue_complete", acceptance("accept-issue", 1, "notes/verified.txt"))
+				terminal = corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("accept-issue", 1, message.ID))
 				require.Equal(t, "completed", terminal.Status)
 				require.Equal(t, "completed", corefixture.WaitScheduledTask(t, p, token, future.ID, "completed").Status)
 				status, data := corefixture.RequestMCPTool(t, p.Endpoint, "create_scheduled_task", token, corefixture.ScheduledTaskInput("terminal", corefixture.ScheduledTaskPast))
 				errorCode(t, status, data, http.StatusConflict, "failed_precondition")
-				reopened := corefixture.RoleWork[core.Issue](t, p, token, "issue_reopen", corefixture.Lifecycle("reopen-issue", terminal.Revision))
+				reopened := corefixture.RoleWork[core.Issue](t, p, token, "reopen_issue", corefixture.ReopenIssue("reopen-issue", terminal.Revision))
 				require.Equal(t, "active", reopened.Status)
 				corefixture.RoleWork[map[string]string](t, p, token, "delete_scheduled_task", corefixture.ScheduledTaskRevision("delete-finished", future))
 			} else {
-				terminal = corefixture.RoleWork[core.Issue](t, p, token, "issue_cancel", corefixture.Lifecycle("cancel-issue", 1))
+				terminal = corefixture.RoleWork[core.Issue](t, p, token, "cancel_issue", corefixture.CancelIssue("cancel-issue", 1))
 				require.Equal(t, "canceled", terminal.Status)
 			}
 			corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
@@ -352,6 +352,9 @@ func TestScheduledTaskIssueLifecycleFence(t *testing.T) {
 			p.Stop(t, false)
 			advanceClock(time.Minute)
 			p = f.Start(clock)
+			if action == "cancel" {
+				require.Equal(t, terminal, corefixture.RoleWork[core.Issue](t, p, token, "cancel_issue", corefixture.CancelIssue("cancel-issue", 1)))
+			}
 			require.Empty(t, scheduledTaskHistory(t, p, operatorFile, future.ID))
 			require.Equal(t, []core.Message{message}, scheduledTaskHistory(t, p, operatorFile, past.ID))
 		})
@@ -375,7 +378,7 @@ func TestScheduledTaskNativeReceiptSurvivesIssueCompletion(t *testing.T) {
 	waitWorkGate(t, gate, stage)
 	require.Equal(t, "dispatching", corefixture.ReadRecord[corefixture.WorkEventRecord](t, p, "internal-events/"+message.EventID).Status)
 
-	corefixture.RoleWork[core.Issue](t, p, token, "issue_complete", acceptance("complete-issue", 1, "notes/verified.txt"))
+	corefixture.RoleWork[core.Issue](t, p, token, "complete_issue", corefixture.CompleteIssue("complete-issue", 1, message.ID))
 	corefixture.WaitWorkEvent(t, p, message.EventID, "superseded")
 	corefixture.WriteFile(t, filepath.Join(gate, "release"), "release")
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, message.EventID, "sent").SentAt)

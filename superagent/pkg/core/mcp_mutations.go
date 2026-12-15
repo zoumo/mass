@@ -23,15 +23,6 @@ type changeTransition struct {
 	Evidence []string `json:"evidence,omitempty"`
 }
 
-type updateIssueArgs struct {
-	mutationRevision
-	Title        *string           `json:"title,omitempty"`
-	Description  *string           `json:"description,omitempty"`
-	Goal         *string           `json:"goal,omitempty"`
-	PullRequests *addPullRequests  `json:"pullRequests,omitempty"`
-	Transition   *changeTransition `json:"transition,omitempty"`
-}
-
 type editTicketFields struct {
 	mutationRevision
 	Title        *string          `json:"title,omitempty"`
@@ -111,82 +102,6 @@ func validateMCPPRs(input *addPullRequests) ([]string, error) {
 		}
 	}
 	return input.Add, nil
-}
-
-func (s *Store) updateMCPIssue(ctx context.Context, b SessionBinding, raw []byte) (any, error) {
-	var r updateIssueArgs
-	if err := decodeStrict(raw, &r); err != nil {
-		return nil, err
-	}
-	setMCPAction(ctx, r.Transition)
-	if err := validateTransition(r.Transition); err != nil {
-		return nil, err
-	}
-	urls, err := validateMCPPRs(r.PullRequests)
-	if err != nil {
-		return nil, err
-	}
-	if r.Title == nil && r.Description == nil && r.Goal == nil && len(urls) == 0 && r.Transition == nil {
-		return nil, problem("invalid_argument", "provide at least one Issue update")
-	}
-	var titleBindingID string
-	result, err := s.commitWorkMutation(ctx, b, "update_issue", r.OperationID, true, func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		issue, err := readIssue(ctx, tx, b.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkRevision(issue.ID, r.ExpectedRevision, issue.Revision); err != nil {
-			return nil, err
-		}
-		if terminal(issue.Status) && (r.Transition == nil || r.Transition.Action != "reopen") {
-			return nil, problem("failed_precondition", "reopen a terminal Issue before editing")
-		}
-		before := creationDigest(issue)
-		if r.Title != nil {
-			if strings.TrimSpace(*r.Title) == "" {
-				return nil, problem("invalid_argument", "title must not be blank")
-			}
-			if issue.Title != *r.Title {
-				titleBindingID = issue.SessionBindingID
-			}
-			issue.Title = *r.Title
-		}
-		if r.Description != nil {
-			issue.Description = *r.Description
-		}
-		if r.Goal != nil {
-			if err := validateGoal(*r.Goal); err != nil {
-				return nil, err
-			}
-			issue.Goal = *r.Goal
-		}
-		if err := addIssuePullRequests(ctx, tx, &issue, urls); err != nil {
-			return nil, err
-		}
-		if r.Transition != nil {
-			if err := saveIssue(ctx, tx, &issue); err != nil {
-				return nil, err
-			}
-			t := r.Transition
-			if t.Action == "complete" {
-				return completeIssue(CompleteRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason, Evidence: t.Evidence})(ctx, tx, b)
-			}
-			return changeIssueLifecycle("issue_"+t.Action, LifecycleRequest{OperationID: r.OperationID, ExpectedRevision: r.ExpectedRevision, Reason: t.Reason})(ctx, tx, b)
-		}
-		if before == creationDigest(issue) {
-			return issue, nil
-		}
-		issue.Revision++
-		issue.UpdatedAt = now()
-		if err := saveIssue(ctx, tx, &issue); err != nil {
-			return nil, err
-		}
-		return issue, nil
-	}, func() { s.queueEditedSessionTitle(ctx, titleBindingID) })
-	if err == nil && r.Transition != nil {
-		commitGate("lifecycle_after_commit")
-	}
-	return result, err
 }
 
 func (s *Store) updateMCPTicket(ctx context.Context, b SessionBinding, raw []byte) (any, error) {

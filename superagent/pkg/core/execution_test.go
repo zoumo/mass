@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-
 	"path/filepath"
 	"strings"
 	"sync"
@@ -333,7 +332,7 @@ func TestRoleMCPEndpointDefaultsToLoopback(t *testing.T) {
 	require.Equal(t, "http://127.0.0.1:24370/apis/mcp/core_tools", endpoint)
 }
 
-func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
+func TestMarkdownPromptRouterRestart(t *testing.T) {
 	config := testStoreConfig(t)
 	config.ExternalURL = "https://core.example.com"
 	store, err := OpenStore(t.Context(), config, TelemetryOptions{})
@@ -380,7 +379,8 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.Contains(t, text, receipt.EventID)
 	require.Contains(t, text, receipt.MessageID)
 	require.Contains(t, text, "saved message")
-	require.Contains(t, text, "requestEventId")
+	require.Contains(t, text, "# Router")
+
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {

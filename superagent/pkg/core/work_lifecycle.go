@@ -100,43 +100,6 @@ func cancelTicket(ctx context.Context, tx *sql.Tx, ticket Ticket, change Lifecyc
 	return WorkReceipt{Ticket: ticket, SessionBinding: retired}, nil
 }
 
-func changeIssueLifecycle(tool string, r LifecycleRequest) workMutation {
-	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		t, err := readIssue(ctx, tx, b.OwnerID)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkRevision(t.ID, r.ExpectedRevision, t.Revision); err != nil {
-			return nil, err
-		}
-		change := LifecycleChange{Reason: r.Reason, At: now(), SessionBindingID: b.ID}
-		if strings.TrimSpace(change.Reason) == "" {
-			return nil, problem("invalid_argument", "a lifecycle reason is required")
-		}
-		if tool == "issue_cancel" {
-			if terminal(t.Status) {
-				return nil, problem("failed_precondition", "Issue is already terminal")
-			}
-			t.Status, t.Cancellation = "canceled", &change
-			if err := cancelIssueWork(ctx, tx, b, t.LifecycleGeneration, change); err != nil {
-				return nil, err
-			}
-		} else {
-			if !terminal(t.Status) {
-				return nil, problem("failed_precondition", "Issue must be terminal before reopening")
-			}
-			t.Status, t.Reopening = "active", &change
-		}
-		t.Revision++
-		t.LifecycleGeneration++
-		t.UpdatedAt = change.At
-		if err := saveIssue(ctx, tx, &t); err != nil {
-			return nil, err
-		}
-		return t, nil
-	}
-}
-
 func cancelIssueWork(ctx context.Context, tx *sql.Tx, b SessionBinding, issueGeneration int, change LifecycleChange) error {
 	if err := closeIssueScheduledTasks(ctx, tx, b.OwnerID, issueGeneration, change.At); err != nil {
 		return err

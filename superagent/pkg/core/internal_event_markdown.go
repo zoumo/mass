@@ -121,8 +121,6 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 		}
 		view.ticket = nil
 	}
-	contents := view.messageContent
-	view.issue = nil
 	if view.Kind == routedMessageKind {
 		view.ticket = nil
 	}
@@ -130,13 +128,10 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 	if err != nil {
 		return candidate, err
 	}
-	if view.checkReplyRequired {
-		fields["checkReplyRequired"] = true
-	}
 	var body strings.Builder
 	var attachments []markdownAttachment
 	var inlineMaterials []int
-	for _, content := range contents {
+	for _, content := range view.messageContent {
 		var message strings.Builder
 		for _, block := range content.Blocks {
 			if writeMarkdownBlock(&message, block) {

@@ -4,6 +4,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,12 +26,14 @@ func (s *systemScript) issue() core.Issue {
 	return toolResult[core.Issue](s.mcp, "get_issue", map[string]any{})
 }
 
-func (s *systemScript) issueCompletion(event, reason string, evidence []string) map[string]any {
+func (s *systemScript) issueCompletion(event, reason string) map[string]any {
 	issue := s.issue()
+	data, err := json.Marshal(map[string]string{"text": reason})
+	check(err)
 	expect(issue.Status == "active", "Issue %s was already %s", issue.ID, issue.Status)
 	return map[string]any{
 		"operationId": event + "-complete", "triggerEventId": event,
-		"expectedRevision": issue.Revision, "transition": transition(reason, evidence...),
+		"expectedRevision": issue.Revision, "content": core.StructuredContent{Type: "markdown", Data: data}, "refs": []map[string]string{{"kind": "internal_event", "id": event}},
 	}
 }
 
@@ -48,7 +51,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 	expect(string(data) == value, "note readback differs")
 	if !audit {
 		s.sendReply(e.ID, string(data), nil)
-		toolResult[core.Issue](s.mcp, "update_issue", s.issueCompletion(e.ID, "Published "+string(data), []string{noteFile}))
+		toolResult[core.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, "Published "+string(data)))
 		return "publish_and_complete"
 	}
 	work := toolResult[core.WorkReceipt](s.mcp, "create_ticket", map[string]any{
@@ -56,7 +59,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 		"goal": sizeGoal, "template": "review", "start": true,
 	})
 	expect(work.Ticket.IssueID == issue.ID, "wrong Ticket owner")
-	s.expectFailure("update_issue", s.issueCompletion(e.ID, "Published "+value, []string{noteFile}), "failed_precondition")
+	s.expectFailure("complete_issue", s.issueCompletion(e.ID, "Published "+value), "failed_precondition")
 	return "publish_and_delegate"
 }
 
@@ -111,9 +114,8 @@ func (s *systemScript) acceptNoteReport(e systemEvent, ticket core.Ticket, r cor
 	reason := fmt.Sprintf("Published %s (%s)", string(data), r.Summary)
 	accepted := toolResult[core.Ticket](s.mcp, "get_ticket", map[string]any{"ticketId": ticket.ID, "include": []string{"reports"}})
 	expect(len(accepted.Reports) == 2 && accepted.Reports[0].Revision < r.Revision, "expected the superseded Report in Ticket history")
-	s.expectFailure("update_issue", s.issueCompletion(e.ID, reason, []string{accepted.Reports[0].ID}), "failed_precondition")
-	completion := s.issueCompletion(e.ID, reason, []string{noteFile, r.ID})
+	completion := s.issueCompletion(e.ID, reason)
 	s.sendReply(e.ID, reason, nil)
-	toolResult[core.Issue](s.mcp, "update_issue", completion)
+	toolResult[core.Issue](s.mcp, "complete_issue", completion)
 	return "accept_and_complete"
 }

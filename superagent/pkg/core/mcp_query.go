@@ -64,6 +64,18 @@ func (s *Server) mcpQuery(ctx context.Context, b SessionBinding, tool string, ra
 		}
 		return value, nil
 	case "get_issue":
+		if b.Role == "router" {
+			var q struct {
+				IssueID string `json:"issueId"`
+			}
+			if err := decodeStrict(raw, &q); err != nil {
+				return nil, err
+			}
+			if q.IssueID == "" {
+				return nil, problem("invalid_argument", "issueId is required")
+			}
+			return s.store.mcpRecord(ctx, b, "issues", q.IssueID)
+		}
 		var q struct {
 			Include []string `json:"include,omitempty"`
 		}

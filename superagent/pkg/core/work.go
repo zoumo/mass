@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
@@ -152,8 +151,6 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r UpdateBlockersRequest) string { return r.OperationID }, updateBlockers)
 	case "ticket_complete":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteTicketRequest) string { return r.OperationID }, completeTicket)
-	case "issue_complete":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CompleteRequest) string { return r.OperationID }, completeIssue)
 	case "create_scheduled_task":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r CreateScheduledTaskRequest) string { return r.OperationID }, createScheduledTask)
 	case "update_scheduled_task":
@@ -163,9 +160,6 @@ func (s *Store) workCommand(ctx context.Context, b SessionBinding, tool string, 
 	case "ticket_cancel", "ticket_reopen":
 		return decodeWorkCommand(ctx, s, b, tool, raw, func(r TicketLifecycleRequest) string { return r.OperationID },
 			func(r TicketLifecycleRequest) workMutation { return changeTicketLifecycle(tool, r) })
-	case "issue_cancel", "issue_reopen":
-		return decodeWorkCommand(ctx, s, b, tool, raw, func(r LifecycleRequest) string { return r.OperationID },
-			func(r LifecycleRequest) workMutation { return changeIssueLifecycle(tool, r) })
 	default:
 		return nil, problem("forbidden", "tool is outside current role capability")
 	}
@@ -225,7 +219,7 @@ func (s *Store) commitWorkMutation(ctx context.Context, b SessionBinding, kind, 
 		commitGate("report_after_commit")
 	case "ticket_update_requirements":
 		commitGate("requirements_after_commit")
-	case "ticket_cancel", "ticket_reopen", "issue_cancel", "issue_reopen":
+	case "ticket_cancel", "ticket_reopen":
 		commitGate("lifecycle_after_commit")
 	}
 	return json.Marshal(result)
@@ -241,11 +235,11 @@ func workTraceOperation(tool string) string {
 		return "report.submit"
 	case "update_ticket":
 		return "ticket.update"
-	case "update_issue":
+	case "retitle_issue", "update_issue_summary", "cancel_issue", "reopen_issue":
 		return "issue.update"
 	case "ticket_complete":
 		return "ticket.complete"
-	case "issue_complete":
+	case "complete_issue":
 		return "issue.complete"
 	case "create_scheduled_task":
 		return "scheduled_task.create"
@@ -541,63 +535,4 @@ func completeTicket(r CompleteTicketRequest) workMutation {
 		}
 		return WorkReceipt{Ticket: ticket, SessionBinding: x}, nil
 	}
-}
-
-func completeIssue(r CompleteRequest) workMutation {
-	return func(ctx context.Context, tx *sql.Tx, b SessionBinding) (any, error) {
-		t, err := currentIssue(ctx, tx, b)
-		if err != nil {
-			return nil, err
-		}
-		if err := checkRevision(t.ID, r.ExpectedRevision, t.Revision); err != nil {
-			return nil, err
-		}
-		at := now()
-		t.Completion, err = r.completion(b, at)
-		if err != nil {
-			return nil, err
-		}
-		var unfinished bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 "+unfinishedTicketsInIssue+")", t.ID).Scan(&unfinished); err != nil {
-			return nil, storageError()
-		}
-		if unfinished {
-			return nil, problem("failed_precondition", "every Ticket must be terminal before Issue completion")
-		}
-		if err := validateIssueReportEvidence(ctx, tx, t.ID, r.Evidence); err != nil {
-			return nil, err
-		}
-		t.Status, t.UpdatedAt = "completed", at
-		t.Revision++
-		if err := closeIssueScheduledTasks(ctx, tx, t.ID, t.LifecycleGeneration, at); err != nil {
-			return nil, err
-		}
-
-		if err := saveIssue(ctx, tx, &t); err != nil {
-			return nil, err
-		}
-		return t, nil
-	}
-}
-
-func validateIssueReportEvidence(ctx context.Context, tx *sql.Tx, issueID string, evidence []string) error {
-	for _, ref := range evidence {
-		match := reportIDPattern.FindStringSubmatch(ref)
-		if match == nil {
-			continue
-		}
-		ticket, err := readTicket(ctx, tx, match[1], entticket.IssueIDEQ(issueID))
-		if err != nil && errorCode(err) != "not_found" {
-			return err
-		}
-		report, found := ticket.findReport(ref)
-		// The accepted Session is retired. Current status and its recorded
-		// acceptance link the Report to this Ticket's latest completed work.
-		if !found || report.Historical || report.Revision != ticket.RequirementsRevision ||
-			ticket.Status != "completed" || ticket.Completion == nil ||
-			!slices.Contains(ticket.Completion.Evidence, ref) {
-			return problem("failed_precondition", "Report evidence must be accepted for the current goal of a completed Ticket in this Issue")
-		}
-	}
-	return nil
 }
