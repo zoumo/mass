@@ -228,7 +228,7 @@ func (f *githubOutboxFixture) origin() map[string]any {
 
 func (f *githubOutboxFixture) reply(token string, message map[string]any, op, text string) core.OutboxItem {
 	f.t.Helper()
-	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint, token, "send_reply", core.ReplyRequest{
+	return triggertest.CallRoleTool[core.OutboxItem](f.t, f.core.Endpoint, token, "reply_trigger_message", core.ReplyRequest{
 		OperationID: op, MessageID: message["id"].(string), Content: corefixture.MarkdownReply(text),
 	})
 }

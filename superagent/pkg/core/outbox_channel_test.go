@@ -27,8 +27,8 @@ func TestOutboxDeliveryQueryPlan(t *testing.T) {
  INSERT INTO trigger_messages(source,account_id,native_id,thread_id,accepted_at,canonical,body)
  VALUES('dws','mine','first','test','','{}','{}'),('dws','other','second','test','','{}','{}');
  WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<140000)
- INSERT INTO outbox(id,message_id,content,status,receipt)
- SELECT 'bulk-'||i,
+ INSERT INTO outbox(author_kind,author_id,id,message_id,content,status,receipt)
+ SELECT 'router','router','bulk-'||i,
  CASE WHEN i<=120000 THEN 'mass-m1' ELSE 'mass-m2' END,
  '{"type":"markdown","data":{"text":"bulk"}}',
  CASE WHEN i<=100000 THEN 'sent' WHEN i<=120000 OR i>130000 THEN 'failed' ELSE 'pending' END,
@@ -36,10 +36,10 @@ func TestOutboxDeliveryQueryPlan(t *testing.T) {
       WHEN i BETWEEN 110001 AND 120000 THEN '{"retryAt":"2026-01-03T00:00:00.000000000Z"}'
       WHEN i>130000 THEN '{"retryAt":"2026-01-01T00:00:00.000000000Z"}' END
  FROM n;
- INSERT INTO outbox(id,message_id,content,status,receipt)
- VALUES('due-1','mass-m1','{}','failed','{"retryAt":"2026-01-01T00:00:00.000000000Z"}'),
-       ('pending','mass-m1','{}','pending',NULL),
-       ('due-2','mass-m1','{}','failed','{"retryAt":"` + due + `"}');
+ INSERT INTO outbox(author_kind,author_id,id,message_id,content,status,receipt)
+ VALUES('router','router','due-1','mass-m1','{}','failed','{"retryAt":"2026-01-01T00:00:00.000000000Z"}'),
+       ('router','router','pending','mass-m1','{}','pending',NULL),
+       ('router','router','due-2','mass-m1','{}','failed','{"retryAt":"` + due + `"}');
  ANALYZE;`)
 
 	plan := func(name, query string, args ...any) string {

@@ -58,7 +58,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
  "limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(tool.InputSchema))
 		}
 	}
-	require.ElementsMatch(t, []string{"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "send_reply", "get_issue", "list_issues", "route_trigger_messages", "ignore_trigger_messages"}, names)
+	require.ElementsMatch(t, []string{"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "list_issues", "route_trigger_messages", "ignore_trigger_messages"}, names)
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)

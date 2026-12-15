@@ -103,7 +103,7 @@ Run the smallest smoke case that covers the release condition.
                sourceMessageId: $id,
                threadId: ("smoke:" + $id),
                content: [{type: "text", text: ("Acceptance check " + $id +
-                   ". Use send_reply once for this Message. " +
+                   ". Use reply_trigger_message once for this Message. " +
                    "Include the check ID and the sum of 17 and 25. " +
                    "Then mark routing ignored with the reason acceptance check completed.")}]
            },

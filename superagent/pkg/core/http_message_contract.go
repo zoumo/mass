@@ -68,8 +68,7 @@ type triggerMessageRecord struct {
 }
 
 type quotedReplyRecordHTTP struct {
-	OutboxID   string      `json:"outboxId"`
-	BlockerRef *BlockerRef `json:"blockerRef,omitempty"`
+	OutboxID string `json:"outboxId"`
 }
 
 type routingStatus struct{}
@@ -118,7 +117,6 @@ type outboxHistoryRecord struct {
 	OutboxState
 	MessageID         string             `json:"messageId"`
 	Content           *StructuredContent `json:"content,omitempty"`
-	BlockerRef        *BlockerRef        `json:"blockerRef,omitempty"`
 	Preview           *string            `json:"preview,omitempty"`
 	TraceAssociations []messageTrace     `json:"traceAssociations,omitempty"`
 }
@@ -213,7 +211,7 @@ func (s *Server) registerOutboxMessages(api *httpAPI) {
 	}})
 	list.Parameters = append(messageListParams(), delivery,
 		messageQueryParam("messageId", "Exact Trigger Message ID in the history view", &huma.Schema{Type: huma.TypeString}),
-		messageQueryParam("issueId", "Issue routing history filter in the history view", &huma.Schema{Type: huma.TypeString}),
+		messageQueryParam("issueId", "Issue that authored the reply in the history view", &huma.Schema{Type: huma.TypeString}),
 		messageQueryParam("threadId", "Exact Thread ID in the history view", &huma.Schema{Type: huma.TypeString}),
 	)
 	list.Description = "The history view uses the trusted-read boundary. The delivery view requires the Trigger token and the Source and Account headers. It returns pending or retry-eligible records using limit and cursor."

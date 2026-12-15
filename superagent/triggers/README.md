@@ -174,7 +174,7 @@ accepts notifications without enabling replies for any repository. These
 settings apply to standalone and Compose deployments.
 
 In repositories with replies enabled, new Issue, PR, and main discussion
-comment messages carry a reply target for `send_reply`. Inline review, Actions,
+comment messages carry a reply target for `reply_trigger_message`. Inline review, Actions,
 and existing messages do not get reply targets. A Report does not send a comment.
 A reply becomes `sent` when the Trigger confirms the GitHub comment and Core
 records the delivery result.

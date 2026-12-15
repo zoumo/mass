@@ -74,22 +74,10 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		if err == nil {
 			result, err = s.store.DeclineMessage(ctx, b, args)
 		}
-	case "send_reply":
-		var args struct {
-			OperationID string            `json:"operationId"`
-			MessageID   string            `json:"messageId"`
-			Content     StructuredContent `json:"content"`
-			BlockerRef  *BlockerRef       `json:"blockerRef,omitempty"`
-		}
-		err = decodeStrict(raw, &args)
-		if err == nil && args.MessageID == "" {
-			err = problem("invalid_argument", "messageId is required")
-		}
-		if err == nil && b.Role != "issue" && args.BlockerRef != nil {
-			err = problem("forbidden", "only Issue can attach a blocker")
-		}
-		if err == nil {
-			result, err = s.store.reply(ctx, b, ReplyRequest{OperationID: args.OperationID, MessageID: args.MessageID, Content: args.Content, BlockerRef: args.BlockerRef})
+	case "reply_trigger_message":
+		var args ReplyRequest
+		if err = decodeStrict(raw, &args); err == nil {
+			result, err = s.store.reply(ctx, b, args)
 		}
 	case "get_internal_event":
 		var args struct {
@@ -164,7 +152,7 @@ func scopeSQL(kind string, b *SessionBinding) (string, []any, error) {
 		return "", nil, nil
 	}
 	if kind == "outbox" && (b.Role == "router" || b.Role == "issue") {
-		return " AND EXISTS(SELECT 1" + outboxAuthor + " AND b.role=? AND b.owner_id=?)", []any{b.Role, b.OwnerID}, nil
+		return " AND author_kind=? AND author_id=?", []any{b.Role, participant(b.Role, b.OwnerID).id()}, nil
 	}
 	if b.Role == "router" {
 		switch kind {
@@ -218,7 +206,7 @@ func projection(kind string, b *SessionBinding) string {
 	case "messages":
 		if b != nil {
 			if b.Role == "issue" {
-				return "json_patch(" + agentSourceMessageProjection + ",json_object('quotedReply',json(" + quotedReplyForIssue + ")))"
+				return agentSourceMessageProjection
 			}
 			return `json_set(` + agentSourceMessageProjection + `,
  '$.routing',json(CASE WHEN ` + routingState + ` IS NOT NULL
@@ -279,11 +267,12 @@ func projection(kind string, b *SessionBinding) string {
 }
 
 const agentSourceMessageProjection = `json_patch(json_object('id',id,'source',source,'threadId',thread_id,
- 'content',json(body->'$.content')),CASE WHEN ` + dwsReplyRequired + ` THEN '{"replyRequired":true}' ELSE '{}' END)`
+ 'content',json(body->'$.content')),json_object('quotedReply',json(` + recordedReplyProjection + `),
+ 'replyRequired',json(CASE WHEN ` + dwsReplyRequired + ` THEN 'true' END)))`
 
 // Projection placeholders precede filter placeholders in both list and detail queries.
 func projectionArgs(kind string, b *SessionBinding) []any {
-	if (kind == "messages" || kind == "threads") && b != nil && b.Role == "issue" {
+	if kind == "threads" && b != nil && b.Role == "issue" {
 		return []any{b.OwnerID}
 	}
 	return nil

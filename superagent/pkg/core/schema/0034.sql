@@ -63,7 +63,8 @@ CREATE TABLE outbox (
  THEN json_type(content)='object' ELSE 0 END),
  status TEXT NOT NULL CHECK(status IN ('pending','sent','failed')),
  receipt TEXT,
- blocker_ref TEXT
+ author_kind TEXT NOT NULL CHECK(author_kind IN ('router','issue')),
+ author_id TEXT NOT NULL CHECK((author_kind='router' AND author_id='router') OR (author_kind='issue' AND length(author_id)>0))
 );
 CREATE INDEX outbox_message ON outbox(message_id);
 CREATE TABLE internal_events (

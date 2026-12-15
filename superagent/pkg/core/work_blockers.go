@@ -139,9 +139,6 @@ func resolveBlockers(ctx context.Context, tx *sql.Tx, ticket *Ticket, resolution
 			if err := validateMaterials(ctx, tx, ticket.IssueID, materials); err != nil {
 				return err
 			}
-			if err := checkQuotedBlocker(ctx, tx, item.MessageID, ticket.ID, item.BlockerID); err != nil {
-				return err
-			}
 			appendMaterials(ticket, materials)
 		}
 		blocker.Resolution = &BlockerResolutionRecord{BlockerResolution: item, At: now()}

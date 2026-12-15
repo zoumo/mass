@@ -1715,7 +1715,8 @@ type OutboxMutation struct {
 	content       *string
 	status        *outbox.Status
 	receipt       *string
-	blocker_ref   *string
+	author_kind   *string
+	author_id     *string
 	clearedFields map[string]struct{}
 	done          bool
 	oldValue      func(context.Context) (*Outbox, error)
@@ -1983,53 +1984,76 @@ func (m *OutboxMutation) ResetReceipt() {
 	delete(m.clearedFields, outbox.FieldReceipt)
 }
 
-// SetBlockerRef sets the "blocker_ref" field.
-func (m *OutboxMutation) SetBlockerRef(s string) {
-	m.blocker_ref = &s
+// SetAuthorKind sets the "author_kind" field.
+func (m *OutboxMutation) SetAuthorKind(s string) {
+	m.author_kind = &s
 }
 
-// BlockerRef returns the value of the "blocker_ref" field in the mutation.
-func (m *OutboxMutation) BlockerRef() (r string, exists bool) {
-	v := m.blocker_ref
+// AuthorKind returns the value of the "author_kind" field in the mutation.
+func (m *OutboxMutation) AuthorKind() (r string, exists bool) {
+	v := m.author_kind
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldBlockerRef returns the old "blocker_ref" field's value of the Outbox entity.
+// OldAuthorKind returns the old "author_kind" field's value of the Outbox entity.
 // If the Outbox object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *OutboxMutation) OldBlockerRef(ctx context.Context) (v string, err error) {
+func (m *OutboxMutation) OldAuthorKind(ctx context.Context) (v string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldBlockerRef is only allowed on UpdateOne operations")
+		return v, errors.New("OldAuthorKind is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldBlockerRef requires an ID field in the mutation")
+		return v, errors.New("OldAuthorKind requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldBlockerRef: %w", err)
+		return v, fmt.Errorf("querying old value for OldAuthorKind: %w", err)
 	}
-	return oldValue.BlockerRef, nil
+	return oldValue.AuthorKind, nil
 }
 
-// ClearBlockerRef clears the value of the "blocker_ref" field.
-func (m *OutboxMutation) ClearBlockerRef() {
-	m.blocker_ref = nil
-	m.clearedFields[outbox.FieldBlockerRef] = struct{}{}
+// ResetAuthorKind resets all changes to the "author_kind" field.
+func (m *OutboxMutation) ResetAuthorKind() {
+	m.author_kind = nil
 }
 
-// BlockerRefCleared returns if the "blocker_ref" field was cleared in this mutation.
-func (m *OutboxMutation) BlockerRefCleared() bool {
-	_, ok := m.clearedFields[outbox.FieldBlockerRef]
-	return ok
+// SetAuthorID sets the "author_id" field.
+func (m *OutboxMutation) SetAuthorID(s string) {
+	m.author_id = &s
 }
 
-// ResetBlockerRef resets all changes to the "blocker_ref" field.
-func (m *OutboxMutation) ResetBlockerRef() {
-	m.blocker_ref = nil
-	delete(m.clearedFields, outbox.FieldBlockerRef)
+// AuthorID returns the value of the "author_id" field in the mutation.
+func (m *OutboxMutation) AuthorID() (r string, exists bool) {
+	v := m.author_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorID returns the old "author_id" field's value of the Outbox entity.
+// If the Outbox object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OutboxMutation) OldAuthorID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorID: %w", err)
+	}
+	return oldValue.AuthorID, nil
+}
+
+// ResetAuthorID resets all changes to the "author_id" field.
+func (m *OutboxMutation) ResetAuthorID() {
+	m.author_id = nil
 }
 
 // Where appends a list predicates to the OutboxMutation builder.
@@ -2066,7 +2090,7 @@ func (m *OutboxMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OutboxMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.message_id != nil {
 		fields = append(fields, outbox.FieldMessageID)
 	}
@@ -2079,8 +2103,11 @@ func (m *OutboxMutation) Fields() []string {
 	if m.receipt != nil {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.blocker_ref != nil {
-		fields = append(fields, outbox.FieldBlockerRef)
+	if m.author_kind != nil {
+		fields = append(fields, outbox.FieldAuthorKind)
+	}
+	if m.author_id != nil {
+		fields = append(fields, outbox.FieldAuthorID)
 	}
 	return fields
 }
@@ -2098,8 +2125,10 @@ func (m *OutboxMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case outbox.FieldReceipt:
 		return m.Receipt()
-	case outbox.FieldBlockerRef:
-		return m.BlockerRef()
+	case outbox.FieldAuthorKind:
+		return m.AuthorKind()
+	case outbox.FieldAuthorID:
+		return m.AuthorID()
 	}
 	return nil, false
 }
@@ -2117,8 +2146,10 @@ func (m *OutboxMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldStatus(ctx)
 	case outbox.FieldReceipt:
 		return m.OldReceipt(ctx)
-	case outbox.FieldBlockerRef:
-		return m.OldBlockerRef(ctx)
+	case outbox.FieldAuthorKind:
+		return m.OldAuthorKind(ctx)
+	case outbox.FieldAuthorID:
+		return m.OldAuthorID(ctx)
 	}
 	return nil, fmt.Errorf("unknown Outbox field %s", name)
 }
@@ -2156,12 +2187,19 @@ func (m *OutboxMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetReceipt(v)
 		return nil
-	case outbox.FieldBlockerRef:
+	case outbox.FieldAuthorKind:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetBlockerRef(v)
+		m.SetAuthorKind(v)
+		return nil
+	case outbox.FieldAuthorID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorID(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)
@@ -2196,9 +2234,6 @@ func (m *OutboxMutation) ClearedFields() []string {
 	if m.FieldCleared(outbox.FieldReceipt) {
 		fields = append(fields, outbox.FieldReceipt)
 	}
-	if m.FieldCleared(outbox.FieldBlockerRef) {
-		fields = append(fields, outbox.FieldBlockerRef)
-	}
 	return fields
 }
 
@@ -2215,9 +2250,6 @@ func (m *OutboxMutation) ClearField(name string) error {
 	switch name {
 	case outbox.FieldReceipt:
 		m.ClearReceipt()
-		return nil
-	case outbox.FieldBlockerRef:
-		m.ClearBlockerRef()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox nullable field %s", name)
@@ -2239,8 +2271,11 @@ func (m *OutboxMutation) ResetField(name string) error {
 	case outbox.FieldReceipt:
 		m.ResetReceipt()
 		return nil
-	case outbox.FieldBlockerRef:
-		m.ResetBlockerRef()
+	case outbox.FieldAuthorKind:
+		m.ResetAuthorKind()
+		return nil
+	case outbox.FieldAuthorID:
+		m.ResetAuthorID()
 		return nil
 	}
 	return fmt.Errorf("unknown Outbox field %s", name)

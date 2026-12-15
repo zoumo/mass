@@ -18,7 +18,7 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 	m := corefixture.SubmitTriggerInput(t, p, f, source)
 	for _, outcome := range []string{"pending", "task", "unknown", "permanent_failure", "sent"} {
 		op := "browser-outbox-" + outcome
-		item := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", core.ReplyRequest{OperationID: op, Content: corefixture.MarkdownReply("Observer reply " + outcome), MessageID: m.MessageID})
+		item := corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{OperationID: op, Content: corefixture.MarkdownReply("Observer reply " + outcome), MessageID: m.MessageID})
 		if outcome == "pending" {
 			continue
 		}
@@ -37,11 +37,11 @@ func seedObserverOutbox(t *testing.T, p *corefixture.Process, f *corefixture.Fix
 		}
 		corefixture.ResultOutbox(t, p, f.Token, req)
 	}
-	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", core.ReplyRequest{
+	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "browser-outbox-markdown", MessageID: m.MessageID,
 		Content: corefixture.MarkdownReply("**Formatted reply**"),
 	})
-	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "send_reply", core.ReplyRequest{
+	corefixture.RoleWork[core.OutboxItem](t, p, routerToken, "reply_trigger_message", core.ReplyRequest{
 		OperationID: "browser-outbox-options", MessageID: m.MessageID,
 		Content: core.StructuredContent{Type: "options", Data: json.RawMessage(`{"prompt":"**Choose what to do.**\n\n![Do not fetch](https://example.invalid/outbox-image.png)\n\n<span data-marker=\"outbox-raw-html\">raw HTML</span>","options":[{"id":"pause","label":"Pause"},{"id":"continue","label":"Continue"}]}`)},
 	})

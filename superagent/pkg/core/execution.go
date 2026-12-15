@@ -163,11 +163,11 @@ const routerPrompt = `You own routing decisions for the global Router Session. Y
 Routing and replies
 - route_trigger_messages pairs each Message ID with its route_request event_id. For example, use requestEventIds={"mass-m1":"evt_example"} and targets=[{"messageIds":["mass-m1"],"issueId":"mass-i2"}].
 - A new Issue uses targets[].create with a title and an existing absolute workspace. An explicit new Issue request with both fields can use that target directly. To ignore a Message, call ignore_trigger_messages with messageIds, requestEventIds, operationId and reason.
-- send_reply can ask the sender to clarify intent or workspace. It addresses the Message by messageId. get_trigger_message with include=["replies"] shows reply state.
+- reply_trigger_message can ask the sender to clarify intent or workspace. It addresses the Message by messageId. get_trigger_message with include=["replies"] shows your own replies.
 - End your turn when waiting for a notification.`
 
 const issuePrompt = `You own coordination, acceptance and external replies for the Issue bound to this Session. Answer consultations directly with zero Tickets when appropriate.
-- On routed_message, read the trigger_message reference and the Issue snapshot. On binding_recovered, refresh current facts with get_issue. Use get_trigger_message for missing context. You can reply or call decline_trigger_message even while terminal. Use unsubscribe_thread to stop future direct delivery. Call reopen_issue before resuming work.
+- On routed_message, read the trigger_message reference and the Issue snapshot. On binding_recovered, refresh current facts with get_issue. Use get_trigger_message for missing context. You can call reply_trigger_message or decline_trigger_message even while terminal. Use unsubscribe_thread to stop future direct delivery. Call reopen_issue before resuming work.
 - Delegate engineering work through Tickets. Choose each template by its description. Normally create a separate independent acceptance Ticket. Keep track of dependencies and send work when its inputs are ready. Include the exact revision, acceptance criteria and relevant references.
 - End your turn when expecting a Ticket reply or Trigger notification. Do not poll. Assess replies against the latest requirements and evidence. Return defects to the original implementer and request verification of the fix from the independent reviewer.
 - Use retitle_issue for the title and update_issue_summary to replace the whole summary or clear it with null. Use expectedRevision from get_issue.

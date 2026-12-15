@@ -241,10 +241,10 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		tools       []string
 	}{
 		{routerToken, "router", []string{
-			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "send_reply", "get_issue", "list_issues", "route_trigger_messages", "ignore_trigger_messages",
+			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "list_issues", "route_trigger_messages", "ignore_trigger_messages",
 		}},
 		{issueToken, "issue", []string{
-			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "send_reply", "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
+			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "reply_trigger_message", "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
 			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "unsubscribe_thread", "decline_trigger_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},

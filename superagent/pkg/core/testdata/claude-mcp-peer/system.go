@@ -144,10 +144,11 @@ func (e systemEvent) ref(kind string) string {
 }
 
 type systemScript struct {
-	mcp      *roleMCP
-	cwd      string
-	original string
-	question core.OutboxItem
+	mcp            *roleMCP
+	cwd            string
+	original       string
+	question       core.OutboxItem
+	questionTicket string
 }
 
 func expect(ok bool, format string, args ...any) {
@@ -162,8 +163,7 @@ type messageView struct {
 }
 
 type systemQuotedReply struct {
-	OutboxID   string
-	BlockerRef *core.BlockerRef
+	OutboxID string
 }
 
 func (s *systemScript) message(id string) messageView {
@@ -246,8 +246,7 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 		expect(e.Ticket.ID == "", "routed Message %s contains a Ticket snapshot", msg.ID)
 		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_trigger_message disagree about whether Message %s quotes a reply", msg.ID)
 		if msg.QuotedReply != nil {
-			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID &&
-				e.QuotedReply.BlockerRef != nil && msg.QuotedReply.BlockerRef != nil && *e.QuotedReply.BlockerRef == *msg.QuotedReply.BlockerRef,
+			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID,
 				"event and get_trigger_message disagree about the quoted reply for Message %s", msg.ID)
 		}
 	}
@@ -268,13 +267,13 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 		return "create_ticket"
 	}
 	quote := msg.QuotedReply
-	expect(quote.OutboxID == s.question.ID && quote.BlockerRef != nil && *quote.BlockerRef == *s.question.BlockerRef,
+	expect(quote.OutboxID == s.question.ID,
 		"channel reply %s did not quote the pending question", msg.ID)
-	ticket := s.issueTicket(quote.BlockerRef.TicketID)
+	ticket := s.issueTicket(s.questionTicket)
 	continued := toolResult[core.WorkReceipt](s.mcp, "update_ticket", map[string]any{
 		"operationId": e.ID, "triggerEventId": e.ID, "ticketId": ticket.ID, "expectedRevision": ticket.Revision,
 		"blockers": map[string]any{
-			"resolve":         []core.BlockerResolution{{BlockerID: quote.BlockerRef.BlockerID, Reason: msg.text(), MessageID: msg.ID}},
+			"resolve":         []core.BlockerResolution{{BlockerID: ticket.Blockers[0].ID, Reason: msg.text(), MessageID: msg.ID}},
 			"unblockedStatus": "active",
 		},
 		"materials":    map[string]any{"add": []core.Material{{MessageID: msg.ID}}},
@@ -311,7 +310,8 @@ func (s *systemScript) onIssueReport(e systemEvent) string {
 		args["blockers"] = map[string]any{"add": []core.BlockerInput{{Kind: "human", Reason: question}}}
 		work := toolResult[core.WorkReceipt](s.mcp, "update_ticket", args)
 		expect(work.Ticket.Status == "blocked" && len(work.Ticket.Blockers) == 1, "blocked Report did not result in an open blocker")
-		s.question = s.sendReply(e.ID, question, &core.BlockerRef{TicketID: ticket.ID, BlockerID: work.Ticket.Blockers[0].ID})
+		s.questionTicket = ticket.ID
+		s.question = s.sendReply(e.ID, question)
 		return "ask_channel"
 	case "ready":
 		expect(e.Truncated && e.Ticket.ID == "" && e.Report == nil && len(report.Details) > 8192, "ready Report did not exercise ref-only delivery")
@@ -320,7 +320,7 @@ func (s *systemScript) onIssueReport(e systemEvent) string {
 		args["transition"] = map[string]any{"action": "complete", "reason": "Verified the channel answer", "evidence": []string{report.ID}}
 		work := toolResult[core.WorkReceipt](s.mcp, "update_ticket", args)
 		expect(work.Ticket.Status == "completed", "Ticket %s did not complete", ticket.ID)
-		s.sendReply(e.ID, report.Summary, nil)
+		s.sendReply(e.ID, report.Summary)
 		return "complete_ticket"
 	default:
 		check(fmt.Errorf("unexpected Report kind %q", report.Kind))
@@ -328,10 +328,10 @@ func (s *systemScript) onIssueReport(e systemEvent) string {
 	}
 }
 
-func (s *systemScript) sendReply(eventID, text string, blocker *core.BlockerRef) core.OutboxItem {
+func (s *systemScript) sendReply(eventID, text string) core.OutboxItem {
 	markdown, err := json.Marshal(map[string]string{"text": text})
 	check(err)
-	return toolResult[core.OutboxItem](s.mcp, "send_reply", core.ReplyRequest{
-		OperationID: eventID, MessageID: s.original, Content: core.StructuredContent{Type: "markdown", Data: markdown}, BlockerRef: blocker,
+	return toolResult[core.OutboxItem](s.mcp, "reply_trigger_message", core.ReplyRequest{
+		OperationID: eventID, MessageID: s.original, Content: core.StructuredContent{Type: "markdown", Data: markdown},
 	})
 }

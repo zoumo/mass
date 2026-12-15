@@ -51,17 +51,15 @@ func (_c *OutboxCreate) SetNillableReceipt(v *string) *OutboxCreate {
 	return _c
 }
 
-// SetBlockerRef sets the "blocker_ref" field.
-func (_c *OutboxCreate) SetBlockerRef(v string) *OutboxCreate {
-	_c.mutation.SetBlockerRef(v)
+// SetAuthorKind sets the "author_kind" field.
+func (_c *OutboxCreate) SetAuthorKind(v string) *OutboxCreate {
+	_c.mutation.SetAuthorKind(v)
 	return _c
 }
 
-// SetNillableBlockerRef sets the "blocker_ref" field if the given value is not nil.
-func (_c *OutboxCreate) SetNillableBlockerRef(v *string) *OutboxCreate {
-	if v != nil {
-		_c.SetBlockerRef(*v)
-	}
+// SetAuthorID sets the "author_id" field.
+func (_c *OutboxCreate) SetAuthorID(v string) *OutboxCreate {
+	_c.mutation.SetAuthorID(v)
 	return _c
 }
 
@@ -119,6 +117,12 @@ func (_c *OutboxCreate) check() error {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "Outbox.status": %w`, err)}
 		}
 	}
+	if _, ok := _c.mutation.AuthorKind(); !ok {
+		return &ValidationError{Name: "author_kind", err: errors.New(`ent: missing required field "Outbox.author_kind"`)}
+	}
+	if _, ok := _c.mutation.AuthorID(); !ok {
+		return &ValidationError{Name: "author_id", err: errors.New(`ent: missing required field "Outbox.author_id"`)}
+	}
 	return nil
 }
 
@@ -170,9 +174,13 @@ func (_c *OutboxCreate) createSpec() (*Outbox, *sqlgraph.CreateSpec) {
 		_spec.SetField(outbox.FieldReceipt, field.TypeString, value)
 		_node.Receipt = value
 	}
-	if value, ok := _c.mutation.BlockerRef(); ok {
-		_spec.SetField(outbox.FieldBlockerRef, field.TypeString, value)
-		_node.BlockerRef = value
+	if value, ok := _c.mutation.AuthorKind(); ok {
+		_spec.SetField(outbox.FieldAuthorKind, field.TypeString, value)
+		_node.AuthorKind = value
+	}
+	if value, ok := _c.mutation.AuthorID(); ok {
+		_spec.SetField(outbox.FieldAuthorID, field.TypeString, value)
+		_node.AuthorID = value
 	}
 	return _node, _spec
 }

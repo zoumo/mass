@@ -28,7 +28,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	const thread = "opaque/Ticket-42"
 	newInput := func(id, text string) core.SubmitTriggerMessageRequest {
 		return core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
-			SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(text)},
+			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(text)},
 		}}
 	}
 	const ingress = "/apis/core/v1/trigger-messages"
@@ -73,28 +73,18 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	}
 
 	noTarget := submit(newInput("no-target", "Informational only"))
-	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "send_reply", routerToken, core.ReplyRequest{
+	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "reply_trigger_message", routerToken, core.ReplyRequest{
 		OperationID: "unreplyable", MessageID: noTarget.MessageID, Content: corefixture.MarkdownReply("Missing target"),
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
 	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", f.Dir, message))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	role := corefixture.RoleToken(t, f, issue)
-	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-outbox")).Ticket
-	addBlocker := func(ticket core.Ticket, id string) core.Ticket {
-		t.Helper()
-		return corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", core.UpdateBlockersRequest{
-			OperationID: id, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Add: []core.BlockerInput{corefixture.Human("Confirm the target")},
-		}).Ticket
-	}
-	ticket = addBlocker(ticket, "wait-for-target")
-	ref := &core.BlockerRef{TicketID: ticket.ID, BlockerID: ticket.Blockers[0].ID}
 	reply := core.ReplyRequest{
-		OperationID: "ask-target", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Which target?"), BlockerRef: ref,
+		OperationID: "ask-target", MessageID: message.MessageID, Content: corefixture.MarkdownReply("Which target?"),
 	}
-	item := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply)
-	require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply))
-	require.Equal(t, ref, item.BlockerRef)
+	item := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
+	require.Equal(t, item, corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply))
 	visible := corefixture.ListOutbox(t, p.Endpoint, f.Token, "", consumer).Items
 	require.Len(t, visible, 1)
 	require.NotContains(t, string(visible[0]), `"channel"`)
@@ -184,7 +174,6 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	association := corefixture.RoleWork[corefixture.QuotedReplyRecord](t, p, role, "get_trigger_message", map[string]string{"messageId": accepted.MessageID})
 	require.NotNil(t, association.QuotedReply)
 	require.Equal(t, item.ID, association.QuotedReply.OutboxID)
-	require.Equal(t, *ref, association.QuotedReply.BlockerRef)
 	require.Equal(t, association, corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+accepted.MessageID))
 	corefixture.WaitRouteStatus(t, p, accepted.EventID, "sent")
 	promptEvent := func(receipt core.Receipt) map[string]json.RawMessage {
@@ -207,34 +196,11 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	}
 	event := promptEvent(accepted)
 	require.Contains(t, string(event["quotedReply"]), item.ID)
-	require.Contains(t, string(event["quotedReply"]), ref.BlockerID)
 	require.NotContains(t, event, "ticket")
 	require.Equal(t, "true", string(event["inline"]))
-	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
-	resolve := func(ticket core.Ticket, id, messageID string) core.UpdateBlockersRequest {
-		return core.UpdateBlockersRequest{
-			OperationID: id, TicketID: ticket.ID, ExpectedRevision: ticket.Revision,
-			UnblockedStatus: "pending",
-			Resolve:         []core.BlockerResolution{{BlockerID: ticket.Blockers[0].ID, Reason: "Target confirmed", MessageID: messageID}},
-		}
-	}
-	ticket = corefixture.RoleWork[core.WorkReceipt](t, p, role, "ticket_update_blockers", resolve(ticket, "resolve-target", accepted.MessageID)).Ticket
-	require.Empty(t, ticket.Blockers)
-	ticket = addBlocker(ticket, "replacement-target")
-	late := newInput("late-answer", "Still east.")
-	late.InReplyToOutboxID = item.ID
-	lateReceipt := submit(late)
-	corefixture.WaitRouteStatus(t, p, lateReceipt.EventID, "sent")
-	event = promptEvent(lateReceipt)
-	require.NotContains(t, event, "quotedReply")
-	require.NotContains(t, event, "ticket")
-	require.Equal(t, "true", string(event["inline"]))
-	status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "ticket_update_blockers", role, resolve(ticket, "late-resolution", lateReceipt.MessageID))
-	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
-	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 
-	reply.OperationID, reply.BlockerRef = "ordinary-reply", nil
-	ordinary := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply)
+	reply.OperationID = "ordinary-reply"
+	ordinary := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	sent = corefixture.ResultOutbox(t, p, f.Token, corefixture.OutboxResult(ordinary, "sent", ""), consumer)
 	require.Nil(t, sent.Receipt)
 	quoted := newInput("ordinary-quote", strings.Repeat("Long answer. ", 200))
@@ -246,8 +212,8 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, event, "ticket")
 	require.NotContains(t, event, "inline")
 
-	reply.OperationID, reply.BlockerRef = "undeliverable", nil
-	permanent := corefixture.RoleWork[core.OutboxItem](t, p, role, "send_reply", reply)
+	reply.OperationID = "undeliverable"
+	permanent := corefixture.RoleWork[core.OutboxItem](t, p, role, "reply_trigger_message", reply)
 	rejected := corefixture.OutboxResult(permanent, "permanent_failure", "recipient_missing")
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
 	require.Equal(t, "failed", corefixture.ResultOutbox(t, p, f.Token, rejected, consumer).Status)
