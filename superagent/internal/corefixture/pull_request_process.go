@@ -20,7 +20,7 @@ const (
 
 func PRMessage(id, resourceURL, body string) core.SubmitTriggerMessageRequest {
 	return core.SubmitTriggerMessageRequest{OperationID: "op-" + id, Message: core.TriggerMessage{
-		SourceMessageID: id, ThreadID: resourceURL, Content: []events.ContentBlock{events.Text(body)},
+		RoutingPolicy: "direct", SourceMessageID: id, ThreadID: resourceURL, Content: []events.ContentBlock{events.Text(body)},
 	}}
 }
 

@@ -57,21 +57,21 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	token := corefixture.RoleToken(t, f, router)
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("observer-routing"))
-	r := corefixture.NewRoute("observer-routing", []string{m.MessageID}, f.Dir)
+	r := corefixture.NewRoute("observer-routing", f.Dir, m)
 	r.Targets[0].Create.Title = "Observer routing Issue"
 	decision := corefixture.Decide(t, p, token, r)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
-	corefixture.RoleCall(t, p, corefixture.RoleToken(t, f, issue), "decline_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
+	returned := corefixture.RoleWork[core.Relation](t, p, corefixture.RoleToken(t, f, issue), "decline_trigger_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
 	corefixture.Decide(t, p, token, core.RouteRequest{
-		OperationID: "observer-ignore", MessageIDs: []string{m.MessageID}, Rounds: map[string]int{m.MessageID: 2},
-		Kind: "ignore", Reason: "Observer ignore reason",
+		OperationID: "observer-ignore", MessageIDs: []string{m.MessageID}, RequestEventIDs: map[string]string{m.MessageID: returned.ID},
+		Reason: "Observer ignore reason",
 	})
 	finishedInput := corefixture.TriggerInput("observer-finished")
 	corefixture.SetTriggerConversation(&finishedInput, "observer-finished")
 	finished := corefixture.SubmitTriggerInput(t, p, f, finishedInput)
-	finishedRoute := corefixture.NewRoute("observer-finished", []string{finished.MessageID}, f.Dir)
+	finishedRoute := corefixture.NewRoute("observer-finished", f.Dir, finished)
 	finishedRoute.Targets[0].Create.Title = "Archived sample Issue"
 	finishedDecision := corefixture.Decide(t, p, token, finishedRoute)
 	finishedBinding := corefixture.WaitBinding(t, p, "issue", finishedDecision.Targets[0].IssueID, "ready")
@@ -103,7 +103,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue", corefixture.PRUpdate("observer-pr-without-input", 1, corefixture.InternalPR))
+	registration := corefixture.PRUpdate("observer-pr-without-input", work.Ticket.Revision, corefixture.InternalPR)
+	registration["ticketId"] = work.Ticket.ID
+	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_ticket", registration)
 	work.Ticket = corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, ticket), "update_ticket",
 		corefixture.PRUpdate("observer-pr-with-input", work.Ticket.Revision, corefixture.FirstPR)).Ticket
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))

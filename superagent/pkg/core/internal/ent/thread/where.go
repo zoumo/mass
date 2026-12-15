@@ -77,9 +77,9 @@ func LastMessageAt(v string) predicate.Thread {
 	return predicate.Thread(sql.FieldEQ(FieldLastMessageAt, v))
 }
 
-// Subscriptions applies equality check predicate on the "subscriptions" field. It's identical to SubscriptionsEQ.
-func Subscriptions(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldEQ(FieldSubscriptions, v))
+// RoutingPolicy applies equality check predicate on the "routing_policy" field. It's identical to RoutingPolicyEQ.
+func RoutingPolicy(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldEQ(FieldRoutingPolicy, v))
 }
 
 // BusinessIDEQ applies the EQ predicate on the "business_id" field.
@@ -407,69 +407,79 @@ func LastMessageAtContainsFold(v string) predicate.Thread {
 	return predicate.Thread(sql.FieldContainsFold(FieldLastMessageAt, v))
 }
 
-// SubscriptionsEQ applies the EQ predicate on the "subscriptions" field.
-func SubscriptionsEQ(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldEQ(FieldSubscriptions, v))
+// RoutingPolicyEQ applies the EQ predicate on the "routing_policy" field.
+func RoutingPolicyEQ(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldEQ(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsNEQ applies the NEQ predicate on the "subscriptions" field.
-func SubscriptionsNEQ(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldNEQ(FieldSubscriptions, v))
+// RoutingPolicyNEQ applies the NEQ predicate on the "routing_policy" field.
+func RoutingPolicyNEQ(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldNEQ(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsIn applies the In predicate on the "subscriptions" field.
-func SubscriptionsIn(vs ...string) predicate.Thread {
-	return predicate.Thread(sql.FieldIn(FieldSubscriptions, vs...))
+// RoutingPolicyIn applies the In predicate on the "routing_policy" field.
+func RoutingPolicyIn(vs ...string) predicate.Thread {
+	return predicate.Thread(sql.FieldIn(FieldRoutingPolicy, vs...))
 }
 
-// SubscriptionsNotIn applies the NotIn predicate on the "subscriptions" field.
-func SubscriptionsNotIn(vs ...string) predicate.Thread {
-	return predicate.Thread(sql.FieldNotIn(FieldSubscriptions, vs...))
+// RoutingPolicyNotIn applies the NotIn predicate on the "routing_policy" field.
+func RoutingPolicyNotIn(vs ...string) predicate.Thread {
+	return predicate.Thread(sql.FieldNotIn(FieldRoutingPolicy, vs...))
 }
 
-// SubscriptionsGT applies the GT predicate on the "subscriptions" field.
-func SubscriptionsGT(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldGT(FieldSubscriptions, v))
+// RoutingPolicyGT applies the GT predicate on the "routing_policy" field.
+func RoutingPolicyGT(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldGT(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsGTE applies the GTE predicate on the "subscriptions" field.
-func SubscriptionsGTE(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldGTE(FieldSubscriptions, v))
+// RoutingPolicyGTE applies the GTE predicate on the "routing_policy" field.
+func RoutingPolicyGTE(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldGTE(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsLT applies the LT predicate on the "subscriptions" field.
-func SubscriptionsLT(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldLT(FieldSubscriptions, v))
+// RoutingPolicyLT applies the LT predicate on the "routing_policy" field.
+func RoutingPolicyLT(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldLT(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsLTE applies the LTE predicate on the "subscriptions" field.
-func SubscriptionsLTE(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldLTE(FieldSubscriptions, v))
+// RoutingPolicyLTE applies the LTE predicate on the "routing_policy" field.
+func RoutingPolicyLTE(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldLTE(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsContains applies the Contains predicate on the "subscriptions" field.
-func SubscriptionsContains(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldContains(FieldSubscriptions, v))
+// RoutingPolicyContains applies the Contains predicate on the "routing_policy" field.
+func RoutingPolicyContains(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldContains(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsHasPrefix applies the HasPrefix predicate on the "subscriptions" field.
-func SubscriptionsHasPrefix(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldHasPrefix(FieldSubscriptions, v))
+// RoutingPolicyHasPrefix applies the HasPrefix predicate on the "routing_policy" field.
+func RoutingPolicyHasPrefix(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldHasPrefix(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsHasSuffix applies the HasSuffix predicate on the "subscriptions" field.
-func SubscriptionsHasSuffix(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldHasSuffix(FieldSubscriptions, v))
+// RoutingPolicyHasSuffix applies the HasSuffix predicate on the "routing_policy" field.
+func RoutingPolicyHasSuffix(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldHasSuffix(FieldRoutingPolicy, v))
 }
 
-// SubscriptionsEqualFold applies the EqualFold predicate on the "subscriptions" field.
-func SubscriptionsEqualFold(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldEqualFold(FieldSubscriptions, v))
+// RoutingPolicyIsNil applies the IsNil predicate on the "routing_policy" field.
+func RoutingPolicyIsNil() predicate.Thread {
+	return predicate.Thread(sql.FieldIsNull(FieldRoutingPolicy))
 }
 
-// SubscriptionsContainsFold applies the ContainsFold predicate on the "subscriptions" field.
-func SubscriptionsContainsFold(v string) predicate.Thread {
-	return predicate.Thread(sql.FieldContainsFold(FieldSubscriptions, v))
+// RoutingPolicyNotNil applies the NotNil predicate on the "routing_policy" field.
+func RoutingPolicyNotNil() predicate.Thread {
+	return predicate.Thread(sql.FieldNotNull(FieldRoutingPolicy))
+}
+
+// RoutingPolicyEqualFold applies the EqualFold predicate on the "routing_policy" field.
+func RoutingPolicyEqualFold(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldEqualFold(FieldRoutingPolicy, v))
+}
+
+// RoutingPolicyContainsFold applies the ContainsFold predicate on the "routing_policy" field.
+func RoutingPolicyContainsFold(v string) predicate.Thread {
+	return predicate.Thread(sql.FieldContainsFold(FieldRoutingPolicy, v))
 }
 
 // And groups predicates with the AND operator between them.

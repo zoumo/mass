@@ -41,7 +41,7 @@ func addIssuePullRequests(ctx context.Context, tx *sql.Tx, issue *Issue, urls []
 			ID:           fmt.Sprintf("%s-pr%d", issue.ID, len(issue.PullRequests)+1),
 			CanonicalURL: canonicalURL, IssueID: issue.ID, ThreadID: canonicalURL, CreatedAt: now(),
 		}
-		if err := upsertThread(ctx, tx, link.ThreadID, link.CreatedAt, ""); err != nil {
+		if _, err := upsertThread(ctx, tx, link.ThreadID, "", "", link.CreatedAt, ""); err != nil {
 			return err
 		}
 		subID, err := ensureSubscription(ctx, tx, Subscription{

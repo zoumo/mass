@@ -164,7 +164,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		eventID, step string
 		binding       core.SessionBinding
 	}{
-		{first.EventID, "route_messages", router},
+		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
 		{ticket.StartEventID, "submit_blocked_report", ticket},
 		{blockedReport.EventID, "ask_channel", issue},

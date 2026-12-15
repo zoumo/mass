@@ -189,11 +189,11 @@ func assertCutoverSchema(t *testing.T, path string) {
 		t.Logf("%s -> %v", query, values)
 	}
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "threads", "tickets", "trigger_messages"})
+		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "tickets", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
-		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
+		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
 		[]string{
 			"seq:0", "id:3", "owner_type:0", "owner_id:0", "issue_generation:0", "created_at:0", "schedule_anchor:0",
@@ -204,7 +204,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check(`SELECT m.name||'.'||f."from"||' -> '||f."table"||'.'||f."to"
  FROM sqlite_schema m,pragma_foreign_key_list(m.name) f WHERE m.type='table' ORDER BY 1`,
 		[]string{
-			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> issues.id", "tickets.issue_id -> issues.id",
+			"outbox.message_id -> trigger_messages.id", "scheduled_tasks.owner_id -> issues.id", "thread_subscriptions.issue_id -> issues.id", "thread_subscriptions.thread_id -> threads.id", "tickets.issue_id -> issues.id",
 			"trigger_messages.scheduled_task_id -> scheduled_tasks.id", "trigger_messages.thread_id -> threads.id",
 		})
 	check(`SELECT "table" FROM pragma_foreign_key_check`, nil)
@@ -316,8 +316,8 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	}
 	first := awaitMessage(firstNative)
 	accept(routerBinding.SessionID, first.EventID, "cutover-router")
-	route := corefixture.NewRoute("cutover-issue", []string{first.ID}, f.Dir)
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	route := corefixture.NewRoute("cutover-issue", f.Dir, core.Receipt{MessageID: first.ID, EventID: first.EventID})
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	issueBinding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
 	accept(issueBinding.SessionID, target.EventIDs[first.ID], "cutover-issue")
@@ -389,8 +389,12 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 
 	feed(2, "cutover-answer", "Use the east region.", questionNative)
 	answer := awaitMessage("cutover-answer")
-	accept(issueBinding.SessionID, answer.EventID, "cutover-answer")
-	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_message", map[string]string{"messageId": answer.ID})
+	accept(routerBinding.SessionID, answer.EventID, "cutover-router-answer")
+	follow := corefixture.NewRoute("cutover-route-answer", f.Dir, core.Receipt{MessageID: answer.ID, EventID: answer.EventID})
+	follow.Targets = []core.RouteTarget{{IssueID: target.IssueID, MessageIDs: follow.MessageIDs}}
+	routed := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", follow)
+	accept(issueBinding.SessionID, routed.Targets[0].EventIDs[answer.ID], "cutover-answer")
+	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_trigger_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
 	require.Equal(t, *ref, quoted.QuotedReply.BlockerRef)

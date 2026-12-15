@@ -4238,7 +4238,7 @@ type ThreadMutation struct {
 	native_id       *string
 	created_at      *string
 	last_message_at *string
-	subscriptions   *string
+	routing_policy  *string
 	clearedFields   map[string]struct{}
 	done            bool
 	oldValue        func(context.Context) (*Thread, error)
@@ -4529,40 +4529,53 @@ func (m *ThreadMutation) ResetLastMessageAt() {
 	m.last_message_at = nil
 }
 
-// SetSubscriptions sets the "subscriptions" field.
-func (m *ThreadMutation) SetSubscriptions(s string) {
-	m.subscriptions = &s
+// SetRoutingPolicy sets the "routing_policy" field.
+func (m *ThreadMutation) SetRoutingPolicy(s string) {
+	m.routing_policy = &s
 }
 
-// Subscriptions returns the value of the "subscriptions" field in the mutation.
-func (m *ThreadMutation) Subscriptions() (r string, exists bool) {
-	v := m.subscriptions
+// RoutingPolicy returns the value of the "routing_policy" field in the mutation.
+func (m *ThreadMutation) RoutingPolicy() (r string, exists bool) {
+	v := m.routing_policy
 	if v == nil {
 		return
 	}
 	return *v, true
 }
 
-// OldSubscriptions returns the old "subscriptions" field's value of the Thread entity.
+// OldRoutingPolicy returns the old "routing_policy" field's value of the Thread entity.
 // If the Thread object wasn't provided to the builder, the object is fetched from the database.
 // An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *ThreadMutation) OldSubscriptions(ctx context.Context) (v string, err error) {
+func (m *ThreadMutation) OldRoutingPolicy(ctx context.Context) (v *string, err error) {
 	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldSubscriptions is only allowed on UpdateOne operations")
+		return v, errors.New("OldRoutingPolicy is only allowed on UpdateOne operations")
 	}
 	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldSubscriptions requires an ID field in the mutation")
+		return v, errors.New("OldRoutingPolicy requires an ID field in the mutation")
 	}
 	oldValue, err := m.oldValue(ctx)
 	if err != nil {
-		return v, fmt.Errorf("querying old value for OldSubscriptions: %w", err)
+		return v, fmt.Errorf("querying old value for OldRoutingPolicy: %w", err)
 	}
-	return oldValue.Subscriptions, nil
+	return oldValue.RoutingPolicy, nil
 }
 
-// ResetSubscriptions resets all changes to the "subscriptions" field.
-func (m *ThreadMutation) ResetSubscriptions() {
-	m.subscriptions = nil
+// ClearRoutingPolicy clears the value of the "routing_policy" field.
+func (m *ThreadMutation) ClearRoutingPolicy() {
+	m.routing_policy = nil
+	m.clearedFields[thread.FieldRoutingPolicy] = struct{}{}
+}
+
+// RoutingPolicyCleared returns if the "routing_policy" field was cleared in this mutation.
+func (m *ThreadMutation) RoutingPolicyCleared() bool {
+	_, ok := m.clearedFields[thread.FieldRoutingPolicy]
+	return ok
+}
+
+// ResetRoutingPolicy resets all changes to the "routing_policy" field.
+func (m *ThreadMutation) ResetRoutingPolicy() {
+	m.routing_policy = nil
+	delete(m.clearedFields, thread.FieldRoutingPolicy)
 }
 
 // Where appends a list predicates to the ThreadMutation builder.
@@ -4615,8 +4628,8 @@ func (m *ThreadMutation) Fields() []string {
 	if m.last_message_at != nil {
 		fields = append(fields, thread.FieldLastMessageAt)
 	}
-	if m.subscriptions != nil {
-		fields = append(fields, thread.FieldSubscriptions)
+	if m.routing_policy != nil {
+		fields = append(fields, thread.FieldRoutingPolicy)
 	}
 	return fields
 }
@@ -4636,8 +4649,8 @@ func (m *ThreadMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case thread.FieldLastMessageAt:
 		return m.LastMessageAt()
-	case thread.FieldSubscriptions:
-		return m.Subscriptions()
+	case thread.FieldRoutingPolicy:
+		return m.RoutingPolicy()
 	}
 	return nil, false
 }
@@ -4657,8 +4670,8 @@ func (m *ThreadMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreatedAt(ctx)
 	case thread.FieldLastMessageAt:
 		return m.OldLastMessageAt(ctx)
-	case thread.FieldSubscriptions:
-		return m.OldSubscriptions(ctx)
+	case thread.FieldRoutingPolicy:
+		return m.OldRoutingPolicy(ctx)
 	}
 	return nil, fmt.Errorf("unknown Thread field %s", name)
 }
@@ -4703,12 +4716,12 @@ func (m *ThreadMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastMessageAt(v)
 		return nil
-	case thread.FieldSubscriptions:
+	case thread.FieldRoutingPolicy:
 		v, ok := value.(string)
 		if !ok {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
-		m.SetSubscriptions(v)
+		m.SetRoutingPolicy(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)
@@ -4739,7 +4752,11 @@ func (m *ThreadMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *ThreadMutation) ClearedFields() []string {
-	return nil
+	var fields []string
+	if m.FieldCleared(thread.FieldRoutingPolicy) {
+		fields = append(fields, thread.FieldRoutingPolicy)
+	}
+	return fields
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -4752,6 +4769,11 @@ func (m *ThreadMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *ThreadMutation) ClearField(name string) error {
+	switch name {
+	case thread.FieldRoutingPolicy:
+		m.ClearRoutingPolicy()
+		return nil
+	}
 	return fmt.Errorf("unknown Thread nullable field %s", name)
 }
 
@@ -4774,8 +4796,8 @@ func (m *ThreadMutation) ResetField(name string) error {
 	case thread.FieldLastMessageAt:
 		m.ResetLastMessageAt()
 		return nil
-	case thread.FieldSubscriptions:
-		m.ResetSubscriptions()
+	case thread.FieldRoutingPolicy:
+		m.ResetRoutingPolicy()
 		return nil
 	}
 	return fmt.Errorf("unknown Thread field %s", name)

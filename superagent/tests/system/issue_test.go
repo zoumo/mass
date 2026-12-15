@@ -30,7 +30,7 @@ func (sys peerSystem) publish(t *testing.T, request string) publishedNote {
 	input := corefixture.TriggerInput("publish-note")
 	input.Message.Content[0].Text.Text = request + note
 	first := corefixture.SubmitTriggerInput(t, sys.p, sys.f, input)
-	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, router, first.EventID, "route_messages")
+	assertSystemAgentStep(t, sys.traceDir, sys.p.Endpoint, router, first.EventID, "route_trigger_messages")
 
 	page := corefixture.Page(t, sys.p, "issues")
 	require.Len(t, page.Items, 1)

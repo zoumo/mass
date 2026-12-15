@@ -34,7 +34,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	other := corefixture.TriggerInput("ticket-list-other-issue")
 	other.Message.ThreadID, other.ReplyTarget = corefixture.FixtureThreadID("ticket-list-other"), nil
 	message := corefixture.SubmitTriggerInput(t, p, f, other)
-	decision := corefixture.Decide(t, p, router.token, corefixture.NewRoute("ticket-list-other", []string{message.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, router.token, corefixture.NewRoute("ticket-list-other", f.Dir, message))
 	foreignBinding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, foreignBinding)
 

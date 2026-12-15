@@ -8,8 +8,42 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 )
+
+func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
+	t.Parallel()
+	peer := newNativeSubmitPeer(t)
+	endpoint, massd := startEventTestMassd(t, peer)
+	f, _ := corefixture.EventFixture(t, endpoint)
+	process := f.Start()
+	binding := corefixture.WaitBinding(t, process, "router", "", "ready")
+	deliver := func(suffix string) {
+		t.Helper()
+		var session resource.Session
+		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &session))
+		require.Contains(t, session.Spec.SystemPrompt, "requestEventIds")
+		input := corefixture.TriggerInput(suffix)
+		receipt := corefixture.SubmitTriggerInput(t, process, f, input)
+		call := peer.next(t, "turn/start")
+		require.Equal(t, binding.SessionID, call.session)
+		decodeInternalBatch(t, call, receipt.EventID)
+		require.Contains(t, call.text, "checkReplyRequired")
+		require.Contains(t, call.text, receipt.EventID)
+		require.Contains(t, call.text, input.Message.Content[0].Text.Text)
+		require.Len(t, call.blocks, 1)
+		call.answer <- nativeSubmitAnswer{complete: true}
+		corefixture.WaitRouteStatus(t, process, receipt.EventID, "sent")
+	}
+	deliver("upgrade-first")
+	process.Stop(t, false)
+	process = f.Start()
+	restarted := corefixture.WaitBinding(t, process, "router", "", "ready")
+	require.Equal(t, binding.ID, restarted.ID)
+	require.Equal(t, binding.SessionUID, restarted.SessionUID)
+	deliver("upgrade-after-restart")
+}
 
 func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	t.Parallel()
@@ -23,7 +57,7 @@ func TestMarkdownPromptPullRequestTriggers(t *testing.T) {
 	receipt := corefixture.AcceptPRMessage(t, process, f.Token, "github", seed)
 	request := peer.next(t, "turn/start")
 	decodeInternalBatch(t, request, receipt.EventID)
-	decision := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("pr-scope", []string{receipt.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("pr-scope", f.Dir, receipt))
 	target := decision.Targets[0]
 	issue := corefixture.WaitBinding(t, process, "issue", target.IssueID, "ready")
 	initial := peer.next(t, "turn/start")

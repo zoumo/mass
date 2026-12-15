@@ -55,7 +55,7 @@ func roleTools(role string) []mcp.Tool {
 	if role == "ticket" {
 		return append(tools,
 			tool("get_ticket", "Read your bound Ticket, goal revision, materials, and blockers.", nil),
-			tool("get_message", "Read the full content blocks of a Message in your Ticket materials.", map[string]any{"messageId": text}, "messageId"),
+			tool("get_trigger_message", "Read the full content blocks of a Message in your Ticket materials.", map[string]any{"messageId": text}, "messageId"),
 			tool("update_ticket", "Update the title, append materials, or register final PR URLs with the Issue that owns your bound Ticket. Use its current revision. Supply at least one change.", ticketUpdate, "operationId", "expectedRevision"),
 			tool("submit_report", "Report the result of your Ticket work against the goalRevision you used. A retired SessionBinding can submit a historical Report.", map[string]any{"operationId": text, "kind": enum("progress", "ready", "blocked", "failed"), "summary": text, "goalRevision": revision, "details": text, "evidence": array(text), "questions": array(text)}, "operationId", "kind", "summary", "goalRevision"),
 		)
@@ -69,33 +69,22 @@ func roleTools(role string) []mcp.Tool {
 		replyArgs["blockerRef"] = objectSchema(map[string]any{"ticketId": text, "blockerId": text}, "ticketId", "blockerId")
 	}
 	tools = append(tools,
-		tool("get_message", "Read a scoped Message and its full content blocks. Request only the expansions you need. Router can request routing round, state, and return reasons.", map[string]any{"messageId": text, "include": include(messageIncludes...)}, "messageId"),
-		tool("list_messages", "Read visible Message history. Keep the same filters when using a cursor.", map[string]any{"threadId": text, "cursor": text, "limit": limit}),
+		tool("get_trigger_message", "Read a scoped Message and its full content blocks. Request only the expansions you need. Router can request the current request event ID and routing state.", map[string]any{"messageId": text, "include": include(messageIncludes...)}, "messageId"),
+		tool("list_trigger_messages", "Read visible Message history. Keep the same filters when using a cursor.", map[string]any{"threadId": text, "cursor": text, "limit": limit}),
 		tool("send_reply", "Queue a structured reply to a specific Message. Reuse the same operationId on retry.", replyArgs, "operationId", "messageId", "content"),
 	)
 	if role == "router" {
 		ids := map[string]any{"type": "array", "items": text, "minItems": 1, "uniqueItems": true}
 		target := objectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text}, "title", "workspace")}, "messageIds")
 		target["oneOf"] = []map[string]any{{"required": []string{"issueId"}}, {"required": []string{"create"}}}
-		route := mcp.Tool{
-			Name:        "route_messages",
-			Description: "Route or ignore an explicit set of Messages. Map each Message ID to its current routing round. To route, select targets and supply explicit messageIds for each target.",
-		}
 		targets := array(target)
 		targets["minItems"] = 1
-		routeSchema := toolSchema(route.Name, map[string]any{
-			"operationId": text,
-			"messageIds":  ids,
-			"rounds":      map[string]any{"type": "object", "additionalProperties": revision},
-			"kind":        enum("route", "ignore"),
-			"reason":      text,
-			"targets":     targets,
-		}, "operationId", "messageIds", "rounds", "kind", "reason")
-		routeSchema["if"] = map[string]any{"properties": map[string]any{"kind": enum("route")}}
-		routeSchema["then"] = map[string]any{"required": []string{"targets"}}
-		routeSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
-		route.InputSchema = routeSchema
-		return append(tools, tool("get_issue", "Read an Issue by ID to decide where to route a message.", map[string]any{"issueId": text}, "issueId"), tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}), route)
+		requests := map[string]any{"type": "object", "additionalProperties": text, "minProperties": 1}
+		return append(tools,
+			tool("get_issue", "Read an Issue by ID to decide where to route a message.", map[string]any{"issueId": text}, "issueId"),
+			tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}),
+			tool("route_trigger_messages", "Map each Message ID to its current route_request event_id. Select one or more new targets for each Message.", map[string]any{"operationId": text, "messageIds": ids, "requestEventIds": requests, "reason": text, "targets": targets}, "operationId", "messageIds", "requestEventIds", "reason", "targets"),
+			tool("ignore_trigger_messages", "Resolve current routing requests without assigning additional Issues.", map[string]any{"operationId": text, "messageIds": ids, "requestEventIds": requests, "reason": text}, "operationId", "messageIds", "requestEventIds", "reason"))
 	}
 	resolve := array(objectSchema(map[string]any{"blockerId": text, "reason": text, "messageId": text}, "blockerId", "reason"))
 	blockers := objectSchema(map[string]any{"add": array(objectSchema(map[string]any{"kind": enum("human", "dependency"), "reason": text, "dependencyTicketId": text}, "kind", "reason")), "resolve": resolve, "unblockedStatus": enum("pending", "active")})
@@ -118,7 +107,8 @@ func roleTools(role string) []mcp.Tool {
 		tool("start_ticket", "Start a Ticket Session at its current revision. Resolve open blockers first or in this call. Supply a template name to change its execution profile.", map[string]any{"operationId": text, "ticketId": text, "expectedRevision": revision, "resolve": resolve, "template": text}, "operationId", "ticketId", "expectedRevision"),
 		tool("update_ticket", "Update a Ticket in your Issue at its current revision. You may combine Ticket changes with PR registration for its Issue. Use sessionInput to supplement or continue work in the current Ticket Session, or transition for an explicit lifecycle decision. Report IDs used for acceptance must match this Ticket, its current Session, and its current goal.", ticketUpdate, "operationId", "ticketId", "expectedRevision"),
 		tool("get_report", "Read the full Report and its evidence for a Ticket in your Issue.", map[string]any{"ticketId": text, "reportId": text}, "ticketId", "reportId"),
-		tool("decline_message", "Decline a routed Message that belongs elsewhere. Copy event_id and give a reason so Router can reconsider it.", map[string]any{"event_id": text, "reason": text}, "event_id", "reason"),
+		tool("unsubscribe_thread", "Stop following a Thread for this Issue.", map[string]any{"operationId": text, "threadId": text}, "operationId", "threadId"),
+		tool("decline_trigger_message", "Decline a routed Message that belongs elsewhere. Copy event_id and give a reason so Router can reconsider it.", map[string]any{"event_id": text, "reason": text}, "event_id", "reason"),
 		tool("create_scheduled_task", "Schedule a Trigger Message for your Issue. Use a one-time, fixed interval, daily, weekly, monthly, or cron schedule. Reuse operationId on retry.", map[string]any{"operationId": text, "schedule": schedule, "content": scheduledContent}, "operationId", "schedule", "content"),
 		tool("get_scheduled_task", "Read the definition and current state of a scheduled task in your Issue.", map[string]any{"scheduledTaskId": text}, "scheduledTaskId"),
 		tool("update_scheduled_task", "Change the schedule, content, or state of a scheduled task at its current revision. Set status to paused or active. Supply at least one change.", map[string]any{"operationId": text, "scheduledTaskId": text, "expectedRevision": revision, "schedule": schedule, "content": scheduledContent, "status": enum("active", "paused")}, "operationId", "scheduledTaskId", "expectedRevision"),

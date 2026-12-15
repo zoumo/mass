@@ -57,7 +57,7 @@ func newTitleFixture(t *testing.T, setTitle func(context.Context, string) error)
 	f.process = f.Start()
 	router := corefixture.WaitBinding(t, f.process, "router", "", "ready")
 	msg := corefixture.SubmitTriggerInput(t, f.process, f.Fixture, corefixture.TriggerInput("title"))
-	route := corefixture.NewRoute("title", []string{msg.MessageID}, f.Dir)
+	route := corefixture.NewRoute("title", f.Dir, msg)
 	route.Targets[0].Create.Title = "原 Issue 标题"
 	decision := corefixture.Decide(t, f.process, corefixture.RoleToken(t, f.Fixture, router), route)
 	f.issue = corefixture.WaitBinding(t, f.process, "issue", decision.Targets[0].IssueID, "ready")
@@ -205,11 +205,8 @@ func TestSessionTitleRollbackAndOfflineRecovery(t *testing.T) {
 	require.Equal(t, "live/model", f.session(t, resumed).Spec.Config.Model)
 	require.Equal(t, "live/effort", f.session(t, resumed).Spec.Config.Effort)
 	f.expectWrite(t, resumed, latest.Title)
-	router := corefixture.WaitBinding(t, f.process, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, f.process, f.Fixture, corefixture.TriggerInput("after live configuration"))
-	route := corefixture.NewRoute("route-after-config", []string{message.MessageID}, f.Dir)
-	route.Targets = []core.RouteTarget{{IssueID: resumed.OwnerID, MessageIDs: route.MessageIDs}}
-	corefixture.Decide(t, f.process, corefixture.RoleToken(t, f.Fixture, router), route)
+	require.Equal(t, "issue", corefixture.WaitRouteStatus(t, f.process, message.EventID, "sent").Recipient.Kind)
 	corefixture.WaitDelivered(t, f.process, message.MessageID, "issue", resumed.OwnerID)
 	f.expectQuiet(t)
 }

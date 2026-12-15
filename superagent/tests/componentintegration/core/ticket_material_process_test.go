@@ -44,7 +44,7 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	mixed := []events.ContentBlock{events.Text("Check the attached log."), webLink, attachment, unsupported}
 	first := submitMaterial("initial-context", mixed...)
 	corefixture.WaitDelivered(t, p, first.MessageID, "router", "")
-	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("material-issue", []string{first.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("material-issue", f.Dir, first))
 	issueID := route.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
@@ -109,14 +109,14 @@ func TestStructuredTicketMaterialsProcess(t *testing.T) {
 	require.NotContains(t, text, "\n### 材料 3\n")
 	require.NotContains(t, text, "\n### 材料 7\n")
 
-	full := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_message", map[string]string{"messageId": oversize.MessageID})
+	full := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_trigger_message", map[string]string{"messageId": oversize.MessageID})
 	require.Equal(t, bigContent, full.Content)
 	require.Equal(t, threadID, full.ThreadID)
 	require.Equal(t, "dws", full.Source)
 	require.Empty(t, full.TriggerMeta)
-	budgetFallback := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_message", map[string]string{"messageId": extraMaterials[3].MessageID})
+	budgetFallback := corefixture.RoleWork[core.Message](t, p, ticketToken, "get_trigger_message", map[string]string{"messageId": extraMaterials[3].MessageID})
 	require.Equal(t, []events.ContentBlock{nearLimit}, budgetFallback.Content)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_message", ticketToken, map[string]string{"messageId": unlinked.MessageID})
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", ticketToken, map[string]string{"messageId": unlinked.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
 	continued := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "ticket_session_input", core.TicketSessionInputRequest{

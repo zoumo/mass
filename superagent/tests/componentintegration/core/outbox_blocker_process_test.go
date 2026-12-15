@@ -21,7 +21,7 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	routerToken := corefixture.RoleToken(t, f, router)
 	origin := corefixture.TriggerInput("questions-origin")
 	source := corefixture.SubmitTriggerInput(t, p, f, origin)
-	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("questions-issue", []string{source.MessageID}, f.Dir))
+	route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("questions-issue", f.Dir, source))
 	issue := corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready")
 	role := corefixture.RoleToken(t, f, issue)
 	create := corefixture.TicketInput(f.Dir, "question-a")
@@ -66,7 +66,7 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 		return msg
 	}
 	match := func(msg core.Receipt) corefixture.QuotedReplyRecord {
-		return corefixture.RoleWork[corefixture.QuotedReplyRecord](t, p, role, "get_message", map[string]string{"messageId": msg.MessageID})
+		return corefixture.RoleWork[corefixture.QuotedReplyRecord](t, p, role, "get_trigger_message", map[string]string{"messageId": msg.MessageID})
 	}
 
 	ambiguous := corefixture.SubmitTriggerInput(t, p, f, quote("ambiguous", "", "Yes"))
@@ -79,7 +79,7 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	require.NotNil(t, match(partial).QuotedReply)
 	require.Equal(t, region.ID, match(partial).QuotedReply.OutboxID)
 	require.Equal(t, *region.BlockerRef, match(partial).QuotedReply.BlockerRef)
-	list := corefixture.RoleWork[core.Page](t, p, role, "list_messages", map[string]any{"threadId": source.ThreadID})
+	list := corefixture.RoleWork[core.Page](t, p, role, "list_trigger_messages", map[string]any{"threadId": source.ThreadID})
 	require.Len(t, list.Items, 3)
 	require.Contains(t, string(list.Items[2]), region.ID)
 

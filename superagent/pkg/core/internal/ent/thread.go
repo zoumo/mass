@@ -26,8 +26,8 @@ type Thread struct {
 	CreatedAt string `json:"created_at,omitempty"`
 	// LastMessageAt holds the value of the "last_message_at" field.
 	LastMessageAt string `json:"last_message_at,omitempty"`
-	// Subscriptions holds the value of the "subscriptions" field.
-	Subscriptions string `json:"subscriptions,omitempty"`
+	// RoutingPolicy holds the value of the "routing_policy" field.
+	RoutingPolicy *string `json:"routing_policy,omitempty"`
 	selectValues  sql.SelectValues
 }
 
@@ -38,7 +38,7 @@ func (*Thread) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case thread.FieldID:
 			values[i] = new(sql.NullInt64)
-		case thread.FieldBusinessID, thread.FieldSource, thread.FieldNativeID, thread.FieldCreatedAt, thread.FieldLastMessageAt, thread.FieldSubscriptions:
+		case thread.FieldBusinessID, thread.FieldSource, thread.FieldNativeID, thread.FieldCreatedAt, thread.FieldLastMessageAt, thread.FieldRoutingPolicy:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -91,11 +91,12 @@ func (_m *Thread) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.LastMessageAt = value.String
 			}
-		case thread.FieldSubscriptions:
+		case thread.FieldRoutingPolicy:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field subscriptions", values[i])
+				return fmt.Errorf("unexpected type %T for field routing_policy", values[i])
 			} else if value.Valid {
-				_m.Subscriptions = value.String
+				_m.RoutingPolicy = new(string)
+				*_m.RoutingPolicy = value.String
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -148,8 +149,10 @@ func (_m *Thread) String() string {
 	builder.WriteString("last_message_at=")
 	builder.WriteString(_m.LastMessageAt)
 	builder.WriteString(", ")
-	builder.WriteString("subscriptions=")
-	builder.WriteString(_m.Subscriptions)
+	if v := _m.RoutingPolicy; v != nil {
+		builder.WriteString("routing_policy=")
+		builder.WriteString(*v)
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

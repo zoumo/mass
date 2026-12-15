@@ -83,7 +83,7 @@ func NewDispatchPressure(t *testing.T, executable string) *DispatchPressure {
 	setup := test.Burst("setup-issue", probeThread, "set up the independent Issue", 1)[0]
 	WaitRouteStatus(t, test.Process, setup.receipt.EventID, "sent")
 	decision := Decide(t, test.Process, RoleToken(t, test.fixture, test.router),
-		NewRoute("pressure-independent", []string{setup.receipt.MessageID}, test.fixture.Dir))
+		NewRoute("pressure-independent", test.fixture.Dir, setup.receipt))
 	issueID := decision.Targets[0].IssueID
 	test.issue = WaitBinding(t, test.Process, "issue", issueID, "ready")
 	WaitDelivered(t, test.Process, setup.receipt.MessageID, "issue", issueID)
@@ -130,7 +130,7 @@ func (test *DispatchPressure) Burst(prefix, thread, payload string, concurrency 
 func (test *DispatchPressure) submit(ctx context.Context, id, thread, payload string) (PressureMessage, error) {
 	message := PressureMessage{sourceID: id, Started: time.Now()}
 	body, err := json.Marshal(core.SubmitTriggerMessageRequest{OperationID: id, Message: core.TriggerMessage{
-		SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(payload)},
+		RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: []events.ContentBlock{events.Text(payload)},
 	}})
 	if err != nil {
 		return message, err

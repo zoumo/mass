@@ -77,7 +77,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 		OperationID: "unreplyable", MessageID: noTarget.MessageID, Content: corefixture.MarkdownReply("Missing target"),
 	})
 	errorCode(t, status, raw, http.StatusConflict, "failed_precondition")
-	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", []string{message.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("structured-outbox", f.Dir, message))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	role := corefixture.RoleToken(t, f, issue)
 	ticket := corefixture.RoleWork[core.WorkReceipt](t, p, role, "create_ticket", corefixture.TicketInput(f.Dir, "quoted-outbox")).Ticket
@@ -134,7 +134,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	require.NotContains(t, string(raw), `"accountId"`)
 	status, raw = corefixture.Request(t, http.MethodGet, p.Endpoint, detail+"&view=", "", nil)
 	errorCode(t, status, raw, http.StatusBadRequest, "invalid_argument")
-	agent := corefixture.RoleWork[core.Message](t, p, role, "get_message", map[string]string{"messageId": message.MessageID})
+	agent := corefixture.RoleWork[core.Message](t, p, role, "get_trigger_message", map[string]string{"messageId": message.MessageID})
 	require.Empty(t, agent.ReplyTarget)
 
 	answer := newInput("answer", "Use the east region.")
@@ -181,7 +181,7 @@ func TestStructuredTriggerOutboxProcess(t *testing.T) {
 	wrong = answer
 	wrong.InReplyToOutboxID = ""
 	rejectSubmit(consumer, wrong, http.StatusConflict, "conflict")
-	association := corefixture.RoleWork[corefixture.QuotedReplyRecord](t, p, role, "get_message", map[string]string{"messageId": accepted.MessageID})
+	association := corefixture.RoleWork[corefixture.QuotedReplyRecord](t, p, role, "get_trigger_message", map[string]string{"messageId": accepted.MessageID})
 	require.NotNil(t, association.QuotedReply)
 	require.Equal(t, item.ID, association.QuotedReply.OutboxID)
 	require.Equal(t, *ref, association.QuotedReply.BlockerRef)

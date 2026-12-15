@@ -16,6 +16,7 @@ import (
 
 // TriggerMessage is the channel input shared by all Trigger adapters.
 type TriggerMessage struct {
+	RoutingPolicy   string                `json:"routingPolicy,omitempty" enum:"direct,router"`
 	SourceMessageID string                `json:"sourceMessageId"`
 	ThreadID        string                `json:"threadId"`
 	Content         []events.ContentBlock `json:"content"`
@@ -36,6 +37,9 @@ func validTriggerThreadID(id string) bool {
 
 func (r SubmitTriggerMessageRequest) prepare(source Source) (Message, []byte, error) {
 	m := r.Message
+	if m.RoutingPolicy != "" && m.RoutingPolicy != "direct" && m.RoutingPolicy != "router" {
+		return Message{}, nil, problem("invalid_argument", "routingPolicy must be direct or router")
+	}
 	if strings.TrimSpace(m.SourceMessageID) == "" || !validTriggerThreadID(m.ThreadID) {
 		return Message{}, nil, problem("invalid_argument", "sourceMessageId and a valid threadId are required")
 	}
@@ -54,6 +58,7 @@ func (r SubmitTriggerMessageRequest) prepare(source Source) (Message, []byte, er
 	}
 	message := Message{
 		Source:            source.Source,
+		routingPolicy:     m.RoutingPolicy,
 		AccountID:         source.AccountID,
 		SourceMessageID:   m.SourceMessageID,
 		ThreadID:          m.ThreadID,

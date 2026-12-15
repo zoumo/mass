@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/zoumo/mass/superagent/internal/corefixture"
+	"github.com/zoumo/mass/superagent/pkg/core"
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 
@@ -273,11 +275,11 @@ func githubCreateIssue(t *testing.T, f *triggertest.CoreFixture, message map[str
 	id := message["id"].(string)
 	ids := []string{id}
 	body := map[string]any{
-		"operationId": "route-" + id, "messageIds": ids, "rounds": map[string]int{id: 1}, "kind": "route", "reason": "Fixture routing",
+		"operationId": "route-" + id, "messageIds": ids, "requestEventIds": map[string]any{id: message["eventId"]}, "reason": "Fixture routing",
 		"targets": []map[string]any{{"create": map[string]string{"title": "Fixture Issue", "workspace": f.Dir}, "messageIds": ids}},
 	}
 	type decision struct{ Targets []struct{ IssueID string } }
-	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_messages", body)
+	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_trigger_messages", body)
 	require.Len(t, reply.Targets, 1)
 	require.NotEmpty(t, reply.Targets[0].IssueID)
 	return reply.Targets[0].IssueID
@@ -292,12 +294,12 @@ func githubRegisterFixturePR(t *testing.T, f *triggertest.CoreFixture, issueID, 
 		PullRequests []struct{ CanonicalURL, ThreadID, IssueID string }
 	}
 	before := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", struct{}{})
-	body := map[string]any{
-		"operationId":      "register-" + issueID + "-" + prURL,
-		"expectedRevision": before.Revision,
-		"pullRequests":     map[string][]string{"add": {prURL}},
-	}
-	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "update_issue", body)
+	create := corefixture.TicketInput(f.Dir, "review-"+prURL)
+	ticket := triggertest.CallRoleTool[core.WorkReceipt](t, f.Endpoint, token, "create_ticket", create).Ticket
+	body := corefixture.PRUpdate("register-"+prURL, ticket.Revision, prURL)
+	body["ticketId"] = ticket.ID
+	triggertest.CallRoleTool[core.WorkReceipt](t, f.Endpoint, token, "update_ticket", body)
+	issue := triggertest.CallRoleTool[issueView](t, f.Endpoint, token, "get_issue", map[string][]string{"include": {"pullRequests"}})
 	require.Equal(t, issueID, issue.ID)
 	require.Equal(t, before.Revision+1, issue.Revision)
 	require.Contains(t, issue.PullRequests, struct{ CanonicalURL, ThreadID, IssueID string }{prURL, prURL, issueID})

@@ -41,11 +41,12 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
  CREATE TRIGGER fail_ticket_write BEFORE UPDATE OF body ON tickets
  BEGIN SELECT RAISE(ABORT,'test Ticket write failure'); END;`)
 	for _, query := range []struct {
-		sql  string
-		args []any
+		sql    string
+		args   []any
+		lookup string
 	}{
-		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}},
-		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}},
+		{"SELECT body FROM issues WHERE id=?", []any{issue.OwnerID}, "(id=?)"},
+		{"SELECT id FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", []any{corefixture.FirstPR, issue.OwnerID}, "(thread_id=? AND issue_id=?)"},
 	} {
 		rows, err := db.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query.sql, query.args...)
 		require.NoError(t, err)
@@ -54,7 +55,7 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 		require.True(t, rows.Next())
 		require.NoError(t, rows.Scan(&first, &parent, &reserved, &detail))
 		require.Contains(t, detail, "USING INDEX sqlite_autoindex_")
-		require.Contains(t, detail, "(id=?)")
+		require.Contains(t, detail, query.lookup)
 		t.Log(detail)
 		require.NoError(t, rows.Close())
 	}
