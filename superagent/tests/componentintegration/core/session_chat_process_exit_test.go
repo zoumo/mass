@@ -55,7 +55,7 @@ func TestSessionChatResumesAfterCodexProcessExit(t *testing.T) {
 	process := f.Start()
 	router := corefixture.WaitBinding(t, process, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, process, f, corefixture.ConversationInput("exit-chat", "exit-chat"))
-	route := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("exit-chat", []string{message.MessageID}, f.Dir))
+	route := corefixture.Decide(t, process, corefixture.RoleToken(t, f, router), corefixture.NewRoute("exit-chat", f.Dir, message))
 	issue := corefixture.WaitBinding(t, process, "issue", route.Targets[0].IssueID, "ready")
 	require.Eventually(t, func() bool {
 		for _, event := range corefixture.WorkEvents(t, process, "routed_message") {

@@ -2,7 +2,7 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
+
 	"path/filepath"
 	"strings"
 	"sync"
@@ -359,10 +359,6 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.Equal(t, agent.PermissionPresetFullAccess, spec.Config.PermissionPreset)
 	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, spec.Tools)
 	require.Contains(t, spec.SystemPrompt, "deduplicate by event_id")
-	require.True(t, usesMarkdownRolePrompt(binding, spec.SystemPrompt))
-	require.False(t, usesMarkdownRolePrompt(binding, "unrecognized instructions\n"+spec.SystemPrompt))
-	spec.SystemPrompt = legacyBindingSystemPrompt(binding)
-	require.NoError(t, putJSON(t.Context(), tx, "UPDATE session_bindings SET spec=?2 WHERE id=?1", spec, binding.ID))
 	_, err = tx.ExecContext(t.Context(), "UPDATE internal_events SET created_at=? WHERE event_id=?", time.Now().Add(-time.Minute).Format(time.RFC3339Nano), receipt.EventID)
 	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
@@ -379,10 +375,12 @@ func TestRouterInitializationKeepsPersistedSessionSpec(t *testing.T) {
 	require.NoError(t, tx.Rollback())
 	batch, err := reopened.selectInternalBatch(t.Context(), binding)
 	require.NoError(t, err)
-	wire := fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"threadId":"saved-thread","routing":{"round":1,"state":"pending"},"messageContent":[{"messageId":%q,"blockCount":1}]}]}`, receipt.EventID, receipt.MessageID, receipt.MessageID)
-	require.Len(t, batch.input.Content, 2)
-	require.JSONEq(t, wire, batch.input.Content[0].Text.Text)
-	require.Equal(t, events.Text("saved message"), batch.input.Content[1])
+	require.Len(t, batch.input.Content, 1)
+	text := batch.input.Content[0].Text.Text
+	require.Contains(t, text, receipt.EventID)
+	require.Contains(t, text, receipt.MessageID)
+	require.Contains(t, text, "saved message")
+	require.Contains(t, text, "requestEventId")
 }
 
 func TestInternalBatchRejectsMissingBinding(t *testing.T) {

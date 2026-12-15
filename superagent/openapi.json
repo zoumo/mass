@@ -953,7 +953,7 @@
           "kind": {
             "type": "string"
           },
-          "session_binding_id": {
+          "ticket_id": {
             "type": "string"
           }
         },
@@ -2074,10 +2074,6 @@
           "returned": {
             "type": "boolean"
           },
-          "round": {
-            "format": "int64",
-            "type": "integer"
-          },
           "status": {
             "type": "string"
           }
@@ -2087,7 +2083,6 @@
           "messageId",
           "issueId",
           "action",
-          "round",
           "reason",
           "createdAt"
         ],
@@ -2273,19 +2268,18 @@
                 ],
                 "type": "string"
               },
-              "requestStatus": {
-                "description": "Internal Event delivery status for the pending round's route request, not the routing result.",
+              "requestEventId": {
                 "type": "string"
               },
-              "round": {
-                "type": "integer"
+              "requestStatus": {
+                "description": "Internal Event delivery status for the current route request.",
+                "type": "string"
               },
               "state": {
                 "type": "string"
               }
             },
             "required": [
-              "round",
               "state"
             ],
             "type": [
@@ -4639,6 +4633,12 @@
               "null"
             ]
           },
+          "routingPolicy": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
           "subscriptions": {
             "items": {
               "$ref": "#/components/schemas/Subscription"
@@ -4650,6 +4650,8 @@
           }
         },
         "required": [
+          "source",
+          "routingPolicy",
           "id",
           "createdAt",
           "lastMessageAt",
@@ -5221,6 +5223,13 @@
               "null"
             ]
           },
+          "routingPolicy": {
+            "enum": [
+              "direct",
+              "router"
+            ],
+            "type": "string"
+          },
           "sourceMessageId": {
             "type": "string"
           },
@@ -5518,25 +5527,27 @@
                 ],
                 "type": "string"
               },
-              "requestStatus": {
-                "description": "Internal Event delivery status for the pending round's route request, not the routing result.",
+              "requestEventId": {
                 "type": "string"
               },
-              "round": {
-                "type": "integer"
+              "requestStatus": {
+                "description": "Internal Event delivery status for the current route request.",
+                "type": "string"
               },
               "state": {
                 "type": "string"
               }
             },
             "required": [
-              "round",
               "state"
             ],
             "type": [
               "object",
               "null"
             ]
+          },
+          "routingPolicyConflict": {
+            "type": "string"
           },
           "scheduledTaskId": {
             "type": "string"

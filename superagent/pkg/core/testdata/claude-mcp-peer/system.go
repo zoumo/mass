@@ -130,7 +130,7 @@ type systemEvent struct {
 		TicketID     string `json:"ticket_id"`
 		GoalRevision int    `json:"goal_revision"`
 	}
-	Routing     struct{ Round int }
+	Routing     struct{ RequestEventID string }
 	Ticket      core.Ticket
 	Report      *core.Report
 	Truncated   bool
@@ -167,7 +167,7 @@ type systemQuotedReply struct {
 }
 
 func (s *systemScript) message(id string) messageView {
-	return toolResult[messageView](s.mcp, "get_message", map[string]string{"messageId": id})
+	return toolResult[messageView](s.mcp, "get_trigger_message", map[string]string{"messageId": id})
 }
 
 func (m messageView) text() string {
@@ -180,15 +180,15 @@ func (s *systemScript) handle(e systemEvent) string {
 	switch {
 	case role == "router" && e.Kind == "route_request":
 		message := e.ref("trigger_message")
-		expect(e.Routing.Round > 0, "route event %s lacks a routing round", e.ID)
+		expect(e.Routing.RequestEventID == e.ID, "route event %s has a mismatched request ID", e.ID)
 		ids := []string{message}
-		decision := toolResult[core.RouteDecision](s.mcp, "route_messages", map[string]any{
+		decision := toolResult[core.RouteDecision](s.mcp, "route_trigger_messages", map[string]any{
 			"operationId": e.ID, "triggerEventId": e.ID, "messageIds": ids,
-			"rounds": map[string]int{message: e.Routing.Round}, "kind": "route", "reason": "Assign the channel request",
+			"requestEventIds": map[string]string{message: e.ID}, "reason": "Assign the channel request",
 			"targets": []core.RouteTarget{{Create: &core.NewIssue{Title: "Channel request", Goal: s.message(message).text(), Workspace: s.cwd}, MessageIDs: ids}},
 		})
 		expect(len(decision.Targets) == 1 && decision.Targets[0].EventIDs[message] != "", "routing did not schedule Issue input")
-		return "route_messages"
+		return "route_trigger_messages"
 	case role == "issue" && e.Kind == "routed_message":
 		return s.onIssueMessage(e)
 	case role == "issue" && e.Kind == "report_submitted":
@@ -244,11 +244,11 @@ func (s *systemScript) onIssueMessage(e systemEvent) string {
 	msg := s.message(e.ref("trigger_message"))
 	if e.Markdown {
 		expect(e.Ticket.ID == "", "routed Message %s contains a Ticket snapshot", msg.ID)
-		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_message disagree about whether Message %s quotes a reply", msg.ID)
+		expect((e.QuotedReply == nil) == (msg.QuotedReply == nil), "event and get_trigger_message disagree about whether Message %s quotes a reply", msg.ID)
 		if msg.QuotedReply != nil {
 			expect(e.QuotedReply.OutboxID == msg.QuotedReply.OutboxID &&
 				e.QuotedReply.BlockerRef != nil && msg.QuotedReply.BlockerRef != nil && *e.QuotedReply.BlockerRef == *msg.QuotedReply.BlockerRef,
-				"event and get_message disagree about the quoted reply for Message %s", msg.ID)
+				"event and get_trigger_message disagree about the quoted reply for Message %s", msg.ID)
 		}
 	}
 	if msg.QuotedReply == nil {

@@ -86,7 +86,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	p := f.Start()
 	newInput := func(op, id string, blocks ...events.ContentBlock) core.SubmitTriggerMessageRequest {
 		return core.SubmitTriggerMessageRequest{OperationID: op, Message: core.TriggerMessage{
-			SourceMessageID: id, ThreadID: thread, Content: blocks,
+			RoutingPolicy: "direct", SourceMessageID: id, ThreadID: thread, Content: blocks,
 		}}
 	}
 	submit := func(source string, input core.SubmitTriggerMessageRequest) core.Receipt {
@@ -223,7 +223,7 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.NotContains(t, batchText, `"attachments":`)
 	require.NotContains(t, batchText, "replyTarget")
 	require.NotContains(t, batchText, `"checkReplyRequired":`)
-	routed := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("first-issue", []string{first.MessageID}, f.Dir))
+	routed := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("first-issue", f.Dir, first))
 	issueID := routed.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
@@ -236,35 +236,36 @@ func TestStructuredTriggerMessageProcess(t *testing.T) {
 	require.Len(t, issueEvent.Refs, 1)
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, first.MessageID), string(issueEvent.Refs[0]))
 	require.Contains(t, issueText, "\n## 消息 1\n\n"+firstBody)
-	ordinary := corefixture.RoleWork[core.Message](t, p, issueToken, "get_message", map[string]string{"messageId": first.MessageID})
+	ordinary := corefixture.RoleWork[core.Message](t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})
 	require.Equal(t, firstInput.Message.Content, ordinary.Content)
 	require.Empty(t, ordinary.TriggerMeta)
-	full := corefixture.RoleWork[core.Message](t, p, routerToken, "get_message", map[string]string{"messageId": large.MessageID})
+	full := corefixture.RoleWork[core.Message](t, p, routerToken, "get_trigger_message", map[string]string{"messageId": large.MessageID})
 	require.Equal(t, largeInput.Message.Content, full.Content)
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_message", issueToken, map[string]string{"messageId": large.MessageID})
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", issueToken, map[string]string{"messageId": large.MessageID})
 	errorCode(t, status, body, http.StatusNotFound, "not_found")
 
 	follow := submit("dws", newInput("follow", "after-subscription", events.Text("A follow-on request.")))
 	delivery := corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
 	require.Equal(t, issueID, delivery.Recipient.IssueID)
-	returned := corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
+	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: follow.EventID, Reason: "needs reassignment"})
 	returnedID := readReturnID(t, returned)
 	corefixture.WaitRouteStatus(t, p, returnedID, "sent")
 	returnedBatch := inputWithEvent(router.SessionID, returnedID)
 	require.Len(t, returnedBatch.Content, 1)
 	returnedText := returnedBatch.Content[0].Text.Text
 	returnedEvent := decodeInternalBatch(t, nativeSubmitCall{text: returnedText}, returnedID)[0]
-	require.Contains(t, returnedText, `"round":2`)
+	require.Contains(t, returnedText, returnedID)
 	require.Contains(t, returnedText, "\n## 消息 1\n\n> 来源 · dws\n>\n> A follow-on request.\n")
 	require.Len(t, returnedEvent.Refs, 2)
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, follow.MessageID), string(returnedEvent.Refs[0]))
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"internal_event","id":%q}`, follow.EventID), string(returnedEvent.Refs[1]))
-	secondRoute := corefixture.NewRoute("second-issue", []string{follow.MessageID}, f.Dir)
-	secondRoute.Rounds[follow.MessageID] = 2
+	secondRoute := corefixture.NewRoute("second-issue", f.Dir, follow)
+	secondRoute.RequestEventIDs[follow.MessageID] = returnedID
 	secondIssueID := corefixture.Decide(t, p, routerToken, secondRoute).Targets[0].IssueID
 	corefixture.WaitDelivered(t, p, follow.MessageID, "issue", secondIssueID)
 	multi := submit("antcode", newInput("multi", "multiple-subscriptions", events.Text("Multiple candidate Issues.")))
-	corefixture.WaitDelivered(t, p, multi.MessageID, "router", "")
-	require.Len(t, corefixture.RoutingEvents(t, p, multi.MessageID), 1)
+	corefixture.WaitDelivered(t, p, multi.MessageID, "issue", issueID)
+	corefixture.WaitDelivered(t, p, multi.MessageID, "issue", secondIssueID)
+	require.Len(t, corefixture.RoutingEvents(t, p, multi.MessageID), 2)
 	t.Log("Core preserved typed blocks on readback and delivered Markdown to Sessions across distinct Trigger sources")
 }

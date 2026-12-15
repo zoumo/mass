@@ -67,7 +67,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	token := corefixture.RoleToken(t, f, router)
 
 	shared := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("shared", "shared:thread/%项目"))
-	route := corefixture.NewRoute("first", []string{shared.MessageID}, f.Dir)
+	route := corefixture.NewRoute("first", f.Dir, shared)
 	route.Targets = append(route.Targets, core.RouteTarget{
 		Create: &core.NewIssue{Title: "Issue second", Workspace: f.Dir}, MessageIDs: []string{shared.MessageID},
 	})
@@ -75,7 +75,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	issueA, issueB := decision.Targets[0].IssueID, decision.Targets[1].IssueID
 
 	unique := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("unique", "unique"))
-	routeUnique := corefixture.NewRoute("unique", []string{unique.MessageID}, f.Dir)
+	routeUnique := corefixture.NewRoute("unique", f.Dir, unique)
 	routeUnique.Targets[0].Create, routeUnique.Targets[0].IssueID = nil, issueB
 	corefixture.Decide(t, p, token, routeUnique)
 
@@ -90,7 +90,7 @@ func TestObserverIssueConversationIngress(t *testing.T) {
 	// Promote the earlier Issue after the first page. Its older position
 	// remains available across continuation, and a fresh reader sees the move.
 	promote := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput("promote", "another"))
-	routePromote := corefixture.NewRoute("promote", []string{promote.MessageID}, f.Dir)
+	routePromote := corefixture.NewRoute("promote", f.Dir, promote)
 	routePromote.Targets[0].Create, routePromote.Targets[0].IssueID = nil, issueA
 	corefixture.Decide(t, p, token, routePromote)
 	older, end := conversationPage(t, p, url.Values{"limit": {"1"}, "cursor": {cursor}})
@@ -149,7 +149,7 @@ func TestObserverIssueConversationTicketDispatch(t *testing.T) {
 	createIssue := func(label string) (core.SessionBinding, core.Receipt) {
 		t.Helper()
 		message := corefixture.SubmitTriggerInput(t, p, f, corefixture.ConversationInput(label, label))
-		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, []string{message.MessageID}, f.Dir))
+		route := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(label, f.Dir, message))
 		return corefixture.WaitBinding(t, p, "issue", route.Targets[0].IssueID, "ready"), message
 	}
 	issue, ingress := createIssue("dispatch")

@@ -8,7 +8,6 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/scheduledtask"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/schema"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
@@ -40,12 +39,6 @@ func init() {
 	sessionbindingDescNextAttemptAt := sessionbindingFields[9].Descriptor()
 	// sessionbinding.DefaultNextAttemptAt holds the default value on creation for the next_attempt_at field.
 	sessionbinding.DefaultNextAttemptAt = sessionbindingDescNextAttemptAt.Default.(string)
-	threadFields := schema.Thread{}.Fields()
-	_ = threadFields
-	// threadDescSubscriptions is the schema descriptor for subscriptions field.
-	threadDescSubscriptions := threadFields[6].Descriptor()
-	// thread.DefaultSubscriptions holds the default value on creation for the subscriptions field.
-	thread.DefaultSubscriptions = threadDescSubscriptions.Default.(string)
 	ticketFields := schema.Ticket{}.Fields()
 	_ = ticketFields
 	// ticketDescNumber is the schema descriptor for number field.

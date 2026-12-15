@@ -208,8 +208,8 @@ func TestTraceAssociationsSingleEventParent(t *testing.T) {
 	route := struct {
 		core.RouteRequest
 		TriggerEventID string `json:"triggerEventId"`
-	}{corefixture.NewRoute("single-trace", []string{source.MessageID}, f.Dir), source.EventID}
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	}{corefixture.NewRoute("single-trace", f.Dir, source), source.EventID}
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	target := decision.Targets[0]
 	internalEvent := target.EventIDs[source.MessageID]
 	waitInternalEvent(t, f, internalEvent, "sent")

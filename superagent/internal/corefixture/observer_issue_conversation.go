@@ -33,7 +33,7 @@ func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture 
 	routerToken := RoleToken(t, f, WaitBinding(t, p, "router", "", "ready"))
 
 	routed := SubmitTriggerInput(t, p, f, ConversationInput("conversation-routed", "conversation"))
-	route := NewRoute("conversation-main", []string{routed.MessageID}, f.Dir)
+	route := NewRoute("conversation-main", f.Dir, routed)
 	route.Targets[0].Create.Title = "Conversation pipeline"
 	target := Decide(t, p, routerToken, route).Targets[0]
 	issue := WaitBinding(t, p, "issue", target.IssueID, "ready")
@@ -49,7 +49,7 @@ func SeedIssueConversation(t *testing.T, extraMessages int) conversationFixture 
 		SubmitTriggerInput(t, p, f, ConversationInput(fmt.Sprintf("conversation-extra-%02d", i), "conversation"))
 	}
 	other := SubmitTriggerInput(t, p, f, ConversationInput("conversation-other", "conversation-other"))
-	otherRoute := NewRoute("conversation-other", []string{other.MessageID}, f.Dir)
+	otherRoute := NewRoute("conversation-other", f.Dir, other)
 	otherRoute.Targets[0].Create.Title = "Other recent conversation"
 	otherIssueID := Decide(t, p, routerToken, otherRoute).Targets[0].IssueID
 	return conversationFixture{

@@ -404,6 +404,11 @@ func githubDiscussionQueued(t *testing.T, store githubStore, repo string) []map[
 		require.NoError(t, rows.Scan(&raw))
 		var submission coreclient.TriggerSubmission
 		require.NoError(t, json.Unmarshal(raw, &submission))
+		if strings.Contains(submission.Message.ThreadID, "/pull/") {
+			require.Equal(t, "direct", submission.Message.RoutingPolicy)
+		} else {
+			require.Equal(t, "router", submission.Message.RoutingPolicy)
+		}
 		var meta map[string]any
 		require.NoError(t, json.Unmarshal(submission.Message.Meta, &meta))
 		items = append(items, meta)

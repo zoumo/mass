@@ -29,8 +29,8 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, "router", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+review.EventID).Recipient.Kind)
 	original := readThread(t, p, review.ThreadID)
 	require.Equal(t, corefixture.FirstPR, original.ID)
-	r := corefixture.NewRoute("create-first-issue", []string{review.MessageID}, f.Dir)
-	decision := mcpWork[core.RouteRequest](t, router, "route_messages", r)
+	r := corefixture.NewRoute("create-first-issue", f.Dir, review)
+	decision := mcpWork[core.RouteRequest](t, router, "route_trigger_messages", r)
 	first := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	primary := startRoleMCP(t, f, first)
 	require.Contains(t, string(primary.call("tools/list", struct{}{})["result"]), "update_issue")
@@ -100,6 +100,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 
 	empty := readThread(t, p, corefixture.SecondPR)
 	require.Empty(t, empty.LastMessageAt)
+	require.Equal(t, "router", empty.RoutingPolicy)
 	require.Empty(t, corefixture.Page(t, p, "trigger-messages?threadId="+url.QueryEscape(corefixture.SecondPR)).Items)
 	merged := corefixture.PRMessage("merged", corefixture.SecondPR, "Pull request merged\n"+corefixture.SecondPR+"#pullrequestreview-987")
 	merged.Message.Meta = json.RawMessage(`{"state":"merged","changes":["merged"],"draft":false,"observationVersion":5}`)
@@ -109,7 +110,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, "core", direct.Sender.Kind)
 	require.Equal(t, "routed_message", direct.Kind)
 	require.Equal(t, first.OwnerID, direct.Recipient.IssueID)
-	delivered := mcpWork[core.Message](t, primary, "get_message", map[string]string{"messageId": accepted.MessageID})
+	delivered := mcpWork[core.Message](t, primary, "get_trigger_message", map[string]string{"messageId": accepted.MessageID})
 	require.Equal(t, merged.Message.Content, delivered.Content)
 	require.Empty(t, delivered.TriggerMeta)
 	sharedMessage := corefixture.AcceptPRMessage(t, p, f.Token, "antcode", merged)
@@ -118,6 +119,8 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, first.OwnerID, corefixture.WaitRouteStatus(t, p, sharedMessage.EventID, "sent").Recipient.IssueID)
 	after := readThread(t, p, corefixture.SecondPR)
 	require.Equal(t, empty.CreatedAt, after.CreatedAt)
+	require.Equal(t, "direct", after.RoutingPolicy)
+	require.Equal(t, "github", after.Source)
 	require.Equal(t, sharedMessage.AcceptedAt, after.LastMessageAt)
 	replay := accepted
 	replay.Duplicate = true
@@ -177,7 +180,7 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, first.OwnerID, corefixture.WaitRouteStatus(t, p, literal.EventID, "sent").Recipient.IssueID)
 
 	seed := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("independent-issue"))
-	d := mcpWork[core.RouteRequest](t, router, "route_messages", corefixture.NewRoute("create-second-issue", []string{seed.MessageID}, f.Dir))
+	d := mcpWork[core.RouteRequest](t, router, "route_trigger_messages", corefixture.NewRoute("create-second-issue", f.Dir, seed))
 	second := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	foreign := startRoleMCP(t, f, second)
 	foreignPR := corefixture.PRUpdate("foreign-ticket", linked.Ticket.Revision, corefixture.SecondPR)
@@ -193,22 +196,6 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 
 	multi := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("multi", corefixture.SecondPR, "Pull request closed"))
-	event := corefixture.WaitRouteStatus(t, p, multi.EventID, "sent")
-	require.Equal(t, "router", event.Recipient.Kind)
-	require.Empty(t, event.Recipient.IssueID)
-	submission := mcpWork[core.Page](t, foreign, "list_messages", map[string]any{"threadId": corefixture.SecondPR})
-	require.Empty(t, submission.Items)
-	mcpWork[core.RouteDecision](t, router, "route_messages", core.RouteRequest{
-		OperationID: "route-pr-status",
-		MessageIDs:  []string{multi.MessageID},
-		Rounds:      map[string]int{multi.MessageID: 1},
-		Kind:        "route",
-		Reason:      "Both Issues need the PR status",
-		Targets: []core.RouteTarget{
-			{IssueID: first.OwnerID, MessageIDs: []string{multi.MessageID}},
-			{IssueID: second.OwnerID, MessageIDs: []string{multi.MessageID}},
-		},
-	})
 	corefixture.WaitDelivered(t, p, multi.MessageID, "issue", first.OwnerID)
 	corefixture.WaitDelivered(t, p, multi.MessageID, "issue", second.OwnerID)
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)

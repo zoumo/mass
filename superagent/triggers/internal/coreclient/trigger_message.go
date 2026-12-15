@@ -7,6 +7,7 @@ import (
 )
 
 type TriggerMessage struct {
+	RoutingPolicy   string                `json:"routingPolicy,omitempty"`
 	SourceMessageID string                `json:"sourceMessageId"`
 	ThreadID        string                `json:"threadId"`
 	Content         []events.ContentBlock `json:"content"`

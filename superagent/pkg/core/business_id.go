@@ -9,7 +9,6 @@ import (
 	"errors"
 
 	coreent "github.com/zoumo/mass/superagent/pkg/core/internal/ent"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 )
 
@@ -53,17 +52,6 @@ func checkCreationReplay(id, savedDigest, digest string) (string, error) {
 		return "", problem("conflict", "operationId has different creation parameters")
 	}
 	return id, nil
-}
-
-func issueCreationReplay(ctx context.Context, issues *coreent.IssueClient, key, digest string) (string, error) {
-	row, err := issues.Query().Where(issue.CreationKeyEQ(key)).Select(issue.FieldBusinessID, issue.FieldCreationDigest).Only(ctx)
-	if coreent.IsNotFound(err) {
-		return "", nil
-	}
-	if err != nil {
-		return "", storageError()
-	}
-	return checkCreationReplay(row.BusinessID, row.CreationDigest, digest)
 }
 
 func ticketCreationReplay(ctx context.Context, tickets *coreent.TicketClient, key, digest string) (string, error) {

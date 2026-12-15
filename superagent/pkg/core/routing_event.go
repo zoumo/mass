@@ -22,9 +22,11 @@ const (
 	returnedEventID   = "json_extract(refs,'$[1].id')"
 )
 
-const routingRound = `(1
- + (SELECT count(*) FROM routing_events
- WHERE kind='route_request' AND message_id=trigger_messages.id AND returned_event_id IS NOT NULL))`
+const currentRequest = `CASE WHEN routing_state='pending' THEN (
+ SELECT event_id FROM routing_events WHERE kind='route_request' AND message_id=trigger_messages.id
+ ORDER BY seq DESC LIMIT 1) END`
+const agentRouting = `json_patch(json_object('state',routing_state),
+ json_object('requestEventId',` + currentRequest + `))`
 
 const routingState = "routing_state"
 
@@ -38,36 +40,53 @@ func ensureSubscription(ctx context.Context, tx *sql.Tx, sub Subscription) (stri
 		return "", storageError()
 	}
 	sub.ID = newID("sub")
-	// Check logical references before embedding them in the Thread.
-	if err := checkEventIdentity(ctx, tx, eventIdentity{Kind: "issue", IssueID: sub.IssueID}, true); err != nil {
-		return "", err
-	}
-	if err := putJSON(ctx, tx, `UPDATE threads SET subscriptions=json_insert(subscriptions,'$[#]',json(?2))
- WHERE id=?1`, sub, sub.ThreadID); err != nil {
+	if err := putJSON(ctx, tx, `INSERT INTO thread_subscriptions(id,thread_id,issue_id,created_at,body) VALUES(?,?,?,?,?)`, sub, sub.ID, sub.ThreadID, sub.IssueID, sub.CreatedAt); err != nil {
 		return "", err
 	}
 	return sub.ID, nil
 }
 
-func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, eventID, at string) error {
-	var count int
-	var issueID string
+func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, policy, at string) error {
+	var targets []string
+	reason := "thread subscription"
 	if m.scheduled != nil && m.scheduled.issueID != "" {
-		return routeAcceptedMessage(ctx, tx, m, m.scheduled.issueID, eventID, "scheduled task owner", at)
+		targets = []string{m.scheduled.issueID}
+		reason = "scheduled task owner"
+	} else if policy == "direct" {
+		query := "SELECT issue_id FROM thread_subscriptions WHERE thread_id=?"
+		if m.scheduled != nil {
+			query += ` AND EXISTS(SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status'='active')`
+		}
+		rows, err := tx.QueryContext(ctx, query+" ORDER BY seq", m.ThreadID)
+		if err != nil {
+			return storageError()
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return storageError()
+			}
+			targets = append(targets, id)
+		}
+		if rows.Err() != nil {
+			return storageError()
+		}
 	}
-	subscriptions := `SELECT count(*),coalesce(min(issue_id),'') FROM thread_subscriptions WHERE thread_id=?`
-	if m.scheduled != nil {
-		subscriptions += ` AND EXISTS (SELECT 1 FROM issues WHERE id=thread_subscriptions.issue_id AND body->>'$.status'='active')`
-	}
-	err := tx.QueryRowContext(ctx, subscriptions, m.ThreadID).Scan(&count, &issueID)
-	if err != nil {
-		return storageError()
-	}
-	if count == 1 {
-		return routeAcceptedMessage(ctx, tx, m, issueID, eventID, "single subscription", at)
+	if len(targets) > 0 {
+		eventID := m.EventID
+		for i, id := range targets {
+			if i > 0 {
+				eventID = newID("evt")
+			}
+			if _, err := recordRoutedMessage(ctx, tx, m.ID, m.ThreadID, id, eventID, reason, at, "core"); err != nil {
+				return err
+			}
+		}
+		return setRoutingState(ctx, tx, m.ID, "routed")
 	}
 	d := internalEvent{
-		ID: eventID, Kind: routeRequestKind,
+		ID: m.EventID, Kind: routeRequestKind,
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "router"},
 		Refs: []eventReference{{Kind: messageRefKind, ID: m.ID}},
 	}
@@ -75,13 +94,6 @@ func acceptRoute(ctx context.Context, tx *sql.Tx, m Message, eventID, at string)
 		return err
 	}
 	return setRoutingState(ctx, tx, m.ID, "pending")
-}
-
-func routeAcceptedMessage(ctx context.Context, tx *sql.Tx, m Message, issueID, eventID, reason, at string) error {
-	if _, err := recordRoutedMessage(ctx, tx, m.ID, m.ThreadID, issueID, eventID, reason, at, "core"); err != nil {
-		return err
-	}
-	return setRoutingState(ctx, tx, m.ID, "routed")
 }
 
 func setRoutingState(ctx context.Context, tx *sql.Tx, messageID, state string) error {
@@ -94,24 +106,7 @@ func setRoutingState(ctx context.Context, tx *sql.Tx, messageID, state string) e
 const activeRoute = `d.kind='routed_message' AND d.status<>'superseded'
  AND NOT EXISTS(SELECT 1 FROM internal_events WHERE kind='route_request' AND ` + returnedEventID + `=d.event_id)`
 
-func activeRouteID(ctx context.Context, tx *sql.Tx, messageID, issueID string) (string, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, `SELECT event_id FROM routing_events d WHERE message_id=? AND issue_id=? AND `+activeRoute,
-		messageID, issueID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", storageError()
-	}
-	return id, nil
-}
-
 func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, issueID, eventID, reason, at, sender string) (string, error) {
-	existing, err := activeRouteID(ctx, tx, messageID, issueID)
-	if err != nil || existing != "" {
-		return existing, err
-	}
 	body, err := json.Marshal(reason)
 	if err != nil {
 		return "", storageError()
@@ -128,18 +123,14 @@ func recordRoutedMessage(ctx context.Context, tx *sql.Tx, messageID, threadID, i
 	return eventID, err
 }
 
-type routeMessage struct {
-	threadID, state string
-}
-
-func (s *Store) Route(ctx context.Context, b SessionBinding, r RouteRequest) (_ json.RawMessage, retErr error) {
+func (s *Store) route(ctx context.Context, b SessionBinding, r RouteRequest, kind string) (_ json.RawMessage, retErr error) {
 	ctx, finish := s.telemetry.startOperation(ctx, "routing.decide", "router")
 	outcome := "routed"
 	defer func() { finish(operationOutcome(retErr, outcome)) }()
 	if b.Role != "router" {
 		return nil, problem("forbidden", "only Router can decide routing")
 	}
-	if err := validateRoute(r); err != nil {
+	if err := validateRoute(r, kind); err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -153,22 +144,40 @@ func (s *Store) Route(ctx context.Context, b SessionBinding, r RouteRequest) (_ 
 		return nil, err
 	}
 
-	messages := make(map[string]routeMessage, len(r.MessageIDs))
+	// Anchor the entire batch receipt on its first request. A retry must
+	// succeed even after a later decline, unsubscribe, or Router replacement.
+	key := creationKey("route", "router", r.OperationID)
+	decisionID := creationID(key, RouteDecision{Kind: kind, RouteRequest: r})
+	var saved []byte
+	err = tx.QueryRowContext(ctx, "SELECT route_result FROM internal_events WHERE route_key=?", key).Scan(&saved)
+	if err == nil {
+		var previous RouteDecision
+		if json.Unmarshal(saved, &previous) != nil {
+			return nil, storageError()
+		}
+		if previous.ID != decisionID {
+			return nil, problem("conflict", "operationId has different routing parameters")
+		}
+		outcome = "duplicate"
+		return saved, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, storageError()
+	}
+	messages := make(map[string]string, len(r.MessageIDs))
 	for _, id := range r.MessageIDs {
-		var m routeMessage
-		var round int
-		err := tx.QueryRowContext(ctx, `SELECT thread_id,coalesce(`+routingState+`,''),`+routingRound+`
- FROM trigger_messages WHERE id=?`, id).Scan(&m.threadID, &m.state, &round)
+		var thread, request string
+		err := tx.QueryRowContext(ctx, `SELECT thread_id,coalesce(`+currentRequest+`,'') FROM trigger_messages WHERE id=?`, id).Scan(&thread, &request)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, problem("not_found", "source Message not found")
 		}
 		if err != nil {
 			return nil, storageError()
 		}
-		if round != r.Rounds[id] || m.state == "" {
-			return nil, problem("conflict", "Message routing round is stale or unavailable")
+		if request != r.RequestEventIDs[id] {
+			return nil, problem("conflict", "routing request is stale or unavailable")
 		}
-		messages[id] = m
+		messages[id] = thread
 	}
 	if s.telemetry.tracesEnabled {
 		var links []trace.Link
@@ -178,8 +187,8 @@ func (s *Store) Route(ctx context.Context, b SessionBinding, r RouteRequest) (_ 
 		addTraceLinks(ctx, links)
 	}
 
-	result := RouteDecision{ID: creationID(creationKey("route", b.ID, r.OperationID), r), RouteRequest: r, CreatedAt: now()}
-	if r.Kind == "ignore" {
+	result := RouteDecision{ID: decisionID, Kind: kind, RouteRequest: r, CreatedAt: now()}
+	if kind == "ignore" {
 		outcome = "ignored"
 		for _, id := range r.MessageIDs {
 			if err := ignoreMessage(ctx, tx, id); err != nil {
@@ -188,7 +197,7 @@ func (s *Store) Route(ctx context.Context, b SessionBinding, r RouteRequest) (_ 
 		}
 	} else {
 		result.Targets = append([]RouteTarget(nil), r.Targets...)
-		if err := s.routeTargets(ctx, tx, b, &result, messages); err != nil {
+		if err := s.routeTargets(ctx, tx, &result, messages); err != nil {
 			return nil, err
 		}
 		for _, id := range r.MessageIDs {
@@ -197,55 +206,42 @@ func (s *Store) Route(ctx context.Context, b SessionBinding, r RouteRequest) (_ 
 			}
 		}
 	}
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, storageError()
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE internal_events SET route_key=?,route_result=? WHERE event_id=?", key, string(raw), r.RequestEventIDs[r.MessageIDs[0]]); err != nil {
+		return nil, storageError()
+	}
 	commitGate("route_before_commit")
 	if err := tx.Commit(); err != nil {
 		return nil, storageError()
 	}
 	commitGate("route_after_commit")
-	return json.Marshal(result)
+	return raw, nil
 }
 
-func (s *Store) routeTargets(ctx context.Context, tx *sql.Tx, b SessionBinding, result *RouteDecision, messages map[string]routeMessage) error {
-	decision := result.RouteRequest
-	decision.Targets = append([]RouteTarget(nil), result.Targets...)
+func (s *Store) routeTargets(ctx context.Context, tx *sql.Tx, result *RouteDecision, threads map[string]string) error {
 	for i := range result.Targets {
 		target := &result.Targets[i]
 		if target.Create != nil {
-			scope := b.ID + "/" + strconv.Itoa(i)
-			key := creationKey("issue", scope, result.OperationID)
-			digest := creationDigest(decision)
-			id, err := issueCreationReplay(ctx, entClientForTx(tx).Issue, key, digest)
+			key := creationKey("issue", strconv.Itoa(i), result.OperationID)
+			id, err := s.newIssue(ctx, tx, key, result.ID, *target.Create, result.CreatedAt)
 			if err != nil {
 				return err
-			}
-			if id == "" {
-				for _, messageID := range target.MessageIDs {
-					if messages[messageID].state != "pending" {
-						return problem("conflict", "Message routing already decided")
-					}
-				}
-				id, err = s.newIssue(ctx, tx, key, digest, *target.Create, result.CreatedAt)
-				if err != nil {
-					return err
-				}
 			}
 			target.IssueID = id
 		}
 		target.EventIDs = make(map[string]string, len(target.MessageIDs))
 		for _, id := range target.MessageIDs {
-			m := messages[id]
-			if m.state != "pending" {
-				eventID, err := activeRouteID(ctx, tx, id, target.IssueID)
-				if err != nil {
-					return err
-				}
-				if eventID == "" {
-					return problem("conflict", "Message routing already decided")
-				}
-				target.EventIDs[id] = eventID
-				continue
+			var received bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM issue_message_history WHERE message_id=? AND issue_id=?)`, id, target.IssueID).Scan(&received); err != nil {
+				return storageError()
 			}
-			eventID, err := recordRoutedMessage(ctx, tx, id, m.threadID, target.IssueID, newID("evt"), result.Reason, result.CreatedAt, "router")
+			if received {
+				return problem("conflict", "Issue already received or declined this Message")
+			}
+			eventID, err := recordRoutedMessage(ctx, tx, id, threads[id], target.IssueID, newID("evt"), result.Reason, result.CreatedAt, "router")
 			if err != nil {
 				return err
 			}
@@ -344,4 +340,50 @@ func (s *Store) DeclineMessage(ctx context.Context, b SessionBinding, r DeclineM
 	}
 	commitGate("return_after_commit")
 	return result, nil
+}
+
+func (s *Store) unsubscribeThread(ctx context.Context, b SessionBinding, operationID, threadID string) (json.RawMessage, error) {
+	if b.Role != "issue" {
+		return nil, problem("forbidden", "only an Issue may unsubscribe")
+	}
+	if strings.TrimSpace(operationID) == "" || !validTriggerThreadID(threadID) {
+		return nil, problem("invalid_argument", "operationId and threadId are required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, storageError()
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := checkBinding(ctx, tx, b); err != nil {
+		return nil, err
+	}
+	path := "$." + creationKey("unsubscribe", b.OwnerID, operationID)
+	var previous sql.NullString
+	if err := tx.QueryRowContext(ctx, "SELECT json_extract(unsubscribe_operations,?) FROM issues WHERE id=?", path, b.OwnerID).Scan(&previous); err != nil {
+		return nil, storageError()
+	}
+	if previous.Valid {
+		if previous.String != threadID {
+			return nil, problem("conflict", "operationId used for another Thread")
+		}
+	} else {
+		result, err := tx.ExecContext(ctx, "DELETE FROM thread_subscriptions WHERE thread_id=? AND issue_id=?", threadID, b.OwnerID)
+		if err != nil {
+			return nil, storageError()
+		}
+		if count, err := result.RowsAffected(); err != nil {
+			return nil, storageError()
+		} else if count == 0 {
+			return nil, problem("not_found", "subscription not found")
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE issues SET unsubscribe_operations=json_set(unsubscribe_operations,?,?) WHERE id=?", path, threadID, b.OwnerID); err != nil {
+			return nil, storageError()
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, storageError()
+		}
+	}
+	return json.Marshal(map[string]any{"threadId": threadID, "subscribed": false})
 }

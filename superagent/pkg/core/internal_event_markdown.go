@@ -73,7 +73,7 @@ func (batch *markdownInputBatch) appendEvent(view, minimal internalEvent) (added
 	}
 	enriched = batch.fits(candidate)
 	if !enriched {
-		minimal.replyInstruction, minimal.quotedReply = view.replyInstruction, view.quotedReply
+		minimal.checkReplyRequired, minimal.quotedReply = view.checkReplyRequired, view.quotedReply
 		minimal.threadID, minimal.routing = view.threadID, view.routing
 		minimal.truncated = minimal.truncated || view.report != nil
 		candidate, err = batch.renderEvent(minimal)
@@ -121,8 +121,8 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 		}
 		view.ticket = nil
 	}
-	contents, needsReplyCheck := view.messageContent, view.replyInstruction != ""
-	view.issue, view.replyInstruction, view.messageContent = nil, "", nil
+	contents := view.messageContent
+	view.issue = nil
 	if view.Kind == routedMessageKind {
 		view.ticket = nil
 	}
@@ -130,7 +130,7 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 	if err != nil {
 		return candidate, err
 	}
-	if needsReplyCheck {
+	if view.checkReplyRequired {
 		fields["checkReplyRequired"] = true
 	}
 	var body strings.Builder

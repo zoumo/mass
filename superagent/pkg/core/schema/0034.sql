@@ -1,7 +1,7 @@
 CREATE TABLE threads (
  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
  source TEXT NOT NULL, native_id TEXT NOT NULL, created_at TEXT NOT NULL,
- last_message_at TEXT NOT NULL, subscriptions TEXT NOT NULL DEFAULT '[]',
+ last_message_at TEXT NOT NULL, routing_policy TEXT CHECK(routing_policy IN ('direct','router')),
  UNIQUE(source,native_id)
 );
 CREATE TABLE trigger_messages (
@@ -25,6 +25,7 @@ CREATE TABLE issues (
  id TEXT GENERATED ALWAYS AS ('mass-i' || seq) STORED NOT NULL UNIQUE,
  created_at TEXT NOT NULL, body BLOB NOT NULL,
  creation_key TEXT NOT NULL UNIQUE, creation_digest TEXT NOT NULL,
+ unsubscribe_operations TEXT NOT NULL DEFAULT '{}',
  ticket_number INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE session_bindings (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, role TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL, created_at TEXT NOT NULL, token TEXT NOT NULL UNIQUE, spec BLOB NOT NULL, state TEXT NOT NULL, next_attempt_at TEXT NOT NULL DEFAULT '', body BLOB NOT NULL, UNIQUE(role,owner_id,generation));
@@ -70,6 +71,7 @@ CREATE TABLE internal_events (
  sender_kind TEXT NOT NULL, sender_id TEXT NOT NULL, receiver_kind TEXT NOT NULL, receiver_id TEXT NOT NULL,
  content TEXT CHECK (content IS NULL OR (CASE WHEN typeof(content)='text' AND json_valid(content)
  THEN json_type(content)='object' ELSE 0 END)),
+ route_key TEXT, route_result TEXT,
  internal_info TEXT, refs TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL,
  requires_delivery INTEGER NOT NULL CHECK(requires_delivery IN (0,1)),
  delivery_status TEXT CHECK(delivery_status IN ('pending','dispatching','sent','superseded')), sent_at TEXT, attempts TEXT NOT NULL DEFAULT '[]',
@@ -86,11 +88,13 @@ CREATE INDEX internal_events_route_message ON internal_events(json_extract(refs,
 CREATE UNIQUE INDEX internal_events_return ON internal_events(json_extract(refs,'$[1].id'))
  WHERE kind='route_request' AND json_extract(refs,'$[1].id') IS NOT NULL;
 
-CREATE VIEW thread_subscriptions AS
- SELECT t.seq, t.id AS thread_id, json_extract(sub.value,'$.id') AS id,
- json_extract(sub.value,'$.issueId') AS issue_id,
- json_extract(sub.value,'$.createdAt') AS created_at, sub.value AS body
- FROM threads t,json_each(t.subscriptions) sub;
+CREATE UNIQUE INDEX internal_events_route_key ON internal_events(route_key) WHERE route_key IS NOT NULL;
+CREATE TABLE thread_subscriptions (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
+ thread_id TEXT NOT NULL REFERENCES threads(id), issue_id TEXT NOT NULL REFERENCES issues(id),
+ created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(thread_id,issue_id)
+);
+CREATE INDEX subscriptions_issue ON thread_subscriptions(issue_id,thread_id);
 
 CREATE VIEW routing_events AS
  SELECT seq, event_id, kind, created_at, delivery_status AS status, sent_at, sender_kind, sender_id, receiver_kind, receiver_id,

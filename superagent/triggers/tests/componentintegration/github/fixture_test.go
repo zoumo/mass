@@ -273,11 +273,11 @@ func githubCreateIssue(t *testing.T, f *triggertest.CoreFixture, message map[str
 	id := message["id"].(string)
 	ids := []string{id}
 	body := map[string]any{
-		"operationId": "route-" + id, "messageIds": ids, "rounds": map[string]int{id: 1}, "kind": "route", "reason": "Fixture routing",
+		"operationId": "route-" + id, "messageIds": ids, "requestEventIds": map[string]any{id: message["eventId"]}, "reason": "Fixture routing",
 		"targets": []map[string]any{{"create": map[string]string{"title": "Fixture Issue", "workspace": f.Dir}, "messageIds": ids}},
 	}
 	type decision struct{ Targets []struct{ IssueID string } }
-	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_messages", body)
+	reply := triggertest.CallRoleTool[decision](t, f.Endpoint, f.RoleToken, "route_trigger_messages", body)
 	require.Len(t, reply.Targets, 1)
 	require.NotEmpty(t, reply.Targets[0].IssueID)
 	return reply.Targets[0].IssueID

@@ -15,7 +15,6 @@ import (
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/issue"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/predicate"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/sessionbinding"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/thread"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/ticket"
 	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/triggermessage"
 )
@@ -50,30 +49,6 @@ func decodeEntityJSON[T any](body []byte, err error) (T, error) {
 		return value, storageError()
 	}
 	return value, nil
-}
-
-func readThreadRecord(ctx context.Context, tx *sql.Tx, id string) (json.RawMessage, error) {
-	row, err := entClientForTx(tx).Thread.Query().Where(thread.BusinessIDEQ(id)).Only(ctx)
-	if coreent.IsNotFound(err) {
-		return nil, problem("not_found", "resource not found in current scope")
-	}
-	if err != nil {
-		return nil, storageError()
-	}
-	var lastMessageAt *string
-	if row.LastMessageAt != "" {
-		lastMessageAt = &row.LastMessageAt
-	}
-	raw, err := json.Marshal(struct {
-		ID            string          `json:"id"`
-		CreatedAt     string          `json:"createdAt"`
-		LastMessageAt *string         `json:"lastMessageAt"`
-		Subscriptions json.RawMessage `json:"subscriptions"`
-	}{row.BusinessID, row.CreatedAt, lastMessageAt, json.RawMessage(row.Subscriptions)})
-	if err != nil {
-		return nil, storageError()
-	}
-	return raw, nil
 }
 
 func readIssue(ctx context.Context, tx *sql.Tx, id string) (Issue, error) {

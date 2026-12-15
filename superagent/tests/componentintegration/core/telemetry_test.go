@@ -207,7 +207,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	incoming := corefixture.TriggerInput("http-mcp")
 	incoming.Message.Content[0].Text.Text = "Original input with protected source text " + f.Token
 	message := corefixture.SubmitTriggerInput(t, p, f, incoming)
-	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("http-mcp", []string{message.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, routerToken, corefixture.NewRoute("http-mcp", f.Dir, message))
 	issueID := decision.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", issueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
@@ -241,15 +241,15 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		tools       []string
 	}{
 		{routerToken, "router", []string{
-			"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "list_issues", "route_messages",
+			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "send_reply", "list_issues", "route_trigger_messages", "ignore_trigger_messages",
 		}},
 		{issueToken, "issue", []string{
-			"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "get_issue", "update_issue",
-			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "decline_message",
+			"get_internal_event", "list_internal_events", "get_trigger_message", "list_trigger_messages", "send_reply", "get_issue", "update_issue",
+			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "unsubscribe_thread", "decline_trigger_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},
 		{ticketToken, "ticket", []string{
-			"get_internal_event", "list_internal_events", "get_ticket", "get_message", "update_ticket", "submit_report",
+			"get_internal_event", "list_internal_events", "get_ticket", "get_trigger_message", "update_ticket", "submit_report",
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)
@@ -279,7 +279,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			names = append(names, tool.Name)
 			require.NotEmpty(t, tool.Description, tool.Name)
 			require.Contains(t, string(tool.InputSchema), `"type":"object"`, tool.Name)
-			if tool.Name == "route_messages" {
+			if tool.Name == "route_trigger_messages" {
 				var schema struct {
 					Properties map[string]map[string]json.RawMessage `json:"properties"`
 				}
@@ -345,7 +345,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	require.Contains(t, result.Content[0].Text, issueID)
 
 	status, body = call(issueToken, "tools/call", "redaction", map[string]any{
-		"name": "get_message", "arguments": map[string]string{"messageId": message.MessageID},
+		"name": "get_trigger_message", "arguments": map[string]string{"messageId": message.MessageID},
 	})
 	require.Equal(t, http.StatusOK, status)
 	response = corefixture.DecodeMCPResponse(t, body, `"redaction"`)
@@ -366,7 +366,7 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	response = corefixture.DecodeMCPResponse(t, body, "3")
 	require.Nil(t, response.Error)
 	require.Contains(t, string(response.Result), work.Ticket.ID)
-	status, body = call(issueToken, "tools/call", 4, map[string]string{"name": "route_messages"})
+	status, body = call(issueToken, "tools/call", 4, map[string]string{"name": "route_trigger_messages"})
 	require.Equal(t, http.StatusOK, status)
 	response = corefixture.DecodeMCPResponse(t, body, "4")
 	require.NotNil(t, response.Error)
@@ -398,14 +398,14 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 	require.JSONEq(t, string(failure.StructuredContent), failureContent.Content[0].Text)
 
 	wanted := map[[3]string]uint64{
-		{"router", "route_messages", "ok"}:         1,
-		{"issue", "create_ticket", "ok"}:           2,
-		{"issue", "get_message", "ok"}:             1,
-		{"issue", "get_issue", "ok"}:               1,
-		{"ticket", "get_ticket", "ok"}:             1,
-		{"issue", "route_messages", "forbidden"}:   1,
-		{"issue", "_unknown", "forbidden"}:         1,
-		{"issue", "get_issue", "invalid_argument"}: 1,
+		{"router", "route_trigger_messages", "ok"}:       1,
+		{"issue", "create_ticket", "ok"}:                 2,
+		{"issue", "get_trigger_message", "ok"}:           1,
+		{"issue", "get_issue", "ok"}:                     1,
+		{"ticket", "get_ticket", "ok"}:                   1,
+		{"issue", "route_trigger_messages", "forbidden"}: 1,
+		{"issue", "_unknown", "forbidden"}:               1,
+		{"issue", "get_issue", "invalid_argument"}:       1,
 	}
 	key := func(attrs attribute.Set) [3]string {
 		role, _ := attrs.Value("superagent.role")
@@ -486,7 +486,7 @@ func TestMCPMutationTelemetryByAuthenticatedCaller(t *testing.T) {
 	p := &corefixture.Process{Endpoint: server.Endpoint()}
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	message := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("usage-by-caller"))
-	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("usage-route", []string{message.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("usage-route", f.Dir, message))
 	issueID := decision.Targets[0].IssueID
 	issueToken := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "issue", issueID, "ready"))
 	issueEvent := corefixture.WaitDelivered(t, p, message.MessageID, "issue", issueID)

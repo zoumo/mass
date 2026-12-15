@@ -141,7 +141,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	updates := corefixture.WorkEvents(t, p, "ticket_session_update")
 	require.Len(t, updates, 1)
 	update := corefixture.WaitWorkEvent(t, p, updates[0].ID, "sent")
-	require.Equal(t, ticket.ID, update.Recipient.SessionBindingID)
+	require.Equal(t, ticket.TicketID, update.Recipient.TicketID)
 	corefixture.WaitWorkEvent(t, p, ready.EventID, "sent")
 	require.Len(t, corefixture.Page(t, p, "session-bindings?ticketId="+blocked.ID).Items, 1)
 	corefixture.WaitBinding(t, p, "ticket", ticket.ID, "revoked")
@@ -164,7 +164,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		eventID, step string
 		binding       core.SessionBinding
 	}{
-		{first.EventID, "route_messages", router},
+		{first.EventID, "route_trigger_messages", router},
 		{issueInput, "create_ticket", issue},
 		{ticket.StartEventID, "submit_blocked_report", ticket},
 		{blockedReport.EventID, "ask_channel", issue},

@@ -16,17 +16,11 @@ import (
 	"github.com/zoumo/mass/massd/pkg/runtime"
 )
 
-type inputBatch struct {
-	Events []json.RawMessage `json:"events"`
-}
-
 const inlineMessageBytes = 2 * 1024
 
-const routerDWSReplyRule = "If a reply is due, route it to one Issue that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with kind=ignore. Reuse operationId and arguments on retry."
+const routerDWSReplyRule = "If a reply is due, route it to one Issue that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with ignore_trigger_messages. Reuse operationId and arguments on retry."
 
 const issueDWSReplyRule = "If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
-
-const dwsReplyInstructionPrefix = "Check get_message for replyRequired on this DWS Message. "
 
 type internalEventBatch struct {
 	boundTicketRevision int
@@ -110,21 +104,11 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	if len(queue) == 0 {
 		return batch, tx.Commit()
 	}
-	spec, err := readBindingSpec(ctx, tx, b.ID)
-	if err != nil {
-		return batch, err
-	}
-	var markdown *markdownInputBatch
-	if usesMarkdownRolePrompt(b, spec.SystemPrompt) {
-		markdown = newMarkdownInputBatch(b)
-	}
+	markdown := newMarkdownInputBatch(b)
 	var deadline time.Time
 	var boundIssue *Issue
 	var boundTicket *Ticket
 	batch.method = "inject"
-	var envelope inputBatch
-	var blocks []events.ContentBlock
-	batchSize := len(`{"events":[]}`)
 	at, full := time.Now(), false
 	for _, q := range queue {
 		view := q.item
@@ -149,18 +133,20 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			break
 		}
 		raw, err := q.item.MarshalAgentPromptJSON()
+		if err != nil {
+			return batch, err
+		}
 		minimal := q.item
-		if err == nil && len(raw) > previewBytes {
+		if len(raw) > previewBytes {
 			view.truncated = true
 			minimal.truncated = true
 			view.ticket, view.report = nil, nil
-			raw, err = view.MarshalAgentPromptJSON()
 		}
 		inlineIssue := b.Role == "issue" && view.Kind == routedMessageKind
 		inlineRouter := b.Role == "router" && view.Kind == routeRequestKind
-		maxViewBytes := min(previewBytes, batchBytes-batchSize-1)
+
 		ticketContext := false
-		if err == nil && !view.truncated && inlineIssue {
+		if !view.truncated && inlineIssue {
 			if boundIssue == nil {
 				issue, err := readIssue(ctx, tx, b.OwnerID)
 				if err != nil {
@@ -170,10 +156,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			}
 			view.issue = boundIssue
 		}
-		if err == nil && !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
+		if !view.truncated && view.Content == nil && len(view.Refs) != 0 &&
 			view.Refs[0].Kind == messageRefKind && (inlineIssue || inlineRouter) {
 			err = view.loadStructuredTriggerMessage(ctx, tx, b)
-		} else if err == nil && !view.truncated && b.Role == "ticket" &&
+		} else if !view.truncated && b.Role == "ticket" &&
 			(view.Kind == ticketSessionStarted || view.Kind == ticketSessionUpdateKind || view.Kind == contextSupplement) {
 			if boundTicket == nil {
 				ticket, _, readErr := currentBoundTicket(ctx, tx, b)
@@ -182,19 +168,13 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 				}
 				boundTicket = &ticket
 			}
-			err = view.loadInlineTicketContext(ctx, tx, boundTicket, maxViewBytes, markdown)
+			err = view.loadInlineTicketContext(ctx, tx, boundTicket, markdown)
 			ticketContext = view.ticket != nil || len(view.messageContent) != 0
 		}
 		if err != nil {
 			return batch, err
 		}
-		var added, enriched bool
-		if markdown != nil {
-			added, enriched, err = markdown.appendEvent(view, minimal)
-			batchSize = markdown.size
-		} else {
-			added, enriched, err = appendLegacyEvent(&envelope, &blocks, &batchSize, maxViewBytes, view, q.item, raw)
-		}
+		added, enriched, err := markdown.appendEvent(view, minimal)
 		if err != nil {
 			return batch, err
 		}
@@ -218,17 +198,11 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	}
 	if len(batch.items) == 0 || !full && len(batch.items) < batchLimit && at.Before(deadline) {
 		batch = internalEventBatch{}
-	} else if markdown != nil {
+	} else {
 		batch.input, err = markdown.input()
 		if err != nil {
 			return batch, err
 		}
-	} else {
-		header, err := json.Marshal(envelope)
-		if err != nil {
-			return batch, err
-		}
-		batch.input = runtime.Input{Content: append([]events.ContentBlock{events.Text(string(header))}, blocks...)}
 	}
 	if s.telemetry.tracesEnabled {
 		for _, item := range batch.items {
@@ -238,56 +212,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 	return batch, tx.Commit()
 }
 
-func appendLegacyEvent(envelope *inputBatch, blocks *[]events.ContentBlock, batchSize *int, maxViewBytes int, view, item internalEvent, raw json.RawMessage) (added, enriched bool, err error) {
-	var contents []eventMessageContent
-	var contentSize int
-	if err == nil && view.replyInstruction != "" {
-		// Keep the reply policy even when the Message and its other context do not fit.
-		minimal := item
-		minimal.replyInstruction = view.replyInstruction
-		raw, err = minimal.MarshalAgentPromptJSON()
-	}
-	if err == nil && (view.Content != item.Content || view.issue != nil || view.ticket != nil || len(view.routing) != 0 || len(view.quotedReply) != 0 || len(view.messageContent) != 0) {
-		var preview json.RawMessage
-		preview, err = view.MarshalAgentPromptJSON()
-		for _, content := range view.messageContent {
-			contentSize += content.size
-		}
-		if err == nil && contentSize != 0 && len(preview)+contentSize > maxViewBytes {
-			view.messageContent, contentSize = nil, 0
-			preview, err = view.MarshalAgentPromptJSON()
-		}
-		if err == nil && len(preview)+contentSize <= maxViewBytes {
-			raw, enriched = preview, true
-			contents = view.messageContent
-		} else {
-			if err == nil && view.report != nil {
-				minimal := item
-				minimal.truncated = true
-				raw, err = minimal.MarshalAgentPromptJSON()
-			}
-			contentSize = 0
-		}
-	}
-	if err != nil {
-		return false, false, err
-	}
-	eventSize := len(raw) + contentSize
-	if len(envelope.Events) != 0 {
-		eventSize++ // Comma between event objects.
-	}
-	if *batchSize+eventSize > batchBytes {
-		return false, false, nil
-	}
-	*batchSize += eventSize
-	envelope.Events = append(envelope.Events, raw)
-	for _, content := range contents {
-		*blocks = append(*blocks, content.Blocks...)
-	}
-	return true, enriched, nil
-}
-
-// loadStructuredTriggerMessage uses the same role scope as get_message. It
+// loadStructuredTriggerMessage uses the same role scope as get_trigger_message. It
 // loads complete block groups that fit and leaves larger Messages as references.
 func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sql.Tx, b SessionBinding) error {
 	scope, args, err := scopeSQL("messages", &b)
@@ -302,7 +227,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 	var replyableDWS bool
 	targets := []any{&content, &source, &d.threadID, &replyableDWS}
 	if b.Role == "router" {
-		columns += ",json_object('round'," + routingRound + ",'state'," + routingState + ")"
+		columns += "," + agentRouting
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
 	} else {
@@ -322,29 +247,22 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	d.routing = routing
-	if replyableDWS {
-		d.replyInstruction = dwsReplyInstructionPrefix + issueDWSReplyRule
-		if b.Role == "router" {
-			d.replyInstruction = dwsReplyInstructionPrefix + routerDWSReplyRule
-		}
-	}
+	d.checkReplyRequired = replyableDWS
 	if len(quote) != 0 {
 		if _, err := d.attachQuotedReply(ctx, tx, b, quote); err != nil {
 			return err
 		}
 	}
 	if len(content) != 0 {
-		if err := d.attachMessageContent(id, content); err != nil {
+		if err := d.attachMessageContent(source, content); err != nil {
 			return err
 		}
-		for index := range d.messageContent {
-			d.messageContent[index].Source = source
-		}
+
 	}
 	return nil
 }
 
-func (d *internalEvent) attachMessageContent(id string, raw json.RawMessage) error {
+func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage) error {
 	if len(raw) == 0 || len(raw) > inlineMessageBytes {
 		return nil
 	}
@@ -353,14 +271,10 @@ func (d *internalEvent) attachMessageContent(id string, raw json.RawMessage) err
 		return err
 	}
 	if len(blocks) != 0 {
-		// Replacing the array brackets with a leading comma gives its size in Input.Content.
-		d.messageContent = append(d.messageContent, eventMessageContent{ID: id, Blocks: blocks, size: len(raw) - 1})
+
+		d.messageContent = append(d.messageContent, eventMessageContent{Source: source, Blocks: blocks})
 	}
 	return nil
-}
-
-func (c eventMessageContent) reference() messageContentReference {
-	return messageContentReference{MessageID: c.ID, BlockCount: len(c.Blocks)}
 }
 
 func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b SessionBinding, raw []byte) (bool, error) {
@@ -413,7 +327,7 @@ func (d *internalEvent) resolveReport(ctx context.Context, tx *sql.Tx, b Session
 	return true, nil
 }
 
-func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, maxBytes int, markdown *markdownInputBatch) error {
+func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx, ticket *Ticket, markdown *markdownInputBatch) error {
 	if d.Kind != contextSupplement {
 		// A durable startup still reaches the Ticket Session after a new blocker.
 		// Without an inline Ticket the Ticket Session must read the current state.
@@ -422,23 +336,11 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 		}
 		d.ticket = ticket
 	}
-	var remaining, renderedSize int
-	if markdown != nil {
-		candidate, err := markdown.renderEvent(*d)
-		if err != nil || !markdown.fits(candidate) {
-			return err
-		}
-		renderedSize = candidate.size
-	} else {
-		raw, err := d.MarshalAgentPromptJSON()
-		if err != nil {
-			return err
-		}
-		remaining = maxBytes - len(raw)
-		if remaining <= 0 {
-			return nil
-		}
+	candidate, err := markdown.renderEvent(*d)
+	if err != nil || !markdown.fits(candidate) {
+		return err
 	}
+	renderedSize := candidate.size
 	materials := make(map[string]int, len(ticket.Materials))
 	ids := make([]string, 0, len(ticket.Materials))
 	for index, material := range ticket.Materials {
@@ -484,38 +386,22 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 			return err
 		}
 		before := len(d.messageContent)
-		if err := d.attachMessageContent(id, blocks); err != nil {
+		if err := d.attachMessageContent(source, blocks); err != nil {
 			return err
 		}
 		if len(d.messageContent) == before {
 			continue
 		}
 		content := &d.messageContent[before]
-		if markdown != nil {
-			content.MaterialIndex, content.Source = materials[id], source
-			candidate, err := markdown.renderEvent(*d)
-			if err != nil {
-				return err
-			}
-			if markdown.fits(candidate) && candidate.size > renderedSize {
-				renderedSize = candidate.size
-			} else {
-				d.messageContent = d.messageContent[:before]
-			}
-			continue
-		}
-		ref, err := json.Marshal(content.reference())
+		content.MaterialIndex = materials[id]
+		candidate, err := markdown.renderEvent(*d)
 		if err != nil {
 			return err
 		}
-		required := content.size + len(ref) + 1
-		if before == 0 {
-			required += len(`,"messageContent":[]`) - 1
-		}
-		if required > remaining {
-			d.messageContent = d.messageContent[:before]
+		if markdown.fits(candidate) && candidate.size > renderedSize {
+			renderedSize = candidate.size
 		} else {
-			remaining -= required
+			d.messageContent = d.messageContent[:before]
 		}
 	}
 	return rows.Err()

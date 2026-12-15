@@ -21,8 +21,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldLastMessageAt holds the string denoting the last_message_at field in the database.
 	FieldLastMessageAt = "last_message_at"
-	// FieldSubscriptions holds the string denoting the subscriptions field in the database.
-	FieldSubscriptions = "subscriptions"
+	// FieldRoutingPolicy holds the string denoting the routing_policy field in the database.
+	FieldRoutingPolicy = "routing_policy"
 	// Table holds the table name of the thread in the database.
 	Table = "threads"
 )
@@ -35,7 +35,7 @@ var Columns = []string{
 	FieldNativeID,
 	FieldCreatedAt,
 	FieldLastMessageAt,
-	FieldSubscriptions,
+	FieldRoutingPolicy,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -47,11 +47,6 @@ func ValidColumn(column string) bool {
 	}
 	return false
 }
-
-var (
-	// DefaultSubscriptions holds the default value on creation for the "subscriptions" field.
-	DefaultSubscriptions string
-)
 
 // OrderOption defines the ordering options for the Thread queries.
 type OrderOption func(*sql.Selector)
@@ -86,7 +81,7 @@ func ByLastMessageAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastMessageAt, opts...).ToFunc()
 }
 
-// BySubscriptions orders the results by the subscriptions field.
-func BySubscriptions(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldSubscriptions, opts...).ToFunc()
+// ByRoutingPolicy orders the results by the routing_policy field.
+func ByRoutingPolicy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRoutingPolicy, opts...).ToFunc()
 }

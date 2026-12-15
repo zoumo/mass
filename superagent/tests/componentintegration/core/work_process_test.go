@@ -134,9 +134,9 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	// The Router only prepares the Issue. Finish its turn while the fixture owns it.
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
-	route := corefixture.NewRoute(name, []string{source.MessageID}, f.Dir)
+	route := corefixture.NewRoute(name, f.Dir, source)
 	route.Targets[0].Create.Goal = "Complete " + name
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", route)
 	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
 	require.Equal(t, route.Targets[0].Create.Goal, summary.Goal)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
@@ -321,15 +321,15 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	observed := waitTicketObservation(t, p, &x, "observing")
 	require.Equal(t, ticketBinding.SessionID, observed.WorkObservation.SessionID)
 	require.Equal(t, "turn-"+ticketBinding.SessionID, observed.WorkObservation.WorkID)
-	material := mcpWork[core.Message](t, ticket, "get_message", map[string]string{"messageId": source.MessageID})
+	material := mcpWork[core.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": source.MessageID})
 	require.Equal(t, source.MessageID, material.ID)
 	require.Equal(t, corefixture.FixtureThreadID("work-main"), material.ThreadID)
 	require.Equal(t, corefixture.TriggerInput("work-main").Message.Content, material.Content)
 	require.Empty(t, material.TriggerMeta)
-	longMaterial := mcpWork[core.Message](t, ticket, "get_message", map[string]string{"messageId": longReceipt.MessageID})
+	longMaterial := mcpWork[core.Message](t, ticket, "get_trigger_message", map[string]string{"messageId": longReceipt.MessageID})
 	require.Equal(t, longReceipt.MessageID, longMaterial.ID)
 	require.Equal(t, long.Message.Content, longMaterial.Content)
-	mcpWorkError(t, ticket, "get_message", "not_found", map[string]string{"messageId": other.MessageID})
+	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": other.MessageID})
 	mcpWorkError(t, ticket, "get_ticket", "invalid_argument", map[string]string{"sessionBindingId": x.ID})
 	mcpWorkError(t, ticket, "get_report", "forbidden", struct{}{})
 	mcpWorkError(t, ticket, "submit_report", "invalid_argument", map[string]string{"operationId": "forged", "kind": "ready", "summary": "unsafe", "issueId": otherBinding.OwnerID})
@@ -423,7 +423,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Equal(t, "revoked", done.SessionBinding.State)
 	require.Equal(t, "requested", done.SessionBinding.Stop.Status)
 	mcpWorkError(t, ticket, "get_ticket", "stale_binding", struct{}{})
-	mcpWorkError(t, ticket, "get_message", "stale_binding", map[string]string{"messageId": source.MessageID})
+	mcpWorkError(t, ticket, "get_trigger_message", "stale_binding", map[string]string{"messageId": source.MessageID})
 	mcpWorkError(t, ticket, "get_internal_event", "stale_binding", map[string]string{"event_id": x.StartEventID})
 	var stopped core.SessionBinding
 	require.Eventually(t, func() bool {
@@ -535,7 +535,7 @@ func workBoundaryIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proc
 	t.Helper()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("work-boundary"))
-	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("work-boundary", []string{m.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), corefixture.NewRoute("work-boundary", f.Dir, m))
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
 	return issue, corefixture.RoleToken(t, f, issue)

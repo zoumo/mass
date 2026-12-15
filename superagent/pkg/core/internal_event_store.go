@@ -40,11 +40,9 @@ type eventReference struct {
 }
 
 type eventMessageContent struct {
-	ID            string
 	Source        string
 	Blocks        []events.ContentBlock
 	MaterialIndex int
-	size          int
 }
 
 type internalEvent struct {
@@ -67,12 +65,7 @@ type internalEvent struct {
 	report               *Report
 	reportTicketRevision int
 	messageContent       []eventMessageContent
-	replyInstruction     string
-}
-
-type messageContentReference struct {
-	MessageID  string `json:"messageId"`
-	BlockCount int    `json:"blockCount"`
+	checkReplyRequired   bool
 }
 
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
@@ -98,22 +91,12 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 		event["truncated"] = true
 		return event, nil
 	}
-	if d.replyInstruction != "" {
-		event["replyInstruction"] = d.replyInstruction
-	}
 	if d.Content != nil {
 		event["content"] = d.Content
 	}
 	if d.Kind == routeRequestKind && len(d.routing) != 0 {
 		event["threadId"] = d.threadID
 		event["routing"] = d.routing
-	}
-	if len(d.messageContent) != 0 {
-		list := make([]messageContentReference, 0, len(d.messageContent))
-		for _, content := range d.messageContent {
-			list = append(list, content.reference())
-		}
-		event["messageContent"] = list
 	}
 	if len(d.quotedReply) != 0 {
 		event["quotedReply"] = d.quotedReply

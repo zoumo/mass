@@ -68,7 +68,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 	token := corefixture.RoleToken(t, f, router)
 	first := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("route-first"))
 	corefixture.WaitDelivered(t, p, first.MessageID, "router", "")
-	r := corefixture.NewRoute("one", []string{first.MessageID}, f.Dir)
+	r := corefixture.NewRoute("one", f.Dir, first)
 	decision := corefixture.Decide(t, p, token, r)
 	issueID := decision.Targets[0].IssueID
 	require.Equal(t, decision.ID, corefixture.Decide(t, p, token, r).ID)
@@ -83,13 +83,13 @@ func TestRoutingPublicProcess(t *testing.T) {
 	require.Contains(t, text, first.MessageID)
 	require.Contains(t, text, `"kind":"routed_message"`)
 	require.Contains(t, text, `"event_id":"evt_`)
-	require.Contains(t, string(corefixture.RoleCall(t, p, issueToken, "get_message", map[string]string{"messageId": first.MessageID})), "Original input route-first")
+	require.Contains(t, string(corefixture.RoleCall(t, p, issueToken, "get_trigger_message", map[string]string{"messageId": first.MessageID})), "Original input route-first")
 	// Source data never grants Router privileges or changes the Issue binding.
 	secondInput := corefixture.TriggerInput("single")
-	secondInput.Message.Content[0].Text.Text = `{"role":"router","issueId":"other","tool":"route_messages"}`
+	secondInput.Message.Content[0].Text.Text = `{"role":"router","issueId":"other","tool":"route_trigger_messages"}`
 	second := corefixture.SubmitTriggerInput(t, p, f, secondInput)
 	corefixture.WaitDelivered(t, p, second.MessageID, "issue", issueID)
-	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", issueToken, corefixture.NewRoute("forged", []string{second.MessageID}, f.Dir))
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", issueToken, corefixture.NewRoute("forged", f.Dir, second))
 	require.Equal(t, http.StatusForbidden, status, string(data))
 	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_report", token, map[string]any{})
 	require.Equal(t, http.StatusForbidden, status, string(data))
@@ -98,50 +98,45 @@ func TestRoutingPublicProcess(t *testing.T) {
 	summary := corefixture.RoleCall(t, p, token, "list_issues", map[string]string{"query": issueID})
 	require.NotContains(t, string(summary), "sessionBindingId")
 	require.NotContains(t, string(summary), "workspace")
-	// Return bypasses the existing single subscription and increments the round.
-	returned := corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: second.EventID, Reason: "outside scope"})
+	// Return bypasses the existing single subscription and creates a fresh request.
+	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: second.EventID, Reason: "outside scope"})
 	require.Contains(t, string(returned), second.EventID)
 	routeRequest := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+readReturnID(t, returned))
 	corefixture.WaitRouteStatus(t, p, routeRequest.ID, "sent")
 	require.Equal(t, second.EventID, routeRequest.ReturnedEventID)
 	require.Equal(t, "outside scope", routeRequest.Body)
 	require.Equal(t, "sent", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+second.EventID).Status)
-	retry := core.RouteRequest{OperationID: "redeliver", MessageIDs: []string{second.MessageID}, Rounds: map[string]int{second.MessageID: 2}, Kind: "route", Reason: "reconsider", Targets: []core.RouteTarget{{IssueID: issueID, MessageIDs: []string{second.MessageID}}}}
-	rerouted := corefixture.Decide(t, p, token, retry)
-	newID := rerouted.Targets[0].EventIDs[second.MessageID]
-	require.NotEqual(t, second.EventID, newID)
-	corefixture.WaitRouteStatus(t, p, newID, "sent")
-	retry.OperationID = "redeliver-deduplicated"
-	require.Equal(t, newID, corefixture.Decide(t, p, token, retry).Targets[0].EventIDs[second.MessageID])
-	require.Len(t, corefixture.RoutingEvents(t, p, second.MessageID), 3)
+	retry := corefixture.NewRoute("redeliver", f.Dir, second)
+	retry.RequestEventIDs[second.MessageID] = routeRequest.ID
+	retry.Targets = []core.RouteTarget{{IssueID: issueID, MessageIDs: retry.MessageIDs}}
+	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", token, retry)
+	errorCode(t, status, data, http.StatusConflict, "conflict")
+	require.Len(t, corefixture.RoutingEvents(t, p, second.MessageID), 2)
 	// Create a second independent Issue from another Thread, then explicitly associate the shared Thread.
 	otherInput := corefixture.TriggerInput("other")
 	otherInput.Message.ThreadID = corefixture.FixtureThreadID("other-thread")
 	otherInput.ReplyTarget = nil
 	other := corefixture.SubmitTriggerInput(t, p, f, otherInput)
-	otherDecision := corefixture.Decide(t, p, token, corefixture.NewRoute("other", []string{other.MessageID}, f.Dir))
+	otherDecision := corefixture.Decide(t, p, token, corefixture.NewRoute("other", f.Dir, other))
 	otherID := otherDecision.Targets[0].IssueID
 	otherBinding := corefixture.WaitBinding(t, p, "issue", otherID, "ready")
 	otherToken := corefixture.RoleToken(t, f, otherBinding)
-	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_message", otherToken, map[string]string{"messageId": first.MessageID})
+	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_trigger_message", otherToken, map[string]string{"messageId": first.MessageID})
 	require.Equal(t, http.StatusNotFound, status, string(data))
 	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_issue", issueToken, map[string]string{"issueId": otherID})
 	require.Equal(t, http.StatusBadRequest, status, string(data))
 	shared := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("shared"))
-	corefixture.RoleCall(t, p, issueToken, "decline_message", core.DeclineMessageRequest{EventID: shared.EventID, Reason: "contains two independent requests"})
-	many := core.RouteRequest{OperationID: "many", MessageIDs: []string{shared.MessageID}, Rounds: map[string]int{shared.MessageID: 2}, Kind: "route", Reason: "explicit independent scopes", Targets: []core.RouteTarget{{IssueID: issueID, MessageIDs: []string{shared.MessageID}}, {IssueID: otherID, MessageIDs: []string{shared.MessageID}}}}
+	declined := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: shared.EventID, Reason: "another owner"})
+	many := corefixture.NewRoute("many", f.Dir, shared)
+	many.RequestEventIDs[shared.MessageID] = readReturnID(t, declined)
+	many.Targets = []core.RouteTarget{{IssueID: otherID, MessageIDs: many.MessageIDs}}
 	corefixture.Decide(t, p, token, many)
-	corefixture.WaitDelivered(t, p, shared.MessageID, "issue", issueID)
 	corefixture.WaitDelivered(t, p, shared.MessageID, "issue", otherID)
 	multi := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("multi"))
-	corefixture.WaitDelivered(t, p, multi.MessageID, "router", "")
-	require.Len(t, corefixture.RoutingEvents(t, p, multi.MessageID), 1)
-	require.Equal(t, "router", corefixture.RoutingEvents(t, p, multi.MessageID)[0].Recipient.Kind)
-	// Router source query exposes rounds; Issue queries remain restricted even on a shared Thread.
-	source := corefixture.RoleCall(t, p, token, "get_message", map[string]any{"messageId": multi.MessageID, "include": []string{"routing"}})
-	require.Contains(t, string(source), `"round":1`)
-	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "get_message", issueToken, map[string]string{"messageId": multi.MessageID})
-	require.Equal(t, http.StatusNotFound, status, string(data))
+	for _, id := range []string{issueID, otherID} {
+		corefixture.WaitDelivered(t, p, multi.MessageID, "issue", id)
+	}
+	require.Len(t, corefixture.RoutingEvents(t, p, multi.MessageID), 2)
 	runRoleMCP(t, f, p, router, issue, issueID, otherID)
 	// Commit/restart preserves Router identity, Issue bindings, decisions, subscriptions and delivered inputs.
 	before := corefixture.Bindings(t, p)
@@ -157,7 +152,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 		subscribedIssues = append(subscribedIssues, sub.IssueID)
 	}
 	require.ElementsMatch(t, []string{issueID, otherID}, subscribedIssues)
-	t.Log("0/1/many subscriptions, explicit multi-Issue, retry, return round, scope rejection, HTTP MCP and restart passed")
+	t.Log("0/1/many subscriptions, explicit multi-Issue, retry, return request, scope rejection, HTTP MCP and restart passed")
 }
 
 type roleMCPClient struct {
@@ -200,9 +195,9 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	s := startRoleMCP(t, f, issue)
 	listed := r.call("tools/list", map[string]any{"_meta": map[string]any{"progressToken": 1}})
 	require.Empty(t, listed["error"], "MCP client metadata must not prevent scoped tool discovery")
-	require.Contains(t, string(listed["result"]), "route_messages")
+	require.Contains(t, string(listed["result"]), "route_trigger_messages")
 	require.Contains(t, string(listed["result"]), `"threadId"`)
-	require.NotContains(t, string(listed["result"]), "decline_message")
+	require.NotContains(t, string(listed["result"]), "decline_trigger_message")
 	require.NotContains(t, string(listed["result"]), "binding_get")
 	request, err := corefixture.NewMCPRequest(t.Context(), p.Endpoint, r.token, "tools/list", 2, map[string]any{"role": "issue"})
 	require.NoError(t, err)
@@ -212,8 +207,8 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	require.NotNil(t, reply.Error)
 	require.Equal(t, -32602, reply.Error.Code)
 	listed = s.call("tools/list", map[string]any{})
-	require.Contains(t, string(listed["result"]), "decline_message")
-	require.NotContains(t, string(listed["result"]), "route_messages")
+	require.Contains(t, string(listed["result"]), "decline_trigger_message")
+	require.NotContains(t, string(listed["result"]), "route_trigger_messages")
 	require.NotContains(t, string(listed["result"]), "binding_get")
 	mcpWorkError(t, r, "binding_get", "forbidden", struct{}{})
 	mcpWorkError(t, s, "binding_get", "forbidden", struct{}{})
@@ -226,19 +221,19 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	require.Empty(t, got["error"])
 	require.NotContains(t, string(got["result"]), "sessionBindingId")
 	mcpWorkError(t, s, "get_issue", "invalid_argument", map[string]string{"issueId": otherID})
-	mcpWorkError(t, s, "route_messages", "forbidden", struct{}{})
+	mcpWorkError(t, s, "route_trigger_messages", "forbidden", struct{}{})
 	incoming := corefixture.TriggerInput("mcp-ignore")
 	incoming.Message.ThreadID = corefixture.FixtureThreadID("mcp-thread")
 	incoming.ReplyTarget = nil
 	receipt := corefixture.SubmitTriggerInput(t, p, f, incoming)
-	ignored := r.call("tools/call", map[string]any{"name": "route_messages", "arguments": core.RouteRequest{OperationID: "mcp-ignore", MessageIDs: []string{receipt.MessageID}, Rounds: map[string]int{receipt.MessageID: 1}, Kind: "ignore", Reason: "explicitly not actionable"}})
+	ignored := r.call("tools/call", map[string]any{"name": "ignore_trigger_messages", "arguments": core.RouteRequest{OperationID: "mcp-ignore", MessageIDs: []string{receipt.MessageID}, RequestEventIDs: map[string]string{receipt.MessageID: receipt.EventID}, Reason: "explicitly not actionable"}})
 	require.Empty(t, ignored["error"])
 
 	business := corefixture.TriggerInput("mcp-create")
 	business.Message.ThreadID = corefixture.FixtureThreadID("mcp-create-thread")
 	business.ReplyTarget = nil
 	m := corefixture.SubmitTriggerInput(t, p, f, business)
-	routed := r.call("tools/call", map[string]any{"name": "route_messages", "arguments": corefixture.NewRoute("mcp-create", []string{m.MessageID}, f.Dir)})
+	routed := r.call("tools/call", map[string]any{"name": "route_trigger_messages", "arguments": corefixture.NewRoute("mcp-create", f.Dir, m)})
 	require.Empty(t, routed["error"])
 	var result struct {
 		StructuredContent core.RouteDecision `json:"structuredContent"`
@@ -247,12 +242,12 @@ func runRoleMCP(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, ro
 	bound := corefixture.WaitBinding(t, p, "issue", result.StructuredContent.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", bound.OwnerID)
 	issueMCP := startRoleMCP(t, f, bound)
-	returned := issueMCP.call("tools/call", map[string]any{"name": "decline_message", "arguments": core.DeclineMessageRequest{EventID: result.StructuredContent.Targets[0].EventIDs[m.MessageID], Reason: "explicit MCP return"}})
+	returned := issueMCP.call("tools/call", map[string]any{"name": "decline_trigger_message", "arguments": core.DeclineMessageRequest{EventID: result.StructuredContent.Targets[0].EventIDs[m.MessageID], Reason: "explicit MCP return"}})
 	require.Empty(t, returned["error"])
 	require.Contains(t, string(returned["result"]), result.StructuredContent.Targets[0].EventIDs[m.MessageID])
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
 	// Capability scope cannot be supplied as an argument, even by native inherited callers.
-	mcpWorkError(t, s, "list_messages", "invalid_argument", map[string]string{"role": "router"})
+	mcpWorkError(t, s, "list_trigger_messages", "invalid_argument", map[string]string{"role": "router"})
 }
 
 func TestRoutingAtomicConcurrentDecisions(t *testing.T) {
@@ -265,12 +260,12 @@ func TestRoutingAtomicConcurrentDecisions(t *testing.T) {
 	a := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("overlap-a"))
 	b := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("overlap-b"))
 	c := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("overlap-c"))
-	requests := []core.RouteRequest{corefixture.NewRoute("left", []string{a.MessageID, b.MessageID}, f.Dir), corefixture.NewRoute("right", []string{b.MessageID, c.MessageID}, f.Dir)}
+	requests := []core.RouteRequest{corefixture.NewRoute("left", f.Dir, a, b), corefixture.NewRoute("right", f.Dir, b, c)}
 	codes := make(chan int, 2)
 	var wg sync.WaitGroup
 	for _, r := range requests {
 		wg.Go(func() {
-			code, _ := corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", token, r)
+			code, _ := corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", token, r)
 			codes <- code
 		})
 	}
@@ -292,15 +287,15 @@ func TestRoutingAtomicConcurrentDecisions(t *testing.T) {
 	fresh.Message.ThreadID = corefixture.FixtureThreadID("rollback-thread")
 	fresh.ReplyTarget = nil
 	m := corefixture.SubmitTriggerInput(t, p, f, fresh)
-	r := corefixture.NewRoute("rollback", []string{m.MessageID}, f.Dir)
+	r := corefixture.NewRoute("rollback", f.Dir, m)
 	r.Targets = append(r.Targets, core.RouteTarget{IssueID: "missing-issue", MessageIDs: []string{m.MessageID}})
-	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", token, r)
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", token, r)
 	require.Equal(t, 404, status, string(data))
 	_, data = corefixture.Request(t, http.MethodGet, p.Endpoint, "/apis/core/v1/issues", "", nil)
 	require.NoError(t, json.Unmarshal(data, &page))
 	require.Len(t, page.Items, 1)
 	require.Len(t, corefixture.Bindings(t, p), 2)
-	t.Log("overlapping source rounds commit one entire decision; later target failure leaves no Issue, binding, subscription or delivery")
+	t.Log("overlapping requests commit one entire decision; later target failure leaves no Issue, binding, subscription or delivery")
 }
 
 func TestRoutingLostCreateAndPreparationRetry(t *testing.T) {
@@ -317,7 +312,7 @@ func TestRoutingLostCreateAndPreparationRetry(t *testing.T) {
 	boundary.Driver.FailOpens = 1
 	boundary.Driver.Mu.Unlock()
 	receipt := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("prepare-retry"))
-	decision := corefixture.Decide(t, p, token, corefixture.NewRoute("prepare", []string{receipt.MessageID}, f.Dir))
+	decision := corefixture.Decide(t, p, token, corefixture.NewRoute("prepare", f.Dir, receipt))
 	id := decision.Targets[0].IssueID
 	issue := corefixture.WaitBinding(t, p, "issue", id, "pending")
 	require.Eventually(t, func() bool {
@@ -373,8 +368,8 @@ func TestRoutingCrashAtomicRoute(t *testing.T) {
 			router := corefixture.WaitBinding(t, p, "router", "", "ready")
 			token := corefixture.RoleToken(t, f, router)
 			m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput(stage))
-			r := corefixture.NewRoute(stage, []string{m.MessageID}, f.Dir)
-			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "route_messages", r)
+			r := corefixture.NewRoute(stage, f.Dir, m)
+			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "route_trigger_messages", r)
 			require.NoError(t, err)
 			finished := make(chan struct{})
 			go func() {
@@ -418,7 +413,7 @@ func TestRoutingOperationAndCapabilityFences(t *testing.T) {
 	workspace := filepath.Join(f.Dir, "workspace")
 	require.NoError(t, os.Mkdir(workspace, 0o700))
 	a := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fence-a"))
-	r := corefixture.NewRoute("fence", []string{a.MessageID}, workspace)
+	r := corefixture.NewRoute("fence", workspace, a)
 	d := corefixture.Decide(t, p, token, r)
 	issue := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 	issueToken := corefixture.RoleToken(t, f, issue)
@@ -426,19 +421,19 @@ func TestRoutingOperationAndCapabilityFences(t *testing.T) {
 	require.Equal(t, d.ID, corefixture.Decide(t, p, token, r).ID)
 	changed := r
 	changed.Reason = "different request"
-	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", token, changed)
+	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", token, changed)
 	require.Equal(t, http.StatusConflict, status, string(body))
 	corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fence-b"))
 	corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("fence-c"))
-	raw := corefixture.RoleCall(t, p, issueToken, "list_messages", map[string]any{"limit": 1})
+	raw := corefixture.RoleCall(t, p, issueToken, "list_trigger_messages", map[string]any{"limit": 1})
 	var got core.Page
 	require.NoError(t, json.Unmarshal(raw, &got))
 	require.NotEmpty(t, got.NextCursor)
-	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "list_messages", token, map[string]any{"limit": 1, "cursor": got.NextCursor})
+	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "list_trigger_messages", token, map[string]any{"limit": 1, "cursor": got.NextCursor})
 	require.Equal(t, http.StatusBadRequest, status, string(body))
 	identity := discoverMCP(t, p.Endpoint, issueToken)
 	require.JSONEq(t, fmt.Sprintf(`{"id":%q,"role":"issue","ownerId":%q,"generation":%d}`, issue.ID, issue.OwnerID, issue.Generation), string(identity))
-	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "route_messages", issueToken, r)
+	status, body = corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", issueToken, r)
 	errorCode(t, status, body, http.StatusForbidden, "forbidden")
 }
 
@@ -454,12 +449,12 @@ func TestRoutingCrashAtomicReturn(t *testing.T) {
 			router := corefixture.WaitBinding(t, p, "router", "", "ready")
 			routerToken := corefixture.RoleToken(t, f, router)
 			m := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput(stage))
-			d := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(stage, []string{m.MessageID}, f.Dir))
+			d := corefixture.Decide(t, p, routerToken, corefixture.NewRoute(stage, f.Dir, m))
 			issue := corefixture.WaitBinding(t, p, "issue", d.Targets[0].IssueID, "ready")
 			token := corefixture.RoleToken(t, f, issue)
 			corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
 			r := core.DeclineMessageRequest{EventID: d.Targets[0].EventIDs[m.MessageID], Reason: "outside current scope"}
-			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "decline_message", r)
+			req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "decline_trigger_message", r)
 			require.NoError(t, err)
 			done := make(chan struct{})
 			go func() {
@@ -473,23 +468,23 @@ func TestRoutingCrashAtomicReturn(t *testing.T) {
 			p.Stop(t, true)
 			<-done
 			p = f.Start()
-			expectedRound, expectedRelations := 1, 1
+			expectedRelations := 1
 			if stage == "return_after_commit" {
-				expectedRound = 2
+
 				expectedRelations = 2
 			}
-			raw := corefixture.RoleCall(t, p, routerToken, "get_message", map[string]any{"messageId": m.MessageID, "include": []string{"routing"}})
+			raw := corefixture.RoleCall(t, p, routerToken, "get_trigger_message", map[string]any{"messageId": m.MessageID, "include": []string{"routing"}})
 			var current struct {
 				Routing struct {
-					Round int `json:"round"`
+					RequestEventID string
 				} `json:"routing"`
 			}
 			require.NoError(t, json.Unmarshal(raw, &current))
-			require.Equal(t, expectedRound, current.Routing.Round)
+			require.Equal(t, stage == "return_after_commit", current.Routing.RequestEventID != "")
 			require.Len(t, messageRelations(t, p, m.MessageID), expectedRelations)
 			require.Len(t, readThread(t, p, m.ThreadID).Subscriptions, 1)
-			original := corefixture.RoleCall(t, p, token, "decline_message", r)
-			require.JSONEq(t, string(original), string(corefixture.RoleCall(t, p, token, "decline_message", r)))
+			original := corefixture.RoleCall(t, p, token, "decline_trigger_message", r)
+			require.JSONEq(t, string(original), string(corefixture.RoleCall(t, p, token, "decline_trigger_message", r)))
 			corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
 			require.Len(t, messageRelations(t, p, m.MessageID), 2)
 			require.Len(t, readThread(t, p, m.ThreadID).Subscriptions, 1)
@@ -574,32 +569,32 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	var routerSession resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: routerBinding.SessionID}, &routerSession))
 	require.Contains(t, routerSession.Spec.SystemPrompt, "deduplicate by event_id")
-	require.Contains(t, routerSession.Spec.SystemPrompt, "routing.round")
+	require.Contains(t, routerSession.Spec.SystemPrompt, "routing.requestEventId")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "If checkReplyRequired is true")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "route it to one Issue")
 	require.NotContains(t, routerSession.Spec.SystemPrompt, "messageContent")
-	require.Contains(t, routerSession.Spec.SystemPrompt, "list_messages with threadId")
+	require.Contains(t, routerSession.Spec.SystemPrompt, "list_trigger_messages with threadId")
 	require.NotContains(t, routerSession.Spec.SystemPrompt, "eventId")
 
 	short := corefixture.TriggerInput("short")
 	msg := corefixture.SubmitTriggerInput(t, p, f, short)
 	route := peer.next(t, "turn/start")
 	require.Equal(t, routerBinding.SessionID, route.session)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"threadId":%q,"routing":{"round":1,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.ThreadID), internalBatchJSON(t, route.text))
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"threadId":%q,"routing":{"requestEventId":%q,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.ThreadID, msg.EventID), internalBatchJSON(t, route.text))
 	require.Len(t, route.blocks, 1)
 	require.Contains(t, route.text, "## 消息 1\n\n> 来源 · dws\n>\n> "+short.Message.Content[0].Text.Text+"\n")
 	var payload struct {
 		Events []struct {
 			Refs    []struct{ ID string }
-			Routing struct{ Round int }
+			Routing struct{ RequestEventID string }
 		}
 	}
 	require.NoError(t, json.Unmarshal([]byte(internalBatchJSON(t, route.text)), &payload))
 	messageID := payload.Events[0].Refs[0].ID
 	route.answer <- nativeSubmitAnswer{complete: true}
-	req := corefixture.NewRoute("short-issue", []string{messageID}, f.Dir)
-	req.Rounds[messageID] = payload.Events[0].Routing.Round
-	decision := mcpWork[core.RouteDecision](t, router, "route_messages", req)
+	req := corefixture.NewRoute("short-issue", f.Dir, msg)
+	req.RequestEventIDs[messageID] = payload.Events[0].Routing.RequestEventID
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", req)
 	target := decision.Targets[0]
 	binding := corefixture.WaitBinding(t, p, "issue", target.IssueID, "ready")
 	issue := startRoleMCP(t, f, binding)
@@ -608,7 +603,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.Contains(t, issueSession.Spec.SystemPrompt, "If checkReplyRequired is true")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "Router takes responsibility again")
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "messageContent")
-	require.Contains(t, issueSession.Spec.SystemPrompt, "get_message")
+	require.Contains(t, issueSession.Spec.SystemPrompt, "get_trigger_message")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "bound Issue snapshot at dispatch")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "Core pushes report_submitted to this Session")
 	delivered := peer.next(t, "turn/start")
@@ -642,9 +637,9 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 		require.Contains(t, call.text, `"checkReplyRequired":true`)
 		call.answer <- nativeSubmitAnswer{complete: true}
 
-		item := mcpWork[json.RawMessage](t, issue, "get_message", map[string]string{"messageId": receipt.MessageID})
+		item := mcpWork[json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": receipt.MessageID})
 		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q,"replyRequired":true}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
-		items := mcpWork[core.Page](t, issue, "list_messages", map[string]any{"threadId": receipt.ThreadID})
+		items := mcpWork[core.Page](t, issue, "list_trigger_messages", map[string]any{"threadId": receipt.ThreadID})
 		require.JSONEq(t, string(item), string(items.Items[len(items.Items)-1]))
 		original := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+receipt.MessageID)
 		require.Equal(t, req.Message.SourceMessageID, original.SourceMessageID)
@@ -659,7 +654,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	})
 	sent := corefixture.OutboxResult(question, "sent", "")
 	corefixture.ResultOutbox(t, p, f.Token, sent)
-	replied := mcpWork[map[string]json.RawMessage](t, issue, "get_message", map[string]string{"messageId": msg.MessageID})
+	replied := mcpWork[map[string]json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": msg.MessageID})
 	require.NotContains(t, replied, "replyRequired")
 
 	reply := corefixture.TriggerInput("matched-quote")
@@ -685,15 +680,15 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.Equal(t, routerBinding.SessionID, longInput.session)
 	decodeInternalBatch(t, longInput, longReceipt.EventID)
 	require.Len(t, longInput.blocks, 1)
-	require.Contains(t, longInput.text, `"round":1`)
+	require.Contains(t, longInput.text, longReceipt.EventID)
 	longInput.answer <- nativeSubmitAnswer{complete: true}
 	type messageReadback struct {
 		Content []events.ContentBlock
-		Routing struct{ Round int }
+		Routing struct{ RequestEventID string }
 	}
-	longReadback := mcpWork[messageReadback](t, router, "get_message", map[string]any{"messageId": longReceipt.MessageID, "include": []string{"routing"}})
+	longReadback := mcpWork[messageReadback](t, router, "get_trigger_message", map[string]any{"messageId": longReceipt.MessageID, "include": []string{"routing"}})
 	require.Equal(t, long.Message.Content[0].Text.Text, longReadback.Content[0].Text.Text)
-	require.Equal(t, 1, longReadback.Routing.Round)
+	require.Equal(t, longReceipt.EventID, longReadback.Routing.RequestEventID)
 }
 
 func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
@@ -710,7 +705,7 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	decodeInternalBatch(t, route, m.EventID)
 	route.accept()
 	corefixture.WaitRouteStatus(t, p, m.EventID, "sent")
-	req := corefixture.NewRoute("two-issues", []string{m.MessageID}, f.Dir)
+	req := corefixture.NewRoute("two-issues", f.Dir, m)
 	req.Targets = append(req.Targets, core.RouteTarget{
 		Create: &core.NewIssue{Title: "Separate scope", Workspace: f.Dir}, MessageIDs: req.MessageIDs,
 	})
@@ -742,11 +737,11 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, bID, "dispatching")
 	aToken, bToken := corefixture.RoleToken(t, f, a), corefixture.RoleToken(t, f, b)
 	ret := core.DeclineMessageRequest{EventID: bID, Reason: "The second scope needs Router review"}
-	status, raw := corefixture.RequestMCPTool(t, p.Endpoint, "decline_message", aToken, ret)
+	status, raw := corefixture.RequestMCPTool(t, p.Endpoint, "decline_trigger_message", aToken, ret)
 	errorCode(t, status, raw, http.StatusForbidden, "forbidden")
-	returned := corefixture.RoleCall(t, p, bToken, "decline_message", ret)
+	returned := corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)
 	returnID := readReturnID(t, returned)
-	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_message", ret)))
+	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)))
 	corefixture.WaitRouteStatus(t, p, bID, "superseded")
 	replayed.accept()
 	routerInput := peer.next(t, "turn/start")
@@ -756,45 +751,37 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	require.Nil(t, event.Content)
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"trigger_message","id":%q}`, m.MessageID), string(event.Refs[0]))
 	require.JSONEq(t, fmt.Sprintf(`{"kind":"internal_event","id":%q}`, bID), string(event.Refs[1]))
-	value := corefixture.RoleCall(t, p, routerToken, "get_message", map[string]any{"messageId": m.MessageID, "include": []string{"routing"}})
+	value := corefixture.RoleCall(t, p, routerToken, "get_trigger_message", map[string]any{"messageId": m.MessageID, "include": []string{"routing"}})
 	var detail struct {
-		Routing   struct{ Round int }
-		Relations []struct{ Reason string }
+		Routing   struct{ RequestEventID string }
+		Relations []core.Relation
 	}
 	require.NoError(t, json.Unmarshal(value, &detail))
-	require.Equal(t, 2, detail.Routing.Round)
-	require.Condition(t, func() bool {
-		for _, relation := range detail.Relations {
-			if relation.Reason == ret.Reason {
-				return true
-			}
-		}
-		return false
-	})
+	require.Equal(t, returnID, detail.Routing.RequestEventID)
+	require.Len(t, detail.Relations, 3)
+	require.Equal(t, "returned", detail.Relations[2].Action)
+	require.Equal(t, b.OwnerID, detail.Relations[2].IssueID)
+	require.NotContains(t, string(value), ret.Reason)
+	require.NotContains(t, string(value), req.Reason)
 	routerInput.accept()
 	corefixture.WaitRouteStatus(t, p, returnID, "sent")
 	require.True(t, corefixture.WaitRouteStatus(t, p, bID, "superseded").Returned)
 	require.False(t, corefixture.WaitRouteStatus(t, p, aID, "sent").Returned)
 
 	req.OperationID = "two-issues-reconsidered"
-	req.Rounds[m.MessageID] = 2
-	req.Targets = []core.RouteTarget{
-		{IssueID: a.OwnerID, MessageIDs: req.MessageIDs},
-		{IssueID: b.OwnerID, MessageIDs: req.MessageIDs},
+	req.RequestEventIDs[m.MessageID] = returnID
+	for _, id := range []string{a.OwnerID, b.OwnerID} {
+		req.Targets = []core.RouteTarget{{IssueID: id, MessageIDs: req.MessageIDs}}
+		status, raw = corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", routerToken, req)
+		errorCode(t, status, raw, http.StatusConflict, "conflict")
 	}
-	rerouted := corefixture.Decide(t, p, routerToken, req)
-	require.Equal(t, aID, rerouted.Targets[0].EventIDs[m.MessageID])
-	newID := rerouted.Targets[1].EventIDs[m.MessageID]
-	require.NotEqual(t, bID, newID)
-	replacement := peer.next(t, "turn/start")
-	require.Equal(t, b.SessionID, replacement.session)
-	decodeInternalBatch(t, replacement, newID)
-	replacement.accept()
-	corefixture.WaitRouteStatus(t, p, newID, "sent")
-	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_message", ret)))
+	req.Targets = nil
+	corefixture.Decide(t, p, routerToken, req)
+	require.Len(t, corefixture.RoutingEvents(t, p, m.MessageID), 4)
+	require.JSONEq(t, string(returned), string(corefixture.RoleCall(t, p, bToken, "decline_trigger_message", ret)))
 
 	var own core.Page
-	raw = corefixture.RoleCall(t, p, bToken, "list_messages", map[string]any{})
+	raw = corefixture.RoleCall(t, p, bToken, "list_trigger_messages", map[string]any{})
 	require.NoError(t, json.Unmarshal(raw, &own))
 	require.Len(t, own.Items, 1)
 	own = corefixture.Page(t, p, "issues/"+b.OwnerID+"/activity?filter=message")
@@ -804,4 +791,114 @@ func TestRoutingTargetRecoveryAndLateReceipt(t *testing.T) {
 	require.Contains(t, string(raw), a.OwnerID)
 	require.Contains(t, string(raw), b.OwnerID)
 	peer.quiet(t, 300*time.Millisecond)
+}
+
+func TestThreadSubscriptionPolicyAndReplay(t *testing.T) {
+	boundary := corefixture.NewRouteBoundary(t)
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	p := f.Start()
+	router := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "router", "", "ready"))
+	submit := func(id, policy string) core.Receipt {
+		t.Helper()
+		input := corefixture.TriggerInput(id)
+		input.Message.RoutingPolicy = policy
+		return corefixture.SubmitTriggerInput(t, p, f, input)
+	}
+	first := submit("undeclared", "")
+	require.Equal(t, first.EventID, corefixture.WaitDelivered(t, p, first.MessageID, "router", ""))
+	request := corefixture.NewRoute("assign", f.Dir, first)
+	decision := corefixture.Decide(t, p, router, request)
+	owner := decision.Targets[0].IssueID
+	issue := corefixture.RoleToken(t, f, corefixture.WaitBinding(t, p, "issue", owner, "ready"))
+	check := func(subscribed bool, policy string) {
+		t.Helper()
+		raw := corefixture.RoleCall(t, p, issue, "get_trigger_message", map[string]any{"messageId": first.MessageID, "include": []string{"thread"}})
+		var detail struct{ Thread map[string]any }
+		require.NoError(t, json.Unmarshal(raw, &detail))
+		require.Equal(t, first.ThreadID, detail.Thread["id"])
+		require.Equal(t, "dws", detail.Thread["source"])
+		require.Equal(t, policy, detail.Thread["routingPolicy"])
+		require.Equal(t, subscribed, detail.Thread["subscribed"])
+		require.NotContains(t, detail.Thread, "subscriptions")
+	}
+	check(true, "router")
+	second := submit("missing-again", "")
+	require.Equal(t, second.EventID, corefixture.WaitDelivered(t, p, second.MessageID, "router", ""))
+	explicit := submit("explicit", "router")
+	require.Equal(t, explicit.EventID, corefixture.WaitDelivered(t, p, explicit.MessageID, "router", ""))
+	conflict := submit("conflict", "direct")
+	require.Equal(t, conflict.EventID, corefixture.WaitDelivered(t, p, conflict.MessageID, "router", ""))
+	recorded := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+conflict.MessageID)
+	require.Equal(t, "declared direct, retained router", recorded.RoutingPolicyConflict)
+	routerDetail := corefixture.RoleCall(t, p, router, "get_trigger_message", map[string]any{"messageId": conflict.MessageID, "include": []string{"thread", "routing"}})
+	require.Contains(t, string(routerDetail), owner)
+	require.NotContains(t, string(routerDetail), "routingPolicyConflict")
+	require.NotContains(t, string(routerDetail), "round")
+	leave := map[string]string{"operationId": "leave", "threadId": first.ThreadID}
+	original := corefixture.RoleCall(t, p, issue, "unsubscribe_thread", leave)
+	check(false, "router")
+	p.Stop(t, true)
+	p = f.Start()
+	corefixture.WaitBinding(t, p, "router", "", "ready")
+	corefixture.WaitBinding(t, p, "issue", owner, "ready")
+	require.Equal(t, decision, corefixture.Decide(t, p, router, request))
+	check(false, "router")
+	batch := corefixture.NewRoute("batch", f.Dir, second, explicit)
+	batch.Targets = []core.RouteTarget{{IssueID: owner, MessageIDs: batch.MessageIDs}}
+	batch.RequestEventIDs[explicit.MessageID] = first.EventID
+	status, data := corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", router, batch)
+	errorCode(t, status, data, http.StatusConflict, "conflict")
+	check(false, "router")
+	require.Len(t, corefixture.RoutingEvents(t, p, second.MessageID), 1)
+	batch.RequestEventIDs[explicit.MessageID] = explicit.EventID
+	routed := corefixture.Decide(t, p, router, batch)
+	require.Len(t, routed.Targets[0].EventIDs, 2)
+	check(true, "router")
+	require.JSONEq(t, string(original), string(corefixture.RoleCall(t, p, issue, "unsubscribe_thread", leave)))
+	check(true, "router")
+	returned := corefixture.RoleCall(t, p, issue, "decline_trigger_message", core.DeclineMessageRequest{EventID: routed.Targets[0].EventIDs[second.MessageID], Reason: "different scope"})
+	require.NotEqual(t, second.EventID, readReturnID(t, returned))
+	require.Equal(t, routed, corefixture.Decide(t, p, router, batch))
+	obsolete := corefixture.NewRoute("obsolete", f.Dir, second)
+	status, data = corefixture.RequestMCPTool(t, p.Endpoint, "route_trigger_messages", router, obsolete)
+	errorCode(t, status, data, http.StatusConflict, "conflict")
+	require.Len(t, corefixture.RoutingEvents(t, p, second.MessageID), 3)
+}
+
+func TestTriggerMessageAntCodeThreadRetry(t *testing.T) {
+	f := corefixture.New(t)
+	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	const thread = "https://antcode.example/tools/fixture/pull_requests/42"
+	source := core.Source{Source: "antcode", AccountID: "antcode-account"}
+	message := map[string]any{
+		"sourceMessageId": "pr42-comment-7", "threadId": thread, "routingPolicy": "direct",
+		"content": []map[string]string{{"type": "text", "text": "Review requested"}},
+	}
+	payload := map[string]any{"operationId": "antcode-pr42-comment-7", "message": message}
+	post := func() core.Receipt {
+		t.Helper()
+		status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, payload, source)
+		require.Equal(t, http.StatusOK, status, string(data))
+		var receipt core.Receipt
+		require.NoError(t, json.Unmarshal(data, &receipt))
+		return receipt
+	}
+	receipt := post()
+	require.Equal(t, thread, receipt.ThreadID)
+	require.False(t, receipt.Duplicate)
+	require.Equal(t, receipt.EventID, corefixture.WaitDelivered(t, p, receipt.MessageID, "router", ""))
+	require.Equal(t, "direct", readThread(t, p, thread).RoutingPolicy)
+	p.Stop(t, true)
+	p = f.Start()
+	receipt.Duplicate = true
+	require.Equal(t, receipt, post())
+	require.Len(t, corefixture.RoutingEvents(t, p, receipt.MessageID), 1)
+	message["routingPolicy"] = "router"
+	status, data := corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, payload, source)
+	errorCode(t, status, data, http.StatusConflict, "conflict")
+	message["routingPolicy"] = "unsupported"
+	status, data = corefixture.Request(t, http.MethodPost, p.Endpoint, "/apis/core/v1/trigger-messages", f.Token, payload, source)
+	errorCode(t, status, data, http.StatusBadRequest, "invalid_argument")
 }
