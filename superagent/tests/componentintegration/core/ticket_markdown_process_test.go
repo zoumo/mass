@@ -104,7 +104,7 @@ func TestTicketMarkdownPromptThroughNativePeer(t *testing.T) {
 	prompt, found = peer.initialPrompts.Load(binding.SessionID)
 	require.True(t, found)
 	require.Contains(t, prompt, "Read each attachment at its inputIndex")
-	require.Contains(t, prompt, "header's ticket.materials")
+	require.Contains(t, prompt, "reply_issue")
 	require.NotContains(t, prompt, "messageContent")
 	call.accept()
 	corefixture.WaitWorkEvent(t, process, event.ID, "sent")

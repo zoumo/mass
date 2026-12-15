@@ -97,7 +97,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status, string(data))
 	summary := corefixture.RoleCall(t, p, token, "list_issues", map[string]string{"query": issueID})
 	require.NotContains(t, string(summary), "sessionBindingId")
-	require.NotContains(t, string(summary), "workspace")
+	require.Contains(t, string(summary), f.Dir)
 	// Return bypasses the existing single subscription and creates a fresh request.
 	returned := corefixture.RoleCall(t, p, issueToken, "decline_trigger_message", core.DeclineMessageRequest{EventID: second.EventID, Reason: "outside scope"})
 	require.Contains(t, string(returned), second.EventID)

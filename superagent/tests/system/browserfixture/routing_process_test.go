@@ -103,7 +103,9 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
 	ticket := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
-	corefixture.RoleWork[core.Issue](t, p, issueToken, "update_issue", corefixture.PRUpdate("observer-pr-without-input", 1, corefixture.InternalPR))
+	registration := corefixture.PRUpdate("observer-pr-without-input", work.Ticket.Revision, corefixture.InternalPR)
+	registration["ticketId"] = work.Ticket.ID
+	corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "update_ticket", registration)
 	work.Ticket = corefixture.RoleWork[core.WorkReceipt](t, p, corefixture.RoleToken(t, f, ticket), "update_ticket",
 		corefixture.PRUpdate("observer-pr-with-input", work.Ticket.Revision, corefixture.FirstPR)).Ticket
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
