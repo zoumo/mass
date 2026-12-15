@@ -21,12 +21,14 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	p := f.Start()
 	router := corefixture.WaitBinding(t, p, "router", "", "ready")
 	r := startRoleMCP(t, f, router)
+	sources := map[string]string{}
 	createIssue := func(op, title string) string {
 		t.Helper()
 		in := corefixture.TriggerInput(op)
 		in.Message.ThreadID = corefixture.FixtureThreadID(op)
 		in.ReplyTarget = nil
 		message := corefixture.SubmitTriggerInput(t, p, f, in)
+		sources[op] = message.MessageID
 		request := corefixture.NewRoute(op, []string{message.MessageID}, f.Dir)
 		request.Targets[0].Create.Title = title
 		return corefixture.Decide(t, p, r.token, request).Targets[0].IssueID
@@ -36,7 +38,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
 	third := createIssue("issue-list-third", "Separate work")
 	secondBinding := corefixture.WaitBinding(t, p, "issue", second, "ready")
 	issue := startRoleMCP(t, f, secondBinding)
-	completed := mcpWork[core.Issue](t, issue, "issue_complete", acceptance("issue-list-complete", 1, "Reviewed"))
+	completed := mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("issue-list-complete", 1, sources["issue-list-second"]))
 	require.Equal(t, "completed", completed.Status)
 	mcpWorkError(t, issue, "list_issues", "forbidden", struct{}{})
 
@@ -56,7 +58,7 @@ func TestRouterIssueListPaginationAcrossIndexInstall(t *testing.T) {
  "limit":{"type":"integer","minimum":1,"maximum":200}}}`, string(tool.InputSchema))
 		}
 	}
-	require.ElementsMatch(t, []string{"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "list_issues", "route_messages"}, names)
+	require.ElementsMatch(t, []string{"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "list_issues", "get_issue", "route_messages"}, names)
 
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(f.Data, "core.sqlite")+"?_pragma=busy_timeout(5000)")
 	require.NoError(t, err)

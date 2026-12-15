@@ -75,7 +75,7 @@ func roleTools(role string) []mcp.Tool {
 	)
 	if role == "router" {
 		ids := map[string]any{"type": "array", "items": text, "minItems": 1, "uniqueItems": true}
-		target := objectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text, "description": map[string]any{"type": "string"}, "goal": text}, "title", "workspace")}, "messageIds")
+		target := objectSchema(map[string]any{"messageIds": ids, "issueId": text, "create": objectSchema(map[string]any{"title": text, "workspace": text}, "title", "workspace")}, "messageIds")
 		target["oneOf"] = []map[string]any{{"required": []string{"issueId"}}, {"required": []string{"create"}}}
 		route := mcp.Tool{
 			Name:        "route_messages",
@@ -95,7 +95,7 @@ func roleTools(role string) []mcp.Tool {
 		routeSchema["then"] = map[string]any{"required": []string{"targets"}}
 		routeSchema["else"] = map[string]any{"not": map[string]any{"required": []string{"targets"}}}
 		route.InputSchema = routeSchema
-		return append(tools, tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}), route)
+		return append(tools, tool("get_issue", "Read an Issue by ID to decide where to route a message.", map[string]any{"issueId": text}, "issueId"), tool("list_issues", "Find candidate Issue summaries by title or ID.", map[string]any{"query": text, "cursor": text, "limit": limit}), route)
 	}
 	resolve := array(objectSchema(map[string]any{"blockerId": text, "reason": text, "messageId": text}, "blockerId", "reason"))
 	blockers := objectSchema(map[string]any{"add": array(objectSchema(map[string]any{"kind": enum("human", "dependency"), "reason": text, "dependencyTicketId": text}, "kind", "reason")), "resolve": resolve, "unblockedStatus": enum("pending", "active")})
@@ -107,7 +107,11 @@ func roleTools(role string) []mcp.Tool {
 	schedule := scheduledTaskScheduleSchema()
 	return append(tools,
 		tool("get_issue", "Read your bound Issue. Expand templates, scheduled tasks, or PR associations when needed.", map[string]any{"include": include("executionTemplates", "scheduledTasks", "pullRequests")}),
-		tool("update_issue", "Edit your Issue, register final PR URLs, or explicitly complete, cancel, or reopen it. Use its current revision. Complete with evidence of the overall result, including work done directly in the bound workspace. All delegated Tickets, if any, must be terminal.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text, "description": map[string]any{"type": "string"}, "goal": text, "pullRequests": prs, "transition": transition}, "operationId", "expectedRevision"),
+		tool("retitle_issue", "Replace the title of your active Issue.", map[string]any{"operationId": text, "expectedRevision": revision, "title": text}, "operationId", "expectedRevision", "title"),
+		tool("update_issue_summary", "Replace the entire summary. Pass null to clear it.", map[string]any{"operationId": text, "expectedRevision": revision, "summary": map[string]any{"anyOf": []any{structuredContentInputSchema(), map[string]any{"type": "null"}}}}, "operationId", "expectedRevision", "summary"),
+		tool("complete_issue", "Record your conclusion after every Ticket is terminal. Cite visible Trigger Messages or internal events as evidence.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema(), "refs": map[string]any{"type": "array", "minItems": 1, "items": objectSchema(map[string]any{"kind": enum("trigger_message", "internal_event"), "id": text}, "kind", "id")}}, "operationId", "expectedRevision", "content", "refs"),
+		tool("cancel_issue", "Record a reason, cancel unfinished Tickets and stop related work.", map[string]any{"operationId": text, "expectedRevision": revision, "content": structuredContentInputSchema()}, "operationId", "expectedRevision", "content"),
+		tool("reopen_issue", "Resume a terminal Issue and clear its current conclusion.", map[string]any{"operationId": text, "expectedRevision": revision}, "operationId", "expectedRevision"),
 		tool("create_ticket", "Delegate an independently verifiable part of your Issue. Set a goal and acceptance criteria. Choose a configured template by name. The Ticket inherits the Issue workspace unless you supply one. Use start=true to prepare its Ticket Session atomically.", map[string]any{"operationId": text, "title": text, "goal": text, "template": text, "workspace": text, "materials": materials, "start": map[string]any{"type": "boolean"}}, "operationId", "title", "goal", "template"),
 		tool("get_ticket", "Read a Ticket in your Issue, with optional Reports.", map[string]any{"ticketId": text, "include": include("reports")}, "ticketId"),
 		tool("list_tickets", "List Tickets in your Issue, optionally filtered by status.", map[string]any{"status": enum("pending", "active", "blocked", "completed", "canceled"), "cursor": text, "limit": limit}),

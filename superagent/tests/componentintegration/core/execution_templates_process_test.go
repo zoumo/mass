@@ -31,14 +31,26 @@ func assertSessionProfile(t *testing.T, massd *client.Client, peer *nativeSubmit
 	require.Equal(t, binding.SessionUID, session.Metadata.UID)
 	config := runtime.InitialSessionConfig{Model: want.Model, Effort: want.Effort, PermissionPreset: agent.PermissionPresetFullAccess}
 	require.Equal(t, &config, session.Spec.Config)
-	require.Equal(t, &runtime.ToolOptions{Elicitation: new(false)}, session.Spec.Tools)
+	tools := &runtime.ToolOptions{Elicitation: new(false)}
+	if binding.Role == "issue" {
+		tools.DisableSubagents = new(true)
+	}
+	require.Equal(t, tools, session.Spec.Tools)
 	require.Equal(t, &agent.EffectiveTools{}, session.Status.EffectiveTools)
 	native, ok := peer.initialConfigs.Load(binding.SessionID)
 	require.True(t, ok)
 	require.Equal(t, config, native)
 	nativeConfig, ok := peer.nativeConfigs.Load(binding.SessionID)
 	require.True(t, ok)
-	require.Equal(t, new(false), nativeConfig.(nativeSubmitConfig).Elicitation)
+	nativeTools := nativeConfig.(nativeSubmitConfig)
+	require.Equal(t, new(false), nativeTools.Elicitation)
+	if binding.Role == "issue" {
+		require.Equal(t, new(false), nativeTools.MultiAgent)
+		require.Equal(t, new(false), nativeTools.MultiAgentV2)
+	} else {
+		require.Nil(t, nativeTools.MultiAgent)
+		require.Nil(t, nativeTools.MultiAgentV2)
+	}
 }
 
 func assertTemplateAccess(t *testing.T, p *corefixture.Process, binding core.SessionBinding, f *corefixture.Fixture, mcp *roleMCPClient, permitted bool) {
@@ -52,6 +64,11 @@ func assertTemplateAccess(t *testing.T, p *corefixture.Process, binding core.Ses
 	var tools []string
 	for _, tool := range result.Tools {
 		tools = append(tools, tool.Name)
+	}
+	if binding.Role == "router" {
+		require.Contains(t, tools, "get_issue")
+		mcpWorkError(t, mcp, "get_issue", "invalid_argument", map[string]any{"issueId": "other", "include": []string{"executionTemplates"}})
+		return
 	}
 	if permitted {
 		require.Contains(t, tools, "get_issue")
@@ -197,6 +214,10 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		{"name": "native", "description": ""},
 	}
 	require.Equal(t, wantTemplates, promptTemplates)
+	for _, instruction := range []string{"zero Tickets", "template by its description", "independent acceptance Ticket", "End your turn", "reopen_issue", "update_issue_summary"} {
+		require.Contains(t, issueSession.Spec.SystemPrompt, instruction)
+	}
+	require.NotContains(t, issueSession.Spec.SystemPrompt, "submit_report")
 	require.Equal(t, wantTemplates, queryTemplates(t, issue))
 	assertTemplateAccess(t, p, issueBinding, f, issue, true)
 	assertTemplateInputs(t, issue)
@@ -286,6 +307,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 		var session resource.Session
 		require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: restored.SessionID}, &session))
 		require.Equal(t, originalSpecs[i], session.Spec)
+		assertSessionProfile(t, massd, peer, restored, binding.ExecutionProfile)
 	}
 
 	p.Stop(t, false)

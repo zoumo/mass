@@ -348,15 +348,15 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	activityInput.accept()
 	corefixture.WaitRouteStatus(t, p, activity.EventID, "sent")
 	sleepingTask := mcpWork[core.ScheduledTask](t, issue, "create_scheduled_task", corefixture.ScheduledTaskInput("before-issue-cancel", corefixture.ScheduledTaskLater))
-	issueCancel := corefixture.Lifecycle("cancel-issue", 1)
-	oldIssue := mcpWork[core.Issue](t, issue, "issue_cancel", issueCancel)
-	mcpWorkError(t, issue, "issue_cancel", "stale_binding", issueCancel)
+	issueCancel := corefixture.CancelIssue("cancel-issue", 1)
+	oldIssue := mcpWork[core.Issue](t, issue, "cancel_issue", issueCancel)
+	require.Equal(t, oldIssue, mcpWork[core.Issue](t, issue, "cancel_issue", issueCancel))
 	require.Equal(t, "canceled", oldIssue.Status)
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID).Status)
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+dependent.ID).Status)
 	require.Equal(t, completed, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+completed.ID))
-	mcpWorkError(t, issue, "issue_reopen", "stale_binding", corefixture.Lifecycle("use-old-issue", oldIssue.Revision))
-	require.Equal(t, "unknown", corefixture.WaitObservedStop(t, p, "issues", oldIssue.ID).WorkState)
+	mcpWorkError(t, issue, "reopen_issue", "stale_binding", corefixture.ReopenIssue("use-old-issue", oldIssue.Revision))
+	require.Equal(t, "unknown", corefixture.WaitObservedStop(t, p, "session-bindings", issueBinding.ID).WorkState)
 	require.Equal(t, "unknown", corefixture.WaitObservedStop(t, p, "session-bindings", next.SessionBinding.ID).WorkState)
 	follow := corefixture.TriggerInput("after-issue-cancel")
 	follow.Message.ThreadID, follow.ReplyTarget = corefixture.FixtureThreadID("lifecycle-issue"), nil
@@ -398,7 +398,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, queued.EventID, "sent")
 	require.Equal(t, "canceled", corefixture.ReadRecord[core.Issue](t, p, "issues/"+oldIssue.ID).Status)
 	newOwner := startRoleMCP(t, f, newIssue)
-	reopenedIssue := mcpWork[core.Issue](t, newOwner, "issue_reopen", corefixture.Lifecycle("reopen-issue", oldIssue.Revision))
+	reopenedIssue := mcpWork[core.Issue](t, newOwner, "reopen_issue", corefixture.ReopenIssue("reopen-issue", oldIssue.Revision))
 	require.Equal(t, "active", reopenedIssue.Status)
 	require.Equal(t, oldIssue.LifecycleGeneration+1, reopenedIssue.LifecycleGeneration)
 	tasks := listIssueScheduledTasks(t, newOwner)
@@ -749,7 +749,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	require.Equal(t, resource.SessionReasonRecoveryMissing, released.Status.Reason)
 }
 
-func TestIssueCancelRollsBackTicketStopsAndDependencyEvent(t *testing.T) {
+func TestIssueLifecycleCancelRollsBackTicketStopsAndDependencyEvent(t *testing.T) {
 	f := corefixture.New(t)
 	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
 	p := f.Start()
@@ -763,14 +763,14 @@ func TestIssueCancelRollsBackTicketStopsAndDependencyEvent(t *testing.T) {
 	dependent := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-dependent")).Ticket
 	dependent = blockers(t, issue, dependent, "block-on-active", corefixture.Dependency(started.Ticket))
 	pending := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "cancel-pending")).Ticket
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("unfinished", original.Revision, "notes.txt"))
+	mcpWorkError(t, issue, "complete_issue", "failed_precondition", corefixture.CompleteIssue("unfinished", original.Revision, "notes.txt"))
 
 	p.Stop(t, false)
 	const stage = "dependency_before_commit"
 	gate := t.TempDir()
 	p = f.Start("SUPERAGENT_TEST_GATE_STAGE="+stage, "SUPERAGENT_TEST_GATE_DIR="+gate)
-	cancel := corefixture.Lifecycle("cancel-issue-at-once", original.Revision)
-	req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "issue_cancel", cancel)
+	cancel := corefixture.CancelIssue("cancel-issue-at-once", original.Revision)
+	req, err := corefixture.NewMCPToolRequest(t.Context(), p.Endpoint, token, "cancel_issue", cancel)
 	require.NoError(t, err)
 	done := make(chan corefixture.MCPHTTPResult, 1)
 	go func() { done <- corefixture.DoMCPRequest(req) }()
@@ -791,28 +791,32 @@ func TestIssueCancelRollsBackTicketStopsAndDependencyEvent(t *testing.T) {
 	}
 	require.Empty(t, dependencyEvents(t, f))
 
-	canceled := mcpWork[core.Issue](t, issue, "issue_cancel", cancel)
+	canceled := mcpWork[core.Issue](t, issue, "cancel_issue", cancel)
 	require.Equal(t, "canceled", canceled.Status)
-	require.NotNil(t, canceled.Cancellation)
+	require.NotNil(t, canceled.StatusContent)
 	for _, before := range []core.Ticket{started.Ticket, dependent, pending} {
 		after := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+before.ID)
 		require.Equal(t, "canceled", after.Status)
 		require.Equal(t, before.Revision+1, after.Revision)
-		require.Equal(t, canceled.Cancellation, after.Cancellation)
+		require.Equal(t, corefixture.MarkdownReply(after.Cancellation.Reason), *canceled.StatusContent)
 		require.Empty(t, after.CurrentSessionBindingID)
 	}
 	for _, id := range []string{binding.ID, started.SessionBinding.ID} {
 		retired := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+id)
 		require.Equal(t, "revoked", retired.State)
 		require.NotNil(t, retired.Stop)
-		require.Equal(t, canceled.Cancellation.At, retired.Stop.RequestedAt)
+		require.NotEmpty(t, retired.Stop.RequestedAt)
 	}
 	events := dependencyEvents(t, f)
 	require.Len(t, events, 1)
 	require.Equal(t, "pending", events[0].Status)
 	require.JSONEq(t, fmt.Sprintf(`{"type":"ticket.dependency_changed","issueId":%q,"dependencyTicketId":%q,
  "previousStatus":"active","status":"canceled","dependentTicketIds":[%q]}`, binding.OwnerID, started.Ticket.ID, dependent.ID), string(events[0].Body))
-	mcpWorkError(t, issue, "issue_cancel", "stale_binding", cancel)
+	p.Stop(t, false)
+	p = f.Start()
+	require.Equal(t, canceled, corefixture.RoleWork[core.Issue](t, p, token, "cancel_issue", cancel))
+	require.Len(t, dependencyEvents(t, f), 1)
+	require.Equal(t, canceled, corefixture.ReadRecord[core.Issue](t, p, "issues/"+binding.OwnerID))
 }
 
 func TestLifecycleDependencyCrashConsistency(t *testing.T) {

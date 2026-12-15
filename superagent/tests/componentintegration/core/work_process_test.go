@@ -135,10 +135,9 @@ func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Proces
 	start.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
 	route := corefixture.NewRoute(name, []string{source.MessageID}, f.Dir)
-	route.Targets[0].Create.Goal = "Complete " + name
 	decision := mcpWork[core.RouteDecision](t, router, "route_messages", route)
 	summary := mcpListIssuesFixture(t, router, decision.Targets[0].IssueID)
-	require.Equal(t, route.Targets[0].Create.Goal, summary.Goal)
+	require.Equal(t, route.Targets[0].Create.Title, summary.Title)
 	issue := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
 	first := peer.next(t, "turn/start")
 	require.Equal(t, issue.SessionID, first.session)
@@ -202,7 +201,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	mcpWorkError(t, router, "list_tickets", "forbidden", struct{}{})
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]string{"ticketId": pending.Ticket.ID})
 	mcpWorkError(t, foreign, "start_ticket", "not_found", core.StartTicketRequest{OperationID: "foreign", TicketID: pending.Ticket.ID, ExpectedRevision: 1})
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("too-early", 1, "notes/check.txt"))
+	mcpWorkError(t, issue, "complete_issue", "failed_precondition", corefixture.CompleteIssue("too-early", 1, source.MessageID))
 	require.Len(t, corefixture.Page(t, p, "tickets").Items, 1)
 	mcpWorkError(t, foreign, "create_ticket", "invalid_argument", corefixture.TicketInput("relative", "invalid-workspace"))
 	explicitWorkspace := t.TempDir()
@@ -288,10 +287,10 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, x.StartEventID, "sent")
 	var session resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: ticketBinding.SessionID}, &session))
-	require.Contains(t, session.Spec.SystemPrompt, "Verify the result against the goal you used.")
+	require.Contains(t, session.Spec.SystemPrompt, "Verify your work against the request.")
 	require.Contains(t, session.Spec.SystemPrompt, "deduplicate by event_id")
-	require.Contains(t, session.Spec.SystemPrompt, "submit_report records a result against the goalRevision you worked on.")
-	require.Contains(t, session.Spec.SystemPrompt, "header's ticket.materials")
+	require.Contains(t, session.Spec.SystemPrompt, "Use reply_issue")
+	require.Contains(t, session.Spec.SystemPrompt, "header's ticket snapshot")
 	require.NotContains(t, session.Spec.SystemPrompt, "messageContent")
 	require.NotNil(t, session.Spec.MCPServers)
 	require.Equal(t, []runtime.MCPServer{{
@@ -407,7 +406,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	mcpWorkError(t, foreign, "get_ticket", "not_found", map[string]any{
 		"ticketId": started.Ticket.ID, "include": []string{"reports"},
 	})
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("too-early", 1, ready.ID))
+	mcpWorkError(t, issue, "complete_issue", "failed_precondition", corefixture.CompleteIssue("too-early", 1, source.MessageID))
 	bad := core.CompleteTicketRequest{TicketID: started.Ticket.ID, CompleteRequest: acceptance("accept", 1, ready.ID)}
 	conflict := mcpWorkError(t, issue, "ticket_complete", "conflict", bad)
 	require.Equal(t, started.Ticket.Revision, conflict.CurrentRevision)
@@ -501,19 +500,16 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	require.Empty(t, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+second.Ticket.ID).Reports)
 	mcpWorkError(t, issue, "get_report", "not_found", map[string]string{"ticketId": second.Ticket.ID, "reportId": ready.ID})
 	require.Equal(t, "active", corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+second.Ticket.ID).Status)
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("accept-issue", 1, ready.ID))
+	mcpWorkError(t, issue, "complete_issue", "failed_precondition", corefixture.CompleteIssue("accept-issue", 1, source.MessageID))
 	mcpWork[core.WorkReceipt](t, issue, "ticket_complete", core.CompleteTicketRequest{TicketID: second.Ticket.ID, CompleteRequest: acceptance("accept-second", second.Ticket.Revision, "notes/check.txt")})
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
 
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("missing-report", 1, started.Ticket.ID+"-r999"))
-	mcpWorkError(t, issue, "issue_complete", "failed_precondition", acceptance("historical-report", 1, report.ID))
-	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID).Status)
-
-	issueComplete := acceptance("accept-issue", 1, ready.ID)
-	finished := mcpWork[core.Issue](t, issue, "issue_complete", issueComplete)
+	mcpWorkError(t, issue, "complete_issue", "not_found", corefixture.CompleteIssue("missing", 1, "missing"))
+	issueComplete := corefixture.CompleteIssue("accept-issue", 1, source.MessageID)
+	finished := mcpWork[core.Issue](t, issue, "complete_issue", issueComplete)
 	require.Equal(t, "completed", finished.Status)
-	require.Equal(t, issueComplete.Reason, finished.Completion.Reason)
-	mcpWorkError(t, issue, "issue_complete", "conflict", issueComplete)
+	require.Equal(t, issueComplete["content"], *finished.StatusContent)
+	require.Equal(t, finished, mcpWork[core.Issue](t, issue, "complete_issue", issueComplete))
 	mcpWorkError(t, issue, "create_ticket", "failed_precondition", corefixture.TicketInput(f.Dir, "after-completion"))
 	followUp := corefixture.TriggerInput("new-source-after-complete")
 	followUp.Message.ThreadID, followUp.ReplyTarget = corefixture.FixtureThreadID("work-main"), nil
@@ -525,7 +521,7 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 	corefixture.WaitRouteStatus(t, p, follow.EventID, "sent")
 	require.Equal(t, finished, corefixture.ReadRecord[core.Issue](t, p, "issues/"+mainBinding.OwnerID))
 	mcpWork[core.WorkReceipt](t, foreign, "ticket_cancel", corefixture.TicketLifecycle("cancel-foreign-ticket", foreignTicket.Ticket))
-	mcpWorkError(t, foreign, "issue_complete", "failed_precondition", acceptance("foreign-report", 1, ready.ID))
+	mcpWorkError(t, foreign, "complete_issue", "not_found", corefixture.CompleteIssue("foreign-report", 1, source.MessageID))
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+otherBinding.OwnerID).Status)
 	require.Len(t, ticketBindings(t, p), 2)
 	t.Log("Report and turn completion left business state active; explicit acceptance retained its evidence; a real follow-up reached the completed Issue without reopening it")

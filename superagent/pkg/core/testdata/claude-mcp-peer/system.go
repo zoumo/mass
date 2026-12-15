@@ -185,7 +185,7 @@ func (s *systemScript) handle(e systemEvent) string {
 		decision := toolResult[core.RouteDecision](s.mcp, "route_messages", map[string]any{
 			"operationId": e.ID, "triggerEventId": e.ID, "messageIds": ids,
 			"rounds": map[string]int{message: e.Routing.Round}, "kind": "route", "reason": "Assign the channel request",
-			"targets": []core.RouteTarget{{Create: &core.NewIssue{Title: "Channel request", Goal: s.message(message).text(), Workspace: s.cwd}, MessageIDs: ids}},
+			"targets": []core.RouteTarget{{Create: &core.NewIssue{Title: "Channel request", Workspace: s.cwd}, MessageIDs: ids}},
 		})
 		expect(len(decision.Targets) == 1 && decision.Targets[0].EventIDs[message] != "", "routing did not schedule Issue input")
 		return "route_messages"

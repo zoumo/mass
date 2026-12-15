@@ -76,9 +76,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	finishedDecision := corefixture.Decide(t, p, token, finishedRoute)
 	finishedBinding := corefixture.WaitBinding(t, p, "issue", finishedDecision.Targets[0].IssueID, "ready")
 	corefixture.WaitDelivered(t, p, finished.MessageID, "issue", finishedBinding.OwnerID)
-	corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "issue_complete", core.CompleteRequest{
-		OperationID: "observer-finished-accept", ExpectedRevision: 1, Reason: "Reviewed the archived result", Evidence: []string{"artifacts/archive.log"},
-	})
+	corefixture.RoleWork[core.Issue](t, p, corefixture.RoleToken(t, f, finishedBinding), "complete_issue", corefixture.CompleteIssue("finish", 1, finished.MessageID))
 	boundary.Driver.Mu.Lock()
 	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
 	boundary.Driver.Mu.Unlock()
