@@ -272,7 +272,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) erro
 		return storageError()
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: newID("evt"), Kind: "outbox_failed", Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
+		ID: newID("evt"), Kind: outboxFailedKind, Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
 		InternalInfo: body, Refs: []EventReference{
 			{Kind: "outbox", ID: item.ID}, {Kind: messageRefKind, ID: item.MessageID},
 		},

@@ -373,3 +373,70 @@ func TestOutboxPermanentFailureEvent(t *testing.T) {
 	require.Equal(t, "router", items[0].Recipient.Kind)
 	require.NotEmpty(t, corefixture.WaitWorkEvent(t, p, items[0].ID, "sent").SentAt)
 }
+
+func TestOutboxPermanentFailureAfterIssueTermination(t *testing.T) {
+	for _, status := range []string{"completed", "canceled"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			peer := newNativeSubmitPeer(t)
+			peer.autoCompleteInputs.Store(true)
+			endpoint, _ := startEventTestMassd(t, peer)
+			f, operator := corefixture.EventFixture(t, endpoint)
+			p := f.Start()
+			router := corefixture.WaitBinding(t, p, "router", "", "ready")
+			source := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("final-answer"))
+			decodeInternalBatch(t, peer.next(t, "turn/start"), source.EventID)
+			corefixture.WaitRouteStatus(t, p, source.EventID, "sent")
+			route := corefixture.NewRoute("final-answer", f.Dir, source)
+			decision := corefixture.Decide(t, p, corefixture.RoleToken(t, f, router), route)
+			binding := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+			delivery := corefixture.WaitDelivered(t, p, source.MessageID, "issue", binding.OwnerID)
+			decodeInternalBatch(t, peer.next(t, "turn/start"), delivery)
+			issue := startRoleMCP(t, f, binding)
+			reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+				OperationID: "answer", MessageID: source.MessageID, Content: corefixture.MarkdownReply("Final answer"),
+			})
+			var closed core.Issue
+			if status == "completed" {
+				closed = mcpWork[core.Issue](t, issue, "complete_issue", corefixture.CompleteIssue("done", 1, source.MessageID))
+			} else {
+				closed = mcpWork[core.Issue](t, issue, "cancel_issue", corefixture.CancelIssue("cancel", 1))
+			}
+			require.Equal(t, status, closed.Status)
+
+			cmd := corefixture.OutboxResult(reply, "permanent_failure", "permission_denied")
+			failed := corefixture.ResultOutbox(t, p, f.Token, cmd)
+			require.Equal(t, "failed", failed.Status)
+			require.Equal(t, failed, corefixture.ResultOutbox(t, p, f.Token, cmd))
+			notices := corefixture.WorkEvents(t, p, "outbox_failed")
+			require.Len(t, notices, 1)
+			notice := notices[0]
+			require.Equal(t, binding.OwnerID, notice.Recipient.IssueID)
+			if status == "canceled" {
+				corefixture.WaitObservedStop(t, p, "session-bindings", binding.ID)
+				recovery := corefixture.RecoveryFor("restore-issue", "settle", binding.ID)
+				recovery.StopRuntime = true
+				restored := corefixture.RecoverRoleBinding(t, p, operator, recovery)
+				binding = corefixture.WaitBinding(t, p, "issue", closed.ID, "ready")
+				require.Equal(t, restored.ReplacementSessionBindingID, binding.ID)
+				issue = startRoleMCP(t, f, binding)
+			}
+			corefixture.WaitWorkEvent(t, p, notice.ID, "sent")
+			call := peer.next(t, "turn/start")
+			require.Equal(t, binding.SessionID, call.session)
+			events := decodeInternalBatch(t, call)
+			require.NotEmpty(t, events)
+			event := events[0]
+			require.Equal(t, notice.ID, event.ID)
+			require.Equal(t, "outbox_failed", event.Kind)
+			require.Len(t, event.Refs, 2)
+			require.JSONEq(t, `{"kind":"outbox","id":"`+reply.ID+`"}`, string(event.Refs[0]))
+			require.JSONEq(t, `{"kind":"trigger_message","id":"`+source.MessageID+`"}`, string(event.Refs[1]))
+			current := mcpWork[core.Issue](t, issue, "get_issue", struct{}{})
+			require.Equal(t, closed.Status, current.Status)
+			require.Equal(t, closed.StatusContent, current.StatusContent)
+			require.Equal(t, closed.LifecycleGeneration, current.LifecycleGeneration)
+			require.Equal(t, closed.Revision, current.Revision)
+		})
+	}
+}
