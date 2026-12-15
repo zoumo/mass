@@ -194,9 +194,18 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 2)
 	require.Equal(t, current.Ticket.Status, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+current.Ticket.ID).Status)
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+first.OwnerID).Status)
+	leave := map[string]string{"operationId": "leave-shared", "threadId": shared.ThreadID}
+	mcpWork[json.RawMessage](t, foreign, "unsubscribe_thread", leave)
+	remaining := readThread(t, p, shared.ThreadID).Subscriptions
+	require.Len(t, remaining, 1)
+	require.Equal(t, first.OwnerID, remaining[0].IssueID)
+	mcpWork[json.RawMessage](t, foreign, "register_pull_requests", corefixture.PRRegistration("shared-pr", corefixture.SecondPR))
+	require.Equal(t, remaining, readThread(t, p, shared.ThreadID).Subscriptions)
+	mcpWork[json.RawMessage](t, foreign, "register_pull_requests", corefixture.PRRegistration("follow-again", corefixture.SecondPR))
+	require.Len(t, readThread(t, p, shared.ThreadID).Subscriptions, 2)
 	// The AntCode Trigger strips the query and fragment from its native PR web_url.
 	const antcodePR = "https://antcode.example/tools/fixture/pull_requests/1"
-	registerPR(corefixture.PRRegistration("antcode-link", antcodePR))
+	registerPR(corefixture.PRRegistration("antcode-link", antcodePR+"?view=all#files"))
 	antcode := corefixture.AcceptPRMessage(t, p, f.Token, "antcode", corefixture.PRMessage("check-transition", antcodePR, "CI check passed"))
 	require.Equal(t, antcodePR, antcode.ThreadID)
 	recipient := corefixture.WaitRouteStatus(t, p, antcode.EventID, "sent").Recipient

@@ -63,13 +63,13 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	ticket := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
 	oldIssue := corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID)
 	execSQL("CREATE TRIGGER reject_registration BEFORE INSERT ON internal_events WHEN NEW.kind='pull_request_registered' BEGIN SELECT RAISE(ABORT,'registration'); END;")
-	registration := corefixture.PRRegistration("retry", corefixture.FirstPR)
+	registration := corefixture.PRRegistration("retry", corefixture.FirstPR, corefixture.SecondPR)
 	status, body := corefixture.RequestMCPTool(t, p.Endpoint, "register_pull_requests", ticketToken, registration)
 	errorCode(t, status, body, http.StatusServiceUnavailable, "unavailable")
 	require.Equal(t, oldIssue, corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID))
 	require.Equal(t, ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ticket.ID))
 	var threads int
-	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM threads WHERE id=?", corefixture.FirstPR).Scan(&threads))
+	require.NoError(t, db.QueryRowContext(t.Context(), "SELECT count(*) FROM threads WHERE id IN (?,?)", corefixture.FirstPR, corefixture.SecondPR).Scan(&threads))
 	require.Zero(t, threads)
 
 	// A standalone registration succeeds even when all Ticket writes fail.
@@ -92,4 +92,71 @@ func TestPullRequestRegistrationRollsBackAndStaysIssueLocal(t *testing.T) {
 	require.Equal(t, []string{corefixture.SecondPR, corefixture.FirstPR}, []string{updated.PullRequests[0].CanonicalURL, updated.PullRequests[1].CanonicalURL})
 	require.Equal(t, issue.OwnerID+"-pr2", updated.PullRequests[1].ID)
 	require.Len(t, readThread(t, p, corefixture.FirstPR).Subscriptions, 1)
+}
+
+func TestPullRequestTicketSourcesAndSubscriptionReplay(t *testing.T) {
+	t.Parallel()
+	f := corefixture.New(t)
+	f.ConfigureExecution(corefixture.NewRouteBoundary(t).URL)
+	p := f.Start()
+	issue, issueToken := workBoundaryIssue(t, f, p)
+	register := func(token, operation string) map[string]string {
+		t.Helper()
+		request := corefixture.PRRegistration(operation, corefixture.FirstPRAlias, corefixture.FirstPR, corefixture.SecondPR)
+		return corefixture.RoleWork[map[string]string](t, p, token, "register_pull_requests", request)
+	}
+	var ticketToken string
+	var receipt map[string]string
+	for _, name := range []string{"implementation", "acceptance"} {
+		create := corefixture.TicketInput(f.Dir, name)
+		create.Content = corefixture.WorkContent("Check the PR")
+		work := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "create_ticket", create)
+		binding := corefixture.WaitBinding(t, p, "ticket", work.SessionBinding.ID, "ready")
+		corefixture.WaitWorkEvent(t, p, binding.StartEventID, "sent")
+		ticketToken = corefixture.RoleToken(t, f, binding)
+		observation := func() *core.WorkObservation {
+			return corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+binding.ID).WorkObservation
+		}
+		before := observation()
+		require.NotNil(t, before)
+		receipt = register(ticketToken, "follow")
+		after := observation()
+		require.NotNil(t, after)
+		require.Equal(t, before.WorkEventID, after.WorkEventID)
+		require.Equal(t, before.ReplyState, after.ReplyState)
+		event := corefixture.RoleWork[map[string]any](t, p, issueToken, "get_internal_event", receipt)
+		require.Equal(t, "pull_request_registered", event["kind"])
+		require.Equal(t, "ticket", event["sender_kind"])
+		require.Equal(t, work.Ticket.ID, event["sender_id"])
+		require.Equal(t, issue.OwnerID, event["receiver_id"])
+		require.Equal(t, false, event["requires_delivery"])
+		require.Equal(t, []any{
+			map[string]any{"kind": "pull_request", "id": issue.OwnerID + "-pr1"},
+			map[string]any{"kind": "pull_request", "id": issue.OwnerID + "-pr2"},
+		}, event["refs"])
+	}
+	links := func() []core.PullRequest {
+		return corefixture.ReadRecord[core.Issue](t, p, "issues/"+issue.OwnerID).PullRequests
+	}
+	before := links()
+	require.Len(t, before, 2)
+	require.Len(t, readThread(t, p, corefixture.FirstPR).Subscriptions, 1)
+	leave := map[string]string{"operationId": "leave", "threadId": corefixture.FirstPR}
+	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", leave)
+	p.Stop(t, true)
+	p = f.Start()
+	require.Equal(t, receipt, register(ticketToken, "follow"))
+	require.Empty(t, readThread(t, p, corefixture.FirstPR).Subscriptions)
+	require.Len(t, readThread(t, p, corefixture.SecondPR).Subscriptions, 1)
+	renewed := register(issueToken, "renew")
+	event := corefixture.RoleWork[map[string]any](t, p, issueToken, "get_internal_event", renewed)
+	require.Equal(t, issue.OwnerID, event["sender_id"])
+	require.Equal(t, "core", event["receiver_kind"])
+	subs := readThread(t, p, corefixture.FirstPR).Subscriptions
+	require.Len(t, subs, 1)
+	require.NotEqual(t, before[0].SubscriptionID, subs[0].ID)
+	before[0].SubscriptionID = subs[0].ID
+	require.Equal(t, before, links())
+	first := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("first", corefixture.FirstPR, "Review"))
+	require.Equal(t, issue.OwnerID, corefixture.WaitRouteStatus(t, p, first.EventID, "sent").Recipient.IssueID)
 }
