@@ -46,7 +46,7 @@ func TestIssueTicketListAcrossIndexInstall(t *testing.T) {
 	active := create(issue, "active")
 	started := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", corefixture.StartRequest("start-active", active))
 	active, activeEvent := started.Ticket, started.NotificationEventID
-	blocked := block(t, issue, create(issue, "blocked"), "block", ("Await approval"))
+	blocked := block(t, issue, create(issue, "blocked"), "block", "Await approval")
 	completed := create(issue, "completed")
 	completed = mcpWork[core.WorkReceipt](t, issue, "complete_ticket", acceptance("complete", completed, activeEvent)).Ticket
 	canceled := create(issue, "canceled")

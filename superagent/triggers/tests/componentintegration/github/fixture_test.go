@@ -16,7 +16,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/zoumo/mass/superagent/internal/corefixture"
-
 	"github.com/zoumo/mass/superagent/triggers/internal/triggertest"
 )
 

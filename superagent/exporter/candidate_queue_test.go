@@ -47,7 +47,7 @@ func requireNoDueCandidate(t *testing.T, queue *CandidateQueue, now time.Time) {
 	require.Nil(t, claim)
 }
 
-func TestCandidateQueueVersionsAndDependencyRequeue(t *testing.T) {
+func TestCandidateQueueVersionsAndParent(t *testing.T) {
 	ctx := t.Context()
 	queue := openDiscoveryTestQueue(t, discoveryTestBinding())
 	v1 := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
@@ -55,11 +55,11 @@ func TestCandidateQueueVersionsAndDependencyRequeue(t *testing.T) {
 	child := testCandidate(TicketCandidate, "child", v1)
 	now := time.Now().Add(time.Hour)
 
-	require.NoError(t, queue.Enqueue(ctx, child))
+	require.NoError(t, queue.enqueue(ctx, child, time.Now()))
 	claim := claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, child, claim.Candidate)
-	require.NoError(t, queue.Enqueue(ctx, testCandidate(TicketCandidate, child.ID, v2)))
-	require.NoError(t, queue.Enqueue(ctx, child))
+	require.NoError(t, queue.enqueue(ctx, testCandidate(TicketCandidate, child.ID, v2), time.Now()))
+	require.NoError(t, queue.enqueue(ctx, child, time.Now()))
 	removed, err := queue.Complete(ctx, *claim, v1)
 	require.NoError(t, err)
 	require.False(t, removed)
@@ -67,23 +67,18 @@ func TestCandidateQueueVersionsAndDependencyRequeue(t *testing.T) {
 	claim = claimDiscoveryCandidate(t, queue, now)
 	require.True(t, claim.Version.Equal(v2))
 	parent := testCandidate(IssueCandidate, "parent", time.Time{})
-	require.NoError(t, queue.Enqueue(ctx, parent))
+	require.NoError(t, queue.enqueue(ctx, parent, time.Now()))
 	parentClaim := claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, parent, parentClaim.Candidate)
 	removed, err = queue.Complete(ctx, *parentClaim, v2)
 	require.NoError(t, err)
 	require.True(t, removed)
 
-	require.NoError(t, queue.Requeue(ctx, []Candidate{claim.Candidate}))
 	removed, err = queue.Complete(ctx, *claim, v2)
 	require.NoError(t, err)
-	require.False(t, removed)
-	current := claimDiscoveryCandidate(t, queue, now)
+	require.True(t, removed)
 	_, err = queue.Complete(ctx, *claim, v2)
 	require.ErrorIs(t, err, ErrCandidateClaimLost)
-	removed, err = queue.Complete(ctx, *current, v2)
-	require.NoError(t, err)
-	require.True(t, removed)
 	requireNoDueCandidate(t, queue, now)
 }
 
@@ -94,14 +89,15 @@ func TestCandidateQueueRetryLetsOtherWorkProceed(t *testing.T) {
 	version := time.Now()
 	first := testCandidate(TicketCandidate, "a", version)
 	second := testCandidate(TicketCandidate, "b", version)
-	require.NoError(t, queue.Requeue(ctx, []Candidate{second, first}))
+	require.NoError(t, queue.enqueue(ctx, second, now))
+	require.NoError(t, queue.enqueue(ctx, first, now))
 
 	claim := claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, first.ID, claim.ID)
 	retryAt, err := queue.Retry(ctx, *claim, now, "update_card", "forbidden")
 	require.NoError(t, err)
 	require.Equal(t, now.Add(time.Second), retryAt)
-	require.NoError(t, queue.Enqueue(ctx, testCandidate(first.Kind, first.ID, version.Add(time.Second))))
+	require.NoError(t, queue.enqueue(ctx, testCandidate(first.Kind, first.ID, version.Add(time.Second)), time.Now()))
 
 	claim = claimDiscoveryCandidate(t, queue, now)
 	require.Equal(t, second.ID, claim.ID)
@@ -125,7 +121,7 @@ func TestCandidateQueueRetryLetsOtherWorkProceed(t *testing.T) {
 
 func TestCandidateQueueConcurrentClaims(t *testing.T) {
 	queue := openDiscoveryTestQueue(t, discoveryTestBinding())
-	require.NoError(t, queue.Enqueue(t.Context(), testCandidate(IssueCandidate, "only", time.Now())))
+	require.NoError(t, queue.enqueue(t.Context(), testCandidate(IssueCandidate, "only", time.Now()), time.Now()))
 	now := time.Now().Add(time.Hour)
 	var wg sync.WaitGroup
 	claims := make(chan *CandidateClaim, 8)
@@ -146,7 +142,7 @@ func TestCandidateQueueConcurrentClaims(t *testing.T) {
 }
 
 func TestCandidateQueueIntentRecovery(t *testing.T) {
-	for _, write := range []WriteIntent{{Kind: CardWrite, CreateAttempt: "attempt"}, {Kind: ReportWrite, ReportID: "report-1"}} {
+	for _, write := range []WriteIntent{{Kind: CardWrite, CreateAttempt: "attempt"}, {Kind: ReplyWrite, ReplyID: "reply-1"}} {
 		t.Run(write.Kind, func(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "exporter.sqlite")
@@ -159,7 +155,7 @@ func TestCandidateQueueIntentRecovery(t *testing.T) {
 				}
 			})
 			version := time.Now().UTC()
-			require.NoError(t, queue.Enqueue(ctx, testCandidate(TicketCandidate, "source-ticket", version)))
+			require.NoError(t, queue.enqueue(ctx, testCandidate(TicketCandidate, "source-ticket", version), time.Now()))
 			now := time.Now().Add(time.Hour)
 			claim := claimDiscoveryCandidate(t, queue, now)
 			invalid := write
@@ -215,7 +211,7 @@ func TestCandidateQueueBindingAndProcessLock(t *testing.T) {
 	}
 }
 
-func TestCandidateQueueWorkspaceMigrationRetainsCheckpointAndIntent(t *testing.T) {
+func TestCandidateQueueRestartRetainsCheckpointAndIntent(t *testing.T) {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "state.sqlite")
 	binding := discoveryTestBinding()
@@ -224,15 +220,13 @@ func TestCandidateQueueWorkspaceMigrationRetainsCheckpointAndIntent(t *testing.T
 	t.Cleanup(func() { require.NoError(t, queue.Close()) })
 	now := time.Now().Add(time.Minute)
 	candidate := testCandidate(TicketCandidate, "pending-ticket", now.UTC())
-	require.NoError(t, queue.Enqueue(ctx, candidate))
+	require.NoError(t, queue.enqueue(ctx, candidate, time.Now()))
 	claim := claimDiscoveryCandidate(t, queue, now)
 	intent := WriteIntent{Kind: CardWrite, Phase: IntentPrepared, CreateAttempt: "pending-attempt"}
 	require.NoError(t, queue.SetIntent(ctx, claim, intent))
 	intent.Phase = IntentResultUnknown
 	require.NoError(t, queue.SetIntent(ctx, claim, intent))
 	_, err = queue.db.ExecContext(ctx, `
-ALTER TABLE queue_binding ADD COLUMN project_id TEXT NOT NULL DEFAULT 'old-project';
-PRAGMA user_version=2;
 UPDATE discovery_checkpoint SET since = '2026-12-01T00:00:00.000000000Z', cursor = 'next-page', upper_at = '2026-12-02T00:00:00.000000000Z'
 WHERE kind = 'ticket';`)
 	require.NoError(t, err)
@@ -248,21 +242,18 @@ WHERE kind = 'ticket';`)
 	require.NoError(t, err)
 	require.Equal(t, old, unchanged)
 
-	upgraded, err := OpenCandidateQueue(ctx, path, binding)
+	reopened, err := OpenCandidateQueue(ctx, path, binding)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, upgraded.Close()) })
+	t.Cleanup(func() { require.NoError(t, reopened.Close()) })
 	var version int
-	require.NoError(t, upgraded.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
+	require.NoError(t, reopened.db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version))
 	require.Equal(t, stateVersion, version)
-	var oldColumns int
-	require.NoError(t, upgraded.db.QueryRowContext(ctx, "SELECT count(*) FROM pragma_table_info('queue_binding') WHERE name = 'project_id'").Scan(&oldColumns))
-	require.Zero(t, oldColumns)
 	var since, cursor, upper string
-	require.NoError(t, upgraded.db.QueryRowContext(ctx, "SELECT since, cursor, upper_at FROM discovery_checkpoint WHERE kind = 'ticket'").Scan(&since, &cursor, &upper))
+	require.NoError(t, reopened.db.QueryRowContext(ctx, "SELECT since, cursor, upper_at FROM discovery_checkpoint WHERE kind = 'ticket'").Scan(&since, &cursor, &upper))
 	require.Equal(t, "2026-12-01T00:00:00.000000000Z", since)
 	require.Equal(t, "next-page", cursor)
 	require.Equal(t, "2026-12-02T00:00:00.000000000Z", upper)
-	recovered := claimDiscoveryCandidate(t, upgraded, now)
+	recovered := claimDiscoveryCandidate(t, reopened, now)
 	require.Equal(t, candidate, recovered.Candidate)
 	require.Equal(t, intent, recovered.Intent)
 }
@@ -280,7 +271,7 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, contender.Close()) })
 			requireNoDueCandidate(t, contender, now)
 			independent := testCandidate(TicketCandidate, "independent", time.Now().UTC())
-			require.NoError(t, contender.Enqueue(ctx, independent))
+			require.NoError(t, contender.enqueue(ctx, independent, time.Now()))
 			require.Equal(t, independent, claimDiscoveryCandidate(t, contender, now).Candidate)
 			return
 		}
@@ -303,7 +294,7 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, queue.Close()) })
 			candidate := testCandidate(TicketCandidate, "only", time.Now().UTC())
-			require.NoError(t, queue.Enqueue(t.Context(), candidate))
+			require.NoError(t, queue.enqueue(t.Context(), candidate, time.Now()))
 			claim := claimDiscoveryCandidate(t, queue, now)
 
 			alias := path
@@ -342,7 +333,7 @@ func TestCandidateQueueProcessLockAliases(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			require.NoError(t, err, "%s", out)
 			requireNoDueCandidate(t, queue, now)
-			intent := WriteIntent{Kind: ReportWrite, Phase: IntentPrepared, ReportID: "r1"}
+			intent := WriteIntent{Kind: ReplyWrite, Phase: IntentPrepared, ReplyID: "r1"}
 			require.NoError(t, queue.SetIntent(t.Context(), claim, intent), "the original claim still owns the candidate")
 			require.NoError(t, queue.Close())
 

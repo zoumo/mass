@@ -18,6 +18,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCutoverOpenAPI(t *testing.T) {
+	api := OpenAPI()
+	schemas := api.Components.Schemas.Map()
+	for _, name := range []string{"Issue", "TicketReadProjection", "TicketSummary", "TicketSyncProjection", "InternalEventReadProjection"} {
+		require.Contains(t, schemas, name)
+		props := schemas[name].Properties
+		for _, key := range []string{"goal", "goalRevision", "description", "reports", "materials", "blockers", "dependencies", "body", "round"} {
+			require.NotContains(t, props, key, name)
+		}
+	}
+	require.Contains(t, schemas["Issue"].Properties, "summary")
+	require.Contains(t, schemas["TicketReadProjection"].Properties, "statusContent")
+	require.Contains(t, schemas["InternalEventReadProjection"].Properties, "internal_info")
+	require.Contains(t, schemas["TriggerMessage"].Properties, "routingPolicy")
+	routing := schemas["TriggerMessageRecord"].Properties["routing"].Properties
+	require.Contains(t, routing, "requestEventId")
+	require.NotContains(t, routing, "round")
+	for path := range api.Paths {
+		require.NotContains(t, path, "/reports")
+	}
+}
+
 func TestSessionChatOpenAPISchemas(t *testing.T) {
 	api := OpenAPI()
 	registry := api.Components.Schemas

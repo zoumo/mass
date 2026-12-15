@@ -4889,22 +4889,21 @@ func (m *ThreadMutation) ResetEdge(name string) error {
 // TicketMutation represents an operation that mutates the Ticket nodes in the graph.
 type TicketMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *int64
-	issue_id         *string
-	number           *int64
-	addnumber        *int64
-	business_id      *string
-	created_at       *string
-	body             *[]byte
-	creation_key     *string
-	creation_digest  *string
-	report_creations *string
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*Ticket, error)
-	predicates       []predicate.Ticket
+	op              Op
+	typ             string
+	id              *int64
+	issue_id        *string
+	number          *int64
+	addnumber       *int64
+	business_id     *string
+	created_at      *string
+	body            *[]byte
+	creation_key    *string
+	creation_digest *string
+	clearedFields   map[string]struct{}
+	done            bool
+	oldValue        func(context.Context) (*Ticket, error)
+	predicates      []predicate.Ticket
 }
 
 var _ ent.Mutation = (*TicketMutation)(nil)
@@ -5296,42 +5295,6 @@ func (m *TicketMutation) ResetCreationDigest() {
 	m.creation_digest = nil
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (m *TicketMutation) SetReportCreations(s string) {
-	m.report_creations = &s
-}
-
-// ReportCreations returns the value of the "report_creations" field in the mutation.
-func (m *TicketMutation) ReportCreations() (r string, exists bool) {
-	v := m.report_creations
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldReportCreations returns the old "report_creations" field's value of the Ticket entity.
-// If the Ticket object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TicketMutation) OldReportCreations(ctx context.Context) (v string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldReportCreations is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldReportCreations requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldReportCreations: %w", err)
-	}
-	return oldValue.ReportCreations, nil
-}
-
-// ResetReportCreations resets all changes to the "report_creations" field.
-func (m *TicketMutation) ResetReportCreations() {
-	m.report_creations = nil
-}
-
 // Where appends a list predicates to the TicketMutation builder.
 func (m *TicketMutation) Where(ps ...predicate.Ticket) {
 	m.predicates = append(m.predicates, ps...)
@@ -5366,7 +5329,7 @@ func (m *TicketMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TicketMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 7)
 	if m.issue_id != nil {
 		fields = append(fields, ticket.FieldIssueID)
 	}
@@ -5387,9 +5350,6 @@ func (m *TicketMutation) Fields() []string {
 	}
 	if m.creation_digest != nil {
 		fields = append(fields, ticket.FieldCreationDigest)
-	}
-	if m.report_creations != nil {
-		fields = append(fields, ticket.FieldReportCreations)
 	}
 	return fields
 }
@@ -5413,8 +5373,6 @@ func (m *TicketMutation) Field(name string) (ent.Value, bool) {
 		return m.CreationKey()
 	case ticket.FieldCreationDigest:
 		return m.CreationDigest()
-	case ticket.FieldReportCreations:
-		return m.ReportCreations()
 	}
 	return nil, false
 }
@@ -5438,8 +5396,6 @@ func (m *TicketMutation) OldField(ctx context.Context, name string) (ent.Value, 
 		return m.OldCreationKey(ctx)
 	case ticket.FieldCreationDigest:
 		return m.OldCreationDigest(ctx)
-	case ticket.FieldReportCreations:
-		return m.OldReportCreations(ctx)
 	}
 	return nil, fmt.Errorf("unknown Ticket field %s", name)
 }
@@ -5497,13 +5453,6 @@ func (m *TicketMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetCreationDigest(v)
-		return nil
-	case ticket.FieldReportCreations:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetReportCreations(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Ticket field %s", name)
@@ -5598,9 +5547,6 @@ func (m *TicketMutation) ResetField(name string) error {
 		return nil
 	case ticket.FieldCreationDigest:
 		m.ResetCreationDigest()
-		return nil
-	case ticket.FieldReportCreations:
-		m.ResetReportCreations()
 		return nil
 	}
 	return fmt.Errorf("unknown Ticket field %s", name)

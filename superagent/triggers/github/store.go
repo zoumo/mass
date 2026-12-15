@@ -29,17 +29,8 @@ const (
 	githubDueBatchSize          = 16
 )
 
-//go:embed migrations/0004_bootstrap.sql
-var githubBootstrapSchema string
-
-//go:embed migrations/0005_delivery_rejection.sql
-var githubDeliveryRejectionSchema string
-
-//go:embed migrations/0006_outbox_evidence.sql
-var githubOutboxEvidenceSchema string
-
-//go:embed migrations/0004_due_schedule.sql
-var githubDueScheduleSchema string
+//go:embed schema/v7.sql
+var githubSchema string
 
 // Streams and snapshots use composite primary keys. Keep their point queries,
 // checkpoints, and joins in SQL so SQLite can maintain the counters in the DDL.
@@ -63,24 +54,15 @@ type githubPendingItem struct {
 
 func githubDatabaseIdentity(c githubConfig) triggerdb.Identity {
 	return triggerdb.Identity{
-		ApplicationID: githubDatabaseApplicationID, Version: 6,
-		Upgrades: map[int]string{4: githubDeliveryRejectionSchema, 5: githubOutboxEvidenceSchema},
-		Source:   githubSource, AccountID: c.AccountID,
+		ApplicationID: githubDatabaseApplicationID, Version: 7,
+		Source: githubSource, AccountID: c.AccountID,
 	}
 }
 
 func openGitHubStore(ctx context.Context, c githubConfig) (githubStore, func(), error) {
-	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubBootstrapSchema+githubDeliveryRejectionSchema+githubOutboxEvidenceSchema)
+	db, closeDB, err := triggerdb.Open(ctx, c.DatabasePath, githubDatabaseIdentity(c), githubSchema)
 	if err != nil {
 		return githubStore{}, nil, err
-	}
-	// Open has validated or upgraded the database and holds its lock.
-	if err := triggerdb.Transaction(db, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, githubDueScheduleSchema)
-		return err
-	}); err != nil {
-		closeDB()
-		return githubStore{}, nil, errors.New("cannot install GitHub database schedule indexes")
 	}
 	store := githubStore{ctx: context.WithoutCancel(ctx), db: db, entities: githubent.NewClient(githubent.Driver(entsql.OpenDB(dialect.SQLite, db)))}
 	if err := store.configureRepositories(c.Repositories); err != nil {

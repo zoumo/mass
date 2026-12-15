@@ -282,11 +282,10 @@ func TestGitHubOutboxResumesOnlyUnchangedScans(t *testing.T) {
 	}
 }
 
-func TestGitHubOutboxMigratesVersionFiveWithoutResettingInboundState(t *testing.T) {
+func TestGitHubOutboxRestartPreservesInboundState(t *testing.T) {
 	config := githubConfig{AccountID: "1", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite")}
 	identity := githubDatabaseIdentity(config)
-	identity.Version, identity.Upgrades = 5, nil
-	old, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubBootstrapSchema+githubDeliveryRejectionSchema)
+	old, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubSchema)
 	require.NoError(t, err)
 	t.Cleanup(closeOld)
 	_, err = old.ExecContext(t.Context(), `INSERT INTO github_repositories (name, accepted) VALUES ('demo/project', 7)`)
@@ -298,7 +297,7 @@ func TestGitHubOutboxMigratesVersionFiveWithoutResettingInboundState(t *testing.
 	t.Cleanup(closeDB)
 	var version int
 	require.NoError(t, store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version))
-	require.Equal(t, 6, version)
+	require.Equal(t, 7, version)
 	status, err := store.readStatus(t.Context(), config)
 	require.NoError(t, err)
 	require.EqualValues(t, 7, status.Repositories["demo/project"].Accepted)

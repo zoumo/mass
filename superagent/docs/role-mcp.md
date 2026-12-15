@@ -30,10 +30,10 @@ New and replacement Router, Issue, and Ticket Sessions use
 This tool option overrides the Runtime default for built-in Agent questions.
 The SDK handles MCP form and URL elicitation through their own capabilities.
 An existing Session keeps its saved spec when resumed or reused.
-Router and Issue use the Outbox to
-request clarification and receive answers through incoming Messages; Ticket
-Sessions submit a `blocked` Report when they need user input, and Issue follows
-up through the Outbox.
+New Issue Sessions set `tools.disableSubagents` by default. Router retains native
+delegation and Ticket uses the template's execution settings. Router and Issue
+can ask the sender for clarification through the Outbox. Ticket requests help
+with `reply_issue` and Issue coordinates the response.
 
 `sessions.namespace` is a DNS label of at most 24 bytes. The Router is unique
 per Core store in `<namespace>-router/router-g1`. Each Issue uses a stable
@@ -72,9 +72,9 @@ The `superagent` MCP accepts Streamable HTTP at `/apis/mcp/core_tools`. Router,
 Issue, and Ticket bindings send JSON-RPC 2.0 messages via `POST` with
 `Authorization: Bearer TOKEN`. Core authenticates each request against its
 binding: `tools/list` advertises that binding's tools and `tools/call` enforces
-its permissions. A revoked Ticket SessionBinding can still discover and call
-`submit_report` for historical work. A revoked Router or Issue cannot discover
-or call its former tools. Channel tokens cannot authenticate as role bindings.
+its permissions. Revocation ends tool discovery and execution. Core can acknowledge
+a repeated `cancel_issue` from the retired Issue binding using the saved
+operation. Channel tokens cannot authenticate as role bindings.
 
 Clients send `Content-Type: application/json` and
 `Accept: application/json, text/event-stream`. The request body limit is 1 MiB.
@@ -122,11 +122,18 @@ Call `tools/list` with the same bearer used to call tools. The server advertises
 role-specific input schemas from [`roleTools`](../pkg/core/mcp_tools.go). Core
 assembles role instructions from [`bindingSystemPrompt`](../pkg/core/execution.go).
 
-Router can read source Messages and routing rounds. Issue reads follow its
-routing associations even when several Issues subscribe to the Thread. Ticket
-Sessions can read Messages listed in their Ticket materials. In-scope callers can
-read Internal Events addressed to their binding. Cursor scope includes the role
-and filters, and an unavailable scoped record returns `not_found`.
+All roles have `get_internal_event` and `list_internal_events`. The following
+tools complete each role's set.
+
+| Role | Additional tools |
+| --- | --- |
+| Router | `get_trigger_message`, `list_trigger_messages`, `list_issues`, `get_issue`, `route_trigger_messages`, `ignore_trigger_messages`, `reply_trigger_message` |
+| Issue | `get_issue`, `retitle_issue`, `update_issue_summary`, `complete_issue`, `cancel_issue`, `reopen_issue`, `get_trigger_message`, `list_trigger_messages`, `decline_trigger_message`, `reply_trigger_message`, `unsubscribe_thread`, `register_pull_requests`, `create_ticket`, `get_ticket`, `list_tickets`, `send_to_ticket`, `supplement_ticket`, `block_ticket`, `complete_ticket`, `cancel_ticket`, `reopen_ticket`, `create_scheduled_task`, `get_scheduled_task`, `update_scheduled_task`, `delete_scheduled_task` |
+| Ticket | `get_ticket`, `get_trigger_message`, `reply_issue`, `register_pull_requests` |
+
+Router can read source Messages. Each Issue reads its own Message history.
+Only Trigger Message references granted by Issue in work or supplements allow
+Ticket to read the original. A reply cannot grant additional access.
 
 ### CUA MCP
 
@@ -150,211 +157,85 @@ tool usage, see the
 [CUA tool reference](../../extensions/cua/README.md). For Relay, target, and
 Core setup, see [Enable a remote computer](../README.md#enable-a-remote-computer).
 
-## Atomic RouteDecision
+## Routing a Message
+
+For `direct` Threads Core delivers to every subscriber. With no subscriber,
+or with policy `router`, Router selects targets. Issue-owned scheduled Messages
+go to their owner. Router can route multiple Messages atomically. Pass the
+current `route_request` event ID for each Message, for example
 
 ```json
-{
-  "operationId": "router-decision-17",
-  "messageIds": ["mass-m1", "mass-m2"],
-  "rounds": {"mass-m1": 1, "mass-m2": 2},
-  "kind": "route",
-  "reason": "Two explicit independent requests",
-  "targets": [
-    {"create": {"title": "First request", "workspace": "/absolute/existing/workspace"}, "messageIds": ["mass-m1"]},
-    {"issueId": "mass-i42", "messageIds": ["mass-m2"]}
-  ]
-}
+{"operationId":"route-1","messageIds":["mass-m1"],"requestEventIds":{"mass-m1":"evt_request"},"reason":"New request","targets":[{"messageIds":["mass-m1"],"create":{"title":"Verify the release","workspace":"/work/release"}}]}
 ```
 
-Each target requires exactly one `issueId` or `create` and a nonempty subset of
-the requested Messages. The Router can select multiple Issues per Message. Core
-checks the current routing round, which is derived from return requests; a new
-selection requires pending routing. An identical active Message/Issue pair reuses
-its `routed_message` event. New Issue creation, preparation, Thread subscription,
-Message routing state, and event registration commit in one transaction. Success
-returns the resolved Issue IDs and each target's `eventIds` map keyed by Message
-ID. Reuse `operationId` when retrying an identical route, including Issue creation.
+To use an existing Issue, replace `create` with `issueId`. To ignore the
+Messages, call `ignore_trigger_messages` with the same request fields except
+`targets`. Reuse the original operation and arguments for retries. Refresh
+stale request IDs with `get_trigger_message` and `include: ["routing"]`.
 
-`kind: ignore` requires a reason and no targets. Core sets `routing_state` to
-`ignored` when no target is active, or `routed` if an active target remains.
+Success subscribes each target to the Thread. Issue can check its current
+subscription with `include: ["thread"]` on any visible Message. Calling
+`unsubscribe_thread` stops future subscription delivery. An Issue can decline
+its own reception by passing `event_id` and `reason` to `decline_trigger_message`.
+Router then selects additional targets, excluding earlier recipients.
 
-## Direct work and delegation
+## Issue and Ticket lifecycle
 
-A Core Issue is identified by its Core ID (for example, `mass-i1`). Source
-Messages retain the native identifiers of GitHub or other external work items.
-Each delegated Ticket has its own Core ID (for example, `mass-i1-t1`).
+Issue owns sequencing and acceptance. It can answer consultations directly.
+For engineering work, inspect `get_issue` with `include: ["executionTemplates"]`,
+choose templates by description and assign independent verification to another
+Ticket. End the turn while waiting for a reply or Trigger notification.
 
-The Issue Session owns the overall result. It can execute and verify work in
-its bound workspace using the configured Runtime tools, then call `reply_trigger_message`
-and `update_issue` with completion evidence. An Issue can finish with no Tickets.
-For partial delegation, give each Ticket an independently verifiable goal and
-continue the rest in the Issue Session. When accepting a Report by ID, Core
-checks its Ticket, current SessionBinding, and goal revision in the completion
-transaction. Once all Tickets are terminal, the Issue still needs an explicit
-completion with evidence for the overall goal. An internal Report ID used as
-Issue completion evidence must appear in the latest acceptance of a completed
-Ticket in that Issue and match the Ticket's current goal revision. Workspace
-paths and external evidence references remain valid.
+Use `retitle_issue` to change the title. `update_issue_summary` replaces the
+structured summary in full, with `null` clearing it. Supply the current
+`expectedRevision` for lifecycle changes. `complete_issue` requires terminal
+Tickets, conclusion `content` and evidence `refs`. `cancel_issue` records a
+reason and cancels unfinished Tickets. Both close associated schedules.
+Terminal Issues can receive, answer and decline Messages. `reopen_issue`
+returns to `active` and clears `statusContent` while retaining prior events.
 
-## Declining messages and terminal Issues
+### Work and acceptance
 
-An Issue that declines a Message calls `decline_message` with `{event_id,reason}`,
-identifying one `routed_message` addressed to that Issue. Core atomically records
-a `route_request` to Router with the Message reference, original event reference,
-and reason. An unconfirmed original becomes `superseded`; a confirmed original
-retains `sent` and the return is visible through its request. Retrying with the
-same event ID returns the original request. Other targets and Thread
-subscriptions continue to apply, and Router may explicitly select the same Issue
-again.
+1. `create_ticket` takes `operationId`, `title` and `template`, with optional
+   `workspace`. Omit `content` for a pending Ticket or provide it to start.
+2. `send_to_ticket` starts, continues or steers work and clears a block.
+   `supplement_ticket` supplies context independently of work and reminders.
+   For example, send a request and grant access to the original Message.
 
-Router can include `routing` on `get_message` for routing state and relations.
-The Internal Events resource exposes saved routing deliveries.
+   ```json
+   {"operationId":"start-1","ticketId":"mass-i1-t1","expectedRevision":1,"content":{"type":"markdown","data":{"text":"Verify the release and share the commit and checks."}},"refs":[{"kind":"trigger_message","id":"mass-m1"}]}
+   ```
 
-Subscription selection includes completed and canceled Issues. Receiving,
-preparing, or waking an Issue preserves its business status. Use `update_issue`
-with the `complete` transition to record acceptance. Routing keeps Ticket
-ownership within its original Issue.
+3. Ticket calls `reply_issue` with structured `content` and optional `refs`.
+   Include an `operationId` and reuse it on retry. The receipt identifies a
+   `ticket_reply` event. Ticket can register PRs on behalf of Issue.
 
-## Ticket, SessionBinding, Report and acceptance
+   ```json
+   {"operationId":"checked-1","content":{"type":"markdown","data":{"text":"Commit abc123 passed the release checks."}}}
+   ```
 
-Core resource IDs stay fixed after creation, including when a Ticket or Issue
-reopens. Treat SessionBinding IDs as opaque. A Report has its own ID and
-references its Issue notification with `eventId`.
+4. Issue can `block_ticket` with a reason, `cancel_ticket` with a reason or
+   `complete_ticket` with a conclusion and evidence. An `internal_event` ref
+   can cite an independent verification reply in the same Issue. Reopen
+   explicitly with `reopen_ticket`, optionally supplying new work. State changes
+   store `statusContent` and clear it on resume or reopen.
 
-All mutations require an `operationId`. Creation tools (`create_ticket`,
-`create_scheduled_task`, etc.) scope it to the authenticated SessionBinding to
-return the same resource on an identical retry; reusing a creation key with
-different parameters returns `conflict`.
+### Reply observation
 
-Revision-guarded writes check the current revision and business state on every
-attempt. A stale `expectedRevision` returns `conflict`, even when `operationId`
-matches an earlier successful request; reusing `operationId` with the current
-revision can apply another change. After a lost response, read the current
-resource and any associated Internal Event before submitting another mutation.
+A confirmed work delivery starts `waiting` on the current SessionBinding.
+A reply commits the event and `received` together. Core retries notification
+delivery independently. A supplement or PR registration leaves the expectation
+intact. After execution returns to Idle without a reply, Core commits one
+`reply_reminder` and `reminded`. After that reminder runs and returns to Idle,
+Core records `missing` and sends one `ticket_reply_missing` to Issue. A late
+valid reply ends observation and supersedes pending reminders.
 
-### Issue tools
-
-Call `get_report` with both `ticketId` and `reportId` to read a Report. The Issue
-must own the Ticket and the Report must belong to that Ticket; an unmatched pair or
-external Ticket returns `not_found`. To read a Ticket's Report history in
-submission order, call `get_ticket` with `ticketId` and `include: ["reports"]`.
-Read the Issue's PR links in registration order with
-`get_issue(include: ["pullRequests"])`. Both Issue and Ticket Sessions can
-register a PR with the owning Issue via `update_ticket.pullRequests.add`.
-The call checks the Ticket revision and advances the Issue revision when it
-adds a link. The Ticket revision advances when the call also changes the Ticket.
-
-For tool arguments, use [Role MCP discovery](#role-mcp-and-source-scope). A new
-Issue uses `create.goal` or falls back to the description or title. A Ticket
-inherits the Issue workspace unless the request supplies an existing absolute
-path. Message materials must belong to the Issue's reception history. A stale
-`expectedRevision` returns `conflict` with `resource` and `currentRevision`.
-
-Issue Session instructions and `get_issue(include: ["executionTemplates"])` list
-each template's `name` and `description` (omitted descriptions appear as `""`).
-`create_ticket` requires a template name in `template`, even when `default` is
-the only template; a missing, blank, or unlisted name returns `invalid_argument`.
-
-Core saves the template name and execution profile on the Ticket. `start_ticket`
-can select a different template by name before creating a new SessionBinding;
-omitting `template` reuses the saved profile even if the template changed or was
-removed. Ticket reads include `template` and
-`executionProfile: {runtimeRef, model, effort?}`. An identical create retry
-returns the original Ticket identity and, for `start: true`, its initial
-SessionBinding.
-
-`start: true` uses the same scheduling transaction as `start_ticket`: Core saves
-the Ticket's profile and `currentSessionBindingId`, creates the SessionBinding,
-and registers an `ticket_session_started` event atomically (`start_ticket` also
-resolves any supplied blockers in that transaction). Starting a Ticket that
-already has a current SessionBinding returns `conflict`. Each SessionBinding
-retains its starting goal revision, Runtime, model, and effort, and its detail
-includes the `startup` event state.
-
-Issue verifies results and records acceptance with a reason and evidence; Core
-saves the author and timestamp. Issue completion requires all Tickets to be
-terminal. Issue cancellation requests stops for its Sessions and cancels its
-nonterminal Tickets. A reopened Ticket requires an explicit start.
-
-### Goal, blockers and Ticket Session inputs
-
-`expectedRevision` compares with `ticket.revision`. `goalRevision` starts at 1
-and advances only when the goal text changes, whereas `ticket.revision` also
-tracks blockers, materials, and lifecycle changes.
-
-An `add` entry is `{kind:"human",reason}` or
-`{kind:"dependency",reason,dependencyTicketId}` (targets must exist in the same
-Issue and remain acyclic). Each `resolve` entry is
-`{blockerId,reason,messageId?}`. Core validates the current Ticket and open
-blocker IDs and retains the basis in `resolvedBlockers`; an associated Message
-becomes Ticket material. Any remaining blocker keeps the Ticket blocked. On the
-final resolution, Issue chooses `pending` (retires the current SessionBinding
-for a later start) or `active` (requires a current SessionBinding). To continue
-the active Ticket in the same Session, pass `sessionInput` in the same operation
-or a later update.
-
-Use `mode: "context_supplement"` with structured `content` or a material to send
-background to the current Ticket Session via `session.inject`. Use
-`mode: "continue"` on an active Ticket with all blockers resolved to send
-`ticket_session_update` via StartOrSteer (including inside a goal or blocker edit).
-Core rechecks the target SessionBinding, goal revision, and blockers before
-admitting the update. `notificationEventId` holds the stable Internal Event ID.
-
-When a Ticket completes, cancels, or reopens, Core can register an
-`ticket.dependency_changed` fact in a `context_supplement` for its Issue. Ticket
-detail includes `latestRequirementsNotification` (event status and goal version)
-and, when a current SessionBinding exists, a read-only MASS `ticketSession`
-observation with observation time or an unknown-state reason.
-
-### Ticket Session tools
-
-Call `tools/list` for the Ticket Session tool schemas. `get_ticket` resolves the
-bound Ticket; `get_message` returns the complete `content` array for a Message in
-the Ticket's materials; `submit_report` takes the `goalRevision` used during work.
-
-Report kinds are `progress`, `ready`, `blocked`, and `failed`. Core records the
-authenticated `sessionBindingId` as the source and appends the Report to
-`ticket.reports` atomically with its Issue notification. Current Reports (matching
-binding and goal revision, submitted before binding retirement) register
-`report_submitted` referencing the Ticket and Report. A Report from a retired
-binding uses its saved goal revision bounds and is marked `historical`. Both
-historical Reports and Reports for a prior goal revision send
-`context_supplement`. Core computes `current` at read time. Issue owns acceptance.
-
-### Ticket Session observation and report reminder
-
-Core opens a live Session subscription before dispatching a Ticket Session
-StartOrSteer. Both Codex and Claude emit the unified `session.state_update`
-event. A transition to `idle` after activity in the dispatch window qualifies
-once the input receipt confirms delivery (steering receipts can use that work's
-subsequent `idle` transition). Core buffers business events arriving before the
-receipt and skips standalone native observations for this watcher. Replay and
-initial/stale `idle` observations do not qualify, and a newer admitted prompt
-supersedes the prior observation.
-
-Core copies the receipt's optional `workId` into `workObservation` and the
-stored `report_reminder` body. Claude can supply a work ID even when delivery
-is best effort. A later input can join the same work, so Core keeps the attempt
-ID separate. Observed `idle` can trigger a reminder without proving that the
-work succeeded or stopped.
-
-Core settles the input as `sent` from the receipt. Without a live subscription,
-`workObservation` records `delivered` and an observation gap. An interruption
-during live observation changes state to `unknown`, and Core restart marks
-unfinished observation as `core_observation_interrupted`; a newly accepted input
-establishes fresh observation.
-
-When the current goal has no Report from the current SessionBinding, the
-observed `idle` and one `report_reminder` commit together, targeting the same
-SessionBinding and requesting a Report (the Ticket Session can reuse the event ID
-as its Report `operationId`). The marker persists across delivery, supersession,
-and replay. A current Report supersedes an unconfirmed reminder atomically. Core
-rechecks SessionBinding and eligibility before dispatch, and retries preserve the
-event ID.
-
-SessionBinding details project `workObservation` (identities, attempt ID,
-optional diagnostic work reference, continuity, observed `end` or gap) along with
-`reminderScheduled`, `reminderEligibility`, and `reminder`.
+On restart Core reconciles unknown attempts against Session input evidence,
+checks the current binding and resumes observation from persisted work and
+Session state. A confirmed Idle snapshot can trigger one reminder even if
+intermediate activity was missed. An unresolved execution calls for Issue
+review. After `ticket_session_lost`, send the full request to the same Ticket
+to start a new binding.
 
 ### Retirement and stop observation
 
@@ -364,7 +245,7 @@ persists a stop request on the retired binding; completion requests a stop when
 admitted input is found. A late acceptance leaves an already-superseded internal
 delivery in that state. Issue cancellation applies these changes to each
 unfinished Ticket, retires the Issue binding, and requests a stop for it.
-Acceptance evidence, Reports, workspaces, and Session history remain accessible;
+Acceptance evidence, replies, workspaces, and Session history remain accessible;
 cancellation does not undo external effects.
 
 Core serializes stop with the binding's current dispatch, verifies the original
@@ -385,15 +266,13 @@ latest work end before the stop request and cancel returns `noActiveWork`,
 and EOF leave work state unknown. A verified resource release appears as `close`
 on the retired SessionBinding with its method, time, and `massd` resource version.
 
-Reopening preserves historical acceptance and blocker records and moves a Ticket
-to `pending` (or keeps it blocked by open blockers). A later explicit start
-creates a fresh SessionBinding and credential after Core verifies that prior
+Reopening returns a Ticket to pending. Starting work creates a fresh SessionBinding and credential after Core verifies that prior
 preparation never began or the original native owner was released. When a
 previous Session was verified reusable, Core reuses it only with the same
 workspace, Runtime, model, effort, and namespace. A canceled Issue still accepts
 new Messages through its subscriptions; Messages wait durably until settlement
 prepares the next Issue generation with the same IDs, and the Issue stays
-canceled until explicitly reopened via `update_issue`.
+canceled until explicitly reopened via `reopen_issue`.
 
 ## Scheduled tasks (Issue MCP)
 
@@ -412,80 +291,27 @@ Pause or resume by updating `status` to `paused` or `active`; changing only
 task from an earlier lifecycle.
 
 An active Issue receives its task's Message via `routed_message` and
-StartOrSteer (use `get_message` for content blocks when referenced). Closing the
+StartOrSteer (use `get_trigger_message` for content blocks when referenced). Closing the
 Issue settles its tasks and supersedes unconfirmed delivery events for that
 lifecycle.
 
 ## Internal event dispatch
 
-New Router, Issue, and Ticket bindings receive Markdown in `Input.Content[0]`. The
-fenced JSON header lists `events` in order. Read `kind` to select the action and
-deduplicate by `event_id`. If an event has `inline: true`, its quoted source
-content is under `## 消息 N`, where `N` is the one-based event position. Events
-without inline text have no section. An attachment's `inputIndex` is its
-zero-based position in `Input.Content`. Messages that cannot be included in full
-keep their reference and can be read via `get_message`.
+`get_internal_event` takes `event_id`. `list_internal_events` returns `events`
+in descending `seq` order, five by default, and `nextCursor` for the next page.
+Both cover the caller's sent and received events. Issue can select its own
+Ticket with `ticketId`. Keep the same participant when paging. Routing reasons
+and other `internal_info` stay in trusted diagnostics.
 
-For a Router `route_request`, use the Message ID from `refs` and pass the current
-round in `route_messages.rounds`. After a stale round error or when only a
-reference is present, call `get_message(include: ["routing"])`.
-Core delivers an unsubmitted `route_request` only for the current, undecided
-round. An earlier round or a recorded decision supersedes the unsubmitted
-request. A routing decision does not settle an input whose delivery is unknown.
-
-````markdown
-# Router Session 输入
-
-```json
-{"events":[{"event_id":"evt_router","kind":"route_request","refs":[{"kind":"trigger_message","id":"mass-m1"}],"checkReplyRequired":true,"inline":true,"threadId":"opaque/42","routing":{"round":1,"state":"pending"}}]}
-```
-
-## 消息 1
-
-> 来源 · dws
->
-> Please check the release.
-````
-
-If `checkReplyRequired` is true, call `get_message` and check the current
-`replyRequired` value. The flag asks you to check, even when the Message body is
-absent. It does not mean a reply is due.
-
-For Issue `routed_message` batches, the header may carry one bound Issue
-snapshot. Router and Issue can read the exact quoted Outbox ID in
-`quotedReply.outboxId`. Call `get_trigger_message` for full content and source
-facts. A Report's associated Ticket is still
-part of `report_submitted`. Pass the Report reference's `ticket_id` as
-`ticketId` and `id` as `reportId` to `get_report`, and compare `goal_revision`
-against `get_ticket`.
-
-Bindings with the known legacy Role Prompt continue to receive bare JSON in the
-first block. Their `messageContent` entries list `messageId` and `blockCount`.
-Following blocks use event order and then `messageContent` order.
-
-Ticket Session startup and update ask the Session to begin or continue work.
-Their header may include one bound `ticket` snapshot with the goal, revision,
-blockers, and material references. `context_supplement` adds only the materials
-linked to that event. A batch of supplements does not carry the snapshot.
-Structured `content` stays in the event JSON. `inlineMaterials` lists the
-one-based positions shown under `### 材料 N` in the event's Markdown section.
-For startup and update, look up each position in the header's `ticket.materials`.
-For a supplement, look it up in the event's `body.materials`. An attachment's
-`materialIndex` uses the same positions. A material with only an attachment
-does not have a Markdown subsection. `report_reminder` asks the Session to report
-work already performed without repeating it.
-
-If `truncated` is true, call `get_internal_event` with `event_id` for the
-complete Agent view. See
-[role instructions](../pkg/core/execution.go) for per-kind actions, and pass
-`event_id` as `triggerEventId` on supported mutations responding to an event.
-
-Batches of `context_supplement` use `session.inject`; batches containing any
-other kind use `session.prompt`. Core marks delivery `sent` only after confirming
-input acceptance and may redeliver unsettled events with the original ID. Input
-acceptance is recorded separately from work completion; see
-[ADR 0002](adr/0002-settle-session-input-with-evidence.md) and
-[Operator reconciliation](../API.md#operator-reconciliation).
+Core dispatches Markdown with a fenced JSON header in the first content block.
+Process the `events` array in order and deduplicate by `event_id`. The optional
+`ticket` or `issue` snapshot provides current context. `inlineRefs` and
+attachment `refIndex` use one-based reference positions. Read an inline
+Message from its numbered Markdown section and attachments from their
+`inputIndex`. Retrieve truncated facts through the scoped event tools.
+Record-only events have no delivery status. Core persists attempts for pending,
+dispatching, sent and superseded deliveries. See the
+[Session input evidence contract](adr/0002-settle-session-input-with-evidence.md).
 
 ## Trigger Outbox
 

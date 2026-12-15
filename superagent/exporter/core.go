@@ -33,10 +33,10 @@ type Ticket struct {
 const multicaNamespace = "multica"
 
 // multicaBinding belongs to the exporter. The configured target is verified
-// separately, and Report progress belongs to the current Ticket card.
+// separately, and Reply progress belongs to the current Ticket card.
 type multicaBinding struct {
-	IssueID               string `json:"issueId,omitempty"`
-	LastPublishedReportID string `json:"lastPublishedReportId,omitempty"`
+	IssueID              string `json:"issueId,omitempty"`
+	LastPublishedReplyID string `json:"lastPublishedReplyId,omitempty"`
 }
 
 type CoreClient struct {
@@ -99,8 +99,29 @@ func (c *CoreClient) Issue(ctx context.Context, id string) (mirror.Issue, error)
 
 func (c *CoreClient) Ticket(ctx context.Context, id string) (mirror.Ticket, error) {
 	var ticket mirror.Ticket
-	err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: TicketCandidate, ID: id}), nil, nil, &ticket)
-	return ticket, err
+	if err := c.request(ctx, http.MethodGet, resourcePath(CandidateKey{Kind: TicketCandidate, ID: id}), nil, nil, &ticket); err != nil {
+		return ticket, err
+	}
+	// The operator endpoint pages in ascending event sequence by default.
+	query := url.Values{"ticketId": {id}, "limit": {"200"}}
+	for {
+		var page changePage[struct {
+			mirror.Reply
+			Kind string `json:"kind"`
+		}]
+		if err := c.request(ctx, http.MethodGet, "/apis/core/v1/internal-events", query, nil, &page); err != nil {
+			return ticket, err
+		}
+		for _, event := range page.Items {
+			if event.Kind == "ticket_reply" {
+				ticket.Replies = append(ticket.Replies, event.Reply)
+			}
+		}
+		if page.NextCursor == "" {
+			return ticket, nil
+		}
+		query.Set("cursor", page.NextCursor)
+	}
 }
 
 func resourcePath(key CandidateKey) string {
@@ -125,11 +146,11 @@ func (c *CoreClient) binding(ctx context.Context, key CandidateKey) (multicaBind
 		return multicaBinding{}, errBinding
 	}
 	delete(fields, "issueId")
-	if progress, ok := fields["lastPublishedReportId"]; ok {
-		if key.Kind != TicketCandidate || json.Unmarshal(progress, &binding.LastPublishedReportID) != nil || binding.LastPublishedReportID == "" {
+	if progress, ok := fields["lastPublishedReplyId"]; ok {
+		if key.Kind != TicketCandidate || json.Unmarshal(progress, &binding.LastPublishedReplyID) != nil || binding.LastPublishedReplyID == "" {
 			return multicaBinding{}, errBinding
 		}
-		delete(fields, "lastPublishedReportId")
+		delete(fields, "lastPublishedReplyId")
 	}
 	if len(fields) != 0 {
 		return multicaBinding{}, errBinding

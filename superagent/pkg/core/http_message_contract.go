@@ -78,7 +78,7 @@ func (routingStatus) Schema(huma.Registry) *huma.Schema {
 		Type: huma.TypeObject, Nullable: true, AdditionalProperties: false,
 		Required: []string{"state"},
 		Properties: map[string]*huma.Schema{
-			"requestEventId": {Type: huma.TypeString},
+			"requestEventId": {Type: huma.TypeString, Description: "Current route_request event ID for Router decisions."},
 			"state":          {Type: huma.TypeString},
 			"origin":         {Type: huma.TypeString, Enum: []any{"core", "router"}, Description: "Sender of the effective routed event, when known."},
 			"requestStatus":  {Type: huma.TypeString, Description: "Internal Event delivery status for the current route request."},

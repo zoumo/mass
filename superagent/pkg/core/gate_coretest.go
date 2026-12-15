@@ -11,6 +11,12 @@ import (
 	"time"
 )
 
+// Synthetic producers exercise batching and lost receipts on controlled Sessions.
+func init() {
+	eventModes[eventRoute{contextSupplement, "core", "router"}] = injectContext
+	eventModes[eventRoute{contextSupplement, "core", "ticket"}] = injectContext
+}
+
 // This fixture plays a Core internal event producer using the production
 // transactional queue API. It is never compiled into the released binary.
 func (s *Server) testDispatch(w http.ResponseWriter, r *http.Request) bool {

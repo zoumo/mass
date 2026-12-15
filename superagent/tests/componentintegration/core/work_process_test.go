@@ -2,10 +2,8 @@ package core_test
 
 import (
 	"encoding/json"
-
 	"os"
 	"path/filepath"
-
 	"testing"
 	"time"
 
@@ -49,13 +47,16 @@ func mcpWorkError(t *testing.T, c *roleMCPClient, name, want string, request any
 func reopenRequest(op string, t core.Ticket) core.TicketRequest {
 	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision}
 }
+
 func acceptance(op string, t core.Ticket, event string) core.TicketRequest {
 	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: corefixture.WorkContent("Reviewed the checks"), Refs: []core.EventReference{{Kind: "internal_event", ID: event}}}
 }
+
 func block(t *testing.T, issue *roleMCPClient, ticket core.Ticket, op, reason string) core.Ticket {
 	t.Helper()
 	return mcpWork[core.WorkReceipt](t, issue, "block_ticket", core.TicketRequest{OperationID: op, TicketID: ticket.ID, ExpectedRevision: ticket.Revision, Content: corefixture.WorkContent(reason)}).Ticket
 }
+
 func nativeWorkIssue(t *testing.T, f *corefixture.Fixture, p *corefixture.Process, peer *nativeSubmitPeer, router *roleMCPClient, name string) (core.SessionBinding, core.Receipt) {
 	t.Helper()
 	msg := corefixture.TriggerInput(name)

@@ -287,7 +287,7 @@ test('opens event Trace in Superagent Web and returns to the conversation', asyn
   await page.route(url => url.pathname.endsWith('/traces/' + traceId), route => route.fulfill({ json: {
     traceId, startedAt: '2026-11-20T00:00:00Z', truncated: false, spans: [
       { id: start, name: 'root request', service: 'core', offsetUs: 0, durationUs: 4200, status: 0 },
-      { id: '6a147a1058d5e09f', parentId: start, name: 'mcp handler', tool: 'update_ticket', role: 'ticket', service: 'core', offsetUs: 130, durationUs: 610, status: 0 },
+      { id: '6a147a1058d5e09f', parentId: start, name: 'mcp handler', tool: 'reply_issue', role: 'ticket', service: 'core', offsetUs: 130, durationUs: 610, status: 0 },
     ],
   } }))
   await page.goto(observer + '?id=mass-i1')
@@ -301,7 +301,7 @@ test('opens event Trace in Superagent Web and returns to the conversation', asyn
   await link.click()
   await expect(page).toHaveURL(/\/console\/trace/)
   await expect(page.getByRole('region', { name: 'Trace 瀑布图' })).toBeVisible()
-  await page.getByRole('button', { name: /update_ticket/ }).click()
+  await page.getByRole('button', { name: /reply_issue/ }).click()
   const detail = page.getByRole('complementary', { name: 'Span 详情' })
   await expect(detail).toContainText('610 µs')
   await detail.getByRole('button', { name: '跳转父 Span' }).click()

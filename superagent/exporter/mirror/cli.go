@@ -60,10 +60,6 @@ type CLI struct {
 	silentNote bool
 }
 
-func NewCLI(config Config) *CLI {
-	return NewCLIWithEnvironment(config, nil)
-}
-
 // NewCLIWithEnvironment limits what the CLI inherits in a supervised stack.
 // A nil environment inherits the process environment.
 func NewCLIWithEnvironment(config Config, environment []string) *CLI {

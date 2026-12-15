@@ -54,6 +54,7 @@ func WorkContent(text string) *core.StructuredContent {
 	content := MarkdownReply(text)
 	return &content
 }
+
 func MessageRefs(ids ...string) []core.EventReference {
 	var refs []core.EventReference
 	for _, id := range ids {

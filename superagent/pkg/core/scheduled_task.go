@@ -160,18 +160,6 @@ func readScheduledTask(ctx context.Context, tasks *coreent.ScheduledTaskClient, 
 	return task, nil
 }
 
-func readScheduledTaskBody(ctx context.Context, tx *sql.Tx, id string, binding *SessionBinding) (json.RawMessage, error) {
-	query := entClientForTx(tx).ScheduledTask.Query().Where(scheduledtask.BusinessIDEQ(id), scheduledtask.DeletedAtIsNil())
-	if binding != nil {
-		query.Where(scheduledtask.OwnerTypeEQ(scheduledtask.OwnerTypeIssue), scheduledtask.OwnerIDEQ(binding.OwnerID))
-	}
-	row, err := queryScheduledTask(ctx, query.Select(scheduledtask.FieldBody))
-	if err != nil {
-		return nil, err
-	}
-	return row.Body, nil
-}
-
 func (t *scheduledTaskRecord) save(ctx context.Context, tasks *coreent.ScheduledTaskClient) error {
 	body, err := json.Marshal(t.ScheduledTask)
 	if err != nil {

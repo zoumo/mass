@@ -79,17 +79,6 @@ func newExportProcess(t *testing.T) *exportProcess {
 	}
 
 	initial.Stop(t, false)
-	// Seed the exact #105 Issue/Ticket layout before exercising the real
-	// Core process upgrade. Leave both parent and child timestamps tied.
-	_, err = db.ExecContext(t.Context(), `
-DROP INDEX issues_updated_at;
-DROP INDEX tickets_updated_at;
-ALTER TABLE issues DROP COLUMN updated_at;
-ALTER TABLE issues DROP COLUMN meta;
-ALTER TABLE tickets DROP COLUMN updated_at;
-ALTER TABLE tickets DROP COLUMN meta;
-PRAGMA user_version=32;`)
-	require.NoError(t, err)
 	f.seed(t)
 	process := core.Start()
 	f.target = process.Endpoint
@@ -133,40 +122,48 @@ func (f *exportProcess) seed(t *testing.T) {
 		id := fmt.Sprintf("mass-i%d", index+1)
 		raw, err := json.Marshal(mirror.Issue{
 			ID: id, Title: "Issue " + id, Status: "active", Revision: 1, CreatedAt: created, UpdatedAt: firstTime,
-			Goal: "Issue goal", Description: "Issue description",
 		})
 		require.NoError(t, err)
-		_, err = f.source.ExecContext(t.Context(), `INSERT INTO issues(seq,created_at,body,creation_key,creation_digest)
-VALUES(?,?,?,?,?)`, index+1, created, raw, id, "")
+		_, err = f.source.ExecContext(t.Context(), `INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
+VALUES(?,?,?,?,?,?)`, index+1, created, firstTime, raw, id, "")
 		require.NoError(t, err)
 	}
 	for _, ticket := range []struct {
 		issue, id, title string
 		number           int
-		reports          []mirror.Report
 	}{
-		{fixtureParent, fixtureFirst, "Ticket one", 1, []mirror.Report{report("r1"), report("r2")}},
-		{fixtureParent, fixtureSecond, "Ticket two", 2, nil},
-		{"mass-i2", fixtureOther, "Other Ticket", 1, nil},
-		{"mass-i3", fixtureThird, "Outside Ticket", 1, nil},
+		{fixtureParent, fixtureFirst, "Ticket one", 1},
+		{fixtureParent, fixtureSecond, "Ticket two", 2},
+		{"mass-i2", fixtureOther, "Other Ticket", 1},
+		{"mass-i3", fixtureThird, "Outside Ticket", 1},
 	} {
-		reports := ticket.reports
-		if reports == nil {
-			reports = []mirror.Report{}
-		}
 		raw, err := json.Marshal(mirror.Ticket{
 			ID: ticket.id, Title: ticket.title, Status: "pending", Revision: 1, CreatedAt: firstTime, UpdatedAt: firstTime,
-			IssueID: ticket.issue, Goal: "Ticket goal", GoalRevision: 1, Reports: reports,
+			IssueID: ticket.issue,
 		})
 		require.NoError(t, err)
-		_, err = f.source.ExecContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
-VALUES(?,?,?,?,?,?)`, ticket.issue, ticket.number, firstTime, raw, ticket.id, "")
+		_, err = f.source.ExecContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
+VALUES(?,?,?,?,?,?,?)`, ticket.issue, ticket.number, firstTime, firstTime, raw, ticket.id, "")
 		require.NoError(t, err)
 	}
+	f.addReply(t, "r1", "Reply r1")
+	f.addReply(t, "r2", "Reply r2")
 }
 
-func report(id string) mirror.Report {
-	return mirror.Report{ID: id, Kind: "progress", Summary: "Report " + id, CreatedAt: firstTime, GoalRevision: 1}
+func markdown(text string) *mirror.Content {
+	c := &mirror.Content{Type: "markdown"}
+	c.Data.Text = text
+	return c
+}
+
+func (f *exportProcess) addReply(t *testing.T, id, text string) {
+	t.Helper()
+	content, err := json.Marshal(markdown(text))
+	require.NoError(t, err)
+	_, err = f.source.ExecContext(t.Context(), `INSERT INTO internal_events
+	(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,created_at,requires_delivery,delivery_status)
+	VALUES(?,'ticket_reply','ticket',?,'issue',?,?,?,1,'sent')`, id, fixtureFirst, fixtureParent, string(content), firstTime)
+	require.NoError(t, err)
 }
 
 func (f *exportProcess) run(t *testing.T, want ...string) fixtureMultica {
@@ -208,7 +205,7 @@ func (f *exportProcess) retryNow(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func (f *exportProcess) checkBinding(t *testing.T, key CandidateKey, cardID, reportID string) {
+func (f *exportProcess) checkBinding(t *testing.T, key CandidateKey, cardID, replyID string) {
 	t.Helper()
 	path := resourcePath(key) + "/meta/" + multicaNamespace
 	status, body := corefixture.Request(t, http.MethodGet, f.target, path, f.admin, nil)
@@ -217,8 +214,8 @@ func (f *exportProcess) checkBinding(t *testing.T, key CandidateKey, cardID, rep
 	if cardID != "" {
 		expected["issueId"] = cardID
 	}
-	if reportID != "" {
-		expected["lastPublishedReportId"] = reportID
+	if replyID != "" {
+		expected["lastPublishedReplyId"] = replyID
 	}
 	raw, err := json.Marshal(expected)
 	require.NoError(t, err)
@@ -249,14 +246,14 @@ func fixtureByTitle(t *testing.T, state fixtureMultica, title string) *fixtureCa
 	return match
 }
 
-func assertReportNotes(t *testing.T, card *fixtureCard, ids ...string) {
+func assertReplyNotes(t *testing.T, card *fixtureCard, ids ...string) {
 	t.Helper()
 	require.Len(t, card.Notes, len(ids))
 	for index, id := range ids {
 		note := card.Notes[index]
 		require.Equal(t, card.ID, note.IssueID)
-		require.True(t, strings.HasPrefix(note.Content, "/note\n\n<!-- superagent-report:"+id+" -->\n"), note.Content)
-		require.Contains(t, note.Content, "Report "+id)
+		require.True(t, strings.HasPrefix(note.Content, "/note\n\n<!-- superagent-reply:"+id+" -->\n"), note.Content)
+		require.Contains(t, note.Content, "Reply "+id)
 	}
 }
 
@@ -287,36 +284,34 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	const quotedEvidence = `Copied "Cookie": "{{SECRET_g5akunu2}}" and ` + evidenceLink
 	const expectedEvidence = `Copied "Cookie": "[已隐藏凭据]" and ` + evidenceLink
 	sourceIssue, err := json.Marshal(map[string]any{
-		"title":       "Release Issue " + roleCredential,
-		"description": "**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink + "\n\n" + primitiveHeaders + "\n\n" + primitiveJSON + "\n\n" + splitJSON + "\n\n" + quotedEvidence,
-		"goal":        "Confirm [release](" + publicLink + ")",
+		"title":   "Release Issue " + roleCredential,
+		"summary": markdown("**Publish results**\n\n**Cookie**: sid=fixture-request; another=fixture-second\n\n" + singleQuotedHeader + publicLink + "\n\n" + attachedCookie + publicLink + "\n\n" + primitiveHeaders + "\n\n" + primitiveJSON + "\n\n" + splitJSON + "\n\n" + quotedEvidence + "\n\nConfirm [release](" + publicLink + ")"),
 	})
 	require.NoError(t, err)
 	f.patchSource(t, "issues", fixtureParent, firstTime, string(sourceIssue))
 	sourceTicket, err := json.Marshal(map[string]any{
-		"title": "Release Ticket **Set-Cookie**: sid=fixture-response; Secure",
-		"goal":  "**Validate release**\n\nLocal output: \x60logs/fixture-workspace\x60\n\n" + doubleQuotedHeader + publicLink + "\n\n" + quotedLabel + "\n\n" + jsonCookieObject,
-		"reports": []mirror.Report{{
-			ID: "r1", GoalRevision: 1, Kind: "progress", CreatedAt: firstTime,
-			Summary: "**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
-			Details: "Core grant " + roleCredential + "\n\nObserved: \x60" + `[{"tests":"passed"},{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}]` + "\x60\n\n" + splitJSON + "\n\n" + quotedEvidence,
-			Evidence: []string{
-				"42 tests passed",
-				"[Release](" + publicLink + ")",
-				"logs/fixture-trace.jsonl",
-				"Copied: \x60" + jsonCookieField + "\x60",
-				jsonCookieArray + ",\n" + `"status": 200`,
-				jsonCookieObject,
-				primitiveHeaders,
-				primitiveJSON,
-				singleQuotedHeader + publicLink,
-				doubleQuotedHeader + publicLink,
-				attachedCookie + publicLink,
-			},
-		}},
+		"title":         "Release Ticket **Set-Cookie**: sid=fixture-response; Secure",
+		"statusContent": markdown("**Validate release**\n\nLocal output: \x60logs/fixture-workspace\x60\n\n" + doubleQuotedHeader + publicLink + "\n\n" + quotedLabel + "\n\n" + jsonCookieObject),
 	})
 	require.NoError(t, err)
 	f.patchSource(t, "tickets", fixtureFirst, firstTime, string(sourceTicket))
+	_, err = f.source.ExecContext(t.Context(), "DELETE FROM internal_events WHERE sender_id=?", fixtureFirst)
+	require.NoError(t, err)
+	f.addReply(t, "r1", strings.Join([]string{
+		"**Verified**\n\nCookie: sid=fixture-note; another=fixture-note-second",
+		"Core grant " + roleCredential + "\n\nObserved: \x60" + `[{"tests":"passed"},{"time":"2026-12-03T11:00:00Z","level":"INFO","msg":"fixture-runtime-record"}]` + "\x60\n\n" + splitJSON + "\n\n" + quotedEvidence,
+		"42 tests passed",
+		"[Release](" + publicLink + ")",
+		"logs/fixture-trace.jsonl",
+		"Copied: \x60" + jsonCookieField + "\x60",
+		jsonCookieArray + ",\n" + `"status": 200`,
+		jsonCookieObject,
+		primitiveHeaders,
+		primitiveJSON,
+		singleQuotedHeader + publicLink,
+		doubleQuotedHeader + publicLink,
+		attachedCookie + publicLink,
+	}, "\n\n"))
 
 	state := f.run(t)
 	// Read back both CLI arguments and the descriptions/notes captured from stdin.
@@ -361,7 +356,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, child.Description, "curl -H \"[已隐藏凭据]\" "+publicLink)
 	require.Contains(t, child.Description, `"Cookie": "[已隐藏凭据]",`)
 	require.Contains(t, child.Description, `"status": 202`)
-	require.True(t, strings.HasPrefix(note, "/note\n\n<!-- superagent-report:r1 -->\n"))
+	require.True(t, strings.HasPrefix(note, "/note\n\n<!-- superagent-reply:r1 -->\n"))
 	require.Contains(t, note, "**Verified**")
 	require.Contains(t, note, "42 tests passed")
 	require.Contains(t, note, `{"tests":"passed"}`)
@@ -373,7 +368,7 @@ func TestExporterProcessRedactsMulticaWritePayloads(t *testing.T) {
 	require.Contains(t, note, `"Set-Cookie": "[已隐藏凭据]",`)
 	require.Contains(t, note, `"status": 200`)
 	require.Contains(t, note, `"status": 202`)
-	require.Contains(t, note, strings.ReplaceAll(expectedHeaders, "\n", "\n  "))
+	require.Contains(t, note, expectedHeaders)
 	require.Contains(t, note, `"Cookie": "[已隐藏凭据]", "status": 203`)
 	for _, outbound := range []string{parent.Description, note} {
 		require.Contains(t, outbound, expectedEvidence)
@@ -404,7 +399,7 @@ func TestExporterProcessRecovery(t *testing.T) {
 	}
 	blocked := &fixtureCard{
 		ID: testBlockedCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID,
-		Description: "<!-- superagent-export:" + "issue-ticket-v1/previous-core/issue/" + blockedIssue.ID + " -->",
+		Description: "<!-- superagent-export:" + mirror.SourceKey(IssueCandidate, blockedIssue.ID) + " -->",
 	}
 	sameSource := &fixtureCard{
 		ID: testSameSourceCard, WorkspaceID: testWorkspaceID, ProjectID: testProjectID, Title: "Other Core: Ticket two", Status: "done",
@@ -456,15 +451,15 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 		require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	})
 
-	state := f.run(t, "publish_report", "create_card", "parent_pending", "multica_command")
+	state := f.run(t, "publish_reply", "create_card", "parent_pending", "multica_command")
 	first := fixtureByTitle(t, state, "Ticket one")
 	second := fixtureByTitle(t, state, "Ticket two")
 	parent := fixtureByTitle(t, state, "Issue mass-i1")
 	require.Equal(t, parent.ID, first.ParentID)
 	require.Equal(t, parent.ID, second.ParentID)
-	require.Contains(t, first.Description, "Ticket goal")
+	require.Contains(t, first.Description, fixtureFirst)
 	require.Equal(t, "todo", first.Status)
-	assertReportNotes(t, first, "r1")
+	assertReplyNotes(t, first, "r1")
 	f.checkBinding(t, parentKey, parent.ID, "")
 	f.checkBinding(t, firstKey, first.ID, "")
 	f.checkBinding(t, secondKey, "", "")
@@ -479,9 +474,9 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	state.HideFromList = second.ID
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	f.retryNow(t)
-	state = f.run(t, "write_report_meta", "core_http", "find_card", "unconfirmed_write")
+	state = f.run(t, "write_reply_meta", "core_http", "find_card", "unconfirmed_write")
 	first = fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1")
+	assertReplyNotes(t, first, "r1")
 	f.checkBinding(t, firstKey, first.ID, "r1")
 	f.checkBinding(t, secondKey, "", "")
 	require.Len(t, state.Cards, 6)
@@ -496,7 +491,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	f.retryNow(t)
 	state = f.run(t, "multica_target")
 	first = fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1", "r2")
+	assertReplyNotes(t, first, "r1", "r2")
 	require.Empty(t, first.ProjectID, "sync must not move a projectless card")
 	require.Equal(t, testOtherProject, state.Cards[second.ID].ProjectID, "recover the exact card without moving it")
 	require.Equal(t, parent.ID, state.Cards[second.ID].ParentID, "a child in another project keeps its parent")
@@ -521,18 +516,25 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	const incrementalTime = "2026-03-01T00:00:00.000000000Z"
 	f.config.Multica.Project = testProjectID
 	f.patchSource(t, "issues", fixtureParent, incrementalTime,
-		fmt.Sprintf(`{"description":"Updated parent description","updatedAt":%q}`, incrementalTime))
-	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
-	require.NoError(t, err)
+		fmt.Sprintf(`{"summary":{"type":"markdown","data":{"text":"Updated parent description"}},"updatedAt":%q}`, incrementalTime))
+	// Push the next reply past the first page with non-reply Ticket events.
+	_, pageErr := f.source.ExecContext(t.Context(), `WITH RECURSIVE n(i) AS (
+		VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<200
+	) INSERT INTO internal_events
+	(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,content,created_at,requires_delivery,delivery_status)
+	SELECT 'context-'||i,'context_supplement','issue',?,'ticket',?,
+	'{"type":"markdown","data":{"text":"Context"}}',?,1,'sent' FROM n`, fixtureParent, fixtureFirst, incrementalTime)
+	require.NoError(t, pageErr)
+	f.addReply(t, "r3", "Reply r3")
 	f.patchSource(t, "tickets", fixtureFirst, incrementalTime,
-		fmt.Sprintf(`{"status":"active","updatedAt":%q,"reports":%s}`, incrementalTime, reports))
+		fmt.Sprintf(`{"status":"active","updatedAt":%q}`, incrementalTime))
 	f.patchSource(t, "tickets", fixtureSecond, incrementalTime,
-		fmt.Sprintf(`{"status":"completed","updatedAt":%q,"completion":{"reason":"Verified"}}`, incrementalTime))
+		fmt.Sprintf(`{"status":"completed","updatedAt":%q,"statusContent":{"type":"markdown","data":{"text":"Verified"}}}`, incrementalTime))
 	f.config.Multica.NoteSupportVerified = false
 	state = f.run(t, "silent_notes_unverified")
 	require.Contains(t, state.Cards[parent.ID].Description, "Updated parent description")
 	first = fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1", "r2")
+	assertReplyNotes(t, first, "r1", "r2")
 	require.Equal(t, "in_progress", first.Status)
 	second = fixtureByTitle(t, state, "Ticket two")
 	require.Equal(t, testOtherProject, second.ProjectID)
@@ -541,15 +543,15 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	f.config.Multica.NoteSupportVerified = true
 	f.dropMetaBeforeCommit.Store(true)
 	f.retryNow(t)
-	state = f.run(t, "write_report_meta", "core_http")
+	state = f.run(t, "write_reply_meta", "core_http")
 	first = fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1", "r2", "r3")
+	assertReplyNotes(t, first, "r1", "r2", "r3")
 	require.Empty(t, first.ProjectID)
 	f.checkBinding(t, firstKey, first.ID, "r2")
 	f.retryNow(t)
 	state = f.run(t)
 	first = fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1", "r2", "r3")
+	assertReplyNotes(t, first, "r1", "r2", "r3")
 	f.checkBinding(t, firstKey, first.ID, "r3")
 
 	// Even an actually removed parent gives the same 404. Do not replace it
@@ -573,7 +575,7 @@ INSERT INTO candidate VALUES('issue','mass-t1-i1','card','result_unknown','old-c
 	require.Equal(t, parent.ID, secondAfter.ParentID)
 	require.Equal(t, testOtherProject, secondAfter.ProjectID)
 	require.Equal(t, "todo", secondAfter.Status)
-	assertReportNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
+	assertReplyNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
 	f.checkBinding(t, parentKey, parent.ID, "")
 	f.checkBinding(t, firstKey, first.ID, "r3")
 	f.checkBinding(t, secondKey, second.ID, "")
@@ -623,9 +625,8 @@ func TestExporterProcessWorkspacePlacement(t *testing.T) {
 	f.checkBinding(t, secondKey, "", "")
 
 	const changed = "2026-03-01T00:00:00.000000000Z"
-	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
-	require.NoError(t, err)
-	f.patchSource(t, "tickets", fixtureFirst, changed, fmt.Sprintf(`{"status":"active","updatedAt":%q,"reports":%s}`, changed, reports))
+	f.addReply(t, "r3", "Reply r3")
+	f.patchSource(t, "tickets", fixtureFirst, changed, fmt.Sprintf(`{"status":"active","updatedAt":%q}`, changed))
 	first.ProjectID = testOtherProject
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
 	const expiredProject = "00000000-0000-4000-8000-000000000008"
@@ -638,7 +639,7 @@ func TestExporterProcessWorkspacePlacement(t *testing.T) {
 	}
 	require.Equal(t, testOtherProject, state.Cards[first.ID].ProjectID)
 	require.Equal(t, "in_progress", state.Cards[first.ID].Status)
-	assertReportNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
+	assertReplyNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
 	firstKey := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
 	f.checkBinding(t, firstKey, first.ID, "r3")
 	require.Empty(t, state.Cards[second.ID].ProjectID)
@@ -649,8 +650,8 @@ func TestExporterProcessWorkspacePlacement(t *testing.T) {
 	const newTime = "2026-03-02T00:00:00.000000000Z"
 	const newID = "mass-i1-t3"
 	raw, err := json.Marshal(mirror.Ticket{
-		ID: newID, IssueID: fixtureParent, Title: "New Ticket", Status: "pending",
-		CreatedAt: newTime, UpdatedAt: newTime, Revision: 1, GoalRevision: 1, Reports: []mirror.Report{},
+		IssueID: fixtureParent, ID: newID, Title: "New Ticket", Status: "pending",
+		CreatedAt: newTime, UpdatedAt: newTime, Revision: 1,
 	})
 	require.NoError(t, err)
 	_, err = f.source.ExecContext(t.Context(), `
@@ -672,11 +673,10 @@ VALUES(?,?,?,?,?,?,?)`, fixtureParent, 3, newTime, newTime, raw, newID, "")
 	f.checkBinding(t, secondKey, second.ID, "")
 
 	// A workspace mismatch, unlike a project mismatch, stops both the card
-	// update and its Reports without replacing or advancing the binding.
+	// update and its Replies without replacing or advancing the binding.
 	const foreign = "2026-04-01T00:00:00.000000000Z"
-	reports, err = json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3"), report("r4")})
-	require.NoError(t, err)
-	f.patchSource(t, "tickets", fixtureFirst, foreign, fmt.Sprintf(`{"status":"pending","updatedAt":%q,"reports":%s}`, foreign, reports))
+	f.addReply(t, "r4", "Reply r4")
+	f.patchSource(t, "tickets", fixtureFirst, foreign, fmt.Sprintf(`{"status":"pending","updatedAt":%q}`, foreign))
 	after.Cards[first.ID].WorkspaceID = testOtherWorkspace
 	require.NoError(t, saveMulticaFixture(f.multicaPath, after))
 	rejected := f.run(t, "multica_target")
@@ -692,24 +692,22 @@ func TestExporterProcessAmbiguous404KeepsBinding(t *testing.T) {
 	second := fixtureByTitle(t, state, "Ticket two")
 	key := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
 
-	// The note reached Multica, but Core still stores the earlier Report ID.
+	// The note reached Multica, but Core still stores the earlier Reply ID.
 	const lost = "2026-03-01T00:00:00.000000000Z"
-	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
-	require.NoError(t, err)
-	f.patchSource(t, "tickets", fixtureFirst, lost, fmt.Sprintf(`{"updatedAt":%q,"reports":%s}`, lost, reports))
+	f.addReply(t, "r3", "Reply r3")
+	f.patchSource(t, "tickets", fixtureFirst, lost, fmt.Sprintf(`{"updatedAt":%q}`, lost))
 	state.LoseComment = true
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
-	state = f.run(t, "publish_report", "multica_command")
-	assertReportNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
+	state = f.run(t, "publish_reply", "multica_command")
+	assertReplyNotes(t, state.Cards[first.ID], "r1", "r2", "r3")
 	f.checkBinding(t, key, first.ID, "r2")
 	original := state.Cards[first.ID]
 
 	// Multica returns the same 404 for a hidden card as for a deleted card.
-	// A later Report and another object's update are due in the same round.
+	// A later Reply and another object's update are due in the same round.
 	const hidden = "2026-03-02T00:00:00.000000000Z"
-	reports, err = json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3"), report("r4")})
-	require.NoError(t, err)
-	f.patchSource(t, "tickets", fixtureFirst, hidden, fmt.Sprintf(`{"updatedAt":%q,"reports":%s}`, hidden, reports))
+	f.addReply(t, "r4", "Reply r4")
+	f.patchSource(t, "tickets", fixtureFirst, hidden, fmt.Sprintf(`{"updatedAt":%q}`, hidden))
 	f.patchSource(t, "tickets", fixtureSecond, hidden, fmt.Sprintf(`{"status":"active","updatedAt":%q}`, hidden))
 	state.Invisible = first.ID
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
@@ -730,130 +728,32 @@ func TestExporterProcessAmbiguous404KeepsBinding(t *testing.T) {
 	f.retryNow(t)
 	recovered := f.run(t)
 	require.Len(t, recovered.Cards, len(state.Cards))
-	assertReportNotes(t, recovered.Cards[first.ID], "r1", "r2", "r3", "r4")
+	assertReplyNotes(t, recovered.Cards[first.ID], "r1", "r2", "r3", "r4")
 	require.Equal(t, original.Notes, recovered.Cards[first.ID].Notes[:3])
 	f.checkBinding(t, key, first.ID, "r4")
 }
 
-func TestExporterProcessReportRejectionKeepsProgress(t *testing.T) {
+func TestExporterProcessReplyRejectionKeepsProgress(t *testing.T) {
 	f := newExportProcess(t)
 	require.NoError(t, saveMulticaFixture(f.multicaPath, fixtureMultica{Cards: map[string]*fixtureCard{}}))
 	state := f.run(t)
 	first := fixtureByTitle(t, state, "Ticket one")
-	assertReportNotes(t, first, "r1", "r2")
+	assertReplyNotes(t, first, "r1", "r2")
 	key := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
 	f.checkBinding(t, key, first.ID, "r2")
 
 	const incrementalTime = "2026-03-01T00:00:00.000000000Z"
-	reports, err := json.Marshal([]mirror.Report{report("r1"), report("r2"), report("r3")})
-	require.NoError(t, err)
-	f.patchSource(t, "tickets", fixtureFirst, incrementalTime, fmt.Sprintf(`{"updatedAt":%q,"reports":%s}`, incrementalTime, reports))
+	f.addReply(t, "r3", "Reply r3")
+	f.patchSource(t, "tickets", fixtureFirst, incrementalTime, fmt.Sprintf(`{"updatedAt":%q}`, incrementalTime))
 	state.DenyComment = true
 	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
-	after := f.run(t, "publish_report", "multica_command")
+	after := f.run(t, "publish_reply", "multica_command")
 	require.False(t, after.DenyComment, "the fixture must reject the attempted comment")
-	assertReportNotes(t, after.Cards[first.ID], "r1", "r2")
+	assertReplyNotes(t, after.Cards[first.ID], "r1", "r2")
 	f.checkBinding(t, key, first.ID, "r2")
 
 	f.retryNow(t)
-	after = f.run(t, "find_report", "unconfirmed_write")
-	assertReportNotes(t, after.Cards[first.ID], "r1", "r2")
+	after = f.run(t, "find_reply", "unconfirmed_write")
+	assertReplyNotes(t, after.Cards[first.ID], "r1", "r2")
 	f.checkBinding(t, key, first.ID, "r2")
-}
-
-func TestExporterUpgradesIssueTicketState(t *testing.T) {
-	f := newExportProcess(t)
-	parentKey := CandidateKey{Kind: IssueCandidate, ID: fixtureParent}
-	firstKey := CandidateKey{Kind: TicketCandidate, ID: fixtureFirst}
-	secondKey := CandidateKey{Kind: TicketCandidate, ID: fixtureSecond}
-	legacy := func(id string, key CandidateKey) *fixtureCard {
-		card := &fixtureCard{ID: id, WorkspaceID: testWorkspaceID, ProjectID: testProjectID}
-		card.Description = "<!-- superagent-export:issue-ticket-v1/previous-core/" + key.Kind + "/" + key.ID + " -->"
-		return card
-	}
-	parent := legacy(testLegacyCard, parentKey)
-	first := legacy(testBlockedCard, firstKey)
-	second := legacy(testSameSourceCard, secondKey)
-	first.ParentID = parent.ID
-	first.Notes = []fixtureComment{
-		{ID: "00000000-0000-4000-8000-000000000007", IssueID: first.ID, Content: "/note\n\n<!-- superagent-report:r1 -->\n\nReport r1"},
-		{ID: "00000000-0000-4000-8000-000000000008", IssueID: first.ID, Content: "/note\n\n<!-- superagent-report:r2 -->\n\nReport r2"},
-	}
-	for key, binding := range map[CandidateKey]multicaBinding{
-		parentKey: {IssueID: parent.ID},
-		firstKey:  {IssueID: first.ID, LastPublishedReportID: "r1"},
-	} {
-		status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(key)+"/meta/multica", f.admin, binding)
-		require.Equal(t, http.StatusNoContent, status, "%s", body)
-	}
-	state := fixtureMultica{Cards: map[string]*fixtureCard{parent.ID: parent, first.ID: first, second.ID: second}}
-	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
-
-	db, err := sql.Open("sqlite", f.config.StateFile)
-	require.NoError(t, err)
-	// Reconstitute the v1 layout with history already scanned, an uncertain
-	// Report on a bound card, and an uncertain create.
-	_, err = db.ExecContext(t.Context(), candidateQueueSchema)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `
-ALTER TABLE queue_binding ADD COLUMN core_id TEXT NOT NULL DEFAULT 'previous-core';
-ALTER TABLE queue_binding ADD COLUMN project_id TEXT NOT NULL DEFAULT '';
-ALTER TABLE queue_binding RENAME COLUMN target_route TO target_instance;
-ALTER TABLE candidate DROP COLUMN create_attempt;
-PRAGMA user_version=1;
-`)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `
-INSERT INTO queue_binding (singleton, core_endpoint, target_instance, workspace_id, project_id, issue_created_from)
-VALUES (1, ?, ?, ?, ?, ?)
-`, f.config.Endpoint(), testServerURL, testWorkspaceID, testProjectID, f.config.IssueCreatedAtFrom)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(),
-		"INSERT INTO discovery_checkpoint (kind, since) VALUES ('issue', ?), ('ticket', ?)", firstTime, firstTime)
-	require.NoError(t, err)
-	_, err = db.ExecContext(t.Context(), `
-INSERT INTO candidate (kind, source_id, version, ready_at, claim, intent_kind, intent_phase, report_id)
-VALUES ('ticket', ?, ?, 0, 'abandoned', 'report', 'result_unknown', 'r2'),
-       ('ticket', ?, ?, 0, 'abandoned', 'card', 'acknowledged', '')
-`, firstKey.ID, firstTime, secondKey.ID, firstTime)
-	require.NoError(t, err)
-	require.NoError(t, db.Close())
-
-	// Upgrade through a file symlink, then reopen by the original path.
-	statePath := f.config.StateFile
-	f.config.StateFile = filepath.Join(t.TempDir(), "linked.sqlite")
-	require.NoError(t, os.Symlink(statePath, f.config.StateFile))
-	before, err := os.ReadFile(f.config.StateFile)
-	require.NoError(t, err)
-	otherServer := state
-	otherServer.Server = "https://other-multica.example.test"
-	require.NoError(t, saveMulticaFixture(f.multicaPath, otherServer))
-	stopped := f.run(t, "different Core endpoint, Multica CLI target or Issue filter")
-	afterMismatch, err := os.ReadFile(f.config.StateFile)
-	require.NoError(t, err)
-	require.Equal(t, before, afterMismatch, "mismatched target must not upgrade the state")
-	require.Equal(t, state.Cards, stopped.Cards)
-	require.NoError(t, saveMulticaFixture(f.multicaPath, state))
-
-	f.config.Multica.Project = "Other Project"
-	after := f.run(t, "pre_upgrade_create_requires_review")
-	f.checkBinding(t, firstKey, first.ID, "r2")
-	f.checkBinding(t, secondKey, "", "")
-	require.Len(t, after.Cards, 3, "migration must not reset discovery")
-	require.Equal(t, second, after.Cards[second.ID], "legacy unbound same-ID card must not be adopted")
-	require.Equal(t, first.Notes, after.Cards[first.ID].Notes)
-	require.True(t, mirror.HasSourceMarker(after.Cards[first.ID].Description, mirror.SourceKey(firstKey.Kind, firstKey.ID)))
-
-	f.config.StateFile = statePath
-	// An independently confirmed UUID in Core meta is enough to settle the
-	// old intent. Unlike guessing by marker, this is an explicit binding.
-	status, body := corefixture.Request(t, http.MethodPut, f.target, resourcePath(secondKey)+"/meta/multica", f.admin, multicaBinding{IssueID: second.ID})
-	require.Equal(t, http.StatusNoContent, status, "%s", body)
-	f.retryNow(t)
-	settled := f.run(t)
-	f.checkBinding(t, secondKey, second.ID, "")
-	require.Len(t, settled.Cards, 3)
-	require.Equal(t, parent.ID, settled.Cards[second.ID].ParentID)
-	require.Equal(t, first.Notes, settled.Cards[first.ID].Notes)
-	require.True(t, mirror.HasSourceMarker(settled.Cards[second.ID].Description, mirror.SourceKey(secondKey.Kind, secondKey.ID)))
 }

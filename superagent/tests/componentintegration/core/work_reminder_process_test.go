@@ -100,7 +100,7 @@ func checkReminderCall(t *testing.T, peer *nativeSubmitPeer, b core.SessionBindi
 	require.Contains(t, call.text, "reply_issue")
 	require.Contains(t, call.text, "Summarize what you have already done without repeating the work.")
 	require.Equal(t, []nativeSubmitBlock{{Type: "text", Text: call.text}}, call.blocks)
-	require.Empty(t, ev.Body)
+	require.Empty(t, ev.InternalInfo)
 	require.Empty(t, ev.Refs)
 	return call
 }
@@ -146,6 +146,9 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 	current := corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID).WorkObservation
 	require.Equal(t, work.SessionBinding.StartEventID, current.WorkEventID)
 	require.Equal(t, "received", current.ReplyState)
+	afterReply := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID)
+	require.Greater(t, afterReply.UpdatedAt, update.Ticket.UpdatedAt)
+	require.Equal(t, update.Ticket.Revision, afterReply.Revision)
 	first.end("work-one")
 	ev := nextNativeMethod(t, sub, "turn/completed", agent.EventSessionStateUpdate)
 	require.Equal(t, "completed", ev.Payload().(events.StateUpdate).StopReason)
@@ -235,7 +238,7 @@ func TestReplyReminderTicketIdle(t *testing.T) {
 		require.NotEqual(t, ended.WorkObservation.End.EventID, historical.EventID)
 		require.NotEqual(t, unsupportedEventID, historical.EventID)
 	}
-	require.Equal(t, update.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
+	require.Equal(t, afterReply, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+work.Ticket.ID))
 	require.Equal(t, "active", corefixture.ReadRecord[core.Issue](t, p, "issues/"+issueBinding.OwnerID).Status)
 	t.Log("Ticket observation continued after the unsupported item. Current Session idle scheduled one reminder.")
 }

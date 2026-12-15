@@ -86,7 +86,8 @@ func TestPullRequestRegistrationAndSourceRouting(t *testing.T) {
 	require.Equal(t, first.OwnerID, ticketPR.IssueID)
 	require.Equal(t, registered.Revision+1, issueWork.Revision)
 	require.Equal(t, issueWork, registerPR(
-		corefixture.PRRegistration("same-issue-url", corefixture.SecondPR)))
+		corefixture.PRRegistration("same-issue-url", corefixture.SecondPR),
+	))
 	require.Equal(t, linked, mcpWork[json.RawMessage](t, ticket, "register_pull_requests", ticketRequest))
 	require.NotContains(t, mcpWork[map[string]any](t, primary, "get_issue", struct{}{}), "pullRequests")
 	for _, page := range []core.Page{

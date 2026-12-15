@@ -38,19 +38,17 @@ func TestGitHubDeliveryAfterCoreError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			const repo = "demo/project"
 			config := githubConfig{AccountID: "account", DatabasePath: filepath.Join(t.TempDir(), "github.sqlite"), Repositories: []githubRepository{{Repository: repo}}}
-			// Start with the queue a v4 installation already has on disk.
-			identity := triggerdb.Identity{ApplicationID: githubDatabaseApplicationID, Version: 4, Source: githubSource, AccountID: config.AccountID}
-			oldDB, closeOld, err := triggerdb.Open(t.Context(), config.DatabasePath, identity, githubBootstrapSchema)
+			db, closeSeed, err := triggerdb.Open(t.Context(), config.DatabasePath, githubDatabaseIdentity(config), githubSchema)
 			require.NoError(t, err)
-			t.Cleanup(closeOld)
-			_, err = oldDB.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
+			t.Cleanup(closeSeed)
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_repositories (name) VALUES (?)`, repo)
 			require.NoError(t, err)
-			first := `{"operationId":"first","message":{"sourceMessageId":"first","threadId":"issue","content":[{"type":"text","text":"changed"}]}}`
-			second := `{"operationId":"second","message":{"sourceMessageId":"second","threadId":"issue","content":[{"type":"text","text":"next"}]}}`
-			_, err = oldDB.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?), (?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
+			first := `{"operationId":"first","message":{"sourceMessageId":"first","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"changed"}]}}`
+			second := `{"operationId":"second","message":{"sourceMessageId":"second","threadId":"issue","routingPolicy":"router","content":[{"type":"text","text":"next"}]}}`
+			_, err = db.ExecContext(t.Context(), `INSERT INTO github_pending (repository, message_id, payload) VALUES (?, 'first', ?), (?, 'second', ?)`, repo, []byte(first), repo, []byte(second))
 			require.NoError(t, err)
 
-			closeOld()
+			closeSeed()
 			require.NoError(t, triggerdb.CheckDestination(t.Context(), config.DatabasePath, githubDatabaseIdentity(config)))
 			store, closeDB, err := openGitHubStore(t.Context(), config)
 			require.NoError(t, err)

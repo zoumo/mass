@@ -45,8 +45,4 @@ func init() {
 	ticketDescNumber := ticketFields[2].Descriptor()
 	// ticket.NumberValidator is a validator for the "number" field. It is called by the builders before save.
 	ticket.NumberValidator = ticketDescNumber.Validators[0].(func(int64) error)
-	// ticketDescReportCreations is the schema descriptor for report_creations field.
-	ticketDescReportCreations := ticketFields[8].Descriptor()
-	// ticket.DefaultReportCreations holds the default value on creation for the report_creations field.
-	ticket.DefaultReportCreations = ticketDescReportCreations.Default.(string)
 }

@@ -25,6 +25,7 @@ const (
 const currentRequest = `CASE WHEN routing_state='pending' THEN (
  SELECT event_id FROM routing_events WHERE kind='route_request' AND message_id=trigger_messages.id
  ORDER BY seq DESC LIMIT 1) END`
+
 const agentRouting = `json_patch(json_object('state',routing_state),
  json_object('requestEventId',` + currentRequest + `))`
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -136,8 +137,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	switch b.Role {
 	case "ticket":
 		commitGate("ticket_before_rpc")
-		for i := len(batch.items) - 1; i >= 0; i-- {
-			item := batch.items[i]
+		for _, item := range slices.Backward(batch.items) {
 			if item.observesTicketExecution() {
 				watch = s.prepareTicketWatch(ctx, b, a)
 				watch.evidence.ExecutionEventID = item.ID

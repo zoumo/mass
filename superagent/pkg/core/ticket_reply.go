@@ -104,9 +104,15 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		if err != nil {
 			return nil, err
 		}
-		event := internalEvent{ID: receipt.EventID, Kind: ticketReplyKind, Sender: eventIdentity{Kind: "ticket", TicketID: t.ID},
-			Recipient: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Content: &r.Content, Refs: r.Refs, InternalInfo: info}
+		event := internalEvent{
+			ID: receipt.EventID, Kind: ticketReplyKind, Sender: eventIdentity{Kind: "ticket", TicketID: t.ID},
+			Recipient: eventIdentity{Kind: "issue", IssueID: t.IssueID}, Content: &r.Content, Refs: r.Refs, InternalInfo: info,
+		}
 		if err := enqueueInternalEvent(ctx, tx, event); err != nil {
+			return nil, err
+		}
+		// Publish the reply to incremental Ticket readers without changing the work revision.
+		if err := saveTicket(ctx, tx, &t); err != nil {
 			return nil, err
 		}
 		if current.ReminderEventID != "" {

@@ -261,7 +261,7 @@ func TestExecutionTemplateSelectionAndRestart(t *testing.T) {
 
 	keep := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "use-removed-template")).Ticket
 	switchTicket := mcpWork[core.WorkReceipt](t, issue, "create_ticket", corefixture.TicketInput(f.Dir, "switch-template")).Ticket
-	switchTicket = block(t, issue, switchTicket, "pending-approval", ("Wait for evidence"))
+	switchTicket = block(t, issue, switchTicket, "pending-approval", "Wait for evidence")
 	baseStart := corefixture.StartRequest("replace-profile", switchTicket)
 	for _, invalid := range []map[string]any{{"template": nil}, {"model": "review-model"}, {"runtimeRef": "agent"}, {"effort": "high"}} {
 		invalid["operationId"] = "invalid-selection"

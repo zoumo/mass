@@ -18,11 +18,12 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/superagent/internal/corefixture"
 	"github.com/zoumo/mass/superagent/pkg/core"
 )
 
-const currentCoreSchemaVersion = 34
+const currentCoreSchemaVersion = 35
 
 func TestCutoverDefaultAndSchema(t *testing.T) {
 	f := corefixture.New(t)
@@ -85,7 +86,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 }
 
 func TestCutoverRejectsPriorSchemasWithoutWriting(t *testing.T) {
-	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33} {
+	for _, version := range []int{24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) {
 			f := corefixture.New(t)
 			require.NoError(t, os.MkdirAll(f.Data, 0o700))
@@ -189,6 +190,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "tickets", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
+	check("SELECT name FROM pragma_table_info('tickets') WHERE name='report_creations'", nil)
 	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
@@ -251,6 +253,71 @@ func assertScheduledTaskConstraints(t *testing.T, tx *sql.Tx) {
 	require.ErrorContains(t, err, "NOT NULL constraint failed: scheduled_tasks.status")
 	_, err = tx.ExecContext(t.Context(), insert, nil, nil, at, []byte(`{"status":"active"}`), "missing-next-run")
 	require.ErrorContains(t, err, "CHECK constraint failed")
+}
+
+func TestCutoverMCPRoleContracts(t *testing.T) {
+	t.Parallel()
+	boundary := corefixture.NewRouteBoundary(t)
+	boundary.Driver.Mu.Lock()
+	boundary.Driver.InjectReceipt = runtime.InjectReceipt{Acceptance: runtime.Acceptance{Sent: runtime.Bool(true), NativeAccepted: runtime.Bool(true)}}
+	boundary.Driver.Mu.Unlock()
+	f := corefixture.New(t)
+	f.ConfigureExecution(boundary.URL)
+	p := f.Start()
+	routerBinding := corefixture.WaitBinding(t, p, "router", "", "ready")
+	router := startRoleMCP(t, f, routerBinding)
+	review := corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("review-first", corefixture.FirstPR, "Review requested"))
+	require.Equal(t, corefixture.FirstPR, review.ThreadID)
+	require.Equal(t, "router", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+review.EventID).Recipient.Kind)
+	original := readThread(t, p, review.ThreadID)
+	require.Equal(t, corefixture.FirstPR, original.ID)
+	r := corefixture.NewRoute("create-first-issue", f.Dir, review)
+	decision := mcpWork[core.RouteDecision](t, router, "route_trigger_messages", r)
+	first := corefixture.WaitBinding(t, p, "issue", decision.Targets[0].IssueID, "ready")
+	primary := startRoleMCP(t, f, first)
+	work := corefixture.TicketInput(f.Dir, "start-ticket")
+	work.Content = corefixture.WorkContent("Check the PR")
+	current := mcpWork[core.WorkReceipt](t, primary, "create_ticket", work)
+	ticketBinding := corefixture.WaitBinding(t, p, "ticket", current.SessionBinding.ID, "ready")
+	ticket := startRoleMCP(t, f, ticketBinding)
+	common := []string{"get_internal_event", "list_internal_events", "get_trigger_message"}
+	check := func(client *roleMCPClient, names ...string) {
+		t.Helper()
+		raw := client.call("tools/list", struct{}{})["result"]
+		var listed struct{ Tools []struct{ Name string } }
+		require.NoError(t, json.Unmarshal(raw, &listed))
+		var got []string
+		for _, tool := range listed.Tools {
+			got = append(got, tool.Name)
+		}
+		require.ElementsMatch(t, append(common, names...), got)
+		for _, field := range []string{"goal", "goalRevision", "materials", "blockers", "dependencies", "round", "rounds", "body", "reportId"} {
+			require.NotContains(t, string(raw), fmt.Sprintf("%q:", field))
+		}
+	}
+	check(router, "list_trigger_messages", "list_issues", "get_issue", "route_trigger_messages", "ignore_trigger_messages", "reply_trigger_message")
+	check(primary, "get_issue", "retitle_issue", "update_issue_summary", "complete_issue", "cancel_issue", "reopen_issue",
+		"list_trigger_messages", "decline_trigger_message", "reply_trigger_message", "unsubscribe_thread", "register_pull_requests",
+		"create_ticket", "get_ticket", "list_tickets", "send_to_ticket", "supplement_ticket", "block_ticket", "complete_ticket",
+		"cancel_ticket", "reopen_ticket", "create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task")
+	check(ticket, "get_ticket", "reply_issue", "register_pull_requests")
+	for _, name := range []string{"submit_report", "update_ticket", "complete_ticket", "reply_trigger_message", "list_tickets"} {
+		mcpWorkError(t, ticket, name, "forbidden", struct{}{})
+	}
+	mcpWorkError(t, ticket, "get_trigger_message", "not_found", map[string]string{"messageId": review.MessageID})
+	bound := mcpWork[core.WorkReceipt](t, ticket, "get_ticket", struct{}{}).Ticket
+	require.Equal(t, current.Ticket.ID, bound.ID)
+	read := func() core.Ticket {
+		return corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+bound.ID)
+	}
+	before := read()
+	request := core.ReplyIssueRequest{OperationID: "progress", Content: corefixture.MarkdownReply("Checked")}
+	reply := mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", request)
+	after := read()
+	require.Greater(t, after.UpdatedAt, before.UpdatedAt)
+	require.Equal(t, before.Revision, after.Revision)
+	require.Equal(t, reply, mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", request))
+	require.Equal(t, after.UpdatedAt, read().UpdatedAt)
 }
 
 func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
@@ -338,10 +405,10 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 		return mcpWork[core.ReplyReceipt](t, ticket, "reply_issue", core.ReplyIssueRequest{OperationID: op, Content: corefixture.MarkdownReply(text)})
 	}
 	const question = "Which region should I check?"
-	blockedReport := replyIssue("cutover-blocked", question)
+	blockedReply := replyIssue("cutover-blocked", question)
 	firstWork.end("cutover-start")
 	firstWork.idle()
-	accept(issueBinding.SessionID, blockedReport.EventID, "cutover-blocked-report")
+	accept(issueBinding.SessionID, blockedReply.EventID, "cutover-blocked-reply")
 	waiting := block(t, issue, work.Ticket, "cutover-human-blocker", question)
 	require.Equal(t, "blocked", waiting.Status)
 	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
@@ -363,7 +430,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	p = f.Start()
 	require.Equal(t, endpoint, p.Endpoint)
 	require.Equal(t, waiting, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+waiting.ID))
-	require.Equal(t, "sent", corefixture.WaitWorkEvent(t, p, blockedReport.EventID, "sent").Status)
+	require.Equal(t, "sent", corefixture.WaitWorkEvent(t, p, blockedReply.EventID, "sent").Status)
 	require.Equal(t, task, corefixture.ReadOutbox(t, p, reply.ID).Receipt.TaskID)
 	writeCutoverFile(t, filepath.Join(f.Dir, task+".json"), fmt.Appendf(nil,
 		`{"success":true,"openTaskId":%q,"result":{"sendStatus":"SUCCESS","openConversationId":%q,"openMessageId":%q}}`, task, conversation, questionNative))
@@ -396,7 +463,8 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
 	continued := mcpWork[core.WorkReceipt](t, issue, "send_to_ticket", core.TicketRequest{
 		OperationID: "cutover-resolve", TicketID: waiting.ID, ExpectedRevision: waiting.Revision,
-		Content: corefixture.WorkContent("Check east region"), Refs: corefixture.MessageRefs(answer.ID)})
+		Content: corefixture.WorkContent("Check east region"), Refs: corefixture.MessageRefs(answer.ID),
+	})
 	next := peer.next(t, "turn/start")
 	require.Equal(t, ticketBinding.SessionID, next.session)
 	internalEvent := decodeInternalBatch(t, next, continued.NotificationEventID)[0]

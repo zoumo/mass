@@ -119,19 +119,25 @@ _Avoid_: Observer（应用名称）
 
 **Router Session**：全局 Router 的 MASS Session，负责判断入站 Message 的路由目标。
 
-**Issue**：用户跟进端到端结果的工作项。Router 将相关 Message 路由给 Issue。Issue 持有目标和工作区，可直接执行，也可委派零到多张 Ticket，最终凭整体结果的证据完成。
+**Issue**：有标题、工作区和可选摘要的工作项。Issue 可直接回答咨询，按成果委派 Ticket 并验收，完成或取消后仍能收信。
 
-**Ticket**：Issue 委派的一项工作，归属于一个 Issue。Ticket Session 按目标版本提交 Report，由该 Issue 验收。
+**Ticket**：归属于单个 Issue 的执行任务。Issue 通过事件交付要求、补充上下文并记录验收结论。
 
-**Issue Session**：为一个 Issue 绑定的 MASS Session，在工作区执行和验证任务、回复来源 Message，按需委派并验收 Ticket，确认整体结果。
+**Issue Session**：代表 Issue 协调工作、选择模板、安排独立验收并向外部渠道回复的 MASS Session。
 
-**Ticket Session**：Ticket 通过当前 SessionBinding 使用的 MASS Session，负责接收执行输入与补充材料并提交 Report。
+**Ticket Session**：代表 Ticket 接收工作并用 `reply_issue` 回复进展、结果或求助的 MASS Session。
+
+**WorkObservation**：SessionBinding 上对最近一次已送达工作及其回复、提醒和缺回复通知的持久化记录。
+
+**Thread**：Trigger 标识的讨论串，按路由策略交给 Router 或直达订阅者。
+
+**Subscription**：一个 Issue 对一个 Thread 的关注关系，多个 Issue 可独立订阅和退订。
 
 **Watchdog**：Superagent 中独立于 Core 运行的业务巡检，每次启动一个 Session 检查至多一个待处理问题后结束。
 
 **ScheduledTask（定时任务）**：Core 保存的单次或周期调度定义，每次激活产生一条 Trigger Message；可归属 Issue 或由 Operator 独立管理。
 
-**Internal Event（内部事件）**：Superagent 发给 Router、Issue 或 Ticket Session 的结构化输入，具有稳定身份以便向同一接收方幂等重试。
+**Internal Event（内部事件）**：Core 按序记录的协作事实，具有稳定 ID、发送方和单个接收方。事件类型决定是否投递以及是否等待回复。
 
 ## 消费与观察
 

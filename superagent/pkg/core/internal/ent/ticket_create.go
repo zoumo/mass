@@ -69,20 +69,6 @@ func (_c *TicketCreate) SetCreationDigest(v string) *TicketCreate {
 	return _c
 }
 
-// SetReportCreations sets the "report_creations" field.
-func (_c *TicketCreate) SetReportCreations(v string) *TicketCreate {
-	_c.mutation.SetReportCreations(v)
-	return _c
-}
-
-// SetNillableReportCreations sets the "report_creations" field if the given value is not nil.
-func (_c *TicketCreate) SetNillableReportCreations(v *string) *TicketCreate {
-	if v != nil {
-		_c.SetReportCreations(*v)
-	}
-	return _c
-}
-
 // SetID sets the "id" field.
 func (_c *TicketCreate) SetID(v int64) *TicketCreate {
 	_c.mutation.SetID(v)
@@ -96,7 +82,6 @@ func (_c *TicketCreate) Mutation() *TicketMutation {
 
 // Save creates the Ticket in the database.
 func (_c *TicketCreate) Save(ctx context.Context) (*Ticket, error) {
-	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -119,14 +104,6 @@ func (_c *TicketCreate) Exec(ctx context.Context) error {
 func (_c *TicketCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
-	}
-}
-
-// defaults sets the default values of the builder before save.
-func (_c *TicketCreate) defaults() {
-	if _, ok := _c.mutation.ReportCreations(); !ok {
-		v := ticket.DefaultReportCreations
-		_c.mutation.SetReportCreations(v)
 	}
 }
 
@@ -154,9 +131,6 @@ func (_c *TicketCreate) check() error {
 	}
 	if _, ok := _c.mutation.CreationDigest(); !ok {
 		return &ValidationError{Name: "creation_digest", err: errors.New(`ent: missing required field "Ticket.creation_digest"`)}
-	}
-	if _, ok := _c.mutation.ReportCreations(); !ok {
-		return &ValidationError{Name: "report_creations", err: errors.New(`ent: missing required field "Ticket.report_creations"`)}
 	}
 	return nil
 }
@@ -218,10 +192,6 @@ func (_c *TicketCreate) createSpec() (*Ticket, *sqlgraph.CreateSpec) {
 		_spec.SetField(ticket.FieldCreationDigest, field.TypeString, value)
 		_node.CreationDigest = value
 	}
-	if value, ok := _c.mutation.ReportCreations(); ok {
-		_spec.SetField(ticket.FieldReportCreations, field.TypeString, value)
-		_node.ReportCreations = value
-	}
 	return _node, _spec
 }
 
@@ -243,7 +213,6 @@ func (_c *TicketCreateBulk) Save(ctx context.Context) ([]*Ticket, error) {
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
-			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*TicketMutation)
 				if !ok {

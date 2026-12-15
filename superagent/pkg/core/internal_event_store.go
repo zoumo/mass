@@ -146,8 +146,6 @@ var eventModes = map[eventRoute]eventMode{
 	{contextSupplement, "issue", "ticket"}:       injectContext,
 
 	{contextSupplement, "core", "issue"}:           injectContext,
-	{contextSupplement, "core", "ticket"}:          injectContext,
-	{contextSupplement, "core", "router"}:          injectContext,
 	{ticketReplyKind, "ticket", "issue"}:           notifyRole,
 	{missingReplyKind, "core", "issue"}:            notifyRole,
 	{uncertainReplyKind, "core", "issue"}:          notifyRole,
@@ -313,7 +311,9 @@ func supersedeTicketBindingEvents(ctx context.Context, tx *sql.Tx, ticketID stri
 
 func recoverInternalEvents(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT receiver_id FROM internal_events
- WHERE receiver_kind='ticket' AND kind<>'context_supplement' AND delivery_status IN ('pending','dispatching')`)
+ WHERE receiver_kind='ticket' AND delivery_status IN ('pending','dispatching')
+ AND (kind<>'context_supplement' OR NOT EXISTS (
+ SELECT 1 FROM tickets WHERE tickets.id=internal_events.receiver_id AND `+unfinishedTicket+`))`)
 	if err != nil {
 		return err
 	}
