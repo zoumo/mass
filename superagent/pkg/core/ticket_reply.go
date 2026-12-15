@@ -95,10 +95,24 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 			}
 		}
 		facts := map[string]string{"digest": digest, "sessionBindingId": current.ID}
+		// A delivered request owns the reply even while the next input is
+		// in flight. Only the first input can race its own initial settlement.
 		if o := current.WorkObservation; o != nil {
 			facts["workEventId"] = o.WorkEventID
 			facts["attemptId"] = o.AttemptID
 			facts["executionEventId"] = o.ExecutionEventID
+		} else {
+			var workID, attemptID string
+			err := tx.QueryRowContext(ctx, `SELECT event_id, attempts->>'$[#-1].id' FROM internal_events
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status='dispatching' AND kind IN (?,?)
+ AND attempts->>'$[#-1].bindingId'=? AND attempts->>'$[#-1].sessionId'=? AND attempts->>'$[#-1].sessionUid'=?
+ ORDER BY seq DESC LIMIT 1`, t.ID, ticketSessionStarted, ticketSessionUpdateKind,
+				current.ID, current.SessionID, current.SessionUID).Scan(&workID, &attemptID)
+			if err == nil {
+				facts["workEventId"], facts["executionEventId"], facts["attemptId"] = workID, workID, attemptID
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
 		}
 		info, err := json.Marshal(facts)
 		if err != nil {
