@@ -89,7 +89,7 @@ func TestOutboxRoleTargetAndScope(t *testing.T) {
 		require.NotContains(t, getMessage(first.MessageID), "replyRequired")
 		item := getMessage(second.MessageID)
 		require.JSONEq(t, `"dws"`, string(item["source"]))
-		require.JSONEq(t, `true`, string(item["replyRequired"]))
+		require.NotContains(t, item, "replyRequired")
 		require.NotContains(t, item, "replyTarget")
 	}
 	args := core.ReplyRequest{OperationID: "explicit", Content: corefixture.MarkdownReply("From the owning Issue"), MessageID: second.MessageID}

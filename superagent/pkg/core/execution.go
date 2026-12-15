@@ -317,20 +317,16 @@ func (s *Store) insertBinding(ctx context.Context, tx *sql.Tx, b, previous Sessi
 }
 
 func bindingSystemPrompt(b SessionBinding) string {
-	var prompt, instruction string
 	switch b.Role {
 	case "router":
-		prompt = routerPrompt
-		instruction = routerDWSReplyRule
+		return markdownRolePrompt + "\n\n" + routerPrompt
 	case "issue":
-		prompt = issuePrompt
-		instruction = issueDWSReplyRule
+		return markdownRolePrompt + "\n\n" + issuePrompt
 	case "ticket":
 		return markdownRolePrompt + "\n\n" + ticketAgentPrompt
 	default:
 		return ""
 	}
-	return markdownRolePrompt + "\n\n" + prompt + "\n\nDWS replies\n- If checkReplyRequired is true, call get_trigger_message for the Message and check its current replyRequired value. " + instruction
 }
 
 const rolePromptTemplatesHeading = "\nConfigured Ticket Agent templates\n"

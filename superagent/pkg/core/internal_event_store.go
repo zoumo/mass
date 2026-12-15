@@ -54,14 +54,13 @@ type internalEvent struct {
 	deliveryStatus string
 	lastAttempt    eventAttempt
 	// Optional facts on the copy used for dispatch.
-	truncated          bool
-	threadID           string
-	routing            json.RawMessage
-	quotedReply        json.RawMessage
-	issue              *Issue
-	ticket             *Ticket
-	messageContent     []eventMessageContent
-	checkReplyRequired bool
+	truncated      bool
+	threadID       string
+	routing        json.RawMessage
+	quotedReply    json.RawMessage
+	issue          *Issue
+	ticket         *Ticket
+	messageContent []eventMessageContent
 }
 
 func (d *internalEvent) MarshalAgentPromptJSON() ([]byte, error) {
@@ -79,9 +78,6 @@ func (d *internalEvent) agentPromptFields() (map[string]any, error) {
 	}
 	if len(d.Refs) > 0 {
 		event["refs"] = d.Refs
-	}
-	if d.checkReplyRequired {
-		event["checkReplyRequired"] = true
 	}
 	if d.truncated {
 		event["truncated"] = true

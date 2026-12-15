@@ -29,7 +29,7 @@ func TestRoutingMarkdownPromptAcrossRestart(t *testing.T) {
 		call := peer.next(t, "turn/start")
 		require.Equal(t, binding.SessionID, call.session)
 		decodeInternalBatch(t, call, receipt.EventID)
-		require.Contains(t, call.text, "checkReplyRequired")
+		require.NotContains(t, call.text, "checkReplyRequired")
 		require.Contains(t, call.text, receipt.EventID)
 		require.Contains(t, call.text, input.Message.Content[0].Text.Text)
 		require.Len(t, call.blocks, 1)

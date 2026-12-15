@@ -570,8 +570,8 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	require.Contains(t, routerSession.Spec.SystemPrompt, "deduplicate by event_id")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "routing.requestEventId")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "native subagents")
-	require.Contains(t, routerSession.Spec.SystemPrompt, "If checkReplyRequired is true")
-	require.Contains(t, routerSession.Spec.SystemPrompt, "route it to the relevant Issues")
+	require.NotContains(t, routerSession.Spec.SystemPrompt, "checkReplyRequired")
+	require.Contains(t, routerSession.Spec.SystemPrompt, "reply_trigger_message")
 	require.NotContains(t, routerSession.Spec.SystemPrompt, "messageContent")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "list_trigger_messages with threadId")
 	require.Contains(t, routerSession.Spec.SystemPrompt, "list_issues and get_issue")
@@ -581,7 +581,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	msg := corefixture.SubmitTriggerInput(t, p, f, short)
 	route := peer.next(t, "turn/start")
 	require.Equal(t, routerBinding.SessionID, route.session)
-	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"threadId":%q,"routing":{"requestEventId":%q,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.ThreadID, msg.EventID), internalBatchJSON(t, route.text))
+	require.JSONEq(t, fmt.Sprintf(`{"events":[{"event_id":%q,"kind":"route_request","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"threadId":%q,"routing":{"requestEventId":%q,"state":"pending"}}]}`, msg.EventID, msg.MessageID, msg.ThreadID, msg.EventID), internalBatchJSON(t, route.text))
 	require.Len(t, route.blocks, 1)
 	require.Contains(t, route.text, "## 消息 1\n\n> 来源 · dws\n>\n> "+short.Message.Content[0].Text.Text+"\n")
 	var payload struct {
@@ -601,8 +601,8 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	issue := startRoleMCP(t, f, binding)
 	var issueSession resource.Session
 	require.NoError(t, massd.GetSession(t.Context(), resource.SessionRef{SessionID: binding.SessionID}, &issueSession))
-	require.Contains(t, issueSession.Spec.SystemPrompt, "If checkReplyRequired is true")
-	require.Contains(t, issueSession.Spec.SystemPrompt, "Router takes responsibility again")
+	require.NotContains(t, issueSession.Spec.SystemPrompt, "checkReplyRequired")
+	require.Contains(t, issueSession.Spec.SystemPrompt, "reply_trigger_message")
 	require.NotContains(t, issueSession.Spec.SystemPrompt, "messageContent")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "get_trigger_message")
 	require.Contains(t, issueSession.Spec.SystemPrompt, "Issue snapshot")
@@ -610,7 +610,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	delivered := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, delivered.session)
 	issueView := fmt.Sprintf(`{"id":%q,"title":"Issue short-issue","workspace":%q,"status":"active","revision":1}`, target.IssueID, f.Dir)
-	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true}]}`, issueView, target.EventIDs[msg.MessageID], msg.MessageID), internalBatchJSON(t, delivered.text))
+	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true}]}`, issueView, target.EventIDs[msg.MessageID], msg.MessageID), internalBatchJSON(t, delivered.text))
 	require.Len(t, delivered.blocks, 1)
 	require.Contains(t, delivered.text, "> "+short.Message.Content[0].Text.Text+"\n")
 	delivered.answer <- nativeSubmitAnswer{complete: true}
@@ -635,11 +635,11 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 			require.Contains(t, call.text, "> "+req.Message.Content[0].Text.Text+"\n")
 		}
 		require.NotContains(t, call.text, "quotedMessage")
-		require.Contains(t, call.text, `"checkReplyRequired":true`)
+		require.NotContains(t, call.text, "checkReplyRequired")
 		call.answer <- nativeSubmitAnswer{complete: true}
 
 		item := mcpWork[json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": receipt.MessageID})
-		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q,"replyRequired":true}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
+		require.JSONEq(t, fmt.Sprintf(`{"id":%q,"source":"dws","content":[{"type":"text","text":%q}],"threadId":%q}`, receipt.MessageID, req.Message.Content[0].Text.Text, receipt.ThreadID), string(item))
 		items := mcpWork[core.Page](t, issue, "list_trigger_messages", map[string]any{"threadId": receipt.ThreadID})
 		require.JSONEq(t, string(item), string(items.Items[len(items.Items)-1]))
 		original := corefixture.ReadRecord[core.Message](t, p, "trigger-messages/"+receipt.MessageID)
@@ -661,7 +661,7 @@ func TestRoutedMessagePromptProjection(t *testing.T) {
 	answer := corefixture.SubmitTriggerInput(t, p, f, reply)
 	call := peer.next(t, "turn/start")
 	require.Equal(t, binding.SessionID, call.session)
-	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"checkReplyRequired":true,"quotedReply":{"outboxId":%q}}]}`, issueView, answer.EventID, answer.MessageID, question.ID), internalBatchJSON(t, call.text))
+	require.JSONEq(t, fmt.Sprintf(`{"issue":%s,"events":[{"event_id":%q,"kind":"routed_message","refs":[{"kind":"trigger_message","id":%q}],"inline":true,"quotedReply":{"outboxId":%q}}]}`, issueView, answer.EventID, answer.MessageID, question.ID), internalBatchJSON(t, call.text))
 	call.answer <- nativeSubmitAnswer{complete: true}
 
 	long := corefixture.TriggerInput("long-router")

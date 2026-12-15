@@ -16,7 +16,7 @@ func TestMarkdownInputBudgetBoundaries(t *testing.T) {
 		const suffix = `"}]`
 		return json.RawMessage(prefix + strings.Repeat("a", size-len(prefix)-len(suffix)) + suffix)
 	}
-	view := internalEvent{ID: "first", Kind: routeRequestKind, checkReplyRequired: true}
+	view := internalEvent{ID: "first", Kind: routeRequestKind}
 	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes)))
 	require.Len(t, view.messageContent, 1)
 	require.NoError(t, view.attachMessageContent("dws", message(inlineMessageBytes+1)))
