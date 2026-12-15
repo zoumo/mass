@@ -38,6 +38,9 @@ func Now(env string) time.Time {
 	if err != nil {
 		panic(err)
 	}
+	if string(b) == "live" {
+		return time.Now().UTC()
+	}
 	at, err := time.Parse(time.RFC3339Nano, string(b))
 	if err != nil {
 		panic(err)

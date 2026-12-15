@@ -35,7 +35,7 @@ func build() error {
 	}
 	defer os.RemoveAll(dir)
 	files := make(map[string]string)
-	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel", "component"} {
+	for _, name := range []string{"store", "routing_event", "execution", "session_dispatch", "internal_event_store", "internal_event_dispatch", "work_stop", "scheduled_task_trigger", "scheduled_task", "outbox_channel", "component"} {
 		path := filepath.Join(superagent, "pkg", "core", name+".go")
 		if name == "component" {
 			path = filepath.Join(superagent, "triggers", "github", "component.go")
@@ -95,7 +95,10 @@ func instrument(name, source string) string {
 	case "session_dispatch":
 		before("var watch *ticketWatch", `if b.Role == "ticket" || b.Role == "issue" { faults.PauseAt(b.Role+"_before_rpc") }`)
 		before(`if method == "inject" {`, `faults.PauseAt("after_session_input_admission")`)
+	case "internal_event_store":
+		replace("create.SetCreatedAt(now())", `create.SetCreatedAt(faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK").Format(utcTimestamp))`)
 	case "internal_event_dispatch":
+		replace("at, full := time.Now(), false", `at, full := faults.Now("SUPERAGENT_TEST_INTERNAL_EVENT_CLOCK"), false`)
 		before("settled := persistInputSettlement(", `faults.PauseAt("internal_event_before_settlement")`)
 	case "work_stop":
 		before("if b.PreparationStarted {", `faults.PauseAt("stop_before_rpc")`)
