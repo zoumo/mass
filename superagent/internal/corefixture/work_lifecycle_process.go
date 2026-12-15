@@ -17,6 +17,7 @@ func TicketLifecycle(op string, t core.Ticket) core.TicketRequest {
 func StartRequest(op string, t core.Ticket) core.TicketRequest {
 	return core.TicketRequest{OperationID: op, TicketID: t.ID, ExpectedRevision: t.Revision, Content: WorkContent("Run the checks and record exact output.")}
 }
+
 func RecoverRoleBinding(t *testing.T, p *Process, operatorFile string, req core.RecoveryRequest) core.Recovery {
 	t.Helper()
 	args := []string{

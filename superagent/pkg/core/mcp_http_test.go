@@ -215,6 +215,7 @@ func TestMCPModernAdmission(t *testing.T) {
 
 	t.Run("revoked Ticket cannot discover or call tools", func(t *testing.T) {
 		response, body := callToken("revoked-ticket-token", http.MethodPost, discover, nil)
+		require.Equal(t, http.StatusOK, response.StatusCode, string(body))
 		require.Contains(t, string(body), `"code":"stale_binding"`)
 		response, body = callToken("revoked-ticket-token", http.MethodPost, toolsCall("get_ticket"), map[string]string{
 			mcpMethodHeader: "tools/call", mcpNameHeader: "get_ticket",

@@ -123,10 +123,7 @@ func (batch *markdownInputBatch) renderEvent(view internalEvent) (markdownEvent,
 			candidate.size += len(`"ticket":,`) + len(candidate.ticket)
 		}
 	}
-	fields, err := view.agentPromptFields()
-	if err != nil {
-		return candidate, err
-	}
+	fields := view.agentPromptFields()
 	var body strings.Builder
 	var attachments []markdownAttachment
 	var inlineRefs []int
