@@ -111,7 +111,7 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 	err = c.GetSession(ctx, ref, &session)
 	switch {
 	case b.Role == "ticket" && errorCode(err) == "not_found":
-		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_resume_required"
+		a.Status, a.ErrorCode, a.ErrorReason = "pending", "not_found", "session_missing"
 		return a, nil
 	case errorCode(err) == "not_found" || err == nil && !bindingMatches(b, spec, session):
 		a.Status, a.ErrorCode = "blocked", "session_configuration_conflict"

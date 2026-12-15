@@ -475,19 +475,8 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 	if err != nil {
 		return err
 	}
-	if b.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") && saved.WorkObservation.expectsReply() {
-		ticket, err := ticketForBinding(ctx, tx, saved)
-		if err != nil {
-			return err
-		}
-		// Missing identity alone does not authorize replacing a Session.
-		if saved.ReminderEventID != "" {
-			if err := supersedeInternalEvent(ctx, tx, saved.ReminderEventID); err != nil {
-				return err
-			}
-		}
-		saved.WorkObservation.loseContinuity("session_missing")
-		if err := notifyTicketSilence(ctx, tx, &saved, ticket); err != nil {
+	if saved.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") {
+		if err := notifyUnavailableTicket(ctx, tx, &saved); err != nil {
 			return err
 		}
 	}
@@ -966,7 +955,7 @@ func (s *Server) updateBindingAfterDispatch(ctx context.Context, b SessionBindin
 		return
 	}
 	switch {
-	case a.ErrorReason == "session_resume_required":
+	case a.ErrorReason == "session_missing" || a.ErrorReason == "session_resume_required":
 		b.State, b.LastError, b.NextAttemptAt = "pending", a.ErrorReason, after(time.Second)
 	case a.ErrorCode == "session_configuration_conflict":
 		b.State, b.LastError, b.NextAttemptAt = "blocked", a.ErrorCode, ""
