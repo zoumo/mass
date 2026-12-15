@@ -50,7 +50,7 @@ func (s *systemScript) publishNote(e systemEvent, value string, audit bool) stri
 	check(err)
 	expect(string(data) == value, "note readback differs")
 	if !audit {
-		s.sendReply(e.ID, string(data), nil)
+		s.sendReply(e.ID, string(data))
 		toolResult[core.Issue](s.mcp, "complete_issue", s.issueCompletion(e.ID, "Published "+string(data)))
 		return "publish_and_complete"
 	}
@@ -115,7 +115,7 @@ func (s *systemScript) acceptNoteReport(e systemEvent, ticket core.Ticket, r cor
 	accepted := toolResult[core.Ticket](s.mcp, "get_ticket", map[string]any{"ticketId": ticket.ID, "include": []string{"reports"}})
 	expect(len(accepted.Reports) == 2 && accepted.Reports[0].Revision < r.Revision, "expected the superseded Report in Ticket history")
 	completion := s.issueCompletion(e.ID, reason)
-	s.sendReply(e.ID, reason, nil)
+	s.sendReply(e.ID, reason)
 	toolResult[core.Issue](s.mcp, "complete_issue", completion)
 	return "accept_and_complete"
 }

@@ -18,9 +18,9 @@ import (
 
 const inlineMessageBytes = 2 * 1024
 
-const routerDWSReplyRule = "If a reply is due, route it to one Issue that can answer or use send_reply with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with ignore_trigger_messages. Reuse operationId and arguments on retry."
+const routerDWSReplyRule = "If a reply is due, route it to the relevant Issues or use reply_trigger_message with the Message ID to answer or ask for clarification directly. Send the reply before closing routing with ignore_trigger_messages. Reuse operationId and arguments on retry."
 
-const issueDWSReplyRule = "If a reply is due, use send_reply with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
+const issueDWSReplyRule = "If a reply is due, use reply_trigger_message with the Message ID to answer or ask for clarification. If you decline the Message, Router takes responsibility again. Reuse operationId and arguments on retry."
 
 type internalEventBatch struct {
 	boundTicketRevision int
@@ -227,11 +227,9 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		columns += "," + agentRouting
 		scope += " AND " + routingState + "='pending'"
 		targets = append(targets, &routing)
-	} else {
-		columns += "," + quotedReplyForIssue
-		params = append(params, b.OwnerID)
-		targets = append(targets, &quote)
 	}
+	columns += "," + recordedReplyProjection
+	targets = append(targets, &quote)
 	id := d.Refs[0].ID
 	params = append(params, id)
 	params = append(params, args...)
@@ -244,11 +242,7 @@ func (d *internalEvent) loadStructuredTriggerMessage(ctx context.Context, tx *sq
 		return err
 	}
 	d.routing = routing
-	if len(quote) != 0 {
-		if _, err := d.attachQuotedReply(ctx, tx, b, quote); err != nil {
-			return err
-		}
-	}
+	d.quotedReply = quote
 	if len(content) != 0 {
 		if err := d.attachMessageContent(source, content); err != nil {
 			return err
@@ -269,30 +263,6 @@ func (d *internalEvent) attachMessageContent(source string, raw json.RawMessage)
 		d.messageContent = append(d.messageContent, eventMessageContent{Source: source, Blocks: blocks})
 	}
 	return nil
-}
-
-func (d *internalEvent) attachQuotedReply(ctx context.Context, tx *sql.Tx, b SessionBinding, raw []byte) (bool, error) {
-	var match quotedReply
-	if err := json.Unmarshal(raw, &match); err != nil {
-		return false, err
-	}
-	if match.BlockerRef != nil {
-		ticket, err := issueTicket(ctx, tx, b, match.BlockerRef.TicketID)
-		if errorCode(err) == "not_found" {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if terminal(ticket.Status) || !slices.ContainsFunc(ticket.Blockers, func(blocker Blocker) bool {
-			return blocker.ID == match.BlockerRef.BlockerID && blocker.Kind == "human"
-		}) {
-			return false, nil
-		}
-		d.ticket = &ticket
-	}
-	d.quotedReply = raw
-	return true, nil
 }
 
 // resolveReport validates the durable reference, including for historical notices

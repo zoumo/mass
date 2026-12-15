@@ -65,7 +65,7 @@ func TestOutboxDeliveryPaginationAcrossIndexInstall(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, "%s", raw)
 		var receipt core.Receipt
 		require.NoError(t, json.Unmarshal(raw, &receipt))
-		return corefixture.RoleWork[core.OutboxItem](t, p, routerToken(), "send_reply", core.ReplyRequest{
+		return corefixture.RoleWork[core.OutboxItem](t, p, routerToken(), "reply_trigger_message", core.ReplyRequest{
 			OperationID: name, MessageID: receipt.MessageID, Content: corefixture.MarkdownReply(name),
 		})
 	}

@@ -75,13 +75,14 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 			assert.NoError(c, json.Unmarshal(items[0], &question))
 		}
 	}, 15*time.Second, 50*time.Millisecond, "Issue should queue the blocker question")
-	require.NotNil(t, question.BlockerRef)
-	ref := *question.BlockerRef
-	blocked := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+ref.TicketID)
+	tickets := corefixture.Page(t, p, "tickets").Items
+	require.Len(t, tickets, 1)
+	var summary struct{ ID string }
+	require.NoError(t, json.Unmarshal(tickets[0], &summary))
+	blocked := corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+summary.ID)
 	require.Equal(t, "blocked", blocked.Status)
 	require.Equal(t, firstInput.Message.Content[0].Text.Text, blocked.Requirements)
 	require.Len(t, blocked.Blockers, 1)
-	require.Equal(t, ref.BlockerID, blocked.Blockers[0].ID)
 	require.Equal(t, "human", blocked.Blockers[0].Kind)
 	require.Equal(t, "Which region should I check?", blocked.Blockers[0].Reason)
 	issue := corefixture.WaitBinding(t, p, "issue", blocked.IssueID, "ready")
@@ -116,7 +117,6 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 	quoted := corefixture.ReadRecord[corefixture.QuotedReplyRecord](t, p, "trigger-messages/"+answer.MessageID)
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, question.ID, quoted.QuotedReply.OutboxID)
-	require.Equal(t, ref, quoted.QuotedReply.BlockerRef)
 	corefixture.WaitDelivered(t, p, answer.MessageID, "issue", issue.OwnerID)
 
 	var completed core.Ticket
@@ -124,7 +124,7 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		completed = corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+blocked.ID)
 		return completed.Status == "completed"
 	}, 15*time.Second, 50*time.Millisecond)
-	corefixture.AssertResolvedQuote(t, completed, ref, answer.MessageID)
+	corefixture.AssertResolvedQuote(t, completed, blocked, answer.MessageID)
 	require.Empty(t, completed.CurrentSessionBindingID)
 	require.Len(t, completed.Reports, 2)
 	ready := completed.Reports[1]
@@ -154,7 +154,6 @@ func TestSystemTicketQuotedReply(t *testing.T) {
 		}
 	}, 7*time.Second, 50*time.Millisecond)
 	require.NotEqual(t, question.ID, final.ID)
-	require.Nil(t, final.BlockerRef)
 	require.Equal(t, corefixture.MarkdownReply(ready.Summary), final.Content)
 	deliverSystemReply(t, p, f, final, first, firstInput, "final-task")
 	require.Empty(t, corefixture.ListOutbox(t, p.Endpoint, f.Token, "").Items)

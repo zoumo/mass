@@ -546,8 +546,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case q.IssueID != "" && q.TicketID == "" && (kind == "tickets" || kind == "subscriptions" || kind == "relations" || kind == "routing-events"):
 		parentColumn, parent = "issue_id", q.IssueID
 	case q.IssueID != "" && q.TicketID == "" && binding == nil && kind == "outbox":
-		parentColumn, parent = "related_issue", q.IssueID
-		relatedFilter = "message_id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)"
+		parentColumn, parent = "author_id", q.IssueID
+		relatedFilter = "author_kind='issue' AND author_id=?"
 	case q.TicketID != "" && q.IssueID == "" && binding == nil && kind == "internal-events":
 		parentColumn, parent = "participant_ticket", q.TicketID
 		relatedFilter = "((sender_kind='ticket' AND sender_id=?) OR (receiver_kind='ticket' AND receiver_id=?))"

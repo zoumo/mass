@@ -191,7 +191,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	check("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
 		[]string{"internal_events", "issues", "outbox", "scheduled_tasks", "session_bindings", "thread_subscriptions", "threads", "tickets", "trigger_messages"})
 	check("SELECT name FROM sqlite_schema WHERE name='reports'", nil)
-	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "blocker_ref"})
+	check("SELECT name FROM pragma_table_info('outbox') ORDER BY cid", []string{"id", "message_id", "content", "status", "receipt", "author_kind", "author_id"})
 	check("SELECT name FROM pragma_table_info('internal_events') ORDER BY cid",
 		[]string{"seq", "event_id", "kind", "sender_kind", "sender_id", "receiver_kind", "receiver_id", "content", "route_key", "route_result", "internal_info", "refs", "created_at", "requires_delivery", "delivery_status", "sent_at", "attempts"})
 	check(`SELECT name||':'||hidden FROM pragma_table_xinfo('scheduled_tasks') ORDER BY cid`,
@@ -346,9 +346,8 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	accept(issueBinding.SessionID, blockedReport.EventID, "cutover-blocked-report")
 	waiting := blockers(t, issue, work.Ticket, "cutover-human-blocker", corefixture.Human(question))
 	require.Equal(t, "blocked", waiting.Status)
-	ref := &core.BlockerRef{TicketID: waiting.ID, BlockerID: waiting.Blockers[0].ID}
-	reply := mcpWork[core.OutboxItem](t, issue, "send_reply", core.ReplyRequest{
-		OperationID: "cutover-question", MessageID: first.ID, Content: corefixture.MarkdownReply(question), BlockerRef: ref,
+	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{
+		OperationID: "cutover-question", MessageID: first.ID, Content: corefixture.MarkdownReply(question),
 	})
 	var task string
 	require.Eventually(t, func() bool {
@@ -397,10 +396,9 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	quoted := mcpWork[corefixture.QuotedReplyRecord](t, issue, "get_trigger_message", map[string]string{"messageId": answer.ID})
 	require.NotNil(t, quoted.QuotedReply)
 	require.Equal(t, reply.ID, quoted.QuotedReply.OutboxID)
-	require.Equal(t, *ref, quoted.QuotedReply.BlockerRef)
 	continued := mcpWork[core.WorkReceipt](t, issue, "ticket_update_blockers", core.UpdateBlockersRequest{
 		OperationID: "cutover-resolve", TicketID: waiting.ID, ExpectedRevision: waiting.Revision,
-		Resolve:             []core.BlockerResolution{{BlockerID: ref.BlockerID, Reason: "User confirmed the region", MessageID: answer.ID}},
+		Resolve:             []core.BlockerResolution{{BlockerID: waiting.Blockers[0].ID, Reason: "User confirmed the region", MessageID: answer.ID}},
 		NotifyTicketSession: true,
 		UnblockedStatus:     "active",
 	})
@@ -412,7 +410,7 @@ func TestCutoverTriggerTicketAcrossRestart(t *testing.T) {
 	next.answer <- nativeSubmitAnswer{workID: "cutover-continue"}
 	corefixture.WaitWorkEvent(t, p, continued.NotificationEventID, "sent")
 	require.Equal(t, x.ID, continued.Ticket.CurrentSessionBindingID)
-	corefixture.AssertResolvedQuote(t, continued.Ticket, *ref, answer.ID)
+	corefixture.AssertResolvedQuote(t, continued.Ticket, waiting, answer.ID)
 	ready := report("cutover-ready", "ready", "East region checked.", nil)
 	next.end("cutover-continue")
 	next.idle()

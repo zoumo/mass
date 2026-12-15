@@ -148,7 +148,7 @@ func TestScheduledTaskIssueMCPAndNativeDelivery(t *testing.T) {
 	view := mcpWork[map[string]json.RawMessage](t, issue, "get_trigger_message", map[string]string{"messageId": message.ID})
 	require.NotContains(t, view, "scheduledTaskId")
 	require.NotContains(t, view, "followup")
-	mcpWorkError(t, issue, "send_reply", "failed_precondition", core.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
+	mcpWorkError(t, issue, "reply_trigger_message", "failed_precondition", core.ReplyRequest{OperationID: "scheduled-message-reply", MessageID: message.ID, Content: corefixture.MarkdownReply("fixture")})
 	advance.answer <- nativeSubmitAnswer{complete: true}
 	corefixture.WaitWorkEvent(t, p, message.EventID, "sent")
 

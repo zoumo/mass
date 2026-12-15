@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -257,22 +256,15 @@ func (s *Store) changeOutbox(ctx context.Context, source Source, req OutboxComma
 			return item, err
 		}
 	}
-	commitGate("outbox_result_before_commit")
 	if err := tx.Commit(); err != nil {
 		return item, storageError()
 	}
-	commitGate("outbox_result_after_commit")
 	return item, nil
 }
 
 func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) error {
-	var recipient eventIdentity
-	err := tx.QueryRowContext(ctx, `SELECT b.role,b.owner_id FROM outbox JOIN session_bindings b
- ON b.id=`+outboxAuthorID+` WHERE outbox.id=?`, item.ID).Scan(&recipient.Kind, &recipient.IssueID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
+	var kind, id string
+	if err := tx.QueryRowContext(ctx, "SELECT author_kind,author_id FROM outbox WHERE id=?", item.ID).Scan(&kind, &id); err != nil {
 		return storageError()
 	}
 	body, err := json.Marshal(map[string]string{"errorCode": item.Receipt.ErrorCode})
@@ -280,7 +272,7 @@ func enqueueOutboxFailure(ctx context.Context, tx *sql.Tx, item OutboxItem) erro
 		return storageError()
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: newID("evt"), Kind: "outbox_failed", Sender: eventIdentity{Kind: "core"}, Recipient: recipient,
+		ID: newID("evt"), Kind: "outbox_failed", Sender: eventIdentity{Kind: "core"}, Recipient: participant(kind, id),
 		InternalInfo: body, Refs: []eventReference{
 			{Kind: "outbox", ID: item.ID}, {Kind: messageRefKind, ID: item.MessageID},
 		},

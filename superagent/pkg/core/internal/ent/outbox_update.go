@@ -124,9 +124,6 @@ func (_u *OutboxUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if _u.mutation.ReceiptCleared() {
 		_spec.ClearField(outbox.FieldReceipt, field.TypeString)
 	}
-	if _u.mutation.BlockerRefCleared() {
-		_spec.ClearField(outbox.FieldBlockerRef, field.TypeString)
-	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
 			err = &NotFoundError{outbox.Label}
@@ -273,9 +270,6 @@ func (_u *OutboxUpdateOne) sqlSave(ctx context.Context) (_node *Outbox, err erro
 	}
 	if _u.mutation.ReceiptCleared() {
 		_spec.ClearField(outbox.FieldReceipt, field.TypeString)
-	}
-	if _u.mutation.BlockerRefCleared() {
-		_spec.ClearField(outbox.FieldBlockerRef, field.TypeString)
 	}
 	_node = &Outbox{config: _u.config}
 	_spec.Assign = _node.assignValues

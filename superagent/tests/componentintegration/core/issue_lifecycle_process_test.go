@@ -68,7 +68,7 @@ func TestIssueLifecycleSummaryEvidenceAndTerminalReply(t *testing.T) {
 	follow.Message.ThreadID = input.Message.ThreadID
 	received := corefixture.SubmitTriggerInput(t, p, f, follow)
 	corefixture.WaitDelivered(t, p, received.MessageID, "issue", id)
-	reply := mcpWork[core.OutboxItem](t, issue, "send_reply", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
+	reply := mcpWork[core.OutboxItem](t, issue, "reply_trigger_message", core.ReplyRequest{OperationID: "answer", MessageID: received.MessageID, Content: corefixture.MarkdownReply("Answered")})
 	require.Equal(t, received.MessageID, reply.MessageID)
 	require.Equal(t, done, read())
 	opened := mcpWork[core.Issue](t, issue, "reopen_issue", corefixture.ReopenIssue("resume", done.Revision))
