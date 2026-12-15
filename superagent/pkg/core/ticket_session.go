@@ -46,7 +46,7 @@ func (r Report) reference() eventReference {
 func (r Report) matchesEvent(d internalEvent) bool {
 	return (d.Kind == reportSubmittedKind || d.Kind == contextSupplement) &&
 		d.ID == r.EventID &&
-		d.Sender == (eventIdentity{Kind: "ticket", SessionBindingID: r.SessionBindingID}) &&
+		d.Sender == (eventIdentity{Kind: "ticket", TicketID: r.TicketID}) &&
 		d.Recipient == (eventIdentity{Kind: "issue", IssueID: r.IssueID}) &&
 		len(d.Refs) == 1 && d.Refs[0] == r.reference()
 }
@@ -246,7 +246,7 @@ func (s *Store) submitTicketReport(ctx context.Context, b SessionBinding, raw []
 		}
 		err = enqueueInternalEvent(ctx, tx, internalEvent{
 			ID: report.EventID, Kind: kind,
-			Sender:    eventIdentity{Kind: "ticket", SessionBindingID: stored.ID},
+			Sender:    eventIdentity{Kind: "ticket", TicketID: ticket.ID},
 			Recipient: eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
 			Refs:      []eventReference{report.reference()},
 		})

@@ -278,8 +278,8 @@ func enqueueReportReminder(ctx context.Context, tx *sql.Tx, x *SessionBinding, t
 	x.ReminderEventID = newID("evt")
 	return enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: x.ReminderEventID, Kind: reportReminderKind,
-		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", SessionBindingID: x.ID},
-		Body: payload, Refs: []eventReference{ticketGoalRef(ticket)},
+		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		InternalInfo: payload, Refs: []eventReference{ticketGoalRef(ticket)},
 	})
 }
 

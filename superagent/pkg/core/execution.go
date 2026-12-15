@@ -948,24 +948,19 @@ type eventCandidate struct {
 // lookups driven by candidate IDs before sorting by binding seq.
 const eventCandidatesSQL = `
 WITH recipients AS MATERIALIZED (
- SELECT DISTINCT ` + eventRecipientKind + ` AS kind, ` + eventRecipientOwner + ` AS owner
- FROM internal_events WHERE status IN ('pending','dispatching')
- AND ` + eventRecipientKind + ` IN ('issue','ticket')
+ SELECT DISTINCT receiver_kind AS kind, receiver_id AS owner
+ FROM internal_events WHERE delivery_status IN ('pending','dispatching')
+ AND receiver_kind IN ('issue','ticket')
 ), candidate_ids AS MATERIALIZED (
  SELECT DISTINCT id FROM (
   SELECT id FROM session_bindings WHERE state='pending' AND next_attempt_at<=?1
   UNION ALL
   SELECT b.id FROM session_bindings b WHERE b.role='router' AND b.state='ready'
-  AND EXISTS (SELECT 1 FROM internal_events WHERE status IN ('pending','dispatching')
-   AND ` + eventRecipientKind + `='router' AND ` + eventRecipientOwner + ` = +b.owner_id)
+  AND EXISTS (SELECT 1 FROM internal_events WHERE delivery_status IN ('pending','dispatching')
+   AND receiver_kind='router' AND receiver_id = 'router' AND b.owner_id='')
   UNION ALL
   SELECT b.id FROM recipients r
   CROSS JOIN session_bindings b ON b.role=r.kind AND b.owner_id=r.owner AND b.state='ready'
-  WHERE r.kind='issue'
-  UNION ALL
-  SELECT b.id FROM recipients r
-  CROSS JOIN session_bindings b ON b.id=r.owner AND b.role='ticket' AND b.state='ready'
-  WHERE r.kind='ticket'
   UNION ALL
   SELECT id FROM session_bindings WHERE json_extract(body,'$.stop.status')='requested'
  )

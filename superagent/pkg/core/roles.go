@@ -81,20 +81,30 @@ func (s *Server) callRoleTool(ctx context.Context, b SessionBinding, tool string
 		}
 	case "get_internal_event":
 		var args struct {
-			ID string `json:"event_id"`
+			ID       string `json:"event_id"`
+			TicketID string `json:"ticketId"`
 		}
-		err = decodeStrict(raw, &args)
-		if err == nil && args.ID == "" {
-			err = problem("invalid_argument", "event_id is required")
-		}
-		if err == nil {
-			var event internalEvent
-			event, err = s.store.getInternalEvent(ctx, b, args.ID)
-			if err == nil {
-				var raw []byte
-				raw, err = event.MarshalAgentPromptJSON()
-				result = json.RawMessage(raw)
+		if err = decodeStrict(raw, &args); err == nil {
+			if args.ID == "" {
+				return nil, problem("invalid_argument", "event_id is required")
 			}
+			result, err = s.store.queryEvents(ctx, b, args.TicketID, args.ID, "", 1)
+		}
+	case "list_internal_events":
+		var args struct {
+			TicketID string `json:"ticketId"`
+			Cursor   string `json:"cursor"`
+			Limit    *int   `json:"limit"`
+		}
+		if err = decodeStrict(raw, &args); err == nil {
+			limit := 5
+			if args.Limit != nil {
+				limit = *args.Limit
+			}
+			if limit < 1 || limit > 200 {
+				return nil, problem("invalid_argument", "limit must be between 1 and 200")
+			}
+			result, err = s.store.queryEvents(ctx, b, args.TicketID, "", args.Cursor, limit)
 		}
 	default:
 		err = problem("forbidden", "tool is outside current role capability")
@@ -254,7 +264,7 @@ func projection(kind string, b *SessionBinding) string {
   WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
 	case "tickets":
-		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.payload','$.content')))`
+		return `json_patch(tickets.body,json_object('latestRequirementsNotification',json_remove(` + workNotificationProjection("tickets", "latestRequirementsEventId") + `,'$.internal_info','$.content')))`
 	}
 	return "body"
 }

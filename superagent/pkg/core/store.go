@@ -28,11 +28,10 @@ import (
 )
 
 const (
-	issueTicketSchemaVersion = 32
-	schemaVersion            = 33
-	applicationID            = 1398096210
-	storeStartupTimeout      = 10 * time.Second
-	queryIndexTimeout        = 2 * time.Minute
+	schemaVersion       = 34
+	applicationID       = 1398096210
+	storeStartupTimeout = 10 * time.Second
+	queryIndexTimeout   = 2 * time.Minute
 )
 
 type Store struct {
@@ -99,7 +98,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		}
 	}
 	dbPath := filepath.Join(c.DataDir, "core.sqlite")
-	if _, err := checkDatabaseHeader(ctx, dbPath); err != nil {
+	if _, err := checkDatabaseHeader(dbPath); err != nil {
 		return nil, err
 	}
 	f, err := os.OpenFile(filepath.Join(c.DataDir, ".core.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
@@ -119,7 +118,7 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 			_ = s.Close()
 		}
 	}()
-	hasHeader, err := checkDatabaseHeader(ctx, dbPath)
+	hasHeader, err := checkDatabaseHeader(dbPath)
 	if err != nil {
 		return nil, err
 	}
@@ -180,21 +179,6 @@ func OpenStore(ctx context.Context, c Config, options TelemetryOptions) (_ *Stor
 		if err := checkDatabaseIdentity(version, app); err != nil {
 			return nil, err
 		}
-	}
-	if version == issueTicketSchemaVersion {
-		migrationCtx := ctx
-		if buildExistingIndexes {
-			migrationCtx = txCtx
-		}
-		if err := migrateExporterResources(migrationCtx, tx); err != nil {
-			return nil, err
-		}
-		if _, err := tx.ExecContext(migrationCtx, fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)); err != nil {
-			return nil, storageError()
-		}
-		var cancelRecovery context.CancelFunc
-		ctx, cancelRecovery = context.WithTimeout(txCtx, storeStartupTimeout)
-		defer cancelRecovery()
 	}
 	if s.telemetry.tracesEnabled {
 		if _, err = tx.ExecContext(ctx, traceAssociationSchema); err != nil {
@@ -303,7 +287,7 @@ func checkCoreSubdirectory(path, name string) error {
 	return nil
 }
 
-func checkDatabaseHeader(ctx context.Context, path string) (bool, error) {
+func checkDatabaseHeader(path string) (bool, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
@@ -325,9 +309,6 @@ func checkDatabaseHeader(ctx context.Context, path string) (bool, error) {
 	if err := checkDatabaseIdentity(version, app); err != nil {
 		return true, err
 	}
-	if version == issueTicketSchemaVersion {
-		return true, checkIssueTicketSchema(ctx, path)
-	}
 	return true, nil
 }
 
@@ -335,7 +316,7 @@ func checkDatabaseIdentity(version, app uint32) error {
 	if app != applicationID {
 		return problem("failed_precondition", "database belongs to another format; set dataDir to a new empty directory")
 	}
-	if version != issueTicketSchemaVersion && version != schemaVersion {
+	if version != schemaVersion {
 		return problem("unsupported", fmt.Sprintf("schema version %d is unsupported; set dataDir to a new empty directory for schema %d", version, schemaVersion))
 	}
 	return nil
@@ -349,7 +330,7 @@ func (s *Store) ping(ctx context.Context) error {
 func (s *Store) queueDepth(ctx context.Context) (int64, int64, error) {
 	var internalEvents, outbox int64
 	err := s.db.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM internal_events WHERE status IN ('pending','dispatching')),
+ (SELECT count(*) FROM internal_events WHERE delivery_status IN ('pending','dispatching')),
  (SELECT count(*) FROM outbox WHERE status='pending')`).Scan(&internalEvents, &outbox)
 	return internalEvents, outbox, err
 }
@@ -561,9 +542,8 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		parentColumn, parent = "related_issue", q.IssueID
 		relatedFilter = "message_id IN (SELECT message_id FROM issue_message_history WHERE issue_id=?)"
 	case q.TicketID != "" && q.IssueID == "" && binding == nil && kind == "internal-events":
-		parentColumn, parent = "referenced_ticket", q.TicketID
-		relatedFilter = `EXISTS (SELECT 1 FROM json_each(refs) ref
- WHERE CASE json_extract(ref.value,'$.kind') WHEN 'ticket' THEN json_extract(ref.value,'$.id') ELSE json_extract(ref.value,'$.ticket_id') END=?)`
+		parentColumn, parent = "participant_ticket", q.TicketID
+		relatedFilter = "((sender_kind='ticket' AND sender_id=?) OR (receiver_kind='ticket' AND receiver_id=?))"
 	case q.TicketID != "" && q.IssueID == "" && kind == "session-bindings" && binding == nil:
 		parentColumn, parent = "owner_id", q.TicketID
 		relatedFilter = "role='ticket' AND owner_id=?"
@@ -620,7 +600,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case "relations":
 		table, timeCol, idCol = "routing_relations", "created_at", "id"
 	case "internal-events":
-		table, timeCol, idCol = "(SELECT rowid AS seq,* FROM internal_events)", "created_at", "event_id"
+		table, timeCol, idCol = "internal_events", "created_at", "event_id"
 	case "routing-events":
 		table, timeCol, idCol = "routing_events", "created_at", "event_id"
 	case "session-bindings":
@@ -779,6 +759,9 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		}
 		query += " AND " + relatedFilter
 		args = append(args, parent)
+		if parentColumn == "participant_ticket" {
+			args = append(args, parent)
+		}
 	}
 	if q.search != "" {
 		query += ` AND (instr(lower(id),lower(?))>0 OR instr(lower(json_extract(body,'$.title')),lower(?))>0)`

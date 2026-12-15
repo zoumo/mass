@@ -14,14 +14,14 @@ import (
 // fences apply before filtering, ranking and pagination.
 const conversationEvents = `
  SELECT d.issue_id,
- CASE json_extract(d.sender,'$.kind') WHEN 'router' THEN 'router_routed' ELSE 'thread_direct' END,
+ CASE d.sender_kind WHEN 'router' THEN 'router_routed' ELSE 'thread_direct' END,
  d.created_at,d.event_id,
- json_object('actor',json_extract(d.sender,'$.kind'),'recipient','issue',
+ json_object('actor',d.sender_kind,'recipient','issue',
   'messageId',d.message_id,'eventId',d.event_id,'threadId',trigger_messages.thread_id,
   'summary',substr(` + observerMessagePreview + `,1,240),'status',d.status)
  FROM routing_events d LEFT JOIN trigger_messages ON trigger_messages.id=d.message_id
- WHERE d.kind='routed_message' AND json_extract(d.recipient,'$.kind')='issue'
-  AND json_extract(d.sender,'$.kind') IN ('router','core') AND d.seq<=:internalEvents
+ WHERE d.kind='routed_message' AND d.receiver_kind='issue'
+  AND d.sender_kind IN ('router','core') AND d.seq<=:internalEvents
   AND (:issue='' OR d.issue_id=:issue)
  UNION ALL
  SELECT i.issue_id,'ticket_created',i.created_at,i.id,
@@ -29,20 +29,20 @@ const conversationEvents = `
  FROM tickets i WHERE i.seq<=:tickets AND (:issue='' OR i.issue_id=:issue)
  UNION ALL
  SELECT i.issue_id,'ticket_session_dispatch',d.created_at,d.event_id,
- json_object('actor',json_extract(d.sender,'$.kind'),'recipient','ticket','eventId',d.event_id,'ticketId',i.id,
-  'sessionBindingId',b.id,'title',json_extract(i.body,'$.title'),
+ json_object('actor',d.sender_kind,'recipient','ticket','eventId',d.event_id,'ticketId',i.id,
+  'sessionBindingId',coalesce(d.attempts->>'$[#-1].bindingId',
+   (SELECT x.id FROM session_bindings x WHERE x.role='ticket' AND x.owner_id=d.receiver_id AND x.body->>'$.startEventId'=d.event_id)),'title',json_extract(i.body,'$.title'),
   'summary',substr(coalesce(json_extract(d.content,'$.data.text'),json_extract(d.content,'$.data.prompt'),
-    json_extract(d.body,'$.instruction')),1,240),
+    json_extract(d.internal_info,'$.instruction')),1,240),
   'content',json(d.content),
-  'status',d.status,
+  'status',d.delivery_status,
   'dispatchKind',CASE WHEN d.kind='ticket_session_update' AND d.event_id GLOB 'goal-update_*' THEN 'goal_notification' ELSE d.kind END)
  FROM internal_events d
- JOIN session_bindings b ON b.role='ticket' AND b.id=json_extract(d.recipient,'$.session_binding_id')
- JOIN tickets i ON i.id=b.owner_id AND i.id=json_extract(d.refs,'$[0].id')
+ JOIN tickets i ON i.id=d.receiver_id AND i.id=json_extract(d.refs,'$[0].id')
  WHERE d.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
-  AND ((json_extract(d.sender,'$.kind')='issue' AND json_extract(d.sender,'$.issue_id')=i.issue_id)
-   OR (json_extract(d.sender,'$.kind')='core' AND d.kind='ticket_session_started'))
-  AND json_extract(d.recipient,'$.kind')='ticket' AND json_extract(d.refs,'$[0].kind')='ticket'
+  AND ((d.sender_kind='issue' AND d.sender_id=i.issue_id)
+   OR (d.sender_kind='core' AND d.kind='ticket_session_started'))
+  AND d.receiver_kind='ticket' AND json_extract(d.refs,'$[0].kind')='ticket'
   AND d.rowid<=:internalEvents AND i.seq<=:tickets AND (:issue='' OR i.issue_id=:issue)
  UNION ALL
  SELECT issue_id,'report',report->>'$.createdAt',report->>'$.id',

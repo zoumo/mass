@@ -1,0 +1,100 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+
+	"github.com/zoumo/agent-sdk-go/agent"
+	"github.com/zoumo/mass/massd/pkg/client"
+	"github.com/zoumo/mass/massd/pkg/events"
+	"github.com/zoumo/mass/massd/pkg/resource"
+	"github.com/zoumo/mass/massd/pkg/store"
+)
+
+// The attempt belongs to the actual Session, independent of the logical
+// participant. Store a digest, not another copy of the Session input.
+type eventAttempt struct {
+	ID         string `json:"id"`
+	BindingID  string `json:"bindingId"`
+	SessionID  string `json:"sessionId"`
+	SessionUID string `json:"sessionUid"`
+	Method     string `json:"method"`
+	InputHash  string `json:"inputHash"`
+	StartedAt  string `json:"startedAt"`
+}
+
+func inputHash(content []events.ContentBlock) string {
+	raw, err := json.Marshal(content)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+// Only a matching committed user input on the verified Session can settle
+// a lost response. A failed history read leaves the attempt unresolved.
+// With no match, ADR 0002 permits same-Session replay with stable event IDs.
+func (s *Store) reconcileEventInput(ctx context.Context, c *client.Client, b SessionBinding, batch internalEventBatch) (bool, error) {
+	pending := map[string]bool{}
+	for _, item := range batch.items {
+		prev := item.lastAttempt
+		if item.deliveryStatus != "dispatching" || prev.ID == "" {
+			continue
+		}
+		if prev.BindingID != b.ID || prev.SessionID != b.SessionID || prev.SessionUID != b.SessionUID {
+			return false, problem("stale_binding", "unconfirmed input belongs to a different Session")
+		}
+		if prev.InputHash != "" {
+			pending[prev.InputHash] = true
+		}
+	}
+	if len(pending) == 0 {
+		return false, nil
+	}
+	q := store.HistoryQuery{Types: []string{string(agent.EventUserMessage)}, Order: store.HistoryOrderDesc, Limit: 100}
+	for {
+		page, err := readSessionHistoryPage(ctx, c, resource.SessionRef{SessionID: b.SessionID}, q)
+		if err != nil {
+			return false, err
+		}
+		for _, e := range page.Events {
+			msg, ok := e.Payload().(events.UserMessage)
+			if !ok {
+				continue
+			}
+			hash := inputHash(msg.Content)
+			if pending[hash] {
+				return true, s.confirmHistoryInput(ctx, b, batch, hash)
+			}
+		}
+		if page.Next == "" {
+			return false, nil
+		}
+		q.After = page.Next
+	}
+}
+
+func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch internalEventBatch, hash string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := checkBinding(ctx, tx, b); err != nil {
+		return err
+	}
+	for _, item := range batch.items {
+		if item.deliveryStatus != "dispatching" || item.lastAttempt.InputHash != hash {
+			continue
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='sent',sent_at=?,attempts=json_set(attempts,'$[#-1].confirmedBy','history')
+ WHERE event_id=? AND delivery_status='dispatching' AND attempts->>'$[#-1].id'=?`, now(), item.ID, item.lastAttempt.ID)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

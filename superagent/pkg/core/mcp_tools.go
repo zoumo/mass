@@ -42,7 +42,16 @@ func roleTools(role string) []mcp.Tool {
 	transition["then"] = map[string]any{"required": []string{"evidence"}}
 	transition["else"] = map[string]any{"not": map[string]any{"required": []string{"evidence"}}}
 	ticketUpdate := map[string]any{"operationId": text, "expectedRevision": revision, "title": text, "materials": objectSchema(map[string]any{"add": map[string]any{"type": "array", "items": material, "minItems": 1}}, "add"), "pullRequests": prs}
-	tools := []mcp.Tool{tool("get_internal_event", "Read the stored event addressed to you. Use when truncated input omits a fact you need.", map[string]any{"event_id": text}, "event_id")}
+	getEvent := map[string]any{"event_id": text}
+	listEvents := map[string]any{"cursor": text, "limit": limit}
+	if role == "issue" {
+		getEvent["ticketId"] = text
+		listEvents["ticketId"] = text
+	}
+	tools := []mcp.Tool{
+		tool("get_internal_event", "Read one sent or received event in the selected participant's history.", getEvent, "event_id"),
+		tool("list_internal_events", "Read sent and received events, newest first (default 5). Keep the same participant when using nextCursor.", listEvents),
+	}
 	if role == "ticket" {
 		return append(tools,
 			tool("get_ticket", "Read your bound Ticket, goal revision, materials, and blockers.", nil),

@@ -186,24 +186,20 @@ func notifyTicketSession(ctx context.Context, tx *sql.Tx, ticket Ticket, id, kin
 	}
 	err = enqueueInternalEvent(ctx, tx, internalEvent{
 		ID: id, Kind: kind,
-		Sender:    eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
-		Recipient: eventIdentity{Kind: "ticket", SessionBindingID: binding.ID},
-		Content:   content,
-		Body:      body,
-		Refs:      refs,
+		Sender:       eventIdentity{Kind: "issue", IssueID: ticket.IssueID},
+		Recipient:    eventIdentity{Kind: "ticket", TicketID: ticket.ID},
+		Content:      content,
+		InternalInfo: body,
+		Refs:         refs,
 	})
 	return WorkReceipt{Ticket: ticket, NotificationEventID: id}, err
 }
 
-func workEventCurrent(ctx context.Context, tx *sql.Tx, d internalEvent) (bool, error) {
+func workEventCurrent(ctx context.Context, tx *sql.Tx, binding SessionBinding, d internalEvent) (bool, error) {
 	switch d.Kind {
 	case ticketSessionUpdateKind, reportReminderKind:
 	default:
 		return true, nil
-	}
-	binding, err := loadTicketBinding(ctx, tx, d.Recipient.SessionBindingID)
-	if err != nil {
-		return false, err
 	}
 	ticket, err := ticketForBinding(ctx, tx, binding)
 	if errorCode(err) == "stale_binding" || errorCode(err) == "not_found" {

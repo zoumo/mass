@@ -19,7 +19,7 @@ func init() {
 	internaleventFields := schema.InternalEvent{}.Fields()
 	_ = internaleventFields
 	// internaleventDescRefs is the schema descriptor for refs field.
-	internaleventDescRefs := internaleventFields[6].Descriptor()
+	internaleventDescRefs := internaleventFields[8].Descriptor()
 	// internalevent.DefaultRefs holds the default value on creation for the refs field.
 	internalevent.DefaultRefs = internaleventDescRefs.Default.(string)
 	issueFields := schema.Issue{}.Fields()

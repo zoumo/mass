@@ -156,10 +156,10 @@ func SeedReports(t *testing.T, db *sql.DB) {
 			if report.Kind == "progress" {
 				sentAt = at
 			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender,recipient,refs,created_at,status,sent_at)
- VALUES(?1,'report_submitted',json_object('kind','ticket','session_binding_id',?2),json_object('kind','issue','issue_id',?3),
- json_array(json_object('kind','report','id',?4,'ticket_id',?5,'goal_revision',1)),?6,?7,?8)`,
-				report.EventID, binding, recipient, report.ID, id, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
+			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,delivery_status,sent_at)
+ VALUES(?1,'report_submitted','ticket',?2,'issue',?3,1,
+ json_array(json_object('kind','report','id',?4,'ticket_id',?5,'goal_revision',1)),?6,?7,CASE WHEN ?7='sent' THEN ?8 END)`,
+				report.EventID, id, recipient, report.ID, id, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
 			require.NoError(t, err)
 		}
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/zoumo/mass/massd/pkg/events"
 	"github.com/zoumo/mass/massd/pkg/resource"
 	"github.com/zoumo/mass/massd/pkg/runtime"
-	"github.com/zoumo/mass/superagent/pkg/core/internal/ent/internalevent"
 )
 
 type inputBatch struct {
@@ -57,7 +56,7 @@ func prepareEvent(ctx context.Context, tx *sql.Tx, b SessionBinding, d *internal
 		}
 	}
 	if d.Recipient.Kind == "ticket" {
-		return workEventCurrent(ctx, tx, *d)
+		return workEventCurrent(ctx, tx, b, *d)
 	}
 	if d.Recipient.Kind != "issue" || d.Kind == contextSupplement {
 		return true, nil
@@ -83,10 +82,9 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 		return batch, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT `+internalEventColumns+`
- FROM internal_events WHERE `+eventRecipientKind+`=? AND `+eventRecipientOwner+`=?
- AND status IN ('pending','dispatching')
-
- ORDER BY rowid LIMIT ?`, b.Role, b.eventRecipientID(), batchLimit)
+ FROM internal_events WHERE receiver_kind=? AND receiver_id=?
+ AND delivery_status IN ('pending','dispatching')
+ ORDER BY seq LIMIT ?`, b.Role, b.eventRecipientID(), batchLimit)
 	if err != nil {
 		return batch, err
 	}
@@ -214,7 +212,7 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			batch.queuedAt = created
 		}
 		batch.items = append(batch.items, q.item)
-		if q.item.Kind != contextSupplement {
+		if eventModes[q.item.route()] != injectContext {
 			batch.method = "start_or_steer"
 		}
 	}
@@ -454,36 +452,15 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	}
 	if d.Kind == contextSupplement {
 		ids = ids[:0]
-		if markdown == nil {
-			for _, ref := range d.Refs {
-				if _, authorized := materials[ref.ID]; ref.Kind == messageRefKind && authorized {
-					ids = append(ids, ref.ID)
-					delete(materials, ref.ID)
-				}
+		scoped := make(map[string]int)
+		for _, ref := range d.Refs {
+			if ref.Kind != messageRefKind || materials[ref.ID] == 0 || scoped[ref.ID] != 0 {
+				continue
 			}
-		} else {
-			var body struct {
-				Materials []Material `json:"materials"`
-			}
-			if len(d.Body) != 0 {
-				if err := json.Unmarshal(d.Body, &body); err != nil {
-					return err
-				}
-			}
-			scoped := make(map[string]int, len(body.Materials))
-			for _, ref := range d.Refs {
-				if _, linked := materials[ref.ID]; linked && ref.Kind == messageRefKind {
-					scoped[ref.ID] = 0
-				}
-			}
-			for index, material := range body.Materials {
-				if position, linked := scoped[material.MessageID]; linked && position == 0 {
-					scoped[material.MessageID] = index + 1
-					ids = append(ids, material.MessageID)
-				}
-			}
-			materials = scoped
+			ids = append(ids, ref.ID)
+			scoped[ref.ID] = len(ids)
 		}
+		materials = scoped
 	}
 	if len(ids) == 0 {
 		return nil
@@ -544,7 +521,7 @@ func (d *internalEvent) loadInlineTicketContext(ctx context.Context, tx *sql.Tx,
 	return rows.Err()
 }
 
-func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, watch *ticketWatch) (bool, error) {
+func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch internalEventBatch, attemptID string, watch *ticketWatch) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -572,6 +549,13 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 			return false, problem("conflict", "Ticket changed before Ticket Session input submission")
 		}
 	}
+	attempt, err := json.Marshal(eventAttempt{
+		ID: attemptID, BindingID: b.ID, SessionID: b.SessionID, SessionUID: b.SessionUID,
+		Method: batch.method, InputHash: inputHash(batch.input.Content), StartedAt: now(),
+	})
+	if err != nil {
+		return false, err
+	}
 	for _, item := range batch.items {
 		current, err := prepareEvent(ctx, tx, b, &item)
 		if err != nil {
@@ -583,9 +567,12 @@ func (s *Store) admitInternalBatch(ctx context.Context, b SessionBinding, batch 
 		if !current {
 			return false, problem("stale_binding", "internal event is no longer current")
 		}
-		count, err := entClientForTx(tx).InternalEvent.Update().Where(internalevent.IDEQ(item.ID),
-			internalevent.StatusIn(internalevent.StatusPending, internalevent.StatusDispatching)).
-			SetStatus(internalevent.StatusDispatching).Save(ctx)
+		result, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='dispatching', attempts=json_insert(attempts,'$[#]',json(?))
+ WHERE event_id=? AND delivery_status=? AND coalesce(attempts->>'$[#-1].id','')=?`, string(attempt), item.ID, item.deliveryStatus, item.lastAttempt.ID)
+		if err != nil {
+			return false, err
+		}
+		count, err := result.RowsAffected()
 		if err != nil {
 			return false, err
 		}
@@ -620,19 +607,23 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 	case a.Status == "pending" || a.Status == "blocked" && a.ObservationGap == "":
 		status = "pending"
 	}
-	if status != "dispatching" {
-		for _, item := range batch.items {
-			if status == "pending" && item.Recipient.Kind == "router" && item.deliveryStatus == "dispatching" {
+	for _, item := range batch.items {
+		if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET attempts=json_set(attempts,'$[#-1].outcome',?,'$[#-1].errorCode',?,'$[#-1].observationGap',?)
+ WHERE event_id=? AND attempts->>'$[#-1].id'=? AND attempts->>'$[#-1].outcome' IS NULL`, a.Status, a.ErrorCode, a.ObservationGap, item.ID, a.ID); err != nil {
+			return err
+		}
+		if status != "dispatching" {
+			if status == "pending" && item.deliveryStatus == "dispatching" {
 				continue
 			}
 			// The Issue may end while MASS is accepting an owned task's input.
 			// Keep the acceptance receipt even if termination superseded the event.
-			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status=?1,sent_at=?2
- WHERE event_id=?3 AND (status='dispatching' OR (
- status='superseded' AND ?1='sent' AND kind='routed_message' AND EXISTS (
+			if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status=?1,sent_at=?2
+ WHERE event_id=?3 AND attempts->>'$[#-1].id'=?4 AND attempts->>'$[#-1].outcome'=?5 AND (delivery_status='dispatching' OR (
+ delivery_status='superseded' AND ?1='sent' AND kind='routed_message' AND EXISTS (
  SELECT 1 FROM trigger_messages m JOIN scheduled_tasks t ON t.id=m.scheduled_task_id
  WHERE m.id=`+routingMessageID+` AND t.owner_type='issue' AND m.body->>'$.eventId'=internal_events.event_id
- )))`, status, at, item.ID); err != nil {
+ )))`, status, at, item.ID, a.ID, a.Status); err != nil {
 				return err
 			}
 		}
@@ -668,8 +659,8 @@ func (s *Server) coordinateInternalEvents(life, call context.Context, b SessionB
 	}
 	a := Attempt{ID: newID("attempt")}
 	admitted := false
-	a, watch := s.dispatchSessionInput(call, b, spec, a, batch.method, batch.input, func(watch *ticketWatch) (bool, error) {
-		armed, err := s.store.admitInternalBatch(call, b, batch, watch)
+	a, watch := s.dispatchSessionInput(call, b, spec, a, batch, func(watch *ticketWatch) (bool, error) {
+		armed, err := s.store.admitInternalBatch(call, b, batch, a.ID, watch)
 		admitted = err == nil
 		return armed, err
 	})

@@ -18,18 +18,24 @@ type InternalEvent struct {
 	ID string `json:"id,omitempty"`
 	// Kind holds the value of the "kind" field.
 	Kind string `json:"kind,omitempty"`
-	// Sender holds the value of the "sender" field.
-	Sender string `json:"sender,omitempty"`
-	// Recipient holds the value of the "recipient" field.
-	Recipient string `json:"recipient,omitempty"`
+	// SenderKind holds the value of the "sender_kind" field.
+	SenderKind string `json:"sender_kind,omitempty"`
+	// SenderID holds the value of the "sender_id" field.
+	SenderID string `json:"sender_id,omitempty"`
+	// ReceiverKind holds the value of the "receiver_kind" field.
+	ReceiverKind string `json:"receiver_kind,omitempty"`
+	// ReceiverID holds the value of the "receiver_id" field.
+	ReceiverID string `json:"receiver_id,omitempty"`
 	// Content holds the value of the "content" field.
 	Content string `json:"content,omitempty"`
-	// Body holds the value of the "body" field.
-	Body string `json:"body,omitempty"`
+	// InternalInfo holds the value of the "internal_info" field.
+	InternalInfo string `json:"internal_info,omitempty"`
 	// Refs holds the value of the "refs" field.
 	Refs string `json:"refs,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt string `json:"created_at,omitempty"`
+	// RequiresDelivery holds the value of the "requires_delivery" field.
+	RequiresDelivery bool `json:"requires_delivery,omitempty"`
 	// Status holds the value of the "status" field.
 	Status internalevent.Status `json:"status,omitempty"`
 	// SentAt holds the value of the "sent_at" field.
@@ -42,7 +48,9 @@ func (*InternalEvent) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case internalevent.FieldID, internalevent.FieldKind, internalevent.FieldSender, internalevent.FieldRecipient, internalevent.FieldContent, internalevent.FieldBody, internalevent.FieldRefs, internalevent.FieldCreatedAt, internalevent.FieldStatus, internalevent.FieldSentAt:
+		case internalevent.FieldRequiresDelivery:
+			values[i] = new(sql.NullBool)
+		case internalevent.FieldID, internalevent.FieldKind, internalevent.FieldSenderKind, internalevent.FieldSenderID, internalevent.FieldReceiverKind, internalevent.FieldReceiverID, internalevent.FieldContent, internalevent.FieldInternalInfo, internalevent.FieldRefs, internalevent.FieldCreatedAt, internalevent.FieldStatus, internalevent.FieldSentAt:
 			values[i] = new(sql.NullString)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -71,17 +79,29 @@ func (_m *InternalEvent) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Kind = value.String
 			}
-		case internalevent.FieldSender:
+		case internalevent.FieldSenderKind:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field sender", values[i])
+				return fmt.Errorf("unexpected type %T for field sender_kind", values[i])
 			} else if value.Valid {
-				_m.Sender = value.String
+				_m.SenderKind = value.String
 			}
-		case internalevent.FieldRecipient:
+		case internalevent.FieldSenderID:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field recipient", values[i])
+				return fmt.Errorf("unexpected type %T for field sender_id", values[i])
 			} else if value.Valid {
-				_m.Recipient = value.String
+				_m.SenderID = value.String
+			}
+		case internalevent.FieldReceiverKind:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field receiver_kind", values[i])
+			} else if value.Valid {
+				_m.ReceiverKind = value.String
+			}
+		case internalevent.FieldReceiverID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field receiver_id", values[i])
+			} else if value.Valid {
+				_m.ReceiverID = value.String
 			}
 		case internalevent.FieldContent:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -89,11 +109,11 @@ func (_m *InternalEvent) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Content = value.String
 			}
-		case internalevent.FieldBody:
+		case internalevent.FieldInternalInfo:
 			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field body", values[i])
+				return fmt.Errorf("unexpected type %T for field internal_info", values[i])
 			} else if value.Valid {
-				_m.Body = value.String
+				_m.InternalInfo = value.String
 			}
 		case internalevent.FieldRefs:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -106,6 +126,12 @@ func (_m *InternalEvent) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
 			} else if value.Valid {
 				_m.CreatedAt = value.String
+			}
+		case internalevent.FieldRequiresDelivery:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field requires_delivery", values[i])
+			} else if value.Valid {
+				_m.RequiresDelivery = value.Bool
 			}
 		case internalevent.FieldStatus:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -158,23 +184,32 @@ func (_m *InternalEvent) String() string {
 	builder.WriteString("kind=")
 	builder.WriteString(_m.Kind)
 	builder.WriteString(", ")
-	builder.WriteString("sender=")
-	builder.WriteString(_m.Sender)
+	builder.WriteString("sender_kind=")
+	builder.WriteString(_m.SenderKind)
 	builder.WriteString(", ")
-	builder.WriteString("recipient=")
-	builder.WriteString(_m.Recipient)
+	builder.WriteString("sender_id=")
+	builder.WriteString(_m.SenderID)
+	builder.WriteString(", ")
+	builder.WriteString("receiver_kind=")
+	builder.WriteString(_m.ReceiverKind)
+	builder.WriteString(", ")
+	builder.WriteString("receiver_id=")
+	builder.WriteString(_m.ReceiverID)
 	builder.WriteString(", ")
 	builder.WriteString("content=")
 	builder.WriteString(_m.Content)
 	builder.WriteString(", ")
-	builder.WriteString("body=")
-	builder.WriteString(_m.Body)
+	builder.WriteString("internal_info=")
+	builder.WriteString(_m.InternalInfo)
 	builder.WriteString(", ")
 	builder.WriteString("refs=")
 	builder.WriteString(_m.Refs)
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt)
+	builder.WriteString(", ")
+	builder.WriteString("requires_delivery=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RequiresDelivery))
 	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Status))

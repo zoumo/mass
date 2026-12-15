@@ -241,15 +241,15 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 		tools       []string
 	}{
 		{routerToken, "router", []string{
-			"get_internal_event", "get_message", "list_messages", "send_reply", "list_issues", "route_messages",
+			"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "list_issues", "route_messages",
 		}},
 		{issueToken, "issue", []string{
-			"get_internal_event", "get_message", "list_messages", "send_reply", "get_issue", "update_issue",
+			"get_internal_event", "list_internal_events", "get_message", "list_messages", "send_reply", "get_issue", "update_issue",
 			"create_ticket", "get_ticket", "list_tickets", "start_ticket", "update_ticket", "get_report", "decline_message",
 			"create_scheduled_task", "get_scheduled_task", "update_scheduled_task", "delete_scheduled_task",
 		}},
 		{ticketToken, "ticket", []string{
-			"get_internal_event", "get_ticket", "get_message", "update_ticket", "submit_report",
+			"get_internal_event", "list_internal_events", "get_ticket", "get_message", "update_ticket", "submit_report",
 		}},
 	} {
 		identity := discoverMCP(t, p.Endpoint, check.token)
@@ -288,7 +288,25 @@ func TestCoreMCPEndpointTelemetry(t *testing.T) {
 			}
 		}
 		require.Equal(t, check.tools, names)
-		require.JSONEq(t, `{"type":"object","properties":{"event_id":{"type":"string","minLength":1}},"required":["event_id"],"additionalProperties":false}`, string(listed.Tools[0].InputSchema))
+		for _, tool := range listed.Tools[:2] {
+			var schema struct {
+				Properties           map[string]json.RawMessage `json:"properties"`
+				Required             []string                   `json:"required"`
+				AdditionalProperties bool                       `json:"additionalProperties"`
+			}
+			require.NoError(t, json.Unmarshal(tool.InputSchema, &schema))
+			require.False(t, schema.AdditionalProperties)
+			_, canSelectTicket := schema.Properties["ticketId"]
+			require.Equal(t, check.role == "issue", canSelectTicket)
+			if tool.Name == "get_internal_event" {
+				require.JSONEq(t, `{"type":"string","minLength":1}`, string(schema.Properties["event_id"]))
+				require.Equal(t, []string{"event_id"}, schema.Required)
+			} else {
+				require.Contains(t, schema.Properties, "cursor")
+				require.Contains(t, schema.Properties, "limit")
+				require.Empty(t, schema.Required)
+			}
+		}
 	}
 	status, body := call(issueToken, "notifications/initialized", nil, nil)
 	require.Equal(t, http.StatusBadRequest, status)

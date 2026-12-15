@@ -41,6 +41,12 @@ func (_u *InternalEventUpdate) SetNillableStatus(v *internalevent.Status) *Inter
 	return _u
 }
 
+// ClearStatus clears the value of the "status" field.
+func (_u *InternalEventUpdate) ClearStatus() *InternalEventUpdate {
+	_u.mutation.ClearStatus()
+	return _u
+}
+
 // SetSentAt sets the "sent_at" field.
 func (_u *InternalEventUpdate) SetSentAt(v string) *InternalEventUpdate {
 	_u.mutation.SetSentAt(v)
@@ -118,11 +124,14 @@ func (_u *InternalEventUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	if _u.mutation.ContentCleared() {
 		_spec.ClearField(internalevent.FieldContent, field.TypeString)
 	}
-	if _u.mutation.BodyCleared() {
-		_spec.ClearField(internalevent.FieldBody, field.TypeString)
+	if _u.mutation.InternalInfoCleared() {
+		_spec.ClearField(internalevent.FieldInternalInfo, field.TypeString)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(internalevent.FieldStatus, field.TypeEnum, value)
+	}
+	if _u.mutation.StatusCleared() {
+		_spec.ClearField(internalevent.FieldStatus, field.TypeEnum)
 	}
 	if value, ok := _u.mutation.SentAt(); ok {
 		_spec.SetField(internalevent.FieldSentAt, field.TypeString, value)
@@ -161,6 +170,12 @@ func (_u *InternalEventUpdateOne) SetNillableStatus(v *internalevent.Status) *In
 	if v != nil {
 		_u.SetStatus(*v)
 	}
+	return _u
+}
+
+// ClearStatus clears the value of the "status" field.
+func (_u *InternalEventUpdateOne) ClearStatus() *InternalEventUpdateOne {
+	_u.mutation.ClearStatus()
 	return _u
 }
 
@@ -271,11 +286,14 @@ func (_u *InternalEventUpdateOne) sqlSave(ctx context.Context) (_node *InternalE
 	if _u.mutation.ContentCleared() {
 		_spec.ClearField(internalevent.FieldContent, field.TypeString)
 	}
-	if _u.mutation.BodyCleared() {
-		_spec.ClearField(internalevent.FieldBody, field.TypeString)
+	if _u.mutation.InternalInfoCleared() {
+		_spec.ClearField(internalevent.FieldInternalInfo, field.TypeString)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(internalevent.FieldStatus, field.TypeEnum, value)
+	}
+	if _u.mutation.StatusCleared() {
+		_spec.ClearField(internalevent.FieldStatus, field.TypeEnum)
 	}
 	if value, ok := _u.mutation.SentAt(); ok {
 		_spec.SetField(internalevent.FieldSentAt, field.TypeString, value)

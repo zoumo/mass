@@ -4,19 +4,8 @@ import _ "embed"
 
 // schema initializes a fresh Core store with the current physical format.
 //
-//go:embed schema/0032.sql
-var issueTicketSchema string
-
-// Applications that create a fresh database use the same column definitions
-// as the upgrade from the Issue/Ticket schema 32.
-var schema = issueTicketSchema + exporterResourceSchema
-
-const exporterResourceSchema = `
-ALTER TABLE issues ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
-ALTER TABLE issues ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
-ALTER TABLE tickets ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
-ALTER TABLE tickets ADD COLUMN meta TEXT NOT NULL DEFAULT '{}';
-`
+//go:embed schema/0034.sql
+var schema string
 
 const (
 	ticketStatus     = `json_extract(body,'$.status')`

@@ -11,9 +11,9 @@ import (
 )
 
 type EventParty struct {
-	Kind             string `json:"kind"`
-	IssueID          string `json:"issue_id,omitempty"`
-	SessionBindingID string `json:"session_binding_id,omitempty"`
+	Kind     string `json:"kind"`
+	IssueID  string `json:"issue_id,omitempty"`
+	TicketID string `json:"ticket_id,omitempty"`
 }
 
 type AttachedMessage struct {
@@ -27,7 +27,7 @@ type InternalEvent struct {
 	Sender         EventParty              `json:"sender"`
 	Recipient      EventParty              `json:"recipient"`
 	Content        *core.StructuredContent `json:"content,omitempty"`
-	Body           json.RawMessage         `json:"body,omitempty"`
+	Body           json.RawMessage         `json:"internal_info,omitempty"`
 	Refs           []json.RawMessage       `json:"refs,omitempty"`
 	Truncated      bool                    `json:"truncated,omitempty"`
 	Ticket         json.RawMessage         `json:"ticket,omitempty"`

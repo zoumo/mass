@@ -141,7 +141,7 @@ func TestOutboxQuotedRepliesAddressOneBlockerAndResumeCurrentSessionBinding(t *t
 	require.Equal(t, continued.Ticket, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+a.ID))
 	delivered := corefixture.WaitWorkEvent(t, p, continued.NotificationEventID, "sent")
 	require.Equal(t, "ticket_session_update", delivered.Kind)
-	require.Equal(t, work.SessionBinding.ID, delivered.Recipient.SessionBindingID)
+	require.Equal(t, work.Ticket.ID, delivered.Recipient.TicketID)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_session_update"), 1)
 	require.Equal(t, b, corefixture.ReadRecord[core.Ticket](t, p, "tickets/"+b.ID))
 

@@ -58,11 +58,11 @@ type watchdogEvidence struct {
 // Scan delivery references only. SQLite's date function provides a coarse
 // cutoff for RFC3339 timestamps with variable fractional precision. Use the
 // parsed instant for the exact age and priority before consulting any Ticket.
-const watchdogNoticesSQL = `SELECT event_id,recipient->>'$.issue_id',refs->>'$[0].ticket_id',
+const watchdogNoticesSQL = `SELECT event_id,receiver_id,refs->>'$[0].ticket_id',
  refs->>'$[0].id',refs->>'$[0].goal_revision',sent_at FROM internal_events
- WHERE kind='report_submitted' AND status='sent' AND recipient->>'$.kind'='issue'
+ WHERE kind='report_submitted' AND delivery_status='sent' AND receiver_kind='issue'
  AND refs->>'$[0].kind'='report' AND julianday(sent_at)<=julianday(?)
- AND recipient->>'$.issue_id'<>'' AND refs->>'$[0].ticket_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
+ AND receiver_id<>'' AND refs->>'$[0].ticket_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
 	rows, err := s.db.QueryContext(ctx, watchdogNoticesSQL, cutoff.UTC().Format(utcTimestamp))
@@ -101,7 +101,7 @@ const watchdogReadyEventsSQL = `SELECT d.event_id FROM tickets i ` + reportEvent
  AND r.value->>'$.kind'='ready' AND r.value->>'$.historical'=0
  AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision'
  AND r.value->>'$.sessionBindingId'=i.body->>'$.currentSessionBindingId'
- AND d.kind='report_submitted' AND d.status='sent' AND d.recipient->>'$.kind'='issue' AND d.refs->>'$[0].kind'='report'`
+ AND d.kind='report_submitted' AND d.delivery_status='sent' AND d.receiver_kind='issue' AND d.refs->>'$[0].kind'='report'`
 
 func (s *Store) watchdogReadyEvents(ctx context.Context, ticketID string, ready map[string]bool) error {
 	rows, err := s.db.QueryContext(ctx, watchdogReadyEventsSQL, ticketID)

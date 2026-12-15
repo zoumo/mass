@@ -401,8 +401,8 @@ func closeIssueScheduledTasks(ctx context.Context, tx *sql.Tx, issueID string, g
 		return storageError()
 	}
 	// A task can be deleted or have finished scheduling while its Message is still in flight.
-	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET status='superseded'
- WHERE status IN ('pending','dispatching') AND event_id IN (
+	if _, err := tx.ExecContext(ctx, `UPDATE internal_events SET delivery_status='superseded'
+ WHERE delivery_status IN ('pending','dispatching') AND event_id IN (
  SELECT m.body->>'$.eventId' FROM scheduled_tasks t JOIN trigger_messages m ON m.scheduled_task_id=t.id
  WHERE t.owner_type='issue' AND t.owner_id=? AND t.issue_generation=?)`, issueID, generation); err != nil {
 		return storageError()

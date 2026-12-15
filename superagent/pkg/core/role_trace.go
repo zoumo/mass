@@ -42,8 +42,8 @@ func (s *Store) roleTraceInput(ctx context.Context, b SessionBinding, raw []byte
 
 	var kind, firstReference string
 	err := s.db.QueryRowContext(ctx, `SELECT kind,coalesce(json_extract(refs,'$[0].id'),'')
- FROM internal_events WHERE event_id=? AND `+eventRecipientKind+`=? AND `+eventRecipientOwner+`=?
- AND status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
+ FROM internal_events WHERE event_id=? AND receiver_kind=? AND receiver_id=?
+ AND delivery_status IN ('dispatching','sent')`, id, b.Role, b.eventRecipientID()).Scan(&kind, &firstReference)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, parent, problem("not_found", "triggering event is unavailable to this role")
 	}
