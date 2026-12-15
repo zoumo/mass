@@ -135,6 +135,18 @@ func TestTicketNativeWorkLifecycle(t *testing.T) {
 		require.Equal(t, "ticket_completed", history.Events[0].Kind)
 		require.Equal(t, []core.EventReference{{Kind: "internal_event", ID: passed}}, history.Events[0].Refs)
 	}
+	activity, _ := issueEvents(t, p, "issueId="+owner.OwnerID+"&filter=ticket")
+	require.GreaterOrEqual(t, len(activity), 2)
+	for _, row := range activity[:2] {
+		require.Equal(t, "ticket_completed", row.Kind)
+		require.Equal(t, []core.EventReference{{Kind: "internal_event", ID: passed}}, row.Refs)
+	}
+	evidence := corefixture.ReadRecord[struct {
+		Sender  corefixture.EventParty `json:"sender"`
+		Content core.StructuredContent `json:"content"`
+	}](t, p, "internal-events/"+passed)
+	require.Equal(t, reviewer.OwnerID, evidence.Sender.TicketID)
+	require.Equal(t, corefixture.MarkdownReply("Verified def"), evidence.Content)
 	require.Len(t, corefixture.WorkEvents(t, p, "ticket_reply"), 4)
 	mcpWorkError(t, implementer, "reply_issue", "stale_binding", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("late")})
 }

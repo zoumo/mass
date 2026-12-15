@@ -22,7 +22,7 @@ test('Watchdog shows the latest read-only result and links to Issue and Ticket',
   expect(route.request().headers()['authorization']).toBeUndefined()
   const latest = finding
    ? { observedAt, status: 'finding', reason: 'suspected_missed_acceptance', issueId, ticketId,
-       judgment: 'Report 已送达，尚无验收记录。', recommendation: '请复核 Report。' }
+       judgment: '回复 已送达，尚无验收记录。', recommendation: '请复核 回复。' }
    : { observedAt, status: 'no_finding', reason: 'no_candidate' }
   await route.fulfill({ json: { enabled: true, running, latest } })
  })
@@ -30,8 +30,8 @@ test('Watchdog shows the latest read-only result and links to Issue and Ticket',
  await expect(page.getByText('Watchdog 正在运行。')).toBeVisible()
  await expect(page.getByText('有发现', { exact: true })).toBeVisible()
  await expect(page.locator('time')).toHaveAttribute('datetime', observedAt)
- await expect(page.getByText('Report 已送达，尚无验收记录。')).toBeVisible()
- await expect(page.getByText('请复核 Report。')).toBeVisible()
+ await expect(page.getByText('回复 已送达，尚无验收记录。')).toBeVisible()
+ await expect(page.getByText('请复核 回复。')).toBeVisible()
  await page.getByRole('link', { name: '查看 Issue' }).click()
  await expect(page).toHaveURL(routing + `/console/issue?id=${issueId}`)
  await expect(page.getByRole('article', { name: '当前 Issue' }).locator('h2').first()).toBeVisible()
@@ -45,11 +45,11 @@ test('Watchdog shows the latest read-only result and links to Issue and Ticket',
  running = false
  await page.getByRole('button', { name: '刷新', exact: true }).click()
  await expect(page.getByText('Watchdog 已停止。')).toBeVisible()
- await expect(page.getByText('请复核 Report。')).toBeVisible()
+ await expect(page.getByText('请复核 回复。')).toBeVisible()
  running = true
  finding = false
  await page.getByRole('button', { name: '刷新', exact: true }).click()
- await expect(page.getByText('没有待巡检的 Report')).toBeVisible()
+ await expect(page.getByText('没有待巡检的 回复')).toBeVisible()
  await expect(page.getByRole('link', { name: '查看 Ticket' })).toHaveCount(0)
 })
 

@@ -127,10 +127,6 @@
           "retiredAt": {
             "type": "string"
           },
-          "retiredGoalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "reuseError": {
             "type": "string"
           },
@@ -158,10 +154,6 @@
           "startEventId": {
             "type": "string"
           },
-          "startGoalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "startup": {
             "anyOf": [
               {
@@ -180,6 +172,15 @@
           },
           "ticketId": {
             "type": "string"
+          },
+          "traceAssociations": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAssociationProjection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "workObservation": {
             "$ref": "#/components/schemas/WorkObservation"
@@ -240,55 +241,6 @@
         ],
         "type": "object"
       },
-      "Blocker": {
-        "additionalProperties": false,
-        "properties": {
-          "dependencyTicketId": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "resolution": {
-            "$ref": "#/components/schemas/BlockerResolutionRecord"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "BlockerResolutionRecord": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "blockerId": {
-            "type": "string"
-          },
-          "messageId": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "blockerId",
-          "reason"
-        ],
-        "type": "object"
-      },
       "CancelReceipt": {
         "additionalProperties": false,
         "properties": {
@@ -304,36 +256,6 @@
         },
         "required": [
           "acceptance"
-        ],
-        "type": "object"
-      },
-      "Completion": {
-        "additionalProperties": false,
-        "properties": {
-          "completedAt": {
-            "type": "string"
-          },
-          "evidence": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "reason": {
-            "type": "string"
-          },
-          "sessionBindingId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason",
-          "evidence",
-          "completedAt",
-          "sessionBindingId"
         ],
         "type": "object"
       },
@@ -949,17 +871,10 @@
       "EventReference": {
         "additionalProperties": false,
         "properties": {
-          "goal_revision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "id": {
             "type": "string"
           },
           "kind": {
-            "type": "string"
-          },
-          "ticket_id": {
             "type": "string"
           }
         },
@@ -1122,16 +1037,18 @@
       "InternalEventReadProjection": {
         "additionalProperties": true,
         "properties": {
-          "body": {},
-          "content": {},
+          "content": {
+            "$ref": "#/components/schemas/StructuredContent"
+          },
           "createdAt": {
             "type": "string"
           },
           "event_id": {
             "type": "string"
           },
-          "goalUpdate": {
-            "type": "boolean"
+          "internal_info": {
+            "description": "Routing reason for trusted diagnostics",
+            "type": "string"
           },
           "issueId": {
             "type": [
@@ -1166,19 +1083,15 @@
               "null"
             ]
           },
+          "requires_delivery": {
+            "type": "boolean"
+          },
           "returned": {
             "type": "boolean"
           },
           "returnedEventId": {
             "type": [
               "string",
-              "null"
-            ]
-          },
-          "revision": {
-            "format": "int64",
-            "type": [
-              "integer",
               "null"
             ]
           },
@@ -1191,8 +1104,27 @@
               "null"
             ]
           },
-          "status": {
+          "seq": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sessionBindingId": {
             "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "traceAssociations": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAssociationProjection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1270,27 +1202,17 @@
       "IssueActivityProjection": {
         "additionalProperties": true,
         "properties": {
-          "actor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "at": {
             "type": "string"
           },
-          "content": {},
+          "content": {
+            "$ref": "#/components/schemas/StructuredContent"
+          },
           "dispatchKind": {
             "type": "string"
           },
           "eventId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "historical": {
-            "type": "boolean"
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -1307,20 +1229,36 @@
               "null"
             ]
           },
-          "recipient": {
+          "receiver_id": {
             "type": "string"
           },
-          "reportId": {
+          "receiver_kind": {
             "type": "string"
           },
-          "reportKind": {
-            "type": "string"
+          "refs": {
+            "items": {
+              "$ref": "#/components/schemas/EventReference"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "returnedEventId": {
             "type": [
               "string",
               "null"
             ]
+          },
+          "sender_id": {
+            "type": "string"
+          },
+          "sender_kind": {
+            "type": "string"
+          },
+          "seq": {
+            "format": "int64",
+            "type": "integer"
           },
           "sessionBindingId": {
             "type": "string"
@@ -1345,12 +1283,29 @@
               "string",
               "null"
             ]
+          },
+          "traceAssociations": {
+            "items": {
+              "$ref": "#/components/schemas/TraceAssociationProjection"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "id",
           "kind",
-          "at"
+          "at",
+          "issueId",
+          "eventId",
+          "sender_kind",
+          "sender_id",
+          "receiver_kind",
+          "receiver_id",
+          "seq",
+          "refs"
         ],
         "type": "object"
       },
@@ -1415,41 +1370,6 @@
           "code",
           "message"
         ],
-        "type": "object"
-      },
-      "LifecycleChange": {
-        "additionalProperties": false,
-        "properties": {
-          "at": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "sessionBindingId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason",
-          "at",
-          "sessionBindingId"
-        ],
-        "type": "object"
-      },
-      "Material": {
-        "additionalProperties": false,
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "messageId": {
-            "type": "string"
-          },
-          "uri": {
-            "type": "string"
-          }
-        },
         "type": "object"
       },
       "McpHTTPRequest": {
@@ -1663,6 +1583,12 @@
       "OutboxHistoryRecord": {
         "additionalProperties": false,
         "properties": {
+          "authorId": {
+            "type": "string"
+          },
+          "authorKind": {
+            "type": "string"
+          },
           "content": {
             "$ref": "#/components/schemas/StructuredContent"
           },
@@ -1692,6 +1618,8 @@
           }
         },
         "required": [
+          "authorKind",
+          "authorId",
           "id",
           "messageId",
           "status"
@@ -2065,88 +1993,6 @@
         },
         "required": [
           "loadId"
-        ],
-        "type": "object"
-      },
-      "ReportReadProjection": {
-        "additionalProperties": true,
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "current": {
-            "type": "boolean"
-          },
-          "details": {
-            "type": "string"
-          },
-          "eventId": {
-            "type": "string"
-          },
-          "evidence": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "goalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "historical": {
-            "type": "boolean"
-          },
-          "id": {
-            "type": "string"
-          },
-          "issueId": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "questions": {
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "sessionBindingId": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          },
-          "ticketId": {
-            "type": "string"
-          },
-          "traceAssociations": {
-            "items": {
-              "$ref": "#/components/schemas/TraceAssociationProjection"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "current",
-          "id",
-          "issueId",
-          "ticketId",
-          "sessionBindingId",
-          "kind",
-          "summary",
-          "createdAt",
-          "eventId",
-          "historical"
         ],
         "type": "object"
       },
@@ -3936,10 +3782,6 @@
           "retiredAt": {
             "type": "string"
           },
-          "retiredGoalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "reuseError": {
             "type": "string"
           },
@@ -3966,10 +3808,6 @@
           },
           "startEventId": {
             "type": "string"
-          },
-          "startGoalRevision": {
-            "format": "int64",
-            "type": "integer"
           },
           "state": {
             "type": "string"
@@ -4624,21 +4462,6 @@
       "TicketReadProjection": {
         "additionalProperties": true,
         "properties": {
-          "blockers": {
-            "items": {
-              "$ref": "#/components/schemas/Blocker"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "cancellation": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
-          "completion": {
-            "$ref": "#/components/schemas/Completion"
-          },
           "createdAt": {
             "type": "string"
           },
@@ -4647,13 +4470,6 @@
           },
           "executionProfile": {
             "$ref": "#/components/schemas/ExecutionProfile"
-          },
-          "goal": {
-            "type": "string"
-          },
-          "goalRevision": {
-            "format": "int64",
-            "type": "integer"
           },
           "id": {
             "type": "string"
@@ -4667,60 +4483,15 @@
               "null"
             ]
           },
-          "latestRequirementsEventId": {
-            "type": "string"
-          },
-          "latestRequirementsNotification": {
-            "$ref": "#/components/schemas/InternalEventReadProjection"
-          },
-          "lifecycleTraces": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/TraceAssociationProjection"
-              },
-              "type": [
-                "array",
-                "null"
-              ]
-            },
-            "type": "object"
-          },
-          "materials": {
-            "items": {
-              "$ref": "#/components/schemas/Material"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "reopening": {
-            "$ref": "#/components/schemas/LifecycleChange"
-          },
-          "reports": {
-            "items": {
-              "$ref": "#/components/schemas/ReportReadProjection"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "resolvedBlockers": {
-            "items": {
-              "$ref": "#/components/schemas/Blocker"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "revision": {
             "format": "int64",
             "type": "integer"
           },
           "status": {
             "type": "string"
+          },
+          "statusContent": {
+            "$ref": "#/components/schemas/StructuredContent"
           },
           "template": {
             "type": "string"
@@ -4751,8 +4522,6 @@
           "id",
           "issueId",
           "title",
-          "goal",
-          "goalRevision",
           "workspace",
           "template",
           "executionProfile",
@@ -4797,13 +4566,6 @@
           "currentSessionBindingId": {
             "type": "string"
           },
-          "goal": {
-            "type": "string"
-          },
-          "goalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "id": {
             "type": "string"
           },
@@ -4812,6 +4574,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "statusContent": {
+            "$ref": "#/components/schemas/StructuredContent"
           },
           "title": {
             "type": "string"
@@ -4824,8 +4589,6 @@
           "id",
           "issueId",
           "title",
-          "goal",
-          "goalRevision",
           "currentSessionBindingId",
           "status",
           "updatedAt",
@@ -4834,45 +4597,10 @@
         ],
         "type": "object"
       },
-      "TicketSyncBlocker": {
-        "additionalProperties": false,
-        "properties": {
-          "dependencyTicketId": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "reason"
-        ],
-        "type": "object"
-      },
       "TicketSyncProjection": {
         "additionalProperties": false,
         "properties": {
-          "blockerCount": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "blockers": {
-            "items": {
-              "$ref": "#/components/schemas/TicketSyncBlocker"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
           "createdAt": {
-            "type": "string"
-          },
-          "goal": {
             "type": "string"
           },
           "id": {
@@ -4881,11 +4609,11 @@
           "issueId": {
             "type": "string"
           },
-          "latestReport": {
-            "$ref": "#/components/schemas/TicketSyncReport"
-          },
           "status": {
             "type": "string"
+          },
+          "statusContent": {
+            "$ref": "#/components/schemas/StructuredContent"
           },
           "title": {
             "type": "string"
@@ -4900,27 +4628,7 @@
           "title",
           "status",
           "createdAt",
-          "updatedAt",
-          "blockerCount"
-        ],
-        "type": "object"
-      },
-      "TicketSyncReport": {
-        "additionalProperties": false,
-        "properties": {
-          "createdAt": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string"
-          },
-          "summary": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "createdAt"
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -5610,10 +5318,6 @@
           "eventId": {
             "type": "string"
           },
-          "goalRevision": {
-            "format": "int64",
-            "type": "integer"
-          },
           "issueId": {
             "type": "string"
           },
@@ -5632,9 +5336,6 @@
           },
           "releaseUnconfirmed": {
             "type": "boolean"
-          },
-          "reportId": {
-            "type": "string"
           },
           "sentAt": {
             "format": "date-time",
@@ -5658,8 +5359,6 @@
           "reason",
           "ticketId",
           "issueId",
-          "goalRevision",
-          "reportId",
           "eventId",
           "sentAt"
         ],
@@ -5722,6 +5421,9 @@
       "WorkObservation": {
         "additionalProperties": false,
         "properties": {
+          "activityObserved": {
+            "type": "boolean"
+          },
           "attemptId": {
             "type": "string"
           },
@@ -5730,6 +5432,9 @@
           },
           "end": {
             "$ref": "#/components/schemas/WorkEnd"
+          },
+          "executionEventId": {
+            "type": "string"
           },
           "generation": {
             "format": "int64",
@@ -5744,6 +5449,12 @@
           "provider": {
             "type": "string"
           },
+          "replyEventId": {
+            "type": "string"
+          },
+          "replyState": {
+            "type": "string"
+          },
           "sessionBindingId": {
             "type": "string"
           },
@@ -5756,11 +5467,18 @@
           "state": {
             "type": "string"
           },
+          "workEventId": {
+            "type": "string"
+          },
           "workId": {
             "type": "string"
           }
         },
         "required": [
+          "executionEventId",
+          "activityObserved",
+          "workEventId",
+          "replyState",
           "sessionBindingId",
           "generation",
           "sessionId",
@@ -5818,7 +5536,7 @@
             }
           },
           {
-            "description": "Filter Internal Events referencing this Ticket",
+            "description": "Filter Internal Events sent or received by this Ticket",
             "in": "query",
             "name": "ticketId",
             "schema": {
@@ -5946,7 +5664,7 @@
             }
           },
           {
-            "description": "Filter Internal Events referencing this Ticket",
+            "description": "Filter Internal Events sent or received by this Ticket",
             "in": "query",
             "name": "ticketId",
             "schema": {
@@ -6264,7 +5982,7 @@
                           "type": "string"
                         },
                         "updatedThrough": {
-                          "description": "Change-mode high-water timestamp for the next round",
+                          "description": "Change-mode high-water timestamp for the next change query",
                           "type": "string"
                         }
                       },
@@ -6753,12 +6471,12 @@
             }
           },
           {
-            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and ticket_reply.",
             "explode": false,
             "in": "query",
             "name": "filter",
             "schema": {
-              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and ticket_reply.",
               "type": "string"
             }
           },
@@ -6897,12 +6615,12 @@
             }
           },
           {
-            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+            "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and ticket_reply.",
             "explode": false,
             "in": "query",
             "name": "filter",
             "schema": {
-              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and report.",
+              "description": "Activity filters are all, message and ticket. Conversation filters are all, router_routed, thread_direct, ticket_created, ticket_session_dispatch and ticket_reply.",
               "type": "string"
             }
           },
@@ -10874,7 +10592,7 @@
             }
           },
           {
-            "description": "Filter Tickets by a material referencing this Trigger Message",
+            "description": "Filter Tickets by a work or context grant for this Trigger Message",
             "in": "query",
             "name": "messageId",
             "schema": {
@@ -10942,136 +10660,7 @@
                   "properties": {
                     "items": {
                       "items": {
-                        "additionalProperties": true,
-                        "properties": {
-                          "blockers": {
-                            "items": {
-                              "$ref": "#/components/schemas/Blocker"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
-                          "cancellation": {
-                            "$ref": "#/components/schemas/LifecycleChange"
-                          },
-                          "completion": {
-                            "$ref": "#/components/schemas/Completion"
-                          },
-                          "createdAt": {
-                            "type": "string"
-                          },
-                          "currentSessionBindingId": {
-                            "type": "string"
-                          },
-                          "executionProfile": {
-                            "$ref": "#/components/schemas/ExecutionProfile"
-                          },
-                          "goal": {
-                            "type": "string"
-                          },
-                          "goalRevision": {
-                            "format": "int64",
-                            "type": "integer"
-                          },
-                          "id": {
-                            "type": "string"
-                          },
-                          "issueId": {
-                            "type": "string"
-                          },
-                          "issueTitle": {
-                            "type": [
-                              "string",
-                              "null"
-                            ]
-                          },
-                          "latestRequirementsEventId": {
-                            "type": "string"
-                          },
-                          "latestRequirementsNotification": {
-                            "$ref": "#/components/schemas/InternalEventReadProjection"
-                          },
-                          "lifecycleTraces": {
-                            "additionalProperties": {
-                              "items": {
-                                "$ref": "#/components/schemas/TraceAssociationProjection"
-                              },
-                              "type": [
-                                "array",
-                                "null"
-                              ]
-                            },
-                            "type": "object"
-                          },
-                          "materials": {
-                            "items": {
-                              "$ref": "#/components/schemas/Material"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
-                          "reopening": {
-                            "$ref": "#/components/schemas/LifecycleChange"
-                          },
-                          "resolvedBlockers": {
-                            "items": {
-                              "$ref": "#/components/schemas/Blocker"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
-                          "revision": {
-                            "format": "int64",
-                            "type": "integer"
-                          },
-                          "status": {
-                            "type": "string"
-                          },
-                          "template": {
-                            "type": "string"
-                          },
-                          "ticketSession": {
-                            "$ref": "#/components/schemas/TicketSessionObservation"
-                          },
-                          "title": {
-                            "type": "string"
-                          },
-                          "traceAssociations": {
-                            "items": {
-                              "$ref": "#/components/schemas/TraceAssociationProjection"
-                            },
-                            "type": [
-                              "array",
-                              "null"
-                            ]
-                          },
-                          "updatedAt": {
-                            "type": "string"
-                          },
-                          "workspace": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "issueId",
-                          "title",
-                          "goalRevision",
-                          "workspace",
-                          "template",
-                          "executionProfile",
-                          "status",
-                          "revision",
-                          "createdAt",
-                          "updatedAt"
-                        ],
-                        "type": "object"
+                        "$ref": "#/components/schemas/TicketReadProjection"
                       },
                       "type": "array"
                     },
@@ -11079,7 +10668,7 @@
                       "type": "string"
                     },
                     "updatedThrough": {
-                      "description": "Change-mode high-water timestamp for the next round",
+                      "description": "Change-mode high-water timestamp for the next change query",
                       "type": "string"
                     }
                   },
@@ -11151,7 +10740,7 @@
             }
           },
           {
-            "description": "Filter Tickets by a material referencing this Trigger Message",
+            "description": "Filter Tickets by a work or context grant for this Trigger Message",
             "in": "query",
             "name": "messageId",
             "schema": {
@@ -11458,12 +11047,12 @@
             }
           },
           {
-            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "description": "Include structured status content in the sync view",
             "explode": false,
             "in": "query",
             "name": "includeSummaries",
             "schema": {
-              "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+              "description": "Include structured status content in the sync view",
               "type": "boolean"
             }
           },
@@ -11565,12 +11154,12 @@
             }
           },
           {
-            "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+            "description": "Include structured status content in the sync view",
             "explode": false,
             "in": "query",
             "name": "includeSummaries",
             "schema": {
-              "description": "Include bounded goal, blocker and current Report summaries in the sync view",
+              "description": "Include structured status content in the sync view",
               "type": "boolean"
             }
           },
@@ -11601,143 +11190,6 @@
           }
         },
         "summary": "Read Ticket",
-        "tags": [
-          "Core"
-        ]
-      }
-    },
-    "/apis/core/v1/tickets/{ticketId}/reports/{reportId}": {
-      "get": {
-        "operationId": "getReport",
-        "parameters": [
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "path",
-            "name": "ticketId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reportId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportReadProjection"
-                }
-              }
-            },
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource not found"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoreHTTPError"
-                }
-              }
-            },
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Ticket Report",
-        "tags": [
-          "Core"
-        ]
-      },
-      "head": {
-        "operationId": "getReportHead",
-        "parameters": [
-          {
-            "description": "Include recorded Trace associations",
-            "in": "query",
-            "name": "trace",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "path",
-            "name": "ticketId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "reportId",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource query succeeded"
-          },
-          "400": {
-            "description": "Invalid query, filter, path parameter or cursor"
-          },
-          "403": {
-            "description": "Request is outside the trusted Host or Origin boundary"
-          },
-          "404": {
-            "description": "Resource not found"
-          },
-          "503": {
-            "description": "Resource query unavailable"
-          }
-        },
-        "summary": "Read Ticket Report",
         "tags": [
           "Core"
         ]

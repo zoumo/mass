@@ -260,48 +260,18 @@ INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
  VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
 INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
  VALUES('mass-i1',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z',
- '{"id":"mass-i1-t1","issueId":"mass-i1","title":"Ticket","goal":"Do the work","status":"blocked","blockers":[{"id":"b1","kind":"human","reason":"Need region 1"},{"id":"b2","kind":"human","reason":"Need region 2"},{"id":"b3","kind":"human","reason":"Need region 3"},{"id":"b4","kind":"human","reason":"Need region 4"},{"id":"b5","kind":"human","reason":"Need region 5"},{"id":"b6","kind":"human","reason":"Need region 6"}],"reports":[{"kind":"progress","createdAt":"2026-01-02T12:00:00Z","summary":"Verified staging","sessionBindingId":"b","goalRevision":1,"historical":false}],"currentSessionBindingId":"b","goalRevision":1}','i','');`)
+ '{"id":"mass-i1-t1","issueId":"mass-i1","title":"Ticket","status":"blocked","statusContent":{"type":"markdown","data":{"text":"Need region 1"}}}','i','');`)
 	require.NoError(t, err)
 
 	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync&includeSummaries=true")
 	require.Equal(t, http.StatusOK, status, "%s", body)
 	var ticket ticketSyncProjection
 	require.NoError(t, json.Unmarshal(body, &ticket))
-	require.Equal(t, 6, ticket.BlockerCount)
-	require.Len(t, ticket.Blockers, 5)
-	require.Equal(t, "Need region 1", ticket.Blockers[0].Reason)
-	require.Equal(t, "Need region 5", ticket.Blockers[4].Reason)
-	require.Equal(t, "progress", ticket.LatestReport.Kind)
-	require.Equal(t, "Verified staging", ticket.LatestReport.Summary)
-}
-
-func TestTicketSyncProjectionDropsInactiveReport(t *testing.T) {
-	s, server := startCoreResourceFixture(t)
-	_, err := s.store.db.ExecContext(t.Context(), `
-INSERT INTO issues(seq,created_at,updated_at,body,creation_key,creation_digest)
- VALUES(1,'2026-01-01T00:00:00.000000000Z','2026-01-01T00:00:00.000000000Z','{}','t','');
-INSERT INTO tickets(issue_id,number,created_at,updated_at,body,creation_key,creation_digest)
- VALUES('mass-i1',1,'2026-01-02T00:00:00.000000000Z','2026-01-03T00:00:00.000000000Z',
- '{"id":"mass-i1-t1","issueId":"mass-i1","title":"Ticket","goal":"Do the work","status":"active","reports":[{"kind":"ready","createdAt":"2026-01-02T12:00:00Z","summary":"Old result","sessionBindingId":"binding-old","goalRevision":1,"historical":false}],"currentSessionBindingId":"binding-new","goalRevision":2}','i','');`)
-	require.NoError(t, err)
-
-	status, _, body := resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync")
-	require.Equal(t, http.StatusOK, status, "%s", body)
-	var ticket ticketSyncProjection
-	require.NoError(t, json.Unmarshal(body, &ticket))
-	require.Nil(t, ticket.LatestReport)
-	require.NotContains(t, string(body), "Do the work")
-	require.NotContains(t, string(body), "Old result")
-	require.NotContains(t, string(body), "blockers")
-
-	_, err = s.store.db.ExecContext(t.Context(), `UPDATE tickets SET body=json_set(body,
- '$.currentSessionBindingId','binding-old','$.goalRevision',1) WHERE id='mass-i1-t1'`)
-	require.NoError(t, err)
-	status, _, body = resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync&includeSummaries=true")
-	require.Equal(t, http.StatusOK, status, "%s", body)
-	require.NoError(t, json.Unmarshal(body, &ticket))
-	require.Equal(t, "ready", ticket.LatestReport.Kind)
-	require.Equal(t, "Old result", ticket.LatestReport.Summary)
+	require.NotNil(t, ticket.StatusContent)
+	require.JSONEq(t, `{"text":"Need region 1"}`, string(ticket.StatusContent.Data))
+	status, _, body = resourceRequest(t, server.URL, http.MethodGet, "/apis/core/v1/tickets/mass-i1-t1?view=sync")
+	require.Equal(t, http.StatusOK, status)
+	require.NotContains(t, string(body), "statusContent")
 }
 
 func openSchemaDB(t *testing.T) *sql.DB {

@@ -187,7 +187,7 @@ const routingEventProjection = `json_patch(json_object('event_id',event_id,'kind
  'messageId',message_id,'issueId',issue_id,'returnedEventId',returned_event_id,'sender',json(sender),
  'recipient',json(recipient),'refs',json(refs),'returned',json(CASE WHEN EXISTS(
  SELECT 1 FROM internal_events r WHERE r.kind='route_request' AND ` + returnedEventID + `=routing_events.event_id
- ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'body',json(body)))`
+ ) THEN 'true' ELSE 'false' END)),json_object('content',json(content),'internal_info',json(body)))`
 
 func projection(kind string, b *SessionBinding) string {
 	switch kind {
@@ -202,6 +202,9 @@ func projection(kind string, b *SessionBinding) string {
 		}
 		return `json_set(` + base + `,'$.subscriptions',json((SELECT json_group_array(json(body) ORDER BY seq) FROM thread_subscriptions WHERE thread_id=threads.id)))`
 	case "outbox":
+		if b == nil {
+			return "json_set(" + outboxProjection + ",'$.authorKind',author_kind,'$.authorId',author_id)"
+		}
 		return outboxProjection
 	case "messages":
 		if b != nil {

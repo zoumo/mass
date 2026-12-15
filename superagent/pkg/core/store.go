@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -550,7 +551,6 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		relatedFilter = "author_kind='issue' AND author_id=?"
 	case q.TicketID != "" && q.IssueID == "" && binding == nil && kind == "internal-events":
 		parentColumn, parent = "participant_ticket", q.TicketID
-		relatedFilter = "((sender_kind='ticket' AND sender_id=?) OR (receiver_kind='ticket' AND receiver_id=?))"
 	case q.TicketID != "" && q.IssueID == "" && kind == "session-bindings" && binding == nil:
 		parentColumn, parent = "owner_id", q.TicketID
 		relatedFilter = "role='ticket' AND owner_id=?"
@@ -607,7 +607,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	case "relations":
 		table, timeCol, idCol = "routing_relations", "created_at", "id"
 	case "internal-events":
-		table, timeCol, idCol = "internal_events", "created_at", "event_id"
+		table, timeCol, idCol = "internal_events", "seq", "event_id"
 	case "routing-events":
 		table, timeCol, idCol = "routing_events", "created_at", "event_id"
 	case "session-bindings":
@@ -629,14 +629,17 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, problem("invalid_argument", "threadId filters Messages, subscriptions and Outbox")
 	}
 	if q.MessageID != "" {
-		materialFilter := kind == "tickets" && binding == nil
+		grantFilter := kind == "tickets" && binding == nil
 		internalEventFilter := kind == "internal-events" && binding == nil
-		if parent != "" || (!materialFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
+		if parent != "" || (!grantFilter && !internalEventFilter && kind != "outbox" && kind != "relations" && kind != "routing-events") {
 			return p, problem("invalid_argument", "unsupported messageId filter; use only one parent")
 		}
 		parentColumn, parent, c.Parent = "message_id", q.MessageID, q.MessageID
-		if materialFilter {
-			relatedFilter = `EXISTS (SELECT 1 FROM json_each(tickets.body,'$.materials') AS m WHERE json_extract(m.value,'$.messageId')=?)`
+		if grantFilter {
+			relatedFilter = `EXISTS (SELECT 1 FROM internal_events e, json_each(e.refs) ref
+ WHERE e.sender_kind='issue' AND e.sender_id=tickets.issue_id AND e.receiver_kind='ticket' AND e.receiver_id=tickets.id
+ AND e.kind IN ('ticket_session_started','ticket_session_update','context_supplement')
+ AND ref.value->>'$.kind'='trigger_message' AND ref.value->>'$.id'=?)`
 		}
 		if internalEventFilter {
 			// The indexed first reference is the Trigger Message for routing events.
@@ -679,9 +682,7 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		return p, storageError()
 	}
 	projection := projection(kind, binding)
-	if kind == "tickets" {
-		projection = "json_remove(" + projection + ",'$.reports')"
-	} else if kind == "issues" && (binding == nil || binding.Role != "router") {
+	if kind == "issues" && (binding == nil || binding.Role != "router") {
 		projection = "json_remove(" + projection + ",'$.pullRequests')"
 	}
 	if kind == "internal-events" && q.MessageID != "" {
@@ -743,6 +744,23 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	if q.newest {
 		operator, order = "<", " DESC"
 	}
+	if parentColumn == "participant_ticket" {
+		lower, upper := int64(1), c.Upper
+		if token != "" {
+			seq, err := strconv.ParseInt(c.At, 10, 64)
+			if err != nil || seq < 1 || seq > c.Upper {
+				return p, problem("invalid_argument", "invalid Ticket event cursor")
+			}
+			if q.newest {
+				upper = seq - 1
+			} else {
+				lower = seq + 1
+			}
+		}
+		query += ticketEventPageSQL(order)
+		args = append(args, sql.Named("ticket", parent), sql.Named("lower", lower), sql.Named("upper", upper), sql.Named("limit", limit+1))
+		return readListPage(ctx, tx, query, args, limit, c)
+	}
 	if token != "" {
 		if changeMode || kind == "issues" || (kind == "tickets" && (parentColumn == "issue_id" || q.status != "")) {
 			query += " AND (" + timeCol + "," + idCol + ")" + operator + "(?,?)"
@@ -766,9 +784,6 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 		}
 		query += " AND " + relatedFilter
 		args = append(args, parent)
-		if parentColumn == "participant_ticket" {
-			args = append(args, parent)
-		}
 	}
 	if q.search != "" {
 		query += ` AND (instr(lower(id),lower(?))>0 OR instr(lower(json_extract(body,'$.title')),lower(?))>0)`
@@ -783,6 +798,14 @@ func (s *Store) listScoped(ctx context.Context, q QueryRequest, binding *Session
 	query += " ORDER BY " + timeCol + order + "," + idCol + order + " LIMIT ?"
 	args = append(args, limit+1)
 	return readListPage(ctx, tx, query, args, limit, c)
+}
+
+func ticketEventPageSQL(order string) string {
+	return ` AND seq IN (
+ SELECT seq FROM (SELECT seq FROM internal_events WHERE sender_kind='ticket' AND sender_id=:ticket AND seq BETWEEN :lower AND :upper ORDER BY seq` + order + ` LIMIT :limit)
+ UNION
+ SELECT seq FROM (SELECT seq FROM internal_events WHERE receiver_kind='ticket' AND receiver_id=:ticket AND seq BETWEEN :lower AND :upper ORDER BY seq` + order + ` LIMIT :limit)
+ ) ORDER BY seq` + order + ` LIMIT :limit`
 }
 
 func readListPage(ctx context.Context, tx *sql.Tx, query string, args []any, limit int, c cursor) (Page, error) {
@@ -876,13 +899,6 @@ func (s *Store) getRecord(ctx context.Context, kind, id string, binding *Session
 	includeTrace := observerTrace && s.hasTraceAssociations && binding == nil && source == nil
 	if includeTrace {
 		project = observerTraceProjection(kind, table+"."+idCol, project)
-		if kind == "tickets" {
-			project = observerTicketActivityTraces(project, "tickets.id")
-		}
-	}
-	if kind == "tickets" && binding == nil {
-		report := ticketReportProjection(binding, includeTrace)
-		project = "json_replace(" + project + ",'$.reports',(SELECT json_group_array(json(" + report + ")) FROM json_each(tickets.body,'$.reports') report))"
 	}
 	err = tx.QueryRowContext(ctx, "SELECT "+project+" FROM "+table+" WHERE "+idCol+"=?"+scope, args...).Scan(&body)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -656,7 +656,7 @@ type ObservedRoutingEvent struct {
 		Kind    string `json:"kind"`
 		IssueID string `json:"issue_id"`
 	} `json:"recipient"`
-	Body            string `json:"body"`
+	InternalInfo    string `json:"internal_info"`
 	Returned        bool   `json:"returned"`
 	ReturnedEventID string `json:"returnedEventId"`
 }

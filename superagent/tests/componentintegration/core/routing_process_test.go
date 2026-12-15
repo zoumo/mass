@@ -104,7 +104,7 @@ func TestRoutingPublicProcess(t *testing.T) {
 	routeRequest := corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+readReturnID(t, returned))
 	corefixture.WaitRouteStatus(t, p, routeRequest.ID, "sent")
 	require.Equal(t, second.EventID, routeRequest.ReturnedEventID)
-	require.Equal(t, "outside scope", routeRequest.Body)
+	require.Equal(t, "outside scope", routeRequest.InternalInfo)
 	require.Equal(t, "sent", corefixture.ReadRecord[corefixture.ObservedRoutingEvent](t, p, "internal-events/"+second.EventID).Status)
 	retry := corefixture.NewRoute("redeliver", f.Dir, second)
 	retry.RequestEventIDs[second.MessageID] = routeRequest.ID

@@ -41,16 +41,14 @@ func TestCutoverDefaultAndSchema(t *testing.T) {
 const dropStartupQueryIndexes = dropTicketQueryIndexes + `
 DROP INDEX session_bindings_pending;
 DROP INDEX session_bindings_ready_owner;
-DROP INDEX issues_created_at;
-DROP INDEX internal_events_report_issues;
-DROP INDEX internal_events_watchdog_sent;`
+DROP INDEX issues_created_at;`
 
 func assertStartupQueryIndexes(t *testing.T, db *sql.DB, want int) {
 	t.Helper()
 	var count int
 	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT count(*) FROM sqlite_schema
  WHERE type='index' AND name IN ('session_bindings_pending','session_bindings_ready_owner',
- 'issues_created_at','tickets_issue_status','tickets_unfinished','internal_events_report_issues','internal_events_watchdog_sent')`).Scan(&count))
+ 'issues_created_at','tickets_issue_status','tickets_unfinished')`).Scan(&count))
 	require.Equal(t, want, count)
 }
 
@@ -78,7 +76,7 @@ func TestCutoverInstallsStartupQueryIndexes(t *testing.T) {
 	f.Configure(0)
 	for range 2 {
 		p = f.Start()
-		assertStartupQueryIndexes(t, db, 7)
+		assertStartupQueryIndexes(t, db, 5)
 		retained := corefixture.SubmitTriggerInput(t, p, f, corefixture.TriggerInput("retained-before-index-install"))
 		require.True(t, retained.Duplicate)
 		require.Equal(t, message.MessageID, retained.MessageID)
@@ -173,7 +171,7 @@ func assertCutoverSchema(t *testing.T, path string) {
 	var version int
 	require.NoError(t, db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version))
 	require.Equal(t, currentCoreSchemaVersion, version)
-	assertStartupQueryIndexes(t, db, 7)
+	assertStartupQueryIndexes(t, db, 5)
 	check := func(query string, expected []string) {
 		rows, err := db.QueryContext(t.Context(), query)
 		require.NoError(t, err)

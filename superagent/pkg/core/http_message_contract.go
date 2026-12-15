@@ -113,7 +113,9 @@ type routerMessageTarget struct {
 }
 
 type outboxHistoryRecord struct {
-	ID string `json:"id"`
+	AuthorKind string `json:"authorKind"`
+	AuthorID   string `json:"authorId"`
+	ID         string `json:"id"`
 	OutboxState
 	MessageID         string             `json:"messageId"`
 	Content           *StructuredContent `json:"content,omitempty"`

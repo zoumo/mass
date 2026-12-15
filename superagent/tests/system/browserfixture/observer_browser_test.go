@@ -144,8 +144,8 @@ func serveObserverBrowserAudit(t *testing.T, audit *observerBrowserAudit, bounda
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"endpoint": conversation.Process.Endpoint})
 	})
-	mux.HandleFunc("POST /issue-conversation-fixture/report", func(w http.ResponseWriter, r *http.Request) {
-		if err := corefixture.PostReply(r.Context(), conversation.Process, conversation.TicketToken, core.ReplyIssueRequest{OperationID: "conversation", Content: corefixture.MarkdownReply(conversation.Report.Summary)}); err != nil {
+	mux.HandleFunc("POST /issue-conversation-fixture/reply", func(w http.ResponseWriter, r *http.Request) {
+		if err := corefixture.PostReply(r.Context(), conversation.Process, conversation.TicketToken, conversation.Reply); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -448,8 +448,8 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	}, 5*time.Second, 25*time.Millisecond)
 	const stored = "Session history recorded before the binding changed"
 	storeObserverMessage(t, p, boundary.Driver, original, stored)
-	oldReport := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", core.ReplyIssueRequest{
-		OperationID: "before-reuse", Content: corefixture.MarkdownReply("Report before Session reuse"),
+	oldReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, original), "reply_issue", core.ReplyIssueRequest{
+		OperationID: "before-reuse", Content: corefixture.MarkdownReply("Reply before Session reuse"),
 	})
 	canceled := corefixture.RoleWork[core.WorkReceipt](t, p, issueToken, "cancel_ticket", corefixture.TicketLifecycle("cancel-reuse", work.Ticket))
 	corefixture.WaitObservedStop(t, p, "session-bindings", original.ID)
@@ -463,11 +463,11 @@ func seedObserverSessionReuse(t *testing.T) map[string]string {
 	corefixture.WaitWorkEvent(t, p, current.StartEventID, "sent")
 	const continued = "Session history recorded only after the binding changed"
 	storeObserverMessage(t, p, boundary.Driver, current, continued)
-	newReport := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", core.ReplyIssueRequest{
-		OperationID: "after-reuse", Content: corefixture.MarkdownReply("Report after Session reuse"),
+	newReply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, current), "reply_issue", core.ReplyIssueRequest{
+		OperationID: "after-reuse", Content: corefixture.MarkdownReply("Reply after Session reuse"),
 	})
 	return map[string]string{
 		"endpoint": p.Endpoint, "ticketId": work.Ticket.ID, "originalSessionBindingId": original.ID, "currentSessionBindingId": current.ID,
-		"originalReportId": oldReport.EventID, "currentReportId": newReport.EventID, "retainedHistory": stored, "continuedHistory": continued,
+		"originalReplyId": oldReply.EventID, "currentReplyId": newReply.EventID, "retainedHistory": stored, "continuedHistory": continued,
 	}
 }
