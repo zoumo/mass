@@ -2,8 +2,11 @@
 package massd
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -12,6 +15,7 @@ import (
 
 	"github.com/zoumo/agent-sdk-go/agent"
 
+	"github.com/zoumo/mass/massd/internal/configerr"
 	eventfile "github.com/zoumo/mass/massd/pkg/eventstore/file"
 	"github.com/zoumo/mass/massd/pkg/metastore"
 	"github.com/zoumo/mass/massd/pkg/metastore/backend"
@@ -35,10 +39,17 @@ const (
 // Options configures one MASS instance. The data directory must be absolute.
 type Options struct {
 	DataDir                         string
+	Runtimes                        []RuntimeDeclaration
 	MetaStore                       metastore.Config
 	SessionIdleTimeout              time.Duration
 	PrototypeAutoApprovePermissions bool
 	Transport                       transport.Options
+}
+
+type RuntimeDeclaration struct {
+	Name   string
+	Type   string
+	Config runtime.Config
 }
 
 // Instance retains exclusive ownership of its data directory and serves both
@@ -80,11 +91,11 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	}
 	traces, metrics := opts.Transport.TracerProvider, opts.Transport.MeterProvider
 
-	registry := runtime.NewCoreRegistry(map[string]runtime.CoreFactory{
+	factories := map[string]runtime.CoreFactory{
 		"codex":  codex.Factory{TracerProvider: traces, MeterProvider: metrics},
 		"claude": claude.Factory{TracerProvider: traces, MeterProvider: metrics},
-	})
-	svc := service.NewWithOptions(meta, history, registry, service.Options{
+	}
+	svc := service.NewWithOptions(meta, history, runtime.NewCoreRegistry(factories), service.Options{
 		InteractionPolicy:  policy,
 		SessionIdleTimeout: opts.SessionIdleTimeout,
 		TracerProvider:     traces,
@@ -99,7 +110,7 @@ func Start(ctx context.Context, opts Options) (_ *Instance, result error) {
 	if err := svc.Prepare(ctx); err != nil {
 		return nil, err
 	}
-	if err := registerDefaultRuntimes(svc); err != nil {
+	if err := registerRuntimes(svc, opts.Runtimes, factories); err != nil {
 		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
@@ -134,8 +145,59 @@ func (i *Instance) Shutdown(ctx context.Context) error {
 	return i.shutdownErr
 }
 
-func registerDefaultRuntimes(svc *service.Service) error {
+func (d RuntimeDeclaration) spec() resource.RuntimeSpec {
+	spec := resource.RuntimeSpec{Type: d.Type, Config: d.Config}
+	if d.Name == "codex" || d.Name == "claude" {
+		spec.PermissionPreset = agent.PermissionPresetFullAccess
+	}
+	return spec
+}
+
+func registerRuntimes(svc *service.Service, declarations []RuntimeDeclaration, factories map[string]runtime.CoreFactory) error {
+	seen := make(map[string]bool, len(declarations))
+	var missing []resource.Runtime
+	for index, declaration := range declarations {
+		name := declaration.Name
+		if seen[name] {
+			return fmt.Errorf("runtimes[%d].name: duplicate runtime %q", index, name)
+		}
+		seen[name] = true
+		if factories[declaration.Type] == nil {
+			return fmt.Errorf("runtimes[%d].type: unsupported runtime type", index)
+		}
+		spec := declaration.spec()
+		if err := svc.ValidateRuntimeSpec(spec); err != nil {
+			if field, ok := errors.AsType[configerr.Field](err); ok {
+				return fmt.Errorf("runtimes[%d].config.%w", index, field)
+			}
+			return fmt.Errorf("runtimes[%d].config: invalid runtime configuration", index)
+		}
+		stored, err := svc.GetRuntime(name)
+		switch {
+		case errors.Is(err, runtime.ErrInvalidArgument):
+			return fmt.Errorf("runtimes[%d].name: invalid runtime name", index)
+		case errors.Is(err, store.ErrNotFound):
+			missing = append(missing, resource.Runtime{Metadata: resource.Metadata{Name: name}, Spec: spec})
+			continue
+		case err != nil:
+			return err
+		}
+		if stored.Spec.Type != spec.Type {
+			return fmt.Errorf("runtimes[%d].type conflicts with stored runtime %q", index, name)
+		}
+		want, err := json.Marshal(spec.Config)
+		if err != nil {
+			return fmt.Errorf("runtimes[%d].config: invalid JSON", index)
+		}
+		have, err := json.Marshal(stored.Spec.Config)
+		if err != nil || !bytes.Equal(have, want) {
+			return fmt.Errorf("runtimes[%d].config conflicts with stored runtime %q", index, name)
+		}
+	}
 	for _, name := range []string{"claude", "codex"} {
+		if seen[name] {
+			continue
+		}
 		_, err := svc.GetRuntime(name)
 		switch {
 		case err == nil:
@@ -143,15 +205,14 @@ func registerDefaultRuntimes(svc *service.Service) error {
 		case !errors.Is(err, store.ErrNotFound):
 			return err
 		}
-		_, err = svc.CreateRuntime(resource.Runtime{
+		defaultRuntime := RuntimeDeclaration{Name: name, Type: name, Config: runtime.Config{}}
+		missing = append(missing, resource.Runtime{
 			Metadata: resource.Metadata{Name: name},
-			Spec: resource.RuntimeSpec{
-				Type:             name,
-				Config:           runtime.Config{},
-				PermissionPreset: agent.PermissionPresetFullAccess,
-			},
+			Spec:     defaultRuntime.spec(),
 		})
-		if err != nil && !errors.Is(err, store.ErrConflict) {
+	}
+	for _, entry := range missing {
+		if _, err := svc.CreateRuntime(entry); err != nil {
 			return err
 		}
 	}

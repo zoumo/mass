@@ -3,13 +3,13 @@ package claude
 
 import (
 	"context"
-	"errors"
 
 	"github.com/zoumo/agent-sdk-go/agent"
 	agentclaude "github.com/zoumo/agent-sdk-go/agent/claude"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/zoumo/mass/massd/internal/configerr"
 	"github.com/zoumo/mass/massd/pkg/runtime"
 	"github.com/zoumo/mass/massd/pkg/runtime/agentrelay"
 )
@@ -17,12 +17,15 @@ import (
 type options = runtime.ProcessConfig
 
 func parse(c runtime.Config) (options, error) {
+	if _, connect := c["connect"]; connect {
+		return options{}, configerr.Field("connect: claude does not support connect")
+	}
 	o, err := runtime.ParseProcessConfig(c)
 	if err != nil {
 		return o, err
 	}
 	if o.Listen != "" {
-		return o, errors.New("claude does not support listen")
+		return o, configerr.Field("launch.listen: claude does not support listen")
 	}
 	return o, nil
 }

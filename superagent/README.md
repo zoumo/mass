@@ -201,8 +201,47 @@ section. Set the Session role profiles and Ticket templates to Runtime names
 available in that instance. MASS registers missing `codex` and `claude`
 Runtimes on startup.
 
+To reuse a running Codex App Server on the first Issue or Ticket, set
+`core.runtimes` in Compose (`runtimes` at the top level for standalone Core).
+This example uses the built-in name for Issues and a custom name for Tickets.
+Both connect to the same host socket. Stopping Compose closes the connections
+and leaves the App Server running.
+
+```yaml
+rootDir: ./superagent-state
+core:
+  runtimes:
+    - name: codex
+      type: codex
+      config: {connect: {url: unix:///run/codex/app-server-control.sock}}
+    - name: worker
+      type: codex
+      config: {connect: {url: unix:///run/codex/app-server-control.sock}}
+  sessions:
+    issue: {runtimeRef: codex}
+    ticket:
+      templates:
+        - {name: coder, runtimeRef: worker, description: Implement code changes}
+```
+
+Each entry requires a unique `name`, a `type` and a `config` object. Follow
+the [MASS Runtime rules](../massd/README.md#configure-runtime-and-session-defaults)
+for `launch` and `connect`. Use `{}` for default local launch. Core checks the
+entire list before registering missing entries, filling in undeclared defaults
+or serving requests. The first Session opens the connection. Startup does
+not check socket availability.
+
+On restart, the stored type and complete configuration must match each
+declaration. Object key order does not matter. Matching entries keep their
+UID, generation, permissions and other settings. Removing a declaration leaves
+the saved Runtime in place. A mismatch stops startup. To keep an administrator's
+changes, match or remove the declaration. To change the stored settings,
+start with that declaration omitted, update the Runtime with `massctl`, then
+restore the matching declaration and restart.
+
 To connect to external MASS, set `massd.endpoint` to its WebSocket RPC
 address and set `massd.tokenFile` if the service requires a bearer token.
+Omit `runtimes` entirely and manage Runtimes on the external instance.
 When moving the MASS data between owners, stop Core and MASS before the
 handoff. Keep the same MASS metadata and recovery material. After restarting
 Core, compare the Session IDs, resource UIDs, and specs against the saved
