@@ -21,19 +21,17 @@ import (
 const WatchdogDefaultTimeout = 2 * time.Minute
 
 const (
-	watchdogReportAge    = 30 * time.Minute
+	watchdogReplyAge     = 30 * time.Minute
 	watchdogCloseTimeout = 5 * time.Second
 	watchdogNamespace    = "superagent-watchdog"
 	watchdogRuntime      = "claude"
 )
 
 type WatchdogDelivery struct {
-	TicketID     string    `json:"ticketId"`
-	IssueID      string    `json:"issueId"`
-	GoalRevision int       `json:"goalRevision"`
-	ReportID     string    `json:"reportId"`
-	EventID      string    `json:"eventId"`
-	SentAt       time.Time `json:"sentAt"`
+	TicketID string    `json:"ticketId"`
+	IssueID  string    `json:"issueId"`
+	EventID  string    `json:"eventId"`
+	SentAt   time.Time `json:"sentAt"`
 }
 
 type WatchdogResult struct {

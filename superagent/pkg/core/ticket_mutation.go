@@ -10,7 +10,9 @@ const (
 	ticketSessionStarted    = "ticket_session_started"
 	ticketSessionUpdateKind = "ticket_session_update"
 	ticketReplyKind         = "ticket_reply"
-	reportReminderKind      = "report_reminder"
+	replyReminderKind       = "reply_reminder"
+	missingReplyKind        = "ticket_reply_missing"
+	uncertainReplyKind      = "ticket_execution_unconfirmed"
 )
 
 type TicketRequest struct {
@@ -231,8 +233,8 @@ func workEventCurrent(ctx context.Context, tx *sql.Tx, b SessionBinding, d inter
 	if err != nil {
 		return false, err
 	}
-	if d.Kind == reportReminderKind {
-		return t.Status == "active" && d.ID == current.ReminderEventID, nil
+	if d.Kind == replyReminderKind {
+		return t.Status == "active" && d.ID == current.ReminderEventID && current.WorkObservation != nil && current.WorkObservation.ReplyState == "reminded", nil
 	}
 	return d.Kind == contextSupplement || t.Status == "active", nil
 }

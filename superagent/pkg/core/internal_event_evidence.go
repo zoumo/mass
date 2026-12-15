@@ -100,13 +100,13 @@ func (s *Store) confirmHistoryInput(ctx context.Context, b SessionBinding, batch
 		if err != nil {
 			return err
 		}
-		if count == 1 && eventModes[item.route()] == requestWork {
-			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: item.lastAttempt.ID, WorkEventID: item.ID}
+		if count == 1 && item.observesTicketExecution() {
+			work = WorkObservation{SessionBindingID: b.ID, Generation: b.Generation, SessionID: b.SessionID, SessionUID: b.SessionUID, Provider: b.RuntimeType, AttemptID: item.lastAttempt.ID, ExecutionEventID: item.ID}
 			work.loseContinuity("confirmed_by_history")
 		}
 	}
-	if work.WorkEventID != "" {
-		if err := settleTicketObservation(ctx, tx, work); err != nil {
+	if work.ExecutionEventID != "" {
+		if err := settleTicketObservation(ctx, tx, &work); err != nil {
 			return err
 		}
 	}

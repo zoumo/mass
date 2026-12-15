@@ -115,6 +115,10 @@ func (s *Store) selectInternalBatch(ctx context.Context, b SessionBinding) (inte
 			}
 			continue
 		}
+		// A reminder must have its own receipt and execution boundary.
+		if len(batch.items) > 0 && (view.Kind == replyReminderKind || batch.items[0].Kind == replyReminderKind) {
+			break
+		}
 		created, err := time.Parse(time.RFC3339Nano, q.at)
 		if err != nil {
 			return batch, err
@@ -416,7 +420,7 @@ func (s *Store) finishInternalBatch(ctx context.Context, batch internalEventBatc
 		}
 	}
 	if watch != nil && a.Status == "delivered" {
-		if err := settleTicketObservation(ctx, tx, watch.evidence); err != nil {
+		if err := settleTicketObservation(ctx, tx, &watch.evidence); err != nil {
 			return err
 		}
 	}

@@ -23,10 +23,10 @@ func TestWatchdogRealClaude(t *testing.T) {
 	require.NoError(t, os.Symlink(executable, filepath.Join(peerDir, "claude")))
 	t.Setenv("PATH", peerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	endpoint, token, db := watchdogfixture.StartCore(t, false)
-	watchdogfixture.SeedReports(t, db)
+	watchdogfixture.SeedReplies(t, db)
 	result := watchdogfixture.RunCLI(t, binary, endpoint, token)
 	require.False(t, result.ReleaseUnconfirmed)
 	require.Contains(t, []string{"suspected_missed_acceptance", "normal_waiting", "insufficient_evidence"}, result.Reason)
 	require.Equal(t, "evt-9", result.EventID)
-	t.Logf("real Claude produced %s (%s) for %s", result.Status, result.Reason, result.ReportID)
+	t.Logf("real Claude produced %s (%s) for %s", result.Status, result.Reason, result.EventID)
 }

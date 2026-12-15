@@ -138,9 +138,9 @@ func (s *Server) dispatchSessionInput(ctx context.Context, b SessionBinding, spe
 		commitGate("ticket_before_rpc")
 		for i := len(batch.items) - 1; i >= 0; i-- {
 			item := batch.items[i]
-			if eventModes[item.route()] == requestWork {
+			if item.observesTicketExecution() {
 				watch = s.prepareTicketWatch(ctx, b, a)
-				watch.evidence.WorkEventID = item.ID
+				watch.evidence.ExecutionEventID = item.ID
 				break
 			}
 		}

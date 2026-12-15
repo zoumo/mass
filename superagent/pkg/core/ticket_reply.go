@@ -98,6 +98,7 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 		if o := current.WorkObservation; o != nil {
 			facts["workEventId"] = o.WorkEventID
 			facts["attemptId"] = o.AttemptID
+			facts["executionEventId"] = o.ExecutionEventID
 		}
 		info, err := json.Marshal(facts)
 		if err != nil {
@@ -115,8 +116,8 @@ func (s *Store) replyIssue(ctx context.Context, b SessionBinding, raw []byte) (j
 			current.ReminderEventID = ""
 		}
 		if o := current.WorkObservation; o != nil {
-			o.ReplyState = "received"
+			o.ReplyState, o.ReplyEventID = "received", receipt.EventID
 		}
-		return receipt, saveWorkObservation(ctx, tx, current)
+		return receipt, saveBindingBody(ctx, tx, current)
 	})
 }
