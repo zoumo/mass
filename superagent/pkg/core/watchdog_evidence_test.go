@@ -10,22 +10,40 @@ import (
 func TestWatchdogDeliveryAgeAndOrder(t *testing.T) {
 	s, _ := startCoreResourceFixture(t)
 	cutoff := time.Date(2026, 1, 15, 9, 0, 0, 1, time.UTC)
-	for _, row := range []struct{ id, at string }{
+	_, err := s.store.db.ExecContext(t.Context(), `INSERT INTO issues(created_at,body,creation_key,creation_digest)
+ VALUES('now','{"title":"Issue","status":"active"}','watchdog','')`)
+	require.NoError(t, err)
+	for i, row := range []struct{ id, at string }{
 		{"after", "2026-01-15T09:00:00.000000002Z"},
 		{"cutoff", "2026-01-15T09:00:00.000000001Z"},
 		{"b", "2026-01-15T09:00:00Z"},
 		{"a", "2026-01-15T10:00:00.000+01:00"},
 	} {
-		_, err := s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,delivery_status,sent_at)
- VALUES(?1,'report_submitted','ticket','ticket','issue','issue',1,
- json_array(json_object('kind','report','id',?1,'ticket_id','ticket','goal_revision',1)),?2,'sent',?2)`, row.id, row.at)
+		_, err := s.store.db.ExecContext(t.Context(), `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
+ VALUES('mass-i1',?1,?2,json_object('status','active','currentSessionBindingId',?3),?3,'')`, i+1, row.at, row.id)
+		require.NoError(t, err)
+		_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ VALUES(?1,'ticket','mass-i1-t'||?2,1,'now',?1,'{}','ready',json_object('workObservation',
+ json_object('replyState','received','replyEventId',?1)))`, row.id, i+1)
+		require.NoError(t, err)
+		_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,created_at,delivery_status,sent_at)
+ VALUES(?1,'ticket_reply','ticket','mass-i1-t'||?3,'issue','mass-i1',1,json_object('sessionBindingId',?1),?2,'sent',?2)`, row.id, row.at, i+1)
 		require.NoError(t, err)
 	}
 	deliveries, err := s.store.watchdogDeliveries(t.Context(), cutoff)
 	require.NoError(t, err)
 	var ids []string
 	for _, delivery := range deliveries {
-		ids = append(ids, delivery.ReportID)
+		ids = append(ids, delivery.EventID)
 	}
 	require.Equal(t, []string{"a", "b", "cutoff"}, ids)
+
+	_, err = s.store.db.ExecContext(t.Context(), `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,created_at,delivery_status)
+ VALUES('new-work','ticket_session_update','issue','mass-i1','ticket','mass-i1-t4',1,'now','pending'),
+ ('extra','context_supplement','issue','mass-i1','ticket','mass-i1-t3',1,'now','pending')`)
+	require.NoError(t, err)
+	selected, err := s.collectWatchdogEvidence(t.Context(), cutoff.Add(watchdogReplyAge))
+	require.NoError(t, err)
+	require.NotNil(t, selected)
+	require.Equal(t, "b", selected.Delivery.EventID)
 }

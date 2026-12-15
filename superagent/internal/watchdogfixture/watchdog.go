@@ -93,7 +93,7 @@ func stopCore(ctx context.Context, server *core.Server, served <-chan error) err
 	return nil
 }
 
-func SeedReports(t *testing.T, db *sql.DB) {
+func SeedReplies(t *testing.T, db *sql.DB) {
 	t.Helper()
 	at := time.Now().UTC().Add(-3 * time.Hour)
 	ctx := t.Context()
@@ -106,33 +106,18 @@ func SeedReports(t *testing.T, db *sql.DB) {
 	for n := 1; n <= 10; n++ {
 		id := fmt.Sprintf("mass-i1-t%d", n)
 		binding, event := "binding-"+id, fmt.Sprintf("evt-%d", n)
-		ticket := struct {
-			core.Ticket
-			RequirementsRevision int                 `json:"goalRevision"`
-			Reports              []core.Report       `json:"reports"`
-			Blockers             []map[string]string `json:"blockers,omitempty"`
-		}{Ticket: core.Ticket{
-			ID: id, IssueID: "mass-i1", Status: "active", Template: "default", CurrentSessionBindingID: binding,
-
-			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano)}, RequirementsRevision: 1,
-			Reports: []core.Report{{
-				ID: id + "-r1", IssueID: "mass-i1", TicketID: id, SessionBindingID: binding,
-				Revision: 1, Kind: "ready", Summary: "Fixture output checked.",
-				Details:   "The fixture's results are ready for acceptance.",
-				CreatedAt: at.Add(time.Duration(n) * time.Second).Format(time.RFC3339Nano), EventID: event,
-			}},
-		}
+		ticket := core.Ticket{ID: id, IssueID: "mass-i1", Status: "active", Title: "Verify output", Template: "default", CurrentSessionBindingID: binding,
+			CreatedAt: at.Format(time.RFC3339Nano), UpdatedAt: at.Format(time.RFC3339Nano)}
 		sent, status, recipient := at, "sent", "mass-i1"
 		switch n {
 		case 1:
 			ticket.Status = "completed"
-
 		case 2:
-			ticket.RequirementsRevision++
+			ticket.Status = "pending"
 		case 3:
 			status = "pending"
 		case 4:
-			ticket.Blockers = []map[string]string{{"id": "wait", "kind": "human", "reason": "Waiting for manual verification."}}
+			ticket.Status = "blocked"
 		case 5:
 			sent = at.Add(3 * time.Hour)
 		case 6:
@@ -141,11 +126,6 @@ func SeedReports(t *testing.T, db *sql.DB) {
 			recipient = "unrelated-issue"
 		case 8:
 			sent = at.Add(90 * time.Minute)
-			for number := 2; number <= 60; number++ {
-				progress := ticket.Reports[0]
-				progress.ID, progress.EventID, progress.Kind = fmt.Sprintf("%s-r%d", id, number), fmt.Sprintf("progress-%d", number), "progress"
-				ticket.Reports = append(ticket.Reports, progress)
-			}
 		case 9:
 			sent = at.Add(time.Hour)
 		case 10:
@@ -156,17 +136,23 @@ func SeedReports(t *testing.T, db *sql.DB) {
 		_, err = tx.ExecContext(ctx, `INSERT INTO tickets(issue_id,number,created_at,body,creation_key,creation_digest)
  VALUES('mass-i1',?1,?2,?3,?4,'')`, n, ticket.CreatedAt, string(body), id)
 		require.NoError(t, err)
-		for _, report := range ticket.Reports {
-			sentAt := sent
-			if report.Kind == "progress" {
-				sentAt = at
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,refs,created_at,delivery_status,sent_at)
- VALUES(?1,'report_submitted','ticket',?2,'issue',?3,1,
- json_array(json_object('kind','report','id',?4,'ticket_id',?5,'goal_revision',1)),?6,?7,CASE WHEN ?7='sent' THEN ?8 END)`,
-				report.EventID, id, recipient, report.ID, id, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
+		_, err = tx.ExecContext(ctx, `INSERT INTO session_bindings(id,role,owner_id,generation,created_at,token,spec,state,body)
+ VALUES(?1,'ticket',?2,1,?3,?1,'{}','blocked',json_object('workObservation',
+ json_object('replyState','received','replyEventId',?4)))`, binding, id, ticket.CreatedAt, event)
+		require.NoError(t, err)
+		insertReply := func(eventID string, sentAt time.Time) {
+			_, err = tx.ExecContext(ctx, `INSERT INTO internal_events(event_id,kind,sender_kind,sender_id,receiver_kind,receiver_id,requires_delivery,internal_info,content,created_at,delivery_status,sent_at)
+ VALUES(?1,'ticket_reply','ticket',?2,'issue',?3,1,json_object('sessionBindingId',?4),
+ '{"type":"markdown","data":{"text":"Fixture output checked."}}',?5,?6,CASE WHEN ?6='sent' THEN ?7 END)`,
+				eventID, id, recipient, binding, ticket.CreatedAt, status, sentAt.Format(time.RFC3339Nano))
 			require.NoError(t, err)
 		}
+		if n == 8 {
+			for number := 2; number <= 60; number++ {
+				insertReply(fmt.Sprintf("progress-%d", number), at)
+			}
+		}
+		insertReply(event, sent)
 	}
 	require.NoError(t, tx.Commit())
 }

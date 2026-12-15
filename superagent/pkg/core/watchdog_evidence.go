@@ -2,8 +2,8 @@ package core
 
 import (
 	"context"
-	"encoding/json"
-	"net/url"
+	"database/sql"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -12,60 +12,38 @@ import (
 
 const watchdogMaxTextBytes = 1500
 
-type watchdogReport struct {
-	Report
-	Current bool `json:"current"`
-}
-
-type watchdogEvent struct {
-	ID        string    `json:"event_id"`
-	Kind      string    `json:"kind"`
-	Status    string    `json:"status"`
-	SentAt    time.Time `json:"sentAt"`
-	Recipient struct {
-		Kind    string `json:"kind"`
-		IssueID string `json:"issue_id"`
-	} `json:"recipient"`
-	Refs []struct {
-		Kind         string `json:"kind"`
-		ID           string `json:"id"`
-		TicketID     string `json:"ticket_id"`
-		GoalRevision int    `json:"goal_revision"`
-	} `json:"refs"`
-}
-
 type watchdogActivity struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	At       string `json:"at"`
-	TicketID string `json:"ticketId,omitempty"`
-	ReportID string `json:"reportId,omitempty"`
-	EventID  string `json:"eventId,omitempty"`
-	Status   string `json:"status,omitempty"`
-	Title    string `json:"title,omitempty"`
-	Summary  string `json:"summary,omitempty"`
+	EventID string `json:"eventId"`
+	Kind    string `json:"kind"`
+	At      string `json:"at"`
+	Summary string `json:"summary,omitempty"`
 }
 
 type watchdogEvidence struct {
 	Delivery      WatchdogDelivery   `json:"delivery"`
 	ObservedAt    time.Time          `json:"observedAt"`
-	Ticket        TicketSummary      `json:"ticket"`
-	Report        Report             `json:"report"`
-	Notification  watchdogEvent      `json:"notification"`
+	TicketTitle   string             `json:"ticketTitle"`
+	Reply         string             `json:"reply"`
 	IssueActivity []watchdogActivity `json:"recentIssueActivity"`
 }
 
-// Scan delivery references only. SQLite's date function provides a coarse
-// cutoff for RFC3339 timestamps with variable fractional precision. Use the
-// parsed instant for the exact age and priority before consulting any Ticket.
-const watchdogNoticesSQL = `SELECT event_id,receiver_id,refs->>'$[0].ticket_id',
- refs->>'$[0].id',refs->>'$[0].goal_revision',sent_at FROM internal_events
- WHERE kind='report_submitted' AND delivery_status='sent' AND receiver_kind='issue'
- AND refs->>'$[0].kind'='report' AND julianday(sent_at)<=julianday(?)
- AND receiver_id<>'' AND refs->>'$[0].ticket_id'<>'' AND refs->>'$[0].id'<>'' AND refs->>'$[0].goal_revision'>0`
+// A new request or a later reply supersedes this candidate, even if still
+// queued. Neither a supplement nor a PR registration settles the exchange.
+const watchdogCurrentReply = ` FROM session_bindings b
+ JOIN tickets t ON t.id=b.owner_id AND t.body->>'$.currentSessionBindingId'=b.id
+ JOIN issues i ON i.id=t.issue_id
+ JOIN internal_events e ON e.event_id=b.body->>'$.workObservation.replyEventId'
+ WHERE b.role='ticket' AND b.state<>'revoked' AND b.body->>'$.workObservation.replyState'='received'
+ AND e.kind='ticket_reply' AND e.sender_kind='ticket' AND e.sender_id=t.id
+ AND e.receiver_kind='issue' AND e.receiver_id=i.id AND e.internal_info->>'$.sessionBindingId'=b.id
+ AND e.delivery_status='sent' AND t.body->>'$.status'='active' AND i.body->>'$.status'='active'
+ AND NOT EXISTS (SELECT 1 FROM internal_events work WHERE work.receiver_kind='ticket'
+ AND work.receiver_id=t.id AND work.kind IN ('ticket_session_started','ticket_session_update')
+ AND work.delivery_status IN ('pending','dispatching'))`
 
 func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]WatchdogDelivery, error) {
-	rows, err := s.db.QueryContext(ctx, watchdogNoticesSQL, cutoff.UTC().Format(utcTimestamp))
+	rows, err := s.db.QueryContext(ctx, `SELECT e.event_id,e.receiver_id,e.sender_id,e.sent_at`+watchdogCurrentReply+
+		` AND julianday(e.sent_at)<=julianday(?)`, cutoff.UTC().Format(utcTimestamp))
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +52,7 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]Wat
 	for rows.Next() {
 		var d WatchdogDelivery
 		var at string
-		if err := rows.Scan(&d.EventID, &d.IssueID, &d.TicketID, &d.ReportID, &d.GoalRevision, &at); err != nil {
+		if err := rows.Scan(&d.EventID, &d.IssueID, &d.TicketID, &at); err != nil {
 			return nil, err
 		}
 		d.SentAt, err = time.Parse(time.RFC3339Nano, at)
@@ -89,179 +67,58 @@ func (s *Store) watchdogDeliveries(ctx context.Context, cutoff time.Time) ([]Wat
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.Slice(deliveries, func(i, j int) bool { return earlier(deliveries[i], deliveries[j]) })
+	sort.Slice(deliveries, func(i, j int) bool {
+		a, b := deliveries[i], deliveries[j]
+		return a.SentAt.Before(b.SentAt) || a.SentAt.Equal(b.SentAt) && a.EventID < b.EventID
+	})
 	return deliveries, nil
 }
 
-// Multiple notices can refer to one long-lived Ticket. Read its history once
-// on demand and retain only verified candidate event IDs until the check ends.
-const watchdogReadyEventsSQL = `SELECT d.event_id FROM tickets i ` + reportEventJoin + `
- WHERE i.id=? AND i.body->>'$.status'='active'
- AND coalesce(json_array_length(i.body,'$.blockers'),0)=0
- AND r.value->>'$.kind'='ready' AND r.value->>'$.historical'=0
- AND r.value->>'$.goalRevision'=i.body->>'$.goalRevision'
- AND r.value->>'$.sessionBindingId'=i.body->>'$.currentSessionBindingId'
- AND d.kind='report_submitted' AND d.delivery_status='sent' AND d.receiver_kind='issue' AND d.refs->>'$[0].kind'='report'`
-
-func (s *Store) watchdogReadyEvents(ctx context.Context, ticketID string, ready map[string]bool) error {
-	rows, err := s.db.QueryContext(ctx, watchdogReadyEventsSQL, ticketID)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var eventID string
-		if err := rows.Scan(&eventID); err != nil {
-			return err
-		}
-		ready[eventID] = true
-	}
-	return rows.Err()
-}
-
 func (s *Server) collectWatchdogEvidence(ctx context.Context, observed time.Time) (*watchdogEvidence, error) {
-	deliveries, err := s.store.watchdogDeliveries(ctx, observed.Add(-watchdogReportAge))
+	deliveries, err := s.store.watchdogDeliveries(ctx, observed.Add(-watchdogReplyAge))
 	if err != nil {
 		return nil, err
 	}
-	checked, ready := make(map[string]bool), make(map[string]bool)
-	for _, delivery := range deliveries {
-		if !checked[delivery.TicketID] {
-			if err := s.store.watchdogReadyEvents(ctx, delivery.TicketID, ready); err != nil {
-				return nil, err
-			}
-			checked[delivery.TicketID] = true
-		}
-		if ready[delivery.EventID] {
-			selected, err := s.collectWatchdogCandidate(ctx, observed, delivery)
-			if selected != nil || err != nil {
-				return selected, err
-			}
-		}
-	}
-	return nil, nil
-}
-
-func (s *Server) collectWatchdogCandidate(ctx context.Context, observed time.Time, delivery WatchdogDelivery) (*watchdogEvidence, error) {
-	var report watchdogReport
-	raw, err := s.store.getTicketReport(ctx, delivery.TicketID, delivery.ReportID, nil, false)
-	if errorCode(err) == "not_found" {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &report); err != nil {
-		return nil, err
-	}
-	if !report.eligible() || report.ID != delivery.ReportID || report.EventID != delivery.EventID ||
-		report.TicketID != delivery.TicketID || report.IssueID != delivery.IssueID || report.Revision != delivery.GoalRevision {
-		return nil, nil
-	}
-	ticket, err := s.watchdogTicket(ctx, delivery.TicketID)
-	if err != nil || !ticketMatches(ticket, report) {
-		return nil, err
-	}
-	activity, err := s.store.issueActivity(ctx, url.Values{"issueId": {delivery.IssueID}, "limit": {"10"}})
-	if err != nil {
-		return nil, err
-	}
-	recent := make([]watchdogActivity, 0, len(activity.Items))
-	for _, item := range activity.Items {
-		var entry watchdogActivity
-		if err := json.Unmarshal(item, &entry); err != nil {
+	for _, d := range deliveries {
+		activity, err := s.store.watchdogActivity(ctx, d.IssueID)
+		if err != nil {
 			return nil, err
 		}
-		recent = append(recent, entry)
-	}
-	notification, err := s.watchdogNotification(ctx, report, observed)
-	if err != nil || notification == nil || !notification.SentAt.Equal(delivery.SentAt) {
-		return nil, err
-	}
-	// Read acceptance and goal facts again after the activity fetch.
-	ticket, err = s.watchdogTicket(ctx, delivery.TicketID)
-	if err != nil || !ticketMatches(ticket, report) {
-		return nil, err
-	}
-	selected := &watchdogEvidence{
-		Delivery: delivery, ObservedAt: observed, Ticket: ticket, Report: report.Report,
-		Notification: *notification, IssueActivity: recent,
-	}
-	selected.boundText()
-	return selected, nil
-}
-
-func (s *Server) watchdogTicket(ctx context.Context, id string) (TicketSummary, error) {
-	var ticket TicketSummary
-	raw, err := s.store.ticketSummary(ctx, id)
-	if errorCode(err) == "not_found" {
-		return ticket, nil
-	}
-	if err != nil {
-		return ticket, err
-	}
-	err = json.Unmarshal(raw, &ticket)
-	return ticket, err
-}
-
-func (s *Server) watchdogNotification(ctx context.Context, report watchdogReport, observed time.Time) (*watchdogEvent, error) {
-	var event watchdogEvent
-	raw, err := s.coreRecord(ctx, "internal-events", report.EventID, false, false)
-	if errorCode(err) == "not_found" {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := json.Unmarshal(raw, &event); err != nil {
-		return nil, err
-	}
-	if event.ID != report.EventID || event.Kind != "report_submitted" || event.Status != "sent" ||
-		event.Recipient.Kind != "issue" || event.Recipient.IssueID != report.IssueID ||
-		event.SentAt.IsZero() || event.SentAt.After(observed.Add(-watchdogReportAge)) {
-		return nil, nil
-	}
-	for i, ref := range event.Refs {
-		if ref.Kind == "report" && ref.ID == report.ID && ref.TicketID == report.TicketID && ref.GoalRevision == report.Revision {
-			event.Refs = event.Refs[i : i+1]
-			return &event, nil
+		evidence := watchdogEvidence{Delivery: d, ObservedAt: observed, IssueActivity: activity}
+		// Recheck ownership and the latest request after collecting activity.
+		err = s.store.db.QueryRowContext(ctx, `SELECT coalesce(t.body->>'$.title',''),
+ coalesce(e.content->>'$.data.text',e.content,'')`+watchdogCurrentReply+` AND e.event_id=?`, d.EventID).Scan(&evidence.TicketTitle, &evidence.Reply)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		evidence.TicketTitle = excerpt(evidence.TicketTitle)
+		evidence.Reply = excerpt(evidence.Reply)
+		return &evidence, nil
 	}
 	return nil, nil
 }
 
-func (r watchdogReport) eligible() bool {
-	return r.Current && !r.Historical && r.Kind == "ready" && r.Revision > 0 &&
-		r.ID != "" && r.TicketID != "" && r.IssueID != "" && r.EventID != "" && r.SessionBindingID != ""
-}
-
-func ticketMatches(i TicketSummary, r watchdogReport) bool {
-	return i.ID == r.TicketID && i.IssueID == r.IssueID && i.GoalRevision == r.Revision &&
-		i.CurrentSessionBindingID == r.SessionBindingID && i.Status == "active" && !i.Blocked
-}
-
-func earlier(a, b WatchdogDelivery) bool {
-	order := a.SentAt.Compare(b.SentAt)
-	return order < 0 || order == 0 && a.ReportID < b.ReportID
-}
-
-func (e *watchdogEvidence) boundText() {
-	e.Ticket.Title, e.Ticket.Goal = excerpt(e.Ticket.Title), excerpt(e.Ticket.Goal)
-	e.Report.Summary, e.Report.Details = excerpt(e.Report.Summary), excerpt(e.Report.Details)
-	e.Report.Evidence = boundItems(e.Report.Evidence)
-	e.Report.Questions = boundItems(e.Report.Questions)
-	for i := range e.IssueActivity {
-		entry := &e.IssueActivity[i]
-		entry.Title, entry.Summary = excerpt(entry.Title), excerpt(entry.Summary)
+func (s *Store) watchdogActivity(ctx context.Context, issueID string) ([]watchdogActivity, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT event_id,kind,created_at,coalesce(content->>'$.data.text',content,'')
+ FROM internal_events WHERE (sender_kind='issue' AND sender_id=?1) OR (receiver_kind='issue' AND receiver_id=?1)
+ ORDER BY seq DESC LIMIT 10`, issueID)
+	if err != nil {
+		return nil, err
 	}
-}
-
-func boundItems(items []string) []string {
-	items = items[:min(5, len(items))]
-	for i := range items {
-		items[i] = excerpt(items[i])
+	defer func() { _ = rows.Close() }()
+	var activity []watchdogActivity
+	for rows.Next() {
+		var e watchdogActivity
+		if err := rows.Scan(&e.EventID, &e.Kind, &e.At, &e.Summary); err != nil {
+			return nil, err
+		}
+		e.Summary = excerpt(e.Summary)
+		activity = append(activity, e)
 	}
-	return items
+	return activity, rows.Err()
 }
 
 func excerpt(text string) string {

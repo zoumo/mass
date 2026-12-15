@@ -208,7 +208,7 @@ func (s *systemScript) handle(e systemEvent) string {
 		expect(ok && region != "", "channel reply %s did not specify a region", answer.ID)
 		s.replyIssue(e, "Region checked: "+region)
 		return "reply_with_result"
-	case role == "ticket" && e.Kind == "report_reminder":
+	case role == "ticket" && e.Kind == "reply_reminder":
 		// The lifecycle may observe an idle Session before reply delivery.
 		return ""
 	default:

@@ -302,7 +302,7 @@ func TestLifecycleNativeCancelReopenAndReplace(t *testing.T) {
 	reminder.answer <- nativeSubmitAnswer{workID: "replacement-binding-reminder"}
 	corefixture.WaitWorkEvent(t, p, ended.ReminderEventID, "sent")
 	require.Empty(t, corefixture.ReadRecord[bindingObservation](t, p, "session-bindings/"+x.ID).ReminderEventID)
-	t.Log("Historical Report did not satisfy the replacement SessionBinding's missing Report check.")
+	t.Log("The replacement SessionBinding waits for a fresh reply.")
 
 	// Cancel the Issue while it, and a Ticket Session, have active native work.
 	incoming := corefixture.TriggerInput("before-issue-cancel")
@@ -513,7 +513,7 @@ func TestLifecycleClaudeReusesClosedSessionWithFreshMCP(t *testing.T) {
 	require.Equal(t, "already_scheduled", observed.ReminderEligibility)
 	require.True(t, observed.ReminderScheduled)
 	reminder := corefixture.WaitWorkEvent(t, p, observed.ReminderEventID, "sent")
-	require.Len(t, corefixture.WorkEvents(t, p, reportReminder), 1)
+	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	readTrace := func() string {
 		raw, _ := os.ReadFile(filepath.Join(native, "wire.jsonl"))
 		return string(raw)

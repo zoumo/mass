@@ -479,6 +479,22 @@ func (s *Store) updateBinding(ctx context.Context, b SessionBinding) error {
 	if err != nil {
 		return err
 	}
+	if b.Role == "ticket" && (b.LastError == "session_missing" || b.LastError == "session_configuration_conflict") && saved.WorkObservation.expectsReply() {
+		ticket, err := ticketForBinding(ctx, tx, saved)
+		if err != nil {
+			return err
+		}
+		// Missing identity alone does not authorize replacing a Session.
+		if saved.ReminderEventID != "" {
+			if err := supersedeInternalEvent(ctx, tx, saved.ReminderEventID); err != nil {
+				return err
+			}
+		}
+		saved.WorkObservation.loseContinuity("session_missing")
+		if err := notifyTicketSilence(ctx, tx, &saved, ticket); err != nil {
+			return err
+		}
+	}
 	saved.State, saved.NextAttemptAt, saved.LastError = b.State, b.NextAttemptAt, b.LastError
 	saved.SessionID, saved.SessionUID = b.SessionID, b.SessionUID
 	saved.RuntimeType, saved.RuntimeUID, saved.RuntimeVersion = b.RuntimeType, b.RuntimeUID, b.RuntimeVersion
@@ -830,6 +846,7 @@ func (s *Server) coordinate(ctx context.Context) {
 		if !time.Now().Before(nextOwnerRecheck) {
 			nextOwnerRecheck = time.Now().Add(issueOwnerRecheckInterval)
 			candidates = append(candidates, s.store.issueOwnerRecheckCandidates(ctx)...)
+			candidates = append(candidates, s.ticketObservationCandidates(ctx)...)
 		}
 		for _, candidate := range candidates {
 			if ctx.Err() != nil {
@@ -945,7 +962,9 @@ func (s *Server) coordinateBinding(ctx context.Context, id string) {
 		if b.Role == "ticket" {
 			commitGate("ticket_before_claim")
 		}
-		s.coordinateInternalEvents(ctx, call, b, spec)
+		if !s.coordinateInternalEvents(ctx, call, b, spec) && b.Role == "ticket" && b.WorkObservation != nil {
+			s.resumeTicketObservation(ctx, call, b, spec)
+		}
 	}
 }
 

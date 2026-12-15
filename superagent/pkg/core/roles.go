@@ -254,8 +254,10 @@ func projection(kind string, b *SessionBinding) string {
  '$.reminderEligibility',CASE
   WHEN state='revoked' THEN 'session_binding_retired'
   WHEN body->>'$.workObservation.replyState'='received' THEN 'reply_received'
+  WHEN body->>'$.workObservation.replyState'='unconfirmed' THEN 'execution_unconfirmed'
+  WHEN body->>'$.workObservation.replyState'='missing' THEN 'reply_missing'
   WHEN json_extract(body,'$.reminderEventId') IS NOT NULL THEN 'already_scheduled'
-  WHEN json_extract(body,'$.workObservation.state') IN ('awaiting_receipt','observing') THEN 'awaiting_correlated_end'
+  WHEN body->>'$.workObservation.state'='observing' THEN 'awaiting_correlated_end'
   ELSE 'end_unconfirmed' END) END`
 	case "tickets":
 		return "tickets.body"
