@@ -17,7 +17,7 @@
 .router-outcome { display: inline-block; padding: 2px 7px; border-radius: 4px; border: 1px solid #34465e; color: #cad6e8; font-size: 12px }
 .router-outcome.pending { color: #fcd34d; border-color: #6c5627; background: #292315 }
 .router-outcome.routed { color: #92e6bf; border-color: #305d4d; background: #112a25 }
-.router-reasons { display: grid; align-content: start; gap: 6px; font-size: 13px }
+.router-reasons { overflow-wrap: anywhere; display: grid; align-content: start; gap: 6px; font-size: 13px }
 .router-issue { color: #9be4b5; overflow-wrap: anywhere; max-width: 100% }
 .router-issue svg, .router-original svg { flex-shrink: 0 }
 .router-issue:hover, .router-history-heading a:hover, .router-original button:hover { text-decoration: underline }

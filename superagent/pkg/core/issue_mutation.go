@@ -156,6 +156,14 @@ func (s *Store) mutateIssue(ctx context.Context, b SessionBinding, tool string, 
 		if err := saveIssue(ctx, tx, &issue); err != nil {
 			return nil, err
 		}
+		if len(issue.PullRequests) > 0 {
+			// The receipt keeps the subscriptions at decision time on replay.
+			var snapshot Issue
+			if err := readJSON(ctx, tx, "SELECT "+issueWithSubscriptions+" FROM issues WHERE id=?", &snapshot, issue.ID); err != nil {
+				return nil, err
+			}
+			issue = snapshot
+		}
 		event.InternalInfo, err = json.Marshal(issueDecision{Digest: digest, Result: issue})
 		if err != nil {
 			return nil, err

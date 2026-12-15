@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '../../components/ui/button'
 import { stateLabel, eventStatusLabel } from '../../workbench'
-import { actions } from '../EventFacts'
+import { eventAction } from '../EventFacts'
 import { observerHome, navigate, observerView, usePages, useRecord, useRefresh, viewHref } from '../observer'
 import RecordDetail from './RecordDetail'
 import { TraceLinks } from '../TraceLinks'
@@ -43,7 +43,7 @@ function href(view: Kind, filterId = '', scope: Filter = 'issueId', id = '') {
 }
 function nameOf(kind: Kind, row: DiagnosticRow) {
   if (kind === 'messages') return row.text || identity(row)
-  if (kind === 'internal-events' && row.kind) return actions[row.kind] || stateLabel(row.kind)
+  if (kind === 'internal-events' && row.kind) return eventAction(row.kind, row.sender?.kind)
   if (kind === 'outbox') return row.preview || identity(row)
   return (
     row.canonicalUrl ||

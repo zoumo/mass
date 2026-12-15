@@ -8,7 +8,7 @@ import ObjectWorkspace from './ObjectWorkspace'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, viewHref, type ViewProps } from './observer'
 import { ObjectAvatar } from './ConversationCard'
-import EventFacts, { actions, type EventContent } from './EventFacts'
+import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './ticket.css'
@@ -86,7 +86,7 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
         {ticket.ticketSession && <span>{stateLabel(ticket.ticketSession.state)}</span>}
       </div>}
       {latest && <div className="ticket-latest"><Clock3 size={15}/><span>最近进展</span>
-        <strong>{actions[latest.kind] || latest.kind}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
+        <strong>{eventAction(latest.kind, latest.sender.kind)}</strong><time dateTime={latest.createdAt}>{formatTime(latest.createdAt)}</time></div>}
     </section>
     {ticket.executionProfile && <section className="panel ticket-profile" aria-labelledby="ticket-profile">
       <div className="panel-heading"><h2 id="ticket-profile">执行配置</h2></div>
@@ -99,7 +99,7 @@ function TicketDetail({ id, scope }: { id: string; scope: string }) {
       <ol className="ticket-events">{events.map(e => <li key={e.event_id}>
         <time dateTime={e.createdAt} title={e.createdAt}>{formatTime(e.createdAt)}</time>
         <button type="button" aria-expanded={expanded === e.event_id} onClick={() => setExpanded(expanded === e.event_id ? '' : e.event_id)}>
-          {actions[e.kind] || e.kind}<ChevronRight size={15}/></button>
+          {eventAction(e.kind, e.sender.kind)}<ChevronRight size={15}/></button>
         {expanded === e.event_id && <div className="ticket-event-detail">
           <p>{participantName(e.sender)} → {participantName(e.recipient)}</p>
           {e.status && <p>{eventStatusLabel(e.status)}</p>}

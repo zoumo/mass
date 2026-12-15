@@ -134,7 +134,7 @@ test('Router connects each target and return reason to its source event', async 
   await expect(toggle).toBeFocused()
 })
 
-test('ignored Message displays the recorded return time and identifies the missing ignore reason', async ({ page, request }) => {
+test('ignored Message keeps the return and batch ignore reasons distinct', async ({ page, request }) => {
   const messages = await list<Message>(request, routing + '/apis/core/v1/trigger-messages?preview=true')
   const ignored = messages.find(m => m.sourceMessageId === 'observer-routing')!
   const internalEvents = await list<InternalEvent>(request, routing + '/apis/core/v1/internal-events?messageId=' + ignored.id)
@@ -142,13 +142,12 @@ test('ignored Message displays the recorded return time and identifies the missi
   await page.goto(routing + '/console/router?id=' + ignored.id)
   const row = page.locator(`[data-message-id="${ignored.id}"]`)
   await expect(row.locator('.router-grid')).toContainText('已忽略')
-  await expect(row.locator('.router-grid')).toContainText('原因未记录')
+  await expect(row.locator('.router-grid')).toContainText('Observer ignore reason')
   await expect(row.locator('.router-brief')).toContainText(returned.internal_info!)
   await expect(row.locator('.router-time')).toContainText('退回登记')
   await expect(row.locator('.router-time time')).toHaveAttribute('datetime', returned.createdAt)
-  await expect(row).not.toContainText('Observer ignore reason')
   const flow = page.getByRole('region', { name: 'Router 处理流程' })
-  await expect(flow.locator('.flow-state')).toContainText('已忽略 · 原因未记录')
+  await expect(flow.locator('.flow-state')).toContainText('已忽略 · Observer ignore reason')
   const returnLane = flow.locator(`[data-flow-id="${returned.event_id}"]`)
   await expect(returnLane.locator('.flow-node').last()).toHaveText('Router')
   await expect(returnLane.locator('.flow-edge').last()).toContainText(returned.internal_info!)

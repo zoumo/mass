@@ -7,7 +7,7 @@ import ObjectWorkspace from './ObjectWorkspace'
 import { ObjectAvatar } from './ConversationCard'
 import PerspectiveFlow, { type FlowLane, type FlowNode } from './PerspectiveFlow'
 import { observerHome, sessionChatHref, usePages, useRecord, useRefresh, viewHref, type ViewProps } from './observer'
-import EventFacts, { actions, type EventContent } from './EventFacts'
+import EventFacts, { eventAction, type EventContent } from './EventFacts'
 import StructuredContent from './StructuredContent'
 import { TraceLinks, type TraceAssociation } from './TraceLinks'
 import './issue.css'
@@ -102,7 +102,7 @@ function issueLane(row: Event, issue: FlowNode): FlowLane {
     const reply: FlowNode = { kind:'reply', label:row.summary || '回复', href:recordHref('internal-events',{id:row.eventId}) }
     return lane([ticket,reply,issue], ['提交回复','通知 Issue'])
   }
-  const label = actions[row.kind] || row.kind
+  const label = eventAction(row.kind, row.sender_kind)
   if (row.sender_kind === 'ticket') return lane([ticket,issue], [label])
   if (row.receiver_kind === 'issue') return lane([actor,issue,ticket], [label,'关联 Ticket'])
   if (row.sessionBindingId) return lane([actor,session,ticket], [label,'会话所属 Ticket'])
@@ -155,7 +155,7 @@ function ActivityRow({ row }: { row: Event }) {
     <summary><Icon size={17} className={isMessage ? 'issue-msg-icon' : 'issue-ticket-icon'}/>
       <div className="issue-row-text"><div className="issue-row-meta"><time dateTime={row.at} title={row.at}>{formatTime(row.at)}</time>
         <span>{actors[row.sender_kind] || row.sender_kind} · {row.sender_id}</span></div>
-        <strong>{actions[row.kind] || row.kind}</strong><span className="issue-row-object">{row.title || row.ticketId || row.messageId || row.eventId}</span>
+        <strong>{eventAction(row.kind, row.sender_kind)}</strong><span className="issue-row-object">{row.title || row.ticketId || row.messageId || row.eventId}</span>
         {row.status && <small>{eventStatusLabel(row.status)}</small>}
         {row.summary && <p>{row.summary}</p>}
       </div><ChevronDown size={16} className="issue-chevron"/>
@@ -166,7 +166,7 @@ function ActivityRow({ row }: { row: Event }) {
 }
 
 type IssueRecord = WorkbenchRow & {
-  pullRequests?: { id: string; canonicalUrl: string }[]
+  pullRequests?: { id: string; canonicalUrl: string; subscriptionId?: string }[]
 }
 
 function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categories}) {
@@ -186,8 +186,11 @@ function IssueDetail({ id, filter }: {id: string; filter: keyof typeof categorie
         {t.sessionBindingId && <a href={recordHref('session-bindings',{id:t.sessionBindingId})}>查看 Session →</a>}
         <a href={recordHref('outbox',{issueId:id})}>渠道回执 →</a>
       </nav>
-      {!!t.pullRequests?.length && <details className="issue-acceptance"><summary>关注的拉取请求（{t.pullRequests.length}）</summary>
-        <ul>{t.pullRequests.map(pr => <li className="issue-links" key={pr.id}><a href={pr.canonicalUrl}>{pr.canonicalUrl}</a></li>)}</ul></details>}
+      {!!t.pullRequests?.length && <details className="issue-acceptance"><summary>登记的拉取请求（{t.pullRequests.length}）</summary>
+        <ul>{t.pullRequests.map(pr => <li className="issue-links" key={pr.id}>
+          <a href={pr.canonicalUrl}>{pr.canonicalUrl}</a>
+          <span>{pr.subscriptionId ? '已订阅 · ' + pr.subscriptionId : '已退订'}</span>
+        </li>)}</ul></details>}
     </section> : !issue.error && <p className="panel empty">正在读取 Issue…</p>}
     <IssueFlow id={id} title={t?.title || id} filter={filter} activity={activity}/>
     <section className="panel" aria-label="活动流">

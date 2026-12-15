@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../../components/ui/button'
-import EventFacts, {actions} from '../EventFacts'
+import EventFacts, { eventAction } from '../EventFacts'
 import { TraceLink } from '../TraceLinks'
 import ExecutionProfileFields from '../ExecutionProfileFields'
 import StructuredContent from '../StructuredContent'
@@ -117,7 +117,7 @@ export default function RecordDetail({ kind, detail, navigate }: RecordProps) {
       {detail.summary && <StructuredContent content={detail.summary}/>}
       {detail.statusContent && <StructuredContent content={detail.statusContent}/>}
       {kind === 'internal-events' && <>
-        <h2>{actions[detail.kind || ''] || detail.kind}</h2>
+        <h2>{eventAction(detail.kind, detail.sender?.kind)}</h2>
         <EventFacts event={{content:typeof detail.content === 'object' ? detail.content : undefined,refs:detail.refs}}/>
         {typeof detail.internal_info === 'string' && <p>路由依据 · {detail.internal_info}</p>}
       </>}

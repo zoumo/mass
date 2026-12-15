@@ -64,9 +64,14 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.WaitDelivered(t, p, m.MessageID, "issue", issue.OwnerID)
 	returned := corefixture.RoleWork[core.Relation](t, p, corefixture.RoleToken(t, f, issue), "decline_trigger_message", core.DeclineMessageRequest{EventID: decision.Targets[0].EventIDs[m.MessageID], Reason: "Observer return reason"})
 	corefixture.WaitDelivered(t, p, m.MessageID, "router", "")
+	otherInput := corefixture.TriggerInput("batch-ignore")
+	corefixture.SetTriggerConversation(&otherInput, "batch-ignore")
+	other := corefixture.SubmitTriggerInput(t, p, f, otherInput)
+	corefixture.WaitDelivered(t, p, other.MessageID, "router", "")
 	corefixture.Decide(t, p, token, core.RouteRequest{
-		OperationID: "observer-ignore", MessageIDs: []string{m.MessageID}, RequestEventIDs: map[string]string{m.MessageID: returned.ID},
-		Reason: "Observer ignore reason",
+		OperationID: "observer-ignore", MessageIDs: []string{other.MessageID, m.MessageID},
+		RequestEventIDs: map[string]string{other.MessageID: other.EventID, m.MessageID: returned.ID},
+		Reason:          "Observer ignore reason",
 	})
 	finishedInput := corefixture.TriggerInput("observer-finished")
 	corefixture.SetTriggerConversation(&finishedInput, "observer-finished")
@@ -102,6 +107,7 @@ func TestRoutingObserverBrowserFixture(t *testing.T) {
 	corefixture.WaitWorkEvent(t, p, work.SessionBinding.StartEventID, "sent")
 	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "register_pull_requests", corefixture.PRRegistration("observer-pr-without-input", corefixture.InternalPR))
 	corefixture.RoleWork[json.RawMessage](t, p, corefixture.RoleToken(t, f, ticket), "register_pull_requests", corefixture.PRRegistration("observer-pr-with-input", corefixture.FirstPR))
+	corefixture.RoleWork[json.RawMessage](t, p, issueToken, "unsubscribe_thread", map[string]string{"operationId": "leave-internal", "threadId": corefixture.InternalPR})
 	corefixture.AcceptPRMessage(t, p, f.Token, "github", corefixture.PRMessage("observer-pr", corefixture.FirstPR, "Synthetic PR review arrived."))
 	reply := corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, ticket), "reply_issue", core.ReplyIssueRequest{OperationID: "build", Content: corefixture.MarkdownReply("Sample build verified. Build exited with code 0. See artifacts/build.log")})
 	corefixture.WaitWorkEvent(t, p, reply.EventID, "sent")
