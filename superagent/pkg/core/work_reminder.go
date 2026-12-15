@@ -314,20 +314,65 @@ func (o *WorkObservation) matches(b SessionBinding) bool {
 		o.SessionID == b.SessionID && o.SessionUID == b.SessionUID
 }
 
+// Only delivered work has an observation. Pending requests keep their own
+// identity until MASS confirms delivery or the original binding is retired.
+func notifyUnavailableTicket(ctx context.Context, tx *sql.Tx, b *SessionBinding) error {
+	t, err := ticketForBinding(ctx, tx, *b)
+	if err != nil || t.Status != "active" {
+		return err
+	}
+	if b.WorkObservation.expectsReply() {
+		if b.ReminderEventID != "" {
+			if err := supersedeInternalEvent(ctx, tx, b.ReminderEventID); err != nil {
+				return err
+			}
+		}
+		b.WorkObservation.loseContinuity("session_missing")
+		if err := notifyTicketSilence(ctx, tx, b, t); err != nil {
+			return err
+		}
+	}
+	var pending []string
+	err = readJSON(ctx, tx, `SELECT json_group_array(event_id ORDER BY seq) FROM internal_events
+ WHERE receiver_kind='ticket' AND receiver_id=? AND delivery_status IN ('pending','dispatching')
+ AND kind IN (?,?)`, &pending, t.ID, ticketSessionStarted, ticketSessionUpdateKind)
+	if err != nil {
+		return err
+	}
+	for _, id := range pending {
+		if err := notifyUnconfirmedExecution(ctx, tx, t, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func notifyTicketSilence(ctx context.Context, tx *sql.Tx, b *SessionBinding, t Ticket) error {
 	o := b.WorkObservation
-	kind := missingReplyKind
-	message := "Ticket " + t.ID + " went idle after the reminder without replying. Review the work and decide whether to follow up."
-	o.ReplyState = "missing"
 	if o.State != "ended" {
-		kind = uncertainReplyKind
-		message = "Core could not confirm execution for Ticket " + t.ID + ". Check its Session and event history before retrying."
 		o.ReplyState = "unconfirmed"
+		return notifyUnconfirmedExecution(ctx, tx, t, o.WorkEventID)
+	}
+	o.ReplyState = "missing"
+	return enqueueTicketNotice(ctx, tx, t, o.WorkEventID, missingReplyKind,
+		"Ticket "+t.ID+" went idle after the reminder without replying. Review the work and decide whether to follow up.")
+}
+
+func notifyUnconfirmedExecution(ctx context.Context, tx *sql.Tx, t Ticket, workID string) error {
+	return enqueueTicketNotice(ctx, tx, t, workID, uncertainReplyKind,
+		"Core could not confirm execution for Ticket "+t.ID+". Check its Session and event history before retrying.")
+}
+
+func enqueueTicketNotice(ctx context.Context, tx *sql.Tx, t Ticket, workID, kind, message string) error {
+	id := creationKey("evt", kind, workID)
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM internal_events WHERE event_id=?)`, id).Scan(&exists); err != nil || exists {
+		return err
 	}
 	return enqueueInternalEvent(ctx, tx, internalEvent{
-		ID: creationKey("evt", kind, o.WorkEventID), Kind: kind,
+		ID: id, Kind: kind,
 		Sender: eventIdentity{Kind: "core"}, Recipient: eventIdentity{Kind: "issue", IssueID: t.IssueID},
-		Content: markdownText(message), Refs: []EventReference{{Kind: "ticket", ID: t.ID}, {Kind: "internal_event", ID: o.WorkEventID}},
+		Content: markdownText(message), Refs: []EventReference{{Kind: "ticket", ID: t.ID}, {Kind: "internal_event", ID: workID}},
 	})
 }
 

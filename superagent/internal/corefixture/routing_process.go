@@ -391,7 +391,20 @@ func ProxyRPC(t *testing.T, upstream string, intercept func(string, func()) bool
 // runs exactly once per forwarded call and may block.
 func ControlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string)) string {
 	t.Helper()
-	return controlRPC(t, upstream, fail, before, nil)
+	return controlRPC(t, upstream, func(method string, _ json.RawMessage) (string, string, bool) {
+		if fail == nil {
+			return "", "", false
+		}
+		return fail(method)
+	}, before, nil)
+}
+
+func MissingSessionRPC(t *testing.T, upstream string, missing func(string) bool) string {
+	t.Helper()
+	return controlRPC(t, upstream, func(method string, params json.RawMessage) (string, string, bool) {
+		var request struct{ Session resource.SessionRef }
+		return "not_found", "session_missing", method == "session.get" && json.Unmarshal(params, &request) == nil && missing(request.Session.SessionID)
+	}, nil, nil)
 }
 
 func ObserveRPCNotifications(t *testing.T, upstream string, observed func(string, json.RawMessage)) string {
@@ -399,7 +412,7 @@ func ObserveRPCNotifications(t *testing.T, upstream string, observed func(string
 	return controlRPC(t, upstream, nil, nil, observed)
 }
 
-func controlRPC(t *testing.T, upstream string, fail func(string) (string, string, bool), before func(string), observed func(string, json.RawMessage)) string {
+func controlRPC(t *testing.T, upstream string, fail func(string, json.RawMessage) (string, string, bool), before func(string), observed func(string, json.RawMessage)) string {
 	t.Helper()
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		headers := http.Header{}
@@ -439,12 +452,13 @@ func controlRPC(t *testing.T, upstream string, fail func(string) (string, string
 					return
 				}
 				var req struct {
+					Params json.RawMessage `json:"params"`
 					Method string          `json:"method"`
 					ID     json.RawMessage `json:"id"`
 				}
 				if json.Unmarshal(data, &req) == nil && req.Method != "" {
 					if fail != nil {
-						if code, reason, ok := fail(req.Method); ok {
+						if code, reason, ok := fail(req.Method, req.Params); ok {
 							response := struct {
 								JSONRPC string          `json:"jsonrpc"`
 								ID      json.RawMessage `json:"id"`

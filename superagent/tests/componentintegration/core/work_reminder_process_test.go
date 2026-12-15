@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -668,4 +669,79 @@ func TestObservationRecoveryRunningThenBlock(t *testing.T) {
 	require.Len(t, corefixture.WorkEvents(t, p, replyReminder), 1)
 	require.Empty(t, corefixture.WorkEvents(t, p, "ticket_reply_missing"))
 	peer.quiet(t, 350*time.Millisecond)
+}
+
+func TestObservationMissingSessionBeforeDelivery(t *testing.T) {
+	for _, scenario := range []string{"received", "no-observation"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			peer := newNativeSubmitPeer(t)
+			endpoint, _ := startEventTestMassd(t, peer)
+			var missing atomic.Pointer[core.SessionBinding]
+			var reads atomic.Int32
+			proxy := corefixture.MissingSessionRPC(t, endpoint, func(id string) bool {
+				if target := missing.Load(); target != nil && id == target.SessionID {
+					reads.Add(1)
+					return true
+				}
+				return false
+			})
+			f, _ := corefixture.EventFixture(t, proxy)
+			p := f.Start()
+			issue, owner := startReminderIssue(t, f, p, peer)
+			work, b, first := startReminderWorker(t, f, p, peer, issue)
+			first.answer <- nativeSubmitAnswer{workID: "A"}
+			corefixture.WaitWorkEvent(t, p, work.NotificationEventID, "sent")
+			if scenario == "received" {
+				corefixture.RoleWork[core.ReplyReceipt](t, p, corefixture.RoleToken(t, f, b), "reply_issue", core.ReplyIssueRequest{Content: corefixture.MarkdownReply("A complete")})
+				deliverReminderTestReply(t, p, peer, owner)
+			} else {
+				work = mcpWork[core.WorkReceipt](t, issue, "block_ticket", corefixture.TicketLifecycle("block", work.Ticket))
+			}
+			first.end("A")
+			missing.Store(&b)
+			update := updateReminderWork(t, issue, work)
+			var pending core.SessionBinding
+			require.Eventually(t, func() bool {
+				pending = corefixture.ReadRecord[core.SessionBinding](t, p, "session-bindings/"+b.ID)
+				return pending.State == "pending" && pending.LastError == "session_missing"
+			}, 6*time.Second, 25*time.Millisecond)
+			require.Nil(t, pending.Close)
+			if scenario == "received" {
+				require.Equal(t, "received", pending.WorkObservation.ReplyState)
+				require.Equal(t, work.NotificationEventID, pending.WorkObservation.WorkEventID)
+			} else {
+				require.Nil(t, pending.WorkObservation)
+			}
+			const kind = "ticket_execution_unconfirmed"
+			notices := corefixture.WorkEvents(t, p, kind)
+			require.Len(t, notices, 1, "pending work %s needs its own notice", update.NotificationEventID)
+			require.Len(t, notices[0].Refs, 2)
+			require.JSONEq(t, fmt.Sprintf(`{"kind":"internal_event","id":%q}`, update.NotificationEventID), string(notices[0].Refs[1]))
+			notice := peer.next(t, "turn/start")
+			require.Equal(t, owner.SessionID, notice.session)
+			decodeInternalBatch(t, notice, notices[0].ID)
+			notice.answer <- nativeSubmitAnswer{complete: true}
+			corefixture.WaitWorkEvent(t, p, notices[0].ID, "sent")
+			p.Stop(t, true)
+			reads.Store(0)
+			p = f.Start()
+			require.Eventually(t, func() bool { return reads.Load() >= 2 }, 7*time.Second, 25*time.Millisecond)
+			require.Len(t, corefixture.WorkEvents(t, p, kind), 1)
+			require.Len(t, ticketBindings(t, p), 1)
+			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "pending")
+			missing.Store(nil)
+			next := peer.next(t, "turn/start")
+			require.Equal(t, b.SessionID, next.session)
+			decodeInternalBatch(t, next, update.NotificationEventID)
+			next.answer <- nativeSubmitAnswer{workID: "B"}
+			corefixture.WaitWorkEvent(t, p, update.NotificationEventID, "sent")
+			restored := corefixture.WaitBinding(t, p, "ticket", b.ID, "ready")
+			require.Equal(t, b.SessionUID, restored.SessionUID)
+			require.Equal(t, update.NotificationEventID, restored.WorkObservation.WorkEventID)
+			require.Equal(t, "waiting", restored.WorkObservation.ReplyState)
+			require.Len(t, corefixture.WorkEvents(t, p, kind), 1)
+			require.Empty(t, corefixture.WorkEvents(t, p, replyReminder))
+		})
+	}
 }
